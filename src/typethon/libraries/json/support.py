@@ -126,10 +126,10 @@ def raw_hook(emitted: Emitted, model: Model, field: str, name: str, hook: str) -
     head = f"static tt_json *{hook}({params})"
     return (
         f"{head} {{ {'(void)self; (void)got; ' if field else ''}if (tt_unwinding) return NULL; "
-        f"{ct} given = {{.f_tree = tt_json_tree(node), .f_objects = *objects && node->kind != TT_JSON_NULL}}; "
+        f"{ct} given = {{.f_$tree = tt_json_tree(node), .f_$objects = *objects && node->kind != TT_JSON_NULL}}; "
         f"{ct} *v = &given; {prelude}{ct} r = {call}; {dropped(JSONV, 'v') if emitted.lent(name, 1) else ''} "
         "if (tt_unwinding) { tt_model_raised(e, loc, node); return NULL; } "
-        f"*objects = r.f_objects; tt_json *made = tt_json_of_tree(&r.f_tree, doc); {dropped(JSONV, '&r')} "
+        f"*objects = r.f_$objects; tt_json *made = tt_json_of_tree(&r.f_$tree, doc); {dropped(JSONV, '&r')} "
         "return made; }"
     )
 

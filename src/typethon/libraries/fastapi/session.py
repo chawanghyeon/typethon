@@ -6,101 +6,101 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.calls import method_call
 from typethon.syntax.walk import walk
 
-REQUEST_SESSION = "        self.session: WebSession = WebSession(handle)\n"
+REQUEST_SESSION = "        self.session: WebSession = WebSession(ttw__handle=ttw__handle)\n"
 CHECKED_METHODS = ("get", "pop", "setdefault")
 DEFAULT_AGE = 14 * 24 * 60 * 60
 EXPIRED = "expires=Thu, 01 Jan 1970 00:00:00 GMT"
 
 SESSION_CLASS = """
 class WebSession:
-    def __init__(self, handle: int) -> None:
-        self.handle: int = handle
-        self.data: dict[str, JsonValue] = {}
+    def __init__(self, *, ttw__handle: int) -> None:
+        self.ttw__handle: int = ttw__handle
+        self.ttw__data: dict[str, JsonValue] = {}
         self.modified: bool = False
 
     def __len__(self) -> int:
         ttw__native_web_touch(self)
-        return len(self.data)
+        return len(self.ttw__data)
 
     def __bool__(self) -> bool:
         ttw__native_web_touch(self)
-        return len(self.data) > 0
+        return len(self.ttw__data) > 0
 
     def __contains__(self, key: str) -> bool:
         ttw__native_web_touch(self)
-        return key in self.data
+        return key in self.ttw__data
 
     def __repr__(self) -> str:
         ttw__native_web_touch(self)
-        return repr(self.data)
+        return repr(self.ttw__data)
 
     def __getitem__(self, key: str) -> JsonValue:
         ttw__native_web_touch(self)
-        return self.data[key].own_copy()
+        return self.ttw__data[key].ttw__own_copy()
 
     def __setitem__(self: inout[Self], key: str, value: own[JsonValue]) -> None:
         ttw__native_web_touch(self)
         self.modified = True
-        self.data[key] = value
+        self.ttw__data[key] = value
 
     def __delitem__(self: inout[Self], key: str) -> None:
         ttw__native_web_touch(self)
         self.modified = True
-        del self.data[key]
+        del self.ttw__data[key]
 
     def get(self, key: str, default: JsonValue | None = None) -> JsonValue:
         ttw__native_web_touch(self)
-        if key in self.data:
-            return self.data[key].own_copy()
+        if key in self.ttw__data:
+            return self.ttw__data[key].ttw__own_copy()
         if default is None:
             return ttw__json_held("null")
-        return default.own_copy()
+        return default.ttw__own_copy()
 
     def pop(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
         ttw__native_web_touch(self)
-        if key not in self.data:
+        if key not in self.ttw__data:
             if default is None:
                 return ttw__json_held("null")
-            return default.own_copy()
+            return default.ttw__own_copy()
         self.modified = True
-        return self.data.pop(key)
+        return self.ttw__data.pop(key)
 
     def setdefault(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
         ttw__native_web_touch(self)
-        if key not in self.data:
+        if key not in self.ttw__data:
             self.modified = True
-            self.data[key] = ttw__json_held("null") if default is None else default.own_copy()
-        return self.data[key].own_copy()
+            self.ttw__data[key] = ttw__json_held("null") if default is None else default.ttw__own_copy()
+        return self.ttw__data[key].ttw__own_copy()
 
     def update(self: inout[Self], other: dict[str, JsonValue]) -> None:
         ttw__native_web_touch(self)
         self.modified = True
         for key in other:
-            self.data[key] = other[key].own_copy()
+            self.ttw__data[key] = other[key].ttw__own_copy()
 
     def clear(self: inout[Self]) -> None:
         ttw__native_web_touch(self)
         self.modified = True
-        self.data.clear()
+        self.ttw__data.clear()
 
     def keys(self) -> list[str]:
         ttw__native_web_touch(self)
-        return [key for key in self.data]
+        return [key for key in self.ttw__data]
 
     def values(self) -> list[JsonValue]:
         ttw__native_web_touch(self)
-        return [self.data[key].own_copy() for key in self.data]
+        return [self.ttw__data[key].ttw__own_copy() for key in self.ttw__data]
 
     def items(self) -> list[tuple[str, JsonValue]]:
         ttw__native_web_touch(self)
-        return [(key, self.data[key].own_copy()) for key in self.data]
+        return [(key, self.ttw__data[key].ttw__own_copy()) for key in self.ttw__data]
 
-    def fill(self: inout[Self], loaded: JsonTree) -> None:
+    def ttw__fill(self: inout[Self], loaded: JsonTree) -> None:
         for i in range(ttw__native_json_size(loaded)):
-            self.data[ttw__native_json_key(loaded, i)] = JsonValue(ttw__native_json_value(loaded, i))
+            self.ttw__data[ttw__native_json_key(loaded, i)] = JsonValue(ttw__native_json_value(loaded, i))
 
-    def dump(self) -> str:
-        return ttw__json_dumps(ttw__native_json_of(self.data), -1, True, False)
+    def ttw__dump(self) -> str:
+        return ttw__json_dumps(ttw__native_json_of(self.ttw__data), -1, True, False)
 
 
 """
@@ -166,7 +166,7 @@ def ttw__session_open(request: inout[WebRequest], key: bytes, name: str, max_age
     raw: bytes = ttw__native_b64_decode(payload, b"+/", False)
     loaded = ttw__native_json_read(raw.decode("utf-8"))
     if ttw__native_json_is(loaded, "dict"):
-        request.session.fill(loaded)
+        request.session.ttw__fill(loaded)
     return True
 
 
@@ -178,7 +178,7 @@ def ttw__session_close(
     if not request.session.modified:
         return
     if len(request.session) > 0:
-        signed = ttw__session_sign(request.session.dump(), key)
+        signed = ttw__session_sign(request.session.ttw__dump(), key)
         response.headers.append("set-cookie", prefix + signed + suffix)
     elif opened:
         response.headers.append("set-cookie", cleared)

@@ -19,4 +19,5 @@ LIBRARY = Library(
     ),
     pure=tuple(f"{MODULE}.path.{name}" for name in ("basename", "dirname", "join", "normpath", "split", "splitext")),
     outside=(f"{MODULE}.environ",),
+    writes=("_os_*",),
 )

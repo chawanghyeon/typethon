@@ -42,11 +42,10 @@ error[invalid-argument-type]: `divmod` does not take int and Fraction
 16 |     print(divmod(7, third))
    |           ^^^^^^^^^^^^^^^^
 
-error[invalid-call]: `Fraction.from_decimal` is not a static method
+error[unresolved-attribute]: `Fraction` has no method `from_decimal`
   --> fractions_mixed_types.py:17:11
    |
 17 |     print(Fraction.from_decimal(Decimal("0.5")))
    |           ^^^^^^^^^^^^^^^^^^^^^
-   = help: call it on an instance
 
 8 errors

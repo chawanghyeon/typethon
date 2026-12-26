@@ -122,6 +122,7 @@ PROGRAM_ONLY = (
     "lookup_key_calls",
     "module_alias_asyncio",
     "named_tuple_with_methods",
+    "names_like_",
     "os_process_more",
     "program_without_main",
     "return_inferred",

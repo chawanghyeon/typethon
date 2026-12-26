@@ -16,12 +16,12 @@ class GetPassWarning(UserWarning):
 
 class Screen(TextIO):
     def __init__(self, fd: int) -> None:
-        self.shut: bool = False
-        self.fd: int = fd
+        self.ttw__shut: bool = False
+        self.ttw__fd: int = fd
 
     def write(self: inout[Self], s: str) -> int:
-        if self.fd >= 0:
-            ttw__native_fs_tty_say(self.fd, s)
+        if self.ttw__fd >= 0:
+            ttw__native_fs_tty_say(self.ttw__fd, s)
         else:
             sys.stderr.write(s)
         return len(s)

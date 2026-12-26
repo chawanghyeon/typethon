@@ -70,7 +70,7 @@ class Table:
 
 
 def function_name(cls: str, what: str) -> str:
-    return f"sql_{cls}_{what}"
+    return f"$sql_{cls}_{what}"
 
 
 def nullable(found: tuple[str, bool] | None) -> tuple[str, bool] | None:

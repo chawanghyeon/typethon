@@ -46,7 +46,7 @@ class ConfigparserForms(Forms):
         if not is_none(kw.value):
             problem = error_at(kw.value, Code.UNSUPPORTED_SYNTAX, INTERPOLATION, help_only(EXPANDS))
             self.program.problems.append(problem)
-        return placed(ast.keyword("expands", placed(ast.Constant(False), kw.value)), kw)
+        return placed(ast.keyword("$expands", placed(ast.Constant(False), kw.value)), kw)
 
     def method(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
         if func.attr != "write" or not isinstance(func.value, ast.Name) or func.value.id not in self.parsers:
@@ -55,7 +55,7 @@ class ConfigparserForms(Forms):
         if not node.args or len(node.args) + len(node.keywords) > 2 or not named:
             return None
         sink, *rest = call_args(node)
-        formatted = placed(ast.Attribute(func.value, "format_ini", ast.Load()), node)
+        formatted = placed(ast.Attribute(func.value, "$format_ini", ast.Load()), node)
         text = placed(ast.Call(formatted, rest, []), node)
         write = placed(ast.Attribute(sink, "write", ast.Load()), node)
         return self.program.visit(placed(ast.Call(write, [text], []), node))

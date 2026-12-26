@@ -264,7 +264,7 @@ class PrettyPrinter:
 
     def pformat(self, value: T) -> str:
         out: list[str] = []
-        self.put(node_of(value, self._sort_dicts), out, 0, 0, 0)
+        self.ttw__put(node_of(value, self._sort_dicts), out, 0, 0, 0)
         return "".join(out)
 
     def pprint(self, value: T) -> None:
@@ -276,46 +276,46 @@ class PrettyPrinter:
     def isrecursive(self, value: T) -> bool:
         return False
 
-    def number(self, shown: str) -> str:
+    def ttw__number(self, shown: str) -> str:
         return f"{int(shown):_d}" if self._underscore_numbers else shown
 
-    def short(self, node: Node, level: int) -> str:
+    def ttw__short(self, node: Node, level: int) -> str:
         if node.kind == "int":
-            return self.number(node.shown)
+            return self.ttw__number(node.shown)
         if node.kind not in ("list", "tuple", "dict") or len(node.items) == 0:
             return node.shown
-        parts = "..." if 0 < self._depth <= level else self.short_parts(node, level + 1)
+        parts = "..." if 0 < self._depth <= level else self.ttw__short_parts(node, level + 1)
         if node.kind == "list":
             return f"[{parts}]"
         if node.kind == "dict":
             return "{" + parts + "}"
         return f"({parts},)" if len(node.items) == 1 else f"({parts})"
 
-    def short_parts(self, node: Node, level: int) -> str:
-        parts = [self.short(item, level) for item in node.items]
+    def ttw__short_parts(self, node: Node, level: int) -> str:
+        parts = [self.ttw__short(item, level) for item in node.items]
         if node.kind != "dict":
             return ", ".join(parts)
         return ", ".join([f"{parts[i]}: {parts[i + 1]}" for i in range(0, len(parts), 2)])
 
-    def spaces(self) -> str:
+    def ttw__spaces(self) -> str:
         return " " * (self._indent_per_level - 1)
 
-    def put(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
-        shown = self.short(node, level)
+    def ttw__put(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+        shown = self.ttw__short(node, level)
         if len(shown) <= self._width - indent - allowance or node.kind in ("leaf", "int"):
             out.append(shown)
         elif node.kind in ("str", "bytes"):
-            self.put_chunks(node, out, indent, allowance, level + 1)
+            self.ttw__put_chunks(node, out, indent, allowance, level + 1)
         elif node.kind in ("dict", "class"):
-            self.put_named(node, out, indent, allowance, level + 1)
+            self.ttw__put_named(node, out, indent, allowance, level + 1)
         elif node.kind in ("list", "tuple", "set", "frozenset"):
-            self.put_row(node, out, indent, allowance, level + 1)
+            self.ttw__put_row(node, out, indent, allowance, level + 1)
         elif len(node.items) == 0 or (node.kind == "OrderedDict" and len(node.items[0].items) == 0):
             out.append(node.shown)
         else:
-            self.put_collection(node, out, indent, allowance, level + 1)
+            self.ttw__put_collection(node, out, indent, allowance, level + 1)
 
-    def put_chunks(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_chunks(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         wrapped = 1 if level == 1 else 0
         width, spare = self._width - indent - wrapped, allowance + wrapped
         if node.kind == "bytes" and len(node.data) <= 4:
@@ -329,36 +329,38 @@ class PrettyPrinter:
         bare = len(chunks) < 2 and node.kind == "str"
         out.append(f"({text})" if wrapped == 1 and not bare else text if len(chunks) > 0 else node.shown)
 
-    def put_named(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_named(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         if node.kind == "dict":
-            out.append("{" + self.spaces())
-            self.put_entries(node.items, out, indent, allowance + 1, level)
+            out.append("{" + self.ttw__spaces())
+            self.ttw__put_entries(node.items, out, indent, allowance + 1, level)
             out.append("}")
             return
         name = node.shown.partition("(")[0].rpartition(".")[2]
         out.append(name + "(")
-        self.put_fields(node, out, indent + len(name) + 1, allowance, level)
+        self.ttw__put_fields(node, out, indent + len(name) + 1, allowance, level)
         out.append(")")
 
-    def put_entries(self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_entries(
+        self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int
+    ) -> None:
         inner = indent + self._indent_per_level
         for i in range(0, len(items), 2):
             last = i == len(items) - 2
-            key = self.short(items[i], level)
+            key = self.ttw__short(items[i], level)
             out.append(key + ": ")
-            self.put(items[i + 1], out, inner + len(key) + 2, allowance if last else 1, level)
+            self.ttw__put(items[i + 1], out, inner + len(key) + 2, allowance if last else 1, level)
             if not last:
                 out.append(",\n" + " " * inner)
 
-    def put_fields(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_fields(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         for i, name in enumerate(node.names):
             last = i == len(node.names) - 1
             out.append(name + "=")
-            self.put(node.items[i], out, indent + len(name) + 1, allowance if last else 1, level)
+            self.ttw__put(node.items[i], out, indent + len(name) + 1, allowance if last else 1, level)
             if not last:
                 out.append(",\n" + " " * indent)
 
-    def put_row(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_row(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         if len(node.items) == 0 and node.kind in ("set", "frozenset"):
             out.append(node.shown)
             return
@@ -370,12 +372,12 @@ class PrettyPrinter:
         elif node.kind == "frozenset":
             opening, closing = "frozenset({", "})"
         out.append(opening)
-        self.put_items(node.items, out, indent + len(opening) - 1, allowance + len(closing), level)
+        self.ttw__put_items(node.items, out, indent + len(opening) - 1, allowance + len(closing), level)
         out.append(closing)
 
-    def put_items(self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_items(self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         inner = indent + self._indent_per_level
-        out.append(self.spaces())
+        out.append(self.ttw__spaces())
         delimnl = ",\n" + " " * inner
         delim = ""
         width, max_width = self._width - inner + 1, self._width - inner + 1
@@ -384,7 +386,7 @@ class PrettyPrinter:
             if last:
                 width, max_width = width - allowance, max_width - allowance
             if self._compact:
-                shown = self.short(items[i], level)
+                shown = self.ttw__short(items[i], level)
                 size = len(shown) + 2
                 if width < size:
                     width = max_width
@@ -396,42 +398,42 @@ class PrettyPrinter:
                     continue
             out.append(delim)
             delim = delimnl
-            self.put(items[i], out, inner, allowance if last else 1, level)
+            self.ttw__put(items[i], out, inner, allowance if last else 1, level)
 
-    def put_collection(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_collection(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         inner = indent + len(node.kind) + 1
         out.append(node.kind + "(")
         if node.kind == "OrderedDict":
-            self.put(node.items[0], out, inner, allowance + 1, level)
+            self.ttw__put(node.items[0], out, inner, allowance + 1, level)
         elif node.kind == "Counter":
-            out.append("{" + self.spaces())
-            self.put_entries(node.items, out, inner, allowance + 2, level)
+            out.append("{" + self.ttw__spaces())
+            self.ttw__put_entries(node.items, out, inner, allowance + 2, level)
             out.append("}")
         elif node.kind == "defaultdict":
             factory = node.shown.partition("(")[2].partition(", {")[0]
-            out.append(f"{factory},\n{' ' * inner}{{{self.spaces()}")
-            self.put_entries(node.items, out, inner, allowance + 2, level)
+            out.append(f"{factory},\n{' ' * inner}{{{self.ttw__spaces()}")
+            self.ttw__put_entries(node.items, out, inner, allowance + 2, level)
             out.append("}")
         elif node.kind == "ChainMap":
-            self.put_maps(node.items, out, inner, allowance + 1, level)
+            self.ttw__put_maps(node.items, out, inner, allowance + 1, level)
         else:
-            self.put_deque(node, out, inner, allowance + 2, level)
+            self.ttw__put_deque(node, out, inner, allowance + 2, level)
         out.append(")")
 
-    def put_maps(self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_maps(self, items: list[Node], out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         for i in range(len(items)):
             last = i == len(items) - 1
-            self.put(items[i], out, indent, allowance if last else 1, level)
+            self.ttw__put(items[i], out, indent, allowance if last else 1, level)
             if not last:
                 out.append(",\n" + " " * indent)
 
-    def put_deque(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
+    def ttw__put_deque(self, node: Node, out: inout[list[str]], indent: int, allowance: int, level: int) -> None:
         limited = len(node.names) > 0
         out.append("[")
-        self.put_items(node.items, out, indent, 2 if limited else allowance, level)
+        self.ttw__put_items(node.items, out, indent, 2 if limited else allowance, level)
         out.append("]")
         if limited:
-            out.append(f",\n{' ' * indent}maxlen={self.number(node.names[0])}")
+            out.append(f",\n{' ' * indent}maxlen={self.ttw__number(node.names[0])}")
 
 
 def pformat(
@@ -483,7 +485,7 @@ def pp(
 
 
 def saferepr(value: T) -> str:
-    return PrettyPrinter().short(node_of(value, True), 0)
+    return PrettyPrinter().ttw__short(node_of(value, True), 0)
 
 
 def isreadable(value: T) -> bool:

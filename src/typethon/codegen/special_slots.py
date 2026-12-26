@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.exports import special_methods, walked_items
+from typethon.codegen.exports import shown_fields, special_methods, walked_items
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_calls import (
     Entry,
@@ -162,16 +162,18 @@ class Slots:
         return any(isinstance(t, BoxFnT) for t in reached_types(self.prog.classes, self.type))
 
     def shown_by_python(self) -> None:
-        names = ", ".join(f'"{name}"' for name in self.prog.classes[self.type.name].fields)
+        names = ", ".join(f'"{name}"' for name in shown_fields(self.prog.classes[self.type.name]))
         body = (
             f"static const char *const names[] = {{{names}}}; "
-            f'return tt_py_shown(self, "{self.type.name}", names, {self.field_items()});'
+            f'return tt_py_shown(self, "{self.type.name}", names, {self.shown_items()});'
         )
         self.slot("tp_repr", "PyObject *", "PyObject *self", body)
 
-    def field_items(self) -> str:
-        name = f"tt_py_items_{self.name}"
-        value, fields = value_of(self.type, "self"), self.prog.classes[self.type.name].fields
+    def shown_items(self) -> str:
+        return self.field_items("items", shown_fields(self.prog.classes[self.type.name]))
+
+    def field_items(self, label: str, fields: dict[str, Type]) -> str:
+        name, value = f"tt_py_{label}_{self.name}", value_of(self.type, "self")
         items = " ".join(
             f"if (ok) {{ PyObject *v = {to_python(ft, f'&{value}.f_{field}')}; ok = v != NULL; "
             f"if (ok) PyTuple_SET_ITEM(items, {k}, v); }}"
@@ -278,7 +280,7 @@ class Slots:
 
     def hash_of_fields(self) -> None:
         body = (
-            f"PyObject *items = {self.field_items()}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
+            f"PyObject *items = {self.shown_items()}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
             "Py_XDECREF(items); return h;"
         )
         self.slot("tp_hash", "Py_hash_t ", "PyObject *self", body)

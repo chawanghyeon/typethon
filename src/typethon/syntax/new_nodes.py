@@ -97,8 +97,9 @@ def with_return(node: ast.stmt, value: ast.expr) -> ast.FunctionDef:
     return node
 
 
-def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded(name, at), args, []), at)
+def called(name: str, args: list[ast.expr], at: ast.AST, **named: ast.expr) -> ast.Call:
+    keywords = [placed(ast.keyword(key, value), at) for key, value in named.items()]
+    return placed(ast.Call(loaded(name, at), args, keywords), at)
 
 
 def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:

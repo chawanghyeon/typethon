@@ -381,33 +381,33 @@ class Header:
         header_name: str | None = None,
         continuation_ws: str = " ",
     ) -> None:
-        self.charset: str = "us-ascii" if charset is None else charset_name(charset)
-        self.gap: str = continuation_ws
-        self.width: int = HEADER_WIDTH if maxlinelen is None else maxlinelen
-        self.used: int = 0 if header_name is None else len(header_name) + 2
-        self.chunks: list[tuple[str, str]] = []
+        self.ttw__charset: str = "us-ascii" if charset is None else charset_name(charset)
+        self.ttw__gap: str = continuation_ws
+        self.ttw__width: int = HEADER_WIDTH if maxlinelen is None else maxlinelen
+        self.ttw__used: int = 0 if header_name is None else len(header_name) + 2
+        self.ttw__chunks: list[tuple[str, str]] = []
         if s is not None:
             self.append(s)
 
-    def copied(self) -> Header:
-        made = Header(None, self.charset, self.width, None, self.gap)
-        made.used = self.used
-        for text, charset in self.chunks:
-            made.chunks.append((text, charset))
+    def ttw__copied(self) -> Header:
+        made = Header(None, self.ttw__charset, self.ttw__width, None, self.ttw__gap)
+        made.ttw__used = self.ttw__used
+        for text, charset in self.ttw__chunks:
+            made.ttw__chunks.append((text, charset))
         return made
 
     def append(self: inout[Self], s: str | bytes, charset: str | None = None) -> None:
-        name = self.charset if charset is None else charset_name(charset)
+        name = self.ttw__charset if charset is None else charset_name(charset)
         text = s if isinstance(s, str) else s.decode(name)
         if name == "us-ascii":
-            self.chunks.append((text, "us-ascii" if text.isascii() else "utf-8"))
+            self.ttw__chunks.append((text, "us-ascii" if text.isascii() else "utf-8"))
             return
         text.encode(name)
-        self.chunks.append((text, name))
+        self.ttw__chunks.append((text, name))
 
-    def joined(self) -> list[tuple[str, str]]:
+    def ttw__joined(self) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
-        for text, charset in self.chunks:
+        for text, charset in self.ttw__chunks:
             last = len(out) - 1
             if last >= 0 and out[last][1] == charset:
                 before = out[last][0]
@@ -420,7 +420,7 @@ class Header:
         out: list[str] = []
         before = "us-ascii"
         apart = False
-        for text, charset in self.joined():
+        for text, charset in self.ttw__joined():
             now = charset
             if len(out) > 0:
                 if before != "us-ascii":
@@ -439,12 +439,12 @@ class Header:
         return False
 
     def encode(self, splitchars: str = ";, \t", maxlinelen: int | None = None, linesep: str = "\n") -> str:
-        limit = self.width if maxlinelen is None else maxlinelen
-        out = HeaderLines(self.used, NO_LIMIT if limit == 0 else limit, self.gap, splitchars)
+        limit = self.ttw__width if maxlinelen is None else maxlinelen
+        out = HeaderLines(self.ttw__used, NO_LIMIT if limit == 0 else limit, self.ttw__gap, splitchars)
         before = "us-ascii"
         first = True
         apart = False
-        for text, charset in self.joined():
+        for text, charset in self.ttw__joined():
             if not first and needs_gap(before, charset, starts_apart(text), apart):
                 out.push(" ", "")
             first = False

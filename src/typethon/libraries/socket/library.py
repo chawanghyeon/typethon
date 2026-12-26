@@ -82,16 +82,16 @@ def asks_for(family: str) -> Callable[[ast.Call], bool]:
 
 def variant(method: str, form: str, position: int, parameter: str, *takes: TupleT) -> Variant:
     picked = Picked.TYPE if takes else Picked.TEXT
-    return Variant(f"{SOCKET}.{method}__{form}", position, parameter, picked, takes)
+    return Variant(f"{SOCKET}.${method}__{form}", position, parameter, picked, takes)
 
 
 VARIANTS = {
     f"{SOCKET}.connect": (variant("connect", "path", 0, "address"), variant("connect", "four", 0, "address", FOUR)),
     f"{SOCKET}.connect_ex": (variant("connect_ex", "path", 0, "address"),),
     f"{SOCKET}.bind": (variant("bind", "path", 0, "address"), variant("bind", "four", 0, "address", FOUR)),
-    f"{SOCKET}.setsockopt": (Variant(f"{SOCKET}.setsockopt__flag", 2, "value", Picked.TYPE, (BOOL,)),),
+    f"{SOCKET}.setsockopt": (Variant(f"{SOCKET}.$setsockopt__flag", 2, "value", Picked.TYPE, (BOOL,)),),
     f"{SOCKET}.sendto": (
-        Variant(f"{SOCKET}.sendto__flags", 1, "flags", Picked.TYPE, (INT,)),
+        Variant(f"{SOCKET}.$sendto__flags", 1, "flags", Picked.TYPE, (INT,)),
         variant("sendto", "path", 1, "address"),
     ),
 }

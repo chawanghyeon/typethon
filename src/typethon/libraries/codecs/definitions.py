@@ -144,16 +144,18 @@ class IncrementalDecoder:
 
 
 class StreamReaderWriter:
-    def __init__(self, stream: own[ttw__byte_file], encoding: str, codec: str, errors: str) -> None:
-        self.stream: ttw__byte_file = stream
-        self.encoding: str = encoding
-        self.codec: str = codec
-        self.errors: str = errors
-        self.kept: bytes = b""
-        self.text: str = ""
-        self.at: int = 0
-        self.lines: list[str] = []
-        self.line: int = 0
+    def __init__(
+        self, *, ttw__stream: own[ttw__byte_file], ttw__encoding: str, ttw__codec: str, ttw__errors: str
+    ) -> None:
+        self.stream: ttw__byte_file = ttw__stream
+        self.encoding: str = ttw__encoding
+        self.ttw__codec: str = ttw__codec
+        self.errors: str = ttw__errors
+        self.ttw__kept: bytes = b""
+        self.ttw__text: str = ""
+        self.ttw__at: int = 0
+        self.ttw__lines: list[str] = []
+        self.ttw__line: int = 0
 
     def __enter__(self) -> Self:
         return self
@@ -168,42 +170,42 @@ class StreamReaderWriter:
         self.stream.flush()
 
     def reset(self: inout[Self]) -> None:
-        self.kept = b""
-        self.text = ""
-        self.at = 0
-        self.lines = []
-        self.line = 0
+        self.ttw__kept = b""
+        self.ttw__text = ""
+        self.ttw__at = 0
+        self.ttw__lines = []
+        self.ttw__line = 0
 
     def seek(self: inout[Self], offset: int) -> None:
         self.stream.seek(offset)
         self.reset()
 
-    def load(self: inout[Self]) -> None:
-        ahead = self.text[self.at :] + "".join(self.lines[self.line :])
-        data = self.kept + self.stream.read()
-        size = whole_length(data, self.codec)
-        text = decoded_part(data, size, self.codec, self.errors)
+    def ttw__load(self: inout[Self]) -> None:
+        ahead = self.ttw__text[self.ttw__at :] + "".join(self.ttw__lines[self.ttw__line :])
+        data = self.ttw__kept + self.stream.read()
+        size = whole_length(data, self.ttw__codec)
+        text = decoded_part(data, size, self.ttw__codec, self.errors)
         self.reset()
-        self.kept = data[size:]
-        self.text = ahead + text
+        self.ttw__kept = data[size:]
+        self.ttw__text = ahead + text
 
     def read(self: inout[Self], size: int = -1) -> str:
-        if size < 0 or self.line < len(self.lines) or self.at + size > len(self.text):
-            self.load()
-        end = len(self.text) if size < 0 else min(len(self.text), self.at + size)
-        out = self.text[self.at : end]
-        self.at = end
+        if size < 0 or self.ttw__line < len(self.ttw__lines) or self.ttw__at + size > len(self.ttw__text):
+            self.ttw__load()
+        end = len(self.ttw__text) if size < 0 else min(len(self.ttw__text), self.ttw__at + size)
+        out = self.ttw__text[self.ttw__at : end]
+        self.ttw__at = end
         return out
 
     def readline(self: inout[Self]) -> str:
-        if self.line == len(self.lines):
-            self.load()
-            self.lines = self.text.splitlines(keepends=True)
-            self.text = ""
-        if self.line == len(self.lines):
+        if self.ttw__line == len(self.ttw__lines):
+            self.ttw__load()
+            self.ttw__lines = self.ttw__text.splitlines(keepends=True)
+            self.ttw__text = ""
+        if self.ttw__line == len(self.ttw__lines):
             return ""
-        self.line += 1
-        return self.lines[self.line - 1]
+        self.ttw__line += 1
+        return self.ttw__lines[self.ttw__line - 1]
 
     def readlines(self: inout[Self]) -> list[str]:
         return self.read().splitlines(keepends=True)
@@ -216,7 +218,7 @@ class StreamReaderWriter:
             yield line
 
     def write(self: inout[Self], data: str) -> None:
-        self.stream.write(encoded(data, self.codec, self.errors))
+        self.stream.write(encoded(data, self.ttw__codec, self.errors))
 
     def writelines(self: inout[Self], lines: list[str]) -> None:
         self.write("".join(lines))

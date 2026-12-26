@@ -74,8 +74,8 @@ def text_answer(name: str, spec: RouteSpec, media: str | None) -> str:
 
 
 def sent_response(name: str, merged: RouteSpec | None) -> str:
-    header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
-    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_given_status"
+    header = "tt_web_header_text(c, &v->f_headers.f_$names.data[i], &v->f_headers.f_$values.data[i]);"
+    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_$given_status"
     refused = f"if ({status}.has && {beyond_limit(f'{status}.val', C_INT, 'line')}) return; "
     json = merged is not None and merged.response_class == "JSONResponse"
     settled = (
@@ -83,13 +83,13 @@ def sent_response(name: str, merged: RouteSpec | None) -> str:
         if merged is not None
         else "if (c->answered) tt_web_reset(c); "
         f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
-        "c->live = v->f_live && v->f_body.len == 0; "
+        "c->live = v->f_$live && v->f_body.len == 0; "
         "tt_drop_bytes(&c->response->body); c->response->body = tt_bytes_new(v->f_body.ptr, v->f_body.len);"
     )
     skipped = "if (c->direct) return; " if merged is not None else ""
     return (
         f"static void tt_web_{name}({params}) {{ tt_web_ctx *c = tt_web_of(request); {skipped}{refused}{settled} "
-        f"for (int64_t i = 0; i < v->f_headers.f_names.len; i++) {header} }}"
+        f"for (int64_t i = 0; i < v->f_headers.f_$names.len; i++) {header} }}"
     )
 
 

@@ -7,13 +7,12 @@ from functools import cache
 from importlib.resources import files
 
 from typethon.middle.library import QUALIFIER, Library
-from typethon.middle.natives import renamed
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import placed
+from typethon.syntax.made_names import renamed
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 
-SIBLINGS = ("__mapping", "__same", "__maybe")
 SHARED = "typethon.libraries."
 HOST_VALUES: Mapping[str, int | str] = {"PYTHON": PYTHON, "PYTHON_VERSION": platform.python_version()}
 
@@ -90,12 +89,3 @@ def provided(library: Library, module: str) -> tuple[str, ...]:
     exports = [n for n in read(library, module).exports if QUALIFIER not in n and n not in library.imported_from]
     named = [n for n in exports if library.since.get(n, (0, 0)) <= sys.version_info]
     return tuple(dict.fromkeys((*named, *library.only_as)))
-
-
-def qualified(library: Library, module: str) -> tuple[str, ...]:
-    return tuple(name for name in read(library, module).exports if QUALIFIER in name)
-
-
-def sibling_of(name: str) -> tuple[str, str]:
-    suffix = next((s for s in SIBLINGS if name.endswith(s)), "")
-    return name.removesuffix(suffix), suffix

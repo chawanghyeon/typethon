@@ -87,12 +87,12 @@ class TreeForms(Transformer):
         return made
 
     def children_of(self, owner: ast.expr, at: ast.expr) -> ast.Call:
-        made = called_method(copied(owner), "spots_here", [], at)
+        made = called_method(copied(owner), "$spots_here", [], at)
         write_as(made, at)
         return made
 
     def at_spot(self, owner: ast.expr, spot: ast.expr, at: ast.expr) -> ast.Call:
-        made = called_method(copied(owner), "at_spot", [spot], at)
+        made = called_method(copied(owner), "$at_spot", [spot], at)
         write_as(made, at)
         return made
 
@@ -149,7 +149,7 @@ class TreeForms(Transformer):
             node.args = [self.spots(given, owner)]
             return node
         if calls_builtin(node, "next") and len(node.args) == 2 and is_none(node.args[1]) and self.reusable(owner):
-            made = called_method(copied(owner), "first_of", [self.spots(given, owner)], node)
+            made = called_method(copied(owner), "$first_of", [self.spots(given, owner)], node)
             write_as(made, node)
             return made
         return None
@@ -168,7 +168,7 @@ class TreeForms(Transformer):
             source = argument(node, 0, "source")
             if source is None or not self.holders.gives_stream(source):
                 return None
-            made = called_method(node.func, "text", [called_method(source, "read", [], source)], node)
+            made = called_method(node.func, "$text", [called_method(source, "read", [], source)], node)
             write_as(made, node)
             return made
         owner = called_on(node, "write")
@@ -181,10 +181,10 @@ class TreeForms(Transformer):
     def written_into(self, node: ast.Call, owner: ast.expr, file: ast.expr) -> ast.expr:
         is_text = (string_literal_of(argument(node, 1, "encoding")) or "").lower() == UNICODE
         args, keywords = without_argument(node, 0, "file_or_filename")
-        given = placed(ast.Call(part_of(owner, "written_bytes", node), args, keywords), node)
+        given = placed(ast.Call(part_of(owner, "$written_bytes", node), args, keywords), node)
         if is_text:
             args, keywords = without_argument(given, 0, "encoding")
-            given = placed(ast.Call(part_of(owner, "written_text", node), args, keywords), node)
+            given = placed(ast.Call(part_of(owner, "$written_text", node), args, keywords), node)
         write_as(given, node)
         made = called_method(file, "write", [given], node)
         write_as(made, node)
@@ -214,8 +214,8 @@ class TreeForms(Transformer):
         if owner is None or taken is None or not self.holders.gives_element(owner):
             return node
         name = self.fresh("number", taken)
-        number = assigning(name, part_of(taken, "number", taken), taken)
-        removed = called_method(owner, "remove_number", [loaded(name, taken)], node.value)
+        number = assigning(name, part_of(taken, "$number", taken), taken)
+        removed = called_method(owner, "$remove_number", [loaded(name, taken)], node.value)
         write_as(removed, node.value)
         return [number, placed(ast.Expr(removed), node)]
 

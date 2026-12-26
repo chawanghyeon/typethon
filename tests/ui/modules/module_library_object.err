@@ -1,0 +1,8 @@
+error[invalid-export]: `Pattern` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+  --> module_library_object.py:11:1
+   |
+11 | def words() -> re.Pattern[str]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep it inside the module, and pass the text, the numbers or the list it stands for across
+
+1 error

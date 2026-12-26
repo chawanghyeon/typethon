@@ -231,19 +231,19 @@ def last_status(wire: WireBody) -> tuple[str, int, str]:
 
 
 def will_close(headers: HTTPMessage, old: bool) -> bool:
-    kept = headers.get__text("connection", "").lower()
+    kept = headers.ttw__get__text("connection", "").lower()
     if not old:
         return "close" in kept
-    if headers.get__text("keep-alive", "") != "" or "keep-alive" in kept:
+    if headers.ttw__get__text("keep-alive", "") != "" or "keep-alive" in kept:
         return False
-    return "keep-alive" not in headers.get__text("proxy-connection", "").lower()
+    return "keep-alive" not in headers.ttw__get__text("proxy-connection", "").lower()
 
 
 def body_length(headers: HTTPMessage, status: int, method: str) -> int:
     if status in (204, 304) or status < 200 or method == "HEAD":
         return 0
-    given = headers.get__text("content-length", "")
-    if given == "" or headers.get__text("transfer-encoding", "").lower() == "chunked":
+    given = headers.ttw__get__text("content-length", "")
+    if given == "" or headers.ttw__get__text("transfer-encoding", "").lower() == "chunked":
         return UNKNOWN
     try:
         return max(int(given), UNKNOWN)
@@ -256,14 +256,21 @@ def read_answer(wire: own[WireBody], method: str) -> tuple[HTTPResponse, bool]:
     old = version in ("HTTP/1.0", "HTTP/0.9")
     if not old and not version.startswith("HTTP/1."):
         raise UnknownProtocol(version)
-    headers = HTTPMessage(header_pairs(wire.header_lines()))
-    chunked = headers.get__text("transfer-encoding", "").lower() == "chunked"
+    headers = HTTPMessage(ttw__held=header_pairs(wire.header_lines()))
+    chunked = headers.ttw__get__text("transfer-encoding", "").lower() == "chunked"
     left = body_length(headers, status, method)
     closes = will_close(headers, old) or (left < 0 and not chunked)
     wire.chunked = chunked and method != "HEAD"
     wire.left = left
-    answer = HTTPResponse(status, reason, headers, b"", "", left >= 0)
-    answer.steps = wire_steps(wire)
+    answer = HTTPResponse(
+        ttw__status=status,
+        ttw__reason=reason,
+        ttw__headers=headers,
+        ttw__content=b"",
+        ttw__url="",
+        ttw__sized=left >= 0,
+    )
+    answer.ttw__steps = wire_steps(wire)
     return answer, closes
 
 
@@ -383,8 +390,8 @@ def body_bytes(body: str | bytes | None) -> bytes:
 def kept_context(context: SSLContext | None) -> SSLContext:
     made = create_default_context()
     if context is not None:
-        made.names = context.names
-        made.mode = context.mode
+        made.ttw__names = context.ttw__names
+        made.ttw__mode = context.ttw__mode
     return made
 
 
@@ -401,9 +408,9 @@ class HTTPConnection:
         self.timeout: int | float | None = timeout
         self.blocksize: int = blocksize
         self.sock: socket | None = None
-        self.state: str = IDLE
-        self.method: str = ""
-        self.pending: int = 0
+        self.ttw__state: str = IDLE
+        self.ttw__method: str = ""
+        self.ttw__pending: int = 0
 
     def connect(self: inout[Self]) -> None:
         made = create_connection((self.host, self.port), self.timeout)
@@ -411,10 +418,10 @@ class HTTPConnection:
         self.sock = made
 
     def close(self: inout[Self]) -> None:
-        self.state = IDLE
+        self.ttw__state = IDLE
         self.sock = None
-        ttw__native_socket_close(self.pending)
-        self.pending = 0
+        ttw__native_socket_close(self.ttw__pending)
+        self.ttw__pending = 0
 
     def send(self: inout[Self], data: bytes) -> None:
         if self.sock is None:
@@ -425,11 +432,11 @@ class HTTPConnection:
     def request(
         self: inout[Self], method: str, url: str, body: str | bytes | None = None, headers: dict[str, str] = {}
     ) -> None:
-        if self.state != IDLE:
-            raise CannotSendRequest(self.state)
-        self.state = STARTED
+        if self.ttw__state != IDLE:
+            raise CannotSendRequest(self.ttw__state)
+        self.ttw__state = STARTED
         check_method(method)
-        self.method = method
+        self.ttw__method = method
         place = "/" if url == "" else url
         check_place(place)
         given = {name.lower() for name in headers}
@@ -444,30 +451,30 @@ class HTTPConnection:
         for name, value in headers.items():
             lines.append(field(name, value))
         data = body_bytes(body)
-        self.state = SENT
+        self.ttw__state = SENT
         self.send(b"\r\n".join(lines) + b"\r\n\r\n")
         if data != b"":
             self.send(data)
 
-    def shared_number(self) -> int:
+    def ttw__shared_number(self) -> int:
         if self.sock is None:
             raise AttributeError("'NoneType' object has no attribute 'makefile'")
-        return ttw__native_socket_share(self.sock.number)
+        return ttw__native_socket_share(self.sock.ttw__number)
 
     def getresponse(self: inout[Self]) -> HTTPResponse:
-        if self.state != SENT or ttw__native_socket_fd(self.pending) >= 0:
-            raise ResponseNotReady(self.state)
-        number = self.shared_number()
+        if self.ttw__state != SENT or ttw__native_socket_fd(self.ttw__pending) >= 0:
+            raise ResponseNotReady(self.ttw__state)
+        number = self.ttw__shared_number()
         try:
-            answer, closes = read_answer(WireBody(number), self.method)
+            answer, closes = read_answer(WireBody(number), self.ttw__method)
         except ConnectionError:
             self.close()
             raise
-        self.state = IDLE
+        self.ttw__state = IDLE
         if closes:
             self.close()
         else:
-            self.pending = number
+            self.ttw__pending = number
         return answer
 
 
@@ -485,12 +492,12 @@ class HTTPSConnection(HTTPConnection):
     ) -> None:
         name, number = host_and_port(host, port, HTTPS_PORT)
         super().__init__(name, number, timeout, blocksize=blocksize)
-        self.context: SSLContext = kept_context(context)
+        self.ttw__context: SSLContext = kept_context(context)
 
     def connect(self: inout[Self]) -> None:
         super().connect()
         if self.sock is not None:
-            wrapped = self.context.wrap_socket(self.sock, server_hostname=self.host)
+            wrapped = self.ttw__context.wrap_socket(self.sock, server_hostname=self.host)
             self.sock = wrapped
 
 

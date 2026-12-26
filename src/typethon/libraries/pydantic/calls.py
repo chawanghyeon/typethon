@@ -20,7 +20,7 @@ from typethon.syntax.expressions import string_literal
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer, walk
 
-RAW = "model_raw"
+RAW = "$model_raw"
 SCHEMA_MARK = "\x04schema\x04"
 SCHEMA_MODES = ("validation", "serialization")
 KEY_CALLS = ("list", "sorted", "set", "tuple", "len")

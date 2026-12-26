@@ -139,31 +139,31 @@ def rows_of(lines: list[str], dialect: own[Dialect]) -> Rows:
 
 class Reader:
     def __init__(self, lines: list[str], dialect: own[Dialect]) -> None:
-        self.found: Rows = rows_of(lines, dialect)
-        self.at: int = 0
+        self.ttw__found: Rows = rows_of(lines, dialect)
+        self.ttw__at: int = 0
         self.line_num: int = 0
 
-    def more(self) -> bool:
-        return len(self.found.rows) > 0
+    def ttw__more(self) -> bool:
+        return len(self.ttw__found.rows) > 0
 
-    def following(self: inout[Self]) -> list[str]:
-        if len(self.found.rows) == 0:
+    def ttw__following(self: inout[Self]) -> list[str]:
+        if len(self.ttw__found.rows) == 0:
             raise StopIteration
-        row = self.found.rows.pop()
-        self.line_num = self.found.ends[self.at]
-        self.at += 1
-        if self.at - 1 in self.found.bad:
-            raise Error(self.found.bad[self.at - 1])
+        row = self.ttw__found.rows.pop()
+        self.line_num = self.ttw__found.ends[self.ttw__at]
+        self.ttw__at += 1
+        if self.ttw__at - 1 in self.ttw__found.bad:
+            raise Error(self.ttw__found.bad[self.ttw__at - 1])
         return row
 
-    def step(self: inout[Self]) -> list[str] | None:
-        if len(self.found.rows) == 0:
+    def ttw__step(self: inout[Self]) -> list[str] | None:
+        if len(self.ttw__found.rows) == 0:
             return None
-        return self.following()
+        return self.ttw__following()
 
     def __iter__(self: inout[Self]) -> Iterator[list[str]]:
-        while self.more():
-            yield self.following()
+        while self.ttw__more():
+            yield self.ttw__following()
 
 
 def reader__numbered(  # noqa: PLR0913
@@ -189,8 +189,8 @@ def reader(  # noqa: PLR0913
 ) -> Iterator[list[str]]:
     d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n", strict)
     found = Reader(lines, d)
-    while found.more():
-        yield found.following()
+    while found.ttw__more():
+        yield found.ttw__following()
 
 
 class DictReader:
@@ -208,70 +208,70 @@ class DictReader:
     ) -> None:
         d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n", strict)
         self.reader: Reader = Reader(lines, d)
-        self.names: list[str] = []
+        self.ttw__names: list[str] = []
         self.line_num: int = 0
         self.restval: str | None = restval
         if fieldnames is not None:
             for name in fieldnames:
-                self.names.append(name)
-        elif self.reader.more():
-            for name in self.reader.following():
-                self.names.append(name)
+                self.ttw__names.append(name)
+        elif self.reader.ttw__more():
+            for name in self.reader.ttw__following():
+                self.ttw__names.append(name)
 
     @property
     def fieldnames(self) -> list[str]:
-        return [name for name in self.names]
+        return [name for name in self.ttw__names]
 
-    def header(self: inout[Self]) -> list[str]:
+    def ttw__header(self: inout[Self]) -> list[str]:
         self.line_num = self.reader.line_num
-        return [name for name in self.names]
+        return [name for name in self.ttw__names]
 
-    def entry(self, row: list[str]) -> dict[str, str]:
+    def ttw__entry(self, row: list[str]) -> dict[str, str]:
         out: dict[str, str] = {}
-        count = len(self.names)
+        count = len(self.ttw__names)
         if len(row) > count:
             raise Error(f"a row has {len(row)} values for {count} field names")
         for j in range(count):
             if j < len(row):
-                out[self.names[j]] = row[j]
+                out[self.ttw__names[j]] = row[j]
                 continue
             fill = self.restval
             if fill is None:
                 raise Error(f"a row has {len(row)} values for {count} field names and DictReader has no restval")
-            out[self.names[j]] = fill
+            out[self.ttw__names[j]] = fill
         return out
 
-    def more(self: inout[Self]) -> bool:
+    def ttw__more(self: inout[Self]) -> bool:
         if self.line_num == 0:
             self.line_num = self.reader.line_num
-        for row in self.reader.found.rows:
+        for row in self.reader.ttw__found.rows:
             if len(row) > 0:
                 return True
-        if self.reader.more():
-            self.reader.following()
+        if self.reader.ttw__more():
+            self.reader.ttw__following()
             self.line_num = self.reader.line_num
-        while self.reader.more():
-            self.reader.following()
+        while self.reader.ttw__more():
+            self.reader.ttw__following()
         return False
 
-    def following(self: inout[Self]) -> dict[str, str]:
-        if not self.more():
+    def ttw__following(self: inout[Self]) -> dict[str, str]:
+        if not self.ttw__more():
             raise StopIteration
-        row = self.reader.following()
+        row = self.reader.ttw__following()
         self.line_num = self.reader.line_num
         while len(row) == 0:
-            row = self.reader.following()
+            row = self.reader.ttw__following()
         self.line_num = self.reader.line_num
-        return self.entry(row)
+        return self.ttw__entry(row)
 
-    def step(self: inout[Self]) -> dict[str, str] | None:
-        if not self.more():
+    def ttw__step(self: inout[Self]) -> dict[str, str] | None:
+        if not self.ttw__more():
             return None
-        return self.following()
+        return self.ttw__following()
 
     def __iter__(self: inout[Self]) -> Iterator[dict[str, str]]:
-        while self.more():
-            yield self.following()
+        while self.ttw__more():
+            yield self.ttw__following()
 
 
 class Writer:
@@ -279,7 +279,7 @@ class Writer:
         self.dialect: Dialect = dialect
         self.fieldnames: list[str] = [name for name in fieldnames]
         self.restval: str = restval
-        self.ignore_extras: bool = ignore_extras
+        self.ttw__ignore_extras: bool = ignore_extras
 
     def __reduce__(self) -> NoReturn:
         raise TypeError("cannot pickle '_csv.writer' object")
@@ -360,7 +360,7 @@ def writer__cell(x: T | None) -> str:
 
 
 def writer__dict(w: Writer, row: dict[str, str]) -> str:
-    if not w.ignore_extras:
+    if not w.ttw__ignore_extras:
         extra = [key for key in row if key not in w.fieldnames]
         if len(extra) > 0:
             raise ValueError("dict contains fields not in fieldnames: " + ", ".join([repr(key) for key in extra]))

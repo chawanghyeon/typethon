@@ -63,11 +63,11 @@ BUFFERS = (BYTES, ClassT(NAME))
 KINDS = {"bytes": BUFFERS, "size": (INT,), "text": (STR,)}
 MADE = internal_name(MODULE, f"{MODULE}{QUALIFIER}of")
 VARIANTS = {
-    **{f"{NAME}.{name}": (taking(f"{NAME}.{other}_bytes", "other", BYTES),) for name, other in COMPARED.items()},
+    **{f"{NAME}.{name}": (taking(f"{NAME}.${other}_bytes", "other", BYTES),) for name, other in COMPARED.items()},
     MADE: tuple(taking(f"{MADE}_{kind}", "source", *types) for kind, types in KINDS.items()),
-    f"{NAME}.extend": (taking(f"{NAME}.extend_bytes", "items", *BUFFERS),),
-    f"{NAME}.__contains__": (taking(f"{NAME}.contains_bytes", "value", *BUFFERS),),
-    f"{NAME}.$setitem__": (taking(f"{NAME}.set_slice", "value", *BUFFERS),),
+    f"{NAME}.extend": (taking(f"{NAME}.$extend_bytes", "items", *BUFFERS),),
+    f"{NAME}.__contains__": (taking(f"{NAME}.$contains_bytes", "value", *BUFFERS),),
+    f"{NAME}.$setitem__": (taking(f"{NAME}.$set_slice", "value", *BUFFERS),),
 }
 
 
@@ -97,7 +97,7 @@ LIBRARY = Library(
     derived={name: changing(name) for name in CHANGES},
     headers=(Header(BUFFER),),
     forms=BufferForms,
-    contained={MODULE: "data"},
-    class_rules={NAME: ClassRules(twin=TWIN, reads_as="data")},
+    contained={MODULE: "$data"},
+    class_rules={NAME: ClassRules(twin=TWIN, reads_as="$data")},
     stages=(Stage(Phase.WRITTEN, import_buffer),),
 )

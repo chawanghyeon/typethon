@@ -35,12 +35,13 @@ from typethon.libraries.pydantic.fields import (
     typed_validators,
 )
 from typethon.libraries.re.regex_compile import Regex, compile_regex
-from typethon.middle.natives import Native, indented, renamed
+from typethon.middle.natives import Native, indented
 from typethon.middle.types import BOOL, INT, STR
 from typethon.syntax.annotation_parts import generic_name, immutable, parameter_type, subscripts
 from typethon.syntax.astutil import placed, relocated, tree_text
 from typethon.syntax.calls import empty_set
 from typethon.syntax.contracts import OWN, mode_of
+from typethon.syntax.made_names import parsed as parsed_module
 from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.scopes import hide_locals
 from typethon.syntax.statements import is_docstring
@@ -82,23 +83,21 @@ NUMBER_ORDER = (
 )
 CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
-GIVEN = "model_given"
-KEY = "model_key_"
-FILL_FIELD, FILL_GIVEN = "model_with_", "model_updated"
+GIVEN = "$model_given"
+KEY = "$model_key_"
+FILL_FIELD, FILL_GIVEN = "$model_with_", "$model_updated"
 NATIVES = {
     "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
     "model_notes": (Native((), STR, "tt_model_notes", (MODELS,)),),
     **DETAILS,
 }
 NOTES_APART = r"\x1d\x1e"
-SET_FIELD = "model_set"
+SET_FIELD = "$model_set"
 S = TypeVar("S", bound=ast.stmt)
 
 
 def support(text: str, at: ast.AST) -> list[ast.stmt]:
-    tree = ast.parse(text)
-    for node in walk(tree):
-        renamed(node)
+    tree = parsed_module(text)
     hide_locals(tree)
     return [relocated(node, at) for node in tree.body]
 
@@ -383,8 +382,8 @@ def raw_input(v: Validator, stage: str) -> str:
 
 def raw_lines(decl: ModelDecl, f: FieldDecl, index: int, source: str) -> list[str]:
     raws, mark, stage = raw_validators(decl, f.name), f"_mark{index}", f"_raw{index}_"
-    inputs = [replace(f, given=f"ttw__native_json_kind({stage}{k}.tree)") for k in range(len(raws) + 1)]
-    shown = [f"ttw__native_json_shown({stage}{k}.tree)" for k in range(len(raws) + 1)]
+    inputs = [replace(f, given=f"ttw__native_json_kind({stage}{k}.ttw__tree)") for k in range(len(raws) + 1)]
+    shown = [f"ttw__native_json_shown({stage}{k}.ttw__tree)" for k in range(len(raws) + 1)]
     kept, last, note = tree_text(f.annotation), len(raws), f"_note{index}"
     lines = [f"{stage}0: JsonValue = {source}"]
     lines += [f'{stage}{k}: JsonValue = ttw__json_held("null")' for k in range(1, last + 1)]
@@ -516,9 +515,7 @@ def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
 
 
 def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
-    tree = ast.parse("\n".join(lines))
-    for node in walk(tree):
-        renamed(node)
+    tree = parsed_module("\n".join(lines))
     return [relocated(s, at) for s in tree.body]
 
 
@@ -536,7 +533,7 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     listed += [extra_parameter()] if allows(decl) else []
     words = flag_words(GIVEN, len(decl.fields)) if needs_given(decl) else []
     given = [*(f"{word}: int = -1" for word in words), *key_parameters(decl)]
-    params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
+    params = ", ".join([*listed, *given, *(["$model_raw: bool = False"] if raw else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
     )
@@ -559,7 +556,7 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
 def unchecked(checks: list[ast.stmt], at: ast.AST) -> list[ast.stmt]:
     if not checks:
         return []
-    [guard] = statements(["if not model_raw:\n    pass"], at)
+    [guard] = statements(["if not $model_raw:\n    pass"], at)
     assert isinstance(guard, ast.If)
     guard.body = checks
     return [guard]

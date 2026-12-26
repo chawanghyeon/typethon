@@ -180,6 +180,21 @@ def indent(lines: list[str], by: int = 4) -> list[str]:
     return [" " * by + line for line in lines]
 
 
+def namespace_lines(name: str, fields: list[tuple[str, str]]) -> list[str]:
+    params = ", ".join(f"v{n}: own[{ann}]" for n, (_, ann) in enumerate(fields))
+    shown = ", ".join(f"{field}={{self.{field}!r}}" for field, _ in fields)
+    same = " and ".join([f"isinstance(other, {name})", *(f"self.{field} == other.{field}" for field, _ in fields)])
+    return [
+        f"class {name}:",
+        *([f"    def __init__(self, {params}) -> None:"] if fields else []),
+        *(f"        self.{field}: {ann} = v{n}" for n, (field, ann) in enumerate(fields)),
+        "    def __repr__(self) -> str:",
+        f'        return f"Namespace({shown})"',
+        "    def __eq__(self, other: object) -> bool:",
+        f"        return {same}",
+    ]
+
+
 class Builder:
     def __init__(self, found: Collected, taken: set[str], runs: bool) -> None:
         self.found = found
@@ -596,7 +611,7 @@ class Builder:
                 f'with the other name and `metavar="{name}"`',
             )
         if found is None:
-            found = Dest(f"_argp_{name}_{len(fits)}", segment.ann)
+            found = Dest(f"$argp_{name}_{len(fits)}", segment.ann)
             first.others.append(found)
         found.ann = wide
         found.segments.append(segment)
@@ -708,8 +723,7 @@ class Builder:
 
     def build_source(self, root: int, namespace: str, dests: dict[str, Dest]) -> list[str]:
         held = [part for dest in dests.values() for part in [dest, *dest.others]]
-        lines = ["@dataclass", f"class {namespace}:"]
-        lines += [f"    {d.name}: {d.ann}" for d in held] or ["    pass"]
+        lines = namespace_lines(namespace, [(d.name, d.ann) for d in held])
         lines += ["", "", f"def _argp_build_{root}(run: _argp_Run) -> {namespace}:"]
         for n, dest in enumerate(held):
             ann = optional(dest.ann) if dest.needed() else dest.ann

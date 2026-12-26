@@ -70,7 +70,7 @@ class TemporaryDirectory:
         ignore_cleanup_errors: bool = False,
     ) -> None:
         self.name: str = mkdtemp(suffix, prefix, dir)
-        self.ignore: bool = ignore_cleanup_errors
+        self.ttw__ignore: bool = ignore_cleanup_errors
 
     def __enter__(self) -> str:
         return self.name
@@ -80,95 +80,95 @@ class TemporaryDirectory:
 
     def cleanup(self) -> None:
         if ttw__native_fs_kind(self.name, False) != 0:
-            ttw__native_fs_rmtree(self.name, self.ignore)
+            ttw__native_fs_rmtree(self.name, self.ttw__ignore)
 
 
 class BytesFile(Generic[N]):
     def __init__(self, fd: int, name: own[N], path: str, mode: str) -> None:
-        self.fd: int = fd
+        self.ttw__fd: int = fd
         self.name: N = name
-        self.path: str = path
-        self.reads: bool = "r" in mode or "+" in mode
-        self.writes: bool = "r" not in mode or "+" in mode
-        self.shut: bool = False
-        self.pos: int = 0
-        self.ahead: bytes = b""
-        self.start: int = 0
-        self.pending: list[bytes] = []
-        self.held: int = 0
+        self.ttw__path: str = path
+        self.ttw__reads: bool = "r" in mode or "+" in mode
+        self.ttw__writes: bool = "r" not in mode or "+" in mode
+        self.ttw__shut: bool = False
+        self.ttw__pos: int = 0
+        self.ttw__ahead: bytes = b""
+        self.ttw__start: int = 0
+        self.ttw__pending: list[bytes] = []
+        self.ttw__held: int = 0
 
     @property
     def closed(self) -> bool:
-        return self.shut
+        return self.ttw__shut
 
-    def check(self, doing: str) -> None:
-        if self.shut:
+    def ttw__check(self, doing: str) -> None:
+        if self.ttw__shut:
             raise ValueError(doing)
 
-    def release(self) -> None:
+    def ttw__release(self) -> None:
         try:
-            if self.held > 0:
-                ttw__native_fs_fd_write(self.fd, b"".join(self.pending), self.pos - self.held)
+            if self.ttw__held > 0:
+                ttw__native_fs_fd_write(self.ttw__fd, b"".join(self.ttw__pending), self.ttw__pos - self.ttw__held)
         finally:
-            ttw__native_fs_fd_close(self.fd)
-            if self.path != "":
-                ttw__native_fs_unlink(self.path)
+            ttw__native_fs_fd_close(self.ttw__fd)
+            if self.ttw__path != "":
+                ttw__native_fs_unlink(self.ttw__path)
 
     def close(self: inout[Self]) -> None:
-        if not self.shut:
-            self.shut = True
-            self.release()
+        if not self.ttw__shut:
+            self.ttw__shut = True
+            self.ttw__release()
 
     def __enter__(self) -> Self:
-        self.check(CLOSED)
+        self.ttw__check(CLOSED)
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     def __del__(self) -> None:
-        if not self.shut:
+        if not self.ttw__shut:
             try:
-                self.release()
+                self.ttw__release()
             except OSError:
                 pass
 
     def readable(self) -> bool:
-        self.check(CLOSED)
-        return self.reads
+        self.ttw__check(CLOSED)
+        return self.ttw__reads
 
     def writable(self) -> bool:
-        self.check(CLOSED)
-        return self.writes
+        self.ttw__check(CLOSED)
+        return self.ttw__writes
 
     def seekable(self) -> bool:
-        self.check(CLOSED)
+        self.ttw__check(CLOSED)
         return True
 
     def isatty(self) -> bool:
-        self.check(CLOSED)
+        self.ttw__check(CLOSED)
         return False
 
     def fileno(self) -> int:
-        self.check("I/O operation on closed file")
-        return self.fd
+        self.ttw__check("I/O operation on closed file")
+        return self.ttw__fd
 
     def flush(self: inout[Self]) -> None:
-        self.check("flush of closed file")
-        if self.held > 0:
-            ttw__native_fs_fd_write(self.fd, b"".join(self.pending), self.pos - self.held)
-            self.pending = []
-            self.held = 0
+        self.ttw__check("flush of closed file")
+        if self.ttw__held > 0:
+            ttw__native_fs_fd_write(self.ttw__fd, b"".join(self.ttw__pending), self.ttw__pos - self.ttw__held)
+            self.ttw__pending = []
+            self.ttw__held = 0
 
     def write(self: inout[Self], s: bytes) -> int:
-        if not self.writes:
+        if not self.ttw__writes:
             raise OSError("write")
-        self.check("write to closed file")
-        self.ahead = b""
-        self.pending.append(s)
-        self.held += len(s)
-        self.pos += len(s)
-        if self.held >= BLOCK:
+        self.ttw__check("write to closed file")
+        self.ttw__ahead = b""
+        self.ttw__pending.append(s)
+        self.ttw__held += len(s)
+        self.ttw__pos += len(s)
+        if self.ttw__held >= BLOCK:
             self.flush()
         return len(s)
 
@@ -176,59 +176,59 @@ class BytesFile(Generic[N]):
         for line in lines:
             self.write(line)
 
-    def left(self: inout[Self]) -> int:
+    def ttw__left(self: inout[Self]) -> int:
         self.flush()
-        return max(0, ttw__native_fs_fd_size(self.fd) - self.pos)
+        return max(0, ttw__native_fs_fd_size(self.ttw__fd) - self.ttw__pos)
 
-    def look(self: inout[Self], least: int) -> int:
+    def ttw__look(self: inout[Self], least: int) -> int:
         self.flush()
-        at = self.pos - self.start
-        have = max(0, len(self.ahead) - at)
+        at = self.ttw__pos - self.ttw__start
+        have = max(0, len(self.ttw__ahead) - at)
         if have >= least:
             return at
-        parts = [self.ahead[at:]] if have > 0 else []
+        parts = [self.ttw__ahead[at:]] if have > 0 else []
         while have < least:
-            got = ttw__native_fs_fd_read(self.fd, max(least - have, BLOCK), self.pos + have)
+            got = ttw__native_fs_fd_read(self.ttw__fd, max(least - have, BLOCK), self.ttw__pos + have)
             if len(got) == 0:
                 break
             parts.append(got)
             have += len(got)
-        self.ahead = b"".join(parts)
-        self.start = self.pos
+        self.ttw__ahead = b"".join(parts)
+        self.ttw__start = self.ttw__pos
         return 0
 
-    def take(self: inout[Self], at: int, end: int) -> bytes:
-        out = self.ahead[at:end]
-        self.pos += len(out)
+    def ttw__take(self: inout[Self], at: int, end: int) -> bytes:
+        out = self.ttw__ahead[at:end]
+        self.ttw__pos += len(out)
         return out
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
-        if not self.reads:
+        if not self.ttw__reads:
             raise OSError("read")
-        self.check("read of closed file")
-        most = self.left()
+        self.ttw__check("read of closed file")
+        most = self.ttw__left()
         if size is not None and size < -1:
             raise ValueError("read length must be non-negative or -1")
         if size is not None and size >= 0:
             most = min(size, most)
-        at = self.look(most)
-        return self.take(at, at + most)
+        at = self.ttw__look(most)
+        return self.ttw__take(at, at + most)
 
     def readline(self: inout[Self], size: int | None = None) -> bytes:
-        if not self.reads:
+        if not self.ttw__reads:
             raise OSError("read")
-        self.check("readline of closed file")
+        self.ttw__check("readline of closed file")
         least = 1
-        at = self.look(least)
-        found = self.ahead.find(b"\n", at)
-        while found < 0 and len(self.ahead) - at >= least:
-            least = (len(self.ahead) - at) * 2
-            at = self.look(least)
-            found = self.ahead.find(b"\n", at)
-        end = found + 1 if found >= 0 else len(self.ahead)
+        at = self.ttw__look(least)
+        found = self.ttw__ahead.find(b"\n", at)
+        while found < 0 and len(self.ttw__ahead) - at >= least:
+            least = (len(self.ttw__ahead) - at) * 2
+            at = self.ttw__look(least)
+            found = self.ttw__ahead.find(b"\n", at)
+        end = found + 1 if found >= 0 else len(self.ttw__ahead)
         if size is not None and size >= 0:
             end = min(end, at + size)
-        return self.take(at, end)
+        return self.ttw__take(at, end)
 
     def readlines(self: inout[Self]) -> list[bytes]:
         out: list[bytes] = []
@@ -245,39 +245,39 @@ class BytesFile(Generic[N]):
             line = self.readline()
 
     def tell(self: inout[Self]) -> int:
-        self.check("I/O operation on closed file")
-        return self.pos
+        self.ttw__check("I/O operation on closed file")
+        return self.ttw__pos
 
-    def back(self: inout[Self], n: int) -> None:
-        self.pos -= n
+    def ttw__back(self: inout[Self], n: int) -> None:
+        self.ttw__pos -= n
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        self.check("seek of closed file")
+        self.ttw__check("seek of closed file")
         if whence < 0 or whence > 2:
             raise ValueError(f"whence value {whence} unsupported")
         self.flush()
         to = offset
         if whence == 1:
-            to += self.pos
+            to += self.ttw__pos
         elif whence == 2:
-            to += ttw__native_fs_fd_size(self.fd)
+            to += ttw__native_fs_fd_size(self.ttw__fd)
         if to < 0:
             raise OSError("[Errno 22] Invalid argument")
-        self.ahead = b""
-        self.pos = to
-        self.start = to
+        self.ttw__ahead = b""
+        self.ttw__pos = to
+        self.ttw__start = to
         return to
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.check("truncate of closed file")
-        if not self.writes:
+        self.ttw__check("truncate of closed file")
+        if not self.ttw__writes:
             raise OSError("truncate")
         self.flush()
-        cut = self.pos if size is None else size
+        cut = self.ttw__pos if size is None else size
         if cut < 0:
             raise OSError("[Errno 22] Invalid argument")
-        self.ahead = b""
-        ttw__native_fs_fd_truncate(self.fd, cut)
+        self.ttw__ahead = b""
+        ttw__native_fs_fd_truncate(self.ttw__fd, cut)
         return cut
 
 
@@ -295,102 +295,102 @@ def without_returns(text: str) -> str:
 
 class TextFile(Generic[N]):
     def __init__(self, raw: own[BytesFile[N]], newline: str | None) -> None:
-        self.raw: BytesFile[N] = raw
-        self.newline: str | None = newline
-        self.looping: bool = False
+        self.ttw__raw: BytesFile[N] = raw
+        self.ttw__newline: str | None = newline
+        self.ttw__looping: bool = False
 
     @property
     def name(self) -> N:
-        return self.raw.name
+        return self.ttw__raw.name
 
     @property
     def closed(self) -> bool:
-        return self.raw.shut
+        return self.ttw__raw.ttw__shut
 
     def close(self: inout[Self]) -> None:
-        self.raw.close()
+        self.ttw__raw.close()
 
     def __enter__(self) -> Self:
-        self.raw.check(CLOSED)
+        self.ttw__raw.ttw__check(CLOSED)
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
-        self.raw.close()
+        self.ttw__raw.close()
 
     def readable(self) -> bool:
-        return self.raw.readable()
+        return self.ttw__raw.readable()
 
     def writable(self) -> bool:
-        return self.raw.writable()
+        return self.ttw__raw.writable()
 
     def seekable(self) -> bool:
-        return self.raw.seekable()
+        return self.ttw__raw.seekable()
 
     def isatty(self) -> bool:
-        return self.raw.isatty()
+        return self.ttw__raw.isatty()
 
     def fileno(self) -> int:
-        return self.raw.fileno()
+        return self.ttw__raw.fileno()
 
     def flush(self: inout[Self]) -> None:
-        self.raw.check(CLOSED)
-        self.looping = False
-        self.raw.flush()
+        self.ttw__raw.ttw__check(CLOSED)
+        self.ttw__looping = False
+        self.ttw__raw.flush()
 
     def write(self: inout[Self], s: str) -> int:
-        self.raw.check(CLOSED)
-        if not self.raw.writes:
+        self.ttw__raw.ttw__check(CLOSED)
+        if not self.ttw__raw.ttw__writes:
             raise OSError("not writable")
-        self.raw.write(s.encode())
+        self.ttw__raw.write(s.encode())
         return len(s)
 
     def writelines(self: inout[Self], lines: list[str]) -> None:
-        self.raw.check(CLOSED)
+        self.ttw__raw.ttw__check(CLOSED)
         for line in lines:
             self.write(line)
 
-    def reading(self) -> None:
-        self.raw.check(CLOSED)
-        if not self.raw.reads:
+    def ttw__reading(self) -> None:
+        self.ttw__raw.ttw__check(CLOSED)
+        if not self.ttw__raw.ttw__reads:
             raise OSError("not readable")
 
-    def shown(self, data: bytes) -> str:
-        return without_returns(data.decode()) if self.newline is None else data.decode()
+    def ttw__shown(self, data: bytes) -> str:
+        return without_returns(data.decode()) if self.ttw__newline is None else data.decode()
 
-    def span(self: inout[Self], size: int) -> int:
-        at = self.raw.look(min(size, self.raw.left()) * 4 + 1)
-        end = len(self.raw.ahead)
+    def ttw__span(self: inout[Self], size: int) -> int:
+        at = self.ttw__raw.ttw__look(min(size, self.ttw__raw.ttw__left()) * 4 + 1)
+        end = len(self.ttw__raw.ttw__ahead)
         i = at
         taken = 0
         while taken < size and i < end:
-            first = self.raw.ahead[i]
-            pair = first == 13 and self.newline is None and self.raw.ahead[i + 1 : i + 2] == b"\n"
+            first = self.ttw__raw.ttw__ahead[i]
+            pair = first == 13 and self.ttw__newline is None and self.ttw__raw.ttw__ahead[i + 1 : i + 2] == b"\n"
             i += 2 if pair else character_bytes(first)
             taken += 1
         return min(i, end) - at
 
     def read(self: inout[Self], size: int | None = None) -> str:
-        self.reading()
+        self.ttw__reading()
         if size is None or size < 0:
-            return self.shown(self.raw.read())
-        return self.shown(self.raw.read(self.span(size)))
+            return self.ttw__shown(self.ttw__raw.read())
+        return self.ttw__shown(self.ttw__raw.read(self.ttw__span(size)))
 
-    def whole_line(self: inout[Self]) -> bytes:
-        data = self.raw.readline()
-        cut = -1 if self.newline == "\n" else data.find(b"\r")
+    def ttw__whole_line(self: inout[Self]) -> bytes:
+        data = self.ttw__raw.readline()
+        cut = -1 if self.ttw__newline == "\n" else data.find(b"\r")
         if cut < 0:
             return data
         end = cut + 2 if data[cut + 1 : cut + 2] == b"\n" else cut + 1
-        self.raw.back(len(data) - end)
+        self.ttw__raw.ttw__back(len(data) - end)
         return data[:end]
 
     def readline(self: inout[Self], size: int | None = None) -> str:
-        self.reading()
-        data = self.whole_line()
-        line = self.shown(data)
+        self.ttw__reading()
+        data = self.ttw__whole_line()
+        line = self.ttw__shown(data)
         if size is None or size < 0 or len(line) <= size:
             return line
-        self.raw.back(len(data) - len(line[:size].encode()))
+        self.ttw__raw.ttw__back(len(data) - len(line[:size].encode()))
         return line[:size]
 
     def readlines(self: inout[Self]) -> list[str]:
@@ -402,21 +402,21 @@ class TextFile(Generic[N]):
         return out
 
     def __iter__(self: inout[Self]) -> Iterator[str]:
-        self.looping = True
+        self.ttw__looping = True
         line = self.readline()
         while line != "":
             yield line
             line = self.readline()
-        self.looping = False
+        self.ttw__looping = False
 
     def tell(self: inout[Self]) -> int:
-        self.raw.check(CLOSED)
-        if self.looping:
+        self.ttw__raw.ttw__check(CLOSED)
+        if self.ttw__looping:
             raise OSError("telling position disabled by next() call")
-        return self.raw.pos
+        return self.ttw__raw.ttw__pos
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        self.raw.check(CLOSED)
+        self.ttw__raw.ttw__check(CLOSED)
         if whence < 0 or whence > 2:
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
         if whence == 1 and offset != 0:
@@ -426,11 +426,11 @@ class TextFile(Generic[N]):
         if whence == 0 and offset < 0:
             raise ValueError(f"negative seek position {offset}")
         self.flush()
-        return self.raw.seek(offset, whence)
+        return self.ttw__raw.seek(offset, whence)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.flush()
-        return self.raw.truncate(size)
+        return self.ttw__raw.truncate(size)
 
 
 def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int, str]:

@@ -32,4 +32,5 @@ LIBRARY = Library(
     headers=(Header(BROKEN, needs=(SYSTEM,)),),
     rewritten={MODULE: MEMBERS},
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_time(tree, given.errors)),),
+    writes=("_time_*",),
 )

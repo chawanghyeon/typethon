@@ -96,14 +96,14 @@ REFUSED = {
 MESSAGE = internal_name(HOME, "Message")
 DATA_CALLS = ("set_content", "add_alternative", "add_attachment", "add_related")
 VARIANTS = {
-    f"{MESSAGE}.get": (Variant(f"{MESSAGE}.get__text", 1, "failobj", Picked.TEXT),),
-    f"{MESSAGE}.get_all": (Variant(f"{MESSAGE}.get_all__list", 1, "failobj"),),
+    f"{MESSAGE}.get": (Variant(f"{MESSAGE}.$get__text", 1, "failobj", Picked.TEXT),),
+    f"{MESSAGE}.get_all": (Variant(f"{MESSAGE}.$get_all__list", 1, "failobj"),),
     f"{MESSAGE}.get_payload": (
-        Variant(f"{MESSAGE}.get_payload__part", 0, "i", Picked.TYPE, (INT,)),
-        Variant(f"{MESSAGE}.get_payload__decoded", 1, "decode", Picked.GIVEN),
+        Variant(f"{MESSAGE}.$get_payload__part", 0, "i", Picked.TYPE, (INT,)),
+        Variant(f"{MESSAGE}.$get_payload__decoded", 1, "decode", Picked.GIVEN),
     ),
     **{
-        f"{MESSAGE}.{name}": (Variant(f"{MESSAGE}.{name}__data", 0, "string", Picked.TYPE, (BYTES,)),)
+        f"{MESSAGE}.{name}": (Variant(f"{MESSAGE}.${name}__data", 0, "string", Picked.TYPE, (BYTES,)),)
         for name in DATA_CALLS
     },
 }

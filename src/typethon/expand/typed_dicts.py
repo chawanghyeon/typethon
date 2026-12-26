@@ -31,6 +31,7 @@ from typethon.syntax.astutil import placed, relocated, shared_at, tree_text
 from typethon.syntax.declarations import classes_in
 from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.imports import drop_empty_imports
+from typethon.syntax.made_names import parsed
 from typethon.syntax.scopes import hide_locals
 from typethon.syntax.statements import insert_at, insert_located, is_docstring
 from typethon.syntax.walk import copied, walk
@@ -50,7 +51,7 @@ PLAIN_MEMBERS = {"str", "int", "float", "bool", "bytes", "None"}
 METHOD_NAMES = {"keys": KEYS, "values": VALUES, "items": ITEMS, "copy": COPY, "update": UPDATE}
 PICKED = {("get", False): GET, ("get", True): GET_OR, ("pop", False): POP, ("pop", True): POP_OR}
 SHAPE = "a TypedDict body holds only keys like `name: str`"
-WITHOUT = "_ttd_without"
+WITHOUT = "$ttd_without"
 MUTABLE = "self: inout[Self]"
 
 
@@ -368,7 +369,7 @@ class Writer:
 
 
 def methods_at(node: ast.ClassDef, texts: list[str]) -> list[ast.stmt]:
-    methods = ast.parse("\n\n".join(texts)).body
+    methods = parsed("\n\n".join(texts)).body
     hide_locals(ast.Module(methods, []))
     return [relocated(n, node) for n in methods]
 
@@ -380,7 +381,7 @@ def lowered_class(node: ast.ClassDef, shape: Shape, displays: list[ast.Dict]) ->
         if not required:
             annotation = ast.BinOp(annotation, ast.BitOr(), ast.Constant(None))
         body.append(ast.AnnAssign(ast.Name(name, ast.Store()), annotation, None if required else ast.Constant(None), 1))
-    body += ast.parse(f"{ORDER}: int").body
+    body += parsed(f"{ORDER}: int").body
     node.body = [*(relocated(n, node) for n in body), *methods_at(node, Writer(shape.decl, shape.raw).texts(displays))]
     node.bases, node.keywords = [], []
     node.decorator_list = [relocated(ast.parse("dataclass(kw_only=True)", mode="eval").body, node)]

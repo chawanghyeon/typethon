@@ -161,15 +161,15 @@ def known_code(code: int) -> int:
 
 
 class socket:
-    def __init__(self, family: int = -1, type: int = -1, proto: int = -1, *, number: int = 0) -> None:
-        self.number: int = number
-        if number == 0:
+    def __init__(self, family: int = -1, type: int = -1, proto: int = -1, *, ttw__number: int = 0) -> None:
+        self.ttw__number: int = ttw__number
+        if ttw__number == 0:
             domain = AF_INET if family == -1 else family
             kind = SOCK_STREAM if type == -1 else type
-            self.number = ttw__native_socket_open(domain, kind, 0 if proto == -1 else proto)
-        self.domain: int = ttw__native_socket_trait(self.number, 0)
-        self.kind: int = ttw__native_socket_trait(self.number, 1)
-        self.proto: int = ttw__native_socket_trait(self.number, 2)
+            self.ttw__number = ttw__native_socket_open(domain, kind, 0 if proto == -1 else proto)
+        self.ttw__domain: int = ttw__native_socket_trait(self.ttw__number, 0)
+        self.ttw__kind: int = ttw__native_socket_trait(self.ttw__number, 1)
+        self.proto: int = ttw__native_socket_trait(self.ttw__number, 2)
 
     def __enter__(self) -> Self:
         return self
@@ -178,165 +178,167 @@ class socket:
         self.close()
 
     def __del__(self) -> None:
-        ttw__native_socket_close(self.number)
+        ttw__native_socket_close(self.ttw__number)
 
     @property
     def family(self) -> AddressFamily:
-        return AddressFamily(self.domain)
+        return AddressFamily(self.ttw__domain)
 
     @property
     def type(self) -> SocketKind:
-        return SocketKind(self.kind)
+        return SocketKind(self.ttw__kind)
 
     def fileno(self) -> int:
-        return ttw__native_socket_fd(self.number)
+        return ttw__native_socket_fd(self.ttw__number)
 
     def close(self) -> None:
-        ttw__native_socket_close(self.number)
+        ttw__native_socket_close(self.ttw__number)
 
     def shutdown(self, how: int) -> None:
-        ttw__native_socket_shut(self.number, how)
+        ttw__native_socket_shut(self.ttw__number, how)
 
     def settimeout(self, value: int | float | None) -> None:
-        ttw__native_socket_limit(self.number, waits(value))
+        ttw__native_socket_limit(self.ttw__number, waits(value))
 
     def gettimeout(self) -> float | None:
-        seconds = ttw__native_socket_patience(self.number)
+        seconds = ttw__native_socket_patience(self.ttw__number)
         if seconds < 0.0:
             return None
         return seconds
 
     def setblocking(self, flag: bool) -> None:
-        ttw__native_socket_limit(self.number, -1.0 if flag else 0.0)
+        ttw__native_socket_limit(self.ttw__number, -1.0 if flag else 0.0)
 
     def getblocking(self) -> bool:
-        return ttw__native_socket_patience(self.number) != 0.0
+        return ttw__native_socket_patience(self.ttw__number) != 0.0
 
     def setsockopt(self, level: int, optname: int, value: int) -> None:
-        ttw__native_socket_option(self.number, level, optname, value)
+        ttw__native_socket_option(self.ttw__number, level, optname, value)
 
-    def setsockopt__flag(self, level: int, optname: int, value: bool) -> None:
-        ttw__native_socket_option(self.number, level, optname, int(value))
+    def ttw__setsockopt__flag(self, level: int, optname: int, value: bool) -> None:
+        ttw__native_socket_option(self.ttw__number, level, optname, int(value))
 
     def getsockopt(self, level: int, optname: int) -> int:
-        return ttw__native_socket_option_of(self.number, level, optname)
+        return ttw__native_socket_option_of(self.ttw__number, level, optname)
 
-    def expects_pair(self, caller: str) -> None:
-        if self.domain == AF_UNIX:
+    def ttw__expects_pair(self, caller: str) -> None:
+        if self.ttw__domain == AF_UNIX:
             raise TypeError("a bytes-like object is required, not 'tuple'")
-        if self.domain not in (AF_INET, AF_INET6):
+        if self.ttw__domain not in (AF_INET, AF_INET6):
             raise OSError(f"{caller}(): bad family")
 
-    def expects_path(self, caller: str) -> None:
-        if self.domain != AF_UNIX:
-            family = "AF_INET6" if self.domain == AF_INET6 else "AF_INET"
+    def ttw__expects_path(self, caller: str) -> None:
+        if self.ttw__domain != AF_UNIX:
+            family = "AF_INET6" if self.ttw__domain == AF_INET6 else "AF_INET"
             raise TypeError(f"{caller}(): {family} address must be tuple, not str")
 
-    def expects_four(self, caller: str) -> None:
-        if self.domain != AF_INET6:
+    def ttw__expects_four(self, caller: str) -> None:
+        if self.ttw__domain != AF_INET6:
             raise TypeError(f"typethon takes an address of four parts in `{caller}` of an `AF_INET6` socket only")
 
-    def gives_pair(self, caller: str) -> None:
-        if self.domain != AF_INET:
+    def ttw__gives_pair(self, caller: str) -> None:
+        if self.ttw__domain != AF_INET:
             raise NotImplementedError(
                 f"typethon gives an address as `(host, port)`, which only a socket of `AF_INET` has, so `{caller}` "
                 "works on such a socket only"
             )
 
-    def reach(self, host: str, port: int, flow: int, scope: int) -> int:
-        return known_code(ttw__native_socket_connect(self.number, host, port, flow, scope))
+    def ttw__reach(self, host: str, port: int, flow: int, scope: int) -> int:
+        return known_code(ttw__native_socket_connect(self.ttw__number, host, port, flow, scope))
 
     def connect(self, address: tuple[str, int]) -> None:
-        self.expects_pair("connect")
-        ttw__native_socket_fail(self.reach(address[0], checked_port("connect", address[1]), 0, 0))
+        self.ttw__expects_pair("connect")
+        ttw__native_socket_fail(self.ttw__reach(address[0], checked_port("connect", address[1]), 0, 0))
 
-    def connect__path(self, address: str) -> None:
-        self.expects_path("connect")
-        ttw__native_socket_fail(self.reach(address, 0, 0, 0))
+    def ttw__connect__path(self, address: str) -> None:
+        self.ttw__expects_path("connect")
+        ttw__native_socket_fail(self.ttw__reach(address, 0, 0, 0))
 
-    def connect__four(self, address: tuple[str, int, int, int]) -> None:
-        self.expects_four("connect")
+    def ttw__connect__four(self, address: tuple[str, int, int, int]) -> None:
+        self.ttw__expects_four("connect")
         host, port, flow, scope = address
-        ttw__native_socket_fail(self.reach(host, checked_port("connect", port), checked_flow("connect", flow), scope))
+        ttw__native_socket_fail(
+            self.ttw__reach(host, checked_port("connect", port), checked_flow("connect", flow), scope)
+        )
 
     def connect_ex(self, address: tuple[str, int]) -> int:
-        self.expects_pair("connect_ex")
-        code = self.reach(address[0], checked_port("connect_ex", address[1]), 0, 0)
+        self.ttw__expects_pair("connect_ex")
+        code = self.ttw__reach(address[0], checked_port("connect_ex", address[1]), 0, 0)
         return WAITING if code == TIMED_OUT else code
 
-    def connect_ex__path(self, address: str) -> int:
-        self.expects_path("connect_ex")
-        code = self.reach(address, 0, 0, 0)
+    def ttw__connect_ex__path(self, address: str) -> int:
+        self.ttw__expects_path("connect_ex")
+        code = self.ttw__reach(address, 0, 0, 0)
         return WAITING if code == TIMED_OUT else code
 
     def bind(self, address: tuple[str, int]) -> None:
-        self.expects_pair("bind")
+        self.ttw__expects_pair("bind")
         host, port = address
-        known_code(ttw__native_socket_bind(self.number, host, checked_port("bind", port), 0, 0) - 1)
+        known_code(ttw__native_socket_bind(self.ttw__number, host, checked_port("bind", port), 0, 0) - 1)
 
-    def bind__path(self, address: str) -> None:
-        self.expects_path("bind")
-        ttw__native_socket_bind(self.number, address, 0, 0, 0)
+    def ttw__bind__path(self, address: str) -> None:
+        self.ttw__expects_path("bind")
+        ttw__native_socket_bind(self.ttw__number, address, 0, 0, 0)
 
-    def bind__four(self, address: tuple[str, int, int, int]) -> None:
-        self.expects_four("bind")
+    def ttw__bind__four(self, address: tuple[str, int, int, int]) -> None:
+        self.ttw__expects_four("bind")
         host, port, flow, scope = address
         place = checked_port("bind", port)
-        known_code(ttw__native_socket_bind(self.number, host, place, checked_flow("bind", flow), scope) - 1)
+        known_code(ttw__native_socket_bind(self.ttw__number, host, place, checked_flow("bind", flow), scope) - 1)
 
     def listen(self, backlog: int = BACKLOG) -> None:
-        ttw__native_socket_listen(self.number, max(backlog, 0))
+        ttw__native_socket_listen(self.ttw__number, max(backlog, 0))
 
     def accept(self) -> tuple[socket, tuple[str, int]]:
-        self.gives_pair("accept")
-        peer = socket(number=ttw__native_socket_accept(self.number))
-        address = peer.address()
+        self.ttw__gives_pair("accept")
+        peer = socket(ttw__number=ttw__native_socket_accept(self.ttw__number))
+        address = peer.ttw__address()
         return peer, address
 
-    def address(self) -> tuple[str, int]:
-        return ttw__native_socket_host(self.number), ttw__native_socket_port(self.number)
+    def ttw__address(self) -> tuple[str, int]:
+        return ttw__native_socket_host(self.ttw__number), ttw__native_socket_port(self.ttw__number)
 
     def getsockname(self) -> tuple[str, int]:
-        self.gives_pair("getsockname")
-        ttw__native_socket_where(self.number, False)
-        return self.address()
+        self.ttw__gives_pair("getsockname")
+        ttw__native_socket_where(self.ttw__number, False)
+        return self.ttw__address()
 
     def getpeername(self) -> tuple[str, int]:
-        self.gives_pair("getpeername")
-        ttw__native_socket_where(self.number, True)
-        return self.address()
+        self.ttw__gives_pair("getpeername")
+        ttw__native_socket_where(self.ttw__number, True)
+        return self.ttw__address()
 
     def recv(self, bufsize: int, flags: int = 0) -> bytes:
         if bufsize < 0:
             raise ValueError("negative buffersize in recv")
-        return ttw__native_socket_recv(self.number, bufsize, flags)
+        return ttw__native_socket_recv(self.ttw__number, bufsize, flags)
 
     def recvfrom(self, bufsize: int, flags: int = 0) -> tuple[bytes, tuple[str, int]]:
         if bufsize < 0:
             raise ValueError("negative buffersize in recvfrom")
-        self.gives_pair("recvfrom")
-        if self.kind != SOCK_DGRAM:
+        self.ttw__gives_pair("recvfrom")
+        if self.ttw__kind != SOCK_DGRAM:
             raise NotImplementedError("a stream gives no address with its bytes; write `recv` in place of `recvfrom`")
-        data = ttw__native_socket_recv(self.number, bufsize, flags)
-        return data, self.address()
+        data = ttw__native_socket_recv(self.ttw__number, bufsize, flags)
+        return data, self.ttw__address()
 
     def send(self, data: bytes, flags: int = 0) -> int:
-        return ttw__native_socket_send(self.number, data, flags, False)
+        return ttw__native_socket_send(self.ttw__number, data, flags, False)
 
     def sendall(self, data: bytes, flags: int = 0) -> None:
-        ttw__native_socket_send(self.number, data, flags, True)
+        ttw__native_socket_send(self.ttw__number, data, flags, True)
 
     def sendto(self, data: bytes, address: tuple[str, int]) -> int:
-        return self.sendto__flags(data, 0, address)
+        return self.ttw__sendto__flags(data, 0, address)
 
-    def sendto__flags(self, data: bytes, flags: int, address: tuple[str, int]) -> int:
-        self.expects_pair("sendto")
+    def ttw__sendto__flags(self, data: bytes, flags: int, address: tuple[str, int]) -> int:
+        self.ttw__expects_pair("sendto")
         host, port = address
-        return known_code(ttw__native_socket_post(self.number, data, flags, host, checked_port("sendto", port)))
+        return known_code(ttw__native_socket_post(self.ttw__number, data, flags, host, checked_port("sendto", port)))
 
-    def sendto__path(self, data: bytes, address: str) -> int:
-        self.expects_path("sendto")
-        return ttw__native_socket_post(self.number, data, 0, address, 0)
+    def ttw__sendto__path(self, data: bytes, address: str) -> int:
+        self.ttw__expects_path("sendto")
+        return ttw__native_socket_post(self.ttw__number, data, 0, address, 0)
 
 
 def create_connection(address: tuple[str, int], timeout: int | float | None = OMITTED) -> socket:
@@ -344,7 +346,7 @@ def create_connection(address: tuple[str, int], timeout: int | float | None = OM
     number = ttw__native_socket_dial(host, port, limit_of(timeout))
     if number == 0:
         raise gaierror(ttw__native_fs_sock_failure())
-    return socket(number=number)
+    return socket(ttw__number=number)
 
 
 def create_server(

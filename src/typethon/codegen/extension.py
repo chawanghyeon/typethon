@@ -7,11 +7,13 @@ from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import (
     Crossing,
     check_signature,
+    copied_fields,
     exported,
     exported_names,
     field_types,
     initializer,
     methods,
+    shown_fields,
 )
 from typethon.codegen.headers import EXTENSION, CProgram, header
 from typethon.codegen.intrinsics import c_string
@@ -99,7 +101,7 @@ def class_body(fields: list[str], calls: list[str]) -> list[str]:
 
 def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str]) -> str:
     cls = prog.classes[t.name]
-    fields = [f"    {n}: {show(ft)}{field_default(cls, n, value)}" for n, ft in cls.fields.items()]
+    fields = [f"    {n}: {show(ft)}{field_default(cls, n, value)}" for n, ft in shown_fields(cls).items()]
     body = class_body(fields, calls) or ["    pass"]
     return "\n".join([*([dataclass_decorator(cls)] if cls.dataclass else []), f"class {t.name}:", *body])
 
@@ -309,24 +311,32 @@ class PythonClass:
         if self.init is None:
             head = f"static PyObject *tt_py_new_{self.name}(PyTypeObject *type, {params}) {{"
             return [constructor(self.described, self.type, head)]
+        made = constructed(self.init, self.bodies[self.init.name], self.name, self.uses)
+        if copied_fields(self.described) is None:
+            return [made]
         restore = (
             f"static PyObject *tt_py_restore_{self.name}(PyObject *cls, {params}) {{ "
             "PyTypeObject *type = (PyTypeObject *)cls;"
         )
-        made = constructed(self.init, self.bodies[self.init.name], self.name, self.uses)
         return [made, constructor(self.described, self.type, restore)]
 
     def rows(self) -> list[str]:
-        rows = [*map(method_row, self.calls), *self.slots.rows()]
-        if self.init is not None:
+        rows, copied = [*map(method_row, self.calls), *self.slots.rows()], copied_fields(self.described)
+        if self.init is not None and copied is not None:
             rows.append(
                 f'{{"_typethon_restore", (PyCFunction)(void (*)(void))tt_py_restore_{self.name}, '
                 "METH_VARARGS | METH_KEYWORDS | METH_CLASS, NULL},"
             )
         if "__reduce__" not in self.slots.funcs:
-            reduce = "tt_py_reduce" if self.init is None else "tt_py_reduce_restored"
-            rows.append(f'{{"__reduce__", {reduce}, METH_NOARGS, NULL}},')
+            rows.append(f'{{"__reduce__", tt_py_reduce_{self.name}, METH_NOARGS, NULL}},')
         return rows
+
+    def reduced(self) -> str:
+        copied = copied_fields(self.described)
+        made = "tt_py_uncopied(self)"
+        if copied is not None:
+            made = f"tt_py_reduced(self, {int(self.init is not None)}, {self.slots.field_items('held', copied)}(self))"
+        return f"static PyObject *tt_py_reduce_{self.name}(PyObject *self, PyObject *unused) {{ return {made}; }}"
 
     def table(self) -> str:
         m, params = self.name, self.init.params if self.init else field_params(self.described)
@@ -342,7 +352,8 @@ class PythonClass:
         return f"static PyType_Slot tt_py_slots_{m}[] = {{{rows} {{0, NULL}}}};"
 
     def source(self) -> str:
-        m, fields, frozen = self.name, self.described.fields, self.described.frozen
+        m, fields, frozen = self.name, shown_fields(self.described), self.described.frozen
+        reduced = [] if "__reduce__" in self.slots.funcs else [self.reduced()]
         rows = [*(field_row(m, n, frozen) for n in fields), *map(getter_row, self.getters)]
         return "\n".join(
             [
@@ -352,6 +363,7 @@ class PythonClass:
                 *self.slots.wrappers,
                 *map(getter_function, self.getters),
                 *self.slots.functions.values(),
+                *reduced,
                 f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(self.rows())} {{NULL, NULL, 0, NULL}}}};",
                 f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
                 f"static void tt_py_dealloc_{m}(PyObject *self) {{ "

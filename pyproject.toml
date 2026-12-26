@@ -1380,6 +1380,7 @@ layers = [
     "imports",
     "astutil",
     "scopes",
+    "made_names",
     "walk",
 ]
 

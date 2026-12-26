@@ -35,8 +35,8 @@ class ReError(Exception):
 PATTERN = """
 
 class $Pattern:
-    def __init__(self, pid: int) -> None:
-        self.pid: int = pid
+    def __init__(self, *, ttw__pid: int) -> None:
+        self.ttw__pid: int = ttw__pid
 
     @property
     def pattern(self) -> $T:
@@ -44,137 +44,138 @@ class $Pattern:
 
     @property
     def groups(self) -> int:
-        return ttw__native_rx_info(self.pid, 0)
+        return ttw__native_rx_info(self.ttw__pid, 0)
 
     @property
     def flags(self) -> int:
-        return ttw__native_rx_info(self.pid, 1)
+        return ttw__native_rx_info(self.ttw__pid, 1)
 
     def match(self, string: $T, pos: int = 0, endpos: int = 9223372036854775807) -> $Match | None:
-        return ${re}_first(self.pid, string, pos, endpos, 0)
+        return ${re}_first(self.ttw__pid, string, pos, endpos, 0)
 
     def fullmatch(self, string: $T, pos: int = 0, endpos: int = 9223372036854775807) -> $Match | None:
-        return ${re}_first(self.pid, string, pos, endpos, 1)
+        return ${re}_first(self.ttw__pid, string, pos, endpos, 1)
 
     def search(self, string: $T, pos: int = 0, endpos: int = 9223372036854775807) -> $Match | None:
-        return ${re}_first(self.pid, string, pos, endpos, 2)
+        return ${re}_first(self.ttw__pid, string, pos, endpos, 2)
 
     def finditer(self, string: $T, pos: int = 0, endpos: int = 9223372036854775807) -> Iterator[$Match]:
-        spans = ${scan}(self.pid, string, pos, endpos, 3, 0)
-        stride = 2 * ttw__native_rx_info(self.pid, 0) + 3
+        spans = ${scan}(self.ttw__pid, string, pos, endpos, 3, 0)
+        stride = 2 * ttw__native_rx_info(self.ttw__pid, 0) + 3
         at = 0
         while at < len(spans):
-            yield ${re}_made(self.pid, string, spans, at)
+            yield ${re}_made(self.ttw__pid, string, spans, at)
             at += stride
 """
 MATCHING = r"""
 
 class $Match:
-    def __init__(self, pid: int, spans: own[list[int]], texts: own[list[$T]], last: int) -> None:
-        self.pid: int = pid
-        self.spans: list[int] = spans
-        self.texts: list[$T] = texts
-        self.last: int = last
+    def __init__(self, *, ttw__pid: int, ttw__spans: own[list[int]], ttw__texts: own[list[$T]], ttw__last: int) -> None:
+        self.ttw__pid: int = ttw__pid
+        self.ttw__spans: list[int] = ttw__spans
+        self.ttw__texts: list[$T] = ttw__texts
+        self.ttw__last: int = ttw__last
 
-    def slot(self, which: int) -> int:
-        if which < 0 or which >= len(self.spans) // 2:
+    def ttw__slot(self, which: int) -> int:
+        if which < 0 or which >= len(self.ttw__spans) // 2:
             raise IndexError("no such group")
         return which
 
 ${names}
     def group(self, which: int = 0) -> $T | None:
-        k = self.slot(which)
-        if self.spans[2 * k] < 0:
+        k = self.ttw__slot(which)
+        if self.ttw__spans[2 * k] < 0:
             return None
-        return $T(self.texts[k])
+        return $T(self.ttw__texts[k])
 
-    def whole(self) -> $T:
-        return $T(self.texts[0])
+    def ttw__whole(self) -> $T:
+        return $T(self.ttw__texts[0])
 
-    def taken(self, which: int) -> $T:
-        return $T(self.texts[which])
+    def ttw__taken(self, which: int) -> $T:
+        return $T(self.ttw__texts[which])
 
-    def group_or(self, which: int, default: $T) -> $T:
-        if self.spans[2 * which] < 0:
+    def ttw__group_or(self, which: int, default: $T) -> $T:
+        if self.ttw__spans[2 * which] < 0:
             return $T(default)
-        return $T(self.texts[which])
+        return $T(self.ttw__texts[which])
 
-    def all_groups(self) -> tuple[$T, ...]:
+    def ttw__all_groups(self) -> tuple[$T, ...]:
         found: list[$T] = []
-        for k in range(1, len(self.texts)):
-            found.append($T(self.texts[k]))
+        for k in range(1, len(self.ttw__texts)):
+            found.append($T(self.ttw__texts[k]))
         return tuple(found)
 
-    def all_named(self) -> dict[str, $T]:
+    def ttw__all_named(self) -> dict[str, $T]:
         found: dict[str, $T] = {}
-        for k in range(1, len(self.texts)):
-            name = ttw__native_rx_text(self.pid, 1, k)
+        for k in range(1, len(self.ttw__texts)):
+            name = ttw__native_rx_text(self.ttw__pid, 1, k)
             if name != "":
-                found[name] = $T(self.texts[k])
+                found[name] = $T(self.ttw__texts[k])
         return found
 
-    def group_named(self, name: str) -> $T | None:
-        return self.group(self.named(name))
+    def ttw__group_named(self, name: str) -> $T | None:
+        return self.group(self.ttw__named(name))
 
     def __getitem__(self, which: int) -> $T | None:
         return self.group(which)
 
     def groups(self, default: $T | None = None) -> tuple[$T | None, ...]:
         found: list[$T | None] = []
-        for k in range(1, len(self.spans) // 2):
-            if self.spans[2 * k] < 0:
+        for k in range(1, len(self.ttw__spans) // 2):
+            if self.ttw__spans[2 * k] < 0:
                 found.append(default)
             else:
-                found.append($T(self.texts[k]))
+                found.append($T(self.ttw__texts[k]))
         return tuple(found)
 
     def groupdict(self, default: $T | None = None) -> dict[str, $T | None]:
         found: dict[str, $T | None] = {}
-        for k in range(1, len(self.spans) // 2):
-            name = self.name_of(k)
+        for k in range(1, len(self.ttw__spans) // 2):
+            name = self.ttw__name_of(k)
             if name != "":
-                if self.spans[2 * k] < 0:
+                if self.ttw__spans[2 * k] < 0:
                     found[name] = default
                 else:
-                    found[name] = $T(self.texts[k])
+                    found[name] = $T(self.ttw__texts[k])
         return found
 
     def start(self, which: int = 0) -> int:
-        return self.spans[2 * self.slot(which)]
+        return self.ttw__spans[2 * self.ttw__slot(which)]
 
     def end(self, which: int = 0) -> int:
-        return self.spans[2 * self.slot(which) + 1]
+        return self.ttw__spans[2 * self.ttw__slot(which) + 1]
 
     def span(self, which: int = 0) -> tuple[int, int]:
-        k = 2 * self.slot(which)
-        return (self.spans[k], self.spans[k + 1])
+        k = 2 * self.ttw__slot(which)
+        return (self.ttw__spans[k], self.ttw__spans[k + 1])
 
-    def start_named(self, name: str) -> int:
-        return self.start(self.named(name))
+    def ttw__start_named(self, name: str) -> int:
+        return self.start(self.ttw__named(name))
 
-    def end_named(self, name: str) -> int:
-        return self.end(self.named(name))
+    def ttw__end_named(self, name: str) -> int:
+        return self.end(self.ttw__named(name))
 
-    def span_named(self, name: str) -> tuple[int, int]:
-        return self.span(self.named(name))
+    def ttw__span_named(self, name: str) -> tuple[int, int]:
+        return self.span(self.ttw__named(name))
 
     @property
     def lastindex(self) -> int | None:
-        if self.last < 0:
+        if self.ttw__last < 0:
             return None
-        return self.last
+        return self.ttw__last
 
     @property
     def lastgroup(self) -> str | None:
-        if self.last < 0:
+        if self.ttw__last < 0:
             return None
-        name = self.name_of(self.last)
+        name = self.ttw__name_of(self.ttw__last)
         if name == "":
             return None
         return name
 
     def __repr__(self) -> str:
-        return f"<re.Match object; span=({self.spans[0]}, {self.spans[1]}), match={repr(self.texts[0])[:50]}>"
+        start, stop = self.ttw__spans[0], self.ttw__spans[1]
+        return f"<re.Match object; span=({start}, {stop}), match={repr(self.ttw__texts[0])[:50]}>"
 
 
 def ${re}_match(pid: int, count: int, string: $T, spans: list[int], at: int) -> $Match:
@@ -191,7 +192,7 @@ def ${re}_match(pid: int, count: int, string: $T, spans: list[int], at: int) -> 
             marks.append(a)
             marks.append(b)
             texts.append(string[a:b])
-    return $Match(pid, marks, texts, spans[at + 2 * count])
+    return $Match(ttw__pid=pid, ttw__spans=marks, ttw__texts=texts, ttw__last=spans[at + 2 * count])
 
 
 def ${re}_made(pid: int, string: $T, spans: list[int], at: int) -> $Match:
@@ -332,28 +333,28 @@ def ${re}_subn_f(pid: int, repl: Callable[[$Match], $T], string: $T, count: int)
     return (${empty}.join(out), made)
 """
 NAMES = """\
-    def name_of(self, which: int) -> str:
-        if self.pid >= 0:
-            return ttw__native_rx_text(self.pid, 1, which)
-        return str(self.texts[len(self.spans) // 2 + which])
+    def ttw__name_of(self, which: int) -> str:
+        if self.ttw__pid >= 0:
+            return ttw__native_rx_text(self.ttw__pid, 1, which)
+        return str(self.ttw__texts[len(self.ttw__spans) // 2 + which])
 
-    def named(self, name: str) -> int:
-        if self.pid >= 0:
-            k = ttw__native_rx_group(self.pid, name)
+    def ttw__named(self, name: str) -> int:
+        if self.ttw__pid >= 0:
+            k = ttw__native_rx_group(self.ttw__pid, name)
             if k > 0:
                 return k
         elif name != "":
-            for i in range(1, len(self.spans) // 2):
-                if self.name_of(i) == name:
+            for i in range(1, len(self.ttw__spans) // 2):
+                if self.ttw__name_of(i) == name:
                     return i
         raise IndexError("no such group")
 """
 NAMES_OF_BYTES = """\
-    def name_of(self, which: int) -> str:
-        return ttw__native_rx_text(self.pid, 1, which)
+    def ttw__name_of(self, which: int) -> str:
+        return ttw__native_rx_text(self.ttw__pid, 1, which)
 
-    def named(self, name: str) -> int:
-        k = ttw__native_rx_group(self.pid, name)
+    def ttw__named(self, name: str) -> int:
+        k = ttw__native_rx_group(self.ttw__pid, name)
         if k <= 0:
             raise IndexError("no such group")
         return k
@@ -362,21 +363,21 @@ METHODS_OF_BYTES = """
     def findall(self, string: bytes, pos: int = 0, endpos: int = 9223372036854775807) -> list[bytes]:
         if self.groups > 1:
             raise ReError("findall gives a list of bytes, and this pattern has more than one group: use finditer")
-        return ttw__reb_findall1(self.pid, string, pos, endpos, self.groups)
+        return ttw__reb_findall1(self.ttw__pid, string, pos, endpos, self.groups)
 
     def split(self, string: bytes, maxsplit: int = 0) -> list[bytes]:
         pieces: list[bytes] = []
-        for piece in ttw__reb_splitg(self.pid, string, maxsplit):
+        for piece in ttw__reb_splitg(self.ttw__pid, string, maxsplit):
             if piece is None:
                 raise ReError("split gives a list of bytes, and a group of this pattern took no part in a match")
             pieces.append(piece)
         return pieces
 
     def subn(self, repl: Callable[[ReBytesMatch], bytes], string: bytes, count: int = 0) -> tuple[bytes, int]:
-        return ttw__reb_subn_f(self.pid, repl, string, count)
+        return ttw__reb_subn_f(self.ttw__pid, repl, string, count)
 
     def sub(self, repl: Callable[[ReBytesMatch], bytes], string: bytes, count: int = 0) -> bytes:
-        return ttw__reb_subn_f(self.pid, repl, string, count)[0]
+        return ttw__reb_subn_f(self.ttw__pid, repl, string, count)[0]
 """
 ESCAPE = r"""
 
@@ -404,7 +405,7 @@ OF_TEXT = {
     "Pattern": "RePattern",
     "re": "ttw__re",
     "scan": "ttw__native_rx_scan",
-    "spelled": "ttw__native_rx_text(self.pid, 0, 0)",
+    "spelled": "ttw__native_rx_text(self.ttw__pid, 0, 0)",
     "names": NAMES,
 }
 OF_BYTES = {
@@ -414,7 +415,7 @@ OF_BYTES = {
     "Pattern": "ReBytesPattern",
     "re": "ttw__reb",
     "scan": "ttw__native_rx_scan_bytes",
-    "spelled": "ttw__native_rx_bytes(self.pid)",
+    "spelled": "ttw__native_rx_bytes(self.ttw__pid)",
     "names": NAMES_OF_BYTES,
 }
 

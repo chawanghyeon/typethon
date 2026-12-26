@@ -203,7 +203,7 @@ def web_main(prog: Program) -> list[str]:
     before += "" if server.raw_bodies else " tt_http_body_cap = tt_web_body_cap;"
     before += " tt_http_lifespan = tt_web_life_new;" if LIFESPAN in prog.funcs else ""
     made = f"job->request = {c_function(REQUEST)}((int64_t)(intptr_t)&job->ctx); "
-    plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
+    plain = "job->request.f_$handle = (int64_t)(intptr_t)&job->ctx; "
     kept = server.request_state
     return [
         *lines,

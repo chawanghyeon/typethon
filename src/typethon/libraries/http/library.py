@@ -9,7 +9,7 @@ from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
 from typethon.libraries.socket.library import TLS
 from typethon.libraries.ssl.library import SSL_CONTEXT
-from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant
+from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, sibling_name
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, STR, ClassRules, ClassT, OptT, TupleT
 from typethon.validate.markers import SETTER
 
@@ -30,7 +30,7 @@ def made_by() -> dict[str, dict[str, tuple[str, ...]]]:
     clients = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
     callers = (*(f"{name}." for name in clients), httpx_prelude.FUNCTION)
     others = [owner + verb for owner in callers for verb in ("request", "stream", *httpx_prelude.VERBS)]
-    raw = [name + requests_prelude.RAW for name in sent]
+    raw = [sibling_name(name, requests_prelude.RAW) for name in sent]
     made = [name + method for name in clients for method in ("", ".__init__")]
     return {
         name: {**uploads.TAKEN, "auth": (maker,)}
@@ -44,7 +44,7 @@ def raw_bodies() -> dict[str, tuple[Variant, ...]]:
     names = {owner + verb: verb for owner in owners for verb in (requests_prelude.REQUEST, *requests_prelude.VERBS)}
     at = {verb: requests_prelude.POSITIONS.get(verb, requests_prelude.KEYWORD_ONLY) for verb in names.values()}
     return {
-        name: (Variant(name + requests_prelude.RAW, at[verb], "data", Picked.TYPE, (BYTES,)),)
+        name: (Variant(sibling_name(name, requests_prelude.RAW), at[verb], "data", Picked.TYPE, (BYTES,)),)
         for name, verb in names.items()
     }
 
@@ -59,17 +59,17 @@ LIBRARY = Library(
     "http_client",
     NATIVES,
     variants={
-        **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
+        **{f"{name}.get": (Variant(f"{name}.$get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
         **raw_bodies(),
         **uploads.VARIANTS,
         f"{requests_prelude.SESSION}.{SETTER}auth": (
-            Variant(f"{requests_prelude.SESSION}.keep_login", 0, "value", Picked.TYPE, LOGINS),
+            Variant(f"{requests_prelude.SESSION}.$keep_login", 0, "value", Picked.TYPE, LOGINS),
         ),
         f"{requests_prelude.RESPONSE}.iter_lines": (
-            Variant(f"{requests_prelude.RESPONSE}.iter_texts", 1, "decode_unicode"),
+            Variant(f"{requests_prelude.RESPONSE}.$iter_texts", 1, "decode_unicode"),
         ),
         "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ASKED,)),),
-        f"{OPENER}.open": (Variant(f"{OPENER}.open_request", 0, "fullurl", Picked.TYPE, (ASKED,)),),
+        f"{OPENER}.open": (Variant(f"{OPENER}.$open_request", 0, "fullurl", Picked.TYPE, (ASKED,)),),
         httpx_prelude.VERIFY: (
             Variant(f"{httpx_prelude.VERIFY}_context", 0, "verify", Picked.TYPE, (ClassT(SSL_CONTEXT),)),
         ),
@@ -97,4 +97,5 @@ LIBRARY = Library(
         "urllib.request",
         "urllib.error",
     ),
+    writes=("Http*", "REQUESTS_AUTHS", "Requests*", "Url*"),
 )

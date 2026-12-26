@@ -92,7 +92,7 @@ DERIVED: dict[str, tuple[str, UrlRule]] = {}
 def derived_name(base: str, rule: UrlRule) -> str:
     if rule == BASES[base]:
         return base
-    name = f"{base}_c{zlib.crc32(rule.spec().encode()):08x}"
+    name = f"${base}_c{zlib.crc32(rule.spec().encode()):08x}"
     DERIVED[name] = (base, rule)
     return name
 

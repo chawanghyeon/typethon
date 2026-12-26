@@ -72,4 +72,5 @@ LIBRARY = Library(
         *(f"{MODULE}.{kind}.{name}" for kind in ("Path", PURE) for name in UNREAD),
     ),
     folder_class="Path",
+    offers=("Path.cwd", "Path.home"),
 )

@@ -122,66 +122,66 @@ responses: dict[int, str] = phrases()
 
 
 class HTTPMessage:
-    def __init__(self, held: own[list[tuple[str, str]] | None] = None, bare: bool = False) -> None:
-        self.held: list[tuple[str, str]] = [] if held is None else held
-        self.bare: bool = bare
+    def __init__(self, *, ttw__held: own[list[tuple[str, str]] | None] = None, ttw__bare: bool = False) -> None:
+        self.ttw__held: list[tuple[str, str]] = [] if ttw__held is None else ttw__held
+        self.ttw__bare: bool = ttw__bare
 
-    def check(self, name: str) -> None:
-        if self.bare:
+    def ttw__check(self, name: str) -> None:
+        if self.ttw__bare:
             raise AttributeError(f"'dict' object has no attribute '{name}'")
 
-    def find(self, name: str) -> str | None:
+    def ttw__find(self, name: str) -> str | None:
         wanted = name.lower()
-        for key, value in self.held:
+        for key, value in self.ttw__held:
             if key.lower() == wanted:
                 return value
         return None
 
-    def listed(self, name: str) -> str:
-        found = self.find(name)
+    def ttw__listed(self, name: str) -> str:
+        found = self.ttw__find(name)
         return "" if found is None else found
 
     def get(self, name: str, failobj: str | None = None) -> str | None:
-        found = self.find(name)
+        found = self.ttw__find(name)
         return failobj if found is None else found
 
-    def get__text(self, name: str, failobj: str) -> str:
-        found = self.find(name)
+    def ttw__get__text(self, name: str, failobj: str) -> str:
+        found = self.ttw__find(name)
         return failobj if found is None else found
 
-    def get__number(self, name: str, failobj: int) -> str | int:
-        found = self.find(name)
+    def ttw__get__number(self, name: str, failobj: int) -> str | int:
+        found = self.ttw__find(name)
         if found is None:
             return failobj
         return found
 
     def get_all(self, name: str) -> list[str] | None:
-        self.check("get_all")
+        self.ttw__check("get_all")
         wanted = name.lower()
-        found = [value for key, value in self.held if key.lower() == wanted]
+        found = [value for key, value in self.ttw__held if key.lower() == wanted]
         return found if len(found) > 0 else None
 
-    def get_all__list(self, name: str, failobj: list[str]) -> list[str]:
+    def ttw__get_all__list(self, name: str, failobj: list[str]) -> list[str]:
         found = self.get_all(name)
         return list(failobj) if found is None else found
 
     def get_content_type(self) -> str:
-        self.check("get_content_type")
-        found = self.find("Content-Type")
+        self.ttw__check("get_content_type")
+        found = self.ttw__find("Content-Type")
         kind = "" if found is None else found.partition(";")[0].strip().lower()
         return kind if kind.count("/") == 1 else "text/plain"
 
     def get_content_charset(self, failobj: str | None = None) -> str | None:
-        found = self.charset()
+        found = self.ttw__charset()
         return failobj if found == "" else found
 
-    def get_content_charset__text(self, failobj: str) -> str:
-        found = self.charset()
+    def ttw__get_content_charset__text(self, failobj: str) -> str:
+        found = self.ttw__charset()
         return failobj if found == "" else found
 
-    def charset(self) -> str:
-        self.check("get_content_charset")
-        found = self.find("Content-Type")
+    def ttw__charset(self) -> str:
+        self.ttw__check("get_content_charset")
+        found = self.ttw__find("Content-Type")
         for part in (found or "").split(";")[1:]:
             key, equals, value = part.partition("=")
             if key.strip().lower() == "charset" and equals == "=":
@@ -189,31 +189,31 @@ class HTTPMessage:
         return ""
 
     def keys(self) -> list[str]:
-        return [key for key, _ in self.held]
+        return [key for key, _ in self.ttw__held]
 
     def values(self) -> list[str]:
-        return [value for _, value in self.held]
+        return [value for _, value in self.ttw__held]
 
     def items(self) -> list[tuple[str, str]]:
-        return [(key, value) for key, value in self.held]
+        return [(key, value) for key, value in self.ttw__held]
 
     def __getitem__(self, name: str) -> str | None:
-        return self.find(name)
+        return self.ttw__find(name)
 
     def __contains__(self, name: str) -> bool:
-        return self.find(name) is not None
+        return self.ttw__find(name) is not None
 
     def __iter__(self) -> Iterator[str]:
-        for key, _ in self.held:
+        for key, _ in self.ttw__held:
             yield key
 
     def __len__(self) -> int:
-        return len(self.held)
+        return len(self.ttw__held)
 
     def __str__(self) -> str:
-        if self.bare:
+        if self.ttw__bare:
             return "{}"
-        return "".join([f"{key}: {value}\n" for key, value in self.held]) + "\n"
+        return "".join([f"{key}: {value}\n" for key, value in self.ttw__held]) + "\n"
 
 
 def is_header_name(text: str) -> bool:
@@ -277,21 +277,28 @@ def answer_steps(content: own[bytes]) -> Callable[[str, int], tuple[bytes, int, 
 
 class HTTPResponse:
     def __init__(
-        self, status: int, reason: str, headers: HTTPMessage, content: own[bytes], url: str, sized: bool
+        self,
+        *,
+        ttw__status: int,
+        ttw__reason: str,
+        ttw__headers: HTTPMessage,
+        ttw__content: own[bytes],
+        ttw__url: str,
+        ttw__sized: bool,
     ) -> None:
-        self.status: int = status
-        self.reason: str = reason
-        self.headers: HTTPMessage = headers
-        self.address: str = url
-        self.sized: bool = sized
-        self.steps: Callable[[str, int], tuple[bytes, int, bool]] = answer_steps(content)
+        self.status: int = ttw__status
+        self.reason: str = ttw__reason
+        self.headers: HTTPMessage = ttw__headers
+        self.ttw__address: str = ttw__url
+        self.ttw__sized: bool = ttw__sized
+        self.ttw__steps: Callable[[str, int], tuple[bytes, int, bool]] = answer_steps(ttw__content)
 
     def read(self, amt: int | None = None) -> bytes:
-        taken, _, _ = self.steps("read", -1 if amt is None else amt)
+        taken, _, _ = self.ttw__steps("read", -1 if amt is None else amt)
         return taken
 
     def readline(self, limit: int = -1) -> bytes:
-        taken, _, _ = self.steps("line", limit)
+        taken, _, _ = self.ttw__steps("line", limit)
         return taken
 
     def readlines(self) -> list[bytes]:
@@ -305,12 +312,12 @@ class HTTPResponse:
 
     @property
     def length(self) -> int | None:
-        _, left, _ = self.steps("look", 0)
-        return left if self.sized else None
+        _, left, _ = self.ttw__steps("look", 0)
+        return left if self.ttw__sized else None
 
     @property
     def closed(self) -> bool:
-        _, _, shut = self.steps("look", 0)
+        _, _, shut = self.ttw__steps("look", 0)
         return shut
 
     @property
@@ -319,15 +326,15 @@ class HTTPResponse:
 
     @property
     def msg(self) -> str:
-        if self.address == "":
+        if self.ttw__address == "":
             raise AttributeError("`msg` holds the headers of this answer; write `headers`")
         return self.reason
 
     @property
     def url(self) -> str:
-        if self.address == "":
+        if self.ttw__address == "":
             raise AttributeError("'HTTPResponse' object has no attribute 'url'")
-        return self.address
+        return self.ttw__address
 
     def readable(self) -> bool:
         return True
@@ -336,7 +343,7 @@ class HTTPResponse:
         found = self.headers.get_all(name)
         return default if found is None else ", ".join(found)
 
-    def getheader__text(self, name: str, default: str) -> str:
+    def ttw__getheader__text(self, name: str, default: str) -> str:
         found = self.getheader(name)
         return default if found is None else found
 
@@ -353,7 +360,7 @@ class HTTPResponse:
         return self.headers
 
     def close(self) -> None:
-        self.steps("close", 0)
+        self.ttw__steps("close", 0)
 
     def __enter__(self) -> Self:
         if self.closed:

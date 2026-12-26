@@ -38,6 +38,9 @@ ConstantValue = int | float | str
 Key = tuple[str, str]
 Overloads = tuple[tuple[str, Callable[[ast.Call], bool]], ...]
 QUALIFIER = "__"
+HIDDEN_MARK = "$"
+MAPPING, SAME_CLASS, MAYBE = "__mapping", "__same", "__maybe"
+SIBLINGS = (MAPPING, SAME_CLASS, MAYBE)
 MAKE = "make"
 DEFINITIONS_FILE = "definitions.py"
 DEFINED = re.compile(r"(?m)^(?:def|class) (\w+)")
@@ -245,6 +248,16 @@ class Errors:
 
 def internal_name(module: str, name: str) -> str:
     return f"_{module.replace('.', '_')}_{name}"
+
+
+def sibling_name(name: str, suffix: str) -> str:
+    owner, dot, method = name.rpartition(".")
+    return f"{owner}{dot}{HIDDEN_MARK if owner else ''}{method}{suffix}"
+
+
+def sibling_of(name: str) -> tuple[str, str]:
+    suffix = next((s for s in SIBLINGS if name.endswith(s)), "")
+    return (name.removeprefix(HIDDEN_MARK).removesuffix(suffix), suffix) if suffix else (name, "")
 
 
 @dataclass(frozen=True)
@@ -482,6 +495,8 @@ class Library:
     outside: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
     whole_names: tuple[str, ...] = ()
+    writes: tuple[str, ...] = ()
+    offers: tuple[str, ...] = ()
     blocking: Mapping[str, Refusal] = field(default_factory=dict)
 
     def supported(self, emitted: Emitted) -> Support:
@@ -500,6 +515,17 @@ class Libraries:
     @cached_property
     def whole_names(self) -> frozenset[str]:
         return frozenset(name for library in self.known for name in library.whole_names)
+
+    @cached_property
+    def written(self) -> frozenset[str]:
+        return frozenset(name for library in self.known for name in library.writes)
+
+    @cached_property
+    def families(self) -> tuple[str, ...]:
+        return tuple(name[:-1] for name in self.written if name.endswith("*"))
+
+    def writes(self, name: str) -> bool:
+        return name in self.written or name.startswith(self.families)
 
     @cached_property
     def blocking(self) -> Mapping[str, Refusal]:
@@ -618,9 +644,9 @@ class Libraries:
     def fills(self) -> Mapping[str, str]:
         return {prefix: shown for library in self.known for prefix, shown in library.fills.items()}
 
-    def named_method(self, name: str) -> str:
+    def named_method(self, name: str, written: str) -> str:
         given = ((shown, name.removeprefix(prefix)) for prefix, shown in self.fills.items() if name.startswith(prefix))
-        return next((shown.format(rest) for shown, rest in given), f"`{name}`")
+        return next((shown.format(rest) for shown, rest in given), f"`{written}`")
 
     @cached_property
     def natives(self) -> Natives:

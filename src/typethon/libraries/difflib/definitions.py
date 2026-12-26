@@ -43,42 +43,42 @@ class SequenceMatcher(Generic[T]):
     def __init__(self, isjunk: Callable[[T], bool] | None = None, *, autojunk: bool = True) -> None:
         self.isjunk: Callable[[T], bool] | None = isjunk
         self.autojunk: bool = autojunk
-        self.first: list[T] = []
-        self.second: list[T] = []
+        self.ttw__first: list[T] = []
+        self.ttw__second: list[T] = []
         self.b2j: dict[T, list[int]] = {}
         self.bjunk: set[T] = set()
         self.bpopular: set[T] = set()
         self.fullbcount: dict[T, int] = {}
-        self.counted: bool = False
+        self.ttw__counted: bool = False
         self.matching_blocks: list[Match] | None = None
         self.opcodes: list[tuple[str, int, int, int, int]] | None = None
 
     def set_seqs(self: inout[Self], a: Iterable[T], b: Iterable[T]) -> None:
-        self.put_first([x for x in a])
-        self.put_second([x for x in b])
+        self.ttw__put_first([x for x in a])
+        self.ttw__put_second([x for x in b])
 
     def set_seq1(self: inout[Self], a: Iterable[T]) -> None:
-        self.put_first([x for x in a])
+        self.ttw__put_first([x for x in a])
 
     def set_seq2(self: inout[Self], b: Iterable[T]) -> None:
-        self.put_second([x for x in b])
+        self.ttw__put_second([x for x in b])
 
-    def put_first(self: inout[Self], a: own[list[T]]) -> None:
-        self.first = a
+    def ttw__put_first(self: inout[Self], a: own[list[T]]) -> None:
+        self.ttw__first = a
         self.matching_blocks = None
         self.opcodes = None
 
-    def put_second(self: inout[Self], b: own[list[T]]) -> None:
-        self.second = b
+    def ttw__put_second(self: inout[Self], b: own[list[T]]) -> None:
+        self.ttw__second = b
         self.matching_blocks = None
         self.opcodes = None
-        self.counted = False
-        self.chain_b()
+        self.ttw__counted = False
+        self.ttw__chain_b()
 
-    def chain_b(self: inout[Self]) -> None:
+    def ttw__chain_b(self: inout[Self]) -> None:
         b2j: dict[T, list[int]] = {}
-        for i in range(len(self.second)):
-            elt = self.second[i]
+        for i in range(len(self.ttw__second)):
+            elt = self.ttw__second[i]
             if elt not in b2j:
                 b2j[elt] = []
             b2j[elt].append(i)
@@ -90,7 +90,7 @@ class SequenceMatcher(Generic[T]):
                     junk.add(elt)
         for elt in junk:
             del b2j[elt]
-        n = len(self.second)
+        n = len(self.ttw__second)
         most = n // 100 + 1 if self.autojunk and n >= 200 else n
         popular = {elt for elt, idxs in b2j.items() if len(idxs) > most}
         for elt in popular:
@@ -99,13 +99,13 @@ class SequenceMatcher(Generic[T]):
         self.bjunk = junk
         self.bpopular = popular
 
-    def longest(self, alo: int, ahi: int, blo: int, bhi: int) -> tuple[int, int, int]:
+    def ttw__longest(self, alo: int, ahi: int, blo: int, bhi: int) -> tuple[int, int, int]:
         besti, bestj, bestsize = alo, blo, 0
         sizes: dict[int, int] = {}
         for i in range(alo, ahi):
             fresh: dict[int, int] = {}
-            if self.first[i] in self.b2j:
-                for j in self.b2j[self.first[i]]:
+            if self.ttw__first[i] in self.b2j:
+                for j in self.b2j[self.ttw__first[i]]:
                     if j < blo:
                         continue
                     if j >= bhi:
@@ -117,22 +117,22 @@ class SequenceMatcher(Generic[T]):
             sizes = fresh
         return besti, bestj, bestsize
 
-    def pairs(self, i: int, j: int, junk: bool) -> bool:
-        return (self.second[j] in self.bjunk) == junk and self.first[i] == self.second[j]
+    def ttw__pairs(self, i: int, j: int, junk: bool) -> bool:
+        return (self.ttw__second[j] in self.bjunk) == junk and self.ttw__first[i] == self.ttw__second[j]
 
     def find_longest_match(self, alo: int = 0, ahi: int | None = None, blo: int = 0, bhi: int | None = None) -> Match:
-        end = len(self.first) if ahi is None else ahi
-        stop = len(self.second) if bhi is None else bhi
-        i, j, size = self.longest(alo, end, blo, stop)
+        end = len(self.ttw__first) if ahi is None else ahi
+        stop = len(self.ttw__second) if bhi is None else bhi
+        i, j, size = self.ttw__longest(alo, end, blo, stop)
         for junk in (False, True):
-            while i > alo and j > blo and self.pairs(i - 1, j - 1, junk):
+            while i > alo and j > blo and self.ttw__pairs(i - 1, j - 1, junk):
                 i, j, size = i - 1, j - 1, size + 1
-            while i + size < end and j + size < stop and self.pairs(i + size, j + size, junk):
+            while i + size < end and j + size < stop and self.ttw__pairs(i + size, j + size, junk):
                 size += 1
         return Match(i, j, size)
 
-    def find_blocks(self) -> list[Match]:
-        la, lb = len(self.first), len(self.second)
+    def ttw__find_blocks(self) -> list[Match]:
+        la, lb = len(self.ttw__first), len(self.ttw__second)
         queue = [(0, la, 0, lb)]
         found: list[tuple[int, int, int]] = []
         while len(queue) > 0:
@@ -151,11 +151,11 @@ class SequenceMatcher(Generic[T]):
         known = self.matching_blocks
         if known is not None:
             return [block for block in known]
-        made = self.find_blocks()
+        made = self.ttw__find_blocks()
         self.matching_blocks = [block for block in made]
         return made
 
-    def find_opcodes(self: inout[Self]) -> list[tuple[str, int, int, int, int]]:
+    def ttw__find_opcodes(self: inout[Self]) -> list[tuple[str, int, int, int, int]]:
         answer: list[tuple[str, int, int, int, int]] = []
         i, j = 0, 0
         for ai, bj, size in self.get_matching_blocks():
@@ -174,7 +174,7 @@ class SequenceMatcher(Generic[T]):
         known = self.opcodes
         if known is not None:
             return [code for code in known]
-        made = self.find_opcodes()
+        made = self.ttw__find_opcodes()
         self.opcodes = [code for code in made]
         return made
 
@@ -200,36 +200,36 @@ class SequenceMatcher(Generic[T]):
 
     def ratio(self: inout[Self]) -> float:
         matches = sum(block.size for block in self.get_matching_blocks())
-        return calculate_ratio(matches, len(self.first) + len(self.second))
+        return calculate_ratio(matches, len(self.ttw__first) + len(self.ttw__second))
 
-    def count_second(self: inout[Self]) -> None:
+    def ttw__count_second(self: inout[Self]) -> None:
         fullbcount: dict[T, int] = {}
-        for elt in self.second:
+        for elt in self.ttw__second:
             fullbcount[elt] = fullbcount.get(elt, 0) + 1
         self.fullbcount = fullbcount
-        self.counted = True
+        self.ttw__counted = True
 
     def quick_ratio(self: inout[Self]) -> float:
-        if not self.counted:
-            self.count_second()
+        if not self.ttw__counted:
+            self.ttw__count_second()
         avail: dict[T, int] = {}
         matches = 0
-        for elt in self.first:
+        for elt in self.ttw__first:
             numb = avail[elt] if elt in avail else self.fullbcount.get(elt, 0)
             avail[elt] = numb - 1
             if numb > 0:
                 matches += 1
-        return calculate_ratio(matches, len(self.first) + len(self.second))
+        return calculate_ratio(matches, len(self.ttw__first) + len(self.ttw__second))
 
     def real_quick_ratio(self) -> float:
-        la, lb = len(self.first), len(self.second)
+        la, lb = len(self.ttw__first), len(self.ttw__second)
         return calculate_ratio(min(la, lb), la + lb)
 
 
 def SequenceMatcher__of(a: Iterable[T], b: Iterable[T], autojunk: bool = True) -> SequenceMatcher[T]:
     made: SequenceMatcher[T] = SequenceMatcher(autojunk=autojunk)
-    made.put_first([x for x in a])
-    made.put_second([x for x in b])
+    made.ttw__put_first([x for x in a])
+    made.ttw__put_second([x for x in b])
     return made
 
 
@@ -237,8 +237,8 @@ def SequenceMatcher__junk(
     isjunk: Callable[[T], bool] | None, a: Iterable[T], b: Iterable[T], autojunk: bool = True
 ) -> SequenceMatcher[T]:
     made: SequenceMatcher[T] = SequenceMatcher(isjunk, autojunk=autojunk)
-    made.put_first([x for x in a])
-    made.put_second([x for x in b])
+    made.ttw__put_first([x for x in a])
+    made.ttw__put_second([x for x in b])
     return made
 
 
@@ -262,9 +262,9 @@ def get_close_matches(word: str, possibilities: Iterable[str], n: int = 3, cutof
         raise ValueError(f"cutoff must be in [0.0, 1.0]: {cutoff!r}")
     found: list[tuple[float, str]] = []
     matcher: SequenceMatcher[str] = SequenceMatcher()
-    matcher.put_second([ch for ch in word])
+    matcher.ttw__put_second([ch for ch in word])
     for x in possibilities:
-        matcher.put_first([ch for ch in x])
+        matcher.ttw__put_first([ch for ch in x])
         if matcher.real_quick_ratio() >= cutoff and matcher.quick_ratio() >= cutoff and matcher.ratio() >= cutoff:
             found.append((matcher.ratio(), x))
     found.sort(reverse=True)
@@ -307,8 +307,8 @@ def synch(aelt: str, belt: str, cruncher: inout[SequenceMatcher[str]], out: inou
     if aelt == belt:
         out.append("  " + aelt)
         return
-    cruncher.put_first([ch for ch in aelt])
-    cruncher.put_second([ch for ch in belt])
+    cruncher.ttw__put_first([ch for ch in aelt])
+    cruncher.ttw__put_second([ch for ch in belt])
     atags, btags = "", ""
     for tag, ai1, ai2, bj1, bj2 in cruncher.get_opcodes():
         atags += tag_marks(tag, ai2 - ai1, "-")
@@ -325,43 +325,47 @@ class Differ:
         self.charjunk: Callable[[str], bool] | None = charjunk
 
     def compare(self, a: Iterable[str], b: Iterable[str]) -> Iterator[str]:
-        for line in self.delta([x for x in a], [x for x in b]):
+        for line in self.ttw__delta([x for x in a], [x for x in b]):
             yield line
 
-    def delta(self, a: list[str], b: list[str]) -> list[str]:
+    def ttw__delta(self, a: list[str], b: list[str]) -> list[str]:
         out: list[str] = []
         cruncher: SequenceMatcher[str] = SequenceMatcher(self.linejunk)
-        cruncher.put_first([x for x in a])
-        cruncher.put_second([x for x in b])
+        cruncher.ttw__put_first([x for x in a])
+        cruncher.ttw__put_second([x for x in b])
         for tag, alo, ahi, blo, bhi in cruncher.get_opcodes():
             if tag == "equal":
                 dump(" ", a, alo, ahi, out)
             elif tag == "replace" and PYTHON >= 314:
-                self.windowed_replace(a, b, (alo, ahi, blo, bhi), out)
+                self.ttw__windowed_replace(a, b, (alo, ahi, blo, bhi), out)
             else:
-                self.fancy_helper(a, b, (alo, ahi, blo, bhi), out)
+                self.ttw__fancy_helper(a, b, (alo, ahi, blo, bhi), out)
         return out
 
-    def fancy_helper(self, a: list[str], b: list[str], span: tuple[int, int, int, int], out: inout[list[str]]) -> None:
+    def ttw__fancy_helper(
+        self, a: list[str], b: list[str], span: tuple[int, int, int, int], out: inout[list[str]]
+    ) -> None:
         alo, ahi, blo, bhi = span
         if PYTHON < 314 and alo < ahi and blo < bhi:
-            self.fancy_replace(a, b, span, out)
+            self.ttw__fancy_replace(a, b, span, out)
         else:
             plain_replace(a, b, span, out)
 
-    def fancy_replace(self, a: list[str], b: list[str], span: tuple[int, int, int, int], out: inout[list[str]]) -> None:
+    def ttw__fancy_replace(
+        self, a: list[str], b: list[str], span: tuple[int, int, int, int], out: inout[list[str]]
+    ) -> None:
         alo, ahi, blo, bhi = span
         cruncher: SequenceMatcher[str] = SequenceMatcher(self.charjunk)
         best_ratio, best_i, best_j = 0.74, -1, -1
         eqi, eqj = -1, -1
         for j in range(blo, bhi):
-            cruncher.put_second([ch for ch in b[j]])
+            cruncher.ttw__put_second([ch for ch in b[j]])
             for i in range(alo, ahi):
                 if a[i] == b[j]:
                     if eqi < 0:
                         eqi, eqj = i, j
                     continue
-                cruncher.put_first([ch for ch in a[i]])
+                cruncher.ttw__put_first([ch for ch in a[i]])
                 if closer(cruncher, best_ratio):
                     best_ratio, best_i, best_j = cruncher.ratio(), i, j
         if best_ratio < 0.75:
@@ -369,25 +373,25 @@ class Differ:
                 plain_replace(a, b, span, out)
                 return
             best_i, best_j = eqi, eqj
-        self.fancy_helper(a, b, (alo, best_i, blo, best_j), out)
+        self.ttw__fancy_helper(a, b, (alo, best_i, blo, best_j), out)
         synch(a[best_i], b[best_j], cruncher, out)
-        self.fancy_helper(a, b, (best_i + 1, ahi, best_j + 1, bhi), out)
+        self.ttw__fancy_helper(a, b, (best_i + 1, ahi, best_j + 1, bhi), out)
 
-    def windowed_replace(
+    def ttw__windowed_replace(
         self, a: list[str], b: list[str], span: tuple[int, int, int, int], out: inout[list[str]]
     ) -> None:
         alo, ahi, blo, bhi = span
         cruncher: SequenceMatcher[str] = SequenceMatcher(self.charjunk)
         dump_i, dump_j = alo, blo
         for j in range(blo, bhi):
-            cruncher.put_second([ch for ch in b[j]])
+            cruncher.ttw__put_second([ch for ch in b[j]])
             aequiv = alo + (j - blo)
             low, high = max(aequiv - WINDOW, dump_i), min(aequiv + WINDOW + 1, ahi)
             if low >= high:
                 break
             best_ratio, best_i = 0.74999, -1
             for i in range(low, high):
-                cruncher.put_first([ch for ch in a[i]])
+                cruncher.ttw__put_first([ch for ch in a[i]])
                 if closer(cruncher, best_ratio):
                     best_ratio, best_i = cruncher.ratio(), i
             if best_i < 0:
@@ -408,7 +412,7 @@ def IS_CHARACTER_JUNK(ch: str) -> bool:
 
 def ndiff(a: Iterable[str], b: Iterable[str], linejunk: Callable[[str], bool] | None = None) -> Iterator[str]:
     made = Differ(linejunk, IS_CHARACTER_JUNK)
-    for line in made.delta([x for x in a], [x for x in b]):
+    for line in made.ttw__delta([x for x in a], [x for x in b]):
         yield line
 
 
@@ -419,7 +423,7 @@ def ndiff__charjunk(
     charjunk: Callable[[str], bool] | None = None,
 ) -> Iterator[str]:
     made = Differ(linejunk, charjunk)
-    for line in made.delta([x for x in a], [x for x in b]):
+    for line in made.ttw__delta([x for x in a], [x for x in b]):
         yield line
 
 
@@ -435,8 +439,8 @@ def restore(delta: Iterable[str], which: int) -> Iterator[str]:
 
 def grouped(a: list[str], b: list[str], n: int) -> list[list[tuple[str, int, int, int, int]]]:
     matcher: SequenceMatcher[str] = SequenceMatcher()
-    matcher.put_first([x for x in a])
-    matcher.put_second([x for x in b])
+    matcher.ttw__put_first([x for x in a])
+    matcher.ttw__put_second([x for x in b])
     out: list[list[tuple[str, int, int, int, int]]] = []
     for group in matcher.get_grouped_opcodes(n):
         out.append(group)

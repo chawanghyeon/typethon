@@ -80,10 +80,10 @@ class MatchCalls(Patterns, Transformer):
         text = self.text_of(key)
         place = int_literal(key) if text is None else groups.places.get(text) if isinstance(text, str) else None
         if place is None:
-            return self.reading(match, "group" if text is None else "group_named", [self.expression(key)], node)
+            return self.reading(match, "group" if text is None else "$group_named", [self.expression(key)], node)
         if place == 0:
-            return self.reading(match, "whole", [], node)
-        return self.reading(match, "taken" if place in groups.certain else "group", [self.number(place, key)], node)
+            return self.reading(match, "$whole", [], node)
+        return self.reading(match, "$taken" if place in groups.certain else "group", [self.number(place, key)], node)
 
     def read_group(self, node: ast.Call, match: ast.expr, groups: Groups) -> ast.expr | None:
         if node.keywords or (len(node.args) > 1 and not isinstance(match, ast.Name)):
@@ -102,7 +102,7 @@ class MatchCalls(Patterns, Transformer):
             return None
         if node not in self.turns and isinstance(match, ast.Name):
             return self.group_row(node, match, groups)
-        return self.reading(match, "all_groups", [], node) if groups.all_certain and not given else None
+        return self.reading(match, "$all_groups", [], node) if groups.all_certain and not given else None
 
     def group_row(self, node: ast.Call, match: ast.Name, groups: Groups) -> ast.expr | None:
         default = next((d for d in call_args(node) if not is_none(d)), None)
@@ -112,17 +112,17 @@ class MatchCalls(Patterns, Transformer):
         for k in range(1, groups.count + 1):
             place = self.number(k, node)
             if k in groups.certain:
-                items.append(self.reading(match, "taken", [place], node))
+                items.append(self.reading(match, "$taken", [place], node))
             elif default is None:
                 items.append(self.reading(match, "group", [place], node))
             else:
-                items.append(self.reading(match, "group_or", [place, copied(default)], node))
+                items.append(self.reading(match, "$group_or", [place, copied(default)], node))
         return self.row(items, node)
 
     def read_groupdict(self, node: ast.Call, match: ast.expr, groups: Groups) -> ast.expr | None:
         if call_args(node) or node not in self.used or not groups.named:
             return None
-        return self.reading(match, "all_named", [], node)
+        return self.reading(match, "$all_named", [], node)
 
     def visit_Assign(self, node: ast.Assign) -> ast.AST:
         target = assigned_target(node)

@@ -14,7 +14,7 @@ from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import flag_value
 
-ENV_METHOD = "model_settings_env"
+ENV_METHOD = "$model_settings_env"
 OPTIONS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
 REFUSED = {
     "env_nested_delimiter": "splits one variable into the fields of a nested model; give the value as JSON",

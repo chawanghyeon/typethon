@@ -122,7 +122,7 @@ class TarInfo:
         self.devminor: int = 0
         self.offset: int = 0
         self.offset_data: int = 0
-        self.after: int = 0
+        self.ttw__after: int = 0
         self.pax_headers: dict[str, str] = {}
 
     @property
@@ -171,7 +171,7 @@ class TarInfo:
     def isdev(self) -> bool:
         return self.type in (CHRTYPE, BLKTYPE, FIFOTYPE)
 
-    def has_data(self) -> bool:
+    def ttw__has_data(self) -> bool:
         without = (LNKTYPE, SYMTYPE, DIRTYPE, FIFOTYPE, CHRTYPE, BLKTYPE, GNUTYPE_LONGNAME, GNUTYPE_LONGLINK)
         return self.type not in without
 
@@ -350,9 +350,9 @@ def read_extended(data: bytes, info: TarInfo, shared: inout[dict[str, str]]) -> 
     refuse_sparse(found, held)
     apply_pax(found, held)
     if "size" in held:
-        found.after = found.offset + BLOCKSIZE if PYTHON >= 313 else found.offset_data
-        if found.has_data():
-            found.after += rounded(pax_integer(held["size"]))
+        found.ttw__after = found.offset + BLOCKSIZE if PYTHON >= 313 else found.offset_data
+        if found.ttw__has_data():
+            found.ttw__after += rounded(pax_integer(held["size"]))
     found.offset = info.offset
     return found
 
@@ -365,9 +365,9 @@ def read_member(data: bytes, at: int, shared: inout[dict[str, str]], dircheck: b
         return read_extended(data, info, shared)
     refuse_sparse(info, shared)
     info.offset_data = at + BLOCKSIZE
-    info.after = info.offset_data
-    if info.has_data():
-        info.after += rounded(info.size)
+    info.ttw__after = info.offset_data
+    if info.ttw__has_data():
+        info.ttw__after += rounded(info.size)
     apply_pax(info, shared)
     if info.isdir():
         info.name = info.name.rstrip("/")

@@ -13,7 +13,7 @@ from typethon.libraries.fastapi.stream import collected, makes_async
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
 from typethon.libraries.fastapi.web_model import STAND_IN, Dependency, ParamKind, RouteParam
-from typethon.middle.natives import built, made_name
+from typethon.middle.natives import built
 from typethon.middle.program import UNKNOWN
 from typethon.syntax.arguments import fixed_parameters, given_arguments
 from typethon.syntax.astutil import placed, source_text, write_as
@@ -21,6 +21,7 @@ from typethon.syntax.calls import awaited_call, calls_within, method_call, visit
 from typethon.syntax.contracts import mode_of
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.flow import has_yield
+from typethon.syntax.made_names import made_name
 from typethon.syntax.new_nodes import called, called_method, loaded, subscripted
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import caught_classes
@@ -217,7 +218,7 @@ class Names(Transformer):
         if status is not None:
             return placed(ast.Constant(status), node)
         if node.attr == "status_code" and isinstance(node.value, ast.Name) and node.value.id in self.responses:
-            made = placed(ast.Attribute(node.value, "given_status", node.ctx), node)
+            made = placed(ast.Attribute(node.value, "$given_status", node.ctx), node)
             write_as(made, node)
             return made
         leaf = self.web_leaf(node)
@@ -376,7 +377,7 @@ class Names(Transformer):
             )
         name = handler.name or f"{V}http"
         handler.name = made_name(name)
-        handler.body = [*built(f"if {name}.starlette:\n    raise", handler), *handler.body]
+        handler.body = [*built(f"if {name}.ttw__starlette:\n    raise", handler), *handler.body]
 
     def http_kind(self, base: ast.expr) -> bool | None:
         return HTTP_ERRORS.get(self.web_leaf(base) or "", self.http_errors.get(leaf(base) or ""))

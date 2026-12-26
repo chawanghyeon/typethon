@@ -58,7 +58,7 @@ from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.late_fields import late_field
-from typethon.typeck.lineage import PENDING, getter_of, method_named, typed_decl, unbuilt
+from typethon.typeck.lineage import PENDING, getter_of, method_named, of_library_class, typed_decl, unbuilt
 from typethon.typeck.missing_members import missing_field
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.none_asserts import held_help
@@ -275,7 +275,8 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if e.attr not in fields and (e.attr in cx.errors.members or unbuilt(cx, base.name)):
         raise CompileError()
     if e.attr not in fields:
-        first = isinstance(e.ctx, ast.Store) and base.name in cx.constructed
+        stored = isinstance(e.ctx, ast.Store) and base.name in cx.constructed
+        first = stored and not of_library_class(cx, base.name)
         raise error_at(
             e,
             Code.UNRESOLVED_ATTRIBUTE,

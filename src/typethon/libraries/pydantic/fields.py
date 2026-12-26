@@ -89,7 +89,7 @@ REFUSED_CONFIG = {
     "json_encoders": "writes a type by a function; write a `field_serializer` for each field of the type",
 }
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
-ASSIGN_SETTER = "__set_"
+ASSIGN_SETTER = "$set_"
 UNCHANGING = (*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label)
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
@@ -103,8 +103,8 @@ def decimal_text(v: int | float) -> str:
 SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
-DEFAULT = "model_default_"
-SERIALIZE = "model_ser_"
+DEFAULT = "$model_default_"
+SERIALIZE = "$model_ser_"
 N = TypeVar("N", bound=ast.AST)
 SNAKE_STEPS = (
     (r"([A-Z]+)([A-Z][a-z])", r"\1_\2"),

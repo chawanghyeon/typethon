@@ -81,7 +81,7 @@ def held_params(query: Query, name: str) -> list[ast.stmt]:
     held: list[ast.stmt] = []
     for i, param in enumerate(query.params):
         if not isinstance(param, ast.Name) and not is_literal(param):
-            kept = f"sql_param_{name}_{i}"
+            kept = f"$sql_param_{name}_{i}"
             held.append(assigning(kept, param, param))
             query.params[i] = loaded(kept, param)
     return held
@@ -273,7 +273,7 @@ class Sites(Transformer):
         if isinstance(value, ast.Name):
             return value
         self.made += 1
-        name = f"sql_value_{self.made}"
+        name = f"$sql_value_{self.made}"
         out.append(assigning(name, value, value))
         return loaded(name, value)
 
@@ -290,7 +290,7 @@ class Sites(Transformer):
             target = self.temporary(item, out)
             if func.attr == "refresh" and target is not item:
                 raise refuse(call, "`refresh` takes a variable")
-            method = called_method(target, "sql_" + ("add" if func.attr == "add_all" else func.attr), [], node)
+            method = called_method(target, "$sql_" + ("add" if func.attr == "add_all" else func.attr), [], node)
             method.args = [copied(session)]
             out.append(placed(ast.Expr(method), node))
         return out
@@ -359,7 +359,7 @@ class Sites(Transformer):
         args: list[ast.expr] = [placed(ast.Constant(query.sql), at)]
         if query.params:
             args.append(placed(ast.Tuple([self.visit(p) for p in query.params], ast.Load()), at))
-        conn = placed(ast.Attribute(func.value, "conn", ast.Load()), at)
+        conn = placed(ast.Attribute(func.value, "$conn", ast.Load()), at)
         return called(function_name(query.cls, what), [called_method(conn, "execute", args, at)], at)
 
     def metadata(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
@@ -370,7 +370,7 @@ class Sites(Transformer):
             return None
         if len(node.args) != 1 or node.keywords:
             raise refuse(node, f"`metadata.{func.attr}` takes the engine, as `SQLModel.metadata.create_all(engine)`")
-        return called("sql_" + func.attr, node.args, node)
+        return called("$sql_" + func.attr, node.args, node)
 
     def validated(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
         if func.attr != "model_validate" or not (

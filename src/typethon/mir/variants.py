@@ -49,7 +49,7 @@ from typethon.mir.summaries import Effect, Running, Summaries
 
 Steps = tuple[Projection, ...]
 HAS, TAG = Field("has"), Field("tag")
-TESTS = (Intrinsic.NONEMPTY, FnDef(f"{JSON_VALUE}.is_kind"))
+TESTS = (Intrinsic.NONEMPTY, FnDef(f"{JSON_VALUE}.$is_kind"))
 
 
 @dataclass(frozen=True)

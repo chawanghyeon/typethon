@@ -150,11 +150,11 @@ def packs(call: DerivedCall) -> CText:
 
 
 def one(call: DerivedCall) -> CText:
-    text = f"tt_sq_one_{mangle(call.result)}(&({call.args[0]})->f_h, {call.line})"
+    text = f"tt_sq_one_{mangle(call.result)}(&({call.args[0]})->f_$h, {call.line})"
     return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))
 
 
 def many(call: DerivedCall) -> CText:
     size = call.args[1] if len(call.args) > 1 else "0"
-    text = f"tt_sq_many_{mangle(call.result)}(&({call.args[0]})->f_h, {size}, {call.line})"
+    text = f"tt_sq_many_{mangle(call.result)}(&({call.args[0]})->f_$h, {size}, {call.line})"
     return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))

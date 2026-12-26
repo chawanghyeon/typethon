@@ -98,11 +98,11 @@ def class_source(node: ast.ClassDef, items: list[ast.AnnAssign], enums: set[str]
     parts: list[str] = []
     if "fields" in wanted:
         made = ", ".join(f"Field__({n!r})" for n in names)
-        parts.append(f"def {node.name}__fields() -> list[Field__]:\n    return [{made}]")
+        parts.append(f"def ${node.name}__fields() -> list[Field__]:\n    return [{made}]")
     if "astuple" in wanted and items and all(simple(i.annotation, enums) for i in items):
         types = ", ".join(tree_text(i.annotation) for i in items)
         values = ", ".join(f"self.{n}" for n in names)
-        parts.append(f"def {node.name}__astuple(self: {node.name}) -> tuple[{types}]:\n    return ({values},)")
+        parts.append(f"def ${node.name}__astuple(self: {node.name}) -> tuple[{types}]:\n    return ({values},)")
     return "\n\n\n".join(parts)
 
 

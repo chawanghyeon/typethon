@@ -96,7 +96,7 @@ def lifted(owner: ast.ClassDef, item: ast.FunctionDef, kind: str) -> ast.Functio
         Sunders(receiver.arg).visit(item)
     item.decorator_list = []
     NameMap({"Self": owner.name}).visit(item)
-    item.name = f"{owner.name}__{item.name}"
+    item.name = f"${owner.name}__{item.name}"
     return item
 
 
@@ -133,7 +133,7 @@ def shape(v: object) -> str:
 
 
 def chooser(owner: str, name: str, returns: str, members: list[str], values: list[object]) -> str:
-    lines = [f"def {owner}__{name}(self: {owner}) -> {returns}:"]
+    lines = [f"def ${owner}__{name}(self: {owner}) -> {returns}:"]
     for member, value in list(zip(members, values, strict=True))[:-1]:
         lines += [f"    if self == {owner}.{member}:", f"        return {value!r}"]
     return "\n".join([*lines, f"    return {values[-1]!r}"])
@@ -216,7 +216,7 @@ def field_sources(owner: str, members: list[str], values: list[ast.expr], object
     for field, p in init.fields.items():
         returns = uniform(columns[p], values, f"`{field}`")
         data.sources.append(chooser(owner, field, returns, members, columns[p]))
-        data.fields[field] = f"{owner}__{field}"
+        data.fields[field] = f"${owner}__{field}"
     if init.value is not None:
         uniform(columns[init.value], values, "`_value_`")
         data.shown = tuple(repr(v) for v in columns[init.value])
@@ -233,7 +233,7 @@ def data_functions(owner: str, members: list[str], values: list[ast.expr], init:
     if init is None or init.value is None:
         data.shown = tuple(repr(v) for v in objects)
         data.sources.append(chooser(owner, "value", returns, members, objects))
-    data.fields["value"] = f"{owner}__value"
+    data.fields["value"] = f"${owner}__value"
     return data
 
 
@@ -407,7 +407,7 @@ class Uses(Statics):
 
     def need(self, info: Info, helper: str, node: ast.expr, args: list[ast.expr]) -> ast.Call:
         self.needs.setdefault(info.name, set()).add(helper)
-        return written_call(f"{info.name}__{helper}", args, node)
+        return written_call(f"${info.name}__{helper}", args, node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
@@ -432,8 +432,8 @@ class Uses(Statics):
 
 def helper_source(name: str, members: list[str], aliases: dict[str, str], helper: str) -> str:
     if helper == "has":
-        return f"def {name}__has(member: {name}) -> bool:\n    return True"
-    lines = [f"def {name}__by_name(name: str) -> {name}:"]
+        return f"def ${name}__has(member: {name}) -> bool:\n    return True"
+    lines = [f"def ${name}__by_name(name: str) -> {name}:"]
     for member, target in [*((m, m) for m in members), *aliases.items()]:
         lines += [f"    if name == {member!r}:", f"        return {name}.{target}"]
     return "\n".join([*lines, "    raise KeyError(name)"])

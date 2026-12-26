@@ -79,40 +79,40 @@ class Element:
         self.attrib: dict[str, str] = given
         self.text: str | None = None
         self.tail: str | None = None
-        self.held: list[Element] = []
-        self.kind: int = PLAIN
-        self.number: int = next_number()
+        self.ttw__held: list[Element] = []
+        self.ttw__kind: int = PLAIN
+        self.ttw__number: int = next_number()
 
     def makeelement(self, tag: str, attrib: dict[str, str]) -> Element:
         return Element(tag, attrib)
 
     def __len__(self) -> int:
-        return len(self.held)
+        return len(self.ttw__held)
 
     def __iter__(self) -> Iterator[Element]:
-        for child in self.held:
+        for child in self.ttw__held:
             yield child
 
     def __getitem__(self, index: int) -> borrow[Element]:
-        return self.held[self.child_at(index, "child index out of range")]
+        return self.ttw__held[self.ttw__child_at(index, "child index out of range")]
 
     def __setitem__(self: inout[Self], index: int, element: own[Element]) -> None:
-        at = self.child_at(index, "child assignment index out of range")
-        element.number = next_number()
-        self.held[at] = element
+        at = self.ttw__child_at(index, "child assignment index out of range")
+        element.ttw__number = next_number()
+        self.ttw__held[at] = element
 
     def __delitem__(self: inout[Self], index: int) -> None:
-        del self.held[self.child_at(index, "child assignment index out of range")]
+        del self.ttw__held[self.ttw__child_at(index, "child assignment index out of range")]
 
-    def child_at(self, index: int, message: str) -> int:
-        at = index + len(self.held) if index < 0 else index
-        if at < 0 or at >= len(self.held):
+    def ttw__child_at(self, index: int, message: str) -> int:
+        at = index + len(self.ttw__held) if index < 0 else index
+        if at < 0 or at >= len(self.ttw__held):
             raise IndexError(message)
         return at
 
     def append(self: inout[Self], subelement: own[Element]) -> None:
-        subelement.number = next_number()
-        self.held.append(subelement)
+        subelement.ttw__number = next_number()
+        self.ttw__held.append(subelement)
 
     def extend(self: inout[Self], elements: own[list[Element]]) -> None:
         elements.reverse()
@@ -120,16 +120,16 @@ class Element:
             self.append(elements.pop())
 
     def insert(self: inout[Self], index: int, subelement: own[Element]) -> None:
-        subelement.number = next_number()
-        self.held.insert(index, subelement)
+        subelement.ttw__number = next_number()
+        self.ttw__held.insert(index, subelement)
 
     def remove(self: inout[Self], subelement: Element) -> None:
-        self.remove_number(subelement.number)
+        self.ttw__remove_number(subelement.ttw__number)
 
-    def remove_number(self: inout[Self], number: int) -> None:
-        for i in range(len(self.held)):
-            if self.held[i].number == number:
-                del self.held[i]
+    def ttw__remove_number(self: inout[Self], number: int) -> None:
+        for i in range(len(self.ttw__held)):
+            if self.ttw__held[i].ttw__number == number:
+                del self.ttw__held[i]
                 return
         if PYTHON >= 314:
             raise ValueError("Element.remove(x): element not found")
@@ -137,14 +137,14 @@ class Element:
 
     def clear(self: inout[Self]) -> None:
         self.attrib.clear()
-        self.held.clear()
+        self.ttw__held.clear()
         self.text = None
         self.tail = None
 
     def get(self, key: str, default: str | None = None) -> str | None:
         return self.attrib[key] if key in self.attrib else default
 
-    def get_or(self, key: str, default: str) -> str:
+    def ttw__get_or(self, key: str, default: str) -> str:
         return self.attrib[key] if key in self.attrib else default
 
     def set(self: inout[Self], key: str, value: str) -> None:
@@ -163,11 +163,11 @@ class Element:
 
     def find(self, path: str, namespaces: dict[str, str] | None = None) -> borrow[Element | None]:
         if is_plain_path(path) and not has_names(namespaces):
-            for child in self.held:
+            for child in self.ttw__held:
                 if child.tag == path:
                     return child
             return None
-        return self.first_of(self.spots_of(path, namespaces))
+        return self.ttw__first_of(self.ttw__spots_of(path, namespaces))
 
     def findtext(self, path: str, default: str | None = None, namespaces: dict[str, str] | None = None) -> str | None:
         found = self.find(path, namespaces)
@@ -175,21 +175,23 @@ class Element:
             return default
         return found.text if found.text is not None else ""
 
-    def findtext_or(self, path: str, default: str, namespaces: dict[str, str] | None = None) -> str:
+    def ttw__findtext_or(self, path: str, default: str, namespaces: dict[str, str] | None = None) -> str:
         found = self.find(path, namespaces)
         if found is None:
             return default
         return found.text if found.text is not None else ""
 
-    def spots_in(self, tag: str | None = None) -> list[list[int]]:
+    def ttw__spots_in(self, tag: str | None = None) -> list[list[int]]:
         out: list[list[int]] = []
         spot: list[int] = []
         gather(self, None if tag == "*" else tag, spot, out)
         return out
 
-    def spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
+    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
         if is_plain_path(path) and not has_names(namespaces):
-            return [[i, self.held[i].number] for i in range(len(self.held)) if self.held[i].tag == path]
+            return [
+                [i, self.ttw__held[i].ttw__number] for i in range(len(self.ttw__held)) if self.ttw__held[i].tag == path
+            ]
         names: dict[str, str] = {}
         if namespaces is not None:
             for prefix in namespaces:
@@ -201,31 +203,31 @@ class Element:
             spots = taken_step(self, step, spots)
         return spots
 
-    def spots_here(self) -> list[list[int]]:
-        return [[i, self.held[i].number] for i in range(len(self.held))]
+    def ttw__spots_here(self) -> list[list[int]]:
+        return [[i, self.ttw__held[i].ttw__number] for i in range(len(self.ttw__held))]
 
-    def place_of(self, spot: list[int], at: int) -> int:
-        start = min(spot[at], len(self.held) - 1)
+    def ttw__place_of(self, spot: list[int], at: int) -> int:
+        start = min(spot[at], len(self.ttw__held) - 1)
         for i in range(start, -1, -1):
-            if self.held[i].number == spot[at + 1]:
+            if self.ttw__held[i].ttw__number == spot[at + 1]:
                 return i
-        for i in range(start + 1, len(self.held)):
-            if self.held[i].number == spot[at + 1]:
+        for i in range(start + 1, len(self.ttw__held)):
+            if self.ttw__held[i].ttw__number == spot[at + 1]:
                 return i
         raise RuntimeError(
             "typethon: the loop reached an element that its body already took out of the tree; "
             "loop over `list(...)` of the parents first, or take the elements out after the loop"
         )
 
-    def at_spot(self, spot: list[int], at: int = 0) -> borrow[Element]:
+    def ttw__at_spot(self, spot: list[int], at: int = 0) -> borrow[Element]:
         if at >= len(spot):
             return self
-        return self.held[self.place_of(spot, at)].at_spot(spot, at + 2)
+        return self.ttw__held[self.ttw__place_of(spot, at)].ttw__at_spot(spot, at + 2)
 
-    def first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
+    def ttw__first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
         if len(spots) == 0:
             return None
-        return self.at_spot(spots[0])
+        return self.ttw__at_spot(spots[0])
 
 
 def has_names(namespaces: dict[str, str] | None) -> bool:
@@ -233,11 +235,11 @@ def has_names(namespaces: dict[str, str] | None) -> bool:
 
 
 def gather_text(element: Element, out: inout[list[str]]) -> None:
-    if TAGS_ONLY == 1 and element.kind != PLAIN:
+    if TAGS_ONLY == 1 and element.ttw__kind != PLAIN:
         return
     if element.text is not None and element.text != "":
         out.append(element.text)
-    for child in element.held:
+    for child in element.ttw__held:
         gather_text(child, out)
         if child.tail is not None and child.tail != "":
             out.append(child.tail)
@@ -250,10 +252,10 @@ def gather(element: Element, tag: str | None, spot: inout[list[int]], out: inout
 
 
 def gather_below(element: Element, tag: str | None, spot: inout[list[int]], out: inout[list[list[int]]]) -> None:
-    for i in range(len(element.held)):
+    for i in range(len(element.ttw__held)):
         spot.append(i)
-        spot.append(element.held[i].number)
-        gather(element.held[i], tag, spot, out)
+        spot.append(element.ttw__held[i].ttw__number)
+        gather(element.ttw__held[i], tag, spot, out)
         spot.pop()
         spot.pop()
 
@@ -265,10 +267,10 @@ def key_of(spot: list[int]) -> str:
 def children_at(root: Element, step: Step, spots: list[list[int]]) -> list[list[int]]:
     out: list[list[int]] = []
     for spot in spots:
-        element = root.at_spot(spot)
-        for i in range(len(element.held)):
-            if step.kind == "*" or fits(element.held[i].tag, step.tag):
-                out.append([*spot, i, element.held[i].number])
+        element = root.ttw__at_spot(spot)
+        for i in range(len(element.ttw__held)):
+            if step.kind == "*" or fits(element.ttw__held[i].tag, step.tag):
+                out.append([*spot, i, element.ttw__held[i].ttw__number])
     return out
 
 
@@ -276,10 +278,10 @@ def descendants_at(root: Element, step: Step, spots: list[list[int]]) -> list[li
     found: list[list[int]] = []
     for spot in spots:
         start = spot.copy()
-        gather_below(root.at_spot(spot), None, start, found)
+        gather_below(root.ttw__at_spot(spot), None, start, found)
     if step.tag == "*":
         return found
-    return [spot.copy() for spot in found if fits(root.at_spot(spot).tag, step.tag)]
+    return [spot.copy() for spot in found if fits(root.ttw__at_spot(spot).tag, step.tag)]
 
 
 def parents_at(spots: list[list[int]]) -> list[list[int]]:
@@ -297,7 +299,7 @@ def parents_at(spots: list[list[int]]) -> list[list[int]]:
 
 
 def number_at(parent: Element, tag: str, index: int) -> int:
-    numbers = [child.number for child in parent.held if child.tag == tag]
+    numbers = [child.ttw__number for child in parent.ttw__held if child.tag == tag]
     at = index + len(numbers) if index < 0 else index
     return numbers[at] if 0 <= at and at < len(numbers) else 0
 
@@ -308,11 +310,11 @@ def indexed_at(root: Element, step: Step, spots: list[list[int]]) -> list[list[i
     for spot in spots:
         if len(spot) == 0:
             continue
-        tag = root.at_spot(spot).tag
+        tag = root.ttw__at_spot(spot).tag
         parent = spot[:-2]
         key = key_of(parent) + "|" + tag
         if key not in known:
-            known[key] = number_at(root.at_spot(parent), tag, step.index)
+            known[key] = number_at(root.ttw__at_spot(parent), tag, step.index)
         if known[key] == spot[-1]:
             out.append(spot.copy())
     return out
@@ -330,11 +332,11 @@ def meets(element: Element, step: Step) -> bool:
     if step.kind == "key-value":
         return step.tag in element.attrib and (element.attrib[step.tag] == step.value) != step.negated
     if step.kind == "child":
-        return any(fits(child.tag, step.tag) for child in element.held)
+        return any(fits(child.tag, step.tag) for child in element.ttw__held)
     if step.tag == "":
         return (whole_text(element) == step.value) != step.negated
     return any(
-        fits(child.tag, step.tag) and (whole_text(child) == step.value) != step.negated for child in element.held
+        fits(child.tag, step.tag) and (whole_text(child) == step.value) != step.negated for child in element.ttw__held
     )
 
 
@@ -347,27 +349,27 @@ def taken_step(root: Element, step: Step, spots: list[list[int]]) -> list[list[i
         return parents_at(spots)
     if step.kind == "index":
         return indexed_at(root, step, spots)
-    return [spot.copy() for spot in spots if step.kind == "." or meets(root.at_spot(spot), step)]
+    return [spot.copy() for spot in spots if step.kind == "." or meets(root.ttw__at_spot(spot), step)]
 
 
 def SubElement(parent: inout[Element], tag: str, attrib: dict[str, str] | None = None, **extra: str) -> borrow[Element]:
     made = Element(tag, attrib)
     for key in extra:
         made.attrib[key] = extra[key]
-    parent.held.append(made)
-    return parent.held[-1]
+    parent.ttw__held.append(made)
+    return parent.ttw__held[-1]
 
 
 def Comment(text: str | None = None) -> Element:
     made = Element("")
-    made.kind = COMMENT
+    made.ttw__kind = COMMENT
     made.text = text
     return made
 
 
 def ProcessingInstruction(target: str, text: str | None = None) -> Element:
     made = Element("")
-    made.kind = INSTRUCTION
+    made.ttw__kind = INSTRUCTION
     made.text = f"{target} {text}" if text is not None and text != "" else target
     return made
 
@@ -393,10 +395,10 @@ class Builder:
         text = "".join(self.data)
         self.data.clear()
         top = self.open[-1]
-        if len(top.held) == 0:
+        if len(top.ttw__held) == 0:
             top.text = text
         else:
-            top.held[-1].tail = text
+            top.ttw__held[-1].tail = text
 
     def uri_of(self, prefix: str) -> str | None:
         for i in range(len(self.bound) - 1, -1, -1):
@@ -495,7 +497,7 @@ class Builder:
         if len(self.open) == 0:
             self.roots.append(done)
         else:
-            self.open[-1].held.append(done)
+            self.open[-1].ttw__held.append(done)
 
     def markup(self: inout[Self], at: int) -> int:
         if self.source.startswith("</", at):
@@ -580,33 +582,33 @@ def rooted(path: str) -> str:
 
 class ElementTree:
     def __init__(self, element: own[Element]) -> None:
-        self.held_root: Element = element
+        self.ttw__held_root: Element = element
 
     def getroot(self) -> borrow[Element]:
-        return self.held_root
+        return self.ttw__held_root
 
     def find(self, path: str, namespaces: dict[str, str] | None = None) -> borrow[Element | None]:
-        return self.held_root.find(rooted(path), namespaces)
+        return self.ttw__held_root.find(rooted(path), namespaces)
 
     def findtext(self, path: str, default: str | None = None, namespaces: dict[str, str] | None = None) -> str | None:
-        return self.held_root.findtext(rooted(path), default, namespaces)
+        return self.ttw__held_root.findtext(rooted(path), default, namespaces)
 
-    def findtext_or(self, path: str, default: str, namespaces: dict[str, str] | None = None) -> str:
-        return self.held_root.findtext_or(rooted(path), default, namespaces)
+    def ttw__findtext_or(self, path: str, default: str, namespaces: dict[str, str] | None = None) -> str:
+        return self.ttw__held_root.ttw__findtext_or(rooted(path), default, namespaces)
 
-    def spots_in(self, tag: str | None = None) -> list[list[int]]:
-        return self.held_root.spots_in(tag)
+    def ttw__spots_in(self, tag: str | None = None) -> list[list[int]]:
+        return self.ttw__held_root.ttw__spots_in(tag)
 
-    def spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
-        return self.held_root.spots_of(rooted(path), namespaces)
+    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
+        return self.ttw__held_root.ttw__spots_of(rooted(path), namespaces)
 
-    def at_spot(self, spot: list[int]) -> borrow[Element]:
-        return self.held_root.at_spot(spot)
+    def ttw__at_spot(self, spot: list[int]) -> borrow[Element]:
+        return self.ttw__held_root.ttw__at_spot(spot)
 
-    def first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
-        return self.held_root.first_of(spots)
+    def ttw__first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
+        return self.ttw__held_root.ttw__first_of(spots)
 
-    def written_text(
+    def ttw__written_text(
         self,
         xml_declaration: bool | None = None,
         default_namespace: str | None = None,
@@ -615,9 +617,9 @@ class ElementTree:
         short_empty_elements: bool = True,
     ) -> str:
         form = Form("unicode", xml_declaration, default_namespace, method, short_empty_elements)
-        return form.document(self.held_root)
+        return form.document(self.ttw__held_root)
 
-    def written_bytes(
+    def ttw__written_bytes(
         self,
         encoding: str | None = None,
         xml_declaration: bool | None = None,
@@ -627,7 +629,7 @@ class ElementTree:
         short_empty_elements: bool = True,
     ) -> bytes:
         form = Form(encoding, xml_declaration, default_namespace, method, short_empty_elements)
-        return form.document(self.held_root).encode(form.codec(), "xmlcharrefreplace")
+        return form.document(self.ttw__held_root).encode(form.codec(), "xmlcharrefreplace")
 
     def write(
         self,
@@ -640,7 +642,7 @@ class ElementTree:
         short_empty_elements: bool = True,
     ) -> None:
         form = Form(encoding, xml_declaration, default_namespace, method, short_empty_elements)
-        data = form.document(self.held_root).encode(form.codec(), "xmlcharrefreplace")
+        data = form.document(self.ttw__held_root).encode(form.codec(), "xmlcharrefreplace")
         with open(file_or_filename, "wb") as file:
             file.write(data)
 
@@ -724,11 +726,11 @@ class Names:
         self.written[name] = tag if prefix == "" else f"{prefix}:{tag}"
 
     def collect(self: inout[Self], element: Element) -> None:
-        if element.kind == PLAIN:
+        if element.ttw__kind == PLAIN:
             self.add(element.tag)
         for key in element.attrib:
             self.add(key)
-        for child in element.held:
+        for child in element.ttw__held:
             self.collect(child)
 
     def declarations(self) -> list[str]:
@@ -742,7 +744,7 @@ class Names:
 def write_marked(element: Element, is_html: bool, out: inout[list[str]]) -> None:
     held = element.text if element.text is not None else "None"
     shown = escaped_text(held) if is_html else held
-    out.append(f"<!--{shown}-->" if element.kind == COMMENT else f"<?{shown}?>")
+    out.append(f"<!--{shown}-->" if element.ttw__kind == COMMENT else f"<?{shown}?>")
 
 
 def write_tail(element: Element, out: inout[list[str]]) -> None:
@@ -751,7 +753,7 @@ def write_tail(element: Element, out: inout[list[str]]) -> None:
 
 
 def write_xml(element: Element, names: Names, is_root: bool, short: bool, out: inout[list[str]]) -> None:
-    if element.kind != PLAIN:
+    if element.ttw__kind != PLAIN:
         write_marked(element, False, out)
         write_tail(element, out)
         return
@@ -762,10 +764,10 @@ def write_xml(element: Element, names: Names, is_root: bool, short: bool, out: i
     for key, value in element.attrib.items():
         out.append(f' {names.written[key]}="{escaped_value(value)}"')
     text = element.text if element.text is not None else ""
-    if text != "" or len(element.held) > 0 or not short:
+    if text != "" or len(element.ttw__held) > 0 or not short:
         out.append(">")
         out.append(escaped_text(text))
-        for child in element.held:
+        for child in element.ttw__held:
             write_xml(child, names, False, short, out)
         out.append("</" + tag + ">")
     else:
@@ -774,7 +776,7 @@ def write_xml(element: Element, names: Names, is_root: bool, short: bool, out: i
 
 
 def write_html(element: Element, names: Names, is_root: bool, out: inout[list[str]]) -> None:
-    if element.kind != PLAIN:
+    if element.ttw__kind != PLAIN:
         write_marked(element, True, out)
         write_tail(element, out)
         return
@@ -788,7 +790,7 @@ def write_html(element: Element, names: Names, is_root: bool, out: inout[list[st
     out.append(">")
     text = element.text if element.text is not None else ""
     out.append(text if lowered in RAW_TAGS.split() else escaped_text(text))
-    for child in element.held:
+    for child in element.ttw__held:
         write_html(child, names, False, out)
     if lowered not in EMPTY_TAGS.split():
         out.append("</" + tag + ">")
@@ -830,7 +832,7 @@ def dump(elem: Element) -> None:
 
 
 def dump__tree(elem: ElementTree) -> None:
-    dump(elem.held_root)
+    dump(elem.ttw__held_root)
 
 
 def is_blank(text: str | None) -> bool:
@@ -843,12 +845,12 @@ def indent_children(element: inout[Element], space: str, around: str) -> None:
     inner = around + space
     if is_blank(element.text):
         element.text = inner
-    for child in element.held:
-        if len(child.held) > 0:
+    for child in element.ttw__held:
+        if len(child.ttw__held) > 0:
             indent_children(child, space, inner)
         if is_blank(child.tail):
             child.tail = inner
-    final = element.held[-1]
+    final = element.ttw__held[-1]
     if is_blank(final.tail):
         final.tail = around
 
@@ -856,12 +858,12 @@ def indent_children(element: inout[Element], space: str, around: str) -> None:
 def indent(tree: inout[Element], space: str = "  ", level: int = 0) -> None:
     if level < 0:
         raise ValueError(f"Initial indentation level must be >= 0, got {level}")
-    if len(tree.held) > 0:
+    if len(tree.ttw__held) > 0:
         indent_children(tree, space, "\n" + space * level)
 
 
 def indent__tree(tree: inout[ElementTree], space: str = "  ", level: int = 0) -> None:
-    indent(tree.held_root, space, level)
+    indent(tree.ttw__held_root, space, level)
 
 
 def register_namespace(prefix: str, uri: str) -> None:

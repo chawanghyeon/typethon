@@ -58,7 +58,7 @@ class ZipInfo:
         self.filename: str = until_null(filename)
         self.date_time: tuple[int, int, int, int, int, int] = date_time
         self.compress_type: int = ZIP_STORED
-        self.compress_level: int | None = None
+        self.ttw__compress_level: int | None = None
         self.comment: bytes = b""
         self.extra: bytes = b""
         self.create_system: int = 3
@@ -73,7 +73,7 @@ class ZipInfo:
         self.CRC: int = 0
         self.compress_size: int = 0
         self.file_size: int = 0
-        self.end_offset: int = -1
+        self.ttw__end_offset: int = -1
 
     def is_dir(self) -> bool:
         return self.filename.endswith("/")
@@ -96,7 +96,7 @@ class ZipInfo:
         out.append(">")
         return "".join(out)
 
-    def stored_name(self) -> tuple[bytes, int]:
+    def ttw__stored_name(self) -> tuple[bytes, int]:
         plain = self.flag_bits & ~UTF8_NAME
         if self.filename.isascii():
             return self.filename.encode("ascii"), plain if PYTHON >= 313 else self.flag_bits
@@ -121,13 +121,13 @@ class ZipInfo:
             shrunk = TOP
             self.extract_version = max(45, self.extract_version)
             self.create_version = max(45, self.create_version)
-        name, flags = self.stored_name()
+        name, flags = self.ttw__stored_name()
         head = packed([(self.extract_version, 1), (self.reserved, 1), (flags, 2), (self.compress_type, 2)])
         stamp = packed([(dos_time(self.date_time), 2), (dos_date(self.date_time), 2)])
         sizes = packed([(checked, 4), (shrunk, 4), (size, 4), (len(name), 2), (len(extra), 2)])
         return FILE_MARK + head + stamp + sizes + name + extra
 
-    def decode_extra(self: inout[Self], name_check: int) -> None:
+    def ttw__decode_extra(self: inout[Self], name_check: int) -> None:
         at = 0
         while at + 4 <= len(self.extra):
             kind = number(self.extra, at, 2)
@@ -136,12 +136,12 @@ class ZipInfo:
                 raise BadZipFile(f"Corrupt extra field {kind:04x} (size={size})")
             field = self.extra[at + 4 : at + 4 + size]
             if kind == 1:
-                self.take_wide(field)
+                self.ttw__take_wide(field)
             elif kind == 0x7075 and PYTHON >= 312:
-                self.take_name(field, name_check)
+                self.ttw__take_name(field, name_check)
             at += 4 + size
 
-    def take_wide(self: inout[Self], field: bytes) -> None:
+    def ttw__take_wide(self: inout[Self], field: bytes) -> None:
         at = 0
         if self.file_size == TOP:
             self.file_size = wide_field(field, at, "File size")
@@ -152,7 +152,7 @@ class ZipInfo:
         if self.header_offset == TOP:
             self.header_offset = wide_field(field, at, "Header offset")
 
-    def take_name(self: inout[Self], field: bytes, name_check: int) -> None:
+    def ttw__take_name(self: inout[Self], field: bytes, name_check: int) -> None:
         if len(field) < 5:
             raise BadZipFile("Corrupt unicode path extra field (0x7075)")
         if field[0] != 1 or number(field, 1, 4) != name_check:
@@ -220,7 +220,7 @@ def directory_info(data: bytes, at: int, before: int) -> ZipInfo:
     info.internal_attr = number(data, at + 36, 2)
     info.external_attr = number(data, at + 38, 4)
     info.header_offset = number(data, at + 42, 4)
-    info.decode_extra(ttw__native_fs_zlib_crc32(raw_name, 0))
+    info.ttw__decode_extra(ttw__native_fs_zlib_crc32(raw_name, 0))
     info.header_offset += before
     return info
 
@@ -243,7 +243,7 @@ def directory_entry(info: ZipInfo) -> bytes:
     if len(wide) > 0:
         extra = packed([(1, 2), (8 * len(wide), 2)]) + packed(wide) + without_wide(extra)
         least = 45
-    name, flags = info.stored_name()
+    name, flags = info.ttw__stored_name()
     made = packed([(max(least, info.create_version), 1), (info.create_system, 1)])
     head = packed([(max(least, info.extract_version), 1), (info.reserved, 1), (flags, 2), (info.compress_type, 2)])
     stamp = packed([(dos_time(info.date_time), 2), (dos_date(info.date_time), 2)])
@@ -334,75 +334,75 @@ def is_zipfile__of_buffer(filename: inout[_io_BinaryIO]) -> bool:
 
 
 class ZipExtFile:
-    def __init__(self, raw: bytes, info: ZipInfo) -> None:
-        self.name: str = info.filename
+    def __init__(self, *, ttw__raw: bytes, ttw__info: ZipInfo) -> None:
+        self.name: str = ttw__info.filename
         self.mode: str = "rb" if PYTHON >= 313 else "r"
-        self.raw: bytes = raw
-        self.kind: int = info.compress_type
-        self.size: int = info.file_size
-        self.check: int = info.CRC
-        self.short: bool = len(raw) < info.compress_size
-        self.body: bytes = b""
-        self.loaded: bool = False
-        self.checking: bool = True
-        self.at: int = 0
-        self.shut: bool = False
+        self.ttw__raw: bytes = ttw__raw
+        self.ttw__kind: int = ttw__info.compress_type
+        self.ttw__size: int = ttw__info.file_size
+        self.ttw__check: int = ttw__info.CRC
+        self.ttw__short: bool = len(ttw__raw) < ttw__info.compress_size
+        self.ttw__body: bytes = b""
+        self.ttw__loaded: bool = False
+        self.ttw__checking: bool = True
+        self.ttw__at: int = 0
+        self.ttw__shut: bool = False
 
     @property
     def closed(self) -> bool:
-        return self.shut
+        return self.ttw__shut
 
     def __repr__(self) -> str:
-        if self.shut:
+        if self.ttw__shut:
             return "<zipfile.ZipExtFile [closed]>"
         mode = "" if PYTHON >= 313 else f" mode={self.mode!r}"
-        kind = "" if self.kind == ZIP_STORED else f" compress_type={method_name(self.kind)}"
+        kind = "" if self.ttw__kind == ZIP_STORED else f" compress_type={method_name(self.ttw__kind)}"
         return f"<zipfile.ZipExtFile name={self.name!r}{mode}{kind}>"
 
-    def load(self: inout[Self]) -> None:
-        if self.loaded:
+    def ttw__load(self: inout[Self]) -> None:
+        if self.ttw__loaded:
             return
-        body = self.raw
-        if self.kind == ZIP_DEFLATED:
-            body = ttw__native_fs_zlib_inflate(self.raw, -15)
+        body = self.ttw__raw
+        if self.ttw__kind == ZIP_DEFLATED:
+            body = ttw__native_fs_zlib_inflate(self.ttw__raw, -15)
             status = ttw__native_fs_zlib_status()
             if status != 0 and status != -5:
                 raise zlib_error(f"Error {status} while decompressing data: {ttw__native_fs_zlib_message()}")
-        if self.short and len(body) < self.size:
+        if self.ttw__short and len(body) < self.ttw__size:
             raise EOFError
-        self.body = body[: self.size]
-        self.raw = b""
-        self.loaded = True
+        self.ttw__body = body[: self.ttw__size]
+        self.ttw__raw = b""
+        self.ttw__loaded = True
 
-    def taken(self: inout[Self], end: int) -> bytes:
-        if self.checking and max(end, self.at + BLOCK) >= len(self.body):
-            self.checking = False
-            if ttw__native_fs_zlib_crc32(self.body, 0) != self.check:
+    def ttw__taken(self: inout[Self], end: int) -> bytes:
+        if self.ttw__checking and max(end, self.ttw__at + BLOCK) >= len(self.ttw__body):
+            self.ttw__checking = False
+            if ttw__native_fs_zlib_crc32(self.ttw__body, 0) != self.ttw__check:
                 raise BadZipFile(f"Bad CRC-32 for file {self.name!r}")
-        start = self.at
-        self.at = end
-        return self.body[start:end]
+        start = self.ttw__at
+        self.ttw__at = end
+        return self.ttw__body[start:end]
 
     def read(self: inout[Self], n: int | None = -1) -> bytes:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("read from closed file.")
         if n == 0:
             return b""
-        self.load()
+        self.ttw__load()
         if n is None or n < 0:
-            return self.taken(len(self.body))
-        return self.taken(min(self.at + n, len(self.body)))
+            return self.ttw__taken(len(self.ttw__body))
+        return self.ttw__taken(min(self.ttw__at + n, len(self.ttw__body)))
 
     def readline(self: inout[Self], limit: int = -1) -> bytes:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("read from closed file.")
-        self.load()
-        end = self.body.find(b"\n", self.at) + 1
+        self.ttw__load()
+        end = self.ttw__body.find(b"\n", self.ttw__at) + 1
         if end == 0:
-            end = len(self.body)
+            end = len(self.ttw__body)
         if limit >= 0:
-            end = min(end, self.at + limit)
-        return self.taken(end)
+            end = min(end, self.ttw__at + limit)
+        return self.ttw__taken(end)
 
     def readlines(self: inout[Self]) -> list[bytes]:
         lines: list[bytes] = []
@@ -420,37 +420,37 @@ class ZipExtFile:
             yield line
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("seek on closed file.")
         if whence < 0 or whence > 2:
             raise ValueError("whence must be os.SEEK_SET (0), os.SEEK_CUR (1), or os.SEEK_END (2)")
-        base = 0 if whence == 0 else self.at if whence == 1 else self.size
-        target = max(min(base + offset, self.size), 0)
-        if target != self.at:
-            self.move(target)
-        return self.at
+        base = 0 if whence == 0 else self.ttw__at if whence == 1 else self.ttw__size
+        target = max(min(base + offset, self.ttw__size), 0)
+        if target != self.ttw__at:
+            self.ttw__move(target)
+        return self.ttw__at
 
-    def move(self: inout[Self], target: int) -> None:
-        if self.kind == ZIP_STORED:
-            self.checking = False
-        self.load()
-        if target > self.at:
-            self.taken(min(target, len(self.body)))
+    def ttw__move(self: inout[Self], target: int) -> None:
+        if self.ttw__kind == ZIP_STORED:
+            self.ttw__checking = False
+        self.ttw__load()
+        if target > self.ttw__at:
+            self.ttw__taken(min(target, len(self.ttw__body)))
         else:
-            self.at = target
+            self.ttw__at = target
 
     def tell(self) -> int:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("tell on closed file.")
-        return self.at
+        return self.ttw__at
 
     def readable(self) -> bool:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("I/O operation on closed file.")
         return True
 
     def seekable(self) -> bool:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("I/O operation on closed file.")
         return True
 
@@ -458,10 +458,10 @@ class ZipExtFile:
         return False
 
     def close(self: inout[Self]) -> None:
-        self.shut = True
+        self.ttw__shut = True
 
     def __enter__(self) -> Self:
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("I/O operation on closed file.")
         return self
 
@@ -511,40 +511,40 @@ class ZipFile:
         self.mode: str = mode
         self.compression: int = compression
         self.compresslevel: int | None = compresslevel
-        self.allowZip64: bool = allowZip64
-        self.strict: bool = strict_timestamps
+        self.ttw__allowZip64: bool = allowZip64
+        self.ttw__strict: bool = strict_timestamps
         self.filelist: list[ZipInfo] = []
-        self.index: dict[str, int] = {}
-        self.data: bytes = b""
-        self.tail: list[bytes] = []
-        self.written: dict[int, int] = {}
+        self.ttw__index: dict[str, int] = {}
+        self.ttw__data: bytes = b""
+        self.ttw__tail: list[bytes] = []
+        self.ttw__written: dict[int, int] = {}
         self.start_dir: int = 0
-        self.kept: int = 0
-        self.remark: bytes = b""
-        self.modified: bool = False
-        self.shut: bool = False
+        self.ttw__kept: int = 0
+        self.ttw__remark: bytes = b""
+        self.ttw__modified: bool = False
+        self.ttw__shut: bool = False
         if file is not None:
-            self.take(first_bytes(file, mode), 0)
+            self.ttw__take(first_bytes(file, mode), 0)
 
-    def take(self: inout[Self], data: bytes, at: int) -> None:
-        self.data = data
+    def ttw__take(self: inout[Self], data: bytes, at: int) -> None:
+        self.ttw__data = data
         self.start_dir = at
-        self.modified = self.mode == "w" or self.mode == "x"
+        self.ttw__modified = self.mode == "w" or self.mode == "x"
         if self.mode == "r":
-            self.read_directory()
+            self.ttw__read_directory()
         elif self.mode == "a":
             try:
-                self.read_directory()
+                self.ttw__read_directory()
             except BadZipFile:
-                self.start_dir = len(self.data)
-                self.modified = True
-        self.kept = self.start_dir
+                self.start_dir = len(self.ttw__data)
+                self.ttw__modified = True
+        self.ttw__kept = self.start_dir
 
-    def read_directory(self: inout[Self]) -> None:
-        found = end_record(self.data)
+    def ttw__read_directory(self: inout[Self]) -> None:
+        found = end_record(self.ttw__data)
         if found is None:
             raise BadZipFile("File is not a zip file")
-        self.remark = found.comment
+        self.ttw__remark = found.comment
         self.start_dir = found.at - found.size
         if self.start_dir < 0:
             raise BadZipFile("Bad offset for central directory")
@@ -552,20 +552,25 @@ class ZipFile:
         while at < found.at:
             if at + 46 > found.at:
                 raise BadZipFile("Truncated central directory")
-            if self.data[at : at + 4] != ENTRY_MARK:
+            if self.ttw__data[at : at + 4] != ENTRY_MARK:
                 raise BadZipFile("Bad magic number for central directory")
-            info = directory_info(self.data, at, self.start_dir - found.offset)
-            at += 46 + number(self.data, at + 28, 2) + number(self.data, at + 30, 2) + number(self.data, at + 32, 2)
-            self.index[info.filename] = len(self.filelist)
+            info = directory_info(self.ttw__data, at, self.start_dir - found.offset)
+            at += (
+                46
+                + number(self.ttw__data, at + 28, 2)
+                + number(self.ttw__data, at + 30, 2)
+                + number(self.ttw__data, at + 32, 2)
+            )
+            self.ttw__index[info.filename] = len(self.filelist)
             self.filelist.append(info)
-        self.mark_ends()
+        self.ttw__mark_ends()
 
-    def mark_ends(self: inout[Self]) -> None:
+    def ttw__mark_ends(self: inout[Self]) -> None:
         offsets = [info.header_offset for info in self.filelist]
         order = sorted(range(len(offsets)), key=lambda i: offsets[i])
         end = self.start_dir
         for i in reversed(order):
-            self.filelist[i].end_offset = end
+            self.filelist[i].ttw__end_offset = end
             end = offsets[i]
 
     def __enter__(self) -> Self:
@@ -575,7 +580,7 @@ class ZipFile:
         self.close()
 
     def __repr__(self) -> str:
-        if self.shut:
+        if self.ttw__shut:
             return "<zipfile.ZipFile [closed]>"
         name = self.filename
         shown = "" if name is None else f" filename={name!r}"
@@ -583,12 +588,12 @@ class ZipFile:
 
     @property
     def comment(self) -> bytes:
-        return self.remark
+        return self.ttw__remark
 
     @comment.setter
     def comment(self: inout[Self], comment: bytes) -> None:
-        self.remark = comment[:MOST]
-        self.modified = True
+        self.ttw__remark = comment[:MOST]
+        self.ttw__modified = True
 
     def namelist(self) -> list[str]:
         return [info.filename for info in self.filelist]
@@ -597,9 +602,9 @@ class ZipFile:
         return self.filelist
 
     def getinfo(self, name: str) -> borrow[ZipInfo]:
-        if name not in self.index:
+        if name not in self.ttw__index:
             raise KeyError(f"There is no item named {name!r} in the archive")
-        return self.filelist[self.index[name]]
+        return self.filelist[self.ttw__index[name]]
 
     def printdir(self) -> None:
         print(f"{'File Name':<46} {'Modified    ':>19} {'Size':>12}")
@@ -616,61 +621,61 @@ class ZipFile:
                 return name
         return None
 
-    def check_open(self) -> None:
-        if self.shut:
+    def ttw__check_open(self) -> None:
+        if self.ttw__shut:
             raise ValueError("Attempt to use ZIP archive that was already closed")
 
-    def check_writable(self) -> None:
-        if self.shut:
+    def ttw__check_writable(self) -> None:
+        if self.ttw__shut:
             raise ValueError("Attempt to write to ZIP archive that was already closed")
 
-    def piece(self, header: int, at: int, size: int) -> bytes:
-        if header in self.written:
-            return self.tail[self.written[header]][at : at + size]
+    def ttw__piece(self, header: int, at: int, size: int) -> bytes:
+        if header in self.ttw__written:
+            return self.ttw__tail[self.ttw__written[header]][at : at + size]
         start = max(header + at, 0)
-        return self.data[start : start + size]
+        return self.ttw__data[start : start + size]
 
-    def opened(self, info: ZipInfo, shown: str, pwd: bytes | None) -> ZipExtFile:
-        self.check_open()
-        head = self.piece(info.header_offset, 0, 30)
+    def ttw__opened(self, info: ZipInfo, shown: str, pwd: bytes | None) -> ZipExtFile:
+        self.ttw__check_open()
+        head = self.ttw__piece(info.header_offset, 0, 30)
         if len(head) != 30:
             raise BadZipFile("Truncated file header")
         if head[:4] != FILE_MARK:
             raise BadZipFile("Bad magic number for file header")
-        name = self.piece(info.header_offset, 30, number(head, 26, 2))
+        name = self.ttw__piece(info.header_offset, 30, number(head, 26, 2))
         check_flags(info.flag_bits)
         if entry_name(name, number(head, 6, 2)) != info.orig_filename:
             raise BadZipFile(f"File name in directory {info.orig_filename!r} and header {name!r} differ.")
         start = 30 + number(head, 26, 2) + number(head, 28, 2)
         reached = info.header_offset + start + info.compress_size
-        if info.end_offset >= 0 and reached > info.end_offset and info.end_offset != info.header_offset:
+        if info.ttw__end_offset >= 0 and reached > info.ttw__end_offset and info.ttw__end_offset != info.header_offset:
             raise BadZipFile(f"Overlapped entries: {info.orig_filename!r} (possible zip bomb)")
         if info.flag_bits & 1 != 0:
             if pwd is None or len(pwd) == 0:
                 raise RuntimeError(f"File {shown} is encrypted, password required for extraction")
             raise NotImplementedError("typethon does not decrypt the files of an archive")
         check_method(info.compress_type)
-        return ZipExtFile(self.piece(info.header_offset, start, info.compress_size), info)
+        return ZipExtFile(ttw__raw=self.ttw__piece(info.header_offset, start, info.compress_size), ttw__info=info)
 
     def read(self, name: str, pwd: bytes | None = None) -> bytes:
-        self.check_open()
-        held = self.opened(self.getinfo(name), f"{name!r}", pwd)
+        self.ttw__check_open()
+        held = self.ttw__opened(self.getinfo(name), f"{name!r}", pwd)
         return held.read()
 
-    def read_info(self, name: ZipInfo, pwd: bytes | None = None) -> bytes:
-        held = self.opened(name, f"{name!r}", pwd)
+    def ttw__read_info(self, name: ZipInfo, pwd: bytes | None = None) -> bytes:
+        held = self.ttw__opened(name, f"{name!r}", pwd)
         return held.read()
 
     def open(self, name: str, mode: str = "r", pwd: bytes | None = None) -> ZipExtFile:
         return ZipFile__member(self, name, mode, pwd)
 
-    def open_info(self, name: ZipInfo, mode: str = "r", pwd: bytes | None = None) -> ZipExtFile:
+    def ttw__open_info(self, name: ZipInfo, mode: str = "r", pwd: bytes | None = None) -> ZipExtFile:
         return ZipFile__member_info(self, name, mode, pwd)
 
     def extract(self, member: str, path: str | None = None, pwd: bytes | None = None) -> str:
-        return self.extract_info(self.getinfo(member), path, pwd)
+        return self.ttw__extract_info(self.getinfo(member), path, pwd)
 
-    def extract_info(self, member: ZipInfo, path: str | None = None, pwd: bytes | None = None) -> str:
+    def ttw__extract_info(self, member: ZipInfo, path: str | None = None, pwd: bytes | None = None) -> str:
         root = ttw__native_fs_getcwd() if path is None else path
         inner = "/".join([part for part in member.filename.split("/") if part not in ("", ".", "..")])
         if inner == "" and not member.is_dir() and PYTHON >= 312:
@@ -681,7 +686,7 @@ class ZipFile:
             if ttw__native_fs_kind(target, True) != 2:
                 ttw__native_fs_mkdir(target, 0o777)
             return target
-        held = self.opened(member, f"{member!r}", pwd)
+        held = self.ttw__opened(member, f"{member!r}", pwd)
         ttw__native_fs_write_bytes(target, held.read())
         return target
 
@@ -689,13 +694,13 @@ class ZipFile:
         for name in self.namelist() if members is None else members:
             self.extract(name, path, pwd)
 
-    def check_write(self, info: ZipInfo) -> None:
+    def ttw__check_write(self, info: ZipInfo) -> None:
         if self.mode == "r":
             raise ValueError("write() requires mode 'w', 'x', or 'a'")
-        if self.shut:
+        if self.ttw__shut:
             raise ValueError("Attempt to write ZIP archive that was already closed")
         check_method(info.compress_type)
-        if self.allowZip64:
+        if self.ttw__allowZip64:
             return
         if len(self.filelist) >= MOST:
             raise LargeZipFile("Files count would require ZIP64 extensions")
@@ -704,28 +709,28 @@ class ZipFile:
         if info.header_offset > LIMIT:
             raise LargeZipFile("Zipfile size would require ZIP64 extensions")
 
-    def add(self: inout[Self], info: own[ZipInfo], content: bytes) -> None:
+    def ttw__add(self: inout[Self], info: own[ZipInfo], content: bytes) -> None:
         info.flag_bits = UTF8_NAME if PYTHON >= 313 else 0
         if info.external_attr == 0:
             info.external_attr = 0o600 << 16
         wide = info.file_size * 1.05 > LIMIT
-        if wide and not self.allowZip64:
+        if wide and not self.ttw__allowZip64:
             raise LargeZipFile("Filesize would require ZIP64 extensions")
         info.header_offset = self.start_dir
-        self.check_write(info)
-        body = squeezed(content, info.compress_type, info.compress_level)
+        self.ttw__check_write(info)
+        body = squeezed(content, info.compress_type, info.ttw__compress_level)
         info.CRC = ttw__native_fs_zlib_crc32(content, 0)
         info.file_size = len(content)
         info.compress_size = len(body)
         head = info.FileHeader(wide)
-        self.keep(info, head + body)
+        self.ttw__keep(info, head + body)
 
-    def keep(self: inout[Self], info: own[ZipInfo], chunk: bytes) -> None:
-        self.modified = True
-        self.written[info.header_offset] = len(self.tail)
-        self.index[info.filename] = len(self.filelist)
+    def ttw__keep(self: inout[Self], info: own[ZipInfo], chunk: bytes) -> None:
+        self.ttw__modified = True
+        self.ttw__written[info.header_offset] = len(self.ttw__tail)
+        self.ttw__index[info.filename] = len(self.filelist)
         self.start_dir += len(chunk)
-        self.tail.append(chunk)
+        self.ttw__tail.append(chunk)
         self.filelist.append(info)
 
     def write(
@@ -735,14 +740,14 @@ class ZipFile:
         compress_type: int | None = None,
         compresslevel: int | None = None,
     ) -> None:
-        self.check_writable()
-        info = ZipInfo__from_file(filename, arcname, strict_timestamps=self.strict)
+        self.ttw__check_writable()
+        info = ZipInfo__from_file(filename, arcname, strict_timestamps=self.ttw__strict)
         if info.is_dir():
-            self.mkdir_info(info)
+            self.ttw__mkdir_info(info)
             return
         info.compress_type = self.compression if compress_type is None else compress_type
-        info.compress_level = self.compresslevel if compresslevel is None else compresslevel
-        self.add(info, ttw__native_fs_read_bytes(filename))
+        info.ttw__compress_level = self.compresslevel if compresslevel is None else compresslevel
+        self.ttw__add(info, ttw__native_fs_read_bytes(filename))
 
     def writestr(
         self: inout[Self],
@@ -753,41 +758,41 @@ class ZipFile:
     ) -> None:
         info = ZipInfo(zinfo_or_arcname, writing_time())
         info.compress_type = self.compression
-        info.compress_level = self.compresslevel
+        info.ttw__compress_level = self.compresslevel
         info.external_attr = 0o40775 << 16 | 0x10 if info.is_dir() else 0o600 << 16
-        self.writestr_info(info, data, compress_type, compresslevel)
+        self.ttw__writestr_info(info, data, compress_type, compresslevel)
 
-    def writestr_info(
+    def ttw__writestr_info(
         self: inout[Self],
         zinfo_or_arcname: own[ZipInfo],
         data: str | bytes,
         compress_type: int | None = None,
         compresslevel: int | None = None,
     ) -> None:
-        self.check_writable()
+        self.ttw__check_writable()
         content = data.encode("utf-8") if isinstance(data, str) else data
         if compress_type is not None:
             zinfo_or_arcname.compress_type = compress_type
         if compresslevel is not None:
-            zinfo_or_arcname.compress_level = compresslevel
+            zinfo_or_arcname.ttw__compress_level = compresslevel
         zinfo_or_arcname.file_size = len(content)
-        self.add(zinfo_or_arcname, content)
+        self.ttw__add(zinfo_or_arcname, content)
 
     def mkdir(self: inout[Self], zinfo_or_directory_name: str, mode: int = 511) -> None:
         name = zinfo_or_directory_name
         info = ZipInfo(name if name.endswith("/") else name + "/")
         info.external_attr = ((0o40000 | mode) & MOST) << 16 | 0x10
-        self.mkdir_info(info)
+        self.ttw__mkdir_info(info)
 
-    def mkdir_info(self: inout[Self], zinfo_or_directory_name: own[ZipInfo], mode: int = 511) -> None:
+    def ttw__mkdir_info(self: inout[Self], zinfo_or_directory_name: own[ZipInfo], mode: int = 511) -> None:
         if not zinfo_or_directory_name.is_dir():
             raise ValueError("The given ZipInfo does not describe a directory")
         zinfo_or_directory_name.header_offset = self.start_dir
-        self.check_write(zinfo_or_directory_name)
+        self.ttw__check_write(zinfo_or_directory_name)
         head = zinfo_or_directory_name.FileHeader(False)
-        self.keep(zinfo_or_directory_name, head)
+        self.ttw__keep(zinfo_or_directory_name, head)
 
-    def ending(self) -> bytes:
+    def ttw__ending(self) -> bytes:
         entries = b"".join([directory_entry(info) for info in self.filelist])
         count = len(self.filelist)
         size = len(entries)
@@ -800,34 +805,36 @@ class ZipFile:
         elif size > LIMIT:
             need = "Central directory size"
         if need != "":
-            if not self.allowZip64:
+            if not self.ttw__allowZip64:
                 raise LargeZipFile(f"{need} would require ZIP64 extensions")
             versions = packed([(44, 8), (45, 2), (45, 2), (0, 4), (0, 4)])
             places = packed([(count, 8), (count, 8), (size, 8), (offset, 8)])
             entries += WIDE_MARK + versions + places
             entries += LOCATOR_MARK + packed([(0, 4), (offset + size, 8), (1, 4)])
         counts = packed([(0, 4), (min(count, MOST), 2), (min(count, MOST), 2)])
-        places = packed([(min(size, TOP), 4), (min(offset, TOP), 4), (len(self.remark), 2)])
-        return entries + END_MARK + counts + places + self.remark
+        places = packed([(min(size, TOP), 4), (min(offset, TOP), 4), (len(self.ttw__remark), 2)])
+        return entries + END_MARK + counts + places + self.ttw__remark
 
     def close(self: inout[Self]) -> None:
-        if self.shut:
+        if self.ttw__shut:
             return
-        self.shut = True
+        self.ttw__shut = True
         path = self.filename
-        if path is not None and self.modified and self.mode != "r":
-            ttw__native_fs_write_bytes(path, self.data[: self.kept] + b"".join(self.tail) + self.ending())
+        if path is not None and self.ttw__modified and self.mode != "r":
+            ttw__native_fs_write_bytes(
+                path, self.ttw__data[: self.ttw__kept] + b"".join(self.ttw__tail) + self.ttw__ending()
+            )
 
 
 def ZipFile__member(z: ZipFile, name: str, mode: str = "r", pwd: bytes | None = None) -> ZipExtFile:
     check_reading(mode)
-    z.check_open()
-    return z.opened(z.getinfo(name), f"{name!r}", pwd)
+    z.ttw__check_open()
+    return z.ttw__opened(z.getinfo(name), f"{name!r}", pwd)
 
 
 def ZipFile__member_info(z: ZipFile, name: ZipInfo, mode: str = "r", pwd: bytes | None = None) -> ZipExtFile:
     check_reading(mode)
-    return z.opened(name, f"{name!r}", pwd)
+    return z.ttw__opened(name, f"{name!r}", pwd)
 
 
 def ZipFile__from_buffer(
@@ -841,19 +848,19 @@ def ZipFile__from_buffer(
 ) -> ZipFile:
     made = ZipFile(None, mode, compression, allowZip64, compresslevel, strict_timestamps=strict_timestamps)
     if mode == "w" or mode == "x":
-        made.take(b"", file.tell())
+        made.ttw__take(b"", file.tell())
     else:
         file.seek(0)
-        made.take(file.read(), 0)
+        made.ttw__take(file.read(), 0)
     return made
 
 
 def ZipFile__store_buffer(z: inout[ZipFile], file: inout[_io_BinaryIO]) -> None:
     z.close()
-    if not z.modified or z.mode == "r":
+    if not z.ttw__modified or z.mode == "r":
         return
-    file.seek(z.kept)
-    file.write(b"".join(z.tail) + z.ending())
+    file.seek(z.ttw__kept)
+    file.write(b"".join(z.ttw__tail) + z.ttw__ending())
     if z.mode == "a":
         file.truncate()
 

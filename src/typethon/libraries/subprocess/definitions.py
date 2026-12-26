@@ -47,9 +47,9 @@ class SubprocessError(Exception):
 
 class CalledProcessError(SubprocessError):
     def __init__(
-        self, returncode: int, cmd: own[list[str]], output: str = "", stderr: str = "", shown: str = ""
+        self, returncode: int, cmd: own[list[str]], output: str = "", stderr: str = "", *, ttw__shown: str = ""
     ) -> None:
-        super().__init__(failure_text(returncode, shown_command(cmd, shown)))
+        super().__init__(failure_text(returncode, shown_command(cmd, ttw__shown)))
         self.returncode: int = returncode
         self.cmd: list[str] = cmd
         self.output: str = output
@@ -59,9 +59,9 @@ class CalledProcessError(SubprocessError):
 
 class TimeoutExpired(SubprocessError):
     def __init__(
-        self, cmd: own[list[str]], timeout: float, output: str = "", stderr: str = "", shown: str = ""
+        self, cmd: own[list[str]], timeout: float, output: str = "", stderr: str = "", *, ttw__shown: str = ""
     ) -> None:
-        super().__init__(f"Command '{shown_command(cmd, shown)}' timed out after {timeout} seconds")
+        super().__init__(f"Command '{shown_command(cmd, ttw__shown)}' timed out after {timeout} seconds")
         self.cmd: list[str] = cmd
         self.timeout: float = timeout
         self.output: str = output
@@ -71,23 +71,23 @@ class TimeoutExpired(SubprocessError):
 
 class CompletedProcess(Generic[T]):
     def __init__(
-        self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T], tupled: bool = False
+        self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T], *, ttw__tupled: bool = False
     ) -> None:
         self.args: list[str] = args
         self.returncode: int = returncode
         self.stdout: T = stdout
         self.stderr: T = stderr
-        self.tupled: bool = tupled
+        self.ttw__tupled: bool = ttw__tupled
 
-    def written(self) -> str:
-        return str(tuple(self.args)) if self.tupled else str(self.args)
+    def ttw__written(self) -> str:
+        return str(tuple(self.args)) if self.ttw__tupled else str(self.args)
 
     def check_returncode(self) -> None:
         if self.returncode != 0:
-            raise CalledProcessError(self.returncode, self.args.copy(), "", "", self.written())
+            raise CalledProcessError(self.returncode, self.args.copy(), "", "", ttw__shown=self.ttw__written())
 
     def __repr__(self) -> str:
-        parts = [f"args={self.written()}", f"returncode={self.returncode!r}"]
+        parts = [f"args={self.ttw__written()}", f"returncode={self.returncode!r}"]
         if len(self.stdout) > 0:
             parts.append(f"stdout={self.stdout!r}")
         if len(self.stderr) > 0:
@@ -231,9 +231,9 @@ def execute(
     raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err())
     shown = spelled(args)
     if ttw__native_fs_proc_state() == 1:
-        raise TimeoutExpired(raw.argv.copy(), limit, decoded(raw.out), decoded(raw.err), shown)
+        raise TimeoutExpired(raw.argv.copy(), limit, decoded(raw.out), decoded(raw.err), ttw__shown=shown)
     if check and code != 0:
-        raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), shown)
+        raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), ttw__shown=shown)
     return raw
 
 
@@ -299,31 +299,37 @@ class Child(Generic[S]):
         self, started: own[Started], stdin: own[S | None], stdout: own[S | None], stderr: own[S | None]
     ) -> None:
         self.pid: int = started.pid
-        self.argv: list[str] = started.argv
-        self.shown: str = started.shown
-        self.tupled: bool = started.tupled
+        self.ttw__argv: list[str] = started.argv
+        self.ttw__shown: str = started.shown
+        self.ttw__tupled: bool = started.tupled
         self.stdin: S | None = stdin
         self.stdout: S | None = stdout
         self.stderr: S | None = stderr
         self.returncode: int | None = None
-        self.talking: bool = False
-        self.feed: int = -1
-        self.unsent: bytes = b""
-        self.read_out: bytes = b""
-        self.read_err: bytes = b""
+        self.ttw__talking: bool = False
+        self.ttw__feed: int = -1
+        self.ttw__unsent: bytes = b""
+        self.ttw__read_out: bytes = b""
+        self.ttw__read_err: bytes = b""
 
     @property
     def args(self) -> str | list[str]:
-        if self.shown != "" and not self.tupled:
-            return self.shown
-        return self.argv.copy()
+        if self.ttw__shown != "" and not self.ttw__tupled:
+            return self.ttw__shown
+        return self.ttw__argv.copy()
 
     def __repr__(self) -> str:
-        shown = self.shown if self.tupled else repr(self.shown) if self.shown != "" else repr(self.argv)
+        shown = (
+            self.ttw__shown
+            if self.ttw__tupled
+            else repr(self.ttw__shown)
+            if self.ttw__shown != ""
+            else repr(self.ttw__argv)
+        )
         text = f"<Popen: returncode: {self.returncode} args: {shown}>"
         return text if len(text) <= 80 else text[:76] + "...>"
 
-    def reaped(self: inout[Self], limit: float) -> bool:
+    def ttw__reaped(self: inout[Self], limit: float) -> bool:
         if self.returncode is None:
             code = ttw__native_fs_proc_reap(self.pid, limit)
             if ttw__native_fs_proc_state() == 1:
@@ -332,12 +338,12 @@ class Child(Generic[S]):
         return True
 
     def poll(self: inout[Self]) -> int | None:
-        self.reaped(0.0)
+        self.ttw__reaped(0.0)
         return self.returncode
 
     def wait(self: inout[Self], timeout: float | None = None) -> int:
-        if not self.reaped(-1.0 if timeout is None else max(timeout, 0.0)) and timeout is not None:
-            raise TimeoutExpired(self.argv.copy(), timeout, "", "", self.shown)
+        if not self.ttw__reaped(-1.0 if timeout is None else max(timeout, 0.0)) and timeout is not None:
+            raise TimeoutExpired(self.ttw__argv.copy(), timeout, "", "", ttw__shown=self.ttw__shown)
         code = self.returncode
         return 0 if code is None else code
 
@@ -355,13 +361,13 @@ class Child(Generic[S]):
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
-        self.finish()
+        self.ttw__finish()
 
-    def finish(self: inout[Self]) -> None:
-        self.shut()
+    def ttw__finish(self: inout[Self]) -> None:
+        self.ttw__shut()
         self.wait()
 
-    def shut(self: inout[Self]) -> None:
+    def ttw__shut(self: inout[Self]) -> None:
         if self.stdout is not None:
             self.stdout.close()
         if self.stderr is not None:
@@ -369,7 +375,7 @@ class Child(Generic[S]):
         if self.stdin is not None:
             self.stdin.close()
 
-    def feeding(self: inout[Self]) -> int:
+    def ttw__feeding(self: inout[Self]) -> int:
         if self.stdin is None or self.stdin.closed:
             return -1
         fd = -1
@@ -381,41 +387,47 @@ class Child(Generic[S]):
             pass
         return fd
 
-    def only_read(self, timeout: float | None) -> int:
-        if timeout is not None or self.talking or self.stdin is not None:
+    def ttw__only_read(self, timeout: float | None) -> int:
+        if timeout is not None or self.ttw__talking or self.stdin is not None:
             return 0
         if self.stderr is None:
             return 1
         return 2 if self.stdout is None else 0
 
-    def talk(self: inout[Self], data: bytes | None, timeout: float | None) -> None:
-        if self.talking and data is not None and len(data) > 0:
+    def ttw__talk(self: inout[Self], data: bytes | None, timeout: float | None) -> None:
+        if self.ttw__talking and data is not None and len(data) > 0:
             raise ValueError("Cannot send input after starting communication")
-        if not self.talking:
-            self.unsent = b"" if data is None else data
-            self.feed = self.feeding()
-        self.talking = True
+        if not self.ttw__talking:
+            self.ttw__unsent = b"" if data is None else data
+            self.ttw__feed = self.ttw__feeding()
+        self.ttw__talking = True
         out = -1 if self.stdout is None or self.stdout.closed else ttw__native_fs_proc_apart(self.stdout.fileno())
         err = -1 if self.stderr is None or self.stderr.closed else ttw__native_fs_proc_apart(self.stderr.fileno())
-        self.exchange(out, err, timeout)
-        self.shut()
+        self.ttw__exchange(out, err, timeout)
+        self.ttw__shut()
 
-    def exchange(self: inout[Self], out: int, err: int, timeout: float | None) -> None:
+    def ttw__exchange(self: inout[Self], out: int, err: int, timeout: float | None) -> None:
         if timeout is not None:
             expects_millis(timeout)
         start = time.monotonic()
         sent = ttw__native_fs_proc_talk(
-            self.feed, out, err, self.unsent, -1.0 if timeout is None else max(timeout, 0.0)
+            self.ttw__feed, out, err, self.ttw__unsent, -1.0 if timeout is None else max(timeout, 0.0)
         )
         late = ttw__native_fs_proc_state() == 1
-        self.read_out += ttw__native_fs_proc_out()
-        self.read_err += ttw__native_fs_proc_err()
-        self.feed = -1 if sent >= len(self.unsent) else self.feed
-        self.unsent = self.unsent[sent:]
+        self.ttw__read_out += ttw__native_fs_proc_out()
+        self.ttw__read_err += ttw__native_fs_proc_err()
+        self.ttw__feed = -1 if sent >= len(self.ttw__unsent) else self.ttw__feed
+        self.ttw__unsent = self.ttw__unsent[sent:]
         if timeout is None:
             self.wait()
-        elif late or not self.reaped(max(timeout - (time.monotonic() - start), 0.0)):
-            raise TimeoutExpired(self.argv.copy(), timeout, decoded(self.read_out), decoded(self.read_err), self.shown)
+        elif late or not self.ttw__reaped(max(timeout - (time.monotonic() - start), 0.0)):
+            raise TimeoutExpired(
+                self.ttw__argv.copy(),
+                timeout,
+                decoded(self.ttw__read_out),
+                decoded(self.ttw__read_err),
+                ttw__shown=self.ttw__shown,
+            )
 
 
 def text_reader(which: int) -> TextIO | None:
@@ -457,17 +469,17 @@ class Popen(Child[BinaryIO]):
         super().__init__(started, byte_writer(), byte_reader(1), byte_reader(2))
 
     def communicate(self: inout[Self], input: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:
-        only = self.only_read(timeout)
+        only = self.ttw__only_read(timeout)
         if only == 1 and self.stdout is not None:
             whole = self.stdout.read()
-            self.finish()
+            self.ttw__finish()
             return whole, b""
         if only == 2 and self.stderr is not None:
             whole = self.stderr.read()
-            self.finish()
+            self.ttw__finish()
             return b"", whole
-        self.talk(input, timeout)
-        return self.read_out, self.read_err
+        self.ttw__talk(input, timeout)
+        return self.ttw__read_out, self.ttw__read_err
 
 
 class PopenText(Child[TextIO]):
@@ -491,17 +503,17 @@ class PopenText(Child[TextIO]):
         super().__init__(started, text_writer(), text_reader(1), text_reader(2))
 
     def communicate(self: inout[Self], input: str | None = None, timeout: float | None = None) -> tuple[str, str]:
-        only = self.only_read(timeout)
+        only = self.ttw__only_read(timeout)
         if only == 1 and self.stdout is not None:
             whole = self.stdout.read()
-            self.finish()
+            self.ttw__finish()
             return whole, ""
         if only == 2 and self.stderr is not None:
             whole = self.stderr.read()
-            self.finish()
+            self.ttw__finish()
             return "", whole
-        self.talk(None if input is None else input.encode("utf-8"), timeout)
-        return as_text(self.read_out), as_text(self.read_err)
+        self.ttw__talk(None if input is None else input.encode("utf-8"), timeout)
+        return as_text(self.ttw__read_out), as_text(self.ttw__read_err)
 
 
 def run(
@@ -519,7 +531,7 @@ def run(
     env: dict[str, str] | None = None,
 ) -> CompletedProcess[bytes]:
     raw = execute(args, stdin, input, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, isinstance(args, tuple))
+    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, ttw__tupled=isinstance(args, tuple))
 
 
 def run_text(
@@ -542,7 +554,7 @@ def run_text(
     data = None if input is None else input.encode("utf-8")
     raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
     out, err = as_text(raw.out, errors), as_text(raw.err, errors)
-    return CompletedProcess(raw.argv, raw.code, out, err, isinstance(args, tuple))
+    return CompletedProcess(raw.argv, raw.code, out, err, ttw__tupled=isinstance(args, tuple))
 
 
 def check_output(

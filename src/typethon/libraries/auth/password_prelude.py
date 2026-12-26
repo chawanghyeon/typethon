@@ -185,14 +185,14 @@ class HashVerificationError(PwdlibError):
 
 class Argon2Hasher:
     def __init__(self, time_cost: int = 3, memory_cost: int = 65536, parallelism: int = 4) -> None:
-        self.time_cost: int = time_cost
-        self.memory_cost: int = memory_cost
-        self.parallelism: int = parallelism
+        self.ttw__time_cost: int = time_cost
+        self.ttw__memory_cost: int = memory_cost
+        self.ttw__parallelism: int = parallelism
 
     def hash(self, password: str) -> str:
         try:
             return ttw__argon_make(
-                password.encode("utf-8"), "argon2id", self.time_cost, self.memory_cost, self.parallelism
+                password.encode("utf-8"), "argon2id", self.ttw__time_cost, self.ttw__memory_cost, self.ttw__parallelism
             )
         except ValueError:
             raise HashGenerationError("Password hash generation failed.")
@@ -210,7 +210,7 @@ class Argon2Hasher:
         ok, settings, rest = ttw__argon_settings(hash)
         if not ok or len(rest) != 2 or len(rest[0]) != 22 or len(rest[1]) != 43:
             return True
-        return settings != [2, 19, self.time_cost, self.memory_cost, self.parallelism]
+        return settings != [2, 19, self.ttw__time_cost, self.ttw__memory_cost, self.ttw__parallelism]
 
 
 class BcryptHasher:
@@ -245,52 +245,57 @@ class BcryptHasher:
 
 class PasswordHash:
     def __init__(
-        self, first: str, second: str, argon: own[Argon2Hasher], bcrypt_hasher: own[BcryptHasher]
+        self,
+        *,
+        ttw__first: str,
+        ttw__second: str,
+        ttw__argon: own[Argon2Hasher],
+        ttw__bcrypt: own[BcryptHasher],
     ) -> None:
-        self.first: str = first
-        self.second: str = second
-        self.argon: Argon2Hasher = argon
-        self.bcrypt_hasher: BcryptHasher = bcrypt_hasher
+        self.ttw__first: str = ttw__first
+        self.ttw__second: str = ttw__second
+        self.ttw__argon: Argon2Hasher = ttw__argon
+        self.ttw__bcrypt_hasher: BcryptHasher = ttw__bcrypt
 
     @staticmethod
     def recommended() -> "PasswordHash":
-        return PasswordHash("argon2", "", Argon2Hasher(), BcryptHasher())
+        return PasswordHash(ttw__first="argon2", ttw__second="", ttw__argon=Argon2Hasher(), ttw__bcrypt=BcryptHasher())
 
-    def claims(self, name: str, hash: str) -> bool:
+    def ttw__claims(self, name: str, hash: str) -> bool:
         if name == "argon2":
-            return self.argon.identify(hash)
+            return self.ttw__argon.identify(hash)
         if name == "bcrypt":
-            return self.bcrypt_hasher.identify(hash)
+            return self.ttw__bcrypt_hasher.identify(hash)
         return False
 
-    def scheme(self, hash: str) -> str:
-        if self.claims(self.first, hash):
-            return self.first
-        if self.claims(self.second, hash):
-            return self.second
+    def ttw__scheme(self, hash: str) -> str:
+        if self.ttw__claims(self.ttw__first, hash):
+            return self.ttw__first
+        if self.ttw__claims(self.ttw__second, hash):
+            return self.ttw__second
         raise UnknownHashError(
             "This hash can't be identified. "
             "Make sure it's valid and that its corresponding hasher is enabled."
         )
 
     def hash(self, password: str) -> str:
-        if self.first == "bcrypt":
-            return self.bcrypt_hasher.hash(password)
-        return self.argon.hash(password)
+        if self.ttw__first == "bcrypt":
+            return self.ttw__bcrypt_hasher.hash(password)
+        return self.ttw__argon.hash(password)
 
     def verify(self, password: str, hash: str) -> bool:
-        if self.scheme(hash) == "argon2":
-            return self.argon.verify(password, hash)
-        return self.bcrypt_hasher.verify(password, hash)
+        if self.ttw__scheme(hash) == "argon2":
+            return self.ttw__argon.verify(password, hash)
+        return self.ttw__bcrypt_hasher.verify(password, hash)
 
     def verify_and_update(self, password: str, hash: str) -> tuple[bool, str | None]:
-        found = self.scheme(hash)
+        found = self.ttw__scheme(hash)
         if not self.verify(password, hash):
             return (False, None)
-        stale = self.bcrypt_hasher.check_needs_rehash(hash)
+        stale = self.ttw__bcrypt_hasher.check_needs_rehash(hash)
         if found == "argon2":
-            stale = self.argon.check_needs_rehash(hash)
-        if found != self.first or stale:
+            stale = self.ttw__argon.check_needs_rehash(hash)
+        if found != self.ttw__first or stale:
             return (True, self.hash(password))
         return (True, None)
 """
@@ -303,13 +308,13 @@ class CryptContext:
         for scheme in schemes:
             if scheme != "bcrypt":
                 raise ValueError(f"unsupported scheme '{scheme}': typethon hashes with bcrypt only")
-        self.rounds: int = 12
-        self.fixed: bool = False
+        self.ttw__rounds: int = 12
+        self.ttw__fixed: bool = False
         if bcrypt__rounds is not None:
-            self.rounds = bcrypt__rounds
-            self.fixed = True
+            self.ttw__rounds = bcrypt__rounds
+            self.ttw__fixed = True
 
-    def check_secret(self, secret: str) -> None:
+    def ttw__check_secret(self, secret: str) -> None:
         if "\\x00" in secret:
             raise ValueError("bcrypt does not allow NULL bytes in password")
 
@@ -319,13 +324,13 @@ class CryptContext:
         return None
 
     def hash(self, secret: str) -> str:
-        self.check_secret(secret)
-        return ttw__bcrypt_make(secret.encode("utf-8"), self.rounds, b"2b")
+        self.ttw__check_secret(secret)
+        return ttw__bcrypt_make(secret.encode("utf-8"), self.ttw__rounds, b"2b")
 
     def verify(self, secret: str, hash: str) -> bool:
         if not ttw__bcrypt_known(hash):
             raise ValueError("hash could not be identified")
-        self.check_secret(secret)
+        self.ttw__check_secret(secret)
         return ttw__bcrypt_check(secret.encode("utf-8"), hash)
 
     def needs_update(self, hash: str) -> bool:
@@ -333,7 +338,7 @@ class CryptContext:
             raise ValueError("hash could not be identified")
         if hash.startswith("$2a$") and hash[28:29] not in ".Oeu":
             return True
-        return self.fixed and hash[4:6] != f"{self.rounds:02d}"
+        return self.ttw__fixed and hash[4:6] != f"{self.ttw__rounds:02d}"
 
     def verify_and_update(self, secret: str, hash: str) -> tuple[bool, str | None]:
         if not self.verify(secret, hash):

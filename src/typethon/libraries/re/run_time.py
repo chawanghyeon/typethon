@@ -45,86 +45,87 @@ class ReError(Exception):
 EXPAND = """
     def expand(self, template: str) -> str:
         parts = ReTemplate(template)
-        parts.parse([""] + [self.name_of(k) for k in range(1, len(self.spans) // 2)])
+        parts.parse([""] + [self.ttw__name_of(k) for k in range(1, len(self.ttw__spans) // 2)])
         out = [str(parts.lits[0])]
         for k in range(len(parts.refs)):
-            out.append(self.texts[parts.refs[k]])
+            out.append(self.ttw__texts[parts.refs[k]])
             out.append(parts.lits[k + 1])
         return "".join(out)
 """
 LOOSE_PATTERN = r"""
 
 class RePattern:
-    def __init__(self, pid: int) -> None:
-        self.pid: int = pid
-        self.made: bytes = b""
+    def __init__(self, *, ttw__pid: int) -> None:
+        self.ttw__pid: int = ttw__pid
+        self.ttw__made: bytes = b""
 
-    def scan(self, string: str, pos: int, endpos: int, mode: int, limit: int) -> list[int]:
-        if self.pid >= 0:
-            return ttw__native_rx_scan(self.pid, string, pos, endpos, mode, limit)
-        return ttw__native_rx_run_made(self.made, string, pos, endpos, mode, limit)
+    def ttw__scan(self, string: str, pos: int, endpos: int, mode: int, limit: int) -> list[int]:
+        if self.ttw__pid >= 0:
+            return ttw__native_rx_scan(self.ttw__pid, string, pos, endpos, mode, limit)
+        return ttw__native_rx_run_made(self.ttw__made, string, pos, endpos, mode, limit)
 
     @property
     def pattern(self) -> str:
-        if self.pid >= 0:
-            return ttw__native_rx_text(self.pid, 0, 0)
-        return ttw__native_rx_made_text(self.made, -1)
+        if self.ttw__pid >= 0:
+            return ttw__native_rx_text(self.ttw__pid, 0, 0)
+        return ttw__native_rx_made_text(self.ttw__made, -1)
 
     @property
     def groups(self) -> int:
-        if self.pid >= 0:
-            return ttw__native_rx_info(self.pid, 0)
-        return ttw__native_rx_made_info(self.made, 0)
+        if self.ttw__pid >= 0:
+            return ttw__native_rx_info(self.ttw__pid, 0)
+        return ttw__native_rx_made_info(self.ttw__made, 0)
 
     @property
     def flags(self) -> int:
-        if self.pid >= 0:
-            return ttw__native_rx_info(self.pid, 1)
-        return ttw__native_rx_made_info(self.made, 1)
+        if self.ttw__pid >= 0:
+            return ttw__native_rx_info(self.ttw__pid, 1)
+        return ttw__native_rx_made_info(self.ttw__made, 1)
 
-    def names(self) -> list[str]:
-        out = [""]
+    def ttw__names(self) -> list[str]:
+        out, held = [""], self.ttw__pid >= 0
         for k in range(1, self.groups + 1):
-            out.append(ttw__native_rx_text(self.pid, 1, k) if self.pid >= 0 else ttw__native_rx_made_text(self.made, k))
+            text = ttw__native_rx_text(self.ttw__pid, 1, k) if held else ttw__native_rx_made_text(self.ttw__made, k)
+            out.append(text)
         return out
 
-    def found(self, string: str, spans: list[int], at: int) -> ReMatch:
-        if self.pid >= 0:
-            return ttw__re_made(self.pid, string, spans, at)
+    def ttw__found(self, string: str, spans: list[int], at: int) -> ReMatch:
+        if self.ttw__pid >= 0:
+            return ttw__re_made(self.ttw__pid, string, spans, at)
         count = self.groups + 1
         made = ttw__re_match(-1, count, string, spans, at)
         for k in range(count):
-            made.texts.append(ttw__native_rx_made_text(self.made, k))
+            made.ttw__texts.append(ttw__native_rx_made_text(self.ttw__made, k))
         return made
 
-    def first(self, string: str, pos: int, endpos: int, mode: int) -> ReMatch | None:
-        spans = self.scan(string, pos, endpos, mode, 1)
+    def ttw__first(self, string: str, pos: int, endpos: int, mode: int) -> ReMatch | None:
+        spans = self.ttw__scan(string, pos, endpos, mode, 1)
         if len(spans) == 0:
             return None
-        return self.found(string, spans, 0)
+        return self.ttw__found(string, spans, 0)
 
     def match(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return self.first(string, pos, endpos, 0)
+        return self.ttw__first(string, pos, endpos, 0)
 
     def fullmatch(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return self.first(string, pos, endpos, 1)
+        return self.ttw__first(string, pos, endpos, 1)
 
     def search(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return self.first(string, pos, endpos, 2)
+        return self.ttw__first(string, pos, endpos, 2)
 
     def finditer(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> Iterator[ReMatch]:
-        spans = self.scan(string, pos, endpos, 3, 0)
+        spans = self.ttw__scan(string, pos, endpos, 3, 0)
         stride = 2 * self.groups + 3
         at = 0
         while at < len(spans):
-            yield self.found(string, spans, at)
+            yield self.ttw__found(string, spans, at)
             at += stride
 
     def findall(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> list[str]:
         which = self.groups
         if which > 1:
             raise ReError("findall gives a list of str, and this pattern has more than one group: use finditer")
-        spans = self.scan(string, pos, endpos, 3, 0)
+        spans = self.ttw__scan(string, pos, endpos, 3, 0)
         found: list[str] = []
         at = 2 * which
         while at < len(spans):
@@ -138,7 +139,7 @@ class RePattern:
         return found
 
     def split(self, string: str, maxsplit: int = 0) -> list[str]:
-        spans = self.scan(string, 0, 9223372036854775807, 3, maxsplit)
+        spans = self.ttw__scan(string, 0, 9223372036854775807, 3, maxsplit)
         count = self.groups
         pieces: list[str] = []
         last = 0
@@ -157,7 +158,7 @@ class RePattern:
         return pieces
 
     def subn(self, repl: Callable[[ReMatch], str], string: str, count: int = 0) -> tuple[str, int]:
-        spans = self.scan(string, 0, 9223372036854775807, 3, count)
+        spans = self.ttw__scan(string, 0, 9223372036854775807, 3, count)
         stride = 2 * self.groups + 3
         out: list[str] = []
         last = 0
@@ -165,7 +166,7 @@ class RePattern:
         made = 0
         while at < len(spans):
             out.append(string[last:spans[at]])
-            out.append(repl(self.found(string, spans, at)))
+            out.append(repl(self.ttw__found(string, spans, at)))
             last = spans[at + 1]
             at += stride
             made += 1
@@ -175,17 +176,17 @@ class RePattern:
     def sub(self, repl: Callable[[ReMatch], str], string: str, count: int = 0) -> str:
         return self.subn(repl, string, count)[0]
 
-    def subn_text(self, repl: str, string: str, count: int = 0) -> tuple[str, int]:
+    def ttw__subn_text(self, repl: str, string: str, count: int = 0) -> tuple[str, int]:
         parts = ReTemplate(repl)
         names: list[str] = []
         if "\\" in repl:
-            names = self.names()
+            names = self.ttw__names()
         parts.parse(names)
-        spans = self.scan(string, 0, 9223372036854775807, 3, count)
+        spans = self.ttw__scan(string, 0, 9223372036854775807, 3, count)
         return ttw__re_filled(string, spans, 2 * self.groups + 3, parts.lits, parts.refs)
 
-    def sub_text(self, repl: str, string: str, count: int = 0) -> str:
-        return self.subn_text(repl, string, count)[0]
+    def ttw__sub_text(self, repl: str, string: str, count: int = 0) -> str:
+        return self.ttw__subn_text(repl, string, count)[0]
 
 
 class ReTemplate:
@@ -314,15 +315,15 @@ class ReTemplate:
 
 
 def ttw__re_subn_s(pid: int, repl: str, string: str, count: int) -> tuple[str, int]:
-    return RePattern(pid).subn_text(repl, string, count)
+    return RePattern(ttw__pid=pid).ttw__subn_text(repl, string, count)
 """
 COMPILED = r"""
 
 def ttw__re_compiled(pattern: RePattern, flags: int) -> RePattern:
     if flags != 0:
         raise ValueError("cannot process flags argument with a compiled pattern")
-    same = RePattern(pattern.pid)
-    same.made = pattern.made
+    same = RePattern(ttw__pid=pattern.ttw__pid)
+    same.ttw__made = pattern.ttw__made
     return same
 
 
@@ -334,19 +335,19 @@ def ttw__re_compiled_text(pattern: str, flags: int) -> RePattern:
         if place < 0:
             raise ReError(problem)
         raise ReError(problem, pattern, place)
-    found = RePattern(-1)
-    found.made = made
+    found = RePattern(ttw__pid=-1)
+    found.ttw__made = made
     return found
 
 
 def ttw__re_iter_of(
     pattern: own[RePattern], string: str, pos: int = 0, endpos: int = 9223372036854775807
 ) -> Iterator[ReMatch]:
-    spans = pattern.scan(string, pos, endpos, 3, 0)
+    spans = pattern.ttw__scan(string, pos, endpos, 3, 0)
     stride = 2 * pattern.groups + 3
     at = 0
     while at < len(spans):
-        yield pattern.found(string, spans, at)
+        yield pattern.ttw__found(string, spans, at)
         at += stride
 """
 COMPILE = "$re_compiled"

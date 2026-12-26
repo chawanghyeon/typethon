@@ -329,30 +329,30 @@ class HTMLParser:
         n = len(self.rawdata)
         going = True
         while going and i < n:
-            j = self.goahead_text_stop(i, n)
+            j = self.ttw__goahead_text_stop(i, n)
             if j < 0:
                 break
             if i < j:
-                self.goahead_data(i, j)
+                self.ttw__goahead_data(i, j)
             i = self.updatepos(i, j)
             if i == n:
                 break
             if self.rawdata.startswith("<", i):
-                j, going = self.goahead_markup(i, n, end)
+                j, going = self.ttw__goahead_markup(i, n, end)
             elif self.rawdata.startswith("&#", i):
-                j, going = self.goahead_charref(i, n, end)
+                j, going = self.ttw__goahead_charref(i, n, end)
             else:
-                j, going = self.goahead_entityref(i, n, end)
+                j, going = self.ttw__goahead_entityref(i, n, end)
             i = self.updatepos(i, j)
         if end and i < n:
-            self.goahead_data(i, n)
+            self.ttw__goahead_data(i, n)
             i = self.updatepos(i, n)
         self.rawdata = self.rawdata[i:]
 
-    def goahead_text_stop(self, i: int, n: int) -> int:
+    def ttw__goahead_text_stop(self, i: int, n: int) -> int:
         elem = self.cdata_elem
         if elem is not None and elem != "":
-            return self.goahead_cdata_stop(i, n, elem)
+            return self.ttw__goahead_cdata_stop(i, n, elem)
         found = self.rawdata.find("<", i)
         if not self.convert_charrefs:
             stop = n if found < 0 else found
@@ -365,7 +365,7 @@ class HTMLParser:
             return -1
         return n
 
-    def goahead_cdata_stop(self, i: int, n: int, elem: str) -> int:
+    def ttw__goahead_cdata_stop(self, i: int, n: int, elem: str) -> int:
         if elem == "plaintext":
             return n
         found = closing_tag(self.rawdata, i, elem)
@@ -374,29 +374,29 @@ class HTMLParser:
         amp = self.rawdata.find("&", i, n if found < 0 else found)
         return found if amp < 0 else amp
 
-    def goahead_data(self: inout[Self], i: int, j: int) -> None:
+    def ttw__goahead_data(self: inout[Self], i: int, j: int) -> None:
         data = self.rawdata[i:j]
         if self.convert_charrefs and self._escapable:
             self.handle_data(unescape(data))
         else:
             self.handle_data(data)
 
-    def goahead_markup(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
+    def ttw__goahead_markup(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
         kind = markup_kind(self.rawdata, i)
         if kind == "<":
             if i + 1 == n and not end:
                 return i, False
             self.handle_data("<")
             return i + 1, True
-        k = self.goahead_parse(kind, i)
+        k = self.ttw__goahead_parse(kind, i)
         if k >= 0:
             return k, True
         if not end:
             return i, False
-        self.goahead_unfinished(kind, i, n)
+        self.ttw__goahead_unfinished(kind, i, n)
         return n, True
 
-    def goahead_parse(self: inout[Self], kind: str, i: int) -> int:
+    def ttw__goahead_parse(self: inout[Self], kind: str, i: int) -> int:
         if kind == "tag":
             return self.parse_starttag(i)
         if kind == "</":
@@ -407,7 +407,7 @@ class HTMLParser:
             return self.parse_pi(i)
         return self.parse_html_declaration(i)
 
-    def goahead_unfinished(self: inout[Self], kind: str, i: int, n: int) -> None:
+    def ttw__goahead_unfinished(self: inout[Self], kind: str, i: int, n: int) -> None:
         if kind == "</":
             if i + 2 == n:
                 self.handle_data("</")
@@ -415,14 +415,14 @@ class HTMLParser:
                 rest = self.rawdata[i + 2 :]
                 self.handle_comment(rest)
         elif kind == "<!--":
-            self.goahead_unfinished_comment(i, n)
+            self.ttw__goahead_unfinished_comment(i, n)
         elif kind == "<?":
             rest = self.rawdata[i + 2 :]
             self.handle_pi(rest)
         elif kind == "<!":
-            self.goahead_unfinished_declaration(i)
+            self.ttw__goahead_unfinished_declaration(i)
 
-    def goahead_unfinished_comment(self: inout[Self], i: int, n: int) -> None:
+    def ttw__goahead_unfinished_comment(self: inout[Self], i: int, n: int) -> None:
         j = n
         for suffix in ("--!", "--", "-"):
             if self.rawdata.endswith(suffix, i + 4):
@@ -431,7 +431,7 @@ class HTMLParser:
         data = self.rawdata[i + 4 : j]
         self.handle_comment(data)
 
-    def goahead_unfinished_declaration(self: inout[Self], i: int) -> None:
+    def ttw__goahead_unfinished_declaration(self: inout[Self], i: int) -> None:
         if self._support_cdata and self.rawdata.startswith("<![CDATA[", i):
             section = self.rawdata[i + 3 :]
             self.unknown_decl(section)
@@ -443,7 +443,7 @@ class HTMLParser:
         else:
             self.handle_comment(rest)
 
-    def goahead_charref(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
+    def ttw__goahead_charref(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
         stop = number_stop(self.rawdata, i + 1)
         started = stop > i + 1
         if started and stop < n and self.rawdata[stop] not in HEX_DIGITS:
@@ -451,7 +451,7 @@ class HTMLParser:
             self.handle_charref(name)
             return (stop + 1 if self.rawdata.startswith(";", stop) else stop), True
         if PYTHON < 313:
-            return self.goahead_old_charref(i)
+            return self.ttw__goahead_old_charref(i)
         if started and end:
             rest = self.rawdata[i + 2 :]
             self.handle_charref(rest)
@@ -461,13 +461,13 @@ class HTMLParser:
             return i + 2, True
         return i, False
 
-    def goahead_old_charref(self: inout[Self], i: int) -> tuple[int, bool]:
+    def ttw__goahead_old_charref(self: inout[Self], i: int) -> tuple[int, bool]:
         if self.rawdata.find(";", i) < 0:
             return i, False
         self.handle_data("&#")
         return i + 2, False
 
-    def goahead_entityref(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
+    def ttw__goahead_entityref(self: inout[Self], i: int, n: int, end: bool) -> tuple[int, bool]:
         stop = entity_name_stop(self.rawdata, i + 1)
         if stop >= 0:
             name = self.rawdata[i + 1 : stop]
@@ -490,9 +490,9 @@ class HTMLParser:
         if self.rawdata.startswith("<!--", i):
             return self.parse_comment(i)
         if self._support_cdata and self.rawdata.startswith("<![CDATA[", i):
-            return self.goahead_cdata_section(i)
+            return self.ttw__goahead_cdata_section(i)
         if PYTHON < 313 and self.rawdata.startswith("<![", i):
-            return self.goahead_marked_section(i)
+            return self.ttw__goahead_marked_section(i)
         if self.rawdata[i : i + 9].lower() != "<!doctype":
             return self.parse_bogus_comment(i)
         gtpos = self.rawdata.find(">", i + 9)
@@ -502,7 +502,7 @@ class HTMLParser:
         self.handle_decl(decl)
         return gtpos + 1
 
-    def goahead_cdata_section(self: inout[Self], i: int) -> int:
+    def ttw__goahead_cdata_section(self: inout[Self], i: int) -> int:
         j = self.rawdata.find("]]>", i + 9)
         if j < 0:
             return -1
@@ -510,7 +510,7 @@ class HTMLParser:
         self.unknown_decl(section)
         return j + 3
 
-    def goahead_marked_section(self: inout[Self], i: int) -> int:
+    def ttw__goahead_marked_section(self: inout[Self], i: int) -> int:
         j = self.rawdata.find(">", i + 3)
         if j < 0:
             return -1
@@ -573,10 +573,10 @@ class HTMLParser:
             self.handle_startendtag(tag, attrs)
             return endpos
         self.handle_starttag(tag, attrs)
-        self.goahead_enter(tag)
+        self.ttw__goahead_enter(tag)
         return endpos
 
-    def goahead_enter(self: inout[Self], tag: str) -> None:
+    def ttw__goahead_enter(self: inout[Self], tag: str) -> None:
         raw = tag == "plaintext" or (self.scripting and tag == "noscript")
         if raw or tag in self.CDATA_CONTENT_ELEMENTS:
             self.set_cdata_mode(tag, escapable=False)

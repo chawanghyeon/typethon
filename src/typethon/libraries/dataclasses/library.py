@@ -131,23 +131,23 @@ def is_dataclass(site: Site, e: ast.Call, expected: Type | None) -> Type:
 
 def astuple(site: Site, e: ast.Call, expected: Type | None) -> Type:
     owner = owner_class(site, e, "astuple")
-    if site.named_class(e.args[0]) is not None or not site.is_function(f"{owner}__astuple"):
+    if site.named_class(e.args[0]) is not None or not site.is_function(f"${owner}__astuple"):
         raise error_at(
             e.args[0],
             Code.INVALID_ARGUMENT_TYPE,
             "`astuple` takes an object whose fields are `int`, `float`, `bool`, `str`, enums or optionals of "
             f"them, which `{owner}` does not have",
         )
-    return site.call_instead(e, f"{owner}__astuple", e.args, [])
+    return site.call_instead(e, f"${owner}__astuple", e.args, [])
 
 
 def fields(site: Site, e: ast.Call, expected: Type | None) -> Type:
     owner = owner_class(site, e, "fields")
-    if not site.is_function(f"{owner}__fields"):
+    if not site.is_function(f"${owner}__fields"):
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`fields` of `{owner}` is not available")
     if site.named_class(e.args[0]) is None and not plain_path(e.args[0]):
         raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, "`fields` takes a variable or a class name")
-    return site.call_instead(e, f"{owner}__fields", [], [])
+    return site.call_instead(e, f"${owner}__fields", [], [])
 
 
 def new_values(site: Site, e: ast.Call, owner: str) -> dict[str, ast.keyword]:

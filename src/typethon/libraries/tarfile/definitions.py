@@ -297,105 +297,105 @@ class TarFile:
         self.closed: bool = False
         self.pax_headers: dict[str, str] = {}
         self.members: list[TarInfo] = []
-        self.data: bytes = b""
-        self.tail: list[bytes] = []
+        self.ttw__data: bytes = b""
+        self.ttw__tail: list[bytes] = []
         self.offset: int = 0
-        self.gzipped: bool = False
-        self.level: int = 9
-        self.label: bytes = b""
-        self.onto: str = ""
+        self.ttw__gzipped: bool = False
+        self.ttw__level: int = 9
+        self.ttw__label: bytes = b""
+        self.ttw__onto: str = ""
         self.inodes: dict[tuple[int, int], str] = {}
-        self.unames: dict[int, str] = {}
-        self.gnames: dict[int, str] = {}
+        self.ttw__unames: dict[int, str] = {}
+        self.ttw__gnames: dict[int, str] = {}
         if name is not None and mode == "r":
-            self.load(ttw__native_fs_read_bytes(name), "tar")
+            self.ttw__load(ttw__native_fs_read_bytes(name), "tar")
         elif name is not None:
-            self.create(name)
+            self.ttw__create(name)
 
-    def load(self: inout[Self], data: bytes, packing: str) -> None:
+    def ttw__load(self: inout[Self], data: bytes, packing: str) -> None:
         if packing == "gz":
-            self.data = unpacked(data)
+            self.ttw__data = unpacked(data)
         elif packing == "tar":
-            self.data = data
+            self.ttw__data = data
         else:
-            self.data = recognized(data)
+            self.ttw__data = recognized(data)
         at = 0
         while True:
-            info = member_at(self.data, at, self.pax_headers)
+            info = member_at(self.ttw__data, at, self.pax_headers)
             if info is None:
                 return
-            at = info.after
+            at = info.ttw__after
             self.members.append(info)
 
-    def create(self: inout[Self], path: str) -> None:
+    def ttw__create(self: inout[Self], path: str) -> None:
         if self.mode == "x":
             ttw__native_fs_touch(path, False, 0o666)
         else:
             ttw__native_fs_write_bytes(path, b"")
-        self.onto = absolute(path)
+        self.ttw__onto = absolute(path)
 
     def __enter__(self) -> Self:
-        self.check("rwx")
+        self.ttw__check("rwx")
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
         if exc_type is None:
             self.close()
         else:
-            self.finish(False)
+            self.ttw__finish(False)
 
     def __iter__(self) -> Iterator[TarInfo]:
         for member in self.members:
             yield member
 
-    def check(self, modes: str) -> None:
+    def ttw__check(self, modes: str) -> None:
         if self.closed:
             raise OSError("TarFile is closed")
         if self.mode not in modes:
             raise OSError(f"bad operation for mode {self.mode!r}")
 
-    def keep(self: inout[Self], chunk: bytes) -> None:
-        self.tail.append(chunk)
+    def ttw__keep(self: inout[Self], chunk: bytes) -> None:
+        self.ttw__tail.append(chunk)
         self.offset += len(chunk)
 
-    def whole(self) -> bytes:
-        body = b"".join(self.tail)
-        return zipped_bytes(body, self.level, self.label) if self.gzipped else body
+    def ttw__whole(self) -> bytes:
+        body = b"".join(self.ttw__tail)
+        return zipped_bytes(body, self.ttw__level, self.ttw__label) if self.ttw__gzipped else body
 
-    def finish(self: inout[Self], ended: bool) -> None:
+    def ttw__finish(self: inout[Self], ended: bool) -> None:
         if self.closed:
             return
         self.closed = True
         if self.mode == "r":
             return
         if ended:
-            self.keep(b"\x00" * (2 * BLOCKSIZE))
+            self.ttw__keep(b"\x00" * (2 * BLOCKSIZE))
             rest = self.offset % RECORDSIZE
             if rest > 0:
-                self.keep(b"\x00" * (RECORDSIZE - rest))
-        if self.onto != "":
-            ttw__native_fs_write_bytes(self.onto, self.whole())
+                self.ttw__keep(b"\x00" * (RECORDSIZE - rest))
+        if self.ttw__onto != "":
+            ttw__native_fs_write_bytes(self.ttw__onto, self.ttw__whole())
 
     def close(self: inout[Self]) -> None:
-        self.finish(True)
+        self.ttw__finish(True)
 
     def getmembers(self) -> borrow[list[TarInfo]]:
-        self.check("rwx")
+        self.ttw__check("rwx")
         return self.members
 
     def getnames(self) -> list[str]:
-        self.check("rwx")
+        self.ttw__check("rwx")
         return [member.name for member in self.members]
 
     def getmember(self, name: str) -> borrow[TarInfo]:
-        self.check("rwx")
+        self.ttw__check("rwx")
         wanted = name.rstrip("/")
         for i in range(len(self.members) - 1, -1, -1):
             if self.members[i].name == wanted:
                 return self.members[i]
         raise KeyError(f"filename {name!r} not found")
 
-    def described(self: inout[Self], name: str, arcname: str) -> TarInfo | None:
+    def ttw__described(self: inout[Self], name: str, arcname: str) -> TarInfo | None:
         ttw__native_fs_stat(name, False)
         kind = type_of(ttw__native_fs_stat_part(0))
         if kind == b"":
@@ -409,18 +409,18 @@ class TarFile:
         info.gid = ttw__native_fs_stat_part(5)
         info.mtime = float(ttw__native_fs_stat_part(9)) + 1e-9 * float(ttw__native_fs_stat_part(10))
         if kind == REGTYPE:
-            self.describe_file(info)
+            self.ttw__describe_file(info)
         elif kind == SYMTYPE:
             info.linkname = ttw__native_fs_readlink(name)
-        if info.uid not in self.unames:
-            self.unames[info.uid] = ttw__native_fs_account(info.uid, False)
-        if info.gid not in self.gnames:
-            self.gnames[info.gid] = ttw__native_fs_account(info.gid, True)
-        info.uname = self.unames[info.uid]
-        info.gname = self.gnames[info.gid]
+        if info.uid not in self.ttw__unames:
+            self.ttw__unames[info.uid] = ttw__native_fs_account(info.uid, False)
+        if info.gid not in self.ttw__gnames:
+            self.ttw__gnames[info.gid] = ttw__native_fs_account(info.gid, True)
+        info.uname = self.ttw__unames[info.uid]
+        info.gname = self.ttw__gnames[info.gid]
         return info
 
-    def describe_file(self: inout[Self], info: inout[TarInfo]) -> None:
+    def ttw__describe_file(self: inout[Self], info: inout[TarInfo]) -> None:
         inode = (ttw__native_fs_stat_part(1), ttw__native_fs_stat_part(2))
         first = self.inodes.get(inode, info.name)
         if ttw__native_fs_stat_part(3) > 1 and first != info.name:
@@ -431,8 +431,8 @@ class TarFile:
         self.inodes[inode] = info.name
 
     def gettarinfo(self: inout[Self], name: str, arcname: str | None = None) -> TarInfo:
-        self.check("wx")
-        info = self.described(name, name if arcname is None else arcname)
+        self.ttw__check("wx")
+        info = self.ttw__described(name, name if arcname is None else arcname)
         if info is None:
             raise ValueError(f"{name!r} is a socket, which an archive does not hold")
         return info
@@ -445,11 +445,11 @@ class TarFile:
         *,
         filter: Callable[[own[TarInfo]], TarInfo | None] | None = None,
     ) -> None:
-        self.check("wx")
+        self.ttw__check("wx")
         held = name if arcname is None else arcname
         if absolute(name) == self.name:
             return
-        made = self.described(name, held)
+        made = self.ttw__described(name, held)
         if made is None:
             return
         info = kept_by(made, filter)
@@ -460,31 +460,31 @@ class TarFile:
         content = ttw__native_fs_read_bytes(name) if info.isreg() else b""
         if len(content) < size:
             raise OSError("unexpected end of data")
-        self.put(info, content[:size])
+        self.ttw__put(info, content[:size])
         if folder and recursive:
             for part in sorted(os.listdir(name)):
                 self.add(os.path.join(name, part), os.path.join(held, part), recursive, filter=filter)
 
     def addfile(self: inout[Self], tarinfo: TarInfo) -> None:
-        self.check("wx")
+        self.ttw__check("wx")
         if PYTHON >= 313 and tarinfo.isreg() and tarinfo.size != 0:
             raise ValueError("fileobj not provided for non zero-size regular file")
-        self.put(copy.deepcopy(tarinfo), b"")
+        self.ttw__put(copy.deepcopy(tarinfo), b"")
 
-    def addfile_from(self: inout[Self], tarinfo: TarInfo, fileobj: inout[BinaryIO]) -> None:
-        self.check("wx")
+    def ttw__addfile_from(self: inout[Self], tarinfo: TarInfo, fileobj: inout[BinaryIO]) -> None:
+        self.ttw__check("wx")
         content = fileobj.read(tarinfo.size) if tarinfo.size > 0 else b""
         if len(content) < tarinfo.size:
             raise OSError("unexpected end of data")
-        self.put(copy.deepcopy(tarinfo), content)
+        self.ttw__put(copy.deepcopy(tarinfo), content)
 
-    def put(self: inout[Self], info: own[TarInfo], content: bytes) -> None:
-        self.keep(header_bytes(info))
+    def ttw__put(self: inout[Self], info: own[TarInfo], content: bytes) -> None:
+        self.ttw__keep(header_bytes(info))
         if len(content) > 0:
-            self.keep(filled(content))
+            self.ttw__keep(filled(content))
         self.members.append(info)
 
-    def link_index(self, name: str, symbolic: bool, offset: int) -> int:
+    def ttw__link_index(self, name: str, symbolic: bool, offset: int) -> int:
         wanted = normal(name)
         passed = symbolic
         for i in range(len(self.members) - 1, -1, -1):
@@ -494,34 +494,34 @@ class TarFile:
                 passed = True
         return -1
 
-    def bytes_at(self, start: int, size: int) -> bytes:
-        found = self.data[start : start + size]
+    def ttw__bytes_at(self, start: int, size: int) -> bytes:
+        found = self.ttw__data[start : start + size]
         if len(found) < size:
             raise ReadError("unexpected end of data")
         return found
 
-    def contents(self, info: TarInfo, depth: int) -> BinaryIO | None:
-        if info.has_data():
-            return in_memory(self.bytes_at(info.offset_data, info.size))
+    def ttw__contents(self, info: TarInfo, depth: int) -> BinaryIO | None:
+        if info.ttw__has_data():
+            return in_memory(self.ttw__bytes_at(info.offset_data, info.size))
         if not info.issym() and not info.islnk():
             return None
         if depth > 900:
             raise RecursionError("maximum recursion depth exceeded")
         wanted = link_name(info.name, info.linkname, info.issym())
-        at = self.link_index(wanted, info.issym(), info.offset)
+        at = self.ttw__link_index(wanted, info.issym(), info.offset)
         if at < 0:
             raise KeyError(f"linkname {wanted!r} not found")
-        return self.contents(self.members[at], depth + 1)
+        return self.ttw__contents(self.members[at], depth + 1)
 
     def extractfile(self, member: str) -> BinaryIO | None:
-        self.check("r")
-        return self.contents(self.getmember(member), 0)
+        self.ttw__check("r")
+        return self.ttw__contents(self.getmember(member), 0)
 
-    def extractfile_info(self, member: TarInfo) -> BinaryIO | None:
-        self.check("r")
-        return self.contents(member, 0)
+    def ttw__extractfile_info(self, member: TarInfo) -> BinaryIO | None:
+        self.ttw__check("r")
+        return self.ttw__contents(member, 0)
 
-    def place_link(self, plan: Plan, target: str, root: str, trust: str) -> None:
+    def ttw__place_link(self, plan: Plan, target: str, root: str, trust: str) -> None:
         failed = False
         try:
             if linked(plan, target, root):
@@ -530,44 +530,44 @@ class TarFile:
             failed = True
         symbolic = plan.type == SYMTYPE
         wanted = link_name(plan.name, plan.linkname, symbolic)
-        at = self.link_index(wanted, symbolic, plan.offset)
+        at = self.ttw__link_index(wanted, symbolic, plan.offset)
         if at >= 0:
-            self.place(fallback(plan, self.members[at], root, trust), target, root, trust, True, False)
+            self.ttw__place(fallback(plan, self.members[at], root, trust), target, root, trust, True, False)
         elif failed:
             raise ExtractError("unable to resolve link inside archive")
         else:
             raise KeyError(f"linkname {wanted!r} not found")
 
-    def place(self, plan: Plan, target: str, root: str, trust: str, attributes: bool, numeric: bool) -> None:
+    def ttw__place(self, plan: Plan, target: str, root: str, trust: str, attributes: bool, numeric: bool) -> None:
         above = os.path.dirname(target)
         if above != "" and not os.path.exists(above):
             os.makedirs(above, exist_ok=True)
         if plan.type == DIRTYPE:
             make_folder(target, plan.mode)
         elif plan.type in (SYMTYPE, LNKTYPE):
-            self.place_link(plan, target, root, trust)
+            self.ttw__place_link(plan, target, root, trust)
         elif plan.type in (FIFOTYPE, CHRTYPE, BLKTYPE):
             raise NotImplementedError(f"typethon does not make the special file {plan.name!r}")
         else:
-            ttw__native_fs_write_bytes(target, self.bytes_at(plan.start, plan.size))
+            ttw__native_fs_write_bytes(target, self.ttw__bytes_at(plan.start, plan.size))
         if attributes:
             set_attributes(plan, target, numeric, False)
 
-    def extract_one(self, member: TarInfo, path: str, trust: str, attributes: bool, numeric: bool) -> None:
-        self.check("r")
+    def ttw__extract_one(self, member: TarInfo, path: str, trust: str, attributes: bool, numeric: bool) -> None:
+        self.ttw__check("r")
         plan = planned(member, path, trust)
         try:
-            self.place(plan, os.path.join(path, plan.name).rstrip("/"), path, trust, attributes, numeric)
+            self.ttw__place(plan, os.path.join(path, plan.name).rstrip("/"), path, trust, attributes, numeric)
         except ExtractError:
             return
 
-    def extract_listed(self, chosen: list[TarInfo], path: str, trust: str, numeric: bool) -> None:
+    def ttw__extract_listed(self, chosen: list[TarInfo], path: str, trust: str, numeric: bool) -> None:
         folders: list[tuple[str, int]] = []
         for i in range(len(chosen)):
             folder = chosen[i].isdir()
             if folder:
                 folders.append((chosen[i].name, i))
-            self.extract_one(chosen[i], path, trust, not folder, numeric)
+            self.ttw__extract_one(chosen[i], path, trust, not folder, numeric)
         for _, at in sorted(folders, key=lambda held: held[0], reverse=True):
             finish_folder(chosen[at], path, trust, numeric)
 
@@ -581,9 +581,9 @@ class TarFile:
     ) -> None:
         trust = trusted_as(filter)
         if members is None:
-            self.extract_listed(self.members, path, trust, numeric_owner)
+            self.ttw__extract_listed(self.members, path, trust, numeric_owner)
         else:
-            self.extract_listed(members, path, trust, numeric_owner)
+            self.ttw__extract_listed(members, path, trust, numeric_owner)
 
     def extract(
         self,
@@ -595,9 +595,9 @@ class TarFile:
         filter: str | None = None,
     ) -> None:
         trust = trusted_as(filter)
-        self.extract_one(self.getmember(member), path, trust, set_attrs, numeric_owner)
+        self.ttw__extract_one(self.getmember(member), path, trust, set_attrs, numeric_owner)
 
-    def extract_info(
+    def ttw__extract_info(
         self,
         member: TarInfo,
         path: str = "",
@@ -606,10 +606,10 @@ class TarFile:
         numeric_owner: bool = False,
         filter: str | None = None,
     ) -> None:
-        self.extract_one(member, path, trusted_as(filter), set_attrs, numeric_owner)
+        self.ttw__extract_one(member, path, trusted_as(filter), set_attrs, numeric_owner)
 
     def list(self, verbose: bool = True, *, members: list[TarInfo] | None = None) -> None:
-        self.check("rwx")
+        self.ttw__check("rwx")
         if members is None:
             print_members(self.members, verbose)
         else:
@@ -622,11 +622,11 @@ def made_for(name: str | None, mode: str, packing: str, level: int, layout: int)
     if packing == "gz" and mode != "r" and (level < -1 or level > 9):
         raise ValueError("Invalid initialization option")
     made = TarFile(None, mode)
-    made.gzipped = packing == "gz"
-    made.level = level
+    made.ttw__gzipped = packing == "gz"
+    made.ttw__level = level
     if name is not None and name != "":
         made.name = absolute(name)
-        made.label = gzip_label(name)
+        made.ttw__label = gzip_label(name)
     return made
 
 
@@ -636,9 +636,9 @@ def open(name: str | None = None, mode: str = "r", *, compresslevel: int = 9, fo
     kind, packing = split_mode(mode)
     made = made_for(name, kind, packing, compresslevel, format)
     if kind == "r":
-        made.load(ttw__native_fs_read_bytes(name), packing)
+        made.ttw__load(ttw__native_fs_read_bytes(name), packing)
     else:
-        made.create(name)
+        made.ttw__create(name)
     return made
 
 
@@ -662,7 +662,7 @@ def open__from_buffer(
     kind, packing = split_mode(mode)
     made = made_for(name_of(fileobj, name), kind, packing, compresslevel, format)
     if kind == "r":
-        made.load(fileobj.read(), packing)
+        made.ttw__load(fileobj.read(), packing)
     elif packing == "tar":
         made.offset = fileobj.tell()
     return made
@@ -671,7 +671,7 @@ def open__from_buffer(
 def open__store_buffer(tar: inout[TarFile], fileobj: inout[BinaryIO]) -> None:
     tar.close()
     if tar.mode != "r":
-        fileobj.write(tar.whole())
+        fileobj.write(tar.ttw__whole())
 
 
 def is_tarfile(name: str) -> bool:

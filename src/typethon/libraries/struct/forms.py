@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, InternalError, error_at, help_only
-from typethon.middle.natives import built, made_name
+from typethon.middle.natives import built
 from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_argument, starred
@@ -20,6 +20,7 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
+from typethon.syntax.made_names import made_name
 from typethon.syntax.new_nodes import called, loaded, name_import
 from typethon.syntax.statements import after_imports, assigned_name
 from typethon.syntax.walk import Transformer, check_items, visit_items, walk

@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Fix, help_only
 from typethon.middle.types import LOST, ClassT, DynT, Type
-from typethon.typeck.lineage import extending, made_by_library, unresolved
+from typethon.typeck.lineage import extending, of_library_class, unresolved
 from typethon.typeck.mixins import below, declared_abstract, hidden_by
 from typethon.typeck.state import FnCtxt
 
@@ -45,6 +45,6 @@ def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
     found = made or set_below(cx, owner, e.attr)
     if found is not None or isinstance(e.ctx, ast.Load):
         return found
-    if cx.classes[owner].dataclass or made_by_library(cx, owner):
+    if cx.classes[owner].dataclass or of_library_class(cx, owner):
         return None
     return help_only(f"give `{owner}` an `__init__` that assigns `self.{e.attr}` first")

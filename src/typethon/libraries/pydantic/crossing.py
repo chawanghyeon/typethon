@@ -23,9 +23,9 @@ class Patterns:
 def secret_form() -> Form:
     read = (
         f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(SECRET)} r = {{0}}; "
-        "r.f_secret_value = s; *out = r; return true;"
+        "r.f_$secret_value = s; *out = r; return true;"
     )
-    return Form(read, 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);')
+    return Form(read, 'tt_json_put_str(out, "**********", v->f_$secret_value.len > 0 ? 10 : 0);')
 
 
 def mailbox_form() -> Form:
@@ -38,8 +38,8 @@ def mailbox_form() -> Form:
 
 def url_form(name: str) -> Form:
     spec, n = c_string(rule_of(name).spec())
-    read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_href, e, loc);"
-    return Form(read, "tt_json_put_str(out, v->f_href.ptr, v->f_href.len);")
+    read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_$href, e, loc);"
+    return Form(read, "tt_json_put_str(out, v->f_$href.ptr, v->f_$href.len);")
 
 
 def forms(urls: list[str]) -> dict[str, Form]:
@@ -64,4 +64,4 @@ def crossing_of(prog: Program, found: Models, models: dict[str, Model], emails: 
 
 def keeps_details(prog: Program) -> bool:
     error = prog.classes.get("ValidationError")
-    return error is not None and error.thrown and "model_details" in error.fields
+    return error is not None and error.thrown and "$model_details" in error.fields

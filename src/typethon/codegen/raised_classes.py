@@ -73,13 +73,13 @@ def catcher(c: ThrownClass) -> str:
 
 
 def initializing(c: ThrownClass, init: Func, body: Body, uses: ModuleUses) -> list[str]:
-    m, hidden = mangle(c.type), tuple(p.name for p in init.params if p.name in ARGS_HIDDEN)
-    restarted = "" if hidden else f"tt_py_restart(self, {said('v')}) && "
+    m = mangle(c.type)
+    restarted = "" if any(p.name in ARGS_HIDDEN for p in init.params) else f"tt_py_restart(self, {said('v')}) && "
     made = (
         f"static PyObject *tt_py_made_{m}(PyObject *self, {ctype(c.type)} *v) {{ "
         f"return {restarted}tt_py_fill_{m}(self, v) ? Py_NewRef(Py_None) : NULL; }}"
     )
-    entry = replace(called_by_name(init), hidden=hidden, result=f"tt_py_made_{m}(self, &r)")
+    entry = replace(called_by_name(init), result=f"tt_py_made_{m}(self, &r)")
     return [made, wrapper(init, body, uses, entry)]
 
 

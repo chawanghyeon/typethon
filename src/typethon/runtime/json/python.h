@@ -84,7 +84,7 @@ static int tt_py_twin_into_C_JsonValue(const tt_py_at *at, PyObject *o, PyObject
     (void)cls;
     tt_JsonTree made;
     int ok = tt_py_json_tree(at, o, &made);
-    if (ok) *out = (tt_C_JsonValue){.f_tree = made};
+    if (ok) *out = (tt_C_JsonValue){.f_$tree = made};
     else tt_drop_JsonTree(&made);
     return ok;
 }
@@ -144,6 +144,6 @@ static PyObject *tt_py_json_of(const tt_json *n) {
 
 static PyObject *tt_py_twin_of_C_JsonValue(tt_C_JsonValue *v, PyObject *cls) {
     (void)cls;
-    tt_json n = tt_any_seen(&v->f_tree);
-    return v->f_objects ? tt_py_json_refused() : tt_py_json_of(&n);
+    tt_json n = tt_any_seen(&v->f_$tree);
+    return v->f_$objects ? tt_py_json_refused() : tt_py_json_of(&n);
 }

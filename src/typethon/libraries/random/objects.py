@@ -23,70 +23,70 @@ _random_T = TypeVar("_random_T")
 SOURCE = """
 class _random_Random:
     def __init__(self, x: int | None = None) -> None:
-        self.mt: list[int] = [0 for _ in range(624)]
-        self.pos: int = 624
-        self.has_gauss: bool = False
+        self.ttw__mt: list[int] = [0 for _ in range(624)]
+        self.ttw__pos: int = 624
+        self.ttw__has_gauss: bool = False
         self.gauss_next: float = 0.0
         self.seed(x)
 
     def seed(self: inout[Self], a: int | None = None) -> None:
         if a is None:
-            self.seed_by_key([random.getrandbits(32), random.getrandbits(30)])
+            self.ttw__seed_by_key([random.getrandbits(32), random.getrandbits(30)])
         else:
             n = -a if a < 0 else a
             high = n >> 32
             if high != 0:
-                self.seed_by_key([n & 4294967295, high])
+                self.ttw__seed_by_key([n & 4294967295, high])
             else:
-                self.seed_by_key([n & 4294967295])
-        self.has_gauss = False
+                self.ttw__seed_by_key([n & 4294967295])
+        self.ttw__has_gauss = False
 
-    def seed_by_key(self: inout[Self], key: list[int]) -> None:
-        self.mt[0] = 19650218
+    def ttw__seed_by_key(self: inout[Self], key: list[int]) -> None:
+        self.ttw__mt[0] = 19650218
         for i in range(1, 624):
-            p = self.mt[i - 1]
-            self.mt[i] = (1812433253 * (p ^ (p >> 30)) + i) & 4294967295
+            p = self.ttw__mt[i - 1]
+            self.ttw__mt[i] = (1812433253 * (p ^ (p >> 30)) + i) & 4294967295
         n = len(key)
         i = 1
         j = 0
         k = 624 if n < 624 else n
         while k > 0:
-            p = self.mt[i - 1]
-            self.mt[i] = ((self.mt[i] ^ ((p ^ (p >> 30)) * 1664525)) + key[j] + j) & 4294967295
+            p = self.ttw__mt[i - 1]
+            self.ttw__mt[i] = ((self.ttw__mt[i] ^ ((p ^ (p >> 30)) * 1664525)) + key[j] + j) & 4294967295
             i += 1
             j += 1
             if i >= 624:
-                self.mt[0] = self.mt[623]
+                self.ttw__mt[0] = self.ttw__mt[623]
                 i = 1
             if j >= n:
                 j = 0
             k -= 1
         k = 623
         while k > 0:
-            p = self.mt[i - 1]
-            self.mt[i] = ((self.mt[i] ^ ((p ^ (p >> 30)) * 1566083941)) - i) & 4294967295
+            p = self.ttw__mt[i - 1]
+            self.ttw__mt[i] = ((self.ttw__mt[i] ^ ((p ^ (p >> 30)) * 1566083941)) - i) & 4294967295
             i += 1
             if i >= 624:
-                self.mt[0] = self.mt[623]
+                self.ttw__mt[0] = self.ttw__mt[623]
                 i = 1
             k -= 1
-        self.mt[0] = 2147483648
-        self.pos = 624
+        self.ttw__mt[0] = 2147483648
+        self.ttw__pos = 624
 
-    def twist(self, a: int, b: int) -> int:
-        y = (self.mt[a] & 2147483648) | (self.mt[b] & 2147483647)
+    def ttw__twist(self, a: int, b: int) -> int:
+        y = (self.ttw__mt[a] & 2147483648) | (self.ttw__mt[b] & 2147483647)
         return (y >> 1) ^ (2567483615 if (y & 1) != 0 else 0)
 
-    def next32(self: inout[Self]) -> int:
-        if self.pos >= 624:
+    def ttw__next32(self: inout[Self]) -> int:
+        if self.ttw__pos >= 624:
             for kk in range(227):
-                self.mt[kk] = self.mt[kk + 397] ^ self.twist(kk, kk + 1)
+                self.ttw__mt[kk] = self.ttw__mt[kk + 397] ^ self.ttw__twist(kk, kk + 1)
             for kk in range(227, 623):
-                self.mt[kk] = self.mt[kk - 227] ^ self.twist(kk, kk + 1)
-            self.mt[623] = self.mt[396] ^ self.twist(623, 0)
-            self.pos = 0
-        y = self.mt[self.pos]
-        self.pos += 1
+                self.ttw__mt[kk] = self.ttw__mt[kk - 227] ^ self.ttw__twist(kk, kk + 1)
+            self.ttw__mt[623] = self.ttw__mt[396] ^ self.ttw__twist(623, 0)
+            self.ttw__pos = 0
+        y = self.ttw__mt[self.ttw__pos]
+        self.ttw__pos += 1
         y = y ^ (y >> 11)
         y = y ^ ((y << 7) & 2636928640)
         y = y ^ ((y << 15) & 4022730752)
@@ -94,15 +94,15 @@ class _random_Random:
         return y
 
     def random(self: inout[Self]) -> float:
-        a = self.next32() >> 5
-        b = self.next32() >> 6
+        a = self.ttw__next32() >> 5
+        b = self.ttw__next32() >> 6
         return (float(a) * 67108864.0 + float(b)) * (1.0 / 9007199254740992.0)
 
-    def bits(self: inout[Self], k: int) -> int:
+    def ttw__bits(self: inout[Self], k: int) -> int:
         if k <= 32:
-            return self.next32() >> (32 - k)
-        low = self.next32()
-        high = self.next32() >> (64 - k)
+            return self.ttw__next32() >> (32 - k)
+        low = self.ttw__next32()
+        high = self.ttw__next32() >> (64 - k)
         return low | (high << 32)
 
     def getrandbits(self: inout[Self], k: int) -> int:
@@ -113,17 +113,17 @@ class _random_Random:
             return big * k
         if k == 0:
             return 0
-        return self.bits(k)
+        return self.ttw__bits(k)
 
-    def below(self: inout[Self], n: int) -> int:
+    def ttw__below(self: inout[Self], n: int) -> int:
         k = 0
         t = n
         while t > 0:
             t = t >> 1
             k += 1
-        r = self.bits(k)
+        r = self.ttw__bits(k)
         while r >= n:
-            r = self.bits(k)
+            r = self.ttw__bits(k)
         return r
 
     def randrange(self: inout[Self], start: int, stop: int | None = None, step: int = 1) -> int:
@@ -131,12 +131,12 @@ class _random_Random:
             if step != 1:
                 raise TypeError("Missing a non-None stop argument")
             if start > 0:
-                return self.below(start)
+                return self.ttw__below(start)
             raise ValueError("empty range for randrange()")
         width = stop - start
         if step == 1:
             if width > 0:
-                return start + self.below(width)
+                return start + self.ttw__below(width)
             @STEP_ONE@
         if step == 0:
             raise ValueError("zero step for randrange()")
@@ -144,7 +144,7 @@ class _random_Random:
         n = t // step
         if n <= 0:
             @STEP_MANY@
-        return start + step * self.below(n)
+        return start + step * self.ttw__below(n)
 
     def randint(self: inout[Self], a: int, b: int) -> int:
         @RANDINT@
@@ -155,28 +155,28 @@ class _random_Random:
 
     def gauss(self: inout[Self], mu: float = 0.0, sigma: float = 1.0) -> float:
         z = 0.0
-        if self.has_gauss:
+        if self.ttw__has_gauss:
             z = self.gauss_next
-            self.has_gauss = False
+            self.ttw__has_gauss = False
         else:
             x2pi = self.random() * 6.283185307179586
             g2rad = math.sqrt(-2.0 * math.log(1.0 - self.random()))
             z = math.cos(x2pi) * g2rad
             self.gauss_next = math.sin(x2pi) * g2rad
-            self.has_gauss = True
+            self.ttw__has_gauss = True
         return mu + z * sigma
 
     def choice(self: inout[Self], seq: list[_random_T]) -> _random_T:
         if len(seq) == 0:
             raise IndexError("Cannot choose from an empty sequence")
-        return seq[self.below(len(seq))]
+        return seq[self.ttw__below(len(seq))]
 
     def shuffle(self: inout[Self], x: inout[list[_random_T]]) -> None:
         for i in range(len(x) - 1, 0, -1):
-            j = self.below(i + 1)
+            j = self.ttw__below(i + 1)
             x[i], x[j] = x[j], x[i]
 
-    def picks(self: inout[Self], n: int, k: int) -> list[int]:
+    def ttw__picks(self: inout[Self], n: int, k: int) -> list[int]:
         setsize = 21
         if k > 5:
             setsize += 1 << (2 * math.ceil(math.log(float(k * 3)) / math.log(4.0)))
@@ -184,15 +184,15 @@ class _random_Random:
         if n <= setsize:
             pool = [i for i in range(n)]
             for i in range(k):
-                j = self.below(n - i)
+                j = self.ttw__below(n - i)
                 out.append(pool[j])
                 pool[j] = pool[n - i - 1]
             return out
         seen: set[int] = set()
         for _ in range(k):
-            j = self.below(n)
+            j = self.ttw__below(n)
             while j in seen:
-                j = self.below(n)
+                j = self.ttw__below(n)
             seen.add(j)
             out.append(j)
         return out
@@ -200,7 +200,7 @@ class _random_Random:
     def sample(self: inout[Self], population: list[_random_T], k: int) -> list[_random_T]:
         if k < 0 or k > len(population):
             raise ValueError("Sample larger than population or is negative")
-        return [population[i] for i in self.picks(len(population), k)]
+        return [population[i] for i in self.ttw__picks(len(population), k)]
 """
 EMPTY = 'raise ValueError(f"empty range in randrange({start}, {stop}'
 STEP_ONE = EMPTY + ')")' if ERA > 0 else 'raise ValueError(f"empty range for randrange() ({start}, {stop}, {width})")'

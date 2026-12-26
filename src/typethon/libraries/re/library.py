@@ -24,11 +24,11 @@ TABLES = "tt_rx_unicode_tables"
 
 
 def by_name(kind: str, method: str) -> Variant:
-    return Variant(f"{kind}.{method}_named", 0, "which", Picked.TEXT)
+    return Variant(f"{kind}.${method}_named", 0, "which", Picked.TEXT)
 
 
 def match_variants(kind: str) -> dict[str, tuple[Variant, ...]]:
-    whole = Variant(f"{kind}.whole", 0, "which", Picked.NOTHING)
+    whole = Variant(f"{kind}.$whole", 0, "which", Picked.NOTHING)
     placed = {f"{kind}.{name}": (by_name(kind, name),) for name in ("start", "end", "span")}
     return {f"{kind}.group": (whole, by_name(kind, "group")), **placed}
 
@@ -36,8 +36,8 @@ def match_variants(kind: str) -> dict[str, tuple[Variant, ...]]:
 VARIANTS = {
     "$re_compiled": (Variant("$re_compiled_text", 0, "pattern", Picked.TEXT),),
     "$re_subn_f": (Variant("$re_subn_s", 1, "repl", Picked.TEXT),),
-    "RePattern.sub": (Variant("RePattern.sub_text", 0, "repl", Picked.TEXT),),
-    "RePattern.subn": (Variant("RePattern.subn_text", 0, "repl", Picked.TEXT),),
+    "RePattern.sub": (Variant("RePattern.$sub_text", 0, "repl", Picked.TEXT),),
+    "RePattern.subn": (Variant("RePattern.$subn_text", 0, "repl", Picked.TEXT),),
     "$re_escape": (Variant("$reb_escape", 0, "text", Picked.TYPE, (BYTES,)),),
     **match_variants("ReMatch"),
     **match_variants("ReBytesMatch"),
@@ -116,4 +116,5 @@ LIBRARY = Library(
     stages=(Stage(Phase.ENUMS, compile_patterns),),
     packages=("re",),
     pure=("re.compile",),
+    writes=("ReBytes*", "ReError", "ReMatch", "RePattern", "ReTemplate"),
 )

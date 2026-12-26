@@ -2,6 +2,7 @@ from typethon.libraries.http.digest_prelude import AUTHS, PREPARED, REQUESTS_AUT
 from typethon.libraries.http.httpx_prelude import HEADERS_CLASS
 from typethon.libraries.http.prelude import render
 from typethon.libraries.http.sessions_prelude import REQUESTS_COOKIES, cookies_class
+from typethon.syntax.made_names import MADE
 
 PREFIX = "Requests"
 BASE = "RequestException"
@@ -93,28 +94,29 @@ RESPONSE_CLASS = r"""
 class RequestsResponse:
     def __init__(
         self,
-        status_code: int,
-        reason: str,
-        headers: RequestsHeaders,
-        content: bytes,
-        url: str,
-        cookies: RequestsCookies,
+        *,
+        ttw__status_code: int,
+        ttw__reason: str,
+        ttw__headers: RequestsHeaders,
+        ttw__content: bytes,
+        ttw__url: str,
+        ttw__cookies: RequestsCookies,
     ) -> None:
-        self.status_code: int = status_code
-        self.reason: str = reason
-        self.headers: RequestsHeaders = headers
-        self.content: bytes = content
-        self.url: str = url
-        self.cookies: RequestsCookies = cookies
-        self.given: str | None = None
-        self.asked: int = 0
-        self.waits: tuple[float, float] = (-1.0, -1.0)
+        self.status_code: int = ttw__status_code
+        self.reason: str = ttw__reason
+        self.headers: RequestsHeaders = ttw__headers
+        self.content: bytes = ttw__content
+        self.url: str = ttw__url
+        self.cookies: RequestsCookies = ttw__cookies
+        self.ttw__given: str | None = None
+        self.ttw__asked: int = 0
+        self.ttw__waits: tuple[float, float] = (-1.0, -1.0)
         $history
 
     @property
     def encoding(self) -> str | None:
-        if self.given is not None:
-            return self.given
+        if self.ttw__given is not None:
+            return self.ttw__given
         kind = self.headers.get("content-type")
         charset = ttw__http_charset(kind)
         if charset != "":
@@ -125,7 +127,7 @@ class RequestsResponse:
 
     @encoding.setter
     def encoding(self, value: str | None) -> None:
-        self.given = value
+        self.ttw__given = value
 
     @property
     def text(self) -> str:
@@ -177,7 +179,7 @@ class RequestsResponse:
         if pending != b"":
             yield pending
 
-    def iter_texts(self, chunk_size: int = 512, decode_unicode: bool = False) -> Iterator[str]:
+    def ttw__iter_texts(self, chunk_size: int = 512, decode_unicode: bool = False) -> Iterator[str]:
         encoding = self.encoding
         if not decode_unicode or encoding is None:
             raise TypeError("`iter_lines` gives bytes here in CPython: leave out `decode_unicode` and decode each line")
@@ -298,7 +300,14 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
 def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -> RequestsResponse:
     ttw__requests_raise(raw, url, waits)
     headers = RequestsHeaders(ttw__http_raw_pairs(raw.headers))
-    return RequestsResponse(raw.status, raw.reason, headers, raw.content, raw.url, RequestsCookies(0, raw.cookies))
+    return RequestsResponse(
+        ttw__status_code=raw.status,
+        ttw__reason=raw.reason,
+        ttw__headers=headers,
+        ttw__content=raw.content,
+        ttw__url=raw.url,
+        ttw__cookies=RequestsCookies(ttw__handle=0, ttw__blob=raw.cookies),
+    )
 
 
 def ttw__requests_values(name: str, value: Any) -> list[tuple[str, str]]:
@@ -451,28 +460,28 @@ def ttw__requests_defaults() -> str:
 SESSION_CLASS = r"""
 class RequestsSession:
     def __init__(self) -> None:
-        self.handle: int = ttw__native_net_open_client(True, 2, "")
-        ttw__requests_forget(self.handle)
-        ttw__native_net_note(self.handle, 0, ttw__requests_defaults())
+        self.ttw__handle: int = ttw__native_net_open_client(True, 2, "")
+        ttw__requests_forget(self.ttw__handle)
+        ttw__native_net_note(self.ttw__handle, 0, ttw__requests_defaults())
 
     @property
     def headers(self) -> HttpSessionHeaders:
-        return HttpSessionHeaders(self.handle)
+        return HttpSessionHeaders(ttw__handle=self.ttw__handle)
 
     @headers.setter
     def headers(self, value: dict[str, str]) -> None:
-        ttw__native_net_note(self.handle, 0, "")
+        ttw__native_net_note(self.ttw__handle, 0, "")
         self.headers.update(value)
 
     @property
     def cookies(self) -> RequestsCookies:
-        return RequestsCookies(self.handle, "")
+        return RequestsCookies(ttw__handle=self.ttw__handle, ttw__blob="")
 
     @property
     def auth(self) -> tuple[str, str] | None:
-        if self.handle in REQUESTS_AUTHS:
+        if self.ttw__handle in REQUESTS_AUTHS:
             raise TypeError("`session.auth` holds an object here: keep it in a variable of its own to read it")
-        held = ttw__native_net_noted(self.handle, 1)
+        held = ttw__native_net_noted(self.ttw__handle, 1)
         if held == "":
             return None
         user, _, password = held.partition("\n")
@@ -480,108 +489,108 @@ class RequestsSession:
 
     @auth.setter
     def auth(self, value: own[RequestsAuthBase | None]) -> None:
-        self.keep_login(None)
+        self.ttw__keep_login(None)
         if value is not None:
-            REQUESTS_AUTHS[self.handle] = value
+            REQUESTS_AUTHS[self.ttw__handle] = value
 
-    def keep_login(self, value: tuple[str, str] | None) -> None:
-        ttw__requests_forget(self.handle)
+    def ttw__keep_login(self, value: tuple[str, str] | None) -> None:
+        ttw__requests_forget(self.ttw__handle)
         held = "" if value is None else ttw__http_packed(value[0]) + "\n" + ttw__http_packed(value[1])
-        ttw__native_net_note(self.handle, 1, held)
+        ttw__native_net_note(self.ttw__handle, 1, held)
 
     @property
     def params(self) -> Any:
-        held = ttw__native_net_noted(self.handle, 2)
+        held = ttw__native_net_noted(self.ttw__handle, 2)
         return ttw__json_loads("{}" if held == "" else held)
 
     @params.setter
     def params(self, value: Any) -> None:
-        ttw__native_net_note(self.handle, 2, value.text)
+        ttw__native_net_note(self.ttw__handle, 2, value.ttw__text)
 
     @property
     def verify(self) -> bool:
-        return ttw__native_net_verifies(self.handle)
+        return ttw__native_net_verifies(self.ttw__handle)
 
     @verify.setter
     def verify(self, value: bool) -> None:
-        ttw__native_net_verify(self.handle, value)
+        ttw__native_net_verify(self.ttw__handle, value)
 
     @property
     def max_redirects(self) -> int:
-        held = ttw__native_net_noted(self.handle, 3)
+        held = ttw__native_net_noted(self.ttw__handle, 3)
         return 30 if held == "" else int(held)
 
     @max_redirects.setter
     def max_redirects(self, value: int) -> None:
-        ttw__native_net_note(self.handle, 3, str(value))
+        ttw__native_net_note(self.ttw__handle, 3, str(value))
 
     @property
     def proxies(self) -> HttpSessionHeaders:
-        return HttpSessionHeaders(self.handle, 4)
+        return HttpSessionHeaders(ttw__handle=self.ttw__handle, ttw__slot=4)
 
     @proxies.setter
     def proxies(self, value: dict[str, str]) -> None:
-        ttw__native_net_note(self.handle, 4, "")
+        ttw__native_net_note(self.ttw__handle, 4, "")
         self.proxies.update(value)
 
     @property
     def trust_env(self) -> bool:
-        return ttw__native_net_noted(self.handle, 5) == ""
+        return ttw__native_net_noted(self.ttw__handle, 5) == ""
 
     @trust_env.setter
     def trust_env(self, value: bool) -> None:
-        ttw__native_net_note(self.handle, 5, "" if value else "no")
+        ttw__native_net_note(self.ttw__handle, 5, "" if value else "no")
 
     def send(self, method: str, url: str, content: bytes, $everything) -> RequestsResponse:
-        merged = ttw__native_net_noted(self.handle, 0)
+        merged = ttw__native_net_noted(self.ttw__handle, 0)
         if headers is not None:
             for name, value in headers.items():
                 merged = ttw__http_put(merged, name, value)
         body = ttw__requests_body(data, content, files, json)
         if body.kind != "":
             merged = ttw__http_with(merged, "Content-Type", body.kind)
-        pair = None if auth is not None or self.handle in REQUESTS_AUTHS else self.auth
+        pair = None if auth is not None or self.ttw__handle in REQUESTS_AUTHS else self.auth
         if pair is not None:
             merged = ttw__http_put(merged, "Authorization", ttw__requests_basic(pair[0], pair[1]))
         waits = ttw__requests_waits(timeout)
         method_name = method.upper()
         jar = ttw__http_jar(cookies)
         ttw__requests_check(method_name, merged, jar)
-        asked = ttw__requests_all_params(ttw__native_net_noted(self.handle, 2), params)
+        asked = ttw__requests_all_params(ttw__native_net_noted(self.ttw__handle, 2), params)
         target = ttw__http_target(ttw__requests_quoted(url), asked)
         through = dict(self.proxies.items())
         if proxies is not None:
             through.update(proxies)
-        ttw__requests_through(self.handle, target, through, self.trust_env)
+        ttw__requests_through(self.ttw__handle, target, through, self.trust_env)
         checked = self.verify
         place = ttw__requests_trusted() if self.trust_env and (verify is None or verify) else ""
         if place != "" and target.lower().startswith("https") and not os.path.exists(place):
             raise OSError(f"Could not find a suitable TLS CA certificate bundle, invalid path: {place}")
-        ttw__native_net_trust(self.handle, place)
-        ttw__native_net_verify(self.handle, place != "" or (checked if verify is None else verify))
+        ttw__native_net_trust(self.ttw__handle, place)
+        ttw__native_net_verify(self.ttw__handle, place != "" or (checked if verify is None else verify))
         ask = RequestsAsk(
             method_name, url, target, merged, jar, body.content, body.readable, waits, allow_redirects
         )
         try:
             if auth is not None:
-                return ttw__requests_authorized(self.handle, ask, auth, self.max_redirects)
-            return self.handed(ask)
+                return ttw__requests_authorized(self.ttw__handle, ask, auth, self.max_redirects)
+            return self.ttw__handed(ask)
         finally:
-            ttw__native_net_verify(self.handle, checked)
+            ttw__native_net_verify(self.ttw__handle, checked)
 
-    def handed(self, ask: RequestsAsk) -> RequestsResponse:
+    def ttw__handed(self, ask: RequestsAsk) -> RequestsResponse:
         most = self.max_redirects
-        if self.handle not in REQUESTS_AUTHS:
-            return $sent(self.handle, ask, most)
-        auth = REQUESTS_AUTHS.pop(self.handle)
+        if self.ttw__handle not in REQUESTS_AUTHS:
+            return $sent(self.ttw__handle, ask, most)
+        auth = REQUESTS_AUTHS.pop(self.ttw__handle)
         try:
-            return ttw__requests_authorized(self.handle, ask, auth, most)
+            return ttw__requests_authorized(self.ttw__handle, ask, auth, most)
         finally:
-            REQUESTS_AUTHS[self.handle] = auth
+            REQUESTS_AUTHS[self.ttw__handle] = auth
 
     def close(self) -> None:
-        ttw__requests_forget(self.handle)
-        ttw__native_net_close_client(self.handle)
+        ttw__requests_forget(self.ttw__handle)
+        ttw__native_net_close_client(self.ttw__handle)
 
     def __enter__(self) -> Self:
         return self
@@ -590,7 +599,7 @@ class RequestsSession:
         self.close()
 """
 SESSION_VERB = r"""
-    def $verb$suffix(self, $taken) -> RequestsResponse:
+    def $hidden$verb$suffix(self, $taken) -> RequestsResponse:
         return self.send($method, url, $passed)
 """
 FUNCTION_VERB = r"""
@@ -652,6 +661,7 @@ def verb_source(template: str, verb: str, raw: bool) -> str:
         template,
         verb=verb,
         suffix=RAW if raw else "",
+        hidden=MADE if raw else "",
         method="method" if verb == REQUEST else f'"{verb.upper()}"',
         taken=taken(verb, 'bytes = b""' if raw else OPTIONS["data"]),
         passed=", ".join(["data" if raw else 'b""', *(f"{name}={value}" for name, value in given.items())]),

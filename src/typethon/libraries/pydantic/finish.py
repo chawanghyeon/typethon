@@ -288,7 +288,7 @@ def check_stores(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
-        if func.name.rpartition(".")[2].startswith((FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "sql_")):
+        if func.name.rpartition(".")[2].startswith((FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "$sql_")):
             continue
         with errors.within():
             check_function(prog, func, models)

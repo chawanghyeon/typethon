@@ -3,7 +3,7 @@ import ast
 from typethon.libraries.auth.digest_tables import tables
 from typethon.libraries.auth.hashing import BLAKE, DIGEST, GZIP_LIVE, HASH_MODULES, expand_imports
 from typethon.libraries.auth.hashing import NATIVES as DIGESTS
-from typethon.libraries.auth.imports import lower_auth
+from typethon.libraries.auth.imports import SHOWN, SOURCES, lower_auth, provided
 from typethon.libraries.auth.jwt_prelude import JWT_TIME, JWT_WHOLE
 from typethon.libraries.auth.jwt_prelude import NATIVES as TOKENS
 from typethon.libraries.auth.password_prelude import ARGON2_HEADER, BCRYPT_HEADER
@@ -29,7 +29,22 @@ def base64_error(number: ErrorNumber) -> str:
     return f"#define TT_BASE64_ERROR {known if known.startswith('(') else 'TT_VALUE_ERROR'}"
 
 
-LIBRARY = Library("auth", stages=(Stage(Phase.INCLUDED, add_tokens),))
+LIBRARY = Library(
+    "auth",
+    writes=(
+        *provided(SOURCES),
+        *SHOWN,
+        "PyJWTError",
+        "JOSEError",
+        "PwdlibError",
+        "_base64_*",
+        "_hashlib_*",
+        "_hmac_*",
+        "_secrets_*",
+        "typethon_T",
+    ),
+    stages=(Stage(Phase.INCLUDED, add_tokens),),
+)
 LIBRARIES = (
     Library(
         "digest",

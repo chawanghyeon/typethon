@@ -100,4 +100,5 @@ LIBRARY = Library(
     functions={VALUE: value_of, DEFAULT: with_default},
     writes_json=(VALUE,),
     stages=(Stage(Phase.MODELS, add_json),),
+    writes=("JsonDecoder", "JsonValue"),
 )

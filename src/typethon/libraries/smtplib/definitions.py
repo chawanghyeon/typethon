@@ -181,21 +181,21 @@ def login_answer(mechanism: str, user: str, password: str, challenge: str, count
 
 
 class SMTP:
-    def __init__(self, local_hostname: str | None, timeout: int | float | None, port: int) -> None:
-        self.number: int = 0
-        self.host: str = ""
-        self.default_port: int = port
-        self.timeout: float | None = None if timeout is None else float(timeout)
-        self.wrapped: bool = False
-        self.checks_chain: bool = False
-        self.checks_name: bool = False
+    def __init__(self, *, ttw__local_hostname: str | None, ttw__timeout: int | float | None, ttw__port: int) -> None:
+        self.ttw__number: int = 0
+        self.ttw__host: str = ""
+        self.default_port: int = ttw__port
+        self.timeout: float | None = None if ttw__timeout is None else float(ttw__timeout)
+        self.ttw__wrapped: bool = False
+        self.ttw__checks_chain: bool = False
+        self.ttw__checks_name: bool = False
         self.debuglevel: int = 0
         self.does_esmtp: bool = False
         self.command_encoding: str = "ascii"
         self.helo_resp: bytes | None = None
         self.ehlo_resp: bytes | None = None
         self.esmtp_features: dict[str, str] = {}
-        self.local_hostname: str = own_name() if local_hostname is None else local_hostname
+        self.local_hostname: str = own_name() if ttw__local_hostname is None else ttw__local_hostname
 
     def __enter__(self) -> Self:
         return self
@@ -211,14 +211,14 @@ class SMTP:
             self.close()
 
     def __del__(self) -> None:
-        ttw__native_socket_close(self.number)
+        ttw__native_socket_close(self.ttw__number)
 
     def set_debuglevel(self: inout[Self], debuglevel: int) -> None:
         if debuglevel > 1:
             raise NotImplementedError("typethon prints no time before each line; write `set_debuglevel(1)`")
         self.debuglevel = debuglevel
 
-    def tell(self, label: str, text: str) -> None:
+    def ttw__tell(self, label: str, text: str) -> None:
         if self.debuglevel > 0:
             ttw__native_fs_warn(f"{label} {text}")
 
@@ -231,45 +231,45 @@ class SMTP:
             wanted = port_number(host[at + 1 :])
         if wanted == 0:
             wanted = self.default_port
-        self.reach(name, wanted)
+        self.ttw__reach(name, wanted)
         code, msg = self.getreply()
-        self.tell("connect:", repr(msg))
+        self.ttw__tell("connect:", repr(msg))
         return (code, msg)
 
-    def reach(self: inout[Self], host: str, port: int) -> None:
-        if self.wrapped:
-            self.tell("connect:", repr((host, port)))
+    def ttw__reach(self: inout[Self], host: str, port: int) -> None:
+        if self.ttw__wrapped:
+            self.ttw__tell("connect:", repr((host, port)))
         if self.timeout == 0.0:
             raise ValueError("Non-blocking socket (timeout=0) is not supported")
-        self.tell("connect: to", f"{(host, port)!r} None")
+        self.ttw__tell("connect: to", f"{(host, port)!r} None")
         self.close()
-        self.host = host
+        self.ttw__host = host
         number = ttw__native_socket_dial(host, port, limit_of(self.timeout))
         if number == 0:
             raise gaierror(ttw__native_fs_sock_failure())
-        self.number = number
-        if self.wrapped:
-            self.secure()
+        self.ttw__number = number
+        if self.ttw__wrapped:
+            self.ttw__secure()
 
-    def secure(self: inout[Self]) -> None:
+    def ttw__secure(self: inout[Self]) -> None:
         try:
-            handshake(self.number, self.host, self.checks_chain, self.checks_name)
+            handshake(self.ttw__number, self.ttw__host, self.ttw__checks_chain, self.ttw__checks_name)
         except OSError:
             self.close()
             raise
 
-    def trust(self: inout[Self], context: SSLContext | None) -> None:
-        self.checks_chain = context is not None and context.mode != CERT_NONE
-        self.checks_name = context is not None and context.names
+    def ttw__trust(self: inout[Self], context: SSLContext | None) -> None:
+        self.ttw__checks_chain = context is not None and context.ttw__mode != CERT_NONE
+        self.ttw__checks_name = context is not None and context.ttw__names
 
     def send(self: inout[Self], s: str | bytes) -> None:
         if self.debuglevel > 0:
-            self.tell("send:", repr(s))
-        if self.number == 0:
+            self.ttw__tell("send:", repr(s))
+        if self.ttw__number == 0:
             raise SMTPServerDisconnected("please run connect() first")
         data = s.encode(self.command_encoding) if isinstance(s, str) else s
         try:
-            ttw__native_socket_send(self.number, data, 0, True)
+            ttw__native_socket_send(self.ttw__number, data, 0, True)
         except OSError:
             self.close()
             raise SMTPServerDisconnected("Server not connected") from None
@@ -281,9 +281,9 @@ class SMTP:
             raise ValueError(f"command and arguments contain prohibited newline characters: {shown}")
         self.send(text + "\r\n")
 
-    def reply_line(self: inout[Self]) -> bytes:
+    def ttw__reply_line(self: inout[Self]) -> bytes:
         try:
-            line = ttw__native_socket_take(self.number, LONGEST_LINE + 1, True)
+            line = ttw__native_socket_take(self.ttw__number, LONGEST_LINE + 1, True)
         except OSError as e:
             reason = str(e)
             self.close()
@@ -291,25 +291,25 @@ class SMTP:
         if len(line) == 0:
             self.close()
             raise SMTPServerDisconnected("Connection unexpectedly closed")
-        self.tell("reply:", repr(line))
+        self.ttw__tell("reply:", repr(line))
         if len(line) > LONGEST_LINE:
             self.close()
             raise SMTPResponseException(500, b"Line too long.")
         return line
 
     def getreply(self: inout[Self]) -> tuple[int, bytes]:
-        if self.number == 0:
+        if self.ttw__number == 0:
             raise SMTPServerDisconnected("please run connect() first")
         lines: list[bytes] = []
         code = -1
         more = True
         while more:
-            line = self.reply_line()
+            line = self.ttw__reply_line()
             lines.append(line[4:].strip(b" \t\r\n"))
             code = reply_code(line[:3])
             more = code != -1 and line[3:4] == b"-"
         text = b"\n".join(lines)
-        self.tell("reply:", f"retcode ({code}); Msg: {text!r}")
+        self.ttw__tell("reply:", f"retcode ({code}); Msg: {text!r}")
         return (code, text)
 
     def docmd(self: inout[Self], cmd: str, args: str = "") -> tuple[int, bytes]:
@@ -333,22 +333,22 @@ class SMTP:
         if code == 250:
             self.does_esmtp = True
             for line in msg.decode("latin-1").split("\n")[1:]:
-                self.read_feature(line)
+                self.ttw__read_feature(line)
         return (code, msg)
 
-    def read_feature(self: inout[Self], line: str) -> None:
+    def ttw__read_feature(self: inout[Self], line: str) -> None:
         if line[:5].lower() == "auth=":
-            self.add_mechanisms(line[5:])
+            self.ttw__add_mechanisms(line[5:])
             return
         name = feature_name(line)
         given = line[len(name) :].strip()
         key = name.lower()
         if key == "auth":
-            self.add_mechanisms(given)
+            self.ttw__add_mechanisms(given)
         elif key != "":
             self.esmtp_features[key] = given
 
-    def add_mechanisms(self: inout[Self], names: str) -> None:
+    def ttw__add_mechanisms(self: inout[Self], names: str) -> None:
         known = self.esmtp_features.get("auth", "")
         self.esmtp_features["auth"] = f"{known} {names}"
 
@@ -381,13 +381,13 @@ class SMTP:
 
     def data(self: inout[Self], msg: str | bytes) -> tuple[int, bytes]:
         code, answer = self.docmd("data")
-        self.tell("data:", repr((code, answer)))
+        self.ttw__tell("data:", repr((code, answer)))
         if code != 354:
             raise SMTPDataError(code, answer)
         given = network_lines(msg).encode("ascii") if isinstance(msg, str) else msg
         self.send(mail_data(given))
         code, answer = self.getreply()
-        self.tell("data:", repr((code, answer)))
+        self.ttw__tell("data:", repr((code, answer)))
         return (code, answer)
 
     def verify(self: inout[Self], address: str) -> tuple[int, bytes]:
@@ -409,7 +409,7 @@ class SMTP:
         if not 200 <= code <= 299:
             raise SMTPHeloError(code, resp)
 
-    def prove(self: inout[Self], mechanism: str, user: str, password: str, first: bool) -> tuple[int, bytes]:
+    def ttw__prove(self: inout[Self], mechanism: str, user: str, password: str, first: bool) -> tuple[int, bytes]:
         count = 0
         words = mechanism
         if first and mechanism != "CRAM-MD5":
@@ -438,7 +438,7 @@ class SMTP:
             if mechanism in offered:
                 tried = True
                 try:
-                    return self.prove(mechanism, user, password, initial_response_ok)
+                    return self.ttw__prove(mechanism, user, password, initial_response_ok)
                 except SMTPAuthenticationError as e:
                     code = e.smtp_code
                     answer = e.smtp_error
@@ -453,18 +453,18 @@ class SMTP:
         code, reply = self.docmd("STARTTLS")
         if code != 220:
             raise SMTPResponseException(code, reply)
-        self.trust(context)
-        self.secure()
-        self.forget()
+        self.ttw__trust(context)
+        self.ttw__secure()
+        self.ttw__forget()
         return (code, reply)
 
-    def forget(self: inout[Self]) -> None:
+    def ttw__forget(self: inout[Self]) -> None:
         self.helo_resp = None
         self.ehlo_resp = None
         self.esmtp_features = {}
         self.does_esmtp = False
 
-    def give_up(self: inout[Self], code: int) -> None:
+    def ttw__give_up(self: inout[Self], code: int) -> None:
         if code == 421:
             self.close()
             return
@@ -473,7 +473,7 @@ class SMTP:
         except SMTPServerDisconnected:
             pass
 
-    def begin_mail(self: inout[Self], from_addr: str, size: int, mail_options: list[str] | None) -> None:
+    def ttw__begin_mail(self: inout[Self], from_addr: str, size: int, mail_options: list[str] | None) -> None:
         options: list[str] = []
         if self.does_esmtp:
             if self.has_extn("size"):
@@ -482,7 +482,7 @@ class SMTP:
                 options.extend(mail_options)
         code, resp = self.mail(from_addr, options)
         if code != 250:
-            self.give_up(code)
+            self.ttw__give_up(code)
             raise SMTPSenderRefused(code, resp, from_addr)
 
     def sendmail(
@@ -495,7 +495,7 @@ class SMTP:
     ) -> dict[str, tuple[int, bytes]]:
         self.ehlo_or_helo_if_needed()
         data = network_lines(msg).encode("ascii") if isinstance(msg, str) else msg
-        self.begin_mail(from_addr, len(data), mail_options)
+        self.ttw__begin_mail(from_addr, len(data), mail_options)
         refused: dict[str, tuple[int, bytes]] = {}
         for each in to_addrs:
             code, resp = self.rcpt(each, rcpt_options)
@@ -505,15 +505,15 @@ class SMTP:
                 self.close()
                 raise SMTPRecipientsRefused(refused)
         if len(refused) == len(to_addrs):
-            self.give_up(0)
+            self.ttw__give_up(0)
             raise SMTPRecipientsRefused(refused)
         last, answer = self.data(data)
         if last != 250:
-            self.give_up(last)
+            self.ttw__give_up(last)
             raise SMTPDataError(last, answer)
         return refused
 
-    def sendmail__one(
+    def ttw__sendmail__one(
         self: inout[Self],
         from_addr: str,
         to_addrs: str,
@@ -547,7 +547,7 @@ class SMTP:
             options.append("BODY=8BITMIME")
         return self.sendmail(sender, receivers, sent_bytes(msg, wide), options, rcpt_options)
 
-    def send_message__one(
+    def ttw__send_message__one(
         self: inout[Self],
         msg: Message,
         from_addr: str | None = None,
@@ -558,13 +558,13 @@ class SMTP:
         return self.send_message(msg, from_addr, [to_addrs], mail_options, rcpt_options)
 
     def close(self: inout[Self]) -> None:
-        number = self.number
-        self.number = 0
+        number = self.ttw__number
+        self.ttw__number = 0
         ttw__native_socket_close(number)
 
     def quit(self: inout[Self]) -> tuple[int, bytes]:
         answer = self.docmd("quit")
-        self.forget()
+        self.ttw__forget()
         self.close()
         return answer
 
@@ -585,7 +585,7 @@ def greeted(made: own[SMTP], host: str, port: int) -> SMTP:
 def new_smtp(
     host: str = "", port: int = 0, local_hostname: str | None = None, timeout: int | float | None = OMITTED
 ) -> SMTP:
-    return greeted(SMTP(local_hostname, timeout, SMTP_PORT), host, port)
+    return greeted(SMTP(ttw__local_hostname=local_hostname, ttw__timeout=timeout, ttw__port=SMTP_PORT), host, port)
 
 
 def new_smtp_ssl(
@@ -596,9 +596,9 @@ def new_smtp_ssl(
     timeout: int | float | None = OMITTED,
     context: SSLContext | None = None,
 ) -> SMTP:
-    made = SMTP(local_hostname, timeout, SMTP_SSL_PORT)
-    made.wrapped = True
-    made.trust(context)
+    made = SMTP(ttw__local_hostname=local_hostname, ttw__timeout=timeout, ttw__port=SMTP_SSL_PORT)
+    made.ttw__wrapped = True
+    made.ttw__trust(context)
     return greeted(made, host, port)
 
 

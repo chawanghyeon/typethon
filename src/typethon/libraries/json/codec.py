@@ -116,7 +116,7 @@ SIZES: dict[type, tuple[str, str]] = {
     DictT: ("v->used", "Dictionary"),
 }
 SCALAR_VALUES: dict[Type, tuple[type, ...]] = {INT: (int,), FLOAT: (int, float), BOOL: (bool,), STR: (str,)}
-SET_FIELD = "model_set"
+SET_FIELD = "$model_set"
 EMPTY_CALLS = ("list", "dict", "set", "tuple")
 MISSING = object()
 
@@ -166,7 +166,7 @@ def read_into(t: Type, c: Constraints | None, given: str) -> str:
 
 def none_test(t: Type, value: str) -> str | None:
     if t == RAW:
-        return f"({value}.f_tree.kind == TT_JSON_NULL)"
+        return f"({value}.f_$tree.kind == TT_JSON_NULL)"
     if not isinstance(t, OptT):
         return None
     inner = none_test(t.inner, f"(*tt_val_{mangle(t)}(&{value}))")
@@ -323,10 +323,10 @@ class Codec:
         return self.forms.get(t.name) if isinstance(t, ClassT) else None
 
     def defs_raw(self, t: Type) -> list[str]:
-        read = f"(void)e; (void)loc; *out = ({ctype(t)}){{.f_tree = tt_json_tree(node)}}; return true;"
-        write = "tt_json_put_tree(out, &v->f_tree, tt_json_python_floats);"
+        read = f"(void)e; (void)loc; *out = ({ctype(t)}){{.f_$tree = tt_json_tree(node)}}; return true;"
+        write = "tt_json_put_tree(out, &v->f_$tree, tt_json_python_floats);"
         if self.picks:
-            write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_tree); else {write}"
+            write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_$tree); else {write}"
         return [*codec(t, read, write), text_def(t)]
 
     def each_item(self, items: str) -> str:

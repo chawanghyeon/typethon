@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterable, Iterator
 from typing import TypeVar
 
+from typethon.syntax.made_names import parsed
 from typethon.syntax.walk import Transformer, Written, walk
 
 N = TypeVar("N", bound=ast.AST)
@@ -75,7 +76,7 @@ def relocated(node: N, at: ast.AST) -> N:
 
 
 def source_at(source: str, at: ast.AST) -> list[ast.stmt]:
-    return all_placed(ast.parse(source), at)
+    return all_placed(parsed(source), at)
 
 
 def all_placed(tree: ast.Module, at: ast.AST) -> list[ast.stmt]:

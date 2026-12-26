@@ -255,9 +255,9 @@ class RobotFileParser:
         self.disallow_all: bool = False
         self.allow_all: bool = False
         self.last_checked: int | float = 0
-        self.held: list[Entry] = []
-        self.listed: list[int] = []
-        self.positions: dict[str, int] = {}
+        self.ttw__held: list[Entry] = []
+        self.ttw__listed: list[int] = []
+        self.ttw__positions: dict[str, int] = {}
         self.set_url(url)
 
     def mtime(self) -> int | float:
@@ -275,34 +275,34 @@ class RobotFileParser:
         try:
             raw = ttw__urlopen(self.url).read()
         except UrllibHTTPError as error:
-            self.answered(error.code)
+            self.ttw__answered(error.code)
             return
         self.parse(text_of(raw).splitlines())
 
-    def answered(self: inout[Self], code: int) -> None:
+    def ttw__answered(self: inout[Self], code: int) -> None:
         if code in (401, 403) or (MERGES == 1 and 500 <= code < 600):
             self.disallow_all = True
         elif 400 <= code < 500:
             self.allow_all = True
 
-    def keep(self: inout[Self], entry: own[Entry]) -> None:
-        number = len(self.held)
+    def ttw__keep(self: inout[Self], entry: own[Entry]) -> None:
+        number = len(self.ttw__held)
         agents = [agent.lower() for agent in entry.useragents]
-        self.held.append(entry)
+        self.ttw__held.append(entry)
         if MERGES == 0 and EVERY in agents:
-            if EVERY not in self.positions:
-                self.positions[EVERY] = number
+            if EVERY not in self.ttw__positions:
+                self.ttw__positions[EVERY] = number
             return
-        self.listed.append(number)
+        self.ttw__listed.append(number)
         if MERGES == 0:
             return
         for agent in agents:
-            if agent in self.positions:
-                both = merged(self.held[self.positions[agent]], self.held[number])
-                self.positions[agent] = len(self.held)
-                self.held.append(both)
+            if agent in self.ttw__positions:
+                both = merged(self.ttw__held[self.ttw__positions[agent]], self.ttw__held[number])
+                self.ttw__positions[agent] = len(self.ttw__held)
+                self.ttw__held.append(both)
             else:
-                self.positions[agent] = number
+                self.ttw__positions[agent] = number
 
     def parse(self: inout[Self], lines: Iterable[str]) -> None:
         state = STARTED
@@ -311,14 +311,14 @@ class RobotFileParser:
         for line in lines:
             if MERGES == 0 and line == "":
                 if state == RULED:
-                    self.keep(entry)
+                    self.ttw__keep(entry)
                 entry = Entry()
                 state = STARTED
                 continue
             name, value = directive(line)
             if name == "user-agent":
                 if state == RULED:
-                    self.keep(entry)
+                    self.ttw__keep(entry)
                     entry = Entry()
                 entry.useragents.append(value)
                 state = NAMED
@@ -328,18 +328,18 @@ class RobotFileParser:
                 entry.learn(name, value)
                 state = RULED
         if state == RULED or (MERGES == 1 and state == NAMED):
-            self.keep(entry)
+            self.ttw__keep(entry)
 
-    def position(self, useragent: str) -> int:
+    def ttw__position(self, useragent: str) -> int:
         if MERGES == 1:
-            exact = self.positions.get(useragent.lower(), -1)
+            exact = self.ttw__positions.get(useragent.lower(), -1)
             if exact >= 0:
                 return exact
-        tried = list(self.positions.values()) if MERGES == 1 else list(self.listed)
+        tried = list(self.ttw__positions.values()) if MERGES == 1 else list(self.ttw__listed)
         for number in tried:
-            if self.held[number].applies_to(useragent):
+            if self.ttw__held[number].applies_to(useragent):
                 return number
-        return self.positions.get(EVERY, -1)
+        return self.ttw__positions.get(EVERY, -1)
 
     def can_fetch(self, useragent: str, url: str) -> bool:
         if self.disallow_all:
@@ -351,20 +351,20 @@ class RobotFileParser:
         filename = asked_path(url)
         if MERGES == 1 and filename == "/robots.txt":
             return True
-        number = self.position(useragent)
-        return number < 0 or self.held[number].allowance(filename)
+        number = self.ttw__position(useragent)
+        return number < 0 or self.ttw__held[number].allowance(filename)
 
     def crawl_delay(self, useragent: str) -> int | None:
-        number = -1 if self.last_checked == 0 else self.position(useragent)
+        number = -1 if self.last_checked == 0 else self.ttw__position(useragent)
         if number < 0:
             return None
-        return self.held[number].delay
+        return self.ttw__held[number].delay
 
     def request_rate(self, useragent: str) -> RequestRate | None:
-        number = -1 if self.last_checked == 0 else self.position(useragent)
+        number = -1 if self.last_checked == 0 else self.ttw__position(useragent)
         if number < 0:
             return None
-        return self.held[number].req_rate
+        return self.ttw__held[number].req_rate
 
     def site_maps(self) -> borrow[list[str] | None]:
         if len(self.sitemaps) == 0:
@@ -372,9 +372,9 @@ class RobotFileParser:
         return self.sitemaps
 
     def __str__(self) -> str:
-        shown = [str(self.held[number]) for number in self.listed]
-        if MERGES == 0 and EVERY in self.positions:
-            shown.append(str(self.held[self.positions[EVERY]]))
+        shown = [str(self.ttw__held[number]) for number in self.ttw__listed]
+        if MERGES == 0 and EVERY in self.ttw__positions:
+            shown.append(str(self.ttw__held[self.ttw__positions[EVERY]]))
         return "\n\n".join(shown)
 
 

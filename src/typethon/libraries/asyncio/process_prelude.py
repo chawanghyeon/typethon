@@ -39,13 +39,13 @@ async def ttw__asyncio_hearing(port: AsyncioPort, callback: own[Callable[[int], 
 
 class AsyncioLoop:
     def __init__(self) -> None:
-        self.running: bool = True
+        self.ttw__running: bool = True
 
     def is_running(self) -> bool:
-        return self.running
+        return self.ttw__running
 
     def is_closed(self) -> bool:
-        return not self.running
+        return not self.ttw__running
 
     def time(self) -> float:
         return ttw__native_heard_clock()
@@ -61,34 +61,34 @@ class AsyncioLoop:
 
 PROCESS_SOURCE = """
 class AsyncioProcess:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
-        self.pid: int = ttw__native_child_pid(port.h)
-        given = AsyncioPort(port.limit())
-        out = AsyncioPort(port.limit())
-        err = AsyncioPort(port.limit())
-        feeds = ttw__native_child_pipe(port.h, 0, given.h)
-        shows = ttw__native_child_pipe(port.h, 1, out.h)
-        warns = ttw__native_child_pipe(port.h, 2, err.h)
-        self.stdin: AsyncioStreamWriter | None = AsyncioStreamWriter(given) if feeds else None
-        self.stdout: AsyncioStreamReader | None = AsyncioStreamReader(out) if shows else None
-        self.stderr: AsyncioStreamReader | None = AsyncioStreamReader(err) if warns else None
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
+        self.pid: int = ttw__native_child_pid(ttw__port.h)
+        given = AsyncioPort(ttw__port.limit())
+        out = AsyncioPort(ttw__port.limit())
+        err = AsyncioPort(ttw__port.limit())
+        feeds = ttw__native_child_pipe(ttw__port.h, 0, given.h)
+        shows = ttw__native_child_pipe(ttw__port.h, 1, out.h)
+        warns = ttw__native_child_pipe(ttw__port.h, 2, err.h)
+        self.stdin: AsyncioStreamWriter | None = AsyncioStreamWriter(ttw__port=given) if feeds else None
+        self.stdout: AsyncioStreamReader | None = AsyncioStreamReader(ttw__port=out) if shows else None
+        self.stderr: AsyncioStreamReader | None = AsyncioStreamReader(ttw__port=err) if warns else None
 
     @property
     def returncode(self) -> int | None:
-        if not ttw__native_child_done(self.port.h):
+        if not ttw__native_child_done(self.ttw__port.h):
             return None
-        return ttw__native_child_code(self.port.h)
+        return ttw__native_child_code(self.ttw__port.h)
 
     async def wait(self) -> int:
-        while not ttw__native_child_done(self.port.h):
-            await self.port.wait(1)
-        return ttw__native_child_code(self.port.h)
+        while not ttw__native_child_done(self.ttw__port.h):
+            await self.ttw__port.wait(1)
+        return ttw__native_child_code(self.ttw__port.h)
 
     def send_signal(self, signal: int) -> None:
-        if ttw__native_child_done(self.port.h):
+        if ttw__native_child_done(self.ttw__port.h):
             raise ProcessLookupError()
-        ttw__native_child_signal(self.port.h, signal)
+        ttw__native_child_signal(self.ttw__port.h, signal)
 
     def terminate(self) -> None:
         self.send_signal(15)
@@ -181,5 +181,5 @@ async def ttw__asyncio_spawn(
     home = AsyncioPort(limit)
     ttw__native_child_start(home.h, ttw__asyncio_packed(args), ttw__asyncio_packed(pairs), where, flags)
     await asyncio.sleep(0)
-    return AsyncioProcess(home)
+    return AsyncioProcess(ttw__port=home)
 """

@@ -239,7 +239,9 @@ def takes_keywords(e: ast.Call, name: str, recv: Type) -> None:
 def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
     owner, var = static_owner(cx, f.value)
     callee = cx.funcs.get(f"{owner}.{f.attr}")
-    if var is None and owner is not None and (callee is None or callee.receiver):
+    if callee is None and var is None and owner is not None:
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{owner}` has no method `{f.attr}`")
+    if callee is not None and var is None and callee.receiver:
         raise error_at(
             f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
         )

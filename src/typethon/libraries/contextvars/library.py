@@ -51,8 +51,8 @@ LIBRARY = Library(
     headers=(Header(HEADER),),
     variants={
         f"{CLASS}.get": (
-            Variant(f"{CLASS}.get_or", 0, "default"),
-            Variant(f"{CLASS}.get_value", 0, "default", Picked.NOTHING),
+            Variant(f"{CLASS}.$get_or", 0, "default"),
+            Variant(f"{CLASS}.$get_value", 0, "default", Picked.NOTHING),
         )
     },
     overloads={CONTEXT: (("Context__empty", lambda call: not call.args),)},

@@ -31,24 +31,24 @@ class SqlEngine:
     def __init__(self, url: str) -> None:
         if not url.startswith("sqlite:///") or url == "sqlite:///" or url == "sqlite:///:memory:":
             raise ArgumentError("only sqlite:///FILE urls are supported")
-        self.path: str = url[10:]
+        self.ttw__path: str = url[10:]
 
 
 class Session:
     def __init__(self, engine: SqlEngine) -> None:
-        self.conn: SqliteConnection = sqlite3.connect(engine.path)
+        self.ttw__conn: SqliteConnection = sqlite3.connect(engine.ttw__path)
 
     def commit(self) -> None:
-        self.conn.commit()
+        self.ttw__conn.commit()
 
     def rollback(self) -> None:
-        self.conn.rollback()
+        self.ttw__conn.rollback()
 
     def flush(self) -> None:
         pass
 
     def close(self: inout[Self]) -> None:
-        self.conn.close()
+        self.ttw__conn.close()
 """
 SESSION = "session: Session"
 NOT_FOUND = "No row was found when one() was called"
@@ -78,7 +78,7 @@ def by_key(t: Table) -> str:
 
 def lookup(t: Table, arg: str) -> str:
     sql = f"SELECT {selected(t)} FROM {t.name} WHERE {by_key(t)}"
-    return f"session.conn.execute({sql!r}, ({arg},)).fetchall()"
+    return f"session.ttw__conn.execute({sql!r}, ({arg},)).fetchall()"
 
 
 def made_from(t: Table, row: str) -> str:
@@ -96,7 +96,7 @@ def insert_lines(t: Table) -> list[str]:
         sql = f"{verb} ({names}) VALUES ({marks})" if rest else f"{verb} DEFAULT VALUES"
         args = f", {values_of(rest, 'self')}" if rest else ""
         key = t.key.name
-        lines += [f"    if self.{key} is None:", f"        cur = session.conn.execute({sql!r}{args})"]
+        lines += [f"    if self.{key} is None:", f"        cur = session.ttw__conn.execute({sql!r}{args})"]
         lines += [f"        self.{key} = cur.lastrowid", "        return"]
     return lines
 
@@ -107,7 +107,7 @@ def update_lines(t: Table) -> list[str]:
         if not c.primary:
             sql = f"UPDATE {t.name} SET {c.name}=? WHERE {by_key(t)}"
             lines += [f"    if old[{i}] != {value_of(c, 'self')}:"]
-            lines += [f"        session.conn.execute({sql!r}, ({value_of(c, 'self')}, self.{t.key.name},))"]
+            lines += [f"        session.ttw__conn.execute({sql!r}, ({value_of(c, 'self')}, self.{t.key.name},))"]
     return lines
 
 
@@ -116,15 +116,15 @@ def add_method(t: Table) -> list[str]:
     marks = ", ".join("?" for _ in t.columns)
     insert = f"INSERT INTO {t.name} ({names}) VALUES ({marks})"
     receiver = "self: inout[Self]" if t.key.optional else "self"
-    lines = [f"def sql_add({receiver}, {SESSION}) -> None:", *insert_lines(t)]
+    lines = [f"def ttw__sql_add({receiver}, {SESSION}) -> None:", *insert_lines(t)]
     lines += [f"    stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "    if not stored:"]
-    lines += [f"        session.conn.execute({insert!r}, {values_of(t.columns, 'self')})", "        return"]
+    lines += [f"        session.ttw__conn.execute({insert!r}, {values_of(t.columns, 'self')})", "        return"]
     return [*lines, "    old = stored[0]", *update_lines(t)]
 
 
 def refresh_method(t: Table) -> list[str]:
     lines = [
-        f"def sql_refresh(self: inout[Self], {SESSION}) -> None:",
+        f"def ttw__sql_refresh(self: inout[Self], {SESSION}) -> None:",
         f"    found: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}",
     ]
     lines += ["    if not found:", "        raise InvalidRequestError('Could not refresh instance: the row is gone')"]
@@ -136,7 +136,10 @@ def refresh_method(t: Table) -> list[str]:
 
 def delete_method(t: Table) -> list[str]:
     sql = f"DELETE FROM {t.name} WHERE {by_key(t)}"
-    return [f"def sql_delete(self, {SESSION}) -> None:", f"    session.conn.execute({sql!r}, (self.{t.key.name},))"]
+    return [
+        f"def ttw__sql_delete(self, {SESSION}) -> None:",
+        f"    session.ttw__conn.execute({sql!r}, (self.{t.key.name},))",
+    ]
 
 
 def method_nodes(t: Table) -> list[ast.stmt]:
@@ -184,14 +187,16 @@ def table_functions(t: Table) -> list[ast.stmt]:
     return built("\n".join(lines), t.node)
 
 
+OPENS = "(engine: SqlEngine) -> None:\n    conn = sqlite3.connect(engine.ttw__path)"
+
+
 def create_function(tables: dict[str, Table], at: ast.AST) -> list[ast.stmt]:
     order = ordered(tables)
-    made = ["def sql_create_all(engine: SqlEngine) -> None:", "    conn = sqlite3.connect(engine.path)"]
+    made = [f"def ttw__sql_create_all{OPENS}"]
     for t in order:
         made += [f"    conn.execute({table_ddl(t, tables)!r})"]
         made += [f"    conn.execute({sql!r})" for sql in index_ddl(t)]
-    made += ["    conn.commit()", "    conn.close()", "", "", "def sql_drop_all(engine: SqlEngine) -> None:"]
-    made += ["    conn = sqlite3.connect(engine.path)"]
+    made += ["    conn.commit()", "    conn.close()", "", "", f"def ttw__sql_drop_all{OPENS}"]
     made += [f"    conn.execute({f'DROP TABLE IF EXISTS {t.name}'!r})" for t in reversed(order)]
     made += ["    conn.commit()", "    conn.close()"]
     return built("\n".join(made), at)

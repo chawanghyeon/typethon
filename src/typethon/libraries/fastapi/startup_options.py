@@ -85,7 +85,7 @@ def ttw__cors_preflight(cors: WebCors, headers: WebHeaders, matched: bool) -> We
     text = "OK" if len(failures) == 0 else "Disallowed CORS " + ", ".join(failures)
     made = ttw__made_response(text.encode(), 200 if len(failures) == 0 else 400, "text/plain", None)
     for i in range(len(answer)):
-        made.headers.append(answer.names[i], answer.values[i])
+        made.headers.append(answer.ttw__names[i], answer.ttw__values[i])
     return made
 
 

@@ -60,6 +60,6 @@ LIBRARY = Library(
         )
         for name, (parameter, others) in TAKING.items()
     },
-    class_rules={internal_name(MODULE, name): ClassRules(handle=True, key="hash_value") for name in CLASSES},
+    class_rules={internal_name(MODULE, name): ClassRules(handle=True, key="$hash_value") for name in CLASSES},
     forms=IpaddressForms,
 )

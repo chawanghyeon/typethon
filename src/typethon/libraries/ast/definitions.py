@@ -82,16 +82,16 @@ def joint(ch: str) -> str:
 class Reader:
     def __init__(self, text: str) -> None:
         self.text: str = text
-        self.at: int = 0
+        self.ttw__at: int = 0
         self.opened: list[str] = []
         self.lines: list[int] = []
         self.out: list[str] = []
 
     def peek(self) -> str:
-        return self.text[self.at : self.at + 1]
+        return self.text[self.ttw__at : self.ttw__at + 1]
 
     def line(self) -> int:
-        return self.text[: self.at].count("\n") + 1
+        return self.text[: self.ttw__at].count("\n") + 1
 
     def where(self, message: str) -> str:
         return f"{message} (<unknown>, line {self.line()})"
@@ -119,29 +119,29 @@ class Reader:
         return self.fault()
 
     def skip(self: inout[Self]) -> None:
-        while self.at < len(self.text):
-            ch = self.text[self.at]
+        while self.ttw__at < len(self.text):
+            ch = self.text[self.ttw__at]
             if ch == "#":
-                end = self.text.find("\n", self.at)
-                self.at = len(self.text) if end < 0 else end
-            elif ch == "\\" and self.text[self.at + 1 : self.at + 2] == "\n":
-                self.at += 2
+                end = self.text.find("\n", self.ttw__at)
+                self.ttw__at = len(self.text) if end < 0 else end
+            elif ch == "\\" and self.text[self.ttw__at + 1 : self.ttw__at + 2] == "\n":
+                self.ttw__at += 2
             elif ch in " \t\f" or (ch == "\n" and len(self.opened) > 0):
-                self.at += 1
+                self.ttw__at += 1
             else:
                 return
 
     def blank_lines(self: inout[Self]) -> None:
         self.skip()
         while self.peek() == "\n":
-            self.at += 1
+            self.ttw__at += 1
             self.skip()
 
     def whole(self: inout[Self]) -> None:
         self.blank_lines()
-        if self.at >= len(self.text):
+        if self.ttw__at >= len(self.text):
             raise SyntaxError("invalid syntax (<unknown>, line 0)")
-        if self.at > 0 and self.text[self.at - 1] in " \t\f":
+        if self.ttw__at > 0 and self.text[self.ttw__at - 1] in " \t\f":
             raise SyntaxError(self.where("unexpected indent"))
         self.out.append("[")
         if self.items("\n"):
@@ -149,7 +149,7 @@ class Reader:
         else:
             self.out[0] = ""
         self.blank_lines()
-        if self.at < len(self.text):
+        if self.ttw__at < len(self.text):
             raise SyntaxError(self.where("invalid syntax"))
 
     def items(self: inout[Self], close: str) -> bool:
@@ -165,7 +165,7 @@ class Reader:
             self.after_value()
             count += 1
             if self.peek() == ",":
-                self.at += 1
+                self.ttw__at += 1
                 commas += 1
                 self.skip()
         return count != 1 or commas > 0
@@ -173,7 +173,7 @@ class Reader:
     def value(self: inout[Self]) -> None:
         self.skip()
         ch = self.peek()
-        after = self.text[self.at + 1 : self.at + 2]
+        after = self.text[self.ttw__at + 1 : self.ttw__at + 2]
         if ch == "":
             raise SyntaxError(self.fault())
         if ch in SIGNS:
@@ -192,17 +192,17 @@ class Reader:
         ch = self.peek()
         if ch == "":
             return
-        two = self.text[self.at : self.at + 2]
+        two = self.text[self.ttw__at : self.ttw__at + 2]
         if ch in "([.<>" or ch in OPERATORS or two == "==" or two == "!=":
             raise ValueError(self.malformed(joint(ch)))
-        following = self.text[self.at : word_end(self.text, self.at)]
+        following = self.text[self.ttw__at : word_end(self.text, self.ttw__at)]
         if following in ("and", "or", "if", "in", "is", "not", "for"):
             raise ValueError(self.malformed("Compare"))
 
     def signed(self: inout[Self], minus: bool) -> None:
         sign = len(self.out)
         self.out.append("")
-        self.at += 1
+        self.ttw__at += 1
         self.value()
         given = "".join(self.out[sign:])
         if given == "" or given[0] not in "0123456789I":
@@ -215,12 +215,12 @@ class Reader:
             raise SyntaxError(self.where("too many nested parentheses"))
         self.lines.append(self.line())
         self.opened.append(bracket)
-        self.at += 1
+        self.ttw__at += 1
         if bracket == "{":
             self.table()
         else:
             self.sequence(bracket)
-        self.at += 1
+        self.ttw__at += 1
         self.opened.pop()
         self.lines.pop()
 
@@ -245,7 +245,7 @@ class Reader:
             self.after_value()
             count += 1
             if self.peek() == ",":
-                self.at += 1
+                self.ttw__at += 1
                 self.skip()
             elif self.peek() != "}":
                 raise SyntaxError(self.adjacent())
@@ -264,34 +264,34 @@ class Reader:
             raise SyntaxError(self.adjacent())
         if not "".join(self.out[start:]).startswith('"'):
             raise ValueError(f"{HELD}: the keys of its dicts are texts")
-        self.at += 1
+        self.ttw__at += 1
         self.out.append(":")
 
     def number(self: inout[Self]) -> str:
-        start = self.at
+        start = self.ttw__at
         prefix = self.text[start : start + 2].lower()
         if prefix == "0x" or prefix == "0o" or prefix == "0b":
             return self.prefixed(prefix)
-        self.at = digits_end(self.text, start)
+        self.ttw__at = digits_end(self.text, start)
         whole = self.peek() != "."
         if not whole:
-            self.at = digits_end(self.text, self.at + 1)
+            self.ttw__at = digits_end(self.text, self.ttw__at + 1)
         if self.peek().lower() == "e":
             self.exponent()
             whole = False
         self.check_end("decimal")
-        digits = self.text[start : self.at]
+        digits = self.text[start : self.ttw__at]
         return self.integer(digits) if whole else real(digits)
 
     def exponent(self: inout[Self]) -> None:
-        start = self.at + 1
+        start = self.ttw__at + 1
         sign = self.text[start : start + 1]
         if sign == "+" or sign == "-":
             start += 1
         end = digits_end(self.text, start)
         if end == start:
             raise SyntaxError(self.where("invalid decimal literal"))
-        self.at = end
+        self.ttw__at = end
 
     def check_end(self, kind: str) -> None:
         ch = self.peek()
@@ -319,19 +319,19 @@ class Reader:
             base, kind = 8, "octal"
         elif prefix == "0b":
             base, kind = 2, "binary"
-        start = self.at + 2
-        self.at = word_end(self.text, start)
-        digits = self.text[start : self.at]
+        start = self.ttw__at + 2
+        self.ttw__at = word_end(self.text, start)
+        digits = self.text[start : self.ttw__at]
         value = based(digits, base)
         if digits == "" or digits.endswith("_") or "__" in digits or value < 0:
             raise SyntaxError(self.where(f"invalid {kind} literal"))
         return str(value)
 
     def word(self: inout[Self]) -> None:
-        end = word_end(self.text, self.at)
-        name = self.text[self.at : end]
+        end = word_end(self.text, self.ttw__at)
+        name = self.text[self.ttw__at : end]
         if name == "":
-            if self.text[self.at : self.at + 3] == "...":
+            if self.text[self.ttw__at : self.ttw__at + 3] == "...":
                 raise ValueError(f"{HELD}: it has no Ellipsis")
             raise SyntaxError(self.fault())
         following = self.text[end : end + 1]
@@ -342,7 +342,7 @@ class Reader:
         if name not in known:
             raise ValueError(self.malformed("Name"))
         self.out.append(known[name])
-        self.at = end
+        self.ttw__at = end
 
     def prefixed_text(self: inout[Self], prefix: str) -> None:
         if prefix == "b" or prefix == "br" or prefix == "rb":
@@ -356,7 +356,7 @@ class Reader:
     def starts_text(self) -> bool:
         ch = self.peek()
         if ch != "" and ch in "rRuU":
-            ch = self.text[self.at + 1 : self.at + 2]
+            ch = self.text[self.ttw__at + 1 : self.ttw__at + 2]
         return ch != "" and ch in QUOTES
 
     def texts(self: inout[Self]) -> None:
@@ -369,26 +369,26 @@ class Reader:
     def text_literal(self: inout[Self]) -> str:
         raw = self.peek() in "rR"
         if self.peek() not in QUOTES:
-            self.at += 1
+            self.ttw__at += 1
         first = self.line()
         mark = self.peek()
-        if self.text[self.at : self.at + 3] == mark * 3:
+        if self.text[self.ttw__at : self.ttw__at + 3] == mark * 3:
             mark = mark * 3
-        self.at += len(mark)
+        self.ttw__at += len(mark)
         pieces: list[str] = []
-        while self.text[self.at : self.at + len(mark)] != mark:
+        while self.text[self.ttw__at : self.ttw__at + len(mark)] != mark:
             ch = self.peek()
             if ch == "" or (ch == "\n" and len(mark) == 1):
                 raise SyntaxError(self.unterminated(len(mark), first))
             if ch != "\\":
                 pieces.append(ch)
-                self.at += 1
+                self.ttw__at += 1
             elif raw:
-                pieces.append(self.text[self.at : self.at + 2])
-                self.at = min(self.at + 2, len(self.text))
+                pieces.append(self.text[self.ttw__at : self.ttw__at + 2])
+                self.ttw__at = min(self.ttw__at + 2, len(self.text))
             else:
                 pieces.append(self.escape())
-        self.at += len(mark)
+        self.ttw__at += len(mark)
         return "".join(pieces)
 
     def unterminated(self, marks: int, first: int) -> str:
@@ -396,7 +396,7 @@ class Reader:
         return f"unterminated {kind} literal (detected at line {self.line()}) (<unknown>, line {first})"
 
     def escape(self: inout[Self]) -> str:
-        self.at += 1
+        self.ttw__at += 1
         code = self.peek()
         if code == "":
             return ""
@@ -406,7 +406,7 @@ class Reader:
             return self.hexadecimal(code)
         if code == "N":
             raise ValueError("typethon does not read \\N{...} escapes in literal_eval")
-        self.at += 1
+        self.ttw__at += 1
         if code == "\n":
             return ""
         place = SIMPLE.find(code)
@@ -414,22 +414,22 @@ class Reader:
 
     def octal(self: inout[Self]) -> str:
         value = 0
-        for ch in self.text[self.at : self.at + 3]:
+        for ch in self.text[self.ttw__at : self.ttw__at + 3]:
             if ch not in "01234567":
                 break
             value = value * 8 + ord(ch) - 48
-            self.at += 1
+            self.ttw__at += 1
         return chr(value)
 
     def hexadecimal(self: inout[Self], code: str) -> str:
         width = 2 if code == "x" else 4 if code == "u" else 8
-        digits = self.text[self.at + 1 : self.at + 1 + width]
+        digits = self.text[self.ttw__at + 1 : self.ttw__at + 1 + width]
         value = based(digits, 16)
         if len(digits) < width or "_" in digits or value < 0:
             raise SyntaxError(self.where(f"(unicode error) truncated \\{code}{'X' * width} escape"))
         if value > 1114111:
             raise SyntaxError(self.where("(unicode error) illegal Unicode character"))
-        self.at += 1 + width
+        self.ttw__at += 1 + width
         return chr(value)
 
 

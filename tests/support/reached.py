@@ -2,9 +2,10 @@ import re
 from functools import lru_cache
 
 FUNCTION = re.compile(
-    r"^static [^;{}=\n]*?\b(\w+)\([^;{}]*?\)(?: \w+)*(?:;$|[ \n]\{(?:.*\}$|\n(?:(?!\}).*\n)*\}$))", re.MULTILINE
+    r"^static [^;{}=\n]*?(?<![\w$])([\w$]+)\([^;{}]*?\)(?: \w+)*(?:;$|[ \n]\{(?:.*\}$|\n(?:(?!\}).*\n)*\}$))",
+    re.MULTILINE,
 )
-WORD = re.compile(r"[A-Za-z_]\w*")
+WORD = re.compile(r"[A-Za-z_$][\w$]*")
 RUNS_UNCALLED = "constructor"
 
 

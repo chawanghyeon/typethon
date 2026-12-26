@@ -163,7 +163,7 @@ CONVERTING = {name: f"__{name}__" for name in CONVERTED}
 ENTERING = ("__enter__", "__exit__")
 RETURNS_SELF = "returns_self"
 ITEMS = "__items__"
-ARGS_TEXT, ARGS_FORM = "args_text", "args_form"
+ARGS_TEXT, ARGS_FORM = "$args_text", "$args_form"
 ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)
 ANY_ARGUMENTS = "any_arguments"
 

@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.syntax.annotation_parts import QUOTED
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import bool_literal, is_not, named
 from typethon.syntax.flow import may_fall_off
@@ -87,4 +88,5 @@ def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
             help_only(f"start with `if not isinstance({param}, {cls}): return NotImplemented`"),
         )
     node.body = reached(replaced_in(node.body, OwnClass(param, cls)))
-    params[1].annotation = placed(ast.Constant(cls), node)
+    params[1].annotation = placed(ast.Name(cls, ast.Load()), node)
+    vars(params[1].annotation)[QUOTED] = True

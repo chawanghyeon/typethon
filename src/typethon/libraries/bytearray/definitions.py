@@ -14,7 +14,7 @@ def escaped(shown: str) -> str:
 
 def holding(data: own[bytes]) -> bytearray:
     made = bytearray()
-    made.data = data
+    made.ttw__data = data
     return made
 
 
@@ -67,33 +67,33 @@ def stepped(start: int | None, stop: int | None, step: int, length: int) -> list
 
 class bytearray:
     def __init__(self) -> None:
-        self.data: bytes = b""
+        self.ttw__data: bytes = b""
 
     def __bytes__(self) -> borrow[bytes]:
-        return self.data
+        return self.ttw__data
 
     def __len__(self) -> int:
-        return len(self.data)
+        return len(self.ttw__data)
 
     def __iter__(self) -> Iterator[int]:
-        for byte in self.data:
+        for byte in self.ttw__data:
             yield byte
 
     def __repr__(self) -> str:
-        shown = repr(self.data)
+        shown = repr(self.ttw__data)
         return f"bytearray({escaped(shown)})" if ESCAPES == 1 and shown[1] == '"' else f"bytearray({shown})"
 
     def __getitem__(self, i: int) -> int:
-        return ttw__native_bytearray_item(self.data, i)
+        return ttw__native_bytearray_item(self.ttw__data, i)
 
     def ttw__getitem__(self, start: int | None, stop: int | None, step: int | None) -> bytearray:
-        length = len(self.data)
+        length = len(self.ttw__data)
         if step is None or step == 1:
-            return holding(self.data[clamped(start, 0, length) : clamped(stop, length, length)])
-        return holding(bytes([self.data[i] for i in stepped(start, stop, step, length)]))
+            return holding(self.ttw__data[clamped(start, 0, length) : clamped(stop, length, length)])
+        return holding(bytes([self.ttw__data[i] for i in stepped(start, stop, step, length)]))
 
     def __setitem__(self: inout[Self], i: int, value: int) -> None:
-        ttw__native_bytearray_store(self.data, i, value)
+        ttw__native_bytearray_store(self.ttw__data, i, value)
 
     def ttw__setitem__(
         self: inout[Self], value: Iterable[int], start: int | None, stop: int | None, step: int | None
@@ -101,221 +101,225 @@ class bytearray:
         made = bytearray()
         for item in value:
             made.append(item)
-        self.set_slice(made.data, start, stop, step)
+        self.ttw__set_slice(made.ttw__data, start, stop, step)
 
-    def set_slice(self: inout[Self], value: bytes, start: int | None, stop: int | None, step: int | None) -> None:
-        length = len(self.data)
+    def ttw__set_slice(self: inout[Self], value: bytes, start: int | None, stop: int | None, step: int | None) -> None:
+        length = len(self.ttw__data)
         if step is None or step == 1:
             first = clamped(start, 0, length)
             last = max(clamped(stop, length, length), first)
-            ttw__native_bytearray_splice(self.data, first, last, value)
+            ttw__native_bytearray_splice(self.ttw__data, first, last, value)
             return
         if value == b"":
-            self.delete_slice(start, stop, step)
+            self.ttw__delete_slice(start, stop, step)
             return
         places = stepped(start, stop, step, length)
         if len(places) != len(value):
             raise ValueError(f"attempt to assign bytes of size {len(value)} to extended slice of size {len(places)}")
         for place, byte in zip(places, value, strict=True):
-            ttw__native_bytearray_store(self.data, place, byte)
+            ttw__native_bytearray_store(self.ttw__data, place, byte)
 
     def __delitem__(self: inout[Self], i: int) -> None:
-        place = i + len(self.data) if i < 0 else i
-        if place < 0 or place >= len(self.data):
+        place = i + len(self.ttw__data) if i < 0 else i
+        if place < 0 or place >= len(self.ttw__data):
             raise IndexError("bytearray index out of range")
-        ttw__native_bytearray_splice(self.data, place, place + 1, b"")
+        ttw__native_bytearray_splice(self.ttw__data, place, place + 1, b"")
 
     def ttw__delitem__(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
-        self.delete_slice(start, stop, step)
+        self.ttw__delete_slice(start, stop, step)
 
-    def delete_slice(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
-        length = len(self.data)
+    def ttw__delete_slice(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
+        length = len(self.ttw__data)
         if step is None or step == 1:
             first = clamped(start, 0, length)
-            ttw__native_bytearray_splice(self.data, first, max(clamped(stop, length, length), first), b"")
+            ttw__native_bytearray_splice(self.ttw__data, first, max(clamped(stop, length, length), first), b"")
             return
         kept = b""
         at = 0
         for place in sorted(stepped(start, stop, step, length)):
-            kept += self.data[at:place]
+            kept += self.ttw__data[at:place]
             at = place + 1
-        self.data = kept + self.data[at:]
+        self.ttw__data = kept + self.ttw__data[at:]
 
     def __contains__(self, value: int) -> bool:
-        return value in self.data
+        return value in self.ttw__data
 
-    def contains_bytes(self, value: bytes) -> bool:
-        return value in self.data
+    def ttw__contains_bytes(self, value: bytes) -> bool:
+        return value in self.ttw__data
 
     def __eq__(self, other: bytearray) -> bool:
-        return self.data == other.data
+        return self.ttw__data == other.ttw__data
 
-    def equals_bytes(self, other: bytes) -> bool:
-        return self.data == other
+    def ttw__equals_bytes(self, other: bytes) -> bool:
+        return self.ttw__data == other
 
     def __lt__(self, other: bytearray) -> bool:
-        return self.data < other.data
+        return self.ttw__data < other.ttw__data
 
-    def less_bytes(self, other: bytes) -> bool:
-        return self.data < other
+    def ttw__less_bytes(self, other: bytes) -> bool:
+        return self.ttw__data < other
 
     def __le__(self, other: bytearray) -> bool:
-        return self.data <= other.data
+        return self.ttw__data <= other.ttw__data
 
-    def most_bytes(self, other: bytes) -> bool:
-        return self.data <= other
+    def ttw__most_bytes(self, other: bytes) -> bool:
+        return self.ttw__data <= other
 
     def __gt__(self, other: bytearray) -> bool:
-        return self.data > other.data
+        return self.ttw__data > other.ttw__data
 
-    def more_bytes(self, other: bytes) -> bool:
-        return self.data > other
+    def ttw__more_bytes(self, other: bytes) -> bool:
+        return self.ttw__data > other
 
     def __ge__(self, other: bytearray) -> bool:
-        return self.data >= other.data
+        return self.ttw__data >= other.ttw__data
 
-    def least_bytes(self, other: bytes) -> bool:
-        return self.data >= other
+    def ttw__least_bytes(self, other: bytes) -> bool:
+        return self.ttw__data >= other
 
     def __add__(self, other: bytes) -> bytearray:
-        return holding(self.data + other)
+        return holding(self.ttw__data + other)
 
     def __radd__(self, other: bytes) -> bytes:
-        return other + self.data
+        return other + self.ttw__data
 
     def __mul__(self, count: int) -> bytearray:
-        return holding(self.data * count)
+        return holding(self.ttw__data * count)
 
     def __rmul__(self, count: int) -> bytearray:
-        return holding(self.data * count)
+        return holding(self.ttw__data * count)
 
     def __iadd__(self: inout[Self], other: bytes) -> Self:
-        self.data += other
+        self.ttw__data += other
         return self
 
     def __imul__(self: inout[Self], count: int) -> Self:
-        self.data = self.data * count
+        self.ttw__data = self.ttw__data * count
         return self
 
     def append(self: inout[Self], value: int) -> None:
-        ttw__native_bytearray_push(self.data, value)
+        ttw__native_bytearray_push(self.ttw__data, value)
 
-    def extend_bytes(self: inout[Self], items: bytes) -> None:
-        self.data += items
+    def ttw__extend_bytes(self: inout[Self], items: bytes) -> None:
+        self.ttw__data += items
 
     def extend(self: inout[Self], items: Iterable[int]) -> None:
-        length = len(self.data)
+        length = len(self.ttw__data)
         for item in items:
             if item < 0 or item > 255:
-                ttw__native_bytearray_splice(self.data, length, len(self.data), b"")
+                ttw__native_bytearray_splice(self.ttw__data, length, len(self.ttw__data), b"")
                 raise ValueError("byte must be in range(0, 256)")
-            ttw__native_bytearray_push(self.data, item)
+            ttw__native_bytearray_push(self.ttw__data, item)
 
     def insert(self: inout[Self], i: int, value: int) -> None:
         if value < 0 or value > 255:
             raise ValueError("byte must be in range(0, 256)")
-        place = clamped(i, 0, len(self.data))
-        ttw__native_bytearray_splice(self.data, place, place, bytes([value]))
+        place = clamped(i, 0, len(self.ttw__data))
+        ttw__native_bytearray_splice(self.ttw__data, place, place, bytes([value]))
 
     def pop(self: inout[Self], i: int = -1) -> int:
-        if len(self.data) == 0:
+        if len(self.ttw__data) == 0:
             raise IndexError("pop from empty bytearray")
-        place = i + len(self.data) if i < 0 else i
-        if place < 0 or place >= len(self.data):
+        place = i + len(self.ttw__data) if i < 0 else i
+        if place < 0 or place >= len(self.ttw__data):
             raise IndexError("pop index out of range")
-        value = self.data[place]
-        ttw__native_bytearray_splice(self.data, place, place + 1, b"")
+        value = self.ttw__data[place]
+        ttw__native_bytearray_splice(self.ttw__data, place, place + 1, b"")
         return value
 
     def remove(self: inout[Self], value: int) -> None:
         if value < 0 or value > 255:
             raise ValueError("byte must be in range(0, 256)")
-        place = self.data.find(bytes([value]))
+        place = self.ttw__data.find(bytes([value]))
         if place < 0:
             raise ValueError("value not found in bytearray")
-        ttw__native_bytearray_splice(self.data, place, place + 1, b"")
+        ttw__native_bytearray_splice(self.ttw__data, place, place + 1, b"")
 
     def clear(self: inout[Self]) -> None:
-        self.data = b""
+        self.ttw__data = b""
 
     def reverse(self: inout[Self]) -> None:
-        ttw__native_bytearray_reverse(self.data)
+        ttw__native_bytearray_reverse(self.ttw__data)
 
     def copy(self) -> bytearray:
-        return holding(self.data)
+        return holding(self.ttw__data)
 
     def join(self, parts: list[bytes]) -> bytearray:
-        return holding(self.data.join(parts))
+        return holding(self.ttw__data.join(parts))
 
     def split(self, sep: bytes | None = None, maxsplit: int = -1) -> list[bytearray]:
-        parts = self.data.split(None, maxsplit) if sep is None else self.data.split(sep, maxsplit)
+        parts = self.ttw__data.split(None, maxsplit) if sep is None else self.ttw__data.split(sep, maxsplit)
         return [holding(part) for part in parts]
 
     def rsplit(self, sep: bytes | None = None, maxsplit: int = -1) -> list[bytearray]:
-        parts = self.data.rsplit(None, maxsplit) if sep is None else self.data.rsplit(sep, maxsplit)
+        parts = self.ttw__data.rsplit(None, maxsplit) if sep is None else self.ttw__data.rsplit(sep, maxsplit)
         return [holding(part) for part in parts]
 
     def splitlines(self, keepends: bool = False) -> list[bytearray]:
-        return [holding(part) for part in (self.data.splitlines(True) if keepends else self.data.splitlines())]
+        return [
+            holding(part) for part in (self.ttw__data.splitlines(True) if keepends else self.ttw__data.splitlines())
+        ]
 
     def partition(self, sep: bytes) -> tuple[bytearray, bytearray, bytearray]:
-        before, middle, after = self.data.partition(sep)
+        before, middle, after = self.ttw__data.partition(sep)
         return holding(before), holding(middle), holding(after)
 
     def rpartition(self, sep: bytes) -> tuple[bytearray, bytearray, bytearray]:
-        before, middle, after = self.data.rpartition(sep)
+        before, middle, after = self.ttw__data.rpartition(sep)
         return holding(before), holding(middle), holding(after)
 
     def replace(self, old: bytes, new: bytes, count: int = -1) -> bytearray:
-        return holding(self.data.replace(old, new, count))
+        return holding(self.ttw__data.replace(old, new, count))
 
     def translate(self, table: bytes | None, delete: bytes = b"") -> bytearray:
-        return holding(self.data.translate(None, delete) if table is None else self.data.translate(table, delete))
+        return holding(
+            self.ttw__data.translate(None, delete) if table is None else self.ttw__data.translate(table, delete)
+        )
 
     def strip(self, chars: bytes | None = None) -> bytearray:
-        return holding(self.data.strip() if chars is None else self.data.strip(chars))
+        return holding(self.ttw__data.strip() if chars is None else self.ttw__data.strip(chars))
 
     def lstrip(self, chars: bytes | None = None) -> bytearray:
-        return holding(self.data.lstrip() if chars is None else self.data.lstrip(chars))
+        return holding(self.ttw__data.lstrip() if chars is None else self.ttw__data.lstrip(chars))
 
     def rstrip(self, chars: bytes | None = None) -> bytearray:
-        return holding(self.data.rstrip() if chars is None else self.data.rstrip(chars))
+        return holding(self.ttw__data.rstrip() if chars is None else self.ttw__data.rstrip(chars))
 
     def ljust(self, width: int, fill: bytes = b" ") -> bytearray:
-        return holding(self.data.ljust(width, fill))
+        return holding(self.ttw__data.ljust(width, fill))
 
     def rjust(self, width: int, fill: bytes = b" ") -> bytearray:
-        return holding(self.data.rjust(width, fill))
+        return holding(self.ttw__data.rjust(width, fill))
 
     def center(self, width: int, fill: bytes = b" ") -> bytearray:
-        return holding(self.data.center(width, fill))
+        return holding(self.ttw__data.center(width, fill))
 
     def upper(self) -> bytearray:
-        return holding(self.data.upper())
+        return holding(self.ttw__data.upper())
 
     def lower(self) -> bytearray:
-        return holding(self.data.lower())
+        return holding(self.ttw__data.lower())
 
     def title(self) -> bytearray:
-        return holding(self.data.title())
+        return holding(self.ttw__data.title())
 
     def capitalize(self) -> bytearray:
-        return holding(self.data.capitalize())
+        return holding(self.ttw__data.capitalize())
 
     def swapcase(self) -> bytearray:
-        return holding(self.data.swapcase())
+        return holding(self.ttw__data.swapcase())
 
     def zfill(self, width: int) -> bytearray:
-        return holding(self.data.zfill(width))
+        return holding(self.ttw__data.zfill(width))
 
     def expandtabs(self, tabsize: int = 8) -> bytearray:
-        return holding(self.data.expandtabs(tabsize))
+        return holding(self.ttw__data.expandtabs(tabsize))
 
     def removeprefix(self, prefix: bytes) -> bytearray:
-        return holding(self.data.removeprefix(prefix))
+        return holding(self.ttw__data.removeprefix(prefix))
 
     def removesuffix(self, suffix: bytes) -> bytearray:
-        return holding(self.data.removesuffix(suffix))
+        return holding(self.ttw__data.removesuffix(suffix))
 
     @staticmethod
     def fromhex(text: str) -> bytearray:

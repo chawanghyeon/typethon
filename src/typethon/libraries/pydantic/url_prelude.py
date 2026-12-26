@@ -105,25 +105,27 @@ class Constrained(Transformer):
 
 
 def property_source(name: str, kind: int, spec: str, text: bool = False) -> str:
-    part = f"ttw__native_url_part({spec}, self.href, {kind})"
+    part = f"ttw__native_url_part({spec}, self.ttw__href, {kind})"
     if text:
         return f"    @property\n    def {name}(self) -> str:\n        return {part}\n"
     return (
         f"    @property\n    def {name}(self) -> str | None:\n"
-        f"        if ttw__native_url_has({spec}, self.href, {kind}):\n            return {part}\n        return None\n"
+        f"        if ttw__native_url_has({spec}, self.ttw__href, {kind}):\n"
+        f"            return {part}\n        return None\n"
     )
 
 
 def single_source(rule: UrlRule, spec: str) -> str:
-    port = f"ttw__native_url_part({spec}, self.href, 4)"
+    port = f"ttw__native_url_part({spec}, self.ttw__href, 4)"
     host = property_source("host", 3, spec, rule.host_text)
     optional = "".join(property_source(n, k, spec) for n, k in OPTIONAL)
     unicode_host = (
-        f"    def unicode_host(self) -> str | None:\n        if ttw__native_url_has({spec}, self.href, 3):\n"
-        f"            return ttw__native_url_part({spec}, self.href, 8)\n        return None\n"
+        f"    def unicode_host(self) -> str | None:\n        if ttw__native_url_has({spec}, self.ttw__href, 3):\n"
+        f"            return ttw__native_url_part({spec}, self.ttw__href, 8)\n        return None\n"
     )
     ports = (
-        f"    @property\n    def port(self) -> int | None:\n        if ttw__native_url_has({spec}, self.href, 4):\n"
+        "    @property\n    def port(self) -> int | None:\n"
+        f"        if ttw__native_url_has({spec}, self.ttw__href, 4):\n"
         f"            return int({port})\n        return None\n"
     )
     return host + ports + optional + unicode_host
@@ -134,18 +136,18 @@ def class_source(name: str, base: str, rule: UrlRule) -> str:
     scheme = property_source("scheme", 0, spec, True)
     shared = "".join(property_source(n, k, spec) for n, k in SHARED)
     parts = scheme + (shared if rule.multi else single_source(rule, spec))
-    unicode_string = "self.href" if rule.multi else f"ttw__native_url_part({spec}, self.href, 9)"
+    unicode_string = "self.ttw__href" if rule.multi else f"ttw__native_url_part({spec}, self.ttw__href, 9)"
     return (
         f"class {name}:\n    def __init__(self, url: str) -> None:\n"
-        f"        self.href: str = ttw__url_checked({spec}, url)\n\n"
+        f"        self.ttw__href: str = ttw__url_checked({spec}, url)\n\n"
         f"{parts}\n"
         f"    def unicode_string(self) -> str:\n        return {unicode_string}\n\n"
-        "    def encoded_string(self) -> str:\n        return self.href\n\n"
-        "    def __str__(self) -> str:\n        return self.href\n\n"
-        f'    def __repr__(self) -> str:\n        return "{base}(" + repr(self.href) + ")"\n\n'
+        "    def encoded_string(self) -> str:\n        return self.ttw__href\n\n"
+        "    def __str__(self) -> str:\n        return self.ttw__href\n\n"
+        f'    def __repr__(self) -> str:\n        return "{base}(" + repr(self.ttw__href) + ")"\n\n'
         "    def __eq__(self, other: object) -> bool:\n"
-        f"        return isinstance(other, {name}) and self.href == other.href\n\n"
-        "    def __len__(self) -> int:\n        return len(self.href)\n"
+        f"        return isinstance(other, {name}) and self.ttw__href == other.ttw__href\n\n"
+        "    def __len__(self) -> int:\n        return len(self.ttw__href)\n"
     )
 
 

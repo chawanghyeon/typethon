@@ -31,10 +31,10 @@ def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[st
         f"static void tt_forget_{m}(void *p) {{ if (tt_let_go(p)) {{ tt_drop_{m}(p); tt_free_held(p); }} }}",
         f"static void *tt_clone_{m}(void *p) {{ {shared}{ct} v = tt_copy_{m}(p); return tt_hold(&v, sizeof v); }}",
         f"static void tt_throw_{m}({ct} v, int line) {{ if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} "
-        f"tt_raise_str({code}, v.f_args_text, line); tt_raised.data = tt_hold(&v, sizeof v); "
+        f"tt_raise_str({code}, v.f_$args_text, line); tt_raised.data = tt_hold(&v, sizeof v); "
         f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; tt_raised.shown = {shown}; }}",
         f"static tt_exception tt_exception_made_{m}({ct} v, int line) {{ tt_exception e = {{0}}; "
-        f"tt_keep(&e.text, v.f_args_text, line); e.error = {code}; e.line = line; "
+        f"tt_keep(&e.text, v.f_$args_text, line); e.error = {code}; e.line = line; "
         f"e.data = tt_hold(&v, sizeof v); e.drop = tt_forget_{m}; e.clone = tt_clone_{m}; e.shown = {shown}; "
         "tt_identify(&e); return e; }",
         f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ "
@@ -48,8 +48,8 @@ def class_shown(prog: Program, name: str) -> list[str]:
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
     fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown]
     if c.thrown:
-        shown = f'tt_out_text("{name}("); tt_repr_str(&p->f_args_text); tt_out_text(")");'
-        text = "tt_print_str(&p->f_args_text);"
+        shown = f'tt_out_text("{name}("); tt_repr_str(&p->f_$args_text); tt_out_text(")");'
+        text = "tt_print_str(&p->f_$args_text);"
     else:
         shown, text = shown_fields(name.partition("[")[0], fields), f"tt_repr_{mangle(t)}(p);"
     shown = user_text(user_repr.name) if user_repr else shown

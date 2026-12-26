@@ -1,0 +1,154 @@
+error[unresolved-attribute]: `Reader` has no field `pos`
+  --> library_hidden_members.py:18:9
+   |
+18 |         self.pos = 3
+   |         ^^^^^^^^
+   = help: assign `self.pos` in `__init__` first
+
+error[unresolved-attribute]: `Reader` has no field `text`
+  --> library_hidden_members.py:19:15
+   |
+19 |         print(self.text)
+   |               ^^^^^^^^^
+
+error[unresolved-attribute]: `Logger` has no field `number`
+  --> library_hidden_members.py:23:11
+   |
+23 |     print(log.number)
+   |           ^^^^^^^^^^
+
+error[unresolved-attribute]: `re.Pattern` has no field `pid`
+  --> library_hidden_members.py:24:11
+   |
+24 |     print(found.pid)
+   |           ^^^^^^^^^
+
+error[unresolved-attribute]: `Fraction` has no field `top`
+  --> library_hidden_members.py:25:11
+   |
+25 |     print(Fraction(1, 2).top)
+   |           ^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `deque[int]` has no field `items`
+  --> library_hidden_members.py:26:11
+   |
+26 |     print(deque([1]).items)
+   |           ^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `Counter[str]` has no field `counts`
+  --> library_hidden_members.py:27:11
+   |
+27 |     print(Counter("ab").counts)
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `StringIO` has no field `tail`
+  --> library_hidden_members.py:28:11
+   |
+28 |     print(StringIO("a").tail)
+   |           ^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `Fraction` has no field `bottom`
+  --> library_hidden_members.py:32:5
+   |
+32 |     half.bottom = 0
+   |     ^^^^^^^^^^^
+
+error[unresolved-attribute]: `StringIO` has no field `pos`
+  --> library_hidden_members.py:33:5
+   |
+33 |     buffer.pos = -5
+   |     ^^^^^^^^^^
+
+error[unresolved-attribute]: `OrderedDict[str, int]` has no field `data`
+  --> library_hidden_members.py:34:5
+   |
+34 |     table.data = {}
+   |     ^^^^^^^^^^
+
+error[unresolved-attribute]: unknown method `hash_value`
+  --> library_hidden_members.py:38:11
+   |
+38 |     print(half.hash_value())
+   |           ^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: unknown method `get_or`
+  --> library_hidden_members.py:39:11
+   |
+39 |     print(words.get_or("a", 1))
+   |           ^^^^^^^^^^^^
+
+error[unresolved-attribute]: unknown method `update__pairs`
+  --> library_hidden_members.py:40:11
+   |
+40 |     print(words.update__pairs([("a", 1)]))
+   |           ^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `Fraction` has no field `ttw__top`
+  --> library_hidden_members.py:44:11
+   |
+44 |     print(half.ttw__top)
+   |           ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `Fraction` has no field `_top`
+  --> library_hidden_members.py:45:11
+   |
+45 |     print(half._top)
+   |           ^^^^^^^^^
+
+error[invalid-pattern]: `Fraction` has no field `top`
+  --> library_hidden_members.py:50:14
+   |
+50 |         case Fraction(top=1):
+   |              ^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: a program does not make `zipfile.ZipExtFile` itself; its library returns one
+  --> library_hidden_members.py:57:11
+   |
+57 |     print(zipfile.ZipExtFile(b"", info))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call the function of the library that returns one
+
+error[invalid-arguments]: a program does not make `sqlite3.Connection` itself; its library returns one
+  --> library_hidden_members.py:58:11
+   |
+58 |     print(sqlite3.Connection(3))
+   |           ^^^^^^^^^^^^^^^^^^^^^
+   = help: call the function of the library that returns one
+
+error[invalid-arguments]: `Fraction` has no parameter `coprime`
+  --> library_hidden_members.py:59:34
+   |
+59 |     print(Fraction(1, 2, coprime=True))
+   |                                  ^^^^
+
+error[invalid-arguments]: `Semaphore` has no parameter `bounded`
+  --> library_hidden_members.py:60:32
+   |
+60 |     print(Semaphore(1, bounded=True).locked())
+   |                                ^^^^
+
+error[unsupported-syntax]: `re.Pattern` is not available in typethon
+  --> library_hidden_members.py:64:11
+   |
+64 |     print(re.Pattern(5))
+   |           ^^^^^^^^^^
+
+error[unresolved-reference]: `RePattern` is not defined
+  --> library_hidden_members.py:68:11
+   |
+68 |     print(RePattern(1))
+   |           ^^^^^^^^^
+
+error[unsupported-syntax]: whether Fraction has a `top` is known when the program compiles: it has none
+  --> library_hidden_members.py:69:11
+   |
+69 |     print(hasattr(Fraction(1, 2), "top"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `HTTPResponse` has no field `address`
+  --> library_hidden_members.py:74:11
+   |
+74 |     print(urllib.request.urlopen("http://localhost").address)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+25 errors

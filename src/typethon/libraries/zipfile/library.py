@@ -9,13 +9,13 @@ READ_AT = {"read": "name", "open": "name", "extract": "member"}
 OLD_PAGE = bytes(range(128, 256)).decode("cp437")
 
 
-def of_info(name: str, position: int, parameter: str) -> dict[str, tuple[Variant, ...]]:
-    return {name: (Variant(f"{name}_info", position, parameter, Picked.TYPE, (INFO,)),)}
+def of_info(other: str, position: int, parameter: str) -> tuple[Variant, ...]:
+    return (Variant(other, position, parameter, Picked.TYPE, (INFO,)),)
 
 
 VARIANTS = {
-    **of_info(f"{OPENED}__member", 1, "name"),
-    **{k: v for name, at in {**READ_AT, **WRITTEN_AT}.items() for k, v in of_info(f"{OPENED}.{name}", 0, at).items()},
+    f"{OPENED}__member": of_info(f"{OPENED}__member_info", 1, "name"),
+    **{f"{OPENED}.{name}": of_info(f"{OPENED}.${name}_info", 0, at) for name, at in {**READ_AT, **WRITTEN_AT}.items()},
 }
 LIBRARY = Library(
     MODULE,
@@ -28,4 +28,5 @@ LIBRARY = Library(
     },
     variants=VARIANTS,
     stages=(Stage(Phase.NAMED, lambda tree, given: lower_archives(tree, given.errors)),),
+    offers=("ZipInfo.from_file",),
 )

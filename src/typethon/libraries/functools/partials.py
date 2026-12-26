@@ -5,13 +5,13 @@ from typing import Any
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.functools.uses import Function, Uses
-from typethon.middle.natives import MADE
 from typethon.middle.program import public
 from typethon.syntax.arguments import only_positional
 from typethon.syntax.astutil import placed, relocated, tree_text, write_as
 from typethon.syntax.calls import calls_within, starred
 from typethon.syntax.expressions import impure
 from typethon.syntax.import_forms import imports_module, reads_member, unfold_imports
+from typethon.syntax.made_names import MADE
 from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import KeptValues, lambda_of, loaded, part_of
 from typethon.syntax.scopes import Bound, Scope

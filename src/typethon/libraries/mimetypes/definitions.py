@@ -85,17 +85,17 @@ class MimeTypes:
     def __init__(self, filenames: list[str] | None = None, strict: bool = True) -> None:
         self.encodings_map: dict[str, str] = table_of(ENCODINGS)
         self.suffix_map: dict[str, str] = table_of(SUFFIXES)
-        self.strict_types: dict[str, str] = {}
-        self.common_types: dict[str, str] = {}
-        self.strict_extensions: dict[str, list[str]] = {}
-        self.common_extensions: dict[str, list[str]] = {}
-        self.add_rows(STRICT_TYPES, True)
-        self.add_rows(COMMON_TYPES, False)
+        self.ttw__strict_types: dict[str, str] = {}
+        self.ttw__common_types: dict[str, str] = {}
+        self.ttw__strict_extensions: dict[str, list[str]] = {}
+        self.ttw__common_extensions: dict[str, list[str]] = {}
+        self.ttw__add_rows(STRICT_TYPES, True)
+        self.ttw__add_rows(COMMON_TYPES, False)
         if filenames is not None:
             for name in filenames:
                 self.read(name, strict)
 
-    def add_rows(self: inout[Self], text: str, strict: bool) -> None:
+    def ttw__add_rows(self: inout[Self], text: str, strict: bool) -> None:
         for row in text.split("\n"):
             ext, _, type = row.partition(" ")
             self.add_type(type, ext, strict)
@@ -104,16 +104,16 @@ class MimeTypes:
         if type == "" and PYTHON >= 312:
             return
         if strict:
-            self.strict_types[ext] = type
-            note_extension(self.strict_extensions, type, ext)
+            self.ttw__strict_types[ext] = type
+            note_extension(self.ttw__strict_extensions, type, ext)
         else:
-            self.common_types[ext] = type
-            note_extension(self.common_extensions, type, ext)
+            self.ttw__common_types[ext] = type
+            note_extension(self.ttw__common_extensions, type, ext)
 
-    def type_of(self, ext: str, strict: bool) -> str | None:
-        if strict or ext in self.strict_types:
-            return self.strict_types.get(ext)
-        return self.common_types.get(ext)
+    def ttw__type_of(self, ext: str, strict: bool) -> str | None:
+        if strict or ext in self.ttw__strict_types:
+            return self.ttw__strict_types.get(ext)
+        return self.ttw__common_types.get(ext)
 
     def guess_type(self, url: str, strict: bool = True) -> tuple[str | None, str | None]:
         scheme, path = url_parts(url)
@@ -126,16 +126,16 @@ class MimeTypes:
         while ext.lower() in self.suffix_map:
             base, ext = split_extension(base + self.suffix_map[ext.lower()])
         if ext not in self.encodings_map:
-            return self.type_of(ext.lower(), strict), None
-        return self.type_of(split_extension(base)[1].lower(), strict), self.encodings_map[ext]
+            return self.ttw__type_of(ext.lower(), strict), None
+        return self.ttw__type_of(split_extension(base)[1].lower(), strict), self.encodings_map[ext]
 
     def guess_all_extensions(self, type: str, strict: bool = True) -> list[str]:
         kind = type.lower()
         found: list[str] = []
-        if kind in self.strict_extensions:
-            found = self.strict_extensions[kind].copy()
-        if not strict and kind in self.common_extensions:
-            for ext in self.common_extensions[kind]:
+        if kind in self.ttw__strict_extensions:
+            found = self.ttw__strict_extensions[kind].copy()
+        if not strict and kind in self.ttw__common_extensions:
+            for ext in self.ttw__common_extensions[kind]:
                 if ext not in found:
                     found.append(ext)
         return found
@@ -144,7 +144,7 @@ class MimeTypes:
         found = self.guess_all_extensions(type, strict)
         return found[0] if found else None
 
-    def add_line(self: inout[Self], line: str, strict: bool) -> None:
+    def ttw__add_line(self: inout[Self], line: str, strict: bool) -> None:
         words: list[str] = []
         for word in line.split():
             if word.startswith("#"):
@@ -156,7 +156,7 @@ class MimeTypes:
     def read(self: inout[Self], filename: str, strict: bool = True) -> None:
         with open(filename, encoding="utf-8") as fp:
             for line in fp:
-                self.add_line(line, strict)
+                self.ttw__add_line(line, strict)
 
 
 SHARED: list[MimeTypes] = []

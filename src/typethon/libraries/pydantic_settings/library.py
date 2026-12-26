@@ -47,4 +47,5 @@ LIBRARY = Library(
     literal_calls=lambda tree: LiteralCalls(lambda func: False),
     stages=(Stage(Phase.NAMED, add_reader),),
     extends={"pydantic": SETTINGS},
+    writes=("SettingsError", "_SettingsSource", "_settings_*"),
 )

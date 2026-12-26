@@ -17,11 +17,12 @@ from typethon.libraries.fastapi.session import (
 )
 from typethon.libraries.fastapi.startup_options import ALL_METHODS, MADE, SAFELISTED, VARY, WILDCARD
 from typethon.libraries.fastapi.web_model import WebApp
-from typethon.middle.natives import built, indented, made_name
+from typethon.middle.natives import built, indented
 from typethon.syntax.astutil import order_of, placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import mode_of
 from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.made_names import made_name
 from typethon.syntax.names import read_as
 from typethon.syntax.new_nodes import subscripted
 from typethon.syntax.walk import Transformer, copied, parents_in, walk
@@ -431,7 +432,7 @@ def preflight_lines(c: Cors) -> list[str]:
     lines += ["text = 'OK'", "status = 200", "if len(failures) > 0:"]
     lines += ["    text = 'Disallowed CORS ' + ', '.join(failures)", "    status = 400"]
     lines += ['made = ttw__made_response(text.encode(), status, "text/plain", None)', "for i in range(len(answer)):"]
-    return [*lines, "    made.headers.append(answer.names[i], answer.values[i])", "return made"]
+    return [*lines, "    made.headers.append(answer.ttw__names[i], answer.ttw__values[i])", "return made"]
 
 
 def simple_lines(c: Cors) -> list[str]:

@@ -212,15 +212,13 @@ def serializer_hook(f: FieldDecl, call: ast.Call, target: Target, index: int, ho
         message = "a lambda in `PlainSerializer` needs `return_type=`, the type written in the OpenAPI schema"
         raise error_at(call, Code.INVALID_RETURN_TYPE, message)
     params = f"self, {target.param}: {tree_text(f.annotation)}"
-    node = forwarding(
-        f, f"def model_hook_write_{f.name}_{index}({params}) -> {tree_text(returns)}:", target.body, hooks
-    )
+    node = forwarding(f, f"def {HOOK}write_{f.name}_{index}({params}) -> {tree_text(returns)}:", target.body, hooks)
     hooks.serializers.append(SerializerDecl(node.name, f.name, json_only, node, True, written_default(f, target)))
 
 
 def case_hook(f: FieldDecl, change: str, hooks: Hooks) -> None:
     shown = tree_text(f.annotation)
-    head = f"def model_hook_case_{f.name}(cls, {VALUE}: {shown}) -> {shown}:"
+    head = f"def {HOOK}case_{f.name}(cls, {VALUE}: {shown}) -> {shown}:"
     node = forwarding(f, head, parsed_expression(f"{VALUE}.{change}()", f.node), hooks)
     if core_of(f.annotation)[1]:
         node.body.insert(0, parsed(f"if {VALUE} is None:\n    return None", f.node, ast.If))

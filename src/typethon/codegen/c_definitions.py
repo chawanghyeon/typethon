@@ -1,6 +1,6 @@
 import re
 
-IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
+IDENTIFIER = re.compile(r"\b[A-Za-z_][\w$]*")
 
 
 def prototype(definition: str) -> str:

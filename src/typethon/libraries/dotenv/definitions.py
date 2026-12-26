@@ -113,48 +113,48 @@ def value_at(text: str, start: int) -> tuple[int, str]:
 class Reader:
     def __init__(self, text: str) -> None:
         self.text: str = text
-        self.at: int = 0
+        self.ttw__at: int = 0
 
     def pair(self: inout[Self]) -> tuple[str | None, str | None]:
         text = self.text
-        if text[self.at : self.at + 6] == "export" and blanks(text, self.at + 6) > self.at + 6:
-            self.at = blanks(text, self.at + 6)
-        after, key = key_at(text, self.at)
-        self.at = blanks(text, after)
+        if text[self.ttw__at : self.ttw__at + 6] == "export" and blanks(text, self.ttw__at + 6) > self.ttw__at + 6:
+            self.ttw__at = blanks(text, self.ttw__at + 6)
+        after, key = key_at(text, self.ttw__at)
+        self.ttw__at = blanks(text, after)
         value: str | None = None
-        if text[self.at : self.at + 1] == "=":
-            self.at += 1
-            begin = blanks(text, self.at)
-            spaced = begin > self.at
-            self.at = begin
+        if text[self.ttw__at : self.ttw__at + 1] == "=":
+            self.ttw__at += 1
+            begin = blanks(text, self.ttw__at)
+            spaced = begin > self.ttw__at
+            self.ttw__at = begin
             value = ""
             if not spaced or text[begin : begin + 1] != "#":
-                self.at, value = value_at(text, begin)
-        begin = blanks(text, self.at)
+                self.ttw__at, value = value_at(text, begin)
+        begin = blanks(text, self.ttw__at)
         if text[begin : begin + 1] == "#":
             begin = rest(text, begin)
         if begin < len(text) and text[begin] not in "\r\n":
             raise ParseError
-        self.at = begin + 1
+        self.ttw__at = begin + 1
         return key, value
 
-    def following(self: inout[Self]) -> tuple[str | None, str | None]:
-        line = self.text[: self.at].count("\n") + 1
-        self.at = space(self.text, self.at)
-        if self.at >= len(self.text):
+    def ttw__following(self: inout[Self]) -> tuple[str | None, str | None]:
+        line = self.text[: self.ttw__at].count("\n") + 1
+        self.ttw__at = space(self.text, self.ttw__at)
+        if self.ttw__at >= len(self.text):
             return None, None
         try:
             return self.pair()
         except ParseError:
             ttw__native_fs_warn(f"python-dotenv could not parse statement starting at line {line}")
-            self.at = rest(self.text, self.at) + 1
+            self.ttw__at = rest(self.text, self.ttw__at) + 1
             return None, None
 
 
 def pairs(text: str) -> Iterator[tuple[str, str | None]]:
     reader = Reader(text)
-    while reader.at < len(text):
-        key, value = reader.following()
+    while reader.ttw__at < len(text):
+        key, value = reader.ttw__following()
         if key is not None:
             yield key, value
 

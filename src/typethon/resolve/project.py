@@ -26,7 +26,6 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.middle.library import Libraries
-from typethon.middle.types import JSON_VALUE
 from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
@@ -662,12 +661,18 @@ class Loader:
     def replaced(self, unit: Unit) -> list[str]:
         return [*replaced_builtins(unit.tree), *([MAIN] if self.enters else [])]
 
+    def written(self) -> set[str]:
+        return set(filter(self.libraries.writes, self.words))
+
     def internal_names(self) -> dict[tuple[str, str], str]:
-        taken = set(self.words)
+        taken, written = set(self.words), self.written()
         for unit, i in self.apart:
             made = unit.renamed_imports.setdefault(i.local, "") or self.fresh(unit, i.local, taken)
             unit.renamed_imports[i.local] = i.alias.asname = made
-        shared = BUILTINS | {JSON_VALUE} | set(self.locals) | ({MAIN} if self.enters else set())
+        for unit in self.order:
+            for name in sorted(written & set(WORDS.findall(unit.text)) - unit.outside - set(unit.defs)):
+                unit.renamed_imports.setdefault(name, own_name(name, taken))
+        shared = BUILTINS | written | set(self.locals) | ({MAIN} if self.enters else set())
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
         inside = {unit.key: names_inside(unit.tree) for unit in self.order}
@@ -745,15 +750,19 @@ class Loader:
 def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, str]) -> Joined:
     taken, errors = set(WORDS.findall(source)), reading.errors
     enters = reading.executable and not reading.is_app(tree) and runs_more(tree, reading.libraries.runner)
-    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in definition_names(tree.body) else [])]
+    defined = definition_names(tree.body)
+    written = set(filter(reading.libraries.writes, taken)) - {i.local for i in imports_in(tree)}
+    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in defined else []), *sorted(written & defined)]
     internal = {(SCRIPT, name): own_name(name, taken) for name in replaced}
     unlisted = undefined_exports(tree)
-    if not internal and not enters:
+    if not (internal or written or enters):
         errors.renames = dict(moved)
         return Joined(tree, errors.renames, unlisted)
     unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
     unit.namespace = {name: Binding(SCRIPT, name) for _, name in internal}
-    errors.renames = {**moved, **{made: name for (_, name), made in internal.items()}}
+    unit.renamed_imports = {name: own_name(name, taken) for name in sorted(written - defined)}
+    named = {name: made for (_, name), made in internal.items()} | unit.renamed_imports
+    errors.renames = {**moved, **{made: name for name, made in named.items()}}
     made = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set())).visit(tree)
     made.body = with_entry(made.body) if enters else made.body
     return Joined(made, errors.renames, unlisted)

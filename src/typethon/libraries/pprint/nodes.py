@@ -154,12 +154,12 @@ class NodeBuilder:
 
     def collection(self, value: ast.expr, name: str) -> ast.expr | None:
         if name == "deque":
-            held = [self.field(value, part) for part in ("items", "limit")]
+            held = [self.field(value, part) for part in ("$items", "$limit")]
             return self.sorting("deque_node", self.text(value), *held)
         if name == "Counter":
-            return self.sorting("counter_node", self.text(value), self.field(value, "counts"))
+            return self.sorting("counter_node", self.text(value), self.field(value, "$counts"))
         if name == "OrderedDict":
-            return self.sorting("ordered_node", self.text(value), self.field(value, "data"))
+            return self.sorting("ordered_node", self.text(value), self.field(value, "$data"))
         made = self.mapping(value, name)
         if made is None:
             return None
@@ -170,7 +170,7 @@ class NodeBuilder:
             return self.sorting("list_node", self.field(value, "maps"))
         if name != "defaultdict":
             return None
-        data = self.field(value, "data")
+        data = self.field(value, "$data")
         t = self.site.expr(data, None, Mode.READ)
         assert isinstance(t, DictT)
         return self.table(data, t)

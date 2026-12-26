@@ -49,13 +49,14 @@ from typethon.libraries.fastapi.web_model import (
     WebApp,
 )
 from typethon.libraries.json.crossing import ModelField
-from typethon.middle.natives import HIDDEN, built, made_name
+from typethon.middle.natives import HIDDEN, built
 from typethon.middle.types import NONE, Exceptions, ancestors
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import anchor_of, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_within, method_call
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import keep_names
+from typethon.syntax.made_names import made_name
 from typethon.syntax.names import loaded_names, plain_names, rebound_name
 from typethon.syntax.new_nodes import loaded, with_return
 from typethon.syntax.scopes import ScopeMap
@@ -168,7 +169,7 @@ class RouteWriter:
         self.embed = embeds_body(flat, self.program.unit)
         params = [*self.route_dependencies(), *self.route.params]
         if self.route.websocket:
-            self.put(f"{SOCKET}: WebSocket = WebSocket({w('ws_open')}({REQUEST}))")
+            self.put(f"{SOCKET}: WebSocket = WebSocket(ttw__handle={w('ws_open')}({REQUEST}))")
         self.kinds = kinds_of(params)
         if ParamKind.RESPONSE in self.kinds:
             self.put(f"{RESPONSE}: WebResponse = WebResponse(b'', None, None)")
@@ -453,9 +454,12 @@ class RouteWriter:
 
     def failure(self, raises: bool) -> str:
         if self.route.websocket:
-            return f"raise WebSocketRequestValidationError({w('errors')}({REQUEST}))"
+            return f"raise WebSocketRequestValidationError(ttw__errors_json={w('errors')}({REQUEST}))"
         if raises or "RequestValidationError" in self.program.apps[self.spec.app].handlers:
-            return f"raise RequestValidationError({w('errors')}({REQUEST}), {w('body_json')}({REQUEST}))"
+            return (
+                f"raise RequestValidationError(ttw__errors_json={w('errors')}({REQUEST}), "
+                f"ttw__body_json={w('body_json')}({REQUEST}))"
+            )
         return f"{w('invalid')}({REQUEST})"
 
     def handler_values(self, values: dict[str, str]) -> dict[str, str]:
@@ -591,7 +595,7 @@ def status_source(program: WebProgram, app: WebApp) -> str:
     lines = [f"async def {V}status{app.index}({REQUEST}: inout[WebRequest], {FAILURE}: HTTPException) -> None:"]
     found = handler_expressions(program, app)
     chosen = [(f"{FAILURE}.status_code == {code}", handler_call(program, name)) for code, name in app.statuses.items()]
-    chosen.append((f"{FAILURE}.starlette", found["StarletteHTTPException"]))
+    chosen.append((f"{FAILURE}.ttw__starlette", found["StarletteHTTPException"]))
     for i, (test, expression) in enumerate(chosen):
         lines += [f"    {'elif' if i else 'if'} {test}:", f"        {expression}"]
     lines += ["    else:", f"        {found['HTTPException']}"]

@@ -66,7 +66,7 @@ class Trees:
 
     def body(self, t: Type) -> str:
         if t == JSONV:
-            return "*objects = *objects || v->f_objects; return tt_copy_JsonTree(&v->f_tree);"
+            return "*objects = *objects || v->f_$objects; return tt_copy_JsonTree(&v->f_$tree);"
         if t in MADE:
             return f"(void)objects; return {MADE[t]};"
         held = self.held(t)

@@ -12,7 +12,7 @@ from typethon.syntax.statements import assigned_target, is_docstring
 from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")
-ALIAS = "alias"
+ALIAS = "$alias"
 WITHOUT_FIELDS = ("list", "dict", "set", "frozenset", "bytes")
 
 

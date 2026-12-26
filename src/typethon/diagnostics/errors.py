@@ -272,19 +272,23 @@ class Diagnostics:
         self.origins: dict[str, str] = {}
         self.modules: frozenset[str] = frozenset()
 
+    def spelled_twice(self) -> dict[str, str]:
+        return {name: self.shown[name] for name in self.renames.values() if name in self.shown}
+
+    def said(self, text: str) -> str:
+        return restore(reworded(WORD, text, self.spelled_twice()), self.renames)
+
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         home = d.span.file if d.span.file is not None else file
-        notes = tuple(
-            replace(n, span=placed_in(n.span, home), message=restore(n.message, self.renames)) for n in d.notes
-        )
+        notes = tuple(replace(n, span=placed_in(n.span, home), message=self.said(n.message)) for n in d.notes)
         fix = d.fix
         if fix is not None:
             edits = [settled_place(in_file(e, home, self.renames), self.tops) for e in fix.edits]
             edits = [spelled(e, fix.needs, self.tops) for e in edits]
             edits += import_edits(list(dict.fromkeys(e.span.file for e in edits)) or [home], fix.needs, self.tops)
-            message, instead = (restore(text, self.renames) for text in (fix.message, fix.instead))
+            message, instead = (self.said(text) for text in (fix.message, fix.instead))
             fix = Fix(message, fix.applicability, tuple(edits), instead=instead)
-        return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
+        return Diagnostic(d.code, self.said(d.message), placed_in(d.span, home), notes, fix)
 
     def text_at(self, node: ast.AST) -> str:
         return top_of(self.tops, getattr(node, "file", None)).text
@@ -422,9 +426,9 @@ class Diagnostics:
         return Diagnostic(d.code, message, self.library_at)
 
     def show(self, text: str) -> str:
-        if not self.shown:
+        names = sorted(self.shown.keys() - self.spelled_twice().keys(), key=len, reverse=True)
+        if not names:
             return text
-        names = sorted(self.shown, key=len, reverse=True)
         pattern = "|".join(map(re.escape, names))
         whole = with_arguments(text, self.forms)
         return re.sub(rf"(?<![\w.])({pattern})(?!\w)", lambda m: self.shown[m.group(1)], whole)

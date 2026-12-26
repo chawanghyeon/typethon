@@ -9,5 +9,6 @@ LIBRARY = Library(
         Stage(Phase.WRITTEN, lambda tree, given: unalias_sqlmodel(tree)),
         Stage(Phase.PROGRAMS, lambda tree, given: lower_sqlmodel(tree, given.errors)),
     ),
+    writes=("ArgumentError", "InvalidRequestError", "MultipleResultsFound", "NoResultFound", "Session", "Sql*"),
     literal_calls=lambda tree: LiteralCalls(lambda func: named(func, ("Field",))),
 )

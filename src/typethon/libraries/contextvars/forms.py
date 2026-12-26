@@ -9,6 +9,7 @@ from typethon.syntax.walk import Transformer
 
 MODULE = "contextvars"
 VARIABLE, TOKEN, CONTEXT = "ContextVar", "Token", "Context"
+DEFAULT = "$default"
 NAMES = (VARIABLE, TOKEN, CONTEXT, "copy_context")
 SHAPE = "`ContextVar` takes a name, and a default as the keyword `default`"
 SHAPE_ADVICE = 'write `ContextVar("name")` or `ContextVar("name", default=value)`'
@@ -34,8 +35,8 @@ class ContextForms(Transformer):
         given = keyword_values(node)
         if len(node.args) != 1 or len(given) != len(node.keywords) or given.keys() - {"default"}:
             self.errors.unsupported(node, SHAPE, SHAPE_ADVICE)
-        node.args.append(placed(ast.List(list(given.values()), ast.Load()), node))
-        node.keywords = []
+        held = placed(ast.List(list(given.values()), ast.Load()), node)
+        node.keywords = [placed(ast.keyword(DEFAULT, held), node)]
         return node
 
 

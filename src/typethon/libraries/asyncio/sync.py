@@ -1,9 +1,8 @@
 import ast
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, help_only
 from typethon.libraries.asyncio.loop_forms import CHILDREN, LOOPS, MODULE, SPAWNS
-from typethon.libraries.asyncio.prelude import IMPORTS, NAMES, prelude
+from typethon.libraries.asyncio.prelude import IMPORTS, prelude
 from typethon.libraries.asyncio.process_prelude import LOOP, LOOP_IMPORTS, LOOP_SOURCE, PROCESS, PROCESS_SOURCE
 from typethon.libraries.asyncio.stream_forms import STREAM_CALLS, StreamForms
 from typethon.libraries.asyncio.stream_prelude import CLASSES, SERVERS, STREAM_NAMES, STREAMS, WAITING
@@ -13,8 +12,6 @@ from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_arg, sole_argument
 from typethon.syntax.expressions import is_none
 from typethon.syntax.import_forms import (
-    defined_names,
-    defining_statement,
     module_named,
     reads_module,
     unfold_imports,
@@ -39,6 +36,7 @@ RENAMED = {
 }
 BUILTIN_ERRORS = ("CancelledError", "TimeoutError")
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
+FOREVER, CHECKED = "$forever", "$bounded"
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
 WIRED = {*CLASSES, LOOP, PROCESS}
 PLAIN = {name: made for name, made in RENAMED.items() if name != "BoundedSemaphore"}
@@ -76,10 +74,9 @@ class Rewriter(StreamForms):
             self.refuse(node, "`asyncio.timeout` takes the seconds to wait, or None", TIMEOUT_FIX)
             return node
         if is_none(delay):
-            args: list[ast.expr] = [placed(ast.Constant(0.0), delay), placed(ast.Constant(True), delay)]
-        else:
-            args = [called("float", [delay], delay)]
-        return called(TIMER, args, node)
+            zero, forever = placed(ast.Constant(0.0), delay), placed(ast.Constant(True), delay)
+            return called(TIMER, [zero], node, **{FOREVER: forever})
+        return called(TIMER, [called("float", [delay], delay)], node)
 
     def visit_AsyncWith(self, node: ast.AsyncWith) -> ast.stmt:
         self.entered |= {item.context_expr for item in node.items}
@@ -96,7 +93,7 @@ class Rewriter(StreamForms):
         self.used.add(BOUNDED)
         given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "value"), None)
         value = given if given is not None else placed(ast.Constant(1), node)
-        return called(BOUNDED, [value, placed(ast.Constant(True), node)], node)
+        return called(BOUNDED, [value], node, **{CHECKED: placed(ast.Constant(True), node)})
 
 
 def sources(used: set[str]) -> str:
@@ -116,20 +113,12 @@ def sources(used: set[str]) -> str:
     return "".join(imports) + "\n\n".join(parts)
 
 
-def check_names(tree: ast.Module, errors: Diagnostics) -> None:
-    for name in sorted(defined_names(tree) & {*NAMES, *WIRED}):
-        node = defining_statement(tree, name)
-        with errors.within():
-            raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is a name `asyncio` gives this program", NAME_FIX)
-
-
 def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
     unfold_imports(tree, MODULE, (*RENAMED, *CALLS), errors)
     rewriter = Rewriter(tree, errors)
     rewriter.visit(tree)
     if not rewriter.used:
         return False
-    check_names(tree, errors)
     errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
     errors.settle(tree)
     at = after_imports(tree.body)

@@ -5,13 +5,22 @@ SESSION_HEADERS = "HttpSessionHeaders"
 
 COOKIE_CLASS = r"""
 class HttpCookie:
-    def __init__(self, name: str, value: str, domain: str, path: str, expires: int | None, secure: bool) -> None:
-        self.name: str = name
-        self.value: str = value
-        self.domain: str = domain
-        self.path: str = path
-        self.expires: int | None = expires
-        self.secure: bool = secure
+    def __init__(
+        self,
+        *,
+        ttw__name: str,
+        ttw__value: str,
+        ttw__domain: str,
+        ttw__path: str,
+        ttw__expires: int | None,
+        ttw__secure: bool,
+    ) -> None:
+        self.name: str = ttw__name
+        self.value: str = ttw__value
+        self.domain: str = ttw__domain
+        self.path: str = ttw__path
+        self.expires: int | None = ttw__expires
+        self.secure: bool = ttw__secure
 
     def __repr__(self) -> str:
         return f"<Cookie {self.name}={self.value} for {self.domain}{self.path}>"
@@ -22,49 +31,56 @@ def ttw__http_cookies_of(blob: str) -> list[HttpCookie]:
     for line in ttw__http_lines(blob):
         name, value, domain, path, expires, secure = [ttw__http_unpacked(part) for part in line.split("\x01")]
         ends = None if expires == "-1" else int(expires)
-        cookies.append(HttpCookie(name, value, domain, path, ends, secure == "1"))
+        cookies.append(HttpCookie(
+            ttw__name=name,
+            ttw__value=value,
+            ttw__domain=domain,
+            ttw__path=path,
+            ttw__expires=ends,
+            ttw__secure=secure == "1",
+        ))
     return cookies
 """
 
 COOKIES_CLASS = r"""
 class $cls:
-    def __init__(self, handle: int, blob: str) -> None:
-        self.handle: int = handle
-        self.blob: str = blob
+    def __init__(self, *, ttw__handle: int, ttw__blob: str) -> None:
+        self.ttw__handle: int = ttw__handle
+        self.ttw__blob: str = ttw__blob
 
-    def held(self) -> list[HttpCookie]:
-        return ttw__http_cookies_of(self.blob if self.handle == 0 else ttw__native_net_jar(self.handle))
+    def ttw__held(self) -> list[HttpCookie]:
+        return ttw__http_cookies_of(self.ttw__blob if self.ttw__handle == 0 else ttw__native_net_jar(self.ttw__handle))
 
     def get(self, name: str, default: str | None = None) -> str | None:
-        for cookie in self.held():
+        for cookie in self.ttw__held():
             if cookie.name == name:
                 return cookie.value
         return default
 
-    def get_or(self, name: str, default: str) -> str:
+    def ttw__get_or(self, name: str, default: str) -> str:
         found = self.get(name)
         return default if found is None else found
 
     def set(self, name: str, value: str, domain: str = "", path: str = "/") -> None:
         for part in (name, value, domain, path):
             part.encode("$codec")
-        ttw__native_net_jar_set(self.handle, name, value, domain, path)
+        ttw__native_net_jar_set(self.ttw__handle, name, value, domain, path)
 
     def update(self, cookies: dict[str, str]) -> None:
         for name, value in cookies.items():
             self.set(name, value)
 
     def clear(self) -> None:
-        ttw__native_net_jar_clear(self.handle)
+        ttw__native_net_jar_clear(self.ttw__handle)
 
     def keys(self) -> list[str]:
-        return [cookie.name for cookie in self.held()]
+        return [cookie.name for cookie in self.ttw__held()]
 
     def values(self) -> list[str]:
-        return [cookie.value for cookie in self.held()]
+        return [cookie.value for cookie in self.ttw__held()]
 
     def items(self) -> list[tuple[str, str]]:
-        return [(cookie.name, cookie.value) for cookie in self.held()]
+        return [(cookie.name, cookie.value) for cookie in self.ttw__held()]
 
     def __getitem__(self, name: str) -> str:
         found = self.get(name)
@@ -79,10 +95,10 @@ class $cls:
         return self.get(name) is not None
 
     def __len__(self) -> int:
-        return len(self.held())
+        return len(self.ttw__held())
 
-    def shown(self) -> str:
-        return ", ".join([repr(cookie) for cookie in self.held()])
+    def ttw__shown(self) -> str:
+        return ", ".join([repr(cookie) for cookie in self.ttw__held()])
 $more
 """
 
@@ -91,24 +107,24 @@ REQUESTS_MORE = r"""
         return dict(self.items())
 
     def __iter__(self) -> Iterator[HttpCookie]:
-        for cookie in self.held():
+        for cookie in self.ttw__held():
             yield cookie
 
     def __repr__(self) -> str:
-        return f"<RequestsCookieJar[{self.shown()}]>"
+        return f"<RequestsCookieJar[{self.ttw__shown()}]>"
 """
 
 HTTPX_MORE = r"""
     @property
     def jar(self) -> list[HttpCookie]:
-        return self.held()
+        return self.ttw__held()
 
     def __iter__(self) -> Iterator[str]:
-        for cookie in self.held():
+        for cookie in self.ttw__held():
             yield cookie.name
 
     def __repr__(self) -> str:
-        return f"<Cookies[{self.shown()}]>"
+        return f"<Cookies[{self.ttw__shown()}]>"
 """
 
 SESSION_HEADERS_CLASS = r"""
@@ -129,12 +145,12 @@ def ttw__http_put(blob: str, name: str, value: str) -> str:
 
 
 class HttpSessionHeaders:
-    def __init__(self, handle: int, slot: int = 0) -> None:
-        self.handle: int = handle
-        self.slot: int = slot
+    def __init__(self, *, ttw__handle: int, ttw__slot: int = 0) -> None:
+        self.ttw__handle: int = ttw__handle
+        self.ttw__slot: int = ttw__slot
 
     def items(self) -> list[tuple[str, str]]:
-        return ttw__http_given(ttw__native_net_noted(self.handle, self.slot))
+        return ttw__http_given(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
 
     def keys(self) -> list[str]:
         return [name for name, value in self.items()]
@@ -149,7 +165,7 @@ class HttpSessionHeaders:
                 return value
         return default
 
-    def get_or(self, key: str, default: str) -> str:
+    def ttw__get_or(self, key: str, default: str) -> str:
         found = self.get(key)
         return default if found is None else found
 
@@ -170,11 +186,11 @@ class HttpSessionHeaders:
         return found
 
     def clear(self) -> None:
-        ttw__native_net_note(self.handle, self.slot, "")
+        ttw__native_net_note(self.ttw__handle, self.ttw__slot, "")
 
     def __setitem__(self, key: str, value: str) -> None:
-        held = ttw__native_net_noted(self.handle, self.slot)
-        ttw__native_net_note(self.handle, self.slot, ttw__http_put(held, key, value))
+        held = ttw__native_net_noted(self.ttw__handle, self.ttw__slot)
+        ttw__native_net_note(self.ttw__handle, self.ttw__slot, ttw__http_put(held, key, value))
 
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
@@ -186,9 +202,9 @@ class HttpSessionHeaders:
         if key not in self:
             raise KeyError(key.lower())
         lowered = ttw__http_packed(key).replace(":", "\x00c").lower()
-        lines = ttw__http_lines(ttw__native_net_noted(self.handle, self.slot))
+        lines = ttw__http_lines(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
         kept = [line + "\n" for line in lines if ttw__http_name(line) != lowered]
-        ttw__native_net_note(self.handle, self.slot, "".join(kept))
+        ttw__native_net_note(self.ttw__handle, self.ttw__slot, "".join(kept))
 
     def __contains__(self, key: str) -> bool:
         return self.get(key) is not None

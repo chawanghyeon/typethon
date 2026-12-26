@@ -54,4 +54,5 @@ ASYNCIO = Library(
         Stage(Phase.ENUMS, lambda tree, given: collect_sync(tree, given.errors)),
         Stage(Phase.PROGRAMS, lambda tree, given: BuiltinErrors().visit(tree)),
     ),
+    writes=("Asyncio*",),
 )

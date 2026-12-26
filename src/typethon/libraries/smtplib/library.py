@@ -24,8 +24,8 @@ LIBRARY = Library(
     same_as=SHARED,
     overloads={name: ((made, lambda call: True),) for name, made in MAKERS.items()},
     variants={
-        f"{CLIENT}.sendmail": (Variant(f"{CLIENT}.sendmail__one", 1, "to_addrs", Picked.TEXT),),
-        f"{CLIENT}.send_message": (Variant(f"{CLIENT}.send_message__one", 2, "to_addrs", Picked.TEXT),),
+        f"{CLIENT}.sendmail": (Variant(f"{CLIENT}.$sendmail__one", 1, "to_addrs", Picked.TEXT),),
+        f"{CLIENT}.send_message": (Variant(f"{CLIENT}.$send_message__one", 2, "to_addrs", Picked.TEXT),),
     },
     class_rules={CLIENT: ClassRules(uncopied=COPY_RAISES)},
     forms=SmtpForms,

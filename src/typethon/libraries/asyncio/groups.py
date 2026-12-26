@@ -25,7 +25,7 @@ def create_task(site: Site, e: ast.Call, expected: Type | None) -> Type:
         raise error_at(given.value, Code.INVALID_ARGUMENTS, PLAIN_CALL, advice)
     site.arity(e, e.args, 1, "`create_task`")
     start = placed(ast.Call(part_of(module_named("asyncio", f), "create_task", f), e.args, []), e)
-    return site.call_instead(e, f"{PREFIX}{HOLD}", [part_of(f.value, "h", f), start], [])
+    return site.call_instead(e, f"{PREFIX}{HOLD}", [part_of(f.value, "$h", f), start], [])
 
 
 def check_hold(site: Site, e: ast.Call, expected: Type | None) -> Type:

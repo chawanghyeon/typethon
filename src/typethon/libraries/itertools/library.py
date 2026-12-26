@@ -81,4 +81,5 @@ LIBRARY = Library(
         ),
     },
     forms=ItertoolsForms,
+    offers=("chain.from_iterable",),
 )

@@ -3,9 +3,9 @@ from collections.abc import Collection, Iterable, Mapping
 
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, span_of
 from typethon.expand.library_imports import collect_imports, redefined
-from typethon.expand.library_source import SIBLINGS, Source, read
+from typethon.expand.library_source import Source, read
 from typethon.expand.library_uses import Names, Rewriter
-from typethon.middle.library import QUALIFIER, Libraries, Template
+from typethon.middle.library import QUALIFIER, SIBLINGS, Libraries, Template
 from typethon.syntax.astutil import LOCATED, placed
 from typethon.syntax.names import read_names
 from typethon.syntax.scopes import NameMap, hide_locals

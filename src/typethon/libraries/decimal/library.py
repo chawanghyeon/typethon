@@ -137,4 +137,5 @@ LIBRARY = Library(
     ),
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_contexts(tree, given.errors)),),
     pure=("Decimal",),
+    writes=("_decimal_*",),
 )

@@ -44,9 +44,9 @@ from typethon.syntax.walk import copied, walk
 
 INPUT, OUTPUT = f"{PREFIX}model_input", f"{PREFIX}model_output"
 READ = "model_read"
-ANY_METHOD = "model_any_"
-BEFORE = "model_before_"
-HOOK = "model_hook_"
+ANY_METHOD = "$model_any_"
+BEFORE = "$model_before_"
+HOOK = "$model_hook_"
 JSON = "JsonValue"
 ANY_NEEDS = (("typing", "Any"),)
 ANY_FIX = "write `Any`"
@@ -307,9 +307,9 @@ def read_field(call: DerivedCall) -> CText:
     text = (
         f"static {ct} {name}({ctype(JSONV)} *v, tt_str *where, bool wanted, int line) {{ "
         f"{ct} r = {zero(t)}; if (!wanted) return r; tt_json_doc doc = {{0}}; tt_errors e = {{0}}; "
-        "e.json_mode = e.held = true; e.objects = v->f_objects; "
+        "e.json_mode = e.held = true; e.objects = v->f_$objects; "
         "tt_loc at = {NULL, where->ptr, where->len}; const tt_loc *loc = where->len ? &at : NULL; "
-        "tt_json *node = tt_json_of_tree(&v->f_tree, &doc); "
+        "tt_json *node = tt_json_of_tree(&v->f_$tree, &doc); "
         f"if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, loc')} }} "
         "if (!tt_unwinding && e.count) tt_model_note(&e); tt_errors_drop(&e); tt_json_free(&doc); return r; }"
     )

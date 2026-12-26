@@ -9,6 +9,7 @@ from typethon.middle.library import internal_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import dotted_name, is_literal
 from typethon.syntax.imports import imports_in
+from typethon.syntax.made_names import parsed
 from typethon.syntax.names import plain_names, untaken
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import Transformer, walk
@@ -18,9 +19,9 @@ SERVER, CONNECTION = "HTTPServer", "Connection"
 HANDLERS = ("BaseHTTPRequestHandler", "SimpleHTTPRequestHandler")
 PARAMETERS = ("request", "client_address", "server")
 DO, INIT = "do_", "__init__"
-DISPATCH = """def dispatch_to_do(self: inout[Self], command: str) -> bool:
+DISPATCH = """def ttw__dispatch_to_do(self: inout[Self], command: str) -> bool:
 {tests}
-    return super().dispatch_to_do(command)
+    return super().ttw__dispatch_to_do(command)
 """
 TEST = """    if command == {command!r}:
         self.{name}()
@@ -38,7 +39,7 @@ def answers_commands(node: ast.ClassDef) -> None:
     if not names:
         return
     tests = "\n".join(TEST.format(command=name.removeprefix(DO), name=name) for name in names)
-    method = ast.parse(DISPATCH.format(tests=tests)).body[0]
+    method = parsed(DISPATCH.format(tests=tests)).body[0]
     moved_into_library(method)
     node.body.append(method)
 

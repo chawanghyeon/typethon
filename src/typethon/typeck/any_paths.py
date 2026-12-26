@@ -130,11 +130,11 @@ def looped_any(cx: FnCtxt, e: ast.expr) -> bool:
 
 def taken_by(cx: FnCtxt, e: ast.expr, expected: Type | None) -> str | None:
     if stands_in_place(cx, e):
-        return "alias"
+        return "$alias"
     if expected in (None, JSONV) and looped_any(cx, e):
         cx.any_copied.append((e, False))
-        return "alias"
-    return "own_copy" if isinstance(e, ast.Subscript) and not steps_of(e) else None
+        return "$alias"
+    return "$own_copy" if isinstance(e, ast.Subscript) and not steps_of(e) else None
 
 
 def wants_json(cx: FnCtxt, expected: Type | None) -> bool:

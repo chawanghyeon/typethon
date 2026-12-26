@@ -55,7 +55,7 @@ class LoopForms(Transformer):
 
     def fresh(self, stem: str, label: str) -> str:
         self.count += 1
-        name = f"asyncio_{stem}{self.count}"
+        name = f"$asyncio_{stem}{self.count}"
         self.errors.shown[name] = label
         return name
 

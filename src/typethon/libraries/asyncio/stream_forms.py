@@ -107,10 +107,10 @@ class StreamForms(LoopForms):
         source = f"""
 async def {accept}(server: {SERVER}) -> None:
     while True:
-        wire = await server.accept()
+        wire = await server.ttw__accept()
         if wire is None:
             return
-        asyncio.create_task({handler}({READER}(wire), {WRITER}(wire)))
+        asyncio.create_task({handler}({READER}(ttw__port=wire), {WRITER}(ttw__port=wire)))
 
 
 async def {start}({params}) -> {SERVER}:
@@ -147,4 +147,4 @@ async def {start}({params}) -> {SERVER}:
         if text is None or text not in EXTRA:
             self.refuse(node, "`get_extra_info` gives the `peername` or the `sockname` of a connection here", EXTRA_FIX)
             return node
-        return placed(ast.Call(part_of(visited(self, f.value), text, f), [], []), node)
+        return placed(ast.Call(part_of(visited(self, f.value), f"${text}", f), [], []), node)

@@ -65,12 +65,12 @@ SHOWN = {made: f"httpx.{name}" for name, made in NAMES.items()}
 HEADERS_CLASS = r"""
 class $cls:
     def __init__(self, pairs: own[list[tuple[str, str]]]) -> None:
-        self.pairs: list[tuple[str, str]] = pairs
+        self.ttw__pairs: list[tuple[str, str]] = pairs
 
     def keys(self) -> list[str]:
         names: list[str] = []
         seen: list[str] = []
-        for name, value in self.pairs:
+        for name, value in self.ttw__pairs:
             if name.lower() not in seen:
                 seen.append(name.lower())
                 names.append(name)
@@ -78,25 +78,25 @@ class $cls:
 
     def get(self, key: str, default: str | None = None) -> str | None:
         lowered = key.lower()
-        found = [value for name, value in self.pairs if name.lower() == lowered]
+        found = [value for name, value in self.ttw__pairs if name.lower() == lowered]
         if len(found) == 0:
             return default
         return ", ".join(found)
 
-    def get_or(self, key: str, default: str) -> str:
+    def ttw__get_or(self, key: str, default: str) -> str:
         found = self.get(key)
         return default if found is None else found
 
     def __getitem__(self, key: str) -> str:
         lowered = key.lower()
-        found = [value for name, value in self.pairs if name.lower() == lowered]
+        found = [value for name, value in self.ttw__pairs if name.lower() == lowered]
         if len(found) == 0:
             raise KeyError(key)
         return ", ".join(found)
 
     def __contains__(self, key: str) -> bool:
         lowered = key.lower()
-        return len([name for name, value in self.pairs if name.lower() == lowered]) > 0
+        return len([name for name, value in self.ttw__pairs if name.lower() == lowered]) > 0
 
     def __len__(self) -> int:
         return len(self.keys())
@@ -112,7 +112,7 @@ class $cls:
         return [(name, self[name]) for name in self.keys()]
 
     def multi_items(self) -> list[tuple[str, str]]:
-        return [(name, value) for name, value in self.pairs]
+        return [(name, value) for name, value in self.ttw__pairs]
 
     def __repr__(self) -> str:
         merged: dict[str, str] = {}
@@ -125,19 +125,20 @@ RESPONSE_CLASS = r"""
 class HttpxResponse:
     def __init__(
         self,
-        status_code: int,
-        reason_phrase: str,
-        headers: HttpxHeaders,
-        content: bytes,
-        url: str,
-        cookies: HttpxCookies,
+        *,
+        ttw__status_code: int,
+        ttw__reason_phrase: str,
+        ttw__headers: HttpxHeaders,
+        ttw__content: bytes,
+        ttw__url: str,
+        ttw__cookies: HttpxCookies,
     ) -> None:
-        self.status_code: int = status_code
-        self.reason_phrase: str = reason_phrase
-        self.headers: HttpxHeaders = headers
-        self.content: bytes = content
-        self.url: str = url
-        self.cookies: HttpxCookies = cookies
+        self.status_code: int = ttw__status_code
+        self.reason_phrase: str = ttw__reason_phrase
+        self.headers: HttpxHeaders = ttw__headers
+        self.content: bytes = ttw__content
+        self.url: str = ttw__url
+        self.cookies: HttpxCookies = ttw__cookies
 
     def read(self) -> bytes:
         return self.content
@@ -300,7 +301,14 @@ def ttw__httpx_check(method: str, headers: str, cookies: str) -> None:
 def ttw__httpx_response(raw: HttpRaw) -> HttpxResponse:
     ttw__httpx_raise(raw)
     headers = HttpxHeaders(ttw__http_pairs_of(raw.headers))
-    return HttpxResponse(raw.status, raw.reason, headers, raw.content, raw.url, HttpxCookies(0, raw.cookies))
+    return HttpxResponse(
+        ttw__status_code=raw.status,
+        ttw__reason_phrase=raw.reason,
+        ttw__headers=headers,
+        ttw__content=raw.content,
+        ttw__url=raw.url,
+        ttw__cookies=HttpxCookies(ttw__handle=0, ttw__blob=raw.cookies),
+    )
 
 
 class HttpxTimeout:
@@ -406,34 +414,34 @@ class $cls:
         trust_env: bool = True,
     ) -> None:
         jar = ttw__http_jar(cookies)
-        self.handle: int = ttw__native_net_open_client(verify[0], 1, jar)
-        ttw__native_net_names(self.handle, verify[1])
-        ttw__native_net_note(self.handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
-        ttw__native_net_note(self.handle, 2, "" if params is None else params.text)
-        self.jar: str = jar
-        self.signer: HttpxDigestAuth | None = auth
+        self.ttw__handle: int = ttw__native_net_open_client(verify[0], 1, jar)
+        ttw__native_net_names(self.ttw__handle, verify[1])
+        ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
+        ttw__native_net_note(self.ttw__handle, 2, "" if params is None else params.ttw__text)
+        self.ttw__jar: str = jar
+        self.ttw__signer: HttpxDigestAuth | None = auth
         self.base_url: str = base_url
-        self.proxy: str = proxy or ""
-        self.trusted: bool = trust_env
-        self.waits: tuple[float, float] = ttw__httpx_waits(timeout, (5.0, 5.0))
-        self.follow: bool = follow_redirects
+        self.ttw__proxy: str = proxy or ""
+        self.ttw__trusted: bool = trust_env
+        self.ttw__waits: tuple[float, float] = ttw__httpx_waits(timeout, (5.0, 5.0))
+        self.ttw__follow: bool = follow_redirects
         self.max_redirects: int = max_redirects
 
     @property
     def headers(self) -> HttpSessionHeaders:
-        return HttpSessionHeaders(self.handle)
+        return HttpSessionHeaders(ttw__handle=self.ttw__handle)
 
     @headers.setter
     def headers(self, value: dict[str, str]) -> None:
-        ttw__native_net_note(self.handle, 0, ttw__http_merge(ttw__httpx_defaults(), value))
+        ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge(ttw__httpx_defaults(), value))
 
     @property
     def cookies(self) -> HttpxCookies:
-        return HttpxCookies(self.handle, "")
+        return HttpxCookies(ttw__handle=self.ttw__handle, ttw__blob="")
 
     @property
     def is_closed(self) -> bool:
-        return ttw__native_net_closed(self.handle)
+        return ttw__native_net_closed(self.ttw__handle)
 
     ${async}def request(
         self,
@@ -454,37 +462,37 @@ class $cls:
         unfit = ttw__http_unfit(json)
         if unfit != "":
             raise ValueError(unfit)
-        shared = ttw__native_net_noted(self.handle, 0)
-        asked = ttw__httpx_params(ttw__native_net_noted(self.handle, 2), params)
+        shared = ttw__native_net_noted(self.ttw__handle, 0)
+        asked = ttw__httpx_params(ttw__native_net_noted(self.ttw__handle, 2), params)
         form, kind = ttw__httpx_form(data, files)
         if kind == "":
             prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, json, data, content, False)
         else:
             prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, None, None, form, False)
             prepared.headers = ttw__http_with(prepared.headers, "Content-Type", kind)
-        signer: HttpxDigestAuth | None = self.signer if auth is None else auth
+        signer: HttpxDigestAuth | None = self.ttw__signer if auth is None else auth
         name = method.upper()
-        login = "" if signer is None else signer.first(self.handle, name, prepared.url)
+        login = "" if signer is None else signer.ttw__first(self.ttw__handle, name, prepared.url)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
         jar = ttw__http_jar(cookies)
-        ttw__httpx_check(name, prepared.headers, self.jar + jar)
-        waits = ttw__httpx_waits(timeout, self.waits)
-        ttw__httpx_through(self.handle, prepared.url, self.proxy, self.trusted)
-        follow = ttw__http_flag(follow_redirects, self.follow)
-        raw = $await self.sent(name, prepared, jar, waits, follow)
-        login = "" if signer is None else signer.again(self.handle, name, prepared.url, raw)
+        ttw__httpx_check(name, prepared.headers, self.ttw__jar + jar)
+        waits = ttw__httpx_waits(timeout, self.ttw__waits)
+        ttw__httpx_through(self.ttw__handle, prepared.url, self.ttw__proxy, self.ttw__trusted)
+        follow = ttw__http_flag(follow_redirects, self.ttw__follow)
+        raw = $await self.ttw__sent(name, prepared, jar, waits, follow)
+        login = "" if signer is None else signer.ttw__again(self.ttw__handle, name, prepared.url, raw)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
-            ttw__httpx_check(name, prepared.headers, self.jar + jar)
-            raw = $await self.sent(name, prepared, jar, waits, follow)
+            ttw__httpx_check(name, prepared.headers, self.ttw__jar + jar)
+            raw = $await self.ttw__sent(name, prepared, jar, waits, follow)
         return ttw__httpx_response(raw)
 
-    ${async}def sent(
+    ${async}def ttw__sent(
         self, method: str, prepared: HttpPrepared, jar: str, waits: tuple[float, float], follow: bool
     ) -> HttpRaw:
         return $await ttw__http_$send(
-            self.handle,
+            self.ttw__handle,
             method,
             prepared.url,
             prepared.headers,
@@ -557,24 +565,24 @@ SENDING_VERB = r"""
 
 SYNC_CONTEXT = r"""
     def close(self) -> None:
-        ttw__native_net_close_client(self.handle)
+        ttw__native_net_close_client(self.ttw__handle)
 
     def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        ttw__native_net_close_client(self.handle)
+        ttw__native_net_close_client(self.ttw__handle)
 """
 
 ASYNC_CONTEXT = r"""
     async def aclose(self) -> None:
-        ttw__native_net_close_client(self.handle)
+        ttw__native_net_close_client(self.ttw__handle)
 
     async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
-        ttw__native_net_close_client(self.handle)
+        ttw__native_net_close_client(self.ttw__handle)
 """
 
 BODYLESS_FUNCTION = r"""

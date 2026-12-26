@@ -2,7 +2,7 @@ import ast
 
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
-from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NATIVES, SQLITE, H
+from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NAMES, NATIVES, SQLITE, H
 from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.types import COPY_RAISES, ClassRules
 
@@ -15,6 +15,7 @@ def add_connections(tree: ast.Module, given: Expansion) -> None:
 SQLITE3 = Library(
     name=MODULE,
     packages=(MODULE,),
+    writes=NAMES,
     natives=NATIVES,
     derived={
         calls.PACK: Derived(rows.pack, calls.packing(calls.PACK)),

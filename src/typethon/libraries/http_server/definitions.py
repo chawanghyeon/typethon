@@ -29,24 +29,24 @@ CLOSING: list[bool] = [True]
 
 class Connection:
     def __init__(self, number: int) -> None:
-        self.number: int = number
+        self.ttw__number: int = number
 
     def getpeername(self) -> tuple[str, int]:
-        return ttw__native_httpd_peer_host(self.number), ttw__native_httpd_peer_port(self.number)
+        return ttw__native_httpd_peer_host(self.ttw__number), ttw__native_httpd_peer_port(self.ttw__number)
 
     def settimeout(self, value: float) -> None:
-        ttw__native_httpd_patience(self.number, ttw__native_fs_sock_patience(value))
+        ttw__native_httpd_patience(self.ttw__number, ttw__native_fs_sock_patience(value))
 
 
 class SocketReader:
     def __init__(self, number: int) -> None:
-        self.number: int = number
+        self.ttw__number: int = number
 
     def read(self, size: int = -1) -> bytes:
-        return ttw__native_httpd_read(self.number, size, False)
+        return ttw__native_httpd_read(self.ttw__number, size, False)
 
     def readline(self, size: int = -1) -> bytes:
-        return ttw__native_httpd_read(self.number, size, True)
+        return ttw__native_httpd_read(self.ttw__number, size, True)
 
     def readlines(self) -> list[bytes]:
         return [line for line in self]
@@ -61,10 +61,10 @@ class SocketReader:
 
 class SocketWriter:
     def __init__(self, number: int) -> None:
-        self.number: int = number
+        self.ttw__number: int = number
 
     def write(self, b: bytes) -> int:
-        ttw__native_httpd_write(self.number, b)
+        ttw__native_httpd_write(self.ttw__number, b)
         return len(b)
 
     def writelines(self, lines: list[bytes]) -> None:
@@ -172,14 +172,14 @@ class BaseHTTPRequestHandler:
         self.connection: Connection = request
         self.client_address: tuple[str, int] = client_address
         self.server: HTTPServer = server
-        self.rfile: SocketReader = SocketReader(request.number)
-        self.wfile: SocketWriter = SocketWriter(request.number)
+        self.rfile: SocketReader = SocketReader(request.ttw__number)
+        self.wfile: SocketWriter = SocketWriter(request.ttw__number)
         self.raw_requestline: bytes = b""
         self.requestline: str = ""
         self.request_version: str = ""
         self.command: str = ""
         self.path: str = ""
-        self.headers: HTTPMessage = HTTPMessage([])
+        self.headers: HTTPMessage = HTTPMessage(ttw__held=[])
 
     @property
     def close_connection(self) -> bool:
@@ -204,7 +204,7 @@ class BaseHTTPRequestHandler:
         while not CLOSING[0]:
             self.handle_one_request()
 
-    def dispatch_to_do(self: inout[Self], command: str) -> bool:
+    def ttw__dispatch_to_do(self: inout[Self], command: str) -> bool:
         return command == ""
 
     def handle_one_request(self: inout[Self]) -> None:
@@ -221,7 +221,7 @@ class BaseHTTPRequestHandler:
                 return
             if not self.parse_request():
                 return
-            if not self.dispatch_to_do(self.command):
+            if not self.ttw__dispatch_to_do(self.command):
                 self.send_error(HTTPStatus.NOT_IMPLEMENTED, f"Unsupported method ({self.command!r})")
                 return
             self.wfile.flush()
@@ -229,16 +229,16 @@ class BaseHTTPRequestHandler:
             self.log_error("Request timed out: %s", repr(e))
             CLOSING[0] = True
 
-    def refuse_line(self: inout[Self], message: str) -> bool:
+    def ttw__refuse_line(self: inout[Self], message: str) -> bool:
         if HEADS_BAD_REQUESTS == 1:
             self.request_version = ""
         self.send_error(HTTPStatus.BAD_REQUEST, message)
         return False
 
-    def parse_version(self: inout[Self], version: str) -> bool:
+    def ttw__parse_version(self: inout[Self], version: str) -> bool:
         number = version_of(version)
         if number is None:
-            return self.refuse_line(f"Bad request version ({version!r})")
+            return self.ttw__refuse_line(f"Bad request version ({version!r})")
         if HEADS_BAD_REQUESTS == 1:
             self.request_version = version
         if number >= (1, 1) and self.protocol_version >= "HTTP/1.1":
@@ -258,35 +258,35 @@ class BaseHTTPRequestHandler:
         words = self.requestline.split()
         if len(words) == 0:
             return False
-        if len(words) >= 3 and not self.parse_version(words[-1]):
+        if len(words) >= 3 and not self.ttw__parse_version(words[-1]):
             return False
         if not 2 <= len(words) <= 3:
-            return self.refuse_line(f"Bad request syntax ({self.requestline!r})")
+            return self.ttw__refuse_line(f"Bad request syntax ({self.requestline!r})")
         if len(words) == 2 and words[0] != "GET":
-            return self.refuse_line(f"Bad HTTP/0.9 request type ({words[0]!r})")
+            return self.ttw__refuse_line(f"Bad HTTP/0.9 request type ({words[0]!r})")
         self.command = words[0]
         self.path = "/" + words[1].lstrip("/") if words[1].startswith("//") else words[1]
         if HEADS_BAD_REQUESTS == 1 and len(words) == 2:
-            self.headers = HTTPMessage([], True)
+            self.headers = HTTPMessage(ttw__held=[], ttw__bare=True)
             return True
-        return self.read_headers()
+        return self.ttw__read_headers()
 
-    def read_headers(self: inout[Self]) -> bool:
+    def ttw__read_headers(self: inout[Self]) -> bool:
         try:
-            self.headers = HTTPMessage(header_pairs(header_lines(self.rfile)))
+            self.headers = HTTPMessage(ttw__held=header_pairs(header_lines(self.rfile)))
         except HeadersTooLong as err:
             self.send_error(HTTPStatus.REQUEST_HEADER_FIELDS_TOO_LARGE, err.title, str(err))
             return False
-        return self.settle_connection()
+        return self.ttw__settle_connection()
 
-    def settle_connection(self: inout[Self]) -> bool:
-        kind = self.headers.get__text("Connection", "").lower()
+    def ttw__settle_connection(self: inout[Self]) -> bool:
+        kind = self.headers.ttw__get__text("Connection", "").lower()
         keeps = self.protocol_version >= "HTTP/1.1"
         if kind == "close":
             CLOSING[0] = True
         elif kind == "keep-alive" and keeps:
             CLOSING[0] = False
-        expect = self.headers.get__text("Expect", "").lower()
+        expect = self.headers.ttw__get__text("Expect", "").lower()
         if expect == "100-continue" and keeps and self.request_version >= "HTTP/1.1":
             return self.handle_expect_100()
         return True
@@ -395,7 +395,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
         super().__init__(request, client_address, server)
         self.directory: str = os.getcwd() if directory is None else directory
 
-    def dispatch_to_do(self: inout[Self], command: str) -> bool:
+    def ttw__dispatch_to_do(self: inout[Self], command: str) -> bool:
         if command == "GET":
             self.do_GET()
             return True
@@ -428,9 +428,9 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             if page == "":
                 return self.list_directory(path)
             path = page
-        return self.send_file(path)
+        return self.ttw__send_file(path)
 
-    def send_file(self, path: str) -> bytes | None:
+    def ttw__send_file(self, path: str) -> bytes | None:
         kind = self.guess_type(path)
         if path.endswith("/"):
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
@@ -513,18 +513,18 @@ class HTTPServer:
         self.RequestHandlerClass: Callable[[Connection, tuple[str, int], HTTPServer], BaseHTTPRequestHandler] = (
             RequestHandlerClass
         )
-        self.number: int = ttw__native_httpd_listen(server_address[0], server_address[1], 5)
+        self.ttw__number: int = ttw__native_httpd_listen(server_address[0], server_address[1], 5)
         self.server_address: tuple[str, int] = (
-            ttw__native_httpd_host(self.number),
-            ttw__native_httpd_port(self.number),
+            ttw__native_httpd_host(self.ttw__number),
+            ttw__native_httpd_port(self.ttw__number),
         )
         self.server_port: int = self.server_address[1]
 
     def fileno(self) -> int:
-        return self.number
+        return self.ttw__number
 
     def handle_request(self) -> None:
-        number = ttw__native_httpd_accept(self.number)
+        number = ttw__native_httpd_accept(self.ttw__number)
         call = Connection(number)
         try:
             handler = self.RequestHandlerClass(call, call.getpeername(), self)
@@ -546,7 +546,7 @@ class HTTPServer:
             self.handle_request()
 
     def server_close(self) -> None:
-        ttw__native_httpd_close(self.number)
+        ttw__native_httpd_close(self.ttw__number)
 
     def __enter__(self) -> Self:
         return self

@@ -12,11 +12,12 @@ from typethon.libraries.auth.password_prelude import HASHERS, SCHEMES
 from typethon.libraries.auth.password_prelude import LIBRARIES as PASSWORDS
 from typethon.libraries.auth.password_prelude import SHOWN as PASSWORD_NAMES
 from typethon.libraries.auth.password_prelude import SOURCES as PASSWORD_SOURCES
-from typethon.middle.natives import MADE, Library, built
+from typethon.middle.natives import Library, built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import display_items, int_literal, string_literal
 from typethon.syntax.imports import imports_by_name
+from typethon.syntax.made_names import MADE
 from typethon.syntax.new_nodes import called
 from typethon.syntax.statements import after_imports, assigned_name
 from typethon.syntax.walk import check_items, copied, visit_items
@@ -34,6 +35,7 @@ POSITIONAL_LIMIT = 4
 TYPE_IMPORT = "from typing import TypeVar"
 OWN_IMPORT = "from typethon import own"
 ADVICE = "typethon signs and verifies HS256, HS384 and HS512 only"
+HASHER_PARTS = {"Argon2Hasher": "argon", "BcryptHasher": "bcrypt"}
 HASHER_ADVICE = "`PasswordHash` takes a tuple of `Argon2Hasher()` and `BcryptHasher()`, or `PasswordHash.recommended()`"
 
 
@@ -195,9 +197,13 @@ class Rewriter(ImportedNames):
         if items is None or len(found) != len(items):
             raise error_at(node, Code.INVALID_ARGUMENTS, HASHER_ADVICE)
         order = [HASHERS[name] for name in found]
-        names = [placed(ast.Constant(order[i] if i < len(order) else ""), node) for i in range(2)]
-        made = [found.get(name) or called(name, [], node) for name in HASHERS]
-        return placed(ast.Call(node.func, [*names, *made], []), node)
+        given: dict[str, ast.expr] = {
+            name: placed(ast.Constant(order[i] if i < len(order) else ""), node)
+            for i, name in enumerate(("$first", "$second"))
+        }
+        given |= {f"${kind}": found.get(name) or called(name, [], node) for name, kind in HASHER_PARTS.items()}
+        keywords = [placed(ast.keyword(name, value), node) for name, value in given.items()]
+        return placed(ast.Call(node.func, [], keywords), node)
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
@@ -234,27 +240,6 @@ def provided(keys: Iterable[str]) -> dict[str, str]:
             if isinstance(node, ast.FunctionDef | ast.ClassDef) and not node.name.startswith(MADE):
                 found[node.name] = key
     return found
-
-
-def defined(body: list[ast.stmt]) -> dict[str, ast.stmt]:
-    found: dict[str, ast.stmt] = {}
-    for stmt in body:
-        if isinstance(stmt, ast.FunctionDef | ast.ClassDef):
-            found[stmt.name] = stmt
-        elif isinstance(stmt, ast.Assign):
-            found.update({t.id: stmt for t in stmt.targets if isinstance(t, ast.Name)})
-        elif (name := assigned_name(stmt)) is not None:
-            found[name] = stmt
-    return found
-
-
-def check_names(tree: ast.Module, keys: list[str], errors: Diagnostics) -> None:
-    known, taken = len(errors.found), provided(keys)
-    for name, stmt in defined(tree.body).items():
-        if name in taken:
-            message = f"`{name}` is a name of the `{taken[name]}` library the program imports; rename it"
-            errors.record(error_at(stmt, Code.NAME_CONFLICT, message))
-    errors.settle_after(known, tree)
 
 
 def needs_of(stmt: ast.stmt) -> set[str]:
@@ -297,7 +282,6 @@ def lower_auth(tree: ast.Module, errors: Diagnostics) -> bool:
     rewriter = Rewriter(imports, constants_of(tree))
     visit_items(tree, rewriter.visit, errors)
     keys = wanted(imports, rewriter)
-    check_names(tree, keys, errors)
     start = after_imports(tree.body)
     tree.body[start:start] = prelude(tree, keys, anchor)
     errors.shown.update(SHOWN)

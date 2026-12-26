@@ -102,7 +102,7 @@ def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
         if e.attr == CLASS_PATH:
             return class_path(cx, e, t)
         if t == JSONV:
-            return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "type_name", [value], t)[0]))
+            return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "$type_name", [value], t)[0]))
     return STR
 
 

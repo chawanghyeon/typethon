@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import CompileError, Note, error_at, help_only,
 from typethon.lowering.iterables import require_unread
 from typethon.lowering.lower import lower_function
 from typethon.middle.callables import callable_of, future_of_call, value_result
+from typethon.middle.library import MAPPING, MAYBE, SAME_CLASS, sibling_name
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import (
     BYTES,
@@ -62,9 +63,6 @@ from typethon.validate.annotation_names import is_callable
 from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.type_names import ABSTRACT
 
-MAPPING = "__mapping"
-SAME_CLASS = "__same"
-MAYBE = "__maybe"
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
 SIGNATURE = "a `Callable` lists its parameter types and its return type"
 SCANNED: dict[Type, Type] = {STR: STR, BYTES: INT}
@@ -218,7 +216,7 @@ def sibling_chosen(
     cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param], got: dict[str, Type]
 ) -> tuple[Func, Type | None]:
     given = cx.arguments.get(e, e.args)
-    siblings = {t: cx.funcs.get(f"{generic.name}{t}") for t in (MAPPING, SAME_CLASS, MAYBE)}
+    siblings = {t: cx.funcs.get(sibling_name(generic.name, t)) for t in (MAPPING, SAME_CLASS, MAYBE)}
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None

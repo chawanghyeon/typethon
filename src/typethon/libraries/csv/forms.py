@@ -103,7 +103,7 @@ def counted_readers(func: ast.AST) -> set[str]:
 
 
 def csv_function(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return called_method(part_of(module_named(CSV, at), "writer", at), name, args, at)
+    return called_method(part_of(module_named(CSV, at), "writer", at), f"${name}", args, at)
 
 
 def last_name(e: ast.expr | None) -> str:
@@ -184,7 +184,7 @@ class CsvForms(Transformer):
         self.generic_visit(node)
         if node.attr != "fieldnames" or not named(node.value, self.readers & self.counted):
             return node
-        return self.asked(node.value, "header", node)
+        return self.asked(node.value, "$header", node)
 
     def refuse_method(self, node: ast.Attribute, keyed: bool) -> None:
         if node.attr == "writeheader" and not keyed:
@@ -206,8 +206,8 @@ class CsvForms(Transformer):
         node.body, node.orelse = replaced_in(node.body, self), replaced_in(node.orelse, self)
         if not looped:
             return node
-        take = placed(ast.Assign([node.target], self.asked(reader, "following", reader)), node.target)
-        more = self.asked(copied(reader), "more", reader)
+        take = placed(ast.Assign([node.target], self.asked(reader, "$following", reader)), node.target)
+        more = self.asked(copied(reader), "$more", reader)
         return placed(ast.While(more, [take, *node.body], node.orelse), node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
@@ -238,9 +238,9 @@ class CsvForms(Transformer):
 
     def taken(self, node: ast.Call) -> ast.Call:
         if len(node.args) == 1:
-            return self.asked(node.args[0], "following", node)
+            return self.asked(node.args[0], "$following", node)
         if defaults_to_none(node):
-            return self.asked(node.args[0], "step", node)
+            return self.asked(node.args[0], "$step", node)
         message = "`next` of a `csv` reader takes `None` as its default"
         self.errors.unsupported(node, message, "write `next(reader, None)`")
         return node
@@ -312,7 +312,7 @@ class CsvForms(Transformer):
         return node
 
     def numbered(self, call: ast.Call) -> None:
-        func = part_of(call.func, "numbered", call.func)
+        func = part_of(call.func, "$numbered", call.func)
         write_as(func, call.func)
         call.func = func
 

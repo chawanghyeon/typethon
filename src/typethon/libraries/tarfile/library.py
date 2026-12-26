@@ -26,9 +26,9 @@ LIBRARY = Library(
     host={"NAMES_FILE": int(names_the_file())},
     same_as={name: ("io", name) for name in SHARED},
     variants={
-        f"{ARCHIVE}.addfile": (Variant(f"{ARCHIVE}.addfile_from", 1, "fileobj", Picked.GIVEN),),
+        f"{ARCHIVE}.addfile": (Variant(f"{ARCHIVE}.$addfile_from", 1, "fileobj", Picked.GIVEN),),
         **{
-            f"{ARCHIVE}.{name}": (Variant(f"{ARCHIVE}.{name}_info", 0, "member", Picked.TYPE, (INFO,)),)
+            f"{ARCHIVE}.{name}": (Variant(f"{ARCHIVE}.${name}_info", 0, "member", Picked.TYPE, (INFO,)),)
             for name in ("extract", "extractfile")
         },
     },

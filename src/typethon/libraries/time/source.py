@@ -16,53 +16,53 @@ class _time_struct_time:
             raise TypeError(f"time.struct_time() takes an at most 11-sequence ({n}-sequence given)")
         if n > 9:
             raise NotImplementedError("typethon takes the nine fields of a time.struct_time")
-        self.parts: tuple[int, ...] = sequence
-        self.zone: str | None = None
-        self.offset: int | None = None
+        self.ttw__parts: tuple[int, ...] = sequence
+        self.ttw__zone: str | None = None
+        self.ttw__offset: int | None = None
 
     @property
     def tm_year(self) -> int:
-        return self.parts[0]
+        return self.ttw__parts[0]
 
     @property
     def tm_mon(self) -> int:
-        return self.parts[1]
+        return self.ttw__parts[1]
 
     @property
     def tm_mday(self) -> int:
-        return self.parts[2]
+        return self.ttw__parts[2]
 
     @property
     def tm_hour(self) -> int:
-        return self.parts[3]
+        return self.ttw__parts[3]
 
     @property
     def tm_min(self) -> int:
-        return self.parts[4]
+        return self.ttw__parts[4]
 
     @property
     def tm_sec(self) -> int:
-        return self.parts[5]
+        return self.ttw__parts[5]
 
     @property
     def tm_wday(self) -> int:
-        return self.parts[6]
+        return self.ttw__parts[6]
 
     @property
     def tm_yday(self) -> int:
-        return self.parts[7]
+        return self.ttw__parts[7]
 
     @property
     def tm_isdst(self) -> int:
-        return self.parts[8]
+        return self.ttw__parts[8]
 
     @property
     def tm_zone(self) -> str | None:
-        return self.zone
+        return self.ttw__zone
 
     @property
     def tm_gmtoff(self) -> int | None:
-        return self.offset
+        return self.ttw__offset
 
     def __len__(self) -> int:
         return 9
@@ -71,23 +71,23 @@ class _time_struct_time:
         at = index + 9 if index < 0 else index
         if at < 0 or at > 8:
             raise IndexError("tuple index out of range")
-        return self.parts[at]
+        return self.ttw__parts[at]
 
     def __iter__(self) -> Iterator[int]:
         for i in range(9):
-            yield self.parts[i]
+            yield self.ttw__parts[i]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, _time_struct_time):
-            return self.parts == other.parts
+            return self.ttw__parts == other.ttw__parts
         return NotImplemented
 
     def __lt__(self, other: "_time_struct_time") -> bool:
-        return self.parts < other.parts
+        return self.ttw__parts < other.ttw__parts
 
     def __repr__(self) -> str:
         names = "year mon mday hour min sec wday yday isdst".split()
-        shown = [f"tm_{name}={self.parts[i]}" for i, name in enumerate(names)]
+        shown = [f"tm_{name}={self.ttw__parts[i]}" for i, name in enumerate(names)]
         return "time.struct_time(" + ", ".join(shown) + ")"
 """
 CLOCK = """
@@ -106,8 +106,8 @@ def _time_whole(secs: int | float | None) -> int:
 def _time_broken(secs: int, local: bool) -> _time_struct_time:
     ttw__native_tm_break(secs, local)
     made = _time_struct_time(tuple([ttw__native_tm_part(i) for i in range(9)]))
-    made.zone = ttw__native_tm_zone()
-    made.offset = ttw__native_tm_part(9)
+    made.ttw__zone = ttw__native_tm_zone()
+    made.ttw__offset = ttw__native_tm_part(9)
     return made
 
 
@@ -120,7 +120,7 @@ def _time_localtime(secs: int | float | None = None) -> _time_struct_time:
 
 
 def _time_given(t: _time_struct_time) -> list[int]:
-    parts = [t.parts[i] for i in range(9)]
+    parts = [t.ttw__parts[i] for i in range(9)]
     for n in parts:
         if n > 2147483647:
             raise OverflowError("signed integer is greater than maximum")
@@ -177,8 +177,8 @@ def _time_mktime(t: _time_struct_time) -> float:
 
 def _time_strftime(format: str, t: _time_struct_time) -> str:
     _time_put(_time_checked(t))
-    zone = t.zone
-    offset = 0 if t.offset is None else t.offset
+    zone = t.ttw__zone
+    offset = 0 if t.ttw__offset is None else t.ttw__offset
     return ttw__native_tm_format(format, "" if zone is None else zone, offset, zone is not None)
 
 
@@ -564,9 +564,9 @@ def _time_read(found: dict[str, str]) -> _time_struct_time:
     second = int(found.get("S", "0"))
     made = _time_struct_time((1900 if leap else year, month, day, hour, minute, second, wday, days, zone))
     if "Z" in found:
-        made.zone = found["Z"]
+        made.ttw__zone = found["Z"]
     if "z" in found:
-        made.offset = _time_offset(found["z"])
+        made.ttw__offset = _time_offset(found["z"])
     return made
 
 

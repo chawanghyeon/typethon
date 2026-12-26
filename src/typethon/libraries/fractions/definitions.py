@@ -15,33 +15,33 @@ class Fraction:
         numerator: int | float | str | Fraction = 0,
         denominator: int | Fraction | None = None,
         *,
-        coprime: bool = False,
+        ttw__coprime: bool = False,
     ) -> None:
-        top, bottom = ratio(numerator, denominator, coprime)
-        self.top: int = top
-        self.bottom: int = bottom
+        top, bottom = ratio(numerator, denominator, ttw__coprime)
+        self.ttw__top: int = top
+        self.ttw__bottom: int = bottom
 
     @property
     def numerator(self) -> int:
-        return self.top
+        return self.ttw__top
 
     @property
     def denominator(self) -> int:
-        return self.bottom
+        return self.ttw__bottom
 
     def as_integer_ratio(self) -> tuple[int, int]:
-        return self.top, self.bottom
+        return self.ttw__top, self.ttw__bottom
 
     def is_integer(self) -> bool:
-        return self.bottom == 1
+        return self.ttw__bottom == 1
 
     def limit_denominator(self, max_denominator: int = 1000000) -> Fraction:
         if max_denominator < 1:
             raise ValueError("max_denominator should be at least 1")
-        if self.bottom <= max_denominator:
-            return made(self.top, self.bottom)
+        if self.ttw__bottom <= max_denominator:
+            return made(self.ttw__top, self.ttw__bottom)
         p0, q0, p1, q1 = 0, 1, 1, 0
-        n, d = self.top, self.bottom
+        n, d = self.ttw__top, self.ttw__bottom
         while True:
             a = n // d
             q2 = q0 + a * q1
@@ -51,219 +51,224 @@ class Fraction:
             n, d = d, n - a * d
         k = (max_denominator - q0) // q1
         near = d * (q0 + k * q1)
-        if near <= self.bottom - near:
+        if near <= self.ttw__bottom - near:
             return made(p1, q1)
         return made(p0 + k * p1, q0 + k * q1)
 
-    def hash_value(self) -> int:
+    def ttw__hash_value(self) -> int:
         found = INFINITE
-        if self.bottom % MODULUS != 0:
-            found = times_mod(abs(self.top) % MODULUS, pow(self.bottom, -1, MODULUS))
-        if self.top < 0:
+        if self.ttw__bottom % MODULUS != 0:
+            found = times_mod(abs(self.ttw__top) % MODULUS, pow(self.ttw__bottom, -1, MODULUS))
+        if self.ttw__top < 0:
             found = -found
         return -2 if found == -1 else found
 
-    def plus(self, other: Fraction) -> Fraction:
-        g = math.gcd(self.bottom, other.bottom)
-        s = self.bottom // g
-        t = self.top * (other.bottom // g) + other.top * s
+    def ttw__plus(self, other: Fraction) -> Fraction:
+        g = math.gcd(self.ttw__bottom, other.ttw__bottom)
+        s = self.ttw__bottom // g
+        t = self.ttw__top * (other.ttw__bottom // g) + other.ttw__top * s
         shared = math.gcd(t, g)
-        return made(t // shared, s * (other.bottom // shared))
+        return made(t // shared, s * (other.ttw__bottom // shared))
 
-    def times(self, other: Fraction) -> Fraction:
-        g1 = math.gcd(self.top, other.bottom)
-        g2 = math.gcd(other.top, self.bottom)
-        return made((self.top // g1) * (other.top // g2), (self.bottom // g2) * (other.bottom // g1))
+    def ttw__times(self, other: Fraction) -> Fraction:
+        g1 = math.gcd(self.ttw__top, other.ttw__bottom)
+        g2 = math.gcd(other.ttw__top, self.ttw__bottom)
+        return made(
+            (self.ttw__top // g1) * (other.ttw__top // g2), (self.ttw__bottom // g2) * (other.ttw__bottom // g1)
+        )
 
-    def over(self, other: Fraction) -> Fraction:
-        if other.top == 0:
-            sign = 0 if self.top == 0 else -1 if self.top < 0 else 1
-            raise ZeroDivisionError(f"Fraction({other.bottom if PYTHON >= 312 else sign}, 0)")
-        if other.top < 0:
-            return self.times(made(-other.bottom, -other.top))
-        return self.times(made(other.bottom, other.top))
+    def ttw__over(self, other: Fraction) -> Fraction:
+        if other.ttw__top == 0:
+            sign = 0 if self.ttw__top == 0 else -1 if self.ttw__top < 0 else 1
+            raise ZeroDivisionError(f"Fraction({other.ttw__bottom if PYTHON >= 312 else sign}, 0)")
+        if other.ttw__top < 0:
+            return self.ttw__times(made(-other.ttw__bottom, -other.ttw__top))
+        return self.ttw__times(made(other.ttw__bottom, other.ttw__top))
 
-    def floor_over(self, other: Fraction) -> int:
-        return (self.top * other.bottom) // (self.bottom * other.top)
+    def ttw__floor_over(self, other: Fraction) -> int:
+        return (self.ttw__top * other.ttw__bottom) // (self.ttw__bottom * other.ttw__top)
 
-    def left_over(self, other: Fraction) -> Fraction:
-        return Fraction((self.top * other.bottom) % (other.top * self.bottom), self.bottom * other.bottom)
+    def ttw__left_over(self, other: Fraction) -> Fraction:
+        return Fraction(
+            (self.ttw__top * other.ttw__bottom) % (other.ttw__top * self.ttw__bottom),
+            self.ttw__bottom * other.ttw__bottom,
+        )
 
     def __add__(self, other: int | Fraction) -> Fraction:
-        return self.plus(as_fraction(other))
+        return self.ttw__plus(as_fraction(other))
 
     def __radd__(self, other: int | Fraction) -> Fraction:
-        return as_fraction(other).plus(self)
+        return as_fraction(other).ttw__plus(self)
 
-    def add_float(self, other: float) -> float:
+    def ttw__add_float(self, other: float) -> float:
         return float(self) + other
 
     def __sub__(self, other: int | Fraction) -> Fraction:
-        return self.plus(-as_fraction(other))
+        return self.ttw__plus(-as_fraction(other))
 
     def __rsub__(self, other: int | Fraction) -> Fraction:
-        return as_fraction(other).plus(-self)
+        return as_fraction(other).ttw__plus(-self)
 
-    def sub_float(self, other: float) -> float:
+    def ttw__sub_float(self, other: float) -> float:
         return float(self) - other
 
-    def rsub_float(self, other: float) -> float:
+    def ttw__rsub_float(self, other: float) -> float:
         return other - float(self)
 
     def __mul__(self, other: int | Fraction) -> Fraction:
-        return self.times(as_fraction(other))
+        return self.ttw__times(as_fraction(other))
 
     def __rmul__(self, other: int | Fraction) -> Fraction:
-        return as_fraction(other).times(self)
+        return as_fraction(other).ttw__times(self)
 
-    def mul_float(self, other: float) -> float:
+    def ttw__mul_float(self, other: float) -> float:
         return float(self) * other
 
     def __truediv__(self, other: int | Fraction) -> Fraction:
-        return self.over(as_fraction(other))
+        return self.ttw__over(as_fraction(other))
 
     def __rtruediv__(self, other: int | Fraction) -> Fraction:
-        return as_fraction(other).over(self)
+        return as_fraction(other).ttw__over(self)
 
-    def div_float(self, other: float) -> float:
+    def ttw__div_float(self, other: float) -> float:
         return float(self) / other
 
-    def rdiv_float(self, other: float) -> float:
+    def ttw__rdiv_float(self, other: float) -> float:
         return other / float(self)
 
     def __floordiv__(self, other: int | Fraction) -> int:
-        return self.floor_over(as_fraction(other))
+        return self.ttw__floor_over(as_fraction(other))
 
     def __rfloordiv__(self, other: int | Fraction) -> int:
-        return as_fraction(other).floor_over(self)
+        return as_fraction(other).ttw__floor_over(self)
 
-    def floor_float(self, other: float) -> float:
+    def ttw__floor_float(self, other: float) -> float:
         return float(self) // other
 
-    def rfloor_float(self, other: float) -> float:
+    def ttw__rfloor_float(self, other: float) -> float:
         return other // float(self)
 
     def __mod__(self, other: int | Fraction) -> Fraction:
-        return self.left_over(as_fraction(other))
+        return self.ttw__left_over(as_fraction(other))
 
     def __rmod__(self, other: int | Fraction) -> Fraction:
-        return as_fraction(other).left_over(self)
+        return as_fraction(other).ttw__left_over(self)
 
-    def mod_float(self, other: float) -> float:
+    def ttw__mod_float(self, other: float) -> float:
         return float(self) % other
 
-    def rmod_float(self, other: float) -> float:
+    def ttw__rmod_float(self, other: float) -> float:
         return other % float(self)
 
     def __divmod__(self, other: int | Fraction) -> tuple[int, Fraction]:
         by = as_fraction(other)
-        return self.floor_over(by), self.left_over(by)
+        return self.ttw__floor_over(by), self.ttw__left_over(by)
 
-    def divmod_float(self, other: float) -> tuple[float, float]:
+    def ttw__divmod_float(self, other: float) -> tuple[float, float]:
         return divmod(float(self), other)
 
     def __pow__(self, other: int) -> Fraction:
         if other >= 0:
-            return made(self.top**other, self.bottom**other)
-        if self.top == 0:
+            return made(self.ttw__top**other, self.ttw__bottom**other)
+        if self.ttw__top == 0:
             raise ZeroDivisionError("Fraction(1, 0)")
-        if self.top < 0:
-            return made((-self.bottom) ** -other, (-self.top) ** -other)
-        return made(self.bottom**-other, self.top**-other)
+        if self.ttw__top < 0:
+            return made((-self.ttw__bottom) ** -other, (-self.ttw__top) ** -other)
+        return made(self.ttw__bottom**-other, self.ttw__top**-other)
 
-    def pow_float(self, other: float) -> float:
+    def ttw__pow_float(self, other: float) -> float:
         return float(self) ** other
 
     def __neg__(self) -> Fraction:
-        return made(-self.top, self.bottom)
+        return made(-self.ttw__top, self.ttw__bottom)
 
     def __pos__(self) -> Fraction:
-        return made(self.top, self.bottom)
+        return made(self.ttw__top, self.ttw__bottom)
 
     def __abs__(self) -> Fraction:
-        return made(abs(self.top), self.bottom)
+        return made(abs(self.ttw__top), self.ttw__bottom)
 
     def __bool__(self) -> bool:
-        return self.top != 0
+        return self.ttw__top != 0
 
     def __int__(self) -> int:
-        return -(-self.top // self.bottom) if self.top < 0 else self.top // self.bottom
+        return -(-self.ttw__top // self.ttw__bottom) if self.ttw__top < 0 else self.ttw__top // self.ttw__bottom
 
     def __trunc__(self) -> int:
         return int(self)
 
     def __floor__(self) -> int:
-        return self.top // self.bottom
+        return self.ttw__top // self.ttw__bottom
 
     def __ceil__(self) -> int:
-        return -(-self.top // self.bottom)
+        return -(-self.ttw__top // self.ttw__bottom)
 
     def __float__(self) -> float:
-        return self.top / self.bottom
+        return self.ttw__top / self.ttw__bottom
 
     def __round__(self) -> int:
-        below, rest = divmod(self.top, self.bottom)
-        room = self.bottom - rest
+        below, rest = divmod(self.ttw__top, self.ttw__bottom)
+        room = self.ttw__bottom - rest
         if rest > room or (rest == room and below % 2 == 1):
             return below + 1
         return below
 
-    def round_to(self, ndigits: int) -> Fraction:
+    def ttw__round_to(self, ndigits: int) -> Fraction:
         shift = 10 ** abs(ndigits)
         if ndigits > 0:
-            return Fraction(round(self.times(made(shift, 1))), shift)
-        return made(round(self.over(made(shift, 1))) * shift, 1)
+            return Fraction(round(self.ttw__times(made(shift, 1))), shift)
+        return made(round(self.ttw__over(made(shift, 1))) * shift, 1)
 
     def __eq__(self, other: Fraction) -> bool:
-        return self.top == other.top and self.bottom == other.bottom
+        return self.ttw__top == other.ttw__top and self.ttw__bottom == other.ttw__bottom
 
-    def equals_int(self, other: int) -> bool:
-        return self.bottom == 1 and self.top == other
+    def ttw__equals_int(self, other: int) -> bool:
+        return self.ttw__bottom == 1 and self.ttw__top == other
 
-    def equals_float(self, other: float) -> bool:
-        return not math.isnan(other) and against(self.top, self.bottom, other) == 0
+    def ttw__equals_float(self, other: float) -> bool:
+        return not math.isnan(other) and against(self.ttw__top, self.ttw__bottom, other) == 0
 
     def __lt__(self, other: Fraction) -> bool:
-        return order(self.top, self.bottom, other.top, other.bottom) < 0
+        return order(self.ttw__top, self.ttw__bottom, other.ttw__top, other.ttw__bottom) < 0
 
-    def less_int(self, other: int) -> bool:
-        return order(self.top, self.bottom, other, 1) < 0
+    def ttw__less_int(self, other: int) -> bool:
+        return order(self.ttw__top, self.ttw__bottom, other, 1) < 0
 
-    def less_float(self, other: float) -> bool:
-        return not math.isnan(other) and against(self.top, self.bottom, other) < 0
+    def ttw__less_float(self, other: float) -> bool:
+        return not math.isnan(other) and against(self.ttw__top, self.ttw__bottom, other) < 0
 
     def __le__(self, other: Fraction) -> bool:
-        return order(self.top, self.bottom, other.top, other.bottom) <= 0
+        return order(self.ttw__top, self.ttw__bottom, other.ttw__top, other.ttw__bottom) <= 0
 
-    def most_int(self, other: int) -> bool:
-        return order(self.top, self.bottom, other, 1) <= 0
+    def ttw__most_int(self, other: int) -> bool:
+        return order(self.ttw__top, self.ttw__bottom, other, 1) <= 0
 
-    def most_float(self, other: float) -> bool:
-        return not math.isnan(other) and against(self.top, self.bottom, other) <= 0
+    def ttw__most_float(self, other: float) -> bool:
+        return not math.isnan(other) and against(self.ttw__top, self.ttw__bottom, other) <= 0
 
     def __gt__(self, other: Fraction) -> bool:
-        return order(self.top, self.bottom, other.top, other.bottom) > 0
+        return order(self.ttw__top, self.ttw__bottom, other.ttw__top, other.ttw__bottom) > 0
 
-    def more_int(self, other: int) -> bool:
-        return order(self.top, self.bottom, other, 1) > 0
+    def ttw__more_int(self, other: int) -> bool:
+        return order(self.ttw__top, self.ttw__bottom, other, 1) > 0
 
-    def more_float(self, other: float) -> bool:
-        return not math.isnan(other) and against(self.top, self.bottom, other) > 0
+    def ttw__more_float(self, other: float) -> bool:
+        return not math.isnan(other) and against(self.ttw__top, self.ttw__bottom, other) > 0
 
     def __ge__(self, other: Fraction) -> bool:
-        return order(self.top, self.bottom, other.top, other.bottom) >= 0
+        return order(self.ttw__top, self.ttw__bottom, other.ttw__top, other.ttw__bottom) >= 0
 
-    def least_int(self, other: int) -> bool:
-        return order(self.top, self.bottom, other, 1) >= 0
+    def ttw__least_int(self, other: int) -> bool:
+        return order(self.ttw__top, self.ttw__bottom, other, 1) >= 0
 
-    def least_float(self, other: float) -> bool:
-        return not math.isnan(other) and against(self.top, self.bottom, other) >= 0
+    def ttw__least_float(self, other: float) -> bool:
+        return not math.isnan(other) and against(self.ttw__top, self.ttw__bottom, other) >= 0
 
     def __str__(self) -> str:
-        return str(self.top) if self.bottom == 1 else f"{self.top}/{self.bottom}"
+        return str(self.ttw__top) if self.ttw__bottom == 1 else f"{self.ttw__top}/{self.ttw__bottom}"
 
     def __repr__(self) -> str:
-        return f"Fraction({self.top}, {self.bottom})"
+        return f"Fraction({self.ttw__top}, {self.ttw__bottom})"
 
     def __format__(self, format_spec: str) -> str:
         return formatted(self, format_spec)
@@ -274,13 +279,13 @@ def Fraction__from_float(f: int | float) -> Fraction:
 
 
 def made(top: int, bottom: int) -> Fraction:
-    return Fraction(top, bottom, coprime=True)
+    return Fraction(top, bottom, ttw__coprime=True)
 
 
 def as_fraction(x: int | Fraction) -> Fraction:
     if isinstance(x, int):
         return made(x, 1)
-    return made(x.top, x.bottom)
+    return made(x.ttw__top, x.ttw__bottom)
 
 
 def lowest(top: int, bottom: int) -> tuple[int, int]:
@@ -300,12 +305,12 @@ def ratio(
     if isinstance(numerator, int):
         top, under = numerator, 1
     elif isinstance(numerator, Fraction):
-        top, under = numerator.top, numerator.bottom
+        top, under = numerator.ttw__top, numerator.ttw__bottom
     else:
         raise TypeError("both arguments should be Rational instances")
     if isinstance(denominator, int):
         return (top, denominator) if coprime else lowest(top, denominator * under)
-    return lowest(top * denominator.bottom, denominator.top * under)
+    return lowest(top * denominator.ttw__bottom, denominator.ttw__top * under)
 
 
 def ratio_of(value: int | float | str | Fraction) -> tuple[int, int]:
@@ -314,7 +319,7 @@ def ratio_of(value: int | float | str | Fraction) -> tuple[int, int]:
     if isinstance(value, float):
         return value.as_integer_ratio()
     if isinstance(value, Fraction):
-        return value.top, value.bottom
+        return value.ttw__top, value.ttw__bottom
     found = parsed(value)
     if found is None:
         raise ValueError(f"Invalid literal for Fraction: {value!r}")
@@ -463,7 +468,7 @@ def increased(digits: str) -> str:
 
 
 def rounded(f: Fraction, places: int) -> str:
-    below, rest = divmod(abs(f.top), f.bottom)
+    below, rest = divmod(abs(f.ttw__top), f.ttw__bottom)
     digits = str(below)
     if places < 0:
         digits = digits.zfill(1 - places)
@@ -472,26 +477,26 @@ def rounded(f: Fraction, places: int) -> str:
         up = lost > half or (lost == half and (rest > 0 or odd(digits)))
         return increased(digits) if up else digits
     for _ in range(places):
-        digit, rest = tenfold(rest, f.bottom)
+        digit, rest = tenfold(rest, f.ttw__bottom)
         digits += str(digit)
-    room = f.bottom - rest
+    room = f.ttw__bottom - rest
     return increased(digits) if rest > room or (rest == room and odd(digits)) else digits
 
 
 def magnitude(f: Fraction) -> int:
-    below, rest = divmod(abs(f.top), f.bottom)
+    below, rest = divmod(abs(f.ttw__top), f.ttw__bottom)
     if below > 0:
         return len(str(below))
     size = 0
     while True:
-        digit, rest = tenfold(rest, f.bottom)
+        digit, rest = tenfold(rest, f.ttw__bottom)
         if digit > 0:
             return size
         size -= 1
 
 
 def figured(f: Fraction, figures: int) -> tuple[str, int]:
-    if f.top == 0:
+    if f.ttw__top == 0:
         return "0", 1 - figures
     size = magnitude(f)
     digits = rounded(f, figures - size).lstrip("0")
@@ -586,10 +591,10 @@ def formatted(f: Fraction, spec: str) -> str:
         raise TypeError("unsupported format string passed to Fraction.__format__")
     general = Layout(spec, True)
     if PYTHON >= 313 and general.valid(True):
-        body = grouped(str(abs(f.top)), general.group)
-        if f.bottom > 1 or general.alt != "":
-            body += "/" + grouped(str(f.bottom), general.group)
-        return general.padded(f.top < 0, body)
+        body = grouped(str(abs(f.ttw__top)), general.group)
+        if f.ttw__bottom > 1 or general.alt != "":
+            body += "/" + grouped(str(f.ttw__bottom), general.group)
+        return general.padded(f.ttw__top < 0, body)
     layout = Layout(spec, False)
     guessed = layout.align != "" and layout.zero != ""
     if not layout.valid(False) or guessed:
@@ -611,7 +616,7 @@ def styled(f: Fraction, layout: Layout) -> str:
         point = figures - 1 if scientific else -exponent
         tail = f"{'E' if kind in 'EG' else 'e'}{exponent + point:+03d}" if scientific else ""
     digits = digits.lstrip("0")
-    negative = f.top < 0 and (digits != "" or layout.unsigned == "")
+    negative = f.ttw__top < 0 and (digits != "" or layout.unsigned == "")
     return layout.padded(negative, laid_out(layout, digits.zfill(point + 1), point, tail, negative))
 
 

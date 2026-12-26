@@ -27,6 +27,7 @@ from typethon.validate.class_shape import constant
 
 CLASSES = {"Pattern": "RePattern", "Match": "ReMatch", "error": "ReError", "PatternError": "ReError"}
 MODES = {"match": 0, "fullmatch": 1, "search": 2}
+PID = "$pid"
 OF_BYTES = {"Pattern": "ReBytesPattern", "Match": "ReBytesMatch"}
 SHOWN = {found[kind]: f"re.{kind}" for kind in OF_BYTES for found in (CLASSES, OF_BYTES)}
 
@@ -60,7 +61,7 @@ class Rewriter(MatchCalls):
     def pattern_object(self, pid: int, at: ast.AST) -> ast.Call:
         of_bytes = self.registry.of_bytes(pid)
         self.run_time.objects = self.run_time.objects or not of_bytes
-        return called((OF_BYTES if of_bytes else CLASSES)["Pattern"], [self.number(pid, at)], at)
+        return called((OF_BYTES if of_bytes else CLASSES)["Pattern"], [], at, **{PID: self.number(pid, at)})
 
     def given(self, args: dict[str, ast.expr], key: str, default: int, at: ast.AST) -> ast.expr:
         return self.expression(args[key]) if key in args else self.number(default, at)

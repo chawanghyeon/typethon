@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from support.native import both
+from support.native import both, build_extension, run_importing
 
 PATTERNS = """import re
 
@@ -75,3 +75,64 @@ SMALLEST_CALLS = "import mod\nprint(mod.least(1, 5, 9), mod.least(9, 5, 1))\n"
 def test_a_module_exports_only_what_its_source_defines(module: str, calls: str, tmp_path: Path) -> None:
     got, want = both(tmp_path, module, calls)
     assert got == want
+
+
+HIDDEN = """import io
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+
+
+class Site(BaseModel):
+    url: str
+    note: str | None = None
+
+    def given(self) -> list[str]:
+        return sorted(self.model_fields_set)
+
+
+class Kept(io.StringIO):
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+
+@dataclass(frozen=True)
+class Spot:
+    x: int
+    y: str
+
+
+def make(text: str) -> Site:
+    return Site.model_validate_json(text)
+"""
+HIDDEN_CALLS = """import copy, pickle, mod
+
+site = mod.make('{"url": "a"}')
+print(site, site.given(), [name for name in dir(site) if "$" in name])
+print(copy.copy(site).given(), copy.deepcopy(site).given(), pickle.loads(pickle.dumps(site)).given())
+print(copy.copy(mod.Spot(1, "a")), pickle.loads(pickle.dumps(mod.Spot(2, "b"))))
+kept = mod.Kept()
+kept.write("ab")
+print(kept.getvalue(), kept.lines, [name for name in dir(kept) if "$" in name])
+"""
+
+
+def test_a_hidden_field_stays_inside_the_module_and_a_copy_keeps_it(tmp_path: Path) -> None:
+    got, want = both(tmp_path, HIDDEN, HIDDEN_CALLS)
+    assert got == want
+
+
+def test_python_neither_gives_nor_copies_a_hidden_field(tmp_path: Path) -> None:
+    build_extension(HIDDEN, tmp_path)
+    calls = """import copy, mod
+for call in (lambda: copy.copy(mod.Kept()), lambda: mod.Site(url="a", **{"$model_given": 7})):
+    try:
+        call()
+    except TypeError as e:
+        print(e)
+"""
+    assert run_importing(calls, tmp_path).stdout.splitlines() == [
+        "cannot pickle 'Kept' object",
+        "Site.__init__() got an unexpected keyword argument '$model_given'",
+    ]

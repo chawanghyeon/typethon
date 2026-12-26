@@ -53,7 +53,7 @@ def value_tree(call: DerivedCall, trees: Trees, prefix: str) -> CText:
         else f"{TREE} made = {trees.maker(t)}({value}, &objects); tt_tree_deep(&made, line);"
     )
     failed = f"if (tt_unwinding) {{ tt_drop_JsonTree(&made); return {zero(target)}; }}"
-    result = f"{ctype(JSONV)} r = {{.f_tree = made, .f_objects = objects}}; return {kept};"
+    result = f"{ctype(JSONV)} r = {{.f_$tree = made, .f_$objects = objects}}; return {kept};"
     head = f"static {ctype(target)} {name}({param + ', ' if param else ''}int line)"
     text = f"{head} {{ (void)line; bool objects = false; {made} {failed} {result} }}"
     call_text = f"{name}({', '.join([*call.args, str(call.line)])})"
@@ -85,7 +85,7 @@ def filled(t: Type, elem: Type, kind: str, each: str) -> str:
 
 def takers(t: Type) -> list[str]:
     if t == JSONV:
-        return [take_def(t, f"*out = ({ctype(t)}){{.f_tree = tt_copy_JsonTree(v)}}; return true;")]
+        return [take_def(t, f"*out = ({ctype(t)}){{.f_$tree = tt_copy_JsonTree(v)}}; return true;")]
     if t in READ:
         test, value = READ[t]
         return [take_def(t, f"if (!({test})) return false; *out = {value}; return true;")]
@@ -108,13 +108,13 @@ def takers(t: Type) -> list[str]:
 
 
 def loaded(t: Type) -> str:
-    return f"{model_loader(t)}(NULL, &v->f_tree, v->f_objects, line)"
+    return f"{model_loader(t)}(NULL, &v->f_$tree, v->f_$objects, line)"
 
 
 def taken(t: Type) -> str:
     if not plain(t):
         return f"{ctype(t)} r = {loaded(t)};"
-    return f"{ctype(t)} r; if (v->f_objects || !{taker(t)}(&v->f_tree, &r)) r = {loaded(t)};"
+    return f"{ctype(t)} r; if (v->f_$objects || !{taker(t)}(&v->f_$tree, &r)) r = {loaded(t)};"
 
 
 def from_any(name: str, t: Type) -> str:
@@ -125,7 +125,7 @@ def opened(name: str, t: Type) -> str:
     items = "r.vals" if isinstance(t, DictT) else "r"
     marked = (
         f"for (int64_t i = 0; i < {items}.len; i++) {{ {ctype(JSONV)} *item = &{items}.data[i]; "
-        "item->f_shared = tt_any_nested(&item->f_tree); }"
+        "item->f_$shared = tt_any_nested(&item->f_$tree); }"
     )
     head = f"static {ctype(t)} {name}({ctype(JSONV)} *v, int line)"
     return f"{head} {{ {taken(t)} {marked} return r; }}"
@@ -141,7 +141,7 @@ def read(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CTe
 
 
 def kept(call: DerivedCall) -> CText:
-    copied = f"{ctype(JSONV)} r = tt_copy_{mangle(JSONV)}(v); r.f_shared = tt_any_nested(&r.f_tree); return r;"
+    copied = f"{ctype(JSONV)} r = tt_copy_{mangle(JSONV)}(v); r.f_$shared = tt_any_nested(&r.f_$tree); return r;"
     return CText(
         f"tt_any_kept({call.args[0]})", (f"static {ctype(JSONV)} tt_any_kept({ctype(JSONV)} *v) {{ {copied} }}",)
     )
@@ -171,7 +171,7 @@ def dumps(call: DerivedCall) -> CText:
 def loads(call: DerivedCall) -> CText:
     t = call.result
     [text] = call.args
-    given = f"NULL, &({text})->f_tree, ({text})->f_objects" if call.types[0] == JSONV else f"{text}, NULL, false"
+    given = f"NULL, &({text})->f_$tree, ({text})->f_$objects" if call.types[0] == JSONV else f"{text}, NULL, false"
     return CText(f"{model_loader(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 

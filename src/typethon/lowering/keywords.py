@@ -9,6 +9,7 @@ from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_
 from typethon.middle.types import ListT, TupleT, Type
 from typethon.syntax.arguments import Bound, Mismatch, MismatchKind, Parameters, bind, missing_argument
 from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.made_names import MARK
 from typethon.syntax.new_nodes import called, called_method, conjunction, constant_list, loaded, store_name
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import walk
@@ -97,6 +98,10 @@ def parameters_of(params: list[Param]) -> Parameters:
 
 
 def mismatch_error(e: ast.Call, wanted: Parameters, found: Mismatch, what: str) -> CompileError:
+    if any(name.startswith(MARK) for name in wanted.required):
+        message = f"a program does not make {what} itself; its library returns one"
+        help_text = help_only("call the function of the library that returns one")
+        return error_at(e, Code.INVALID_ARGUMENTS, message, help_text)
     if found.kind is MismatchKind.TOO_MANY:
         message = f"{what} takes {len(wanted.by_position)} positional argument(s), got {len(e.args)}"
         return error_at(found.at, Code.INVALID_ARGUMENTS, message, help_only("pass the rest by keyword"))

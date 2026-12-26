@@ -128,7 +128,7 @@ def file_value(t: Type, item: str, into: str) -> str:
         f"if (!{item}->is_file) tt_web_not_file(&c->errors, &at, &{item}->text); else {{ "
         f"{into}.f_filename = ({text}){{true, tt_copy_str(&{item}->filename)}}; "
         f"if ({item}->has_type) {into}.f_content_type = ({text}){{true, tt_copy_str(&{item}->content_type)}}; "
-        f"{into}.f_data = tt_web_file_bytes({item}); }}"
+        f"{into}.f_$data = tt_web_file_bytes({item}); }}"
     )
 
 

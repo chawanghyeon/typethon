@@ -289,11 +289,13 @@ class Reading:
 
 
 class SectionProxy:
-    def __init__(self, name: str, names: own[list[str]], raw: own[dict[str, str]], cooked: bool) -> None:
-        self.name: str = name
-        self.names: list[str] = names
-        self.raw: dict[str, str] = raw
-        self.cooked: bool = cooked
+    def __init__(
+        self, *, ttw__name: str, ttw__names: own[list[str]], ttw__raw: own[dict[str, str]], ttw__cooked: bool
+    ) -> None:
+        self.name: str = ttw__name
+        self.ttw__names: list[str] = ttw__names
+        self.ttw__raw: dict[str, str] = ttw__raw
+        self.ttw__cooked: bool = ttw__cooked
 
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
@@ -302,23 +304,23 @@ class SectionProxy:
         return found
 
     def __contains__(self, key: str) -> bool:
-        return key.lower() in self.raw
+        return key.lower() in self.ttw__raw
 
     def __len__(self) -> int:
-        return len(self.names)
+        return len(self.ttw__names)
 
     def __iter__(self) -> Iterator[str]:
-        for key in self.names:
+        for key in self.ttw__names:
             yield key
 
     def get(self, option: str, fallback: str | None = None, *, raw: bool = False) -> str | None:
         key = option.lower()
-        if key not in self.raw:
+        if key not in self.ttw__raw:
             return fallback
-        text = self.raw[key]
-        if raw or not self.cooked:
+        text = self.ttw__raw[key]
+        if raw or not self.ttw__cooked:
             return text
-        return expand_value(self.name, key, text, text, self.raw)
+        return expand_value(self.name, key, text, text, self.ttw__raw)
 
     def getint(self, option: str, fallback: int | None = None, *, raw: bool = False) -> int | None:
         text = self.get(option, None, raw=raw)
@@ -339,11 +341,11 @@ class SectionProxy:
         return to_boolean(text)
 
     def keys(self) -> list[str]:
-        return list(self.names)
+        return list(self.ttw__names)
 
     def values(self) -> list[str]:
         out: list[str] = []
-        for key in self.names:
+        for key in self.ttw__names:
             found = self.get(key)
             if found is not None:
                 out.append(found)
@@ -351,7 +353,7 @@ class SectionProxy:
 
     def items(self) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
-        for key in self.names:
+        for key in self.ttw__names:
             found = self.get(key)
             if found is not None:
                 out.append((key, found))
@@ -367,88 +369,88 @@ class RawConfigParser:
         empty_lines_in_values: bool = True,
         default_section: str = DEFAULTSECT,
         inline_comment_prefixes: tuple[str, ...] | None = None,
-        expands: bool = True,
+        ttw__expands: bool = True,
     ) -> None:
-        self.expands: bool = expands
-        self.data: dict[str, dict[str, str]] = {}
-        self.base: dict[str, str] = {}
+        self.ttw__expands: bool = ttw__expands
+        self.ttw__data: dict[str, dict[str, str]] = {}
+        self.ttw__base: dict[str, str] = {}
         self.default_section: str = default_section
-        self.strict: bool = strict
-        self.empty_lines: bool = empty_lines_in_values
-        self.inline: list[str] = []
+        self.ttw__strict: bool = strict
+        self.ttw__empty_lines: bool = empty_lines_in_values
+        self.ttw__inline: list[str] = []
         if inline_comment_prefixes is not None:
-            self.inline = list(inline_comment_prefixes)
+            self.ttw__inline = list(inline_comment_prefixes)
         if defaults is not None:
             for key in defaults:
-                self.base[key.lower()] = defaults[key]
+                self.ttw__base[key.lower()] = defaults[key]
 
-    def cooked(self) -> bool:
+    def ttw__cooked(self) -> bool:
         return False
 
     def optionxform(self, optionstr: str) -> str:
         return optionstr.lower()
 
     def defaults(self) -> dict[str, str]:
-        return self.base.copy()
+        return self.ttw__base.copy()
 
     def sections(self) -> list[str]:
-        return [name for name in self.data]
+        return [name for name in self.ttw__data]
 
     def add_section(self: inout[Self], section: str) -> None:
         if section == self.default_section:
             raise ValueError(f"Invalid section name: {section!r}")
-        if section in self.data:
+        if section in self.ttw__data:
             raise DuplicateSectionError(section)
-        self.data[section] = {}
+        self.ttw__data[section] = {}
 
     def has_section(self, section: str) -> bool:
-        return section in self.data
+        return section in self.ttw__data
 
     def options(self, section: str) -> list[str]:
-        if section not in self.data:
+        if section not in self.ttw__data:
             raise NoSectionError(section)
-        names = [key for key in self.data[section]]
-        for key in self.base:
-            if key not in self.data[section]:
+        names = [key for key in self.ttw__data[section]]
+        for key in self.ttw__base:
+            if key not in self.ttw__data[section]:
                 names.append(key)
         return names
 
-    def unified(self, section: str, vars: dict[str, str] | None) -> dict[str, str]:
+    def ttw__unified(self, section: str, vars: dict[str, str] | None) -> dict[str, str]:
         merged: dict[str, str] = {}
-        for key in self.base:
-            merged[key] = self.base[key]
-        if section in self.data:
-            for key in self.data[section]:
-                merged[key] = self.data[section][key]
+        for key in self.ttw__base:
+            merged[key] = self.ttw__base[key]
+        if section in self.ttw__data:
+            for key in self.ttw__data[section]:
+                merged[key] = self.ttw__data[section][key]
         if vars is not None:
             for key in vars:
                 merged[self.optionxform(key)] = vars[key]
         return merged
 
-    def raw_of(self, section: str, option: str, fallback: str) -> str:
-        if section in self.data and option in self.data[section]:
-            return self.data[section][option]
-        if option in self.base:
-            return self.base[option]
+    def ttw__raw_of(self, section: str, option: str, fallback: str) -> str:
+        if section in self.ttw__data and option in self.ttw__data[section]:
+            return self.ttw__data[section][option]
+        if option in self.ttw__base:
+            return self.ttw__base[option]
         return fallback
 
     def get(
         self, section: str, option: str, *, raw: bool = False, vars: dict[str, str] | None = None, fallback: str = UNSET
     ) -> str:
-        if section != self.default_section and section not in self.data:
+        if section != self.default_section and section not in self.ttw__data:
             if fallback != UNSET:
                 return fallback
             raise NoSectionError(section)
-        values = self.unified(section, vars)
+        values = self.ttw__unified(section, vars)
         key = self.optionxform(option)
         if key not in values:
             if fallback != UNSET:
                 return fallback
             raise NoOptionError(key, section)
         text = values[key]
-        if raw or not self.cooked():
+        if raw or not self.ttw__cooked():
             return text
-        return expand_value(section, key, text, self.raw_of(section, key, text), values)
+        return expand_value(section, key, text, self.ttw__raw_of(section, key, text), values)
 
     def getint(
         self,
@@ -503,11 +505,11 @@ class RawConfigParser:
 
     def items(self, section: str, raw: bool = False, vars: dict[str, str] | None = None) -> list[tuple[str, str]]:
         merged: dict[str, str] = {}
-        for key in self.base:
-            merged[key] = self.base[key]
-        if section in self.data:
-            for key in self.data[section]:
-                merged[key] = self.data[section][key]
+        for key in self.ttw__base:
+            merged[key] = self.ttw__base[key]
+        if section in self.ttw__data:
+            for key in self.ttw__data[section]:
+                merged[key] = self.ttw__data[section][key]
         elif section != self.default_section:
             raise NoSectionError(section)
         keys = [key for key in merged]
@@ -517,89 +519,91 @@ class RawConfigParser:
         out: list[tuple[str, str]] = []
         for key in keys:
             text = merged[key]
-            if not raw and self.cooked():
-                text = expand_value(section, key, text, self.raw_of(section, key, text), merged)
+            if not raw and self.ttw__cooked():
+                text = expand_value(section, key, text, self.ttw__raw_of(section, key, text), merged)
             out.append((key, text))
         return out
 
     def has_option(self, section: str, option: str) -> bool:
         key = self.optionxform(option)
         if section == "" or section == self.default_section:
-            return key in self.base
-        if section not in self.data:
+            return key in self.ttw__base
+        if section not in self.ttw__data:
             return False
-        return key in self.data[section] or key in self.base
+        return key in self.ttw__data[section] or key in self.ttw__base
 
-    def put(self: inout[Self], section: str, option: str, value: str) -> None:
+    def ttw__put(self: inout[Self], section: str, option: str, value: str) -> None:
         if section == self.default_section:
-            self.base[option] = value
+            self.ttw__base[option] = value
         else:
-            self.data[section][option] = value
+            self.ttw__data[section][option] = value
 
     def set(self: inout[Self], section: str, option: str, value: str = "") -> None:
-        if self.cooked() and value != "":
+        if self.ttw__cooked() and value != "":
             check_interpolation(value)
         if section == "" or section == self.default_section:
-            self.base[self.optionxform(option)] = value
-        elif section in self.data:
-            self.data[section][self.optionxform(option)] = value
+            self.ttw__base[self.optionxform(option)] = value
+        elif section in self.ttw__data:
+            self.ttw__data[section][self.optionxform(option)] = value
         else:
             raise NoSectionError(section)
 
     def remove_option(self: inout[Self], section: str, option: str) -> bool:
         key = self.optionxform(option)
         if section == "" or section == self.default_section:
-            existed = key in self.base
+            existed = key in self.ttw__base
             if existed:
-                del self.base[key]
+                del self.ttw__base[key]
             return existed
-        if section not in self.data:
+        if section not in self.ttw__data:
             raise NoSectionError(section)
-        existed = key in self.data[section]
+        existed = key in self.ttw__data[section]
         if existed:
-            del self.data[section][key]
+            del self.ttw__data[section][key]
         return existed
 
     def remove_section(self: inout[Self], section: str) -> bool:
-        existed = section in self.data
+        existed = section in self.ttw__data
         if existed:
-            del self.data[section]
+            del self.ttw__data[section]
         return existed
 
-    def proxy(self, name: str) -> SectionProxy:
-        names = list(self.base)
+    def ttw__proxy(self, name: str) -> SectionProxy:
+        names = list(self.ttw__base)
         if name != self.default_section:
             names = self.options(name)
-        return SectionProxy(name, names, self.unified(name, None), self.cooked())
+        return SectionProxy(
+            ttw__name=name, ttw__names=names, ttw__raw=self.ttw__unified(name, None), ttw__cooked=self.ttw__cooked()
+        )
 
     def __getitem__(self, key: str) -> SectionProxy:
-        if key != self.default_section and key not in self.data:
+        if key != self.default_section and key not in self.ttw__data:
             raise KeyError(key)
-        return self.proxy(key)
+        return self.ttw__proxy(key)
 
     def __setitem__(self: inout[Self], key: str, value: own[dict[str, str]]) -> None:
         if key == self.default_section:
-            self.base.clear()
-        elif key in self.data:
-            self.data[key].clear()
+            self.ttw__base.clear()
+        elif key in self.ttw__data:
+            self.ttw__data[key].clear()
         self.read_dict({key: value})
 
     def __delitem__(self: inout[Self], key: str) -> None:
         if key == self.default_section:
             raise ValueError("Cannot remove the default section.")
-        if key not in self.data:
+        if key not in self.ttw__data:
             raise KeyError(key)
-        del self.data[key]
+        del self.ttw__data[key]
 
     def __contains__(self, key: str) -> bool:
-        return key == self.default_section or key in self.data
+        return key == self.default_section or key in self.ttw__data
 
     def __len__(self) -> int:
-        return len(self.data) + 1
+        return len(self.ttw__data) + 1
 
     def __iter__(self) -> Iterator[str]:
         yield self.default_section
-        for name in self.data:
+        for name in self.ttw__data:
             yield name
 
     def read(self: inout[Self], filenames: str | list[str], encoding: str | None = None) -> list[str]:
@@ -615,16 +619,16 @@ class RawConfigParser:
                     text = fp.read()
             except OSError:
                 continue
-            self.parse(lines_of(text), filename)
+            self.ttw__parse(lines_of(text), filename)
             done.append(filename)
         return done
 
     def read_file(self: inout[Self], f: inout[TextIO], source: str | None = None) -> None:
         shown = name_of(f) if source is None else source
-        self.parse(lines_of(f.read()), shown)
+        self.ttw__parse(lines_of(f.read()), shown)
 
     def read_string(self: inout[Self], string: str, source: str = "<string>") -> None:
-        self.parse(lines_of(string), source)
+        self.ttw__parse(lines_of(string), source)
 
     def read_dict(self: inout[Self], dictionary: dict[str, dict[str, str]], source: str = "<dict>") -> None:
         added: set[str] = set()
@@ -632,35 +636,35 @@ class RawConfigParser:
             try:
                 self.add_section(section)
             except (DuplicateSectionError, ValueError):
-                if self.strict and section in added:
+                if self.ttw__strict and section in added:
                     raise
             added.add(section)
             for name in dictionary[section]:
                 key = self.optionxform(name)
-                if self.strict and section + SEPARATOR + key in added:
+                if self.ttw__strict and section + SEPARATOR + key in added:
                     raise DuplicateOptionError(section, key, source)
                 added.add(section + SEPARATOR + key)
                 self.set(section, key, dictionary[section][name])
 
-    def join_pending(self: inout[Self], rd: Reading) -> None:
+    def ttw__join_pending(self: inout[Self], rd: Reading) -> None:
         for at in rd.pending:
             joined = "\n".join(rd.pending[at]).rstrip()
             section = rd.owners[at]
-            self.put(section, at[len(section) + 1 :], joined)
+            self.ttw__put(section, at[len(section) + 1 :], joined)
 
-    def parse(self: inout[Self], lines: list[str], fpname: str) -> None:
+    def ttw__parse(self: inout[Self], lines: list[str], fpname: str) -> None:
         rd = Reading(fpname)
         try:
-            self.scan(lines, rd)
+            self.ttw__scan(lines, rd)
         finally:
-            self.join_pending(rd)
+            self.ttw__join_pending(rd)
         if len(rd.problems) > 0:
             error = ParsingError(rd.source)
             for lineno, line in rd.problems:
                 error.append(lineno, line)
             raise error
 
-    def scan(self: inout[Self], lines: list[str], rd: inout[Reading]) -> None:
+    def ttw__scan(self: inout[Self], lines: list[str], rd: inout[Reading]) -> None:
         sectname = ""
         in_section = False
         optname = ""
@@ -668,10 +672,10 @@ class RawConfigParser:
         indent_level = 0
         for line in lines:
             lineno += 1
-            value, plain = visible(line, self.inline)
+            value, plain = visible(line, self.ttw__inline)
             at = sectname + SEPARATOR + optname
             if value == "":
-                if self.empty_lines:
+                if self.ttw__empty_lines:
                     if plain and in_section and optname != "":
                         rd.pending[at].append("")
                 else:
@@ -686,25 +690,25 @@ class RawConfigParser:
             if close >= 0:
                 sectname = value[1:close]
                 in_section = True
-                self.enter_section(rd, sectname, lineno)
+                self.ttw__enter_section(rd, sectname, lineno)
                 optname = ""
             elif not in_section:
                 raise MissingSectionHeaderError(rd.source, lineno, line)
             else:
-                optname = self.option_line(rd, sectname, optname, value, lineno)
+                optname = self.ttw__option_line(rd, sectname, optname, value, lineno)
                 if delimiter_at(value) <= 0:
                     rd.problems.append((lineno, repr(line)))
 
-    def enter_section(self: inout[Self], rd: inout[Reading], sectname: str, lineno: int) -> None:
-        if sectname in self.data:
-            if self.strict and "s" + sectname in rd.added:
+    def ttw__enter_section(self: inout[Self], rd: inout[Reading], sectname: str, lineno: int) -> None:
+        if sectname in self.ttw__data:
+            if self.ttw__strict and "s" + sectname in rd.added:
                 raise DuplicateSectionError(sectname, rd.source, lineno)
             rd.added.add("s" + sectname)
         elif sectname != self.default_section:
-            self.data[sectname] = {}
+            self.ttw__data[sectname] = {}
             rd.added.add("s" + sectname)
 
-    def option_line(
+    def ttw__option_line(
         self: inout[Self], rd: inout[Reading], sectname: str, previous: str, value: str, lineno: int
     ) -> str:
         delim = delimiter_at(value)
@@ -712,25 +716,25 @@ class RawConfigParser:
             return previous
         name = self.optionxform(value[:delim].rstrip())
         key = "o" + sectname + SEPARATOR + name
-        if self.strict and key in rd.added:
+        if self.ttw__strict and key in rd.added:
             raise DuplicateOptionError(sectname, name, rd.source, lineno)
         rd.added.add(key)
         at = sectname + SEPARATOR + name
-        self.put(sectname, name, "")
+        self.ttw__put(sectname, name, "")
         rd.pending[at] = [value[delim + 1 :].strip()]
         rd.owners[at] = sectname
         return name
 
-    def format_ini(self, space_around_delimiters: bool = True) -> str:
+    def ttw__format_ini(self, space_around_delimiters: bool = True) -> str:
         delimiter = " = " if space_around_delimiters else "="
         out: list[str] = []
-        if len(self.base) > 0:
-            self.format_section(out, self.default_section, self.base, delimiter)
-        for name in self.data:
-            self.format_section(out, name, self.data[name], delimiter)
+        if len(self.ttw__base) > 0:
+            self.ttw__format_section(out, self.default_section, self.ttw__base, delimiter)
+        for name in self.ttw__data:
+            self.ttw__format_section(out, name, self.ttw__data[name], delimiter)
         return "".join(out)
 
-    def format_section(self, out: inout[list[str]], name: str, items: dict[str, str], delimiter: str) -> None:
+    def ttw__format_section(self, out: inout[list[str]], name: str, items: dict[str, str], delimiter: str) -> None:
         out.append(f"[{name}]\n")
         for key in items:
             text = items[key].replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n\t")
@@ -739,8 +743,8 @@ class RawConfigParser:
 
 
 class ConfigParser(RawConfigParser):
-    def cooked(self) -> bool:
-        return self.expands
+    def ttw__cooked(self) -> bool:
+        return self.ttw__expands
 
 
 __all__ = [

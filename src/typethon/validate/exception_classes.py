@@ -9,6 +9,7 @@ from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import impure, named, string_literal
+from typethon.syntax.made_names import parsed
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import Transformer, copied, walk
@@ -228,7 +229,7 @@ def stored(receiver: str, texts: dict[str, ast.expr], at: ast.AST) -> list[ast.s
 def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.FunctionDef:
     params = ", ".join(f"{name}: str = ''" for name in hidden)
     lines = [f"def __init__(self, {params}) -> None:", *(f"    self.{name}: str = {name}" for name in hidden)]
-    [made] = ast.parse("\n".join(lines)).body
+    [made] = parsed("\n".join(lines)).body
     assert isinstance(made, ast.FunctionDef)
     vars(made)[ANY_ARGUMENTS] = True
     for part in walk(made):

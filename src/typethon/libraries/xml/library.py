@@ -71,9 +71,9 @@ ELEMENT_TREE = Library(
         **by_type("parse__text", "parse__bytes", "text", BYTES),
         **by_type("dump", "dump__tree", "elem", ClassT(TREE)),
         **by_type("indent", "indent__tree", "tree", ClassT(TREE)),
-        f"{ELEMENT}.get": (Variant(f"{ELEMENT}.get_or", 1, "default"),),
-        f"{ELEMENT}.findtext": (Variant(f"{ELEMENT}.findtext_or", 1, "default"),),
-        f"{TREE}.findtext": (Variant(f"{TREE}.findtext_or", 1, "default"),),
+        f"{ELEMENT}.get": (Variant(f"{ELEMENT}.$get_or", 1, "default"),),
+        f"{ELEMENT}.findtext": (Variant(f"{ELEMENT}.$findtext_or", 1, "default"),),
+        f"{TREE}.findtext": (Variant(f"{TREE}.$findtext_or", 1, "default"),),
     },
     forms=XmlForms,
     stages=(

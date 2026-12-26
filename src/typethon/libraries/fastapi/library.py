@@ -14,6 +14,7 @@ from typethon.libraries.fastapi.main import LIFESPAN, entries, web_main
 from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
+from typethon.libraries.fastapi.security import CLASSES
 from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
 from typethon.libraries.filesystem.library import SOCKETS
@@ -106,8 +107,18 @@ LIBRARY = Library(
     natives=NATIVES,
     derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
     functions={f"{PREFIX}web_encode": encode},
-    variants={"WebHeaders.get": (Variant("WebHeaders.get_or", 1, "default"),)},
+    variants={"WebHeaders.get": (Variant("WebHeaders.$get_or", 1, "default"),)},
     calls_into=(HANDLER, "FastAPI"),
+    writes=(
+        "Web*",
+        "WEB_*",
+        "BaseHTTPMiddleware",
+        "FileRanges",
+        "HTTPException",
+        "RequestValidationError",
+        "UploadFile",
+        *CLASSES,
+    ),
     support=support,
     headers=tuple(listed((*SERVER, SEND))),
     entry=web_main,

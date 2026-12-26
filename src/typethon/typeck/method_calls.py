@@ -70,7 +70,7 @@ def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: T
     receive(cx, f.value, recv, receiver.mode)
     ended = {key: t for key, t in known.items() if key not in cx.narrowed}
     narrow(cx, ended)
-    shown = cx.libraries.named_method(written_method(e, f))
+    shown = cx.libraries.named_method(f.attr, written_method(e, f))
     ret = cx.enter.invoke(cx, e, callee, params, shown)
     forget(cx, ended)
     if isinstance(recv, DynT):

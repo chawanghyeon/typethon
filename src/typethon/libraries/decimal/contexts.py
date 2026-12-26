@@ -33,7 +33,7 @@ MAKERS = {
     "localcontext": "$decimal_localcontext",
     "setcontext": "$decimal_setcontext",
 }
-SETTERS = {"prec": "$set_prec", "rounding": "$set_rounding"}
+SETTERS = {"prec": "$use_prec", "rounding": "$use_rounding"}
 PROVIDED = (*MAKERS, "MAX_PREC")
 NATIVES = native_table(
     {
@@ -74,7 +74,7 @@ OPERATIONS = {
 OPERATION = """
     def {name}(self, {params}) -> Decimal:
         before = ttw__native_decctx_now()
-        ttw__native_decctx_use(self.h)
+        ttw__native_decctx_use(self.ttw__h)
         try:
             return {value}
         finally:
@@ -87,37 +87,37 @@ from typethon import inout, own
 """
 CLASS = """
 class _decimal_Context:
-    def __init__(self, h: own[ttw__decimal_context]) -> None:
-        self.h: ttw__decimal_context = h
+    def __init__(self, *, ttw__h: own[ttw__decimal_context]) -> None:
+        self.ttw__h: ttw__decimal_context = ttw__h
 
     @property
     def prec(self) -> int:
-        return ttw__native_decctx_prec(self.h)
+        return ttw__native_decctx_prec(self.ttw__h)
 
     @prec.setter
     def prec(self, value: int) -> None:
-        ttw__native_decctx_set_prec(self.h, value)
+        ttw__native_decctx_set_prec(self.ttw__h, value)
 
     @property
     def rounding(self) -> str:
-        return ttw__native_decctx_rounding(self.h)
+        return ttw__native_decctx_rounding(self.ttw__h)
 
     @rounding.setter
     def rounding(self, value: str) -> None:
-        ttw__native_decctx_set_rounding(self.h, value)
+        ttw__native_decctx_set_rounding(self.ttw__h, value)
 
-    def ttw__set_prec(self, value: int) -> None:
-        ttw__native_decctx_set_prec(self.h, value)
+    def ttw__use_prec(self, value: int) -> None:
+        ttw__native_decctx_set_prec(self.ttw__h, value)
 
-    def ttw__set_rounding(self, value: str) -> None:
-        ttw__native_decctx_set_rounding(self.h, value)
+    def ttw__use_rounding(self, value: str) -> None:
+        ttw__native_decctx_set_rounding(self.ttw__h, value)
 
     def copy(self) -> "_decimal_Context":
-        return _decimal_Context(ttw__native_decctx_new(self.prec, self.rounding))
+        return _decimal_Context(ttw__h=ttw__native_decctx_new(self.prec, self.rounding))
 
     def create_decimal(self, num: str | int | float | Decimal = "0") -> Decimal:
         before = ttw__native_decctx_now()
-        ttw__native_decctx_use(self.h)
+        ttw__native_decctx_use(self.ttw__h)
         try:
             if isinstance(num, str):
                 return ttw__native_decctx_fixed(Decimal(num))
@@ -132,28 +132,28 @@ class _decimal_Context:
 FUNCTIONS = """
 class _decimal_Local:
     def __init__(self, made: _decimal_Context) -> None:
-        self.made: _decimal_Context = made
-        self.saved: _decimal_Context = made
+        self.ttw__made: _decimal_Context = made
+        self.ttw__saved: _decimal_Context = made
 
     def __enter__(self: inout[Self]) -> _decimal_Context:
-        self.saved = ttw__decimal_getcontext()
-        ttw__native_decctx_use(self.made.h)
-        return self.made
+        self.ttw__saved = ttw__decimal_getcontext()
+        ttw__native_decctx_use(self.ttw__made.ttw__h)
+        return self.ttw__made
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        ttw__native_decctx_use(self.saved.h)
+        ttw__native_decctx_use(self.ttw__saved.ttw__h)
 
 
 def ttw__decimal_getcontext() -> _decimal_Context:
-    return _decimal_Context(ttw__native_decctx_now())
+    return _decimal_Context(ttw__h=ttw__native_decctx_now())
 
 
 def ttw__decimal_setcontext(context: _decimal_Context) -> None:
-    ttw__native_decctx_use(context.h)
+    ttw__native_decctx_use(context.ttw__h)
 
 
 def ttw__decimal_context_of(prec: int | None = None, rounding: str | None = None) -> _decimal_Context:
-    made = _decimal_Context(ttw__native_decctx_new(28, "ROUND_HALF_EVEN"))
+    made = _decimal_Context(ttw__h=ttw__native_decctx_new(28, "ROUND_HALF_EVEN"))
     if prec is not None:
         made.prec = prec
     if rounding is not None:

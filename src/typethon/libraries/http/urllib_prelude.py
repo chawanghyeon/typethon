@@ -59,24 +59,32 @@ class UrllibHTTPError(UrllibURLError):
         self.url: str = url
         self.headers: ttw__HTTPMessage = hdrs
         self.hdrs: ttw__HTTPMessage = hdrs
-        self.answer: ttw__HTTPResponse = ttw__HTTPResponse(code, msg, hdrs, b"", url, True) if fp is None else fp
+        made = ttw__HTTPResponse(
+            ttw__status=code,
+            ttw__reason=msg,
+            ttw__headers=hdrs,
+            ttw__content=b"",
+            ttw__url=url,
+            ttw__sized=True,
+        )
+        self.ttw__answer: ttw__HTTPResponse = made if fp is None else fp
 
     @property
     def fp(self) -> ttw__HTTPResponse | None:
-        return self.answer
+        return self.ttw__answer
 
     @property
     def closed(self) -> bool:
-        return self.answer.closed
+        return self.ttw__answer.closed
 
     def read(self, amt: int | None = None) -> bytes:
-        return self.answer.read(amt)
+        return self.ttw__answer.read(amt)
 
     def readline(self, limit: int = -1) -> bytes:
-        return self.answer.readline(limit)
+        return self.ttw__answer.readline(limit)
 
     def close(self) -> None:
-        self.answer.close()
+        self.ttw__answer.close()
 
     def getcode(self) -> int:
         return self.code
@@ -93,7 +101,7 @@ class UrllibHTTPError(UrllibURLError):
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        self.answer.close()
+        self.ttw__answer.close()
 
     def __str__(self) -> str:
         return f"HTTP Error {self.code}: {self.msg}"
@@ -226,24 +234,24 @@ def ttw__url_checks(context: ttw__SSLContext | None) -> tuple[bool, bool]:
 
 
 class UrlHandler:
-    def url_follows(self) -> bool:
+    def ttw__url_follows(self) -> bool:
         return False
 
-    def url_next(
+    def ttw__url_next(
         self, request: UrlRequest, answer: ttw__HTTPResponse, seen: inout[dict[str, int]]
     ) -> UrlRequest | None:
         return None
 
-    def url_reaches(self) -> bool:
+    def ttw__url_reaches(self) -> bool:
         return False
 
-    def url_proxy(self, scheme: str) -> str:
+    def ttw__url_proxy(self, scheme: str) -> str:
         return ""
 
-    def url_checks(self) -> tuple[bool, bool] | None:
+    def ttw__url_checks(self) -> tuple[bool, bool] | None:
         return None
 
-    def url_jar(self) -> int:
+    def ttw__url_jar(self) -> int:
         return 0
 
 
@@ -262,7 +270,7 @@ class UrlRedirectHandler(UrlHandler):
     max_repeats = 4
     max_redirections = 10
 
-    def url_follows(self) -> bool:
+    def ttw__url_follows(self) -> bool:
         return True
 
     def redirect_request(
@@ -283,7 +291,7 @@ class UrlRedirectHandler(UrlHandler):
         }
         return UrlRequest(newurl.replace(" ", "%20"), None, kept, req.origin_req_host, True, $method)
 
-    def url_next(
+    def ttw__url_next(
         self, request: UrlRequest, answer: ttw__HTTPResponse, seen: inout[dict[str, int]]
     ) -> UrlRequest | None:
         place = answer.headers.get("location")
@@ -306,17 +314,17 @@ class UrlRedirectHandler(UrlHandler):
 
 class UrlProxyHandler(UrlHandler):
     def __init__(self, proxies: dict[str, str] | None = None) -> None:
-        self.named: bool = proxies is not None
+        self.ttw__named: bool = proxies is not None
         self.proxies: dict[str, str] = {}
         if proxies is not None:
             for scheme, url in proxies.items():
                 self.proxies[scheme.lower()] = url
 
-    def url_reaches(self) -> bool:
+    def ttw__url_reaches(self) -> bool:
         return True
 
-    def url_proxy(self, scheme: str) -> str:
-        return self.proxies.get(scheme, "") if self.named else ttw__http_env(scheme + "_proxy")
+    def ttw__url_proxy(self, scheme: str) -> str:
+        return self.proxies.get(scheme, "") if self.ttw__named else ttw__http_env(scheme + "_proxy")
 
 
 class UrlHTTPHandler(UrlHandler):
@@ -325,26 +333,26 @@ class UrlHTTPHandler(UrlHandler):
 
 class UrlChecks(UrlHandler):
     def __init__(self, checks: tuple[bool, bool]) -> None:
-        self.checks: tuple[bool, bool] = checks
+        self.ttw__checks: tuple[bool, bool] = checks
 
-    def url_checks(self) -> tuple[bool, bool] | None:
-        return self.checks
+    def ttw__url_checks(self) -> tuple[bool, bool] | None:
+        return self.ttw__checks
 
 
 class UrlHTTPSHandler(UrlHandler):
     def __init__(self, *, context: own[ttw__SSLContext | None] = None) -> None:
-        self.checks: tuple[bool, bool] = ttw__url_checks(context)
+        self.ttw__checks: tuple[bool, bool] = ttw__url_checks(context)
 
-    def url_checks(self) -> tuple[bool, bool] | None:
-        return self.checks
+    def ttw__url_checks(self) -> tuple[bool, bool] | None:
+        return self.ttw__checks
 
 
 class UrlCookieHandler(UrlHandler):
     def __init__(self) -> None:
-        self.jar: int = ttw__native_net_open_client(True, 3, "")
+        self.ttw__jar: int = ttw__native_net_open_client(True, 3, "")
 
-    def url_jar(self) -> int:
-        return self.jar
+    def ttw__url_jar(self) -> int:
+        return self.ttw__jar
 """
 
 OPENING = r"""
@@ -356,17 +364,17 @@ class UrlOpener:
     def open(
         self, fullurl: str, data: bytes | None = None, timeout: int | float | None = -1e308
     ) -> ttw__HTTPResponse:
-        return self.open_request(UrlRequest(fullurl), data, timeout)
+        return self.ttw__open_request(UrlRequest(fullurl), data, timeout)
 
-    def open_request(
+    def ttw__open_request(
         self, fullurl: UrlRequest, data: bytes | None = None, timeout: int | float | None = -1e308
     ) -> ttw__HTTPResponse:
-        jar = max([handler.url_jar() for handler in self.handlers])
+        jar = max([handler.ttw__url_jar() for handler in self.handlers])
         client = ttw__native_net_open_client(True, 0, "") if jar == 0 else jar
         limit = ttw__urlopen_limit(timeout)
         try:
             for handler in self.handlers:
-                checks = handler.url_checks()
+                checks = handler.ttw__url_checks()
                 if checks is not None:
                     ttw__native_net_verify(client, checks[0])
                     ttw__native_net_names(client, checks[1])
@@ -437,7 +445,7 @@ def ttw__url_through(handlers: list[UrlHandler], client: int, scheme: str, place
     proxy = ""
     if not ttw__url_bypassed(place):
         for handler in handlers:
-            proxy = handler.url_proxy(scheme) or proxy
+            proxy = handler.ttw__url_proxy(scheme) or proxy
     why = ttw__http_through(client, scheme, proxy)
     if why != "":
         raise UrllibURLError(why)
@@ -472,16 +480,23 @@ def ttw__url_send(opener: UrlOpener, request: UrlRequest, client: int, limit: fl
     body = b"" if request.data is None else request.data
     raw = ttw__http_send(client, asked, request.full_url, headers, "", body, (limit, limit), False, 0)
     ttw__url_failed(raw, scheme)
-    shown = ttw__HTTPMessage(ttw__http_raw_pairs(raw.headers))
+    shown = ttw__HTTPMessage(ttw__held=ttw__http_raw_pairs(raw.headers))
     sized = ttw__url_sized(asked, raw.status, shown)
-    return ttw__HTTPResponse(raw.status, raw.reason, shown, raw.content, request.full_url, sized)
+    return ttw__HTTPResponse(
+        ttw__status=raw.status,
+        ttw__reason=raw.reason,
+        ttw__headers=shown,
+        ttw__content=raw.content,
+        ttw__url=request.full_url,
+        ttw__sized=sized,
+    )
 
 
 def ttw__url_following(
     handlers: list[UrlHandler], request: UrlRequest, answer: ttw__HTTPResponse, seen: inout[dict[str, int]]
 ) -> UrlRequest | None:
     for handler in handlers:
-        following = handler.url_next(request, answer, seen)
+        following = handler.ttw__url_next(request, answer, seen)
         if following is not None:
             return following
     return None
@@ -501,9 +516,9 @@ def ttw__url_answer(opener: UrlOpener, first: own[UrlRequest], client: int, limi
 
 
 def ttw__url_opener(handlers: own[list[UrlHandler]]) -> UrlOpener:
-    if not any(handler.url_follows() for handler in handlers):
+    if not any(handler.ttw__url_follows() for handler in handlers):
         handlers.append(UrlRedirectHandler())
-    if not any(handler.url_reaches() for handler in handlers):
+    if not any(handler.ttw__url_reaches() for handler in handlers):
         handlers.append(UrlProxyHandler())
     return UrlOpener(handlers)
 
@@ -531,7 +546,7 @@ def ttw__urlopen_request(
     *,
     context: ttw__SSLContext | None = None,
 ) -> ttw__HTTPResponse:$installed
-    return ttw__url_opener([UrlChecks(ttw__url_checks(context))]).open_request(url, data, timeout)
+    return ttw__url_opener([UrlChecks(ttw__url_checks(context))]).ttw__open_request(url, data, timeout)
 """
 
 INSTALLING = r"""
@@ -546,7 +561,7 @@ def ttw__url_install(opener: own[UrlOpener]) -> None:
 
 USES_INSTALLED = """
     if context is None and len(UrlInstalled) > 0:
-        return UrlInstalled[0].open_request(url, data, timeout)"""
+        return UrlInstalled[0].ttw__open_request(url, data, timeout)"""
 
 
 MAKES_FILE = "from tempfile import mkstemp as ttw__mkstemp"

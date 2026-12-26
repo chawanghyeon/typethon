@@ -107,7 +107,7 @@ def rewrap(cx: FnCtxt, e: ast.expr, expected: Type) -> Type:
 
 
 def is_kind(cx: FnCtxt, e: ast.expr, value: ast.expr, kinds: str) -> ast.Call:
-    return operator_call(cx, e, "is_kind", [value, placed(ast.Constant(kinds), e)], JSONV)[0]
+    return operator_call(cx, e, "$is_kind", [value, placed(ast.Constant(kinds), e)], JSONV)[0]
 
 
 def kind_test(cx: FnCtxt, e: ast.expr, value: ast.expr, names: list[str], asked: Rewrite) -> Type:

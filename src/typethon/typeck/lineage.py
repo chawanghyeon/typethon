@@ -122,6 +122,10 @@ def made_by_library(cx: FnCtxt, name: str) -> bool:
     return made is not None and made.template in cx.errors.shown
 
 
+def of_library_class(cx: FnCtxt, name: str) -> bool:
+    return made_by_library(cx, name) or name in cx.errors.shown or inside_library(cx.classes[name].node)
+
+
 def library_template(cx: FnCtxt, func: Func) -> bool:
     return bool(func.patterns) and func.template is None and func.name in cx.errors.shown
 

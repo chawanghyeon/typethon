@@ -9,6 +9,7 @@ from typethon.libraries.pydantic.type_adapters import Adapter
 from typethon.syntax.astutil import relocated, shared_at
 from typethon.syntax.declarations import classes_in
 from typethon.syntax.imports import drop_empty_imports
+from typethon.syntax.made_names import parsed
 from typethon.syntax.statements import insert_at, insert_located
 from typethon.syntax.walk import walk
 
@@ -23,22 +24,22 @@ SUPPORT_IMPORTS = (
 SECRET_STR = """
 class SecretStr:
     def __init__(self, secret_value: str) -> None:
-        self.secret_value: str = secret_value
+        self.ttw__secret_value: str = secret_value
 
     def get_secret_value(self) -> str:
-        return self.secret_value
+        return self.ttw__secret_value
 
     def __len__(self) -> int:
-        return len(self.secret_value)
+        return len(self.ttw__secret_value)
 
     def __str__(self) -> str:
-        return "**********" if len(self.secret_value) > 0 else ""
+        return "**********" if len(self.ttw__secret_value) > 0 else ""
 
     def __repr__(self) -> str:
-        return "SecretStr('**********')" if len(self.secret_value) > 0 else "SecretStr('')"
+        return "SecretStr('**********')" if len(self.ttw__secret_value) > 0 else "SecretStr('')"
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, SecretStr) and self.secret_value == other.secret_value
+        return isinstance(other, SecretStr) and self.ttw__secret_value == other.ttw__secret_value
 """
 VALIDATION_ERROR = "class ValidationError(ValueError):\n    pass"
 
@@ -65,7 +66,7 @@ def add_support(tree: ast.Module, first: ast.stmt, used: set[str], kinds: list[M
 def add_secret(tree: ast.Module) -> None:
     start = insert_at(tree)
     if start < len(tree.body):
-        insert_located(tree, start, ast.parse(SECRET_STR).body, shared_at(tree.body[start]))
+        insert_located(tree, start, parsed(SECRET_STR).body, shared_at(tree.body[start]))
 
 
 def drop_annotated(tree: ast.Module) -> None:

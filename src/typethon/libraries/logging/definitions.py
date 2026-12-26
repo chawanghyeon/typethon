@@ -92,20 +92,20 @@ def check_level(level: int | str) -> int:
 
 
 class LogRecord:
-    def __init__(self, name: str, levelno: int, message: str, template: str | None) -> None:
+    def __init__(self, *, ttw__name: str, ttw__levelno: int, ttw__message: str, ttw__template: str | None) -> None:
         now = time.time_ns()
-        self.name: str = name
-        self.levelno: int = levelno
-        self.levelname: str = getLevelName(levelno)
-        self.template: str = message if template is None else template
-        self.message: str = message
-        self.seconds: int = now // 1000000000
+        self.name: str = ttw__name
+        self.levelno: int = ttw__levelno
+        self.levelname: str = getLevelName(ttw__levelno)
+        self.ttw__template: str = ttw__message if ttw__template is None else ttw__template
+        self.message: str = ttw__message
+        self.ttw__seconds: int = now // 1000000000
         self.created: float = now / 1e9
         self.msecs: float = float(now % 1000000000 // 1000000)
 
     @property
     def msg(self) -> str:
-        return self.template
+        return self.ttw__template
 
     @property
     def process(self) -> int:
@@ -340,23 +340,23 @@ def filled(part: Part, record: LogRecord, stamp: str) -> str:
 
 class Formatter:
     def __init__(self, fmt: str | None = None, datefmt: str | None = None, style: str = "%") -> None:
-        self.parts: list[Part] = format_parts(fmt, style)
+        self.ttw__parts: list[Part] = format_parts(fmt, style)
         self.datefmt: str | None = datefmt
 
     def usesTime(self) -> bool:
-        for part in self.parts:
+        for part in self.ttw__parts:
             if part.field == "asctime":
                 return True
         return False
 
     def formatTime(self, record: LogRecord, datefmt: str | None = None) -> str:
         if datefmt is None or datefmt == "":
-            return f"{ttw__native_time_stamp(STAMP, record.seconds)},{int(record.msecs):03d}"
-        return ttw__native_time_stamp(datefmt, record.seconds)
+            return f"{ttw__native_time_stamp(STAMP, record.ttw__seconds)},{int(record.msecs):03d}"
+        return ttw__native_time_stamp(datefmt, record.ttw__seconds)
 
     def format(self, record: LogRecord) -> str:
         stamp = self.formatTime(record, self.datefmt) if self.usesTime() else ""
-        return "".join([filled(part, record, stamp) for part in self.parts])
+        return "".join([filled(part, record, stamp) for part in self.ttw__parts])
 
 
 class Sink:
@@ -469,73 +469,73 @@ def handle(number: int, record: LogRecord) -> None:
 
 
 class Handler:
-    def __init__(self, number: int) -> None:
-        self.number: int = number
+    def __init__(self, *, ttw__number: int) -> None:
+        self.ttw__number: int = ttw__number
 
     def __eq__(self, other: Handler) -> bool:
-        return self.number == other.number
+        return self.ttw__number == other.ttw__number
 
     @property
     def level(self) -> int:
-        return SINKS[self.number].level
+        return SINKS[self.ttw__number].level
 
     @property
     def name(self) -> str | None:
-        return SINKS[self.number].name
+        return SINKS[self.ttw__number].name
 
     @name.setter
     def name(self, value: str | None) -> None:
-        SINKS[self.number].name = value
+        SINKS[self.ttw__number].name = value
 
     def get_name(self) -> str | None:
-        return SINKS[self.number].name
+        return SINKS[self.ttw__number].name
 
     def set_name(self, name: str | None) -> None:
-        SINKS[self.number].name = name
+        SINKS[self.ttw__number].name = name
 
     @property
     def baseFilename(self) -> str:
-        if not self.is_a("FileHandler"):
-            raise AttributeError(f"'{SINKS[self.number].made}' object has no attribute 'baseFilename'")
-        return SINKS[self.number].path
+        if not self.ttw__is_a("FileHandler"):
+            raise AttributeError(f"'{SINKS[self.ttw__number].made}' object has no attribute 'baseFilename'")
+        return SINKS[self.ttw__number].path
 
-    def is_a(self, kind: str) -> bool:
-        made = SINKS[self.number].made
+    def ttw__is_a(self, kind: str) -> bool:
+        made = SINKS[self.ttw__number].made
         if kind == "StreamHandler":
             return made != "NullHandler"
         return made == kind or (kind == "FileHandler" and made == "RotatingFileHandler")
 
     def setLevel(self, level: int | str) -> None:
-        SINKS[self.number].level = check_level(level)
+        SINKS[self.ttw__number].level = check_level(level)
 
     def setFormatter(self, fmt: Formatter | None) -> None:
         if fmt is None:
-            SINKS[self.number].formatter = None
+            SINKS[self.ttw__number].formatter = None
         else:
-            SINKS[self.number].formatter = copy.deepcopy(fmt)
+            SINKS[self.ttw__number].formatter = copy.deepcopy(fmt)
 
     def format(self, record: LogRecord) -> str:
-        return shown_by(self.number, record)
+        return shown_by(self.ttw__number, record)
 
     def flush(self) -> None:
         return
 
     def close(self) -> None:
-        SINKS[self.number].closed = True
-        if self.number in OUTPUTS:
-            del OUTPUTS[self.number]
+        SINKS[self.ttw__number].closed = True
+        if self.ttw__number in OUTPUTS:
+            del OUTPUTS[self.ttw__number]
 
     def __repr__(self) -> str:
-        made = SINKS[self.number].made
-        where = f"{SINKS[self.number].path} " if self.is_a("FileHandler") else ""
+        made = SINKS[self.ttw__number].made
+        where = f"{SINKS[self.ttw__number].path} " if self.ttw__is_a("FileHandler") else ""
         if made == "StreamHandler":
-            where = "<stdout> " if SINKS[self.number].stream == 1 else "<stderr> "
+            where = "<stdout> " if SINKS[self.ttw__number].stream == 1 else "<stderr> "
         return f"<{made} {where}({getLevelName(self.level)})>"
 
 
 def added(sink: own[Sink]) -> Handler:
     SINKS.append(sink)
-    return Handler(len(SINKS) - 1)
+    return Handler(ttw__number=len(SINKS) - 1)
 
 
 def to_file(sink: own[Sink], encoding: str | None, delay: bool) -> Handler:
@@ -545,7 +545,7 @@ def to_file(sink: own[Sink], encoding: str | None, delay: bool) -> Handler:
     mode = sink.mode
     handler = added(sink)
     if not delay:
-        OUTPUTS[handler.number] = opened(path, mode)
+        OUTPUTS[handler.ttw__number] = opened(path, mode)
     return handler
 
 
@@ -596,50 +596,50 @@ MANAGER: Manager = Manager()
 
 
 class Logger:
-    def __init__(self, number: int) -> None:
-        self.number: int = number
+    def __init__(self, *, ttw__number: int) -> None:
+        self.ttw__number: int = ttw__number
 
     def __eq__(self, other: Logger) -> bool:
-        return self.number == other.number
+        return self.ttw__number == other.ttw__number
 
     @property
     def name(self) -> str:
-        return NODES[self.number].name
+        return NODES[self.ttw__number].name
 
     @property
     def level(self) -> int:
-        return NODES[self.number].level
+        return NODES[self.ttw__number].level
 
     @property
     def parent(self) -> Logger | None:
-        above = NODES[self.number].parent
-        return None if above < 0 else Logger(above)
+        above = NODES[self.ttw__number].parent
+        return None if above < 0 else Logger(ttw__number=above)
 
     @property
     def propagate(self) -> bool:
-        return NODES[self.number].propagate
+        return NODES[self.ttw__number].propagate
 
     @propagate.setter
     def propagate(self, value: bool) -> None:
-        NODES[self.number].propagate = value
+        NODES[self.ttw__number].propagate = value
 
     @property
     def disabled(self) -> bool:
-        return NODES[self.number].disabled
+        return NODES[self.ttw__number].disabled
 
     @disabled.setter
     def disabled(self, value: bool) -> None:
-        NODES[self.number].disabled = value
+        NODES[self.ttw__number].disabled = value
 
     @property
     def handlers(self) -> borrow[list[Handler]]:
-        return NODES[self.number].handlers
+        return NODES[self.ttw__number].handlers
 
     def setLevel(self, level: int | str) -> None:
-        NODES[self.number].level = check_level(level)
+        NODES[self.ttw__number].level = check_level(level)
 
     def getEffectiveLevel(self) -> int:
-        at = self.number
+        at = self.ttw__number
         while at >= 0:
             if NODES[at].level != 0:
                 return NODES[at].level
@@ -647,24 +647,24 @@ class Logger:
         return 0
 
     def isEnabledFor(self, level: int) -> bool:
-        if NODES[self.number].disabled or MANAGER.disable >= level:
+        if NODES[self.ttw__number].disabled or MANAGER.disable >= level:
             return False
         return level >= self.getEffectiveLevel()
 
     def getChild(self, suffix: str) -> Logger:
-        return getLogger(suffix if self.number == 0 else f"{self.name}.{suffix}")
+        return getLogger(suffix if self.ttw__number == 0 else f"{self.name}.{suffix}")
 
     def addHandler(self, hdlr: Handler) -> None:
-        if place_of(self.number, hdlr.number) < 0:
-            NODES[self.number].handlers.append(hdlr)
+        if place_of(self.ttw__number, hdlr.ttw__number) < 0:
+            NODES[self.ttw__number].handlers.append(hdlr)
 
     def removeHandler(self, hdlr: Handler) -> None:
-        at = place_of(self.number, hdlr.number)
+        at = place_of(self.ttw__number, hdlr.ttw__number)
         if at >= 0:
-            NODES[self.number].handlers.pop(at)
+            NODES[self.ttw__number].handlers.pop(at)
 
     def hasHandlers(self) -> bool:
-        at = self.number
+        at = self.ttw__number
         while at >= 0:
             if len(NODES[at].handlers) > 0:
                 return True
@@ -699,7 +699,7 @@ class Logger:
         record_message(self, level, msg)
 
     def __repr__(self) -> str:
-        kind = "RootLogger" if self.number == 0 else "Logger"
+        kind = "RootLogger" if self.ttw__number == 0 else "Logger"
         return f"<{kind} {self.name} ({getLevelName(self.getEffectiveLevel())})>"
 
 
@@ -709,7 +709,7 @@ def next_above(at: int) -> int:
 
 def place_of(logger: int, handler: int) -> int:
     for i in range(len(NODES[logger].handlers)):
-        if NODES[logger].handlers[i].number == handler:
+        if NODES[logger].handlers[i].ttw__number == handler:
             return i
     return -1
 
@@ -717,12 +717,12 @@ def place_of(logger: int, handler: int) -> int:
 def record_message(logger: Logger, level: int, message: str, template: str | None = None) -> None:
     if not logger.isEnabledFor(level):
         return
-    record = LogRecord(logger.name, level, message, template)
+    record = LogRecord(ttw__name=logger.name, ttw__levelno=level, ttw__message=message, ttw__template=template)
     found = 0
-    at = logger.number
+    at = logger.ttw__number
     while at >= 0:
         for i in range(len(NODES[at].handlers)):
-            number = NODES[at].handlers[i].number
+            number = NODES[at].handlers[i].ttw__number
             found += 1
             if level >= SINKS[number].level:
                 handle(number, record)
@@ -742,22 +742,22 @@ def nearest_above(name: str) -> int:
 
 def getLogger(name: str | None = None) -> Logger:
     if name is None or name == "":
-        return Logger(0)
+        return Logger(ttw__number=0)
     if name in BY_NAME:
-        return Logger(BY_NAME[name])
+        return Logger(ttw__number=BY_NAME[name])
     number = len(NODES)
     NODES.append(Node(name, nearest_above(name), 0))
     BY_NAME[name] = number
     for i in range(1, number):
         if NODES[i].name.startswith(name + ".") and not NODES[NODES[i].parent].name.startswith(name):
             NODES[i].parent = number
-    return Logger(number)
+    return Logger(ttw__number=number)
 
 
 def Logger__prepared() -> Logger:
     if len(NODES[0].handlers) == 0:
         basicConfig()
-    return Logger(0)
+    return Logger(ttw__number=0)
 
 
 def first_handler(filename: str | None, filemode: str, encoding: str | None, stream: int) -> Handler:
@@ -807,9 +807,9 @@ def basicConfig(  # noqa: PLR0913
 
 
 def attach(chosen: list[Handler], formatter: Formatter) -> None:
-    root = Logger(0)
+    root = Logger(ttw__number=0)
     for handler in chosen:
-        if SINKS[handler.number].formatter is None:
+        if SINKS[handler.ttw__number].formatter is None:
             handler.setFormatter(formatter)
         root.addHandler(handler)
 
@@ -820,7 +820,7 @@ def disable(level: int | str = 50) -> None:
 
 def shutdown() -> None:
     for i in range(len(SINKS) - 1, -1, -1):
-        Handler(i).close()
+        Handler(ttw__number=i).close()
 
 
 __all__ = [

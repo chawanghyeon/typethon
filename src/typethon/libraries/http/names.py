@@ -70,16 +70,18 @@ HTTP_CLIENT = Library(
     blocking={f"{name}.{call}": WAITS for name in CONNECTIONS for call in WAITING},
     class_rules={
         **dict.fromkeys(CONNECTIONS, ClassRules(uncopied=COPY_RAISES)),
-        MESSAGE: ClassRules(handle=True, listed="listed"),
+        MESSAGE: ClassRules(handle=True, listed="$listed"),
         ANSWER: ClassRules(handle=True, uncopied=COPY_RAISES),
     },
     variants={
         f"{MESSAGE}.get": (
-            Variant(f"{MESSAGE}.get__text", 1, "failobj", Picked.TEXT),
-            Variant(f"{MESSAGE}.get__number", 1, "failobj", Picked.TYPE, (INT,)),
+            Variant(f"{MESSAGE}.$get__text", 1, "failobj", Picked.TEXT),
+            Variant(f"{MESSAGE}.$get__number", 1, "failobj", Picked.TYPE, (INT,)),
         ),
-        f"{MESSAGE}.get_all": (Variant(f"{MESSAGE}.get_all__list", 1, "failobj"),),
-        f"{MESSAGE}.get_content_charset": (Variant(f"{MESSAGE}.get_content_charset__text", 0, "failobj", Picked.TEXT),),
-        f"{ANSWER}.getheader": (Variant(f"{ANSWER}.getheader__text", 1, "default", Picked.TEXT),),
+        f"{MESSAGE}.get_all": (Variant(f"{MESSAGE}.$get_all__list", 1, "failobj"),),
+        f"{MESSAGE}.get_content_charset": (
+            Variant(f"{MESSAGE}.$get_content_charset__text", 0, "failobj", Picked.TEXT),
+        ),
+        f"{ANSWER}.getheader": (Variant(f"{ANSWER}.$getheader__text", 1, "default", Picked.TEXT),),
     },
 )

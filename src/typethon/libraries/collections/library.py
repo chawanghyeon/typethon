@@ -69,10 +69,10 @@ def namedtuple_fix(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
 def with_default(name: str) -> dict[str, tuple[Variant, ...]]:
     owner = internal_name(MODULE, name)
     return {
-        f"{owner}.get": (Variant(f"{owner}.get_or", 1, "default"),),
+        f"{owner}.get": (Variant(f"{owner}.$get_or", 1, "default"),),
         f"{owner}.pop": (
-            Variant(f"{owner}.pop_or", 1, "default"),
-            Variant(f"{owner}.pop_given", 1, "default", Picked.GIVEN),
+            Variant(f"{owner}.$pop_or", 1, "default"),
+            Variant(f"{owner}.$pop_given", 1, "default", Picked.GIVEN),
         ),
     }
 
@@ -105,6 +105,6 @@ LIBRARY = Library(
     },
     refused={"collections.namedtuple": Refusal(NAMEDTUPLE, fix=namedtuple_fix)},
     forms=CollectionsForms,
-    contained={"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"},
+    contained={"deque": "$items", "Counter": "$counts", "OrderedDict": "$data", "defaultdict": "$data"},
     pure=("Counter", "OrderedDict", "defaultdict", "deque"),
 )

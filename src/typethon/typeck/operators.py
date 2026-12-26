@@ -732,7 +732,7 @@ def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:
     missing = placed(ast.Compare(e.left, [ast.Is()], e.comparators), e)
     saved = dict(cx.narrowed)
     narrow(cx, {str(key): JSONV})
-    null, _ = operator_call(cx, e, "is_null", [held], JSONV)
+    null, _ = operator_call(cx, e, "$is_null", [held], JSONV)
     cx.narrowed = saved
     either = placed(ast.BoolOp(ast.Or(), [missing, null]), e)
     cx.types[missing] = cx.types[either] = BOOL
@@ -748,7 +748,7 @@ def flag_test(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
         cx.enter.expr(cx, e.left, None, Mode.READ)
     elif t != JSONV:
         return None
-    call, _ = operator_call(cx, e, "is_flag", [e.left, e.comparators[0]], JSONV)
+    call, _ = operator_call(cx, e, "$is_flag", [e.left, e.comparators[0]], JSONV)
     cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
     return BOOL
 
@@ -808,7 +808,7 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
         return same_member(cx, e, right)
     t = unnarrowed(cx, e.left)
     if t == JSONV:
-        call, _ = operator_call(cx, e, "is_null", [e.left], t)
+        call, _ = operator_call(cx, e, "$is_null", [e.left], t)
         cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
         return BOOL
     if t == OptT(JSONV) and path_key(cx, e.left) is not None:

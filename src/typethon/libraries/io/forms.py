@@ -20,7 +20,7 @@ from typethon.syntax.walk import Transformer, parents_in
 
 MODULE, SYS, PIPED = "io", "sys", "connect_read_pipe"
 TEXT, BYTES = "TextIO", "BinaryIO"
-OPENED = "opened"
+OPENED = "$opened"
 TYPING = (TEXT, BYTES, "IO")
 STANDS_FOR = {
     "TextIOBase": TEXT,

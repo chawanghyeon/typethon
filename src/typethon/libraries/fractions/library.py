@@ -23,7 +23,7 @@ COMPARED = {"__eq__": "equals", "__lt__": "less", "__le__": "most", "__gt__": "m
 
 
 def taking(method: str, t: Type, parameter: str = "other") -> Variant:
-    return Variant(f"{FRACTION}.{method}", 0, parameter, Picked.TYPE, (t,))
+    return Variant(f"{FRACTION}.${method}", 0, parameter, Picked.TYPE, (t,))
 
 
 VARIANTS = {
@@ -34,8 +34,8 @@ VARIANTS = {
     },
     f"{FRACTION}.__round__": (taking("round_to", INT, "ndigits"),),
 }
-NUMBER = NumberMethods("hash_value", "plus", "equals_int", "equals_float")
-TWIN = PythonTwin(MODULE, "Fraction", (("numerator", "top", INT), ("denominator", "bottom", INT)))
+NUMBER = NumberMethods("$hash_value", "$plus", "$equals_int", "$equals_float")
+TWIN = PythonTwin(MODULE, "Fraction", (("numerator", "$top", INT), ("denominator", "$bottom", INT)))
 
 LIBRARY = Library(
     MODULE,
@@ -43,4 +43,5 @@ LIBRARY = Library(
     variants=VARIANTS,
     class_rules={FRACTION: ClassRules(handle=True, twin=TWIN, number=NUMBER)},
     pure=("Fraction",),
+    offers=("Fraction.from_float",),
 )

@@ -749,7 +749,9 @@ def lower_class(decl: ModelDecl, scan: Scan, diverges: bool, decls: Mapping[str,
         base = decls.get(decl.base or "")
         held = flag_words(SET_FIELD, len(base.fields)) if base is not None else []
         added = flag_words(SET_FIELD, len(decl.fields))[len(held) :]
-        body += [relocated(ast.parse(f"{word}: int").body[0], node) for word in added]
+        body += [
+            relocated(ast.AnnAssign(ast.Name(word, ast.Store()), loaded("int", node), None, 1), node) for word in added
+        ]
     if allows(decl) and decl.base is None:
         body.append(extra_declaration(node))
     body += methods_of([node])

@@ -5,4 +5,5 @@ LIBRARY = Library(
     "argparse",
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_argparse(tree, given.errors, given.runs)),),
     packages=("argparse",),
+    writes=("_argp_*",),
 )

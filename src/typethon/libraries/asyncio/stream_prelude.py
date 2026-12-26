@@ -87,31 +87,31 @@ class AsyncioLimitOverrunError(Exception):
 
 
 class AsyncioStreamReader:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
 
     def at_eof(self) -> bool:
-        return ttw__native_wire_is(self.port.h, 1) and ttw__native_wire_held(self.port.h) == 0
+        return ttw__native_wire_is(self.ttw__port.h, 1) and ttw__native_wire_held(self.ttw__port.h) == 0
 
-    async def more(self, caller: str) -> None:
-        if ttw__native_sync_live(self.port.h, 0) > 0:
+    async def ttw__more(self, caller: str) -> None:
+        if ttw__native_sync_live(self.ttw__port.h, 0) > 0:
             raise RuntimeError(f"{caller}() called while another coroutine is already waiting for incoming data")
-        ttw__native_wire_resume(self.port.h)
-        await self.port.wait(0)
-        ttw__native_wire_check(self.port.h)
+        ttw__native_wire_resume(self.ttw__port.h)
+        await self.ttw__port.wait(0)
+        ttw__native_wire_check(self.ttw__port.h)
 
-    async def some(self, n: int) -> bytes:
-        ttw__native_wire_check(self.port.h)
-        if n > 0 and ttw__native_wire_held(self.port.h) == 0 and not ttw__native_wire_is(self.port.h, 1):
-            await self.more("read")
-        return ttw__native_wire_take(self.port.h, n)
+    async def ttw__some(self, n: int) -> bytes:
+        ttw__native_wire_check(self.ttw__port.h)
+        if n > 0 and ttw__native_wire_held(self.ttw__port.h) == 0 and not ttw__native_wire_is(self.ttw__port.h, 1):
+            await self.ttw__more("read")
+        return ttw__native_wire_take(self.ttw__port.h, n)
 
     async def read(self, n: int = -1) -> bytes:
         if n >= 0:
-            return await self.some(n)
+            return await self.ttw__some(n)
         blocks: list[bytes] = []
         while True:
-            block = await self.some(self.port.limit())
+            block = await self.ttw__some(self.ttw__port.limit())
             if len(block) == 0:
                 break
             blocks.append(block)
@@ -120,35 +120,35 @@ class AsyncioStreamReader:
     async def readexactly(self, n: int) -> bytes:
         if n < 0:
             raise ValueError("readexactly size can not be less than zero")
-        ttw__native_wire_check(self.port.h)
-        while ttw__native_wire_held(self.port.h) < n:
-            if ttw__native_wire_is(self.port.h, 1):
-                held = ttw__native_wire_held(self.port.h)
-                raise AsyncioIncompleteReadError(ttw__native_wire_take(self.port.h, held), n)
-            await self.more("readexactly")
-        return ttw__native_wire_take(self.port.h, n)
+        ttw__native_wire_check(self.ttw__port.h)
+        while ttw__native_wire_held(self.ttw__port.h) < n:
+            if ttw__native_wire_is(self.ttw__port.h, 1):
+                held = ttw__native_wire_held(self.ttw__port.h)
+                raise AsyncioIncompleteReadError(ttw__native_wire_take(self.ttw__port.h, held), n)
+            await self.ttw__more("readexactly")
+        return ttw__native_wire_take(self.ttw__port.h, n)
 
     async def readuntil(self, separator: bytes = b"\\n") -> bytes:
         size = len(separator)
         if size == 0:
             raise ValueError("Separator should be at least one-byte string")
-        ttw__native_wire_check(self.port.h)
+        ttw__native_wire_check(self.ttw__port.h)
         start = 0
         while True:
-            held = ttw__native_wire_held(self.port.h)
+            held = ttw__native_wire_held(self.ttw__port.h)
             if held - start >= size:
-                at = ttw__native_wire_find(self.port.h, separator, start)
+                at = ttw__native_wire_find(self.ttw__port.h, separator, start)
                 if at >= 0:
                     break
                 start = held + 1 - size
-                if start > self.port.limit():
+                if start > self.ttw__port.limit():
                     raise AsyncioLimitOverrunError("Separator is not found, and chunk exceed the limit", start)
-            if ttw__native_wire_is(self.port.h, 1):
-                raise AsyncioIncompleteReadError(ttw__native_wire_take(self.port.h, held), None)
-            await self.more("readuntil")
-        if at > self.port.limit():
+            if ttw__native_wire_is(self.ttw__port.h, 1):
+                raise AsyncioIncompleteReadError(ttw__native_wire_take(self.ttw__port.h, held), None)
+            await self.ttw__more("readuntil")
+        if at > self.ttw__port.limit():
             raise AsyncioLimitOverrunError("Separator is found, but chunk is longer than limit", at)
-        return ttw__native_wire_take(self.port.h, at + size)
+        return ttw__native_wire_take(self.ttw__port.h, at + size)
 
     async def readline(self) -> bytes:
         try:
@@ -156,10 +156,10 @@ class AsyncioStreamReader:
         except AsyncioIncompleteReadError as e:
             return e.partial
         except AsyncioLimitOverrunError as e:
-            if ttw__native_wire_find(self.port.h, b"\\n", e.consumed) == e.consumed:
-                ttw__native_wire_skip(self.port.h, e.consumed + 1)
+            if ttw__native_wire_find(self.ttw__port.h, b"\\n", e.consumed) == e.consumed:
+                ttw__native_wire_skip(self.ttw__port.h, e.consumed + 1)
             else:
-                ttw__native_wire_skip(self.port.h, ttw__native_wire_held(self.port.h))
+                ttw__native_wire_skip(self.ttw__port.h, ttw__native_wire_held(self.ttw__port.h))
             raise ValueError(str(e))
 
     def __aiter__(self) -> Self:
@@ -173,156 +173,156 @@ class AsyncioStreamReader:
 
 
 class AsyncioStreamReaderProtocol:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
 
 
 class AsyncioTransport:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
 
     def write(self, data: bytes) -> None:
-        ttw__native_wire_write(self.port.h, data)
+        ttw__native_wire_write(self.ttw__port.h, data)
 
     def write_eof(self) -> None:
-        ttw__native_wire_end(self.port.h)
+        ttw__native_wire_end(self.ttw__port.h)
 
     def can_write_eof(self) -> bool:
         return True
 
     def close(self) -> None:
-        ttw__native_wire_close(self.port.h)
+        ttw__native_wire_close(self.ttw__port.h)
 
     def abort(self) -> None:
-        ttw__native_wire_abort(self.port.h)
+        ttw__native_wire_abort(self.ttw__port.h)
 
     def is_closing(self) -> bool:
-        return ttw__native_wire_is(self.port.h, 2)
+        return ttw__native_wire_is(self.ttw__port.h, 2)
 
     def get_write_buffer_size(self) -> int:
-        return ttw__native_wire_unsent(self.port.h)
+        return ttw__native_wire_unsent(self.ttw__port.h)
 
-    def peername(self) -> tuple[str, int]:
-        return ttw__native_wire_host(self.port.h, True), ttw__native_wire_port(self.port.h, True)
+    def ttw__peername(self) -> tuple[str, int]:
+        return ttw__native_wire_host(self.ttw__port.h, True), ttw__native_wire_port(self.ttw__port.h, True)
 
-    def sockname(self) -> tuple[str, int]:
-        return ttw__native_wire_host(self.port.h, False), ttw__native_wire_port(self.port.h, False)
+    def ttw__sockname(self) -> tuple[str, int]:
+        return ttw__native_wire_host(self.ttw__port.h, False), ttw__native_wire_port(self.ttw__port.h, False)
 
 
 class AsyncioStreamWriter:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
 
     @property
     def transport(self) -> AsyncioTransport:
-        return AsyncioTransport(self.port)
+        return AsyncioTransport(ttw__port=self.ttw__port)
 
     def write(self, data: bytes) -> None:
-        ttw__native_wire_write(self.port.h, data)
+        ttw__native_wire_write(self.ttw__port.h, data)
 
     def writelines(self, data: list[bytes]) -> None:
-        ttw__native_wire_write(self.port.h, b"".join(data))
+        ttw__native_wire_write(self.ttw__port.h, b"".join(data))
 
     def write_eof(self) -> None:
-        ttw__native_wire_end(self.port.h)
+        ttw__native_wire_end(self.ttw__port.h)
 
     def can_write_eof(self) -> bool:
         return True
 
     def close(self) -> None:
-        ttw__native_wire_close(self.port.h)
+        ttw__native_wire_close(self.ttw__port.h)
 
     def is_closing(self) -> bool:
-        return ttw__native_wire_is(self.port.h, 2)
+        return ttw__native_wire_is(self.ttw__port.h, 2)
 
     async def wait_closed(self) -> None:
-        while not ttw__native_wire_is(self.port.h, 3):
-            await self.port.wait(1)
-        ttw__native_wire_check(self.port.h)
+        while not ttw__native_wire_is(self.ttw__port.h, 3):
+            await self.ttw__port.wait(1)
+        ttw__native_wire_check(self.ttw__port.h)
 
     async def drain(self) -> None:
-        if ttw__native_wire_is(self.port.h, 6):
-            ttw__native_wire_check(self.port.h)
-        if ttw__native_wire_is(self.port.h, 2):
+        if ttw__native_wire_is(self.ttw__port.h, 6):
+            ttw__native_wire_check(self.ttw__port.h)
+        if ttw__native_wire_is(self.ttw__port.h, 2):
             await asyncio.sleep(0)
-        if ttw__native_wire_is(self.port.h, 3):
+        if ttw__native_wire_is(self.ttw__port.h, 3):
             raise ConnectionResetError("Connection lost")
-        while ttw__native_wire_is(self.port.h, 4) and not ttw__native_wire_is(self.port.h, 3):
-            await self.port.wait(1)
-        ttw__native_wire_check(self.port.h)
+        while ttw__native_wire_is(self.ttw__port.h, 4) and not ttw__native_wire_is(self.ttw__port.h, 3):
+            await self.ttw__port.wait(1)
+        ttw__native_wire_check(self.ttw__port.h)
 
-    def peername(self) -> tuple[str, int]:
-        return ttw__native_wire_host(self.port.h, True), ttw__native_wire_port(self.port.h, True)
+    def ttw__peername(self) -> tuple[str, int]:
+        return ttw__native_wire_host(self.ttw__port.h, True), ttw__native_wire_port(self.ttw__port.h, True)
 
-    def sockname(self) -> tuple[str, int]:
-        return ttw__native_wire_host(self.port.h, False), ttw__native_wire_port(self.port.h, False)
+    def ttw__sockname(self) -> tuple[str, int]:
+        return ttw__native_wire_host(self.ttw__port.h, False), ttw__native_wire_port(self.ttw__port.h, False)
 """
 
 SERVERS = """
 class AsyncioSocket:
-    def __init__(self, host: str, number: int) -> None:
-        self.host: str = host
-        self.number: int = number
+    def __init__(self, *, ttw__host: str, ttw__number: int) -> None:
+        self.ttw__host: str = ttw__host
+        self.ttw__number: int = ttw__number
 
     def getsockname(self) -> tuple[str, int]:
-        return self.host, self.number
+        return self.ttw__host, self.ttw__number
 
 
 class AsyncioServer:
-    def __init__(self, port: AsyncioPort) -> None:
-        self.port: AsyncioPort = port
+    def __init__(self, *, ttw__port: AsyncioPort) -> None:
+        self.ttw__port: AsyncioPort = ttw__port
 
     @property
     def sockets(self) -> tuple[AsyncioSocket, ...]:
         found: list[AsyncioSocket] = []
-        for i in range(ttw__native_server_count(self.port.h)):
-            host, number = ttw__native_server_host(self.port.h, i), ttw__native_server_port(self.port.h, i)
-            found.append(AsyncioSocket(host, number))
+        for i in range(ttw__native_server_count(self.ttw__port.h)):
+            host, number = ttw__native_server_host(self.ttw__port.h, i), ttw__native_server_port(self.ttw__port.h, i)
+            found.append(AsyncioSocket(ttw__host=host, ttw__number=number))
         return tuple(found)
 
     def is_serving(self) -> bool:
-        return not ttw__native_server_is(self.port.h, 1)
+        return not ttw__native_server_is(self.ttw__port.h, 1)
 
     def close(self) -> None:
-        ttw__native_server_close(self.port.h)
+        ttw__native_server_close(self.ttw__port.h)
 
     def close_clients(self) -> None:
-        ttw__native_server_dismiss(self.port.h)
+        ttw__native_server_dismiss(self.ttw__port.h)
 
     async def wait_closed(self) -> None:
-        if ttw__native_server_is(self.port.h, 3):
+        if ttw__native_server_is(self.ttw__port.h, 3):
             return
-        while not ttw__native_server_is(self.port.h, 2):
-            await self.port.wait(1)
+        while not ttw__native_server_is(self.ttw__port.h, 2):
+            await self.ttw__port.wait(1)
 
     async def start_serving(self) -> None:
         await asyncio.sleep(0)
 
     async def serve_forever(self) -> None:
-        if ttw__native_sync_get(self.port.h, 1) != 0:
+        if ttw__native_sync_get(self.ttw__port.h, 1) != 0:
             raise RuntimeError("server <Server> is already being awaited on serve_forever()")
-        if ttw__native_server_is(self.port.h, 1):
+        if ttw__native_server_is(self.ttw__port.h, 1):
             raise RuntimeError("server <Server sockets=()> is closed")
-        ttw__native_sync_set(self.port.h, 1, 1)
+        ttw__native_sync_set(self.ttw__port.h, 1, 1)
         try:
-            while not ttw__native_server_is(self.port.h, 1):
-                await self.port.wait(1)
+            while not ttw__native_server_is(self.ttw__port.h, 1):
+                await self.ttw__port.wait(1)
         except CancelledError:
             pass
-        ttw__native_sync_set(self.port.h, 1, 0)
-        ttw__native_server_close(self.port.h)
-        ttw__native_server_finish(self.port.h)
+        ttw__native_sync_set(self.ttw__port.h, 1, 0)
+        ttw__native_server_close(self.ttw__port.h)
+        ttw__native_server_finish(self.ttw__port.h)
         await self.wait_closed()
         raise CancelledError()
 
-    async def accept(self) -> AsyncioPort | None:
+    async def ttw__accept(self) -> AsyncioPort | None:
         while True:
-            wire = AsyncioPort(self.port.limit())
-            if ttw__native_server_take(self.port.h, wire.h):
+            wire = AsyncioPort(self.ttw__port.limit())
+            if ttw__native_server_take(self.ttw__port.h, wire.h):
                 return wire
-            if ttw__native_server_is(self.port.h, 1):
+            if ttw__native_server_is(self.ttw__port.h, 1):
                 return None
-            await self.port.wait(0)
+            await self.ttw__port.wait(0)
 
     async def __aenter__(self) -> Self:
         return self
@@ -337,19 +337,19 @@ def ttw__asyncio_reader(limit: int) -> AsyncioStreamReader:
         raise ValueError("Limit cannot be <= 0")
     idle = AsyncioPort(limit)
     ttw__native_wire_idle(idle.h)
-    return AsyncioStreamReader(idle)
+    return AsyncioStreamReader(ttw__port=idle)
 
 
 def ttw__asyncio_protocol(reader: AsyncioStreamReader) -> AsyncioStreamReaderProtocol:
-    return AsyncioStreamReaderProtocol(reader.port)
+    return AsyncioStreamReaderProtocol(ttw__port=reader.ttw__port)
 
 
 async def ttw__asyncio_read_input(
     protocol: AsyncioStreamReaderProtocol,
 ) -> tuple[AsyncioTransport, AsyncioStreamReaderProtocol]:
-    ttw__native_wire_input(protocol.port.h)
+    ttw__native_wire_input(protocol.ttw__port.h)
     await asyncio.sleep(0)
-    return AsyncioTransport(protocol.port), AsyncioStreamReaderProtocol(protocol.port)
+    return AsyncioTransport(ttw__port=protocol.ttw__port), AsyncioStreamReaderProtocol(ttw__port=protocol.ttw__port)
 
 
 async def ttw__asyncio_open(host: str, number: int, limit: int) -> tuple[AsyncioStreamReader, AsyncioStreamWriter]:
@@ -360,7 +360,7 @@ async def ttw__asyncio_open(host: str, number: int, limit: int) -> tuple[Asyncio
     while not ttw__native_wire_is(wire.h, 5):
         await wire.wait(1)
     ttw__native_wire_check(wire.h)
-    return AsyncioStreamReader(wire), AsyncioStreamWriter(wire)
+    return AsyncioStreamReader(ttw__port=wire), AsyncioStreamWriter(ttw__port=wire)
 
 
 async def ttw__asyncio_listen(
@@ -375,5 +375,5 @@ async def ttw__asyncio_listen(
         await home.wait(1)
     ttw__native_server_check(home.h)
     await asyncio.sleep(0)
-    return AsyncioServer(home)
+    return AsyncioServer(ttw__port=home)
 """

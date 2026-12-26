@@ -10,7 +10,7 @@ UNSUPPORTED = "the file has no such operation"
 
 class TextIO:
     def __init__(self) -> None:
-        self.shut: bool = False
+        self.ttw__shut: bool = False
 
     @property
     def name(self) -> str:
@@ -18,10 +18,10 @@ class TextIO:
 
     @property
     def closed(self) -> bool:
-        return self.shut
+        return self.ttw__shut
 
     def close(self: inout[Self]) -> None:
-        self.shut = True
+        self.ttw__shut = True
 
     def __enter__(self) -> Self:
         return self
@@ -82,7 +82,7 @@ def text_lines(file: inout[TextIO]) -> Iterator[str]:
 
 class BinaryIO:
     def __init__(self) -> None:
-        self.shut: bool = False
+        self.ttw__shut: bool = False
 
     @property
     def name(self) -> str:
@@ -90,10 +90,10 @@ class BinaryIO:
 
     @property
     def closed(self) -> bool:
-        return self.shut
+        return self.ttw__shut
 
     def close(self: inout[Self]) -> None:
-        self.shut = True
+        self.ttw__shut = True
 
     def __enter__(self) -> Self:
         return self
@@ -153,256 +153,256 @@ def byte_lines(file: inout[BinaryIO]) -> Iterator[bytes]:
 
 
 class TextIOWrapper(TextIO):
-    def __init__(self, handle: own[ttw__text_file]) -> None:
-        self.handle: ttw__text_file = handle
-        self.shut: bool = False
+    def __init__(self, *, ttw__handle: own[ttw__text_file]) -> None:
+        self.ttw__handle: ttw__text_file = ttw__handle
+        self.ttw__shut: bool = False
 
     def __repr__(self) -> str:
         return "<_io.TextIOWrapper>"
 
     @property
     def name(self) -> str:
-        return self.handle.ttw__name()
+        return self.ttw__handle.ttw__name()
 
     def close(self: inout[Self]) -> None:
-        self.shut = True
-        self.handle.close()
+        self.ttw__shut = True
+        self.ttw__handle.close()
 
     def readable(self) -> bool:
-        return self.handle.readable()
+        return self.ttw__handle.readable()
 
     def writable(self) -> bool:
-        return self.handle.writable()
+        return self.ttw__handle.writable()
 
     def seekable(self) -> bool:
-        return self.handle.seekable()
+        return self.ttw__handle.seekable()
 
     def isatty(self) -> bool:
-        return self.handle.isatty()
+        return self.ttw__handle.isatty()
 
     def fileno(self) -> int:
-        return self.handle.fileno()
+        return self.ttw__handle.fileno()
 
     def flush(self: inout[Self]) -> None:
-        self.handle.flush()
+        self.ttw__handle.flush()
 
     def tell(self: inout[Self]) -> int:
-        return self.handle.tell()
+        return self.ttw__handle.tell()
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        return self.handle.seek(offset, whence)
+        return self.ttw__handle.seek(offset, whence)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        return self.handle.truncate() if size is None else self.handle.truncate(size)
+        return self.ttw__handle.truncate() if size is None else self.ttw__handle.truncate(size)
 
     def write(self: inout[Self], s: str) -> int:
-        return self.handle.write(s)
+        return self.ttw__handle.write(s)
 
     def read(self: inout[Self], size: int | None = None) -> str:
-        return self.handle.read() if size is None else self.handle.read(size)
+        return self.ttw__handle.read() if size is None else self.ttw__handle.read(size)
 
     def readline(self: inout[Self], size: int | None = None) -> str:
-        return self.handle.readline() if size is None else self.handle.readline(size)
+        return self.ttw__handle.readline() if size is None else self.ttw__handle.readline(size)
 
     def readlines(self: inout[Self]) -> list[str]:
-        return self.handle.readlines()
+        return self.ttw__handle.readlines()
 
     def __iter__(self: inout[Self]) -> Iterator[str]:
         while True:
-            line = self.handle.readline()
+            line = self.ttw__handle.readline()
             if len(line) == 0:
                 return
             yield line
 
 
 class BufferedReader(BinaryIO):
-    def __init__(self, handle: own[ttw__byte_file]) -> None:
-        self.handle: ttw__byte_file = handle
-        self.shut: bool = False
+    def __init__(self, *, ttw__handle: own[ttw__byte_file]) -> None:
+        self.ttw__handle: ttw__byte_file = ttw__handle
+        self.ttw__shut: bool = False
 
     def __repr__(self) -> str:
         return "<_io.BufferedReader>"
 
     @property
     def name(self) -> str:
-        return self.handle.ttw__name()
+        return self.ttw__handle.ttw__name()
 
     def close(self: inout[Self]) -> None:
-        self.shut = True
-        self.handle.close()
+        self.ttw__shut = True
+        self.ttw__handle.close()
 
     def readable(self) -> bool:
-        return self.handle.readable()
+        return self.ttw__handle.readable()
 
     def writable(self) -> bool:
-        return self.handle.writable()
+        return self.ttw__handle.writable()
 
     def seekable(self) -> bool:
-        return self.handle.seekable()
+        return self.ttw__handle.seekable()
 
     def isatty(self) -> bool:
-        return self.handle.isatty()
+        return self.ttw__handle.isatty()
 
     def fileno(self) -> int:
-        return self.handle.fileno()
+        return self.ttw__handle.fileno()
 
     def flush(self: inout[Self]) -> None:
-        self.handle.flush()
+        self.ttw__handle.flush()
 
     def tell(self: inout[Self]) -> int:
-        return self.handle.tell()
+        return self.ttw__handle.tell()
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        return self.handle.seek(offset, whence)
+        return self.ttw__handle.seek(offset, whence)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        return self.handle.truncate() if size is None else self.handle.truncate(size)
+        return self.ttw__handle.truncate() if size is None else self.ttw__handle.truncate(size)
 
     def write(self: inout[Self], s: bytes) -> int:
-        return self.handle.write(s)
+        return self.ttw__handle.write(s)
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
-        return self.handle.read() if size is None else self.handle.read(size)
+        return self.ttw__handle.read() if size is None else self.ttw__handle.read(size)
 
     def readline(self: inout[Self], size: int | None = None) -> bytes:
-        return self.handle.readline() if size is None else self.handle.readline(size)
+        return self.ttw__handle.readline() if size is None else self.ttw__handle.readline(size)
 
     def readlines(self: inout[Self]) -> list[bytes]:
-        return self.handle.readlines()
+        return self.ttw__handle.readlines()
 
     def __iter__(self: inout[Self]) -> Iterator[bytes]:
         while True:
-            line = self.handle.readline()
+            line = self.ttw__handle.readline()
             if len(line) == 0:
                 return
             yield line
 
 
 def TextIO__opened(handle: own[ttw__text_file]) -> TextIO:
-    return TextIOWrapper(handle)
+    return TextIOWrapper(ttw__handle=handle)
 
 
 def BinaryIO__opened(handle: own[ttw__byte_file]) -> BinaryIO:
-    return BufferedReader(handle)
+    return BufferedReader(ttw__handle=handle)
 
 
 class StringIO(TextIO):
     def __init__(self, initial_value: str = "", newline: str | None = "\n") -> None:
         if newline is None or newline != "\n":
             raise NotImplementedError('typethon keeps the text of a StringIO as written, which is newline="\\n"')
-        self.text: str = initial_value
-        self.tail: list[str] = []
-        self.size: int = len(initial_value)
-        self.pos: int = 0
-        self.shut: bool = False
+        self.ttw__text: str = initial_value
+        self.ttw__tail: list[str] = []
+        self.ttw__size: int = len(initial_value)
+        self.ttw__pos: int = 0
+        self.ttw__shut: bool = False
 
-    def check(self) -> None:
-        if self.shut:
+    def ttw__check(self) -> None:
+        if self.ttw__shut:
             raise ValueError("I/O operation on closed file")
 
-    def flat(self: inout[Self]) -> None:
-        if len(self.tail) > 0:
-            self.text = self.text + "".join(self.tail)
-            self.tail = []
+    def ttw__flat(self: inout[Self]) -> None:
+        if len(self.ttw__tail) > 0:
+            self.ttw__text = self.ttw__text + "".join(self.ttw__tail)
+            self.ttw__tail = []
 
     def __enter__(self) -> Self:
-        self.check()
+        self.ttw__check()
         return self
 
     def readable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def writable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def seekable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def isatty(self) -> bool:
-        self.check()
+        self.ttw__check()
         return False
 
     def flush(self: inout[Self]) -> None:
-        self.check()
+        self.ttw__check()
 
     def tell(self: inout[Self]) -> int:
-        self.check()
-        return self.pos
+        self.ttw__check()
+        return self.ttw__pos
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        self.check()
+        self.ttw__check()
         if whence == 0:
             if offset < 0:
                 raise ValueError(f"Negative seek position {offset}")
-            self.pos = offset
+            self.ttw__pos = offset
         elif whence == 1:
             if offset != 0:
                 raise OSError("Can't do nonzero cur-relative seeks")
         elif whence == 2:
             if offset != 0:
                 raise OSError("Can't do nonzero cur-relative seeks")
-            self.pos = self.size
+            self.ttw__pos = self.ttw__size
         else:
             raise ValueError(f"Invalid whence ({whence}, should be 0, 1 or 2)")
-        return self.pos
+        return self.ttw__pos
 
     def write(self: inout[Self], s: str) -> int:
-        self.check()
+        self.ttw__check()
         n = len(s)
         if n == 0:
             return 0
-        if self.pos == self.size:
-            self.tail.append(s)
-            self.size += n
+        if self.ttw__pos == self.ttw__size:
+            self.ttw__tail.append(s)
+            self.ttw__size += n
         else:
-            self.flat()
-            if self.pos > self.size:
-                self.text = self.text + "\0" * (self.pos - self.size) + s
+            self.ttw__flat()
+            if self.ttw__pos > self.ttw__size:
+                self.ttw__text = self.ttw__text + "\0" * (self.ttw__pos - self.ttw__size) + s
             else:
-                self.text = self.text[: self.pos] + s + self.text[self.pos + n :]
-            self.size = len(self.text)
-        self.pos += n
+                self.ttw__text = self.ttw__text[: self.ttw__pos] + s + self.ttw__text[self.ttw__pos + n :]
+            self.ttw__size = len(self.ttw__text)
+        self.ttw__pos += n
         return n
 
     def writelines(self: inout[Self], lines: list[str]) -> None:
-        self.check()
+        self.ttw__check()
         for line in lines:
             self.write(line)
 
     def getvalue(self) -> str:
-        self.check()
-        return self.text + "".join(self.tail) if self.tail else self.text
+        self.ttw__check()
+        return self.ttw__text + "".join(self.ttw__tail) if self.ttw__tail else self.ttw__text
 
     def read(self: inout[Self], size: int | None = None) -> str:
-        self.check()
-        self.flat()
-        if self.pos >= self.size:
+        self.ttw__check()
+        self.ttw__flat()
+        if self.ttw__pos >= self.ttw__size:
             return ""
-        end = self.size
-        if size is not None and size >= 0 and self.pos + size < end:
-            end = self.pos + size
-        out = self.text[self.pos : end]
-        self.pos = end
+        end = self.ttw__size
+        if size is not None and size >= 0 and self.ttw__pos + size < end:
+            end = self.ttw__pos + size
+        out = self.ttw__text[self.ttw__pos : end]
+        self.ttw__pos = end
         return out
 
     def readline(self: inout[Self], size: int | None = None) -> str:
-        self.check()
-        self.flat()
-        if self.pos >= self.size:
+        self.ttw__check()
+        self.ttw__flat()
+        if self.ttw__pos >= self.ttw__size:
             return ""
-        found = self.text.find("\n", self.pos)
-        end = self.size if found < 0 else found + 1
-        if size is not None and size >= 0 and self.pos + size < end:
-            end = self.pos + size
-        out = self.text[self.pos : end]
-        self.pos = end
+        found = self.ttw__text.find("\n", self.ttw__pos)
+        end = self.ttw__size if found < 0 else found + 1
+        if size is not None and size >= 0 and self.ttw__pos + size < end:
+            end = self.ttw__pos + size
+        out = self.ttw__text[self.ttw__pos : end]
+        self.ttw__pos = end
         return out
 
     def readlines(self: inout[Self]) -> list[str]:
-        self.check()
+        self.ttw__check()
         out: list[str] = []
         line = self.readline()
         while line != "":
@@ -411,133 +411,133 @@ class StringIO(TextIO):
         return out
 
     def __iter__(self: inout[Self]) -> Iterator[str]:
-        self.check()
+        self.ttw__check()
         for line in self.readlines():
             yield line
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.check()
-        cut = self.pos if size is None else size
+        self.ttw__check()
+        cut = self.ttw__pos if size is None else size
         if cut < 0:
             raise ValueError(f"Negative size value {cut}")
-        self.flat()
-        if cut < self.size:
-            self.text = self.text[:cut]
-            self.size = cut
+        self.ttw__flat()
+        if cut < self.ttw__size:
+            self.ttw__text = self.ttw__text[:cut]
+            self.ttw__size = cut
         return cut
 
 
 class BytesIO(BinaryIO):
     def __init__(self, initial_bytes: bytes = b"") -> None:
-        self.data: bytes = initial_bytes
-        self.tail: list[bytes] = []
-        self.size: int = len(initial_bytes)
-        self.pos: int = 0
-        self.shut: bool = False
+        self.ttw__data: bytes = initial_bytes
+        self.ttw__tail: list[bytes] = []
+        self.ttw__size: int = len(initial_bytes)
+        self.ttw__pos: int = 0
+        self.ttw__shut: bool = False
 
-    def check(self) -> None:
-        if self.shut:
+    def ttw__check(self) -> None:
+        if self.ttw__shut:
             raise ValueError("I/O operation on closed file.")
 
-    def flat(self: inout[Self]) -> None:
-        if len(self.tail) > 0:
-            self.data = self.data + b"".join(self.tail)
-            self.tail = []
+    def ttw__flat(self: inout[Self]) -> None:
+        if len(self.ttw__tail) > 0:
+            self.ttw__data = self.ttw__data + b"".join(self.ttw__tail)
+            self.ttw__tail = []
 
     def __enter__(self) -> Self:
-        self.check()
+        self.ttw__check()
         return self
 
     def readable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def writable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def seekable(self) -> bool:
-        self.check()
+        self.ttw__check()
         return True
 
     def isatty(self) -> bool:
-        self.check()
+        self.ttw__check()
         return False
 
     def flush(self: inout[Self]) -> None:
-        self.check()
+        self.ttw__check()
 
     def tell(self: inout[Self]) -> int:
-        self.check()
-        return self.pos
+        self.ttw__check()
+        return self.ttw__pos
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        self.check()
+        self.ttw__check()
         if whence == 0:
             if offset < 0:
                 raise ValueError(f"negative seek value {offset}")
-            self.pos = offset
+            self.ttw__pos = offset
         elif whence == 1:
-            self.pos = max(0, self.pos + offset)
+            self.ttw__pos = max(0, self.ttw__pos + offset)
         elif whence == 2:
-            self.pos = max(0, self.size + offset)
+            self.ttw__pos = max(0, self.ttw__size + offset)
         else:
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
-        return self.pos
+        return self.ttw__pos
 
     def write(self: inout[Self], s: bytes) -> int:
-        self.check()
+        self.ttw__check()
         n = len(s)
         if n == 0:
             return 0
-        if self.pos == self.size:
-            self.tail.append(s)
-            self.size += n
+        if self.ttw__pos == self.ttw__size:
+            self.ttw__tail.append(s)
+            self.ttw__size += n
         else:
-            self.flat()
-            gap = bytes(max(0, self.pos - self.size))
-            self.data = self.data[: self.pos] + gap + s + self.data[self.pos + n :]
-            self.size = len(self.data)
-        self.pos += n
+            self.ttw__flat()
+            gap = bytes(max(0, self.ttw__pos - self.ttw__size))
+            self.ttw__data = self.ttw__data[: self.ttw__pos] + gap + s + self.ttw__data[self.ttw__pos + n :]
+            self.ttw__size = len(self.ttw__data)
+        self.ttw__pos += n
         return n
 
     def writelines(self: inout[Self], lines: list[bytes]) -> None:
-        self.check()
+        self.ttw__check()
         for line in lines:
             self.write(line)
 
     def getvalue(self) -> bytes:
-        self.check()
-        return self.data + b"".join(self.tail) if self.tail else self.data
+        self.ttw__check()
+        return self.ttw__data + b"".join(self.ttw__tail) if self.ttw__tail else self.ttw__data
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
-        self.check()
-        self.flat()
-        if self.pos >= self.size:
+        self.ttw__check()
+        self.ttw__flat()
+        if self.ttw__pos >= self.ttw__size:
             return b""
-        end = self.size
-        if size is not None and size >= 0 and self.pos + size < end:
-            end = self.pos + size
-        out = self.data[self.pos : end]
-        self.pos = end
+        end = self.ttw__size
+        if size is not None and size >= 0 and self.ttw__pos + size < end:
+            end = self.ttw__pos + size
+        out = self.ttw__data[self.ttw__pos : end]
+        self.ttw__pos = end
         return out
 
     def readline(self: inout[Self], size: int | None = None) -> bytes:
-        self.check()
-        self.flat()
-        if self.pos >= self.size:
+        self.ttw__check()
+        self.ttw__flat()
+        if self.ttw__pos >= self.ttw__size:
             return b""
-        rest = self.data[self.pos :]
+        rest = self.ttw__data[self.ttw__pos :]
         found = rest.find(b"\n")
-        end = self.size if found < 0 else self.pos + found + 1
-        if size is not None and size >= 0 and self.pos + size < end:
-            end = self.pos + size
-        out = self.data[self.pos : end]
-        self.pos = end
+        end = self.ttw__size if found < 0 else self.ttw__pos + found + 1
+        if size is not None and size >= 0 and self.ttw__pos + size < end:
+            end = self.ttw__pos + size
+        out = self.ttw__data[self.ttw__pos : end]
+        self.ttw__pos = end
         return out
 
     def readlines(self: inout[Self]) -> list[bytes]:
-        self.check()
+        self.ttw__check()
         out: list[bytes] = []
         line = self.readline()
         while len(line) > 0:
@@ -546,19 +546,19 @@ class BytesIO(BinaryIO):
         return out
 
     def __iter__(self: inout[Self]) -> Iterator[bytes]:
-        self.check()
+        self.ttw__check()
         for line in self.readlines():
             yield line
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.check()
-        cut = self.pos if size is None else size
+        self.ttw__check()
+        cut = self.ttw__pos if size is None else size
         if cut < 0:
             raise ValueError(f"negative size value {cut}")
-        self.flat()
-        if cut < self.size:
-            self.data = self.data[:cut]
-            self.size = cut
+        self.ttw__flat()
+        if cut < self.ttw__size:
+            self.ttw__data = self.ttw__data[:cut]
+            self.ttw__size = cut
         return cut
 
 

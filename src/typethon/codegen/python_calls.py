@@ -33,6 +33,7 @@ from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
+from typethon.syntax.made_names import hidden
 
 LEAVE = "return NULL;"
 PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k", ParamKind.KWARGS: "&"}
@@ -45,7 +46,6 @@ class Entry:
     head: str
     bind: str
     fail: str = LEAVE
-    hidden: tuple[str, ...] = ()
     result: str = ""
     by_value: bool = False
 
@@ -189,13 +189,13 @@ class Call:
         return [*self.returned(f"{unused} " if unused else ""), shown, unused, "return o;"]
 
 
-def binding(label: str, named: list[Param], self: int, slots: int, hidden: tuple[str, ...] = ()) -> list[str]:
+def binding(label: str, named: list[Param], self: int, slots: int, unspelled: tuple[str, ...] = ()) -> list[str]:
     names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
-    positional = [p for p in positional_params(named) if p.name not in hidden]
+    positional = [p for p in positional_params(named) if p.name not in unspelled]
     required = sum(p.default is None for p in positional)
 
     def letter(p: Param) -> str:
-        if p.name in hidden:
+        if p.name in unspelled:
             return HIDDEN_LETTER
         return PARAM_LETTERS[p.kind].upper() if p.default is None else PARAM_LETTERS[p.kind]
 
@@ -236,7 +236,8 @@ def default_text(e: ast.expr) -> str:
 
 
 def text_signature(name: str, bound: list[str], params: list[Param]) -> str:
-    shown = shown_params(params, lambda p: p.name if p.default is None else f"{p.name}={default_text(p.default)}")
+    spelled = [p for p in params if not hidden(p.name)]
+    shown = shown_params(spelled, lambda p: p.name if p.default is None else f"{p.name}={default_text(p.default)}")
     return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
 
 
@@ -301,7 +302,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     ]
     lines = [
         iterator.declared(given) + entry.head if iterator else entry.head,
-        *binding(func.name, func.params[self:], self, n, entry.hidden),
+        *binding(func.name, func.params[self:], self, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
         *kept_apart(func.params, held),

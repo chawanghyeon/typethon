@@ -26,10 +26,10 @@ from typethon.syntax.walk import Transformer, walk
 MODULE, HANDLERS, ROTATING = "logging", "logging.handlers", "RotatingFileHandler"
 GET_LOGGER, CONFIG, FORMATTER = "getLogger", "basicConfig", "Formatter"
 MADE = {
-    "StreamHandler": "on_stream",
-    "FileHandler": "on_file",
-    "NullHandler": "on_nothing",
-    f"handlers__{ROTATING}": "on_rotating",
+    "StreamHandler": "$on_stream",
+    "FileHandler": "$on_file",
+    "NullHandler": "$on_nothing",
+    f"handlers__{ROTATING}": "$on_rotating",
 }
 ROOT_CALLS = (*LOG_LEVELS, "log")
 NAMES = (*MADE, *ROOT_CALLS, GET_LOGGER, CONFIG, FORMATTER, "Handler", "Logger", "LogRecord")
@@ -189,7 +189,7 @@ class LoggingForms(Transformer):
         if name in MADE:
             node.func = self.on_handler(MADE[name], node)
         elif name in ROOT_CALLS:
-            root = called_method(part_of(module_named(MODULE, node), "Logger", node), "prepared", [], node)
+            root = called_method(part_of(module_named(MODULE, node), "Logger", node), "$prepared", [], node)
             node.func = part_of(root, name, node.func)
         self.generic_visit(node)
         return node
@@ -197,7 +197,7 @@ class LoggingForms(Transformer):
     def read_level(self, node: ast.Call) -> None:
         _, *rest = node.args
         optional = len(rest) == 2 and is_none(rest[1])
-        reader = "level_named" if len(rest) == 1 else "level_if_known" if optional else "level_or"
+        reader = "$level_named" if len(rest) == 1 else "$level_if_known" if optional else "$level_or"
         node.func = self.on_handler(reader, node)
         node.args = rest[:1] if optional else rest
 

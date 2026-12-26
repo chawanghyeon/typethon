@@ -17,7 +17,7 @@ from typethon.libraries.pydantic.source import NATIVES as PATTERNS
 from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
-from typethon.libraries.pydantic.url_types import WEB_URL
+from typethon.libraries.pydantic.url_types import BASES, DERIVED, WEB_URL
 from typethon.libraries.pydantic.v1 import lower_v1
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
@@ -116,4 +116,5 @@ LIBRARY = Library(
     finish=finish,
     literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS),
     pure=(f"{NAME}.Field",),
+    writes=("NameEmail", "SecretStr", "TypeAdapter__*", "ValidationError", "_model_*", *BASES, *DERIVED),
 )

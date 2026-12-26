@@ -857,6 +857,11 @@ script, or in the folder above the package when the entry is in one. All files a
 A module or a name that is not provided is `unresolved-import`, and the error lists what there is. The names of
 `contextlib` and `typethon` are imported without `as`.
 
+An object of a library has the fields, methods and parameters that CPython documents. What typethon keeps in it besides
+is out of reach: `Fraction(1, 2).top` is `unresolved-attribute`. A program may use any of these names for its own classes,
+fields and subclasses. A class that only its library makes, as `zipfile.ZipExtFile` or `sqlite3.Connection`, is named in
+annotations and never called.
+
 | module | what differs, and what to write instead |
 |---|---|
 | `anyio` | `sleep` only. For the rest, use `asyncio` |

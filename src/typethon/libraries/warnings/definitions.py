@@ -18,10 +18,10 @@ class Filter:
 
 
 class WarningMessage:
-    def __init__(self, message: own[Exception], filename: str, lineno: int) -> None:
-        self.message: Exception = message
-        self.filename: str = filename
-        self.lineno: int = lineno
+    def __init__(self, *, ttw__message: own[Exception], ttw__filename: str, ttw__lineno: int) -> None:
+        self.message: Exception = ttw__message
+        self.filename: str = ttw__filename
+        self.lineno: int = ttw__lineno
 
 
 FILTERS: list[Filter] = []
@@ -34,13 +34,13 @@ SEEN: dict[str, int] = {}
 
 class Records:
     def __init__(self, number: int) -> None:
-        self.number: int = number
+        self.ttw__number: int = number
 
     def __len__(self) -> int:
-        return len(RECORDS[self.number])
+        return len(RECORDS[self.ttw__number])
 
     def __getitem__(self, index: int) -> WarningMessage:
-        return RECORDS[self.number][index]
+        return RECORDS[self.ttw__number][index]
 
     def __iter__(self) -> Iterator[WarningMessage]:
         i = 0
@@ -49,7 +49,7 @@ class Records:
             i += 1
 
     def clear(self) -> None:
-        RECORDS[self.number].clear()
+        RECORDS[self.ttw__number].clear()
 
 
 def prepare() -> None:
@@ -103,14 +103,14 @@ def resetwarnings() -> None:
 
 class catch_warnings:
     def __init__(self, record: bool) -> None:
-        self.record: bool = record
+        self.ttw__record: bool = record
 
     def __enter__(self) -> Records:
         prepare()
         VERSION[0] += 1
         SAVED.append(FILTERS.copy())
         target = TARGETS[-1] if len(TARGETS) > 0 else -1
-        if self.record:
+        if self.ttw__record:
             target = len(RECORDS)
             RECORDS.append([])
         TARGETS.append(target)
@@ -155,7 +155,7 @@ def warn(message: own[Exception], at: tuple[str, int, str, str]) -> None:
         return
     target = TARGETS[-1] if len(TARGETS) > 0 else -1
     if target >= 0:
-        RECORDS[target].append(WarningMessage(message, path, lineno))
+        RECORDS[target].append(WarningMessage(ttw__message=message, ttw__filename=path, ttw__lineno=lineno))
         return
     source = f"  {line}\n" if line != "" else ""
     print(f"{path}:{lineno}: {text}\n{source}", end="", file=sys.stderr)

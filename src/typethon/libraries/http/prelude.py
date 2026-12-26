@@ -228,7 +228,7 @@ def ttw__http_pairs_of(blob: str) -> list[tuple[str, str]]:
 
 
 def ttw__http_scalar(item: Any) -> str:
-    text = item.text
+    text = item.ttw__text
     if text == "true":
         return "true"
     if text == "false":
@@ -243,7 +243,7 @@ def ttw__http_json_pairs(value: Any | None) -> list[tuple[str, str]]:
     if value is None:
         return pairs
     for key, item in value.items():
-        if item.text.startswith("["):
+        if item.ttw__text.startswith("["):
             for i in range(len(item)):
                 pairs.append((key, ttw__http_scalar(item[ttw__json_loads(str(i))])))
         else:
@@ -299,7 +299,7 @@ def ttw__http_through(client: int, scheme: str, given: str) -> str:
 
 
 def ttw__http_unfit(json: Any | None) -> str:
-    if json is None or ttw__native_net_json_fits(json.text):
+    if json is None or ttw__native_net_json_fits(json.ttw__text):
         return ""
     return "Out of range float values are not JSON compliant"
 
@@ -308,7 +308,7 @@ def ttw__http_body(json: Any | None, data: Any | None, content: bytes | str | No
     if json is not None and spaced:
         return ttw__json_dumps(json, -1, True, False).encode()
     if json is not None:
-        return json.text.encode()
+        return json.ttw__text.encode()
     if data is not None:
         return ttw__http_query(ttw__http_json_pairs(data)).encode()
     if content is None:

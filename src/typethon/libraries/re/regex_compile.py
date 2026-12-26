@@ -79,7 +79,7 @@ MAX_STATES = 2**31 - 1
 CASED_LIMIT = 0x1F000
 ASCII_LIMIT = 128
 RUN_TIME_COMPILER = "$re_compiled_text"
-RUN_TIME_PATTERN = "RePattern.scan"
+RUN_TIME_PATTERN = "RePattern.$scan"
 TEMPLATE_ERRORS = (re.error, IndexError, ValueError)
 
 

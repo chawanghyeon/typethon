@@ -132,13 +132,13 @@ def ttw__jwt_get(text: str, name: str, fallback: str) -> str:
 
 def ttw__jwt_set(text: str, name: str, value: str) -> str:
     tree = ttw__native_json_tree(text)
-    ttw__native_json_set(tree, ttw__native_json_of(name).tree, ttw__native_json_tree(value))
+    ttw__native_json_set(tree, ttw__native_json_of(name).ttw__tree, ttw__native_json_tree(value))
     return ttw__native_json_text(tree)
 
 
 def ttw__jwt_unset(text: str, name: str) -> str:
     tree = ttw__native_json_tree(text)
-    ttw__native_json_unset(tree, ttw__native_json_of(name).tree)
+    ttw__native_json_unset(tree, ttw__native_json_of(name).ttw__tree)
     return ttw__native_json_text(tree)
 
 
@@ -210,15 +210,15 @@ def ttw__jwt_option(options: JsonValue | None, name: str, default: bool) -> bool
     fallback = "false"
     if default:
         fallback = "true"
-    return ttw__jwt_true(ttw__jwt_get(options.text, name, fallback))
+    return ttw__jwt_true(ttw__jwt_get(options.ttw__text, name, fallback))
 
 
 def ttw__jwt_header(algorithm: str, headers: JsonValue | None) -> str:
     named = ttw__native_json_of(algorithm)
-    header = ttw__jwt_set('{"typ":"JWT"}', "alg", named.text)
+    header = ttw__jwt_set('{"typ":"JWT"}', "alg", named.ttw__text)
     if headers is None:
         return header
-    return ttw__jwt_update(header, headers.text)
+    return ttw__jwt_update(header, headers.ttw__text)
 
 
 def ttw__jwt_signed(header: str, payload: str, secret: bytes, algorithm: str) -> str:
@@ -231,9 +231,9 @@ def ttw__jwt_signed(header: str, payload: str, secret: bytes, algorithm: str) ->
 def ttw__jwt_listed(items: JsonValue | None, name: str) -> bool:
     if items is None:
         return False
-    if ttw__jwt_kind(items.text) == "list":
-        return ttw__jwt_has(items.text, ttw__native_json_of(name).text)
-    return name in ttw__jwt_plain(items.text)
+    if ttw__jwt_kind(items.ttw__text) == "list":
+        return ttw__jwt_has(items.ttw__text, ttw__native_json_of(name).ttw__text)
+    return name in ttw__jwt_plain(items.ttw__text)
 
 
 def ttw__jwt_closed(rest: str, label: str) -> bool:
@@ -480,9 +480,9 @@ def ttw__jwt_attached(header: str) -> None:
 def _jwt_encode(
     payload: JsonValue, key: str, algorithm: str = "HS256", headers: JsonValue | None = None
 ) -> str:
-    if not payload.text.startswith("{"):
+    if not payload.ttw__text.startswith("{"):
         raise TypeError("Expecting a dict object, as JWT only supports JSON objects as payloads.")
-    issuer = ttw__jwt_get(payload.text, "iss", "")
+    issuer = ttw__jwt_get(payload.ttw__text, "iss", "")
     if issuer != "" and ttw__jwt_kind(issuer) != "str":
         raise TypeError("Issuer (iss) must be a string.")
     header = ttw__jwt_header(algorithm, headers)
@@ -501,7 +501,7 @@ def _jwt_encode(
     if not ttw__jwt_supported(chosen):
         ttw__jwt_implemented(chosen, "signs with")
         raise NotImplementedError("Algorithm not supported")
-    return ttw__jwt_signed(header, payload.text, ttw__jwt_secret(key), chosen)
+    return ttw__jwt_signed(header, payload.ttw__text, ttw__jwt_secret(key), chosen)
 
 
 def ttw__jwt_verify(
@@ -526,7 +526,7 @@ def ttw__jwt_verify(
 def ttw__jwt_required(payload: str, options: JsonValue | None) -> None:
     if options is None:
         return
-    required = ttw__jwt_get(options.text, "require", "[]")
+    required = ttw__jwt_get(options.ttw__text, "require", "[]")
     for i in range(ttw__jwt_size(required)):
         claim = ttw__jwt_plain(ttw__jwt_item(required, i))
         if ttw__jwt_get(payload, claim, "null") == "null":
@@ -577,12 +577,12 @@ def ttw__jwt_audience(payload: str, audience: JsonValue | None, strict: bool) ->
     if empty:
         raise MissingRequiredClaimError('Token is missing the "aud" claim')
     if strict:
-        ttw__jwt_strict_audience(claim, audience.text)
+        ttw__jwt_strict_audience(claim, audience.ttw__text)
         return
     claims = ttw__jwt_items(claim)
     if not ttw__jwt_texts(claims):
         raise InvalidAudienceError("Invalid claim format in token")
-    if not ttw__jwt_same(ttw__jwt_items(audience.text), claims):
+    if not ttw__jwt_same(ttw__jwt_items(audience.ttw__text), claims):
         raise InvalidAudienceError("Audience doesn't match")
 
 
@@ -594,7 +594,7 @@ def ttw__jwt_issuer(payload: str, issuer: JsonValue | None) -> None:
         raise MissingRequiredClaimError('Token is missing the "iss" claim')
     if ttw__jwt_kind(found) != "str":
         raise InvalidIssuerError("Payload Issuer (iss) must be a string")
-    if not ttw__jwt_same(ttw__jwt_items(issuer.text), [found]):
+    if not ttw__jwt_same(ttw__jwt_items(issuer.ttw__text), [found]):
         raise InvalidIssuerError("Invalid issuer")
 
 
@@ -660,7 +660,7 @@ def _jwt_decode(
     leeway: int = 0,
 ) -> JsonValue:
     signed = ttw__jwt_option(options, "verify_signature", True)
-    if signed and (algorithms is None or not ttw__jwt_true(algorithms.text)):
+    if signed and (algorithms is None or not ttw__jwt_true(algorithms.ttw__text)):
         raise DecodeError(
             'It is required that you pass in a value for the "algorithms" argument when calling decode().'
         )
@@ -723,9 +723,9 @@ def ttw__jose_entries(key: str) -> list[str]:
     ok, parsed = ttw__jwt_json(key.encode("utf-8"))
     kind = ttw__jwt_kind(parsed)
     if not ok:
-        return [ttw__native_json_of(key).text]
+        return [ttw__native_json_of(key).ttw__text]
     if kind == "int" or (kind == "float" and "N" not in parsed and "I" not in parsed):
-        return [ttw__native_json_of(key.strip()).text]
+        return [ttw__native_json_of(key.strip()).ttw__text]
     if kind != "dict":
         return ttw__jwt_items(parsed)
     listed = ttw__jwt_get(parsed, "keys", "")
@@ -763,14 +763,14 @@ def _jose_encode(
 ) -> str:
     if access_token is not None:
         raise NotImplementedError("typethon does not add an at_hash claim")
-    if not claims.text.startswith("{"):
+    if not claims.ttw__text.startswith("{"):
         raise JWSError("Payload must be a JSON object")
     if not ttw__jwt_supported(algorithm):
         ttw__jwt_implemented(algorithm, "signs with")
         raise JWSError(f"Algorithm {algorithm} not supported.")
     if ttw__jose_refused(key):
         raise JWSError(ttw__jwt_refusal())
-    return ttw__jwt_signed(ttw__jwt_header(algorithm, headers), claims.text, key.encode("utf-8"), algorithm)
+    return ttw__jwt_signed(ttw__jwt_header(algorithm, headers), claims.ttw__text, key.encode("utf-8"), algorithm)
 
 
 def ttw__jose_verify(header: str, signing: str, given: bytes, key: str, algorithms: JsonValue) -> None:
@@ -840,7 +840,7 @@ def ttw__jose_access(claim: str, access_token: str | None, algorithm: str) -> No
     if algorithm[2:] not in ["256", "384", "512"] or algorithm[:2] not in ["HS", "RS", "ES"]:
         raise KeyError(algorithm)
     digest: bytes = ttw__native_hash(ttw__jwt_hash(algorithm), access_token.encode("utf-8"))
-    if not ttw__jwt_alike(claim, ttw__native_json_of(ttw__jwt_b64(digest[: len(digest) // 2])).text):
+    if not ttw__jwt_alike(claim, ttw__native_json_of(ttw__jwt_b64(digest[: len(digest) // 2])).ttw__text):
         raise JWTClaimsError("at_hash claim does not match access_token.")
 
 
@@ -853,7 +853,7 @@ def ttw__jose_claim(payload: str, options: JsonValue | None, needed: list[str], 
 def ttw__jose_times(payload: str, options: JsonValue | None, needed: list[str]) -> None:
     leeway = 0
     if options is not None:
-        leeway = ttw__jose_int(ttw__jwt_get(options.text, "leeway", "0"), "Leeway", "leeway")
+        leeway = ttw__jose_int(ttw__jwt_get(options.ttw__text, "leeway", "0"), "Leeway", "leeway")
     now = ttw__native_now()
     issued = ttw__jose_claim(payload, options, needed, "iat")
     if issued != "":
@@ -870,7 +870,7 @@ def ttw__jose_issuer(payload: str, options: JsonValue | None, issuer: JsonValue 
     if issuer is None:
         return
     if "iss" in needed or ttw__jwt_option(options, "verify_iss", True):
-        if not ttw__jwt_same(ttw__jwt_items(issuer.text), [ttw__jwt_get(payload, "iss", "null")]):
+        if not ttw__jwt_same(ttw__jwt_items(issuer.ttw__text), [ttw__jwt_get(payload, "iss", "null")]):
             raise JWTClaimsError("Invalid issuer")
 
 
@@ -886,7 +886,7 @@ def ttw__jose_claims(
     needed = ttw__jose_needed(payload, options)
     wanted = "null"
     if audience is not None:
-        wanted = audience.text
+        wanted = audience.ttw__text
     if wanted != "null" and ttw__jwt_kind(wanted) != "str":
         raise JWTError("audience must be a string or None")
     ttw__jose_times(payload, options, needed)
@@ -926,7 +926,7 @@ def _jose_decode(
 ) -> JsonValue:
     allowed = ttw__json_held('["HS256", "HS384", "HS512"]')
     if algorithms is not None:
-        allowed = algorithms.own_copy()
+        allowed = algorithms.ttw__own_copy()
     signing, body, crypto = ttw__jwt_split(token)
     ok, head = ttw__jwt_segment(signing.partition(".")[0])
     if signing == "" or not ok:

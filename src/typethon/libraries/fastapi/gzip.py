@@ -17,7 +17,7 @@ DEFAULT_EXCLUDED = [
 
 GZIP_PRELUDE = """
 def ttw__gzip_excluded(response: WebResponse, excluded: list[str]) -> bool:
-    kind = response.headers.get_or("content-type", "")
+    kind = response.headers.ttw__get_or("content-type", "")
     media = kind.split(";")[0].strip().lower()
     group = media.split("/")[0]
     if media in excluded or group + "/*" in excluded:
@@ -26,9 +26,9 @@ def ttw__gzip_excluded(response: WebResponse, excluded: list[str]) -> bool:
 
 
 def ttw__gzip_open(request: WebRequest, response: inout[WebResponse], minimum: int, level: int) -> None:
-    zipped = "gzip" in request.headers.get_or("accept-encoding", "")
+    zipped = "gzip" in request.headers.ttw__get_or("accept-encoding", "")
     had = "vary" in response.headers
-    ttw__native_gzip_live(request.handle, level, minimum, zipped, had, response.headers.get_or("vary", ""))
+    ttw__native_gzip_live(request.ttw__handle, level, minimum, zipped, had, response.headers.ttw__get_or("vary", ""))
     ttw__vary(response, "Accept-Encoding")
     if zipped:
         response.headers["content-encoding"] = "gzip"
@@ -41,13 +41,13 @@ def ttw__gzip_apply(
     skipped = "content-encoding" in response.headers or response.status_code == 206
     if skipped or ttw__gzip_excluded(response, excluded):
         return
-    if response.live:
+    if response.ttw__live:
         ttw__gzip_open(request, response, minimum, level)
         return
     streamed = len(response.body) > 0 and (relayed or "content-length" not in response.headers)
     if len(response.body) < minimum and not streamed:
         return
-    zipped = "gzip" in request.headers.get_or("accept-encoding", "")
+    zipped = "gzip" in request.headers.ttw__get_or("accept-encoding", "")
     if zipped:
         packed: bytes = ttw__native_gzip(response.body, level, streamed)
         response.body = packed

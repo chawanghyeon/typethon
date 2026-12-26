@@ -71,4 +71,5 @@ LIBRARY = Library(
     lower=lambda given: visiting(lower(given)),
     rewritten={"random": (*MEMBERS, "choices")},
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_random(tree, given.errors)),),
+    writes=("_random_*",),
 )

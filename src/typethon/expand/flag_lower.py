@@ -225,7 +225,7 @@ def class_source(flags: Flags) -> str:
         *operator_lines(flags),
         *iter_lines(flags),
     ]
-    tail = [f"def {flags.name}__members() -> list[{flags.name}]:", f"    return [{members}]"]
+    tail = [f"def ${flags.name}__members() -> list[{flags.name}]:", f"    return [{members}]"]
     return "\n".join([f"class {flags.name}:", *body, "", "", *tail])
 
 
@@ -267,7 +267,7 @@ class FlagUses(Shadowing):
         name = self.visible(e, self.flags)
         if name is None:
             return e
-        return written_call(f"{name}__members", [], e)
+        return written_call(f"${name}__members", [], e)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)

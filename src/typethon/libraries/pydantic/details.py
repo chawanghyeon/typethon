@@ -30,7 +30,7 @@ class ValidationError(ValueError):
     def __init__(self, text: str, model_title: str, details: str) -> None:
         super().__init__(text)
         self.title: str = model_title
-        self.model_details: str = details
+        self.ttw__model_details: str = details
 
     def error_count(self) -> int:
         return len(self.errors())
@@ -39,7 +39,7 @@ class ValidationError(ValueError):
         self, *, include_url: bool = True, include_context: bool = True, include_input: bool = True
     ) -> JsonValue:
         parts = (1 if include_url else 0) + (2 if include_context else 0) + (4 if include_input else 0)
-        return ttw__json_errors(ttw__native_model_errors(self.model_details, parts, -1))
+        return ttw__json_errors(ttw__native_model_errors(self.ttw__model_details, parts, -1))
 
     def json(
         self,
@@ -50,7 +50,7 @@ class ValidationError(ValueError):
         include_input: bool = True,
     ) -> str:
         parts = (1 if include_url else 0) + (2 if include_context else 0) + (4 if include_input else 0)
-        return ttw__native_model_errors(self.model_details, parts + 8, -1 if indent is None else indent)
+        return ttw__native_model_errors(self.ttw__model_details, parts + 8, -1 if indent is None else indent)
 """
 DETAILED_FAILURES = """
 def _model_shown_loc(loc: str) -> str:

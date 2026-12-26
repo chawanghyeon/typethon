@@ -75,7 +75,7 @@ class TarForms(ArchiveForms):
 
     def of_buffer(self, call: ast.Call, owner: ast.expr, buffer: ast.expr) -> ast.Call:
         drop_buffer(call)
-        return self.part(owner, "from_buffer", [buffer, *call.args], call)
+        return self.part(owner, "$from_buffer", [buffer, *call.args], call)
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
@@ -83,7 +83,7 @@ class TarForms(ArchiveForms):
         if reads_member(node.func, MODULE, TESTER):
             name = option(node, "name", 0)
             tested = gives_buffer(name) or named(name, self.buffers)
-            return self.part(node.func, "of_buffer", node.args, node) if tested else node
+            return self.part(node.func, "$of_buffer", node.args, node) if tested else node
         if reads_member(node.func, MODULE, ARCHIVE) and has_keyword(node, "fileobj"):
             self.errors.unsupported(node, *CONSTRUCTED)
         owner = opener(node.func)

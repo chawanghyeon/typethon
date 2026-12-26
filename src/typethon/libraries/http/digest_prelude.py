@@ -8,40 +8,40 @@ REQUESTS_AUTH = {
 }
 HTTPX_AUTH = "HttpxDigestAuth"
 REQUESTS_MAKER, HTTPX_MAKER = "$requests_login", "$httpx_auth"
-KEPT = {f"{STATE}.__set_{name}" for name in ("chal", "last_nonce", "nonce_count", "num_401_calls")}
+KEPT = {f"{STATE}.$set_{name}" for name in ("chal", "last_nonce", "nonce_count", "num_401_calls")}
 
 DIGEST_SOURCE = r"""
 class HttpDigestState:
-    def __init__(self, handle: int) -> None:
-        self.handle: int = handle
+    def __init__(self, *, ttw__handle: int) -> None:
+        self.ttw__handle: int = ttw__handle
 
     @property
     def chal(self) -> dict[str, str]:
-        return dict(ttw__http_given(ttw__native_net_noted(self.handle, 0)))
+        return dict(ttw__http_given(ttw__native_net_noted(self.ttw__handle, 0)))
 
-    def __set_chal(self, value: dict[str, str]) -> None:
-        ttw__native_net_note(self.handle, 0, ttw__http_merge("", value))
+    def ttw__set_chal(self, value: dict[str, str]) -> None:
+        ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge("", value))
 
     @property
     def last_nonce(self) -> str:
-        return ttw__native_net_noted(self.handle, 1)
+        return ttw__native_net_noted(self.ttw__handle, 1)
 
-    def __set_last_nonce(self, value: str) -> None:
-        ttw__native_net_note(self.handle, 1, value)
+    def ttw__set_last_nonce(self, value: str) -> None:
+        ttw__native_net_note(self.ttw__handle, 1, value)
 
     @property
     def nonce_count(self) -> int:
-        return int(ttw__native_net_noted(self.handle, 2) or "0")
+        return int(ttw__native_net_noted(self.ttw__handle, 2) or "0")
 
-    def __set_nonce_count(self, value: int) -> None:
-        ttw__native_net_note(self.handle, 2, str(value))
+    def ttw__set_nonce_count(self, value: int) -> None:
+        ttw__native_net_note(self.ttw__handle, 2, str(value))
 
     @property
     def num_401_calls(self) -> int:
-        return int(ttw__native_net_noted(self.handle, 3) or "0")
+        return int(ttw__native_net_noted(self.ttw__handle, 3) or "0")
 
-    def __set_num_401_calls(self, value: int) -> None:
-        ttw__native_net_note(self.handle, 3, str(value))
+    def ttw__set_num_401_calls(self, value: int) -> None:
+        ttw__native_net_note(self.ttw__handle, 3, str(value))
 
 
 def ttw__http_fields(text: str) -> list[str]:
@@ -104,21 +104,29 @@ def ttw__http_uri(url: str) -> str:
 
 REQUESTS_SOURCE = r"""
 class RequestsPrepared:
-    def __init__(self, method: str, url: str, headers: str, content: bytes, readable: bool) -> None:
+    def __init__(
+        self,
+        *,
+        ttw__method: str,
+        ttw__url: str,
+        ttw__headers: str,
+        ttw__content: bytes,
+        ttw__readable: bool,
+    ) -> None:
         body: bytes | str | None = None
-        if len(content) > 0 and readable:
-            body = content.decode()
-        elif len(content) > 0:
-            body = content
-        self.handle: int = ttw__native_net_open_client(True, 2, "")
-        self.method: str = method
-        self.url: str = url
+        if len(ttw__content) > 0 and ttw__readable:
+            body = ttw__content.decode()
+        elif len(ttw__content) > 0:
+            body = ttw__content
+        self.ttw__handle: int = ttw__native_net_open_client(True, 2, "")
+        self.method: str = ttw__method
+        self.url: str = ttw__url
         self.body: bytes | str | None = body
-        ttw__native_net_note(self.handle, 0, headers)
+        ttw__native_net_note(self.ttw__handle, 0, ttw__headers)
 
     @property
     def headers(self) -> HttpSessionHeaders:
-        return HttpSessionHeaders(self.handle)
+        return HttpSessionHeaders(ttw__handle=self.ttw__handle)
 
 
 class RequestsAsk:
@@ -173,7 +181,7 @@ class RequestsHTTPDigestAuth(RequestsAuthBase):
     def __init__(self, username: str, password: str) -> None:
         self.username: str = username
         self.password: str = password
-        self._thread_local: HttpDigestState = HttpDigestState(ttw__native_net_open_client(True, 2, ""))
+        self._thread_local: HttpDigestState = HttpDigestState(ttw__handle=ttw__native_net_open_client(True, 2, ""))
 
     def init_per_thread_state(self) -> None:
         return None
@@ -261,23 +269,23 @@ def ttw__requests_challenge(given: str) -> dict[str, str]:
 
 
 def ttw__requests_method(r: RequestsResponse) -> str:
-    return ttw__native_net_method(r.asked)
+    return ttw__native_net_method(r.ttw__asked)
 
 
 def ttw__requests_answer(request: int, url: str, waits: tuple[float, float]) -> RequestsResponse:
     made = ttw__requests_response(ttw__http_raw(request), url, waits)
-    made.asked = request
-    made.waits = waits
+    made.ttw__asked = request
+    made.ttw__waits = waits
     return made
 
 
 def ttw__requests_again(r: RequestsResponse, given: str) -> RequestsResponse:
     if given != "":
         ttw__requests_check("GET", ttw__http_put("", "Authorization", given), "")
-    if not ttw__native_net_answer(r.asked, given):
+    if not ttw__native_net_answer(r.ttw__asked, given):
         raise NotImplementedError("typethon sends a request again only while `auth` handles its answer")
-    ttw__native_net_run(r.asked)
-    made = ttw__requests_answer(r.asked, r.url, r.waits)
+    ttw__native_net_run(r.ttw__asked)
+    made = ttw__requests_answer(r.ttw__asked, r.url, r.ttw__waits)
     $repeated
     return made
 
@@ -286,7 +294,13 @@ def ttw__requests_prepared(ask: RequestsAsk, url: str) -> RequestsPrepared:
     headers = ask.headers
     if len(ask.content) > 0 or ask.method not in ("GET", "HEAD"):
         headers = ttw__http_put(headers, "Content-Length", str(len(ask.content)))
-    return RequestsPrepared(ask.method, url, headers, ask.content, ask.readable)
+    return RequestsPrepared(
+        ttw__method=ask.method,
+        ttw__url=url,
+        ttw__headers=headers,
+        ttw__content=ask.content,
+        ttw__readable=ask.readable,
+    )
 
 
 def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBase, most: int) -> RequestsResponse:
@@ -300,7 +314,7 @@ def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBa
         signed = auth(prepared)
         if signed.method != prepared.method or signed.url != prepared.url:
             raise NotImplementedError("typethon sends only the headers that `auth` sets on the request")
-        headers = ttw__native_net_noted(signed.handle, 0)
+        headers = ttw__native_net_noted(signed.ttw__handle, 0)
         ttw__requests_check(ask.method, headers, "")
         ttw__native_net_signed(request, headers)
         ttw__native_net_run(request)
@@ -314,7 +328,7 @@ def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBa
         return answer
     finally:
         ttw__native_net_release(request)
-        ttw__native_net_close_client(prepared.handle)
+        ttw__native_net_close_client(prepared.ttw__handle)
 
 
 def ttw__requests_forget(handle: int) -> None:
@@ -324,46 +338,48 @@ def ttw__requests_forget(handle: int) -> None:
 
 HTTPX_SOURCE = r"""
 class HttpxDigestAuth:
-    def __init__(self, username: str, password: str, *, basic: bool = False) -> None:
-        self.username: str = username
-        self.password: str = password
-        self.basic: bool = basic
-        self.state: HttpDigestState = HttpDigestState(0 if basic else ttw__native_net_open_client(True, 1, ""))
+    def __init__(self, username: str, password: str, *, ttw__basic: bool = False) -> None:
+        self.ttw__username: str = username
+        self.ttw__password: str = password
+        self.ttw__basic: bool = ttw__basic
+        self.ttw__state: HttpDigestState = HttpDigestState(
+            ttw__handle=0 if ttw__basic else ttw__native_net_open_client(True, 1, ""),
+        )
 
-    def first(self, client: int, method: str, url: str) -> str:
-        if self.basic:
-            return "Basic " + ttw__native_net_basic(self.username, self.password)
-        return "" if len(self.state.chal) == 0 else self.signed(client, method, url)
+    def ttw__first(self, client: int, method: str, url: str) -> str:
+        if self.ttw__basic:
+            return "Basic " + ttw__native_net_basic(self.ttw__username, self.ttw__password)
+        return "" if len(self.ttw__state.chal) == 0 else self.ttw__signed(client, method, url)
 
-    def again(self, client: int, method: str, url: str, raw: HttpRaw) -> str:
-        if self.basic or raw.error != 0 or raw.status != 401:
+    def ttw__again(self, client: int, method: str, url: str, raw: HttpRaw) -> str:
+        if self.ttw__basic or raw.error != 0 or raw.status != 401:
             return ""
         for name, value in ttw__http_raw_pairs(raw.headers):
             if name.lower() == "www-authenticate" and value.lower().startswith("digest "):
-                self.state.chal = ttw__httpx_challenge(value[7:])
-                self.state.nonce_count = 1
-                return self.signed(client, method, url)
+                self.ttw__state.chal = ttw__httpx_challenge(value[7:])
+                self.ttw__state.nonce_count = 1
+                return self.ttw__signed(client, method, url)
         return ""
 
-    def signed(self, client: int, method: str, url: str) -> str:
-        chal = self.state.chal
+    def ttw__signed(self, client: int, method: str, url: str) -> str:
+        chal = self.ttw__state.chal
         nonce, opaque = chal["nonce"], chal.get("opaque", "")
         algorithm = chal.get("algorithm", "MD5")
         name = ttw__http_hash(algorithm)
         if name == "":
             raise KeyError(algorithm.upper())
         path = ttw__http_uri(ttw__http_normal(client, url))
-        count = f"{self.state.nonce_count:08x}"
+        count = f"{self.ttw__state.nonce_count:08x}"
         cnonce = os.urandom(8).hex()
-        self.state.nonce_count += 1
-        login = f"{self.username}:{chal['realm']}:{self.password}"
+        self.ttw__state.nonce_count += 1
+        login = f"{self.ttw__username}:{chal['realm']}:{self.ttw__password}"
         after = f":{nonce}:{cnonce}" if algorithm.lower().endswith("-sess") else ""
         plain = "qop" not in chal
         if not plain:
             ttw__httpx_qop(chal["qop"])
         middle = nonce if plain else f"{nonce}:{count}:{cnonce}:auth"
         response = ttw__http_proof(name, ttw__http_secret(name, login, after), middle, f"{method}:{path}")
-        base = ttw__http_claims(self.username, chal, path, response)
+        base = ttw__http_claims(self.ttw__username, chal, path, response)
         base += f", algorithm={algorithm}"
         if opaque != "":
             base += f', opaque="{opaque}"'
@@ -375,7 +391,7 @@ class HttpxDigestAuth:
 def ttw__httpx_auth(pair: tuple[str, str] | None) -> HttpxDigestAuth | None:
     if pair is None:
         return None
-    return HttpxDigestAuth(pair[0], pair[1], basic=True)
+    return HttpxDigestAuth(pair[0], pair[1], ttw__basic=True)
 
 
 def ttw__httpx_challenge(fields: str) -> dict[str, str]:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.lowering.builtin_lowering import FORMATTED
-from typethon.middle.natives import MADE, built, made_name
+from typethon.middle.natives import built
 from typethon.middle.special import FORMAT
 from typethon.middle.types import (
     BOOL,
@@ -41,6 +41,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import LOCATED, source_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.made_names import MADE, made_name
 from typethon.syntax.new_nodes import called, constants_at
 from typethon.syntax.walk import walk
 from typethon.typeck.arguments import rewritten_call

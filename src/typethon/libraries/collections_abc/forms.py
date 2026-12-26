@@ -14,11 +14,10 @@ from typethon.diagnostics.errors import (
     span_of,
 )
 from typethon.expand.library_definitions import moved_into_library
-from typethon.expand.library_source import sibling_of
 from typethon.libraries.collections_abc.prelude import PRELUDE
 from typethon.libraries.dataclasses.functions import decorated
 from typethon.lowering.inherit import TypeArguments
-from typethon.middle.library import QUALIFIER, Expansion
+from typethon.middle.library import QUALIFIER, Expansion, sibling_name, sibling_of
 from typethon.middle.program import DEFAULTED, UNSET, completes, inherited, shown_name
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.syntax.annotation_parts import named_base, type_arguments, type_names, unquoted
@@ -55,7 +54,10 @@ Methods = dict[str, ast.FunctionDef]
 
 def hidden_name(name: str) -> str:
     stem, _, kind = name.rpartition(QUALIFIER)
-    return inherited(stem, kind) if stem and kind in (DEFAULTED, UNSET) else name
+    if stem and kind in (DEFAULTED, UNSET):
+        return inherited(stem, kind)
+    base, suffix = sibling_of(name)
+    return sibling_name(f"self.{base}", suffix).partition(".")[2] if suffix else name
 
 
 @cache

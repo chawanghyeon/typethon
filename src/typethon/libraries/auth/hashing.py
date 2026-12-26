@@ -63,48 +63,64 @@ NATIVES: Natives = {
 }
 
 IMPORTS = {
-    "dataclass": "from dataclasses import dataclass",
     "TypeVar": "from typing import TypeVar",
     "Self": "from typing import Self",
     "inout": "from typethon import inout",
 }
 COMMON = 'typethon_T = TypeVar("typethon_T")'
 
-HASH_CLASS = """
-@dataclass
-class _hashlib_HASH:
-    name: str
-    digest_size: int
-    block_size: int
-    data: bytes
+SIZES = """    @property
+    def name(self) -> str:
+        return self.ttw__name
 
-    def update(self: inout[Self], data: bytes) -> None:
-        self.data += data
+    @property
+    def digest_size(self) -> int:
+        return self.ttw__digest_size
 
-    def digest(self) -> bytes:
-        return ttw__native_hash(self.name, self.data)
-
-    def hexdigest(self) -> str:
-        raw: bytes = ttw__native_hash(self.name, self.data)
-        return raw.hex()
+    @property
+    def block_size(self) -> int:
+        return self.ttw__block_size
 """
 
-BLAKE_CLASS = """
-@dataclass
-class _hashlib_BLAKE2:
-    name: str
-    digest_size: int
-    block_size: int
-    key: bytes
-    salt: bytes
-    person: bytes
-    data: bytes
+HASH_CLASS = f"""
+class _hashlib_HASH:
+    def __init__(self, name: str, digest_size: int, block_size: int, data: bytes) -> None:
+        self.ttw__name: str = name
+        self.ttw__digest_size: int = digest_size
+        self.ttw__block_size: int = block_size
+        self.ttw__data: bytes = data
 
+{SIZES}
     def update(self: inout[Self], data: bytes) -> None:
-        self.data += data
+        self.ttw__data += data
 
     def digest(self) -> bytes:
-        return ttw__native_blake2(self.name, self.digest_size, self.key, self.salt, self.person, self.data)
+        return ttw__native_hash(self.ttw__name, self.ttw__data)
+
+    def hexdigest(self) -> str:
+        return self.digest().hex()
+"""
+
+BLAKE_CLASS = f"""
+class _hashlib_BLAKE2:
+    def __init__(
+        self, name: str, digest_size: int, block_size: int, key: bytes, salt: bytes, person: bytes, data: bytes
+    ) -> None:
+        self.ttw__name: str = name
+        self.ttw__digest_size: int = digest_size
+        self.ttw__block_size: int = block_size
+        self.ttw__key: bytes = key
+        self.ttw__salt: bytes = salt
+        self.ttw__person: bytes = person
+        self.ttw__data: bytes = data
+
+{SIZES}
+    def update(self: inout[Self], data: bytes) -> None:
+        self.ttw__data += data
+
+    def digest(self) -> bytes:
+        size, key, salt = self.ttw__digest_size, self.ttw__key, self.ttw__salt
+        return ttw__native_blake2(self.ttw__name, size, key, salt, self.ttw__person, self.ttw__data)
 
     def hexdigest(self) -> str:
         return self.digest().hex()
@@ -124,24 +140,23 @@ def _hashlib_pbkdf2_hmac(
 """
 
 HMAC_SOURCE = """
-@dataclass
 class _hmac_HMAC:
-    name: str
-    digest_name: str
-    key: bytes
-    data: bytes
-    digest_size: int
-    block_size: int
+    def __init__(self, name: str, digest_name: str, key: bytes, data: bytes, digest_size: int, block_size: int) -> None:
+        self.name: str = name
+        self.ttw__digest_name: str = digest_name
+        self.ttw__key: bytes = key
+        self.ttw__data: bytes = data
+        self.digest_size: int = digest_size
+        self.block_size: int = block_size
 
     def update(self: inout[Self], msg: bytes) -> None:
-        self.data += msg
+        self.ttw__data += msg
 
     def digest(self) -> bytes:
-        return ttw__native_hmac(self.digest_name, self.key, self.data)
+        return ttw__native_hmac(self.ttw__digest_name, self.ttw__key, self.ttw__data)
 
     def hexdigest(self) -> str:
-        raw: bytes = ttw__native_hmac(self.digest_name, self.key, self.data)
-        return raw.hex()
+        return self.digest().hex()
 
 
 def _hmac_new(key: bytes, msg: bytes = b"", digestmod: str = "") -> _hmac_HMAC:

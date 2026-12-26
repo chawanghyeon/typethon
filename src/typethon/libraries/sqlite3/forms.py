@@ -8,7 +8,6 @@ from typethon.libraries.sqlite3.prelude import (
     CONNECTION,
     CURSOR,
     IMPORTS,
-    NAMES,
     PRELUDE,
     SCOPE,
 )
@@ -16,8 +15,6 @@ from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.import_forms import (
-    defined_names,
-    defining_statement,
     imports_module,
     reads_module,
     unfold_imports,
@@ -137,21 +134,12 @@ def without_sqlite(tree: ast.Module) -> None:
     tree.body = kept
 
 
-def check_names(tree: ast.Module, errors: Diagnostics) -> None:
-    for name in sorted(defined_names(tree) & set(NAMES)):
-        node = defining_statement(tree, name)
-        with errors.within():
-            message = f"`{name}` is a name `sqlite3` gives this program"
-            raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
-
-
 def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
     unfold_imports(tree, MODULE, RENAMED, errors)
     found = sqlite_imports(tree)
     if not found:
         return
     check_imports(found, errors, executable)
-    check_names(tree, errors)
     found = errors.settled(tree, found)
     if not found:
         return

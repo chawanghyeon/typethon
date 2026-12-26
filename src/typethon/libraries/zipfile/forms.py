@@ -109,7 +109,7 @@ class ArchiveForms(Transformer):
             buffer = self.buffered(call)
             if isinstance(buffer, ast.Name) and isinstance(held, ast.Name) and self.writes(call):
                 self.check_unused(node, buffer.id)
-                item.context_expr = self.part(call.func, "from_buffer", call.args, call)
+                item.context_expr = self.part(call.func, "$from_buffer", call.args, call)
                 node.body = [self.stored(node, call.func, held.id, buffer)]
         self.generic_visit(node)
         return node
@@ -124,23 +124,23 @@ class ArchiveForms(Transformer):
 
     def stored(self, node: ast.With, owner: ast.expr, archive: str, buffer: ast.Name) -> ast.Try:
         given: list[ast.expr] = [loaded(archive, node), loaded(buffer.id, buffer)]
-        put = placed(ast.Call(part_of(copied(owner), "store_buffer", node), given, []), node)
+        put = placed(ast.Call(part_of(copied(owner), "$store_buffer", node), given, []), node)
         return placed(ast.Try(node.body, [], [], [placed(ast.Expr(put), node)]), node)
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "open" and named(func.value, self.archives):
-            return self.part(self.archives[func.value.id], "member", [func.value, *node.args], node)
+            return self.part(self.archives[func.value.id], "$member", [func.value, *node.args], node)
         if reads_member(func, MODULE, TESTER) and self.tested(node):
-            return self.part(func, "of_buffer", node.args, node)
+            return self.part(func, "$of_buffer", node.args, node)
         if not reads_member(func, MODULE, ARCHIVE) or self.buffered(node) is None:
             return node
         mode = option(node, "mode", 1)
         if mode is not None and string_literal(mode) != READS:
             self.errors.unsupported(node, WITHOUT_WITH, WITH_ADVICE)
             return node
-        return self.part(func, "from_buffer", node.args, node)
+        return self.part(func, "$from_buffer", node.args, node)
 
     def tested(self, call: ast.Call) -> bool:
         file = option(call, "filename", 0)

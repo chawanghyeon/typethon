@@ -126,4 +126,5 @@ class CodecForms(Forms):
         codec, strict, binary = constants_at([codec_of(encoding), HANDLERS[0], mode.replace("b", "") + "b"], node)
         file = called(OPEN, [given["filename"], binary], node)
         maker = self.program.definition(node.func, (MODULE, READER))
-        return placed(ast.Call(maker, [file, encoding, codec, given.get("errors", strict)], []), node)
+        held = {"$stream": file, "$encoding": encoding, "$codec": codec, "$errors": given.get("errors", strict)}
+        return placed(ast.Call(maker, [], [placed(ast.keyword(key, e), node) for key, e in held.items()]), node)

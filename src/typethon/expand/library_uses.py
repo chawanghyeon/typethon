@@ -3,8 +3,18 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.expand.library_imports import Imports, bindings, not_provided
-from typethon.expand.library_source import provided, qualified, sibling_of
-from typethon.middle.library import QUALIFIER, Forms, Key, Libraries, Library, Overloads, internal_name
+from typethon.expand.library_source import provided
+from typethon.middle.library import (
+    HIDDEN_MARK,
+    QUALIFIER,
+    Forms,
+    Key,
+    Libraries,
+    Library,
+    Overloads,
+    internal_name,
+    sibling_of,
+)
 from typethon.syntax.calls import visit_arguments
 from typethon.syntax.import_forms import member_path, reads_module
 from typethon.syntax.names import attributes_in, untaken
@@ -144,10 +154,13 @@ class Rewriter(Transformer):
             return self.replacement(node, key)
         return node
 
+    def is_form(self, owner: Key, attr: str) -> bool:
+        return attr.startswith(HIDDEN_MARK) or f"{owner[1]}.{attr}" in self.libraries[owner[0]].offers
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         inner = self.target(node.value)
-        if inner is not None and f"{inner[1]}{QUALIFIER}{node.attr}" in qualified(self.libraries[inner[0]], inner[0]):
-            return self.replacement(node, (inner[0], f"{inner[1]}{QUALIFIER}{node.attr}"))
+        if inner is not None and self.is_form(inner, node.attr):
+            return self.replacement(node, (inner[0], f"{inner[1]}{QUALIFIER}{node.attr.removeprefix(HIDDEN_MARK)}"))
         key = self.target(node)
         if key is not None and names_definition(self.libraries[key[0]], key):
             return self.replacement(node, key)

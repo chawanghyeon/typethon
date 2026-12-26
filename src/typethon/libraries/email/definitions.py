@@ -107,31 +107,31 @@ class Field:
 
 
 class Message:
-    def __init__(self, modern: bool = False, leaf: bool = False) -> None:
-        self.modern: bool = modern
-        self.leaf: bool = leaf
-        self.fields: list[Field] = []
-        self.state: int = NO_BODY
-        self.body: str = ""
-        self.raw: bytes = b""
-        self.parts: list[Message] = []
+    def __init__(self, *, ttw__modern: bool = False, ttw__leaf: bool = False) -> None:
+        self.ttw__modern: bool = ttw__modern
+        self.ttw__leaf: bool = ttw__leaf
+        self.ttw__fields: list[Field] = []
+        self.ttw__state: int = NO_BODY
+        self.ttw__body: str = ""
+        self.ttw__raw: bytes = b""
+        self.ttw__parts: list[Message] = []
         self.preamble: str | None = None
         self.epilogue: str | None = None
-        self.spare: str = spare_boundary()
+        self.ttw__spare: str = spare_boundary()
 
     def as_string(self, unixfrom: bool = False, maxheaderlen: int | None = None) -> str:
-        width = (HEADER_WIDTH if self.modern else 0) if maxheaderlen is None else maxheaderlen
-        writer = Writer(False, self.modern, False)
+        width = (HEADER_WIDTH if self.ttw__modern else 0) if maxheaderlen is None else maxheaderlen
+        writer = Writer(False, self.ttw__modern, False)
         writer.message(self, width, unixfrom)
         return writer.taken().decode("utf-8")
 
     def __str__(self) -> str:
-        writer = Writer(False, self.modern, self.modern)
-        writer.message(self, HEADER_WIDTH if self.modern else 0, False)
+        writer = Writer(False, self.ttw__modern, self.ttw__modern)
+        writer.message(self, HEADER_WIDTH if self.ttw__modern else 0, False)
         return writer.taken().decode("utf-8")
 
     def as_bytes(self, unixfrom: bool = False) -> bytes:
-        writer = Writer(True, self.modern, False)
+        writer = Writer(True, self.ttw__modern, False)
         writer.message(self, HEADER_WIDTH, unixfrom)
         return writer.taken()
 
@@ -139,50 +139,50 @@ class Message:
         return self.as_bytes()
 
     def is_multipart(self) -> bool:
-        return self.state == PART_LIST
+        return self.ttw__state == PART_LIST
 
     def is_attachment(self) -> bool:
         return self.get_content_disposition() == "attachment"
 
     def attach(self: inout[Self], payload: own[Message]) -> None:
-        if self.leaf:
+        if self.ttw__leaf:
             raise MultipartConversionError("Cannot attach additional subparts to non-multipart/*")
-        if self.state == TEXT_BODY or self.state == RAW_BODY:
+        if self.ttw__state == TEXT_BODY or self.ttw__state == RAW_BODY:
             raise TypeError("Attach is not valid on a message with a non-multipart payload")
-        self.state = PART_LIST
-        self.parts.append(payload)
+        self.ttw__state = PART_LIST
+        self.ttw__parts.append(payload)
 
     def get_payload(self, i: int | None = None, decode: bool = False) -> str:
-        if self.state == PART_LIST or i is not None:
+        if self.ttw__state == PART_LIST or i is not None:
             raise NotImplementedError("typethon gives the parts of a message one by one; write `get_payload(0)`")
-        if self.state == NO_BODY:
+        if self.ttw__state == NO_BODY:
             raise NotImplementedError("the message has no payload yet; call `set_payload` or `set_content` first")
-        if self.state == TEXT_BODY:
-            return self.body
+        if self.ttw__state == TEXT_BODY:
+            return self.ttw__body
         charset = self.get_content_charset()
-        return self.raw.decode("ascii" if charset is None else charset, "replace")
+        return self.ttw__raw.decode("ascii" if charset is None else charset, "replace")
 
-    def get_payload__part(self, i: int, decode: bool = False) -> borrow[Message]:
-        if self.state != PART_LIST:
-            raise TypeError(f"Expected list, got <class '{'NoneType' if self.state == NO_BODY else 'str'}'>")
+    def ttw__get_payload__part(self, i: int, decode: bool = False) -> borrow[Message]:
+        if self.ttw__state != PART_LIST:
+            raise TypeError(f"Expected list, got <class '{'NoneType' if self.ttw__state == NO_BODY else 'str'}'>")
         if decode:
             raise NotImplementedError("a message of several parts has no bytes; leave out `decode=True`")
-        return self.parts[i]
+        return self.ttw__parts[i]
 
-    def get_payload__decoded(self, i: int | None = None, decode: bool = True) -> bytes | None:
+    def ttw__get_payload__decoded(self, i: int | None = None, decode: bool = True) -> bytes | None:
         if not decode:
             raise NotImplementedError("leave out `decode=False`: `get_payload()` gives the text")
-        if self.state == PART_LIST or self.state == NO_BODY:
+        if self.ttw__state == PART_LIST or self.ttw__state == NO_BODY:
             return None
-        return self.decoded()
+        return self.ttw__decoded()
 
-    def payload_bytes(self) -> bytes:
-        return self.raw if self.state == RAW_BODY else escaped_bytes(self.body)
+    def ttw__payload_bytes(self) -> bytes:
+        return self.ttw__raw if self.ttw__state == RAW_BODY else escaped_bytes(self.ttw__body)
 
-    def decoded(self) -> bytes:
+    def ttw__decoded(self) -> bytes:
         given = self.get("content-transfer-encoding")
         coding = "" if given is None else given.strip().lower()
-        data = self.payload_bytes()
+        data = self.ttw__payload_bytes()
         if coding == "quoted-printable":
             return unquoted_bytes(data.replace(b"=\r\n", b"").replace(b"=\n", b""))
         if coding == "base64":
@@ -191,27 +191,27 @@ class Message:
             raise NotImplementedError("typethon has no uuencode; send the part as base64")
         return data
 
-    def keep(self: inout[Self], payload: str | bytes) -> None:
-        self.parts = []
-        self.body = ""
-        self.raw = b""
+    def ttw__keep(self: inout[Self], payload: str | bytes) -> None:
+        self.ttw__parts = []
+        self.ttw__body = ""
+        self.ttw__raw = b""
         if isinstance(payload, str):
-            self.state = TEXT_BODY
-            self.body = payload
+            self.ttw__state = TEXT_BODY
+            self.ttw__body = payload
         elif payload.isascii():
-            self.state = TEXT_BODY
-            self.body = payload.decode("ascii")
+            self.ttw__state = TEXT_BODY
+            self.ttw__body = payload.decode("ascii")
         else:
-            self.state = RAW_BODY
-            self.raw = payload
+            self.ttw__state = RAW_BODY
+            self.ttw__raw = payload
 
     def set_payload(self: inout[Self], payload: str | bytes, charset: str | None = None) -> None:
         if charset is None:
-            self.keep(payload)
+            self.ttw__keep(payload)
             return
         name = charset_name(charset)
         data = payload.encode(name) if isinstance(payload, str) else payload
-        self.keep(data)
+        self.ttw__keep(data)
         self.set_charset(name)
 
     def set_charset(self: inout[Self], charset: str | None) -> None:
@@ -231,85 +231,85 @@ class Message:
         if kind == PLAIN:
             encode_7or8bit(self)
             return
-        if self.state != NO_BODY:
-            text = self.body
-            data = self.raw if self.state == RAW_BODY else text.encode("ascii" if text.isascii() else name)
+        if self.ttw__state != NO_BODY:
+            text = self.ttw__body
+            data = self.ttw__raw if self.ttw__state == RAW_BODY else text.encode("ascii" if text.isascii() else name)
             coded = coded_body(data, kind)
-            self.keep(coded)
+            self.ttw__keep(coded)
         self.add_header("Content-Transfer-Encoding", "base64" if kind == BASE64 else "quoted-printable")
 
-    def find(self, name: str) -> int:
+    def ttw__find(self, name: str) -> int:
         wanted = name.lower()
-        for at in range(len(self.fields)):
-            if self.fields[at].name.lower() == wanted:
+        for at in range(len(self.ttw__fields)):
+            if self.ttw__fields[at].name.lower() == wanted:
                 return at
         return -1
 
-    def made(self, name: str, val: str | Header) -> Field:
+    def ttw__made(self, name: str, val: str | Header) -> Field:
         checked_name(name)
-        if self.modern:
+        if self.ttw__modern:
             text = val if isinstance(val, str) else str(val)
             if len(text.splitlines()) > 1:
                 raise ValueError("Header values may not contain linefeed or carriage return characters")
             return Field(name, text, None, True)
         if isinstance(val, Header):
-            return Field(name, str(val), val.copied(), False)
+            return Field(name, str(val), val.ttw__copied(), False)
         return Field(name, val, None, False)
 
     def __setitem__(self: inout[Self], name: str, val: str | Header) -> None:
-        if self.modern and is_single(name) and self.find(name) >= 0:
+        if self.ttw__modern and is_single(name) and self.ttw__find(name) >= 0:
             raise ValueError(f"There may be at most 1 {name} headers in a message")
-        field = self.made(name, val)
-        self.fields.append(field)
+        field = self.ttw__made(name, val)
+        self.ttw__fields.append(field)
 
     def __delitem__(self: inout[Self], name: str) -> None:
-        at = self.find(name)
+        at = self.ttw__find(name)
         while at >= 0:
-            del self.fields[at]
-            at = self.find(name)
+            del self.ttw__fields[at]
+            at = self.ttw__find(name)
 
     def __getitem__(self, name: str) -> str | None:
         return self.get(name)
 
     def __contains__(self, name: str) -> bool:
-        return self.find(name) >= 0
+        return self.ttw__find(name) >= 0
 
     def __len__(self) -> int:
-        return len(self.fields)
+        return len(self.ttw__fields)
 
     def __iter__(self) -> Iterator[str]:
-        for field in self.fields:
+        for field in self.ttw__fields:
             yield field.name
 
     def keys(self) -> list[str]:
-        return [field.name for field in self.fields]
+        return [field.name for field in self.ttw__fields]
 
     def values(self) -> list[str]:
-        return [field.value for field in self.fields]
+        return [field.value for field in self.ttw__fields]
 
     def items(self) -> list[tuple[str, str]]:
-        return [(field.name, field.value) for field in self.fields]
+        return [(field.name, field.value) for field in self.ttw__fields]
 
     def get(self, name: str, failobj: str | None = None) -> str | None:
-        at = self.find(name)
+        at = self.ttw__find(name)
         if at < 0:
             return failobj
-        return self.fields[at].value
+        return self.ttw__fields[at].value
 
-    def get__text(self, name: str, failobj: str) -> str:
-        at = self.find(name)
+    def ttw__get__text(self, name: str, failobj: str) -> str:
+        at = self.ttw__find(name)
         if at < 0:
             return failobj
-        return self.fields[at].value
+        return self.ttw__fields[at].value
 
     def get_all(self, name: str, failobj: list[str] | None = None) -> list[str] | None:
         wanted = name.lower()
-        found = [field.value for field in self.fields if field.name.lower() == wanted]
+        found = [field.value for field in self.ttw__fields if field.name.lower() == wanted]
         if len(found) > 0:
             return found
         return None if failobj is None else list(failobj)
 
-    def get_all__list(self, name: str, failobj: list[str]) -> list[str]:
+    def ttw__get_all__list(self, name: str, failobj: list[str]) -> list[str]:
         found = self.get_all(name)
         return list(failobj) if found is None else found
 
@@ -319,12 +319,12 @@ class Message:
         self[_name] = header_value(_value, _params)
 
     def replace_header(self: inout[Self], _name: str, _value: str | Header) -> None:
-        at = self.find(_name)
+        at = self.ttw__find(_name)
         if at < 0:
             raise KeyError(_name.lower())
-        name = self.fields[at].name
-        field = self.made(name, _value)
-        self.fields[at] = field
+        name = self.ttw__fields[at].name
+        field = self.ttw__made(name, _value)
+        self.ttw__fields[at] = field
 
     def get_content_type(self) -> str:
         value = self.get("content-type")
@@ -345,7 +345,7 @@ class Message:
         value = self.get_param("charset")
         return failobj if value is None or not value.isascii() else value.lower()
 
-    def options(self, header: str) -> list[Option]:
+    def ttw__options(self, header: str) -> list[Option]:
         value = self.get(header)
         if value is None:
             return []
@@ -353,7 +353,7 @@ class Message:
 
     def get_param(self, param: str, failobj: str | None = None, header: str = "content-type") -> str | None:
         wanted = param.lower()
-        for option in self.options(header):
+        for option in self.ttw__options(header):
             if option.name.lower() == wanted:
                 return option.value
         return failobj
@@ -404,31 +404,31 @@ class Message:
             raise KeyError(self.get_content_type())
         if main != "text":
             raise NotImplementedError("typethon gives the content of a text part; write `get_payload(decode=True)`")
-        if self.state == NO_BODY:
+        if self.ttw__state == NO_BODY:
             raise AttributeError("'NoneType' object has no attribute 'decode'")
         charset = self.get_param("charset")
-        return self.decoded().decode("ascii" if charset is None else charset, "replace")
+        return self.ttw__decoded().decode("ascii" if charset is None else charset, "replace")
 
     def clear(self: inout[Self]) -> None:
-        self.fields = []
-        self.drop_payload()
+        self.ttw__fields = []
+        self.ttw__drop_payload()
 
-    def drop_payload(self: inout[Self]) -> None:
-        self.state = NO_BODY
-        self.body = ""
-        self.raw = b""
-        self.parts = []
+    def ttw__drop_payload(self: inout[Self]) -> None:
+        self.ttw__state = NO_BODY
+        self.ttw__body = ""
+        self.ttw__raw = b""
+        self.ttw__parts = []
 
     def clear_content(self: inout[Self]) -> None:
-        self.take_content_fields()
-        self.drop_payload()
+        self.ttw__take_content_fields()
+        self.ttw__drop_payload()
 
-    def take_content_fields(self: inout[Self]) -> list[Field]:
+    def ttw__take_content_fields(self: inout[Self]) -> list[Field]:
         taken: list[Field] = []
         at = 0
-        while at < len(self.fields):
-            if self.fields[at].name.lower().startswith("content-"):
-                field = self.fields.pop(at)
+        while at < len(self.ttw__fields):
+            if self.ttw__fields[at].name.lower().startswith("content-"):
+                field = self.ttw__fields.pop(at)
                 taken.append(field)
             else:
                 at += 1
@@ -447,13 +447,13 @@ class Message:
     ) -> None:
         name = charset_name(charset)
         coding, payload = coded_text(string, name, cte)
-        self.start_content("text", subtype)
-        self.keep(payload)
+        self.ttw__start_content("text", subtype)
+        self.ttw__keep(payload)
         self.set_param("charset", shown_charset(charset, name), replace=True)
         self["Content-Transfer-Encoding"] = coding
-        self.finish_content(disposition, filename, cid, params)
+        self.ttw__finish_content(disposition, filename, cid, params)
 
-    def set_content__data(
+    def ttw__set_content__data(
         self: inout[Self],
         string: bytes,
         maintype: str,
@@ -465,20 +465,20 @@ class Message:
         params: dict[str, str] | None = None,
     ) -> None:
         payload = coded_data(string, cte)
-        self.start_content(maintype, subtype)
-        self.keep(payload)
+        self.ttw__start_content(maintype, subtype)
+        self.ttw__keep(payload)
         self["Content-Transfer-Encoding"] = cte
-        self.finish_content(disposition, filename, cid, params)
+        self.ttw__finish_content(disposition, filename, cid, params)
 
-    def start_content(self: inout[Self], maintype: str, subtype: str) -> None:
-        if not self.modern:
+    def ttw__start_content(self: inout[Self], maintype: str, subtype: str) -> None:
+        if not self.ttw__modern:
             raise AttributeError("'Message' object has no attribute 'set_content'")
         if self.get_content_maintype() == "multipart":
             raise TypeError("set_content not valid on multipart")
         self.clear_content()
         self["Content-Type"] = f"{maintype}/{subtype}"
 
-    def finish_content(
+    def ttw__finish_content(
         self: inout[Self],
         disposition: str | None,
         filename: str | None,
@@ -499,42 +499,42 @@ class Message:
         if "MIME-Version" not in self:
             self["MIME-Version"] = "1.0"
 
-    def make_multipart(self: inout[Self], subtype: str, barred: str, boundary: str | None) -> None:
-        if not self.modern:
+    def ttw__make_multipart(self: inout[Self], subtype: str, barred: str, boundary: str | None) -> None:
+        if not self.ttw__modern:
             raise AttributeError(f"'Message' object has no attribute 'make_{subtype}'")
         if self.get_content_maintype() == "multipart":
             now = self.get_content_subtype()
             if now == subtype or now in barred.split():
                 raise ValueError(f"Cannot convert {now} to {subtype}")
-        part = Message(True)
-        part.fields = self.take_content_fields()
-        filled = len(part.fields) > 0
-        part.state = self.state
-        part.body = self.body
-        part.raw = self.raw
-        while len(self.parts) > 0:
-            held = self.parts.pop(0)
-            part.parts.append(held)
-        self.drop_payload()
-        self.state = PART_LIST
+        part = Message(ttw__modern=True)
+        part.ttw__fields = self.ttw__take_content_fields()
+        filled = len(part.ttw__fields) > 0
+        part.ttw__state = self.ttw__state
+        part.ttw__body = self.ttw__body
+        part.ttw__raw = self.ttw__raw
+        while len(self.ttw__parts) > 0:
+            held = self.ttw__parts.pop(0)
+            part.ttw__parts.append(held)
+        self.ttw__drop_payload()
+        self.ttw__state = PART_LIST
         if filled:
-            self.parts.append(part)
+            self.ttw__parts.append(part)
         self["Content-Type"] = "multipart/" + subtype
         if boundary is not None:
             self.set_param("boundary", boundary)
 
     def make_related(self: inout[Self], boundary: str | None = None) -> None:
-        self.make_multipart("related", "alternative mixed", boundary)
+        self.ttw__make_multipart("related", "alternative mixed", boundary)
 
     def make_alternative(self: inout[Self], boundary: str | None = None) -> None:
-        self.make_multipart("alternative", "mixed", boundary)
+        self.ttw__make_multipart("alternative", "mixed", boundary)
 
     def make_mixed(self: inout[Self], boundary: str | None = None) -> None:
-        self.make_multipart("mixed", "", boundary)
+        self.ttw__make_multipart("mixed", "", boundary)
 
-    def add_part(self: inout[Self], subtype: str, barred: str, part: own[Message], disposition: str) -> None:
+    def ttw__add_part(self: inout[Self], subtype: str, barred: str, part: own[Message], disposition: str) -> None:
         if self.get_content_type() != "multipart/" + subtype:
-            self.make_multipart(subtype, barred, None)
+            self.ttw__make_multipart(subtype, barred, None)
         if disposition != "" and "Content-Disposition" not in part:
             part["Content-Disposition"] = disposition
         self.attach(part)
@@ -550,11 +550,11 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
+        part = Message(ttw__modern=True)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
-        self.add_part("alternative", "mixed", part, "")
+        self.ttw__add_part("alternative", "mixed", part, "")
 
-    def add_alternative__data(
+    def ttw__add_alternative__data(
         self: inout[Self],
         string: bytes,
         maintype: str,
@@ -565,9 +565,9 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
-        part.set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
-        self.add_part("alternative", "mixed", part, "")
+        part = Message(ttw__modern=True)
+        part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
+        self.ttw__add_part("alternative", "mixed", part, "")
 
     def add_related(
         self: inout[Self],
@@ -580,11 +580,11 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
+        part = Message(ttw__modern=True)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
-        self.add_part("related", "alternative mixed", part, "inline")
+        self.ttw__add_part("related", "alternative mixed", part, "inline")
 
-    def add_related__data(
+    def ttw__add_related__data(
         self: inout[Self],
         string: bytes,
         maintype: str,
@@ -595,9 +595,9 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
-        part.set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
-        self.add_part("related", "alternative mixed", part, "inline")
+        part = Message(ttw__modern=True)
+        part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
+        self.ttw__add_part("related", "alternative mixed", part, "inline")
 
     def add_attachment(
         self: inout[Self],
@@ -610,11 +610,11 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
+        part = Message(ttw__modern=True)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
-        self.add_part("mixed", "", part, "attachment")
+        self.ttw__add_part("mixed", "", part, "attachment")
 
-    def add_attachment__data(
+    def ttw__add_attachment__data(
         self: inout[Self],
         string: bytes,
         maintype: str,
@@ -625,9 +625,9 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(True)
-        part.set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
-        self.add_part("mixed", "", part, "attachment")
+        part = Message(ttw__modern=True)
+        part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
+        self.ttw__add_part("mixed", "", part, "attachment")
 
 
 class Writer:
@@ -660,11 +660,11 @@ class Writer:
         coding = ""
         boundary = ""
         added = ""
-        if msg.get_content_maintype() == "multipart" and (msg.state == PART_LIST or msg.state == NO_BODY):
+        if msg.get_content_maintype() == "multipart" and (msg.ttw__state == PART_LIST or msg.ttw__state == NO_BODY):
             given = msg.get_boundary()
             boundary = "" if given is None else given
-            added = msg.spare if boundary == "" else ""
-        elif msg.state == RAW_BODY and not self.binary and msg.get_param("charset") is not None:
+            added = msg.ttw__spare if boundary == "" else ""
+        elif msg.ttw__state == RAW_BODY and not self.binary and msg.get_param("charset") is not None:
             coding = recoded_kind(msg)
         self.headers(msg, width, coding, added)
         self.write("\n")
@@ -672,7 +672,7 @@ class Writer:
 
     def headers(self: inout[Self], msg: Message, width: int, coding: str, boundary: str) -> None:
         hidden = self.sending and b"\n" not in self.out
-        for field in msg.fields:
+        for field in msg.ttw__fields:
             name = field.name.lower()
             if name == "content-type" and (boundary != "" or coding != ""):
                 value = rewritten_type(msg, field.value, boundary)
@@ -682,29 +682,29 @@ class Writer:
             elif not hidden or name not in ("bcc", "resent-bcc"):
                 self.put(field, width)
         if coding != "" and "Content-Transfer-Encoding" not in msg:
-            self.put(Field("Content-Transfer-Encoding", coding, None, msg.modern), width)
+            self.put(Field("Content-Transfer-Encoding", coding, None, msg.ttw__modern), width)
 
     def payload(self: inout[Self], msg: Message, width: int, coding: str, boundary: str) -> None:
         if boundary != "":
             self.multipart(msg, 0 if msg.get_content_subtype() == "signed" else width, boundary)
-        elif msg.state == PART_LIST:
+        elif msg.ttw__state == PART_LIST:
             if msg.get_content_maintype() != "message":
                 raise TypeError("string payload expected: <class 'list'>")
-            self.message(msg.parts[0], width, False)
-        elif msg.state == TEXT_BODY:
+            self.message(msg.ttw__parts[0], width, False)
+        elif msg.ttw__state == TEXT_BODY:
             if msg.get_content_maintype() in ("message", "multipart"):
-                self.write(msg.body)
+                self.write(msg.ttw__body)
             else:
-                self.lines(msg.body)
-        elif msg.state == RAW_BODY:
+                self.lines(msg.ttw__body)
+        elif msg.ttw__state == RAW_BODY:
             self.raw(msg, coding)
 
     def raw(self: inout[Self], msg: Message, coding: str) -> None:
         if self.binary:
-            text = msg.raw.decode("latin-1")
+            text = msg.ttw__raw.decode("latin-1")
             self.out.append(one_ended(with_marked_from(text) if self.marks else text).encode("latin-1"))
         elif coding == "base64" or coding == "quoted-printable":
-            self.lines(coded_body(msg.raw, BASE64 if coding == "base64" else QUOTED))
+            self.lines(coded_body(msg.ttw__raw, BASE64 if coding == "base64" else QUOTED))
         else:
             self.lines(msg.get_payload())
 
@@ -714,10 +714,10 @@ class Writer:
             self.lines(preamble)
             self.write("\n")
         self.write(f"--{boundary}\n")
-        for at in range(len(msg.parts)):
+        for at in range(len(msg.ttw__parts)):
             if at > 0:
                 self.write(f"\n--{boundary}\n")
-            self.message(msg.parts[at], width, False)
+            self.message(msg.ttw__parts[at], width, False)
         self.write(f"\n--{boundary}--\n")
         epilogue = msg.epilogue
         if epilogue is not None:
@@ -740,9 +740,9 @@ def recoded_kind(msg: Message) -> str:
 
 
 def sent_bytes(msg: Message, wide: bool) -> bytes:
-    if wide and not msg.modern:
+    if wide and not msg.ttw__modern:
         raise TypeError("'utf8' is an invalid keyword argument for Compat32")
-    writer = Writer(True, msg.modern, wide)
+    writer = Writer(True, msg.ttw__modern, wide)
     writer.sending = True
     writer.marks = not wide
     writer.message(msg, HEADER_WIDTH, False)
@@ -750,14 +750,14 @@ def sent_bytes(msg: Message, wide: bool) -> bytes:
 
 
 def encode_base64(msg: inout[Message]) -> None:
-    text = base64_body(msg.decoded())
-    msg.keep(text)
+    text = base64_body(msg.ttw__decoded())
+    msg.ttw__keep(text)
     msg["Content-Transfer-Encoding"] = "base64"
 
 
 def encode_7or8bit(msg: inout[Message]) -> None:
-    empty = msg.state == NO_BODY or msg.state == PART_LIST
-    plain = empty or msg.decoded().isascii()
+    empty = msg.ttw__state == NO_BODY or msg.ttw__state == PART_LIST
+    plain = empty or msg.ttw__decoded().isascii()
     msg["Content-Transfer-Encoding"] = "7bit" if plain else "8bit"
 
 
@@ -786,13 +786,13 @@ class MIMEApplication(Message):
 
 
 def new_message() -> Message:
-    return Message(True)
+    return Message(ttw__modern=True)
 
 
 def typed_message(
     maintype: str, subtype: str, leaf: bool, params: dict[str, str | tuple[str, str, str] | None]
 ) -> Message:
-    made = Message(False, leaf)
+    made = Message(ttw__leaf=leaf)
     made["Content-Type"] = header_value(f"{maintype}/{subtype}", params)
     made["MIME-Version"] = "1.0"
     return made
@@ -800,7 +800,7 @@ def typed_message(
 
 def new_text(_text: str, _subtype: str = "plain", _charset: str | None = None) -> Message:
     charset = ("us-ascii" if _text.isascii() else "utf-8") if _charset is None else _charset
-    made = Message(False, True)
+    made = Message(ttw__leaf=True)
     made["Content-Type"] = f"text/{_subtype}; " + option_text("charset", charset)
     made["MIME-Version"] = "1.0"
     made.set_payload(_text, charset)
@@ -815,7 +815,7 @@ def new_multipart(
     _subtype: str = "mixed", boundary: str | None = None, **_params: str | tuple[str, str, str] | None
 ) -> Message:
     made = typed_message("multipart", _subtype, False, _params)
-    made.state = PART_LIST
+    made.ttw__state = PART_LIST
     if boundary is not None and boundary != "":
         made.set_boundary(boundary)
     return made

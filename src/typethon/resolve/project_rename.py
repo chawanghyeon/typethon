@@ -7,7 +7,6 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix
-from typethon.middle.types import JSON_VALUE
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import string_literal
@@ -90,8 +89,6 @@ class Frame:
 
 
 def replaceable(name: str) -> bool:
-    if name == JSON_VALUE:
-        return True
     value = getattr(builtins, name, None)
     if name.startswith("_") or value is None or value in WRITTEN_TYPES:
         return False

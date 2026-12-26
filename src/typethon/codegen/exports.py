@@ -6,7 +6,7 @@ from functools import partial
 from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.program import Func, Param, Program, public
+from typethon.middle.program import Class, Func, Param, Program, public
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SHOWN_BY, SPECIAL
 from typethon.middle.types import (
     BOOL,
@@ -41,6 +41,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.calls import empty_table
+from typethon.syntax.made_names import hidden
 
 MIRRORED = (INT, BOOL)
 
@@ -278,7 +279,7 @@ def initializer(prog: Program, t: ClassT) -> Func | None:
 
 
 def written_params(init: Func) -> list[Param]:
-    return [p for p in init.params if p.name not in ARGS_HIDDEN]
+    return [p for p in init.params if not hidden(p.name)]
 
 
 def constructed_by(prog: Program, t: ClassT) -> list[Func]:
@@ -337,6 +338,17 @@ def shared_kind(prog: Program, t: Type) -> tuple[str, str] | None:
     return ("is a copy of a generic class", "one") if isinstance(t, ClassT) and "[" in t.name else None
 
 
+def reject_library_class(prog: Program, t: Type, node: ast.AST) -> None:
+    name = t.name.partition("[")[0] if isinstance(t, ClassT | DynT) else ""
+    if name and twin_of(t) is None and name not in prog.written:
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"`{prog.class_names.get(name, name)}` is a class of a library, and {REACHED} one yet",
+            help_only("keep it inside the module, and pass the text, the numbers or the list it stands for across"),
+        )
+
+
 def reject_shared_shape(prog: Program, t: Type) -> None:
     shared = shared_kind(prog, t)
     if shared is not None and isinstance(t, ClassT | DynT):
@@ -363,6 +375,14 @@ def reject_shared_shape(prog: Program, t: Type) -> None:
         )
 
 
+def shown_fields(cls: Class) -> dict[str, Type]:
+    return {name: ft for name, ft in cls.fields.items() if not hidden(name)}
+
+
+def copied_fields(cls: Class) -> dict[str, Type] | None:
+    return cls.fields if cls.dataclass or not any(map(hidden, cls.fields)) else None
+
+
 def class_parts(prog: Program, t: ClassT) -> list[Type]:
     cls = prog.classes[t.name]
     if cls.abstract:
@@ -373,14 +393,15 @@ def class_parts(prog: Program, t: ClassT) -> list[Type]:
             help_only("list in `__all__` only the classes that implement every abstract method"),
         )
     reject_typed(prog, t)
-    require_crossing(cls.fields.values(), cls.node, f"`{t.name}`")
+    held = (copied_fields(cls) or shown_fields(cls)).values()
+    require_crossing(held, cls.node, f"`{t.name}`")
     called = [*signature_types(constructed_by(prog, t)), *special_types(prog, t)]
     for func in methods(prog, t):
         check_signature(func)
     init = initializer(prog, t)
     if init is not None:
         check_changed(init)
-    return [*cls.fields.values(), *called]
+    return [*held, *called]
 
 
 @dataclass
@@ -423,6 +444,7 @@ class Crossing:
         reject_dataclass_options(self.prog, t)
         if crossing_name(t) in self.entered:
             return
+        reject_library_class(self.prog, t, node)
         reject_shared_shape(self.prog, t)
         self.entered.add(crossing_name(t))
         for part in self.parts(t):
@@ -452,10 +474,11 @@ class Crossing:
 
     def exception(self, t: ClassT, public: bool) -> ThrownClass:
         cls = self.prog.classes[t.name]
-        given = {name: ft for name, ft in cls.fields.items() if name not in ARGS_HIDDEN}
+        kept = {name: ft for name, ft in cls.fields.items() if name not in ARGS_HIDDEN}
+        given = {name: ft for name, ft in kept.items() if not hidden(name)}
         held = {name: partial(held_type, t, ft, cls.node) for name, ft in given.items()}
         fields = {name: ft for name, ft in given.items() if self.crosses(held[name], cls.node, public)}
-        found = ThrownClass(t, fields, len(fields) == len(given))
+        found = ThrownClass(t, fields, len(fields) == len(kept))
         if not found.whole:
             found.kept_text = self.prog.funcs.get(f"{t.name}.__str__")
             return found

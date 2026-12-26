@@ -23,7 +23,7 @@ from typethon.middle.contracts import missing_result
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
-from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.import_forms import local_name
 from typethon.syntax.names import attributes_in
 from typethon.syntax.new_nodes import called
 from typethon.syntax.statements import after_imports
@@ -265,7 +265,7 @@ class Rewriter(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         tested = [n for part in node.args[1:] for n in walk(part)] if named(node.func, ("isinstance",)) else []
         if self.names_login(node.func, (BASIC,)):
-            node.keywords.append(placed(ast.keyword("basic", placed(ast.Constant(True), node)), node))
+            node.keywords.append(placed(ast.keyword("$basic", placed(ast.Constant(True), node)), node))
         elif any(self.names_login(n, (BASIC, "DigestAuth")) for n in tested):
             self.errors.unsupported(node, ONE_LOGIN, LOGIN_ADVICE)
         self.generic_visit(node)
@@ -294,14 +294,6 @@ class Rewriter(Transformer):
         return node
 
 
-def check_names(tree: ast.Module, errors: Diagnostics, families: set[str], node: ast.AST) -> None:
-    given = {name for family in families for name in SHOWN[family]} | {*SHARED, *HIDDEN, urllib_prelude.INSTALLED}
-    for name in sorted(defined_names(tree) & given):
-        with errors.within():
-            message = f"`{name}` is a name that the HTTP client gives this program"
-            raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
-
-
 def prelude(families: set[str], used: set[str]) -> str:
     asynchronous = bool(used & set(httpx_prelude.ASYNC_NAMES))
     sources = {
@@ -320,7 +312,6 @@ def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
     if bindings.nodes and not executable:
         message = "an HTTP client is not available in an extension module"
         errors.record(error_at(first, Code.UNRESOLVED_IMPORT, message))
-    check_names(tree, errors, families_of(bindings), first)
     if len(errors.found) == known:
         return bindings
     errors.settle(tree)

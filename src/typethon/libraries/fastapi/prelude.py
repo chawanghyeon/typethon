@@ -1,9 +1,9 @@
-REQUEST_INIT = "        self.handle: int = handle\n"
+REQUEST_INIT = "        self.ttw__handle: int = ttw__handle\n"
 REQUEST_STATE = "        self.state: WebRequestState = WebRequestState()\n"
 BASE_PATH = 'ttw__native_web_part(self, 3), "/", "")'
 MAKE_REQUEST = """
 def ttw__make_request(handle: int) -> WebRequest:
-    return WebRequest(handle)
+    return WebRequest(ttw__handle=handle)
 """
 PRELUDE = """
 def ttw__sendable(text: str) -> None:
@@ -13,68 +13,68 @@ def ttw__sendable(text: str) -> None:
 
 class WebHeaders:
     def __init__(self) -> None:
-        self.names: list[str] = []
-        self.values: list[str] = []
+        self.ttw__names: list[str] = []
+        self.ttw__values: list[str] = []
 
-    def place(self, key: str) -> int:
+    def ttw__place(self, key: str) -> int:
         name = key.lower()
-        for i in range(len(self.names)):
-            if self.names[i] == name:
+        for i in range(len(self.ttw__names)):
+            if self.ttw__names[i] == name:
                 return i
         return -1
 
     def append(self: inout[Self], key: str, value: str) -> None:
         ttw__sendable(key)
         ttw__sendable(value)
-        self.names.append(key.lower())
-        self.values.append(value)
+        self.ttw__names.append(key.lower())
+        self.ttw__values.append(value)
 
     def get(self, key: str, default: str | None = None) -> str | None:
-        i = self.place(key)
-        return self.values[i] if i >= 0 else default
+        i = self.ttw__place(key)
+        return self.ttw__values[i] if i >= 0 else default
 
-    def get_or(self, key: str, default: str) -> str:
-        i = self.place(key)
-        return self.values[i] if i >= 0 else default
+    def ttw__get_or(self, key: str, default: str) -> str:
+        i = self.ttw__place(key)
+        return self.ttw__values[i] if i >= 0 else default
     def getlist(self, key: str) -> list[str]:
         name = key.lower()
         found: list[str] = []
-        for i in range(len(self.names)):
-            if self.names[i] == name:
-                found.append(self.values[i])
+        for i in range(len(self.ttw__names)):
+            if self.ttw__names[i] == name:
+                found.append(self.ttw__values[i])
         return found
 
     def __contains__(self, key: str) -> bool:
-        return self.place(key) >= 0
+        return self.ttw__place(key) >= 0
 
     def __len__(self) -> int:
-        return len(self.names)
+        return len(self.ttw__names)
 
     def __getitem__(self, key: str) -> str:
-        i = self.place(key)
+        i = self.ttw__place(key)
         if i < 0:
             raise KeyError(key)
-        return self.values[i]
+        return self.ttw__values[i]
 
     def __delitem__(self: inout[Self], key: str) -> None:
         name = key.lower()
-        for i in range(len(self.names) - 1, -1, -1):
-            if self.names[i] == name:
-                del self.names[i]
-                del self.values[i]
+        for i in range(len(self.ttw__names) - 1, -1, -1):
+            if self.ttw__names[i] == name:
+                del self.ttw__names[i]
+                del self.ttw__values[i]
 
     def __setitem__(self: inout[Self], key: str, value: str) -> None:
-        i = self.place(key)
+        i = self.ttw__place(key)
         if i < 0:
             self.append(key, value)
             return
         ttw__sendable(value)
-        self.values[i] = value
+        self.ttw__values[i] = value
         name = key.lower()
-        for k in range(len(self.names) - 1, i, -1):
-            if self.names[k] == name:
-                del self.names[k]
-                del self.values[k]
+        for k in range(len(self.ttw__names) - 1, i, -1):
+            if self.ttw__names[k] == name:
+                del self.ttw__names[k]
+                del self.ttw__values[k]
 
 
 class WebURL:
@@ -100,20 +100,20 @@ class WebAddress:
 
 class WebScope:
     def __init__(self, root_path: str, path: str, method: str, scheme: str) -> None:
-        self.root_path: str = root_path
-        self.path: str = path
-        self.method: str = method
-        self.scheme: str = scheme
+        self.ttw__root_path: str = root_path
+        self.ttw__path: str = path
+        self.ttw__method: str = method
+        self.ttw__scheme: str = scheme
 
     def __getitem__(self, key: str) -> str:
         if key == "root_path":
-            return self.root_path
+            return self.ttw__root_path
         if key == "path":
-            return self.path
+            return self.ttw__path
         if key == "method":
-            return self.method
+            return self.ttw__method
         if key == "scheme":
-            return self.scheme
+            return self.ttw__scheme
         if key == "type":
             return "http"
         raise KeyError(key)
@@ -123,8 +123,8 @@ class WebScope:
 
 
 class WebRequest:
-    def __init__(self, handle: int) -> None:
-        self.handle: int = handle
+    def __init__(self, *, ttw__handle: int) -> None:
+        self.ttw__handle: int = ttw__handle
 
     @property
     def scope(self) -> WebScope:
@@ -183,24 +183,24 @@ class WebRequest:
 
 
 class UploadFile:
-    def __init__(self, filename: str | None, content_type: str | None, data: own[bytes]) -> None:
-        self.filename: str | None = filename
-        self.content_type: str | None = content_type
-        self.data: bytes = data
-        self.at: int = 0
+    def __init__(self, *, ttw__filename: str | None, ttw__content_type: str | None, ttw__data: own[bytes]) -> None:
+        self.filename: str | None = ttw__filename
+        self.content_type: str | None = ttw__content_type
+        self.ttw__data: bytes = ttw__data
+        self.ttw__at: int = 0
 
     @property
     def size(self) -> int:
-        return len(self.data)
+        return len(self.ttw__data)
 
     async def read(self: inout[Self], size: int = -1) -> bytes:
-        end = len(self.data) if size < 0 else min(self.at + size, len(self.data))
-        part = self.data[self.at : end]
-        self.at = max(self.at, end)
+        end = len(self.ttw__data) if size < 0 else min(self.ttw__at + size, len(self.ttw__data))
+        part = self.ttw__data[self.ttw__at : end]
+        self.ttw__at = max(self.ttw__at, end)
         return part
 
     async def seek(self: inout[Self], offset: int) -> None:
-        self.at = offset
+        self.ttw__at = offset
 
     async def close(self) -> None:
         return
@@ -220,31 +220,31 @@ class HTTPException(Exception):
         shown = ttw__native_web_phrase(status_code) if detail_json == "null" else detail_json
         super().__init__(f"{status_code}: {ttw__native_json_plain(ttw__native_json_tree(shown))}")
         self.status_code: int = status_code
-        self.detail_json: str = shown
+        self.ttw__detail_json: str = shown
         self.headers: dict[str, str] | None = headers
-        self.starlette: bool = starlette
+        self.ttw__starlette: bool = starlette
 
     @property
     def detail(self) -> str:
-        return ttw__native_json_plain(ttw__native_json_tree(self.detail_json))
+        return ttw__native_json_plain(ttw__native_json_tree(self.ttw__detail_json))
 
 
 class RequestValidationError(Exception):
-    def __init__(self, errors_json: str, body_json: str) -> None:
-        super().__init__(errors_json)
-        self.errors_json: str = errors_json
-        self.body_json: str = body_json
+    def __init__(self, *, ttw__errors_json: str, ttw__body_json: str) -> None:
+        super().__init__(ttw__errors_json)
+        self.ttw__errors_json: str = ttw__errors_json
+        self.ttw__body_json: str = ttw__body_json
 
     def errors(self) -> JsonValue:
-        return ttw__json_errors(self.errors_json)
+        return ttw__json_errors(self.ttw__errors_json)
 
     @property
     def body(self) -> JsonValue:
-        return ttw__json_held(self.body_json)
+        return ttw__json_held(self.ttw__body_json)
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
-    ttw__native_web_http_response(request, exc.status_code, exc.detail_json, ttw__native_web_json(exc.headers))
+    ttw__native_web_http_response(request, exc.status_code, exc.ttw__detail_json, ttw__native_web_json(exc.headers))
 
 
 def ttw__refused(request: WebRequest, matched: int) -> HTTPException:
@@ -300,21 +300,21 @@ def ttw__cookie_option(name: str, value: str | None) -> str:
 class WebResponse:
     def __init__(self, body: own[bytes], status_code: int | None, media_type: str | None) -> None:
         self.body: bytes = body
-        self.given_status: int | None = status_code
+        self.ttw__given_status: int | None = status_code
         self.media_type: str | None = media_type
         self.headers: WebHeaders = WebHeaders()
-        self.live: bool = False
+        self.ttw__live: bool = False
 
     @property
     def status_code(self) -> int:
-        given = self.given_status
+        given = self.ttw__given_status
         if given is None:
             raise TypeError("the status_code of this response is None until it is set")
         return given
 
     @status_code.setter
     def status_code(self: inout[Self], value: int) -> None:
-        self.given_status = value
+        self.ttw__given_status = value
 
     def set_cookie(
         self: inout[Self],
@@ -387,12 +387,12 @@ def ttw__made_response(
 async def ttw__http_exception_handler(request: WebRequest, exc: HTTPException) -> WebResponse:
     if exc.status_code < 200 or exc.status_code == 204 or exc.status_code == 205 or exc.status_code == 304:
         return ttw__made_response(b"", exc.status_code, None, exc.headers)
-    body = ttw__native_web_encoded('{"detail":' + exc.detail_json + "}")
+    body = ttw__native_web_encoded('{"detail":' + exc.ttw__detail_json + "}")
     return ttw__made_response(body, exc.status_code, "application/json", exc.headers)
 
 
 async def ttw__request_validation_exception_handler(request: WebRequest, exc: RequestValidationError) -> WebResponse:
-    body = ttw__native_web_encoded('{"detail":' + exc.errors_json + "}")
+    body = ttw__native_web_encoded('{"detail":' + exc.ttw__errors_json + "}")
     return ttw__made_response(body, 422, "application/json", None)
 
 
@@ -434,7 +434,7 @@ def ttw__vary(response: inout[WebResponse], name: str) -> None:
 
 def ttw__taken(request: WebRequest) -> WebResponse:
     made = WebResponse(ttw__native_web_reply_body(request), ttw__native_web_reply_status(request), None)
-    made.live = ttw__native_web_waiting(request)
+    made.ttw__live = ttw__native_web_waiting(request)
     for i in range(ttw__native_web_pairs(request, 4)):
         made.headers.append(ttw__native_web_pair(request, 4, i, False), ttw__native_web_pair(request, 4, i, True))
     ttw__native_web_reply_clear(request)
@@ -671,7 +671,7 @@ def ttw__file_head(
 def ttw__file_made(head: WebHeaders, status: int, body: own[bytes]) -> WebResponse:
     made = WebResponse(body, status, None)
     for i in range(len(head)):
-        made.headers.append(head.names[i], head.values[i])
+        made.headers.append(head.ttw__names[i], head.ttw__values[i])
     return made
 
 

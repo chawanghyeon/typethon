@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function, signature
-from typethon.middle.natives import built, made_name
+from typethon.middle.natives import built
 from typethon.syntax.astutil import placed
 from typethon.syntax.flow import first_return
+from typethon.syntax.made_names import made_name
 from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import copied, own_nodes

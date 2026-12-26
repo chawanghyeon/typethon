@@ -14,7 +14,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import attributes_of, changes_self, is_field, linear_order, members
 
-SETTER = "__set_"
+SETTER = "$set_"
 MARKER_BASES = ("ABC", "Protocol")
 UNIMPLEMENTED = "NotImplementedError"
 SETTER_SELF = "inout[Self]"

@@ -1,12 +1,12 @@
 from dataclasses import dataclass
 
 MAX_KEYS = 15
-ORDER = "_ttd_order"
-PREFIX = "_ttd_"
+ORDER = "$ttd_order"
+PREFIX = "$ttd_"
 KEYED = "typed_key"
-GET, GET_OR, POP, POP_OR, PUT, DEL = "_ttd_get_", "_ttd_get_or_", "_ttd_pop_", "_ttd_pop_or_", "_ttd_put_", "_ttd_del_"
-KEYS, VALUES, ITEMS, COPY, UPDATE = "_ttd_keys", "_ttd_values", "_ttd_items", "_ttd_copy", "_ttd_update"
-SET = "_ttd_set_"
+GET, GET_OR, POP, POP_OR, PUT, DEL = "$ttd_get_", "$ttd_get_or_", "$ttd_pop_", "$ttd_pop_or_", "$ttd_put_", "$ttd_del_"
+KEYS, VALUES, ITEMS, COPY, UPDATE = "$ttd_keys", "$ttd_values", "$ttd_items", "$ttd_copy", "$ttd_update"
+SET = "$ttd_set_"
 METHODS = ("get", "pop", "keys", "values", "items", "copy", "update", "setdefault", "clear", "popitem")
 REFUSED_METHODS = {
     "setdefault": "adds a key that its own type may not have",
