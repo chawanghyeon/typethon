@@ -30,8 +30,9 @@ from typethon.codegen.python_calls import (
 )
 from typethon.codegen.python_errors import adopted, error_homes, exception_types, key_makers, lost_keys
 from typethon.codegen.python_functions import python_functions
-from typethon.codegen.python_iterators import walker_added
+from typethon.codegen.python_iterators import COLLECTED, walker_added
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
+from typethon.codegen.python_visits import reach_function
 from typethon.codegen.raised_classes import raised_class, raisers
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
@@ -248,7 +249,7 @@ def constructor(cls: Class, t: ClassT, head: str) -> str:
                 f"tt_py_object *o = tt_py_alloc(type, sizeof(tt_py_{m}));",
                 f"if (!o) {{ {' '.join(undo)} return NULL; }}",
                 f"{value_of(t, 'o')} = ({ctype(t)}){{{fields}}};",
-                "return (PyObject *)o;",
+                "return tt_py_made(o);",
             ]
         )
         + "\n}"
@@ -292,6 +293,7 @@ class PythonClass:
         self.init = initializer(prog, t)
         self.uses, self.bodies = uses, bodies
         self.slots = Slots(prog, t, uses, bodies)
+        self.collected = uses.visits.holds(t)
         self.getters = [f for f in methods(prog, t) if f.decorator == "property"]
         self.calls = [f for f in methods(prog, t) if f not in self.getters]
 
@@ -337,9 +339,15 @@ class PythonClass:
             "tp_getset": f"tt_py_fields_{m}",
             "tp_methods": f"tt_py_methods_{m}",
             **self.slots.table,
+            **({"tp_traverse": f"tt_py_traverse_{m}", "tp_clear": f"tt_py_clear_{m}"} if self.collected else {}),
         }
         rows = " ".join(f"{{Py_{slot}, (void *){given}}}," for slot, given in slots.items())
         return f"static PyType_Slot tt_py_slots_{m}[] = {{{rows} {{0, NULL}}}};"
+
+    def visited(self) -> list[str]:
+        m, seen = self.name, self.uses.visits.see(self.type, f"&{value_of(self.type, 'self')}")
+        cleared = f"static int tt_py_clear_{m}(PyObject *self) {{ return tt_py_cleared(self, tt_py_reach_{m}); }}"
+        return [*reach_function(m, seen), cleared] if self.collected else []
 
     def source(self) -> str:
         m, fields, frozen = self.name, shown_fields(self.described), self.described.frozen
@@ -358,9 +366,10 @@ class PythonClass:
                 f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
                 f"static void tt_py_dealloc_{m}(PyObject *self) {{ "
                 f"tt_py_unseen(self); {drop(self.type, '&' + value_of(self.type, 'self'))} tt_py_free(self); }}",
+                *self.visited(),
                 self.table(),
                 f'static PyType_Spec tt_py_spec_{m} = {{"{self.type.name}", sizeof(tt_py_{m}), 0, '
-                f"Py_TPFLAGS_DEFAULT, tt_py_slots_{m}}};",
+                f"Py_TPFLAGS_DEFAULT{f' | {COLLECTED}' if self.collected else ''}, tt_py_slots_{m}}};",
             ]
         )
 
@@ -377,11 +386,13 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     glue += [f"static PyObject *tt_py_twin_{crossing_name(t)};" for t, _ in crossing.twins]
     heads, functions = python_functions(crossing.types)
     glue += [*heads, *converters(crossing.types), *functions]
+    before = len(glue)
     glue += [wrapper(f, by_name[f.name], uses) for f in funcs]
     for t in crossing.classes:
         glue += iterator_class(prog, t, uses) if iterates(prog, t) else []
         glue.append(PythonClass(prog, t, by_name, uses).source())
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
+    glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]
     glue.append(module_init(name, prog, funcs, crossing))
     made = generate(prog, bodies, libraries, glue)

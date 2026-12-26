@@ -432,7 +432,10 @@ static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *t
     return tt_py_apart(at, o) && tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
 }
 
-static void tt_py_memory(void *o) { PyObject_Free(o); }
+static void tt_py_memory(void *o) {
+    if (PyObject_IS_GC((PyObject *)o)) PyObject_GC_Del(o);
+    else PyObject_Free(o);
+}
 
 static bool tt_py_ours(PyObject *o) { return Py_TYPE(o)->tp_free == tt_py_memory; }
 
@@ -506,12 +509,73 @@ static bool tt_py_left_alone(PyObject *callee, PyObject *held) {
 }
 
 static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
-    tt_py_object *o = (tt_py_object *)PyObject_Malloc(size);
+    bool collected = PyType_IS_GC(type);
+    tt_py_object *o = collected ? PyObject_GC_New(tt_py_object, type) : (tt_py_object *)PyObject_Malloc(size);
     if (!o) return (tt_py_object *)PyErr_NoMemory();
-    PyObject_Init((PyObject *)o, type);
+    if (!collected) PyObject_Init((PyObject *)o, type);
     o->borrows = 0;
     o->weak = NULL;
     return o;
+}
+
+static PyObject *tt_py_made(tt_py_object *o) {
+    if (PyObject_IS_GC((PyObject *)o)) PyObject_GC_Track(o);
+    return (PyObject *)o;
+}
+
+#define TT_PY_SEEN_DEEP 1000
+
+typedef struct tt_py_seer tt_py_seer;
+struct tt_py_seer {
+    int (*at)(tt_py_seer *s, void **place, bool needed);
+    visitproc visit;
+    void *arg;
+    int depth;
+};
+
+static bool tt_py_deeper(tt_py_seer *s) { return s->depth < TT_PY_SEEN_DEEP && ++s->depth; }
+
+static int tt_py_see_object(PyObject *o, tt_py_seer *s) { return o ? s->visit(o, s->arg) : 0; }
+
+static int tt_py_see_place(tt_py_seer *s, void **place, bool needed) {
+    (void)needed;
+    return tt_py_see_object((PyObject *)*place, s);
+}
+
+static int tt_py_empty_place(tt_py_seer *s, void **place, bool needed) {
+    (void)s;
+    PyObject *held = (PyObject *)*place;
+    if (!held) return 0;
+    *place = needed ? Py_NewRef(Py_None) : NULL;
+    tt_py_let_go(held);
+    return 0;
+}
+
+static int tt_py_see_exception(tt_exception *e, tt_py_seer *s) {
+    if (!tt_py_deeper(s)) return 0;
+    if (s->at(s, &e->outside, false) || s->at(s, &e->given, false)) return 1;
+    if (e->cause && tt_py_see_exception(e->cause, s)) return 1;
+    if (e->context && tt_py_see_exception(e->context, s)) return 1;
+    for (tt_exception *part = e->parts; part < e->parts + e->parts_len; part++)
+        if (tt_py_see_exception(part, s)) return 1;
+    s->depth--;
+    return 0;
+}
+
+static int tt_py_traversed(PyObject *self, visitproc visit, void *arg, int (*reach)(PyObject *, tt_py_seer *)) {
+    Py_VISIT(Py_TYPE(self));
+    tt_py_seer s = {tt_py_see_place, visit, arg, 0};
+    return ((tt_py_object *)self)->borrows < 0 ? 0 : reach(self, &s);
+}
+
+static int tt_py_cleared(PyObject *self, int (*reach)(PyObject *, tt_py_seer *)) {
+    tt_py_object *o = (tt_py_object *)self;
+    if (o->borrows) return 0;
+    tt_py_seer s = {tt_py_empty_place, NULL, NULL, 0};
+    o->borrows = -1;
+    reach(self, &s);
+    o->borrows = 0;
+    return 0;
 }
 
 static bool tt_py_resting(bool running) {
@@ -599,6 +663,7 @@ static void tt_py_free(PyObject *o) {
 }
 
 static void tt_py_unseen(PyObject *o) {
+    if (PyObject_IS_GC(o)) PyObject_GC_UnTrack(o);
     if (!((tt_py_object *)o)->weak) return;
     tt_py_aside kept = tt_py_put_aside();
     PyObject_ClearWeakRefs(o);

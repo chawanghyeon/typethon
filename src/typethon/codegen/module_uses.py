@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 
+from typethon.codegen.python_visits import Visits
 from typethon.middle.program import INIT, Func, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import BoxFnT, FnT
@@ -10,6 +11,7 @@ from typethon.mir.summaries import Summaries
 class ModuleUses:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.classes = prog.classes
+        self.visits = Visits(prog, bodies)
         self.values = {d.name: d.ty for body in bodies if body.name == INIT for d in body.locals}
         self.summaries = Summaries(prog, bodies) if INIT in prog.funcs else None
         changed = set() if self.summaries is None else self.summaries.changed

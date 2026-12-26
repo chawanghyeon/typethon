@@ -3,11 +3,13 @@ from dataclasses import dataclass
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.generators import DONE, resume_function
 from typethon.codegen.python_values import dropped, local_type, to_python, value_of
+from typethon.codegen.python_visits import Visits, reach_function, see_object
 from typethon.codegen.values import drop
 from typethon.middle.program import Func, Param
 from typethon.middle.types import NONE, ClassT, FnT, IterT, Type, is_copy
 
 FLAGS = "Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION"
+COLLECTED = "Py_TPFLAGS_HAVE_GC"
 
 
 def handed(t: Type, place: str) -> str:
@@ -75,31 +77,41 @@ def closing(made: IterT, m: str) -> list[str]:
 
 
 def left(made: IterT) -> str:
-    return f"if (w->owner) {{ {shut(made)}if (PyErr_Occurred()) PyErr_WriteUnraisable((PyObject *)Py_TYPE(self)); }} "
+    return (
+        f"if (w->owner) {{ w->running = true; {shut(made)}w->running = false; "
+        "if (PyErr_Occurred()) PyErr_WriteUnraisable((PyObject *)Py_TYPE(self)); } "
+    )
 
 
 def walked_object(m: str) -> str:
     return f"tt_py_walk_{m} *w = (tt_py_walk_{m} *)self;"
 
 
-def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
+def walker_steps(m: str, step: str, leave: str, seen: str, methods: str = "") -> list[str]:
     own = walked_object(m)
+    collected = f"{{Py_tp_traverse, (void *)tt_py_traverse_walk_{m}}}, {{Py_tp_finalize, (void *)tt_py_finish_{m}}}, "
     return [
+        *(reach_function(f"walk_{m}", f"{own} if (!w->owner) return 0; {seen}") if seen else []),
         f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
-        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} tt_py_unseen(self); "
-        "tt_py_aside kept = tt_py_put_aside(); "
-        f"{leave}tt_py_walked_{m}(w); tt_py_free(self); tt_py_take_back(kept); }}",
+        f"static void tt_py_finish_{m}(PyObject *self) {{ {own} tt_py_aside kept = tt_py_put_aside(); "
+        f"{leave}tt_py_walked_{m}(w); tt_py_take_back(kept); }}",
+        f"static void tt_py_leave_{m}(PyObject *self) {{ tt_py_unseen(self); tt_py_finish_{m}(self); "
+        "tt_py_free(self); }",
         f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, {methods}"
+        f"{collected if seen else ''}"
         f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",
-        f'static PyType_Spec tt_py_walk_spec_{m} = {{"generator", sizeof(tt_py_walk_{m}), 0, {FLAGS}, '
+        f'static PyType_Spec tt_py_walk_spec_{m} = {{"generator", sizeof(tt_py_walk_{m}), 0, '
+        f"{FLAGS}{f' | {COLLECTED}' if seen else ''}, "
         f"tt_py_walk_slots_{m}}};",
     ]
 
 
-def generator_steps(made: IterT, m: str, unread: str = "") -> list[str]:
+def generator_steps(made: IterT, m: str, seen: str, unread: str = "") -> list[str]:
     methods = f"{{Py_tp_methods, (void *)tt_py_walk_methods_{m}}}, "
-    step, *rest = walker_steps(m, stepped(m), left(made), methods)
-    return [resumed(made, m, unread), step, *closing(made, m), *rest]
+    seen = f"if (w->running) return 0; {seen}" if seen else ""
+    steps = walker_steps(m, stepped(m), left(made), seen, methods)
+    at = len(steps) - 4
+    return [resumed(made, m, unread), *steps[:at], *closing(made, m), *steps[at:]]
 
 
 @dataclass(frozen=True)
@@ -136,6 +148,14 @@ class Kept:
         watch = f" tt_py_unwatch(w->w{self.number});" if self.watched else ""
         return dropped([(self.param.type, f"&{self.place}")]) + watch
 
+    def seen(self, visits: Visits) -> str:
+        if self.held:
+            return see_object(f"(PyObject *){self.place}") if visits.holds(self.param.type) else ""
+        if isinstance(self.param.type, FnT):
+            return see_object(f"{self.place}.origin")
+        watch = see_object(f"w->w{self.number}") if self.watched else ""
+        return f"{visits.see(self.param.type, f'&{self.place}')} {watch}".strip()
+
     def unread(self, label: str) -> str:
         at = f'&(const tt_py_at){{.fn = "{label}", .name = "{self.param.name}"}}'
         return f"if (!PyErr_Occurred() && !tt_py_unread({at}, w->w{self.number})) Py_CLEAR(made); "
@@ -157,18 +177,18 @@ class Walker:
     def name(self) -> str:
         return c_function(self.func.name)
 
-    def declared(self, returned: str) -> str:
+    def declared(self, returned: str, visits: Visits) -> str:
         made, m = self.func.ret, self.name
         assert isinstance(made, IterT)
         kept = [k for k in self.given if k.held or k.ref]
         fields, freed = (" ".join(texts) for texts in ([k.declared() for k in kept], [k.released() for k in kept]))
-        walk = f"tt_py_walk_{m}"
+        walk, seen = f"tt_py_walk_{m}", " ".join([*(k.seen(visits) for k in kept), visits.see(made, "&w->g")]).strip()
         lines = [
             f"typedef struct {{ tt_py_object head; bool owner, running; {fields} {ctype(made)} g; }} {walk};",
             f"static PyTypeObject *tt_py_walker_{m};",
             f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; w->owner = false; "
             f"{returned} {freed} }}",
-            *generator_steps(made, m, "".join(k.unread(self.func.name) for k in kept if k.watched)),
+            *generator_steps(made, m, seen, "".join(k.unread(self.func.name) for k in kept if k.watched)),
         ]
         return "\n".join(lines) + "\n"
 
@@ -181,7 +201,7 @@ class Walker:
             *(k.stored() for k in self.given if k.held or k.ref),
             f"w->g = {m}({', '.join(k.passed() for k in self.given)});",
             f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
-            "return (PyObject *)w;",
+            "return tt_py_made(&w->head);",
         ]
 
 

@@ -105,7 +105,7 @@ def object_to_python(t: ClassT) -> str:
     return (
         f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
         f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); "
-        "if (tt_unwinding) { Py_DECREF(o); return tt_py_raise(); } return (PyObject *)o;"
+        "if (tt_unwinding) { Py_DECREF(o); return tt_py_raise(); } return tt_py_made(o);"
     )
 
 

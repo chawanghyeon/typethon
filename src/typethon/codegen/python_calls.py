@@ -319,7 +319,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         *Call(func, body, held, watched, undo, given).outcome(entry.result),
     ]
     lines = [
-        iterator.declared(given) + entry.head if iterator else entry.head,
+        iterator.declared(given, uses.visits) + entry.head if iterator else entry.head,
         *binding(func.name, func.params[self:], self, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,

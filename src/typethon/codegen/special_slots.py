@@ -14,6 +14,7 @@ from typethon.codegen.python_calls import (
 )
 from typethon.codegen.python_iterators import generator_steps, walker_steps
 from typethon.codegen.python_values import to_python, value_of
+from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program
 from typethon.middle.special import BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
 from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type
@@ -311,13 +312,13 @@ def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: st
         f"if (!tt_py_borrow(o, {str(exclusive).lower()})) return NULL; {refused}"
         f"{walk} *w = ({walk} *)tt_py_alloc(tt_py_walker_{m}, sizeof *w); "
         f"if (!w) {{ {given} tt_py_release(o); return NULL; }} w->owner = (tt_py_object *)Py_NewRef(self); "
-        f"{start} return (PyObject *)w; }}",
+        f"{start} return tt_py_made(&w->head); }}",
         f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; {given} "
         "tt_py_release(w->owner); Py_CLEAR(w->owner); }",
     ]
 
 
-def list_walker(prog: Program, t: ClassT, item: Type) -> list[str]:
+def list_walker(prog: Program, t: ClassT, item: Type, seen: str) -> list[str]:
     m, held = mangle(t), f"{value_of(t, 'o')}.f_{prog.walked[t.name]}"
     step = (
         f"tt_py_object *o = w->owner; if (!o) return NULL; "
@@ -325,10 +326,10 @@ def list_walker(prog: Program, t: ClassT, item: Type) -> list[str]:
         "int64_t at = w->at++; if (!tt_py_borrow(o, false)) return NULL; Py_INCREF(o); "
         f"PyObject *made = {to_python(item, f'&{held}.data[at]')}; tt_py_release(o); Py_DECREF(o); return made;"
     )
-    return [*walker(m, "int64_t at;", False, ("", ""), "w->at = 0;"), *walker_steps(m, step, "")]
+    return [*walker(m, "int64_t at;", False, ("", ""), "w->at = 0;"), *walker_steps(m, step, "", seen)]
 
 
-def generator_walker(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:
+def generator_walker(prog: Program, t: ClassT, uses: ModuleUses, seen: str) -> list[str]:
     m, func = mangle(t), special_methods(prog, t)["__iter__"]
     made = func.ret
     assert isinstance(made, IterT)
@@ -338,10 +339,11 @@ def generator_walker(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:
     state = f"bool running; {ctype(made)} g;"
     return [
         *walker(m, state, mode is Mode.INOUT, uses.around([func.name]), start),
-        *generator_steps(made, m),
+        *generator_steps(made, m, f"{seen} {uses.visits.see(made, '&w->g')}".strip()),
     ]
 
 
 def iterator_class(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:
     walked = walked_items(prog, t)
-    return generator_walker(prog, t, uses) if walked is None else list_walker(prog, t, walked)
+    seen = see_object("(PyObject *)w->owner") if uses.visits.holds(t) else ""
+    return generator_walker(prog, t, uses, seen) if walked is None else list_walker(prog, t, walked, seen)

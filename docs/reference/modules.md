@@ -85,8 +85,10 @@ reaches the caller as the same object with its traceback. `except ValueError` in
 `ValueError`, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that are not an
 `Exception` pass through. While the callable runs, the module values and objects the call uses keep their borrows, so
 a callable that calls the module and changes one of them gets `RuntimeError`. The module holds one reference to a callable it keeps
-and releases it with the field; it takes no part in Python's cycle collector, so an object whose field holds a method of
-something that holds the object is never freed. Two fields are equal when they hold the same object, the
+and releases it with the field. An object or a generator that keeps a callable takes part in Python's cycle collector, so one
+whose callable leads back to it is freed when nothing else refers to it: a generator is closed first and runs its `finally`, and
+then the callable of each object is replaced by `None`. A callable that two values of the module share, as a copy of an object
+holds it, is left to its counts. Two fields are equal when they hold the same object, the
 same method of one object, or the same builtin method of one. An `==` that the class of a callable defines is not called. A function of the
 module itself does not cross: a function that returns a `Callable` is rejected, and reading a field that holds one raises
 `TypeError`.
