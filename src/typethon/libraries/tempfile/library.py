@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.library import Library, defined_in
+from typethon.middle.library import Library, defined_in, internal_name
+from typethon.middle.types import COPY_RAISES, ClassRules
 from typethon.syntax.expressions import is_none, string_literal
 
 ORDER = ("mode", "buffering", "encoding", "newline")
@@ -60,4 +61,5 @@ LIBRARY = Library(
     "tempfile",
     sources=defined_in("tempfile"),
     overloads={name: ((f"{name}_text", is_text_mode),) for name in ("NamedTemporaryFile", "TemporaryFile")},
+    class_rules={internal_name("tempfile", "TemporaryDirectory"): ClassRules(uncopied=COPY_RAISES)},
 )

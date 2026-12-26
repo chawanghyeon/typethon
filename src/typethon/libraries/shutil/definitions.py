@@ -228,7 +228,7 @@ def copytree(
 
 
 def rmtree(path: str, ignore_errors: bool = False) -> None:
-    ttw__native_fs_rmtree(path, ignore_errors, PYTHON >= 312, False)
+    ttw__native_fs_rmtree(path, ignore_errors, PYTHON >= 312, PYTHON >= 313, False)
 
 
 def folders_of(path: str) -> str:
@@ -246,7 +246,7 @@ def moved_tree(src: str, dst: str, target: str, copy_function: Callable[[str, st
     if folders_of(dst).startswith(folders_of(src)):
         raise Error(f"Cannot move a directory '{src}' into itself '{dst}'.")
     copytree(src, target, True, None, copy_function)
-    ttw__native_fs_rmtree(src, False, PYTHON >= 312, False)
+    ttw__native_fs_rmtree(src, False, PYTHON >= 312, PYTHON >= 313, False)
 
 
 def moved_file(src: str, target: str, copy_function: Callable[[str, str], str] | None) -> None:

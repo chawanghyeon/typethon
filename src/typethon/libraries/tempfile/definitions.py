@@ -8,6 +8,7 @@ from typethon import inout, own
 N = TypeVar("N")
 BLOCK = 8192
 CLOSED = "I/O operation on closed file."
+UNCLEANED: dict[str, bool] = {}
 
 
 def candidate() -> str:
@@ -61,6 +62,14 @@ def mkdtemp(suffix: str | None = None, prefix: str | None = None, dir: str | Non
     raise FileExistsError("[Errno 17] No usable temporary directory name found")
 
 
+def noted(name: str) -> None:
+    UNCLEANED[name] = True
+
+
+def handled(name: str) -> bool:
+    return UNCLEANED.pop(name, False)
+
+
 class TemporaryDirectory:
     def __init__(
         self,
@@ -71,6 +80,11 @@ class TemporaryDirectory:
     ) -> None:
         self.name: str = mkdtemp(suffix, prefix, dir)
         self.ttw__ignore: bool = ignore_cleanup_errors
+        noted(self.name)
+
+    def __del__(self) -> None:
+        if handled(self.name):
+            ttw__native_fs_rmtree(self.name, self.ttw__ignore, True, True, True)
 
     def __enter__(self) -> str:
         return self.name
@@ -79,8 +93,8 @@ class TemporaryDirectory:
         self.cleanup()
 
     def cleanup(self) -> None:
-        if ttw__native_fs_kind(self.name, False) != 0:
-            ttw__native_fs_rmtree(self.name, self.ttw__ignore, True, True)
+        if handled(self.name) or ttw__native_fs_kind(self.name, False) != 0:
+            ttw__native_fs_rmtree(self.name, self.ttw__ignore, True, True, True)
 
 
 class BytesFile(Generic[N]):

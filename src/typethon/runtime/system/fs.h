@@ -15,6 +15,7 @@
 #endif
 #ifdef __APPLE__
 #include <crt_externs.h>
+#include <sys/attr.h>
 #define TT_PROC_ENVIRON (*_NSGetEnviron())
 #define TT_FS_LINK_MODES 1
 #define TT_FS_BORN(st) (int64_t)st.st_birthtimespec.tv_sec, (int64_t)st.st_birthtimespec.tv_nsec
@@ -652,7 +653,7 @@ typedef struct tt_fs_spot {
 } tt_fs_spot;
 
 typedef struct {
-    bool ignore, whole, mend, leaf;
+    bool ignore, whole, skips, mend, leaf;
     tt_text bad;
 } tt_fs_removal;
 
@@ -660,7 +661,7 @@ static int tt_fs_remove_at(int dir, const tt_fs_spot *at, tt_fs_removal *r);
 
 static void tt_fs_spot_put(tt_text *into, const tt_fs_spot *at) {
     if (at->up) tt_fs_spot_put(into, at->up);
-    if (at->up) tt_text_put(into, "/", 1);
+    if (at->up && into->ptr[into->len - 1] != '/') tt_text_put(into, "/", 1);
     tt_text_put(into, at->name, strlen(at->name));
 }
 
@@ -699,15 +700,25 @@ static int tt_fs_remove_once(int dir, const tt_fs_spot *at, tt_fs_removal *r) {
     return err || unlinkat(dir, at->name, AT_REMOVEDIR) == 0 ? err : errno;
 }
 
+static void tt_fs_unlock(int dir, const char *name) {
+#ifdef __APPLE__
+    uint32_t none = 0;
+    struct attrlist flags = {.bitmapcount = ATTR_BIT_MAP_COUNT, .commonattr = ATTR_CMN_FLAGS};
+    setattrlistat(dir, name, &flags, &none, sizeof none, FSOPT_NOFOLLOW);
+#endif
+    fchmodat(dir, name, S_IRWXU, AT_SYMLINK_NOFOLLOW);
+}
+
 static int tt_fs_remove_at(int dir, const tt_fs_spot *at, tt_fs_removal *r) {
     int err = tt_fs_remove_once(dir, at, r);
     if (r->mend && !r->bad.len && (err == EACCES || err == EPERM)) {
-        if (dir != AT_FDCWD) fchmod(dir, S_IRWXU);
-        fchmodat(dir, at->name, S_IRWXU, AT_SYMLINK_NOFOLLOW);
+        if (at->up) tt_fs_unlock(dir, ".");
+        tt_fs_unlock(dir, at->name);
         err = tt_fs_remove_once(dir, at, r);
     }
     if (r->bad.len) return err;
-    return r->ignore || (r->mend && err == ENOENT) || !err ? 0 : tt_fs_removal_note(r, at, err);
+    bool gone = err == ENOENT && (r->mend || (r->skips && at->up));
+    return r->ignore || gone || !err ? 0 : tt_fs_removal_note(r, at, err);
 }
 
 static void tt_fs_copied(char *a, char *b, int err, tt_text *bad, int line) {
@@ -731,20 +742,26 @@ static void tt_fs_copystat(tt_str *from, tt_str *to, bool follow, bool timed, in
     tt_fs_copied(a, b, err, &bad, line);
 }
 
-static bool tt_fs_is_link(const char *c) {
+static int tt_fs_no_tree(const char *c, bool *link) {
     struct stat st;
-    return lstat(c, &st) == 0 && S_ISLNK(st.st_mode) && stat(c, &st) == 0;
+    if (lstat(c, &st) != 0) return errno;
+    if (S_ISDIR(st.st_mode)) return 0;
+    int fd = open(c, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return errno;
+    close(fd);
+    *link = S_ISLNK(st.st_mode);
+    return ENOTDIR;
 }
 
-static void tt_fs_rmtree(tt_str *path, bool ignore, bool whole, bool mend, int line) {
-    char *c = tt_path_cstr(path, line);
+static void tt_fs_rmtree(tt_str *path, bool ignore, bool whole, bool skips, bool mend, int line) {
+    char *c = ignore && !whole ? tt_known_cstr(path) : tt_path_cstr(path, line);
     if (!c) return;
-    struct stat st;
-    tt_fs_removal r = {.ignore = ignore, .whole = whole, .mend = mend};
-    int err = stat(c, &st) != 0 ? errno : S_ISDIR(st.st_mode) ? 0 : ENOTDIR;
-    if (tt_fs_is_link(c) && !ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
-    else if (err && !ignore) tt_fs_note(&r.bad, c, err);
-    else if (!err && !tt_fs_is_link(c)) err = tt_fs_remove_at(AT_FDCWD, &(tt_fs_spot){NULL, c}, &r);
+    bool link = false;
+    tt_fs_removal r = {.ignore = ignore, .whole = whole, .skips = skips, .mend = mend};
+    int err = tt_fs_no_tree(c, &link);
+    if (!err) err = tt_fs_remove_at(AT_FDCWD, &(tt_fs_spot){NULL, c}, &r);
+    else if (link && !ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
+    else if (!ignore) tt_fs_note(&r.bad, c, err);
     tt_free(c);
     if (ignore) err = 0;
     tt_fs_report(tt_unwinding ? 0 : err, &r.bad, line);
