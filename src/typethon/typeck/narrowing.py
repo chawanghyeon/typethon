@@ -149,8 +149,8 @@ def same_value(cx: FnCtxt, key: str, value: ast.expr) -> Narrowed:
 
 def stays_any(cx: FnCtxt, e: ast.expr, t: Type) -> bool:
     node = cx.current().node
-    if node not in cx.scanned:
-        cx.scanned.add(node)
+    if node.body[0] not in cx.scanned:
+        cx.scanned.add(node.body[0])
         KeptReads(cx.kept).visit(node)
     return runtime_class(t) in cx.kept.get(e, ())
 

@@ -807,6 +807,9 @@ backlog, so a slow sender holds up the others; `cli04` no longer locks its histo
 thread protects it; `apir1` stops with `OverflowError` at an integer above 64 bits and reads domains by a looser rule than the `idna` codec. `web01`
 looks for changed files only when a line arrives.
 
+One loss was an error of `--fix` itself: in `apir1` it took out `isinstance(tokens, bool)` of an `Any`, so `tokens: true` passed. When the compiler
+checked a function a second time it had forgotten which names it reads as an `Any`. It is fixed on `main`, and the test stays.
+
 **Bugs found and fixed.** Porting stopped at five, whose fixes were put into the frozen compiler: a condition over an item of a dict that may be `None` recursed
 without end, a dict of `Any` made twice did not compile, `difflib` beside `subprocess` was refused, the field of a file was taken for a method of a
 request handler, and the `timeout` of a handler could not be `None`. The runs showed four more, fixed on `main` only: an `Any` looked up in a set stopped the program,
@@ -850,6 +853,26 @@ After the second round of unseen programs the counts are the same: 94, 48 and 34
 on the machine. Run in turn with the compiler of `29055671`, which gave the "now" column, on 24 files of the 100 tasks, the check takes 41.3 s of
 processor time against 40.0 s, 3.4 % more.
 
+After the twenty locked programs the counts are again 94, 48 and 340. The check of the same 24 files takes 17.6 s of processor time against 17.1 s with
+the compiler of `ee12ecb9`, 2.9 % more.
+
+`bench/run.py` reported one program over its limit, `tokenizer` at 1.50 times Rust where the README has 1.28, while other programs used the machine. In
+15 runs in turn with `ee12ecb9`, by processor time, it is 1.27, and its C differs only by a function it never calls and an error number. `json_typed`, `generators`, `tree`,
+`graph` and `closures` are within 2.5 %. `json_write` was 5 % slower, because `json.dumps` copied each value to see whether it stands for
+another; without that copy it is 3 % slower, 1.25 times Rust where the README has 1.19.
+
+`bench/web.py --only typethon`, requests per second, the best of eight runs in turn:
+
+| route | `ee12ecb9` | now |
+|---|---|---|
+| plain JSON | 263,461 | 264,236 |
+| path and query | 249,145 | 249,161 |
+| JSON body, one model | 227,079 | 227,095 |
+| list of 100 models | 89,817 | 85,904 |
+| `await sleep(0)` | 249,833 | 246,859 |
+
+The list of models is 4 % lower. The C that writes it did not change and the machine was in use, so the cause is not known.
+
 ### Linux, once at the end
 
 The whole suite ran on Ubuntu 26.04 with CPython 3.14 and two workers: 15,873 tests passed and 393 failed. The causes, all fixed, and the
@@ -876,6 +899,15 @@ fixes those 16 ran again, with 61 of the same or nearby programs, and all 77 pas
 | 4 | CPython 3.12 added `typing.override` and moved the position of an f-string field | a `.3.12.err` for each |
 | 2 | gcc 15 warned about a read of eight bytes near the end of the pool of literals, on a path no text takes | sixteen zero bytes follow the pool |
 | 2 | the test worker died without a message; the cause is not known, and the second run found no sign of too little memory | nothing changed; both passed in the second run |
+
+After the twenty locked programs both suites ran in full. macOS at `5b2c1847`: 17,310 passed and 6 failed, all of them one program that looks up `None` in a
+set, which passed once fixed. Linux at `a1fcb8c1`, two workers: 18,532 passed and 3 failed; the 3 and all of `test_emit.py` and `test_memory.py`, 2,520 tests,
+passed on `9329d1bf`. The commits after it change `json.dumps` and the second check of a function and passed the quick check on macOS, not the Linux suite:
+
+| failed | cause | done |
+|---|---|---|
+| 2 | the test process died, as it had before without a known cause: the kernel stopped it because the 4 GB ran out. `tests/support/joined.py` kept every definition of every program it had joined, and the process grew to 2.3 GB | it forgets them after each group; the process stays under 400 MB |
+| 1 | gcc 15 warned about `a = b = true` in the C of `asdict` | two statements |
 
 ## 11. Questions for the user, answered
 
