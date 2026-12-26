@@ -3,12 +3,13 @@ import importlib
 import inspect
 import re
 from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 
 from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import Class, Func, Param, Program, public
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SHOWN_BY, SPECIAL
 from typethon.middle.types import (
@@ -206,19 +207,14 @@ def walked_items(prog: Program, t: ClassT) -> Type | None:
     return held.elem if isinstance(held, ListT) else None
 
 
-def special_types(prog: Program, t: ClassT) -> list[Type]:
-    check_special(prog, t)
-    found = special_methods(prog, t)
-    iterator = found.pop("__iter__", None)
-    for func in found.values():
-        check_signature(func)
-    types = signature_types(list(found.values()))
+def iterated_types(prog: Program, t: ClassT) -> list[Type]:
+    iterator = special_methods(prog, t).get("__iter__")
     walked = walked_items(prog, t)
     made = iterator.ret.item if iterator is not None and isinstance(iterator.ret, IterT) else None
     items = [item for item in (walked or made,) if item is not None]
     require_crossing(items, prog.classes[t.name].node, f"`{t.name}`")
     reject_function_given(items, prog.classes[t.name].node, f"`{t.name}`")
-    return [*types, *items]
+    return items
 
 
 def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
@@ -271,29 +267,27 @@ def reject_typed(prog: Program, t: ClassT) -> None:
         )
 
 
-def signature_types(funcs: list[Func]) -> list[Type]:
-    for f in funcs:
-        require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
-        given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
-        reject_function_given(given, f.node, f"`{f.name}`")
-        built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
-        if built is not None:
-            raise error_at(
-                f.node,
-                Code.INVALID_EXPORT,
-                f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
-                help_only("give it a constant default, or leave it out of `__all__`"),
-            )
-        if f.coroutine:
-            kind = "an async generator" if f.generator else "a coroutine"
-            raise error_at(
-                f.node,
-                Code.INVALID_EXPORT,
-                f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
-                help_only("give Python a plain function that returns the result, or leave this one out of `__all__`"),
-            )
-    given = [t for f in funcs for t in returned_types(f)]
-    return [*(p.type for f in funcs for p in f.params), *(t for t in given if t != NONE)]
+def signature_types(f: Func) -> list[Type]:
+    require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
+    given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
+    reject_function_given(given, f.node, f"`{f.name}`")
+    built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
+    if built is not None:
+        raise error_at(
+            f.node,
+            Code.INVALID_EXPORT,
+            f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
+            help_only("give it a constant default, or leave it out of `__all__`"),
+        )
+    if f.coroutine:
+        kind = "an async generator" if f.generator else "a coroutine"
+        raise error_at(
+            f.node,
+            Code.INVALID_EXPORT,
+            f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
+            help_only("give Python a plain function that returns the result, or leave this one out of `__all__`"),
+        )
+    return [*(p.type for p in f.params), *(t for t in returned_types(f) if t != NONE)]
 
 
 def returned_types(func: Func) -> list[Type]:
@@ -308,17 +302,14 @@ def written_params(init: Func) -> list[Param]:
     return [p for p in init.params if not hidden(p.name)]
 
 
+def signature(func: Func) -> list[Type]:
+    check_signature(func)
+    return signature_types(func)
+
+
 def constructed_by(prog: Program, t: ClassT) -> list[Func]:
     init = initializer(prog, t)
     return [*methods(prog, t), *([init] if init else [])]
-
-
-def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST]]:
-    held = [prog.classes[name] for name in exported_names(prog, prog.class_order)]
-    return [
-        *((t, funcs[0].node) for t in signature_types(funcs)),
-        *((ClassT(cls.name), cls.node) for cls in held if not cls.thrown and not cls.protocol),
-    ]
 
 
 KEPT_INSIDE = help_only("call it from a function of the module, or leave it out of `__all__`")
@@ -409,7 +400,7 @@ def copied_fields(cls: Class) -> dict[str, Type] | None:
     return cls.fields if cls.dataclass or not any(map(hidden, cls.fields)) else None
 
 
-def class_parts(prog: Program, t: ClassT) -> list[Type]:
+def held_types(prog: Program, t: ClassT) -> list[Type]:
     cls = prog.classes[t.name]
     if cls.abstract:
         raise error_at(
@@ -421,13 +412,13 @@ def class_parts(prog: Program, t: ClassT) -> list[Type]:
     reject_typed(prog, t)
     held = (copied_fields(cls) or shown_fields(cls)).values()
     require_crossing(held, cls.node, f"`{t.name}`")
-    called = [*signature_types(constructed_by(prog, t)), *special_types(prog, t)]
-    for func in methods(prog, t):
-        check_signature(func)
-    init = initializer(prog, t)
-    if init is not None:
-        check_changed(init)
-    return [*held, *called]
+    check_special(prog, t)
+    return [*held, *iterated_types(prog, t)]
+
+
+def called_by(prog: Program, t: ClassT) -> list[Func]:
+    special = [f for name, f in special_methods(prog, t).items() if name != "__iter__"]
+    return [*constructed_by(prog, t), *special]
 
 
 @dataclass
@@ -463,17 +454,33 @@ def given_fields(names: list[str], fields: list[str]) -> list[str]:
 
 
 class Crossing:
-    def __init__(self, prog: Program, funcs: list[Func]) -> None:
-        self.prog = prog
+    def __init__(self, prog: Program, funcs: list[Func], errors: Diagnostics | None = None) -> None:
+        self.prog, self.errors = prog, errors
         self.types: list[Type] = []
         self.entered: set[str] = set()
-        for t, node in crossing_roots(prog, funcs):
-            self.visit(t, node)
+        self.thrown: dict[str, ThrownClass] = {}
+        for func in funcs:
+            with self.apart():
+                self.visit_all(signature(func), func.node)
+        for cls in map(prog.classes.__getitem__, exported_names(prog, prog.class_order)):
+            if not cls.thrown and not cls.protocol:
+                with self.apart():
+                    self.visit(ClassT(cls.name), cls.node)
         for name in exported_names(prog, list(prog.records)):
-            reject_shared_shape(prog, prog.records[name][0])
+            with self.apart():
+                reject_shared_shape(prog, prog.records[name][0])
         public = exported_names(prog, list(prog.exceptions))
-        found = [name for name in prog.exceptions if name in prog.classes and prog.classes[name].thrown]
-        self.thrown = {name: self.exception(ClassT(name), name in public) for name in found}
+        for name in prog.exceptions:
+            if name in prog.classes and prog.classes[name].thrown:
+                with self.apart():
+                    self.thrown[name] = self.exception(ClassT(name), name in public)
+
+    def apart(self) -> AbstractContextManager[None]:
+        return nullcontext() if self.errors is None else self.errors.within()
+
+    def visit_all(self, types: list[Type], node: ast.AST) -> None:
+        for t in types:
+            self.visit(t, node)
 
     @property
     def classes(self) -> list[ClassT]:
@@ -495,8 +502,7 @@ class Crossing:
         reject_library_class(self.prog, t, node)
         reject_shared_shape(self.prog, t)
         self.entered.add(crossing_name(t))
-        for part in self.parts(t):
-            self.visit(part, node)
+        self.visit_all(self.parts(t), node)
         if t not in FROM_PYTHON or twin_of(t) is not None:
             self.types.append(t)
 
@@ -504,20 +510,30 @@ class Crossing:
         if twin_of(t) is not None:
             return []
         if isinstance(t, ClassT):
-            return class_parts(self.prog, t)
+            return [*held_types(self.prog, t), *(part for f in called_by(self.prog, t) for part in self.signed(f))]
         return [part for part in components(held_function(t)) if part != NONE]
 
+    def signed(self, func: Func) -> list[Type]:
+        with self.apart():
+            if not func.name.endswith(".__init__"):
+                return signature(func)
+            check_changed(func)
+            return signature_types(func)
+        return []
+
     def crosses(self, types: Callable[[], list[Type]], node: ast.AST, required: bool) -> bool:
-        entered, known = set(self.entered), len(self.types)
+        entered, known, errors = set(self.entered), len(self.types), self.errors
+        self.errors = errors if required else None
         try:
-            for t in types():
-                self.visit(t, node)
+            self.visit_all(types(), node)
         except CompileError:
             if required:
                 raise
             self.entered = entered
             del self.types[known:]
             return False
+        finally:
+            self.errors = errors
         return True
 
     def exception(self, t: ClassT, public: bool) -> ThrownClass:
@@ -554,8 +570,7 @@ class Crossing:
         return [f for name, f in own.items() if name in overridden]
 
     def called(self, func: Func) -> list[Type]:
-        check_signature(func)
-        types = signature_types([func])
+        types = signature(func)
         return types[:-1] if func.name.endswith(".__init__") else types[int(func.receiver) :]
 
 

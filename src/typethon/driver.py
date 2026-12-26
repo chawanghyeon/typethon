@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from typethon.codegen.emit_program import generate
+from typethon.codegen.exports import Crossing, exported
 from typethon.codegen.extension import extension_source
 from typethon.codegen.headers import CProgram
 from typethon.codegen.stub import stub_source
@@ -232,6 +233,8 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
         bodies = build_mir(prog, errors.broken | errors.hurt)
         implicit_copies(bodies, prog.fields())
         check_borrows(bodies, prog, errors)
+        if not project.executable and not errors.found:
+            Crossing(prog, exported(prog), errors)
         errors.finish()
     return prog, bodies
 

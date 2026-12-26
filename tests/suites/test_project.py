@@ -32,8 +32,9 @@ def cpython_script(path: Path) -> subprocess.CompletedProcess[str]:
 
 
 def rejected(path: Path) -> CompileError:
+    check = driver.check_module if path.parent.name.startswith("extension_") else driver.check
     with pytest.raises(CompileError) as info:
-        driver.check(path.read_text(), origin_of(path))
+        check(path.read_text(), origin_of(path))
     return info.value
 
 

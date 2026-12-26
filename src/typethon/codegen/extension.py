@@ -5,7 +5,6 @@ from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
 from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import (
     Crossing,
-    check_signature,
     copied_fields,
     exported,
     exported_names,
@@ -370,8 +369,6 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     funcs = exported(prog)
     by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies)
     crossing = Crossing(prog, funcs)
-    for func in funcs:
-        check_signature(func)
     lost = lost_keys(prog, bodies, crossing)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
     glue = [*map(header, (*EXTENSION, *twins)), *uses.declared()]

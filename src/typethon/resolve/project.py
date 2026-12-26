@@ -697,7 +697,8 @@ class Loader:
             return []
         value = ast.List([ast.Constant(n) for n in names], ast.Load())
         target = ast.Name("__all__", ast.Store())
-        return [ast.Assign([target], value, lineno=0, col_offset=0, end_lineno=0, end_col_offset=0)]
+        made = ast.Assign([target], value, lineno=0, col_offset=0, end_lineno=0, end_col_offset=0)
+        return [ast.fix_missing_locations(made)]
 
     def rename(self, renamers: dict[str, Renamer], items: list[tuple[Unit, ast.stmt]]) -> list[ast.stmt]:
         out: list[ast.stmt] = []

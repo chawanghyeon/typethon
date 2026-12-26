@@ -1,0 +1,49 @@
+error[invalid-export]: `Pattern` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+ --> main.py:6:1
+  |
+6 | class Held:
+  | ^^^^^^^^^^^
+  = help: start the name of the class with `_`, as `_Held`, so that only the module uses it
+
+error[invalid-export]: `Held.two` is a coroutine, and Python cannot call one in an extension module yet
+  --> main.py:10:5
+   |
+10 |     async def two(self) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+
+error[invalid-export]: `total` cannot be called from Python: `xs` is positional-only, and the module binds each argument by name as well
+  --> main.py:14:1
+   |
+14 | def total(xs: list[int], /) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-export]: `Pattern` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+  --> main.py:20:1
+   |
+20 | def table(n: re.Pattern) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep it inside the module, and pass the text, the numbers or the list it stands for across
+
+error[invalid-export]: `three` is a coroutine, and Python cannot call one in an extension module yet
+  --> main.py:24:1
+   |
+24 | async def three() -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+
+error[invalid-export]: `clean` cannot be called from Python: `rows` is inout list[list[int]], and writing it back would leave a copy in place of each list[int] the caller holds
+ --> util.py:4:1
+  |
+4 | def clean(rows: inout[list[list[int]]]) -> None:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: return the changed value, or hold it in a class of the module and take `inout[...]` of that class
+
+error[invalid-export]: `wait` is a coroutine, and Python cannot call one in an extension module yet
+ --> util.py:8:1
+  |
+8 | async def wait(n: int) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+
+7 errors

@@ -5,4 +5,11 @@ error[invalid-export]: `adder` gives Python the function value Callable[[int], i
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: call it from a function of the module, or leave it out of `__all__`
 
-1 error
+error[invalid-export]: Callable[[Callable[[int], int]], None] gives Python the function value Callable[[int], int], and Python cannot be given a function of the module yet
+  --> module_function_value.py:15:1
+   |
+15 | def registered(hooks: Callable[[Callable[[int], int]], None]) -> None:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call it from a function of the module, or leave it out of `__all__`
+
+2 errors

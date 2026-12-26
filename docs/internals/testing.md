@@ -8,7 +8,7 @@
 A program of several files is a folder `tests/run/projects/NAME/` or `tests/ui/projects/NAME/` with its `main.py` and
 the files it imports, or a `.env` file it reads, beside it; `tests/suites/test_project.py` builds each `run` one natively and as an extension module and
 compares its output with `python main.py`, and compares the errors of each `ui` one with `main.err`, which names the
-file of each error. A web program of several files is a folder `tests/web/NAME/` holding a package `app/` with its
+file of each error; one whose folder starts with `extension_` is checked as an extension module. A web program of several files is a folder `tests/web/NAME/` holding a package `app/` with its
 `main.py` and `main.http.json`; `tests/server/test_web.py` serves it as `uvicorn app.main:app` does and compares the answers.
 
 - `tests/ui/AREA/NAME.py` with `NAME.err`: a rejected program and the errors `typethon check` prints for it; a

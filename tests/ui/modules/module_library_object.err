@@ -1,3 +1,10 @@
+error[invalid-export]: `HttpUrl` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_library_object.py:7:1
+  |
+7 | class Site(BaseModel):
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = help: start the name of the class with `_`, as `_Site`, so that only the module uses it
+
 error[invalid-export]: `Pattern` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
   --> module_library_object.py:11:1
    |
@@ -5,4 +12,11 @@ error[invalid-export]: `Pattern` is a class of a library, and a function or clas
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: keep it inside the module, and pass the text, the numbers or the list it stands for across
 
-1 error
+error[invalid-export]: `Logger` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+  --> module_library_object.py:15:1
+   |
+15 | def logger(name: str) -> logging.Logger:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep it inside the module, and pass the text, the numbers or the list it stands for across
+
+3 errors
