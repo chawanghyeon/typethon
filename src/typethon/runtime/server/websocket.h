@@ -544,8 +544,13 @@ static void tt_ws_arm(tt_ws *ws, tt_task *self) {
 static int tt_ws_block(tt_hconn *c, tt_ws *ws, tt_task *self) {
     tt_conn_slim(c);
     bool pending = c->out_pos < (int64_t)c->out.len;
-    if (pending && !ws->dead && tt_fd_ready(c->fd, true, self)) return TT_CONN_STEP;
-    if (tt_ws_reading(ws) && tt_fd_ready(c->fd, false, self)) return TT_CONN_STEP;
+    int tried = pending && !ws->dead ? tt_fd_tried(c->fd, true, self, true) : 0;
+    if (tried == 0 && tt_ws_reading(ws)) tried = tt_fd_tried(c->fd, false, self, true);
+    if (tried < 0) {
+        ws->dead = true;
+        tt_ws_gone(ws, 1006, "", 0);
+    }
+    if (tried != 0) return TT_CONN_STEP;
     tt_ws_arm(ws, self);
     return TT_CONN_WAIT;
 }

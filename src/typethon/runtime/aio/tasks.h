@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <pthread.h>
 #include <sys/socket.h>
@@ -470,7 +471,8 @@ static void tt_ep_unwatch(int fd, bool write) {
 static int tt_ep_fd(int64_t i) { return tt_native[i].data.fd; }
 
 static int64_t tt_ep_wait(int64_t ns) {
-    int ms = ns < 0 ? -1 : (int)((ns + 999999) / 1000000);
+    int64_t whole = ns / 1000000 + (ns % 1000000 > 0);
+    int ms = ns < 0 ? -1 : whole > INT_MAX ? INT_MAX : (int)whole;
     return epoll_wait(tt_poller, tt_native, TT_NATIVE_EVENTS, ms);
 }
 
@@ -541,7 +543,12 @@ static bool tt_fd_wait(int fd, bool write, tt_task *task, bool probe) {
     return false;
 }
 
-static bool tt_fd_ready(int fd, bool write, tt_task *task) { return tt_fd_wait(fd, write, task, true); }
+static int tt_fd_tried(int fd, bool write, tt_task *task, bool probe) {
+    if (!tt_fd_wait(fd, write, task, probe)) return 0;
+    if (!tt_unwinding) return 1;
+    tt_drop_raised();
+    return -1;
+}
 
 static void tt_fd_cancel(int fd, bool write, tt_task *task) {
     tt_task **slot = tt_fd_slot(fd, write);

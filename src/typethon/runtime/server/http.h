@@ -32,7 +32,8 @@ static bool tt_conn_spent(tt_hconn *c) {
 static int tt_conn_block(tt_hconn *c, tt_task *self, bool for_write) {
     int64_t now = tt_loop_now();
     if (now >= c->deadline) return -1;
-    if (tt_fd_wait(c->fd, for_write, self, false)) return 0;
+    int tried = tt_fd_tried(c->fd, for_write, self, false);
+    if (tried != 0) return tried > 0 ? 0 : -1;
     if (!c->timer_on || c->timer.due > c->deadline || now >= c->timer.due) {
         c->timer = (tt_sleep){.due = c->deadline, .armed = false};
         c->timer_on = true;
@@ -609,15 +610,15 @@ static bool tt_srv_run(tt_task *self) {
         tt_srv.phase = TT_SP_DRAIN;
         return true;
     }
-    int err = tt_http_accept_all();
-    if (err != 0) {
-        long long failed = tt_http_rarely(&tt_srv.unaccepted);
+    int err = tt_http_accept_all(), ready = err ? -1 : tt_fd_tried(tt_srv.listen_fd, false, self, true);
+    if (ready < 0) {
+        long long failed = err ? tt_http_rarely(&tt_srv.unaccepted) : 0;
         if (failed) tt_http_log("WARNING", "accept() failed %lld time(s): [Errno %d] %s", failed, err, strerror(err));
         tt_srv_nap();
         tt_sleep_poll(&tt_srv.nap, self);
         return false;
     }
-    return tt_fd_ready(tt_srv.listen_fd, false, self);
+    return ready > 0;
 }
 
 static void tt_srv_hook_cancelled(tt_task *self) {

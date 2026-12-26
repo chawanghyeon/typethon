@@ -48,7 +48,7 @@ static int tt_stream_wait(tt_hconn *c, tt_task *self) {
     bool full = tt_stream_unsent(c) > TT_STREAM_HOLD;
     tt_stream_probe(c);
     if (full && tt_stream_unsent(c) <= TT_STREAM_HOLD) tt_task_wake(self);
-    if (!c->st.gone && c->in_len - c->in_pos < TT_STREAM_HOLD) tt_fd_wait(c->fd, false, self, false);
+    if (!c->st.gone && c->in_len - c->in_pos < TT_STREAM_HOLD) tt_fd_tried(c->fd, false, self, false);
     if (!c->st.gone && tt_stream_unsent(c) > 0 && tt_conn_wait(c, self, true) == TT_CONN_END) tt_stream_drop_out(c);
     tt_stream_keepalive(c, self);
     if (c->st.gone && !c->st.cancel_set) tt_task_wake(self);
