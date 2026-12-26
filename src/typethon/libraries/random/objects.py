@@ -33,12 +33,12 @@ class _random_Random:
         if a is None:
             self.ttw__seed_by_key([random.getrandbits(32), random.getrandbits(30)])
         else:
-            n = -a if a < 0 else a
-            high = n >> 32
-            if high != 0:
-                self.ttw__seed_by_key([n & 4294967295, high])
-            else:
-                self.ttw__seed_by_key([n & 4294967295])
+            low = a & 4294967295
+            high = (a >> 32) & 4294967295
+            if a < 0:
+                high = (high ^ 4294967295) + (1 if low == 0 else 0)
+                low = -low & 4294967295
+            self.ttw__seed_by_key([low, high] if high != 0 else [low])
         self.ttw__has_gauss = False
 
     def ttw__seed_by_key(self: inout[Self], key: list[int]) -> None:
