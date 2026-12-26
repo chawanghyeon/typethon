@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from support.c_calls import functions
 from support.runtime_c import WORD, defining_files, runtime_texts
 
 from typethon.codegen.headers import ASYNC, CODECS, CODED, EXTENSION, RUNTIME, TEMPLATES, UNICODE
@@ -149,6 +150,12 @@ def test_every_header_lists_the_headers_whose_names_it_uses() -> None:
     texts = runtime_texts()
     found = {file: lacking(WORD.findall(texts[file]), [file]) for file in LIBRARIES.headers}
     assert {file: words for file, words in found.items() if words} == {}
+
+
+def test_a_function_of_the_runtime_has_a_name_of_its_own() -> None:
+    folder = SOURCE / "runtime"
+    names = Counter(name for path in folder.rglob("*.h") for name in functions(path.read_text()))
+    assert [name for name, count in names.items() if count > 1] == [], "a program may include both headers"
 
 
 def test_every_native_names_the_header_that_defines_it() -> None:

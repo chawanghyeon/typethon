@@ -1,6 +1,6 @@
 static int64_t tt_bytes_val, tt_bytes_ser;
 
-static int tt_b64_digit(unsigned char c, bool urlsafe) {
+static int tt_json_b64_digit(unsigned char c, bool urlsafe) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= 'a' && c <= 'z') return c - 'a' + 26;
     if (c >= '0' && c <= '9') return c - '0' + 52;
@@ -28,7 +28,7 @@ static bool tt_b64_tail(const char *s, int64_t at, int64_t n, bool urlsafe, tt_t
             continue;
         }
         if (pads > 0) return tt_b64_bad(why, cap, "symbol", at + first_pad, '=');
-        int d = tt_b64_digit(b, urlsafe);
+        int d = tt_json_b64_digit(b, urlsafe);
         if (d < 0) return tt_b64_bad(why, cap, "symbol", i, b);
         last = b;
         m[morsels++] = (unsigned char)d;
@@ -53,12 +53,12 @@ static bool tt_b64_tail(const char *s, int64_t at, int64_t n, bool urlsafe, tt_t
 static bool tt_b64_decode(const char *s, int64_t n, bool urlsafe, tt_text *out, char *why, size_t cap) {
     int64_t rem = n % 4, quads = n - rem;
     if (rem == 0 && quads >= 4) quads -= 4;
-    if (rem == 1 && s[n - 1] != '=' && tt_b64_digit((unsigned char)s[n - 1], urlsafe) < 0)
+    if (rem == 1 && s[n - 1] != '=' && tt_json_b64_digit((unsigned char)s[n - 1], urlsafe) < 0)
         return tt_b64_bad(why, cap, "symbol", n - 1, (unsigned char)s[n - 1]);
     for (int64_t i = 0; i < quads; i += 4) {
         uint32_t acc = 0;
         for (int k = 0; k < 4; k++) {
-            int d = tt_b64_digit((unsigned char)s[i + k], urlsafe);
+            int d = tt_json_b64_digit((unsigned char)s[i + k], urlsafe);
             if (d < 0) return tt_b64_bad(why, cap, "symbol", i + k, (unsigned char)s[i + k]);
             acc = acc << 6 | (uint32_t)d;
         }
