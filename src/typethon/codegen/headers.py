@@ -8,6 +8,7 @@ from typethon.middle.library import ErrorNumber, Header, Part
 
 RUNTIME = (
     "core/core.h",
+    "core/utf8.h",
     "core/exceptions.h",
     "core/exception_groups.h",
     "core/heap.h",
@@ -24,6 +25,7 @@ RUNTIME = (
     "objects/format_spec.h",
     "objects/template.h",
     "objects/bytes.h",
+    "system/outside.h",
     "system/file.h",
 )
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")

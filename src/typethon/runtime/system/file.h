@@ -129,21 +129,6 @@ static void tt_raise_os_paths(int e, tt_str *path, tt_str *second, int line) {
 
 static void tt_raise_os(int e, tt_str *path, int line) { tt_raise_os_paths(e, path, NULL, line); }
 
-static char *tt_cstr(tt_str *s) {
-    char *name = tt_alloc((size_t)tt_size(s->len, 1, 1));
-    if (s->len) memcpy(name, s->ptr, (size_t)s->len);
-    name[s->len] = 0;
-    return name;
-}
-
-static char *tt_path_cstr(tt_str *path, int line) {
-    if (memchr(path->ptr, 0, (size_t)path->len)) {
-        tt_raise(TT_VALUE_ERROR, "embedded null byte", line);
-        return NULL;
-    }
-    return tt_cstr(path);
-}
-
 static bool tt_updates(char mode) { return strchr("uoecUOEC", mode) != NULL; }
 
 static FILE *tt_open_update(const char *name, char mode) {
@@ -233,28 +218,6 @@ static bool tt_file_reading(tt_file *f, const char *binary_text, int line) {
     if (f->readable) return true;
     tt_raise(TT_O_S_ERROR, "not readable", line);
     return false;
-}
-
-static int64_t tt_ascii_end(const char *p, int64_t n, int64_t i) {
-    for (; i + 32 <= n; i += 32) {
-        uint64_t w[4];
-        memcpy(w, p + i, sizeof w);
-        if ((w[0] | w[1] | w[2] | w[3]) & tt_swar_fill(0x80)) break;
-    }
-    while (i < n && (unsigned char)p[i] < 0x80) i++;
-    return i;
-}
-
-static bool tt_decodes(char *p, int64_t n, int line) {
-    tt_bytes read = {.ptr = p, .len = n};
-    int64_t end = 0;
-    const char *why = "";
-    for (int64_t i = tt_ascii_end(p, n, 0); i < n; i = tt_ascii_end(p, n, end)) {
-        if (tt_utf8_step((const unsigned char *)p, n, i, &end, &why)) continue;
-        tt_decode_error(&read, TT_UTF8_CODEC, i, end, why, line);
-        return false;
-    }
-    return true;
 }
 
 static int64_t tt_universal_newlines(char *s, int64_t n) {
