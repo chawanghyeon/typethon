@@ -10,6 +10,9 @@ T = TypeVar("T")
 SCHEME_CHARS: Final = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
 UNRESERVED: Final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
 HEX_DIGITS: Final = "0123456789ABCDEF"
+CHANGED_MARKS: Final = (
+    "\u2047\u2048\u2049\u2100\u2101\u2105\u2106\u2a74\ufe13\ufe16\ufe55\ufe56\ufe5f\ufe6b\uff03\uff0f\uff1a\uff1f\uff20"
+)
 PYTHON: Final = 311
 ALWAYS_SLASHES: int = 1
 KEEPS_EMPTY: int = 0
@@ -619,6 +622,8 @@ def check_netloc(netloc: str) -> None:
         raise ValueError("Invalid IPv6 URL")
     if "[" in netloc and "]" in netloc:
         check_bracketed(netloc)
+    if not netloc.isascii() and any(c in CHANGED_MARKS for c in netloc):
+        raise ValueError(f"netloc {netloc!r} contains invalid characters under NFKC normalization")
 
 
 def urlsplit(url: str, scheme: str = "", allow_fragments: bool = True) -> SplitResult:
