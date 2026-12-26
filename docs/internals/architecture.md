@@ -1406,7 +1406,7 @@ A new module goes into the package of its stage, at its place in that package's 
    methods, arithmetic, builtins, substring search, float formatting, `bytes` and files, then `core/extension_errors.h`, `core/python_walk.h` (the one loop over the items of a Python list or dict, which holds each item and raises when the size changes), `core/python_sets.h` (the one place that knows the table of a CPython set, with the path through the public calls for a CPython whose table it does not know) and `core/extension.h` for extension modules
    and `objects/unicode.h` for the Unicode tables. `aio/tasks.h`, `aio/pool.h` and `aio/loop.h`, the single-threaded event loop, and
    `aio/coroutines.h`, the coroutines that run on it, are emitted only for a program with an `async def`: tasks, a first-in first-out ready queue, timers in a binary heap, `kqueue` or `epoll`
-   readiness, SIGINT and SIGTERM through a self-pipe and a small thread pool for blocking calls, as asyncio's
+   readiness, SIGINT and SIGTERM through a self-pipe and a small pool of threads that look up host names, each on a copy that the job owns, so a task that is cancelled leaves its lookup behind, as asyncio's
    `_run_once` orders them. `aio/streams.h`, `aio/listen.h`, `aio/signals.h` and `aio/children.h` follow only where the generated C calls them. `objects/list.h`, `objects/set.h` and `objects/sort.h` hold the per-type list, set and sorting functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.

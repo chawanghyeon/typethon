@@ -21,12 +21,8 @@ typedef struct {
 } tt_endpoint;
 
 typedef struct {
-    tt_job job;
+    tt_job *job;
     tt_task alarm;
-    char *host;
-    char service[24];
-    int flags, code;
-    struct addrinfo *found;
     void (*ready)(void *);
     void *owner;
 } tt_lookup;
@@ -130,16 +126,7 @@ static void tt_address_put(tt_text *t, struct sockaddr *address) {
     tt_text_put(t, ")", 1);
 }
 
-static void tt_lookup_run(void *arg) {
-    tt_lookup *l = arg;
-    struct addrinfo wanted = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM, .ai_flags = l->flags};
-    l->code = getaddrinfo(l->host, l->service, &wanted, &l->found);
-    if (l->code != 0) l->found = NULL;
-}
-
-static char *tt_lookup_of(tt_str *host, int line) {
-    return host->len > 0 ? tt_text_cstr(host, line) : NULL;
-}
+static char *tt_host_of(tt_str *host, int line) { return host->len > 0 ? tt_text_cstr(host, line) : NULL; }
 
 static bool tt_lookup_done(void *frame, tt_task *self) {
     tt_lookup *l = frame;
@@ -148,29 +135,22 @@ static bool tt_lookup_done(void *frame, tt_task *self) {
 }
 
 static void tt_lookup_start(tt_lookup *l, char *host, int64_t port, int flags) {
-    l->host = host;
-    snprintf(l->service, sizeof l->service, "%lld", (long long)port);
     l->alarm = tt_alarm(tt_lookup_done, l);
-    l->flags = l->host ? flags | AI_NUMERICHOST : flags;
-    tt_lookup_run(l);
-    if (l->code == 0 || !l->host) {
+    l->job = tt_job_new(host, port, host ? flags | AI_NUMERICHOST : flags);
+    tt_free(host);
+    tt_job_look(l->job);
+    if (l->job->code == 0 || !l->job->host) {
         l->ready(l->owner);
         return;
     }
-    l->flags = flags;
-    tt_pool_submit(&l->job, tt_lookup_run, l, &l->alarm);
+    l->job->flags = flags;
+    tt_job_send(l->job, &l->alarm);
 }
 
 static void tt_lookup_blame(tt_lookup *l, tt_fault *f) {
     char said[256];
-    int n = snprintf(said, sizeof said, "[Errno %d] %s", l->code, gai_strerror(l->code));
+    int n = snprintf(said, sizeof said, "[Errno %d] %s", l->job->code, gai_strerror(l->job->code));
     tt_fault_set(f, TT_O_S_ERROR, said, (size_t)n);
-}
-
-static void tt_lookup_drop(tt_lookup *l) {
-    if (l->job.state != TT_JOB_NEW) tt_jobs_forget(&l->alarm);
-    if (l->found) freeaddrinfo(l->found);
-    tt_free(l->host);
 }
 
 static tt_wire *tt_wire_of(tt_sync *h) { return h->obj->extra; }
@@ -308,7 +288,7 @@ static void tt_dial_free(tt_dial *d) {
         tt_fd_cancel(d->fd, true, &d->alarm);
         close(d->fd);
     }
-    tt_lookup_drop(&d->names);
+    tt_job_leave(d->names.job);
     tt_free(d->first.text.ptr);
     tt_free(d->all.ptr);
     tt_free(d);
@@ -452,17 +432,17 @@ static bool tt_dial_ready(void *frame, tt_task *self) {
 
 static void tt_dial_named(void *owner) {
     tt_dial *d = owner;
-    if (d->names.code != 0) {
+    if (d->names.job->code != 0) {
         tt_lookup_blame(&d->names, &d->wire->fault);
         tt_wire_settle(d->wire);
         return;
     }
-    d->at = d->names.found;
+    d->at = d->names.job->found;
     tt_dial_next(d);
 }
 
 static void tt_wire_connect(tt_sync *h, tt_str *host, uint16_t port, int line) {
-    char *name = tt_lookup_of(host, line);
+    char *name = tt_host_of(host, line);
     if (tt_unwinding) return;
     tt_wire *w = tt_wire_new(h->obj);
     tt_dial *d = tt_alloc(sizeof(tt_dial));

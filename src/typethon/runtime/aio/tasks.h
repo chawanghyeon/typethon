@@ -1,5 +1,7 @@
 #include <fcntl.h>
+#include <netdb.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #include <time.h>
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
 #include <sys/event.h>
@@ -21,7 +23,6 @@
 #define TT_MAX_WAIT_NS ((int64_t)86400 * 1000000000)
 
 enum { TT_TASK_READY, TT_TASK_WAITING, TT_TASK_DONE, TT_TASK_CANCELLED };
-enum { TT_JOB_NEW, TT_JOB_QUEUED, TT_JOB_RUNNING, TT_JOB_FINISHED, TT_JOB_REAPED };
 
 typedef struct tt_task tt_task;
 typedef struct tt_wnode tt_wnode;
@@ -87,13 +88,18 @@ typedef struct {
 
 typedef struct tt_job tt_job;
 struct tt_job {
-    void (*fn)(void *);
-    void *arg;
+    char *host;
+    char service[24];
+    int flags, code;
+    struct addrinfo *found;
     tt_task *task;
+    bool left;
     tt_job *next;
-    tt_job *all_next;
-    int32_t state;
 };
+
+typedef struct {
+    tt_job *head, *tail;
+} tt_jobs;
 
 typedef struct tt_gather {
     tt_task **tasks;
@@ -133,9 +139,10 @@ static struct sigaction tt_old_int, tt_old_term, tt_old_pipe;
 static pthread_mutex_t tt_pool_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t tt_pool_work = PTHREAD_COND_INITIALIZER, tt_pool_idle = PTHREAD_COND_INITIALIZER;
 static pthread_t tt_pool_threads[TT_POOL_SIZE];
-static int tt_pool_count, tt_pool_waiting;
+static int tt_pool_count, tt_pool_waiting, tt_pool_busy;
 static bool tt_pool_quit;
-static tt_job *tt_pool_head, *tt_pool_tail, *tt_jobs_done, *tt_jobs_all;
+static tt_jobs tt_jobs_sent, tt_jobs_done;
+static int64_t tt_jobs_out;
 
 static void tt_loop_oserror(int code) {
     char text[160];

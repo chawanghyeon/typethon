@@ -176,14 +176,20 @@ static void tt_fs_setenv(tt_str *name, tt_str *value, int line) {
     }
     char *key = tt_path_cstr(name, line);
     char *held = key ? tt_path_cstr(value, line) : NULL;
-    if (held && setenv(key, held, 1)) tt_raise_os(errno, NULL, line);
+    tt_outside_hold(true);
+    int failed = held && setenv(key, held, 1) ? errno : 0;
+    tt_outside_hold(false);
+    if (failed) tt_raise_os(failed, NULL, line);
     tt_free(key);
     tt_free(held);
 }
 
 static void tt_fs_unsetenv(tt_str *name, int line) {
     char *key = tt_path_cstr(name, line);
-    if (key && unsetenv(key)) tt_raise_os(errno, NULL, line);
+    tt_outside_hold(true);
+    int gone = key && unsetenv(key) ? errno : 0;
+    tt_outside_hold(false);
+    if (gone) tt_raise_os(gone, NULL, line);
     tt_free(key);
 }
 

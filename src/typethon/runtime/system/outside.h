@@ -1,3 +1,9 @@
+static void (*tt_outside_still)(bool still);
+
+static void tt_outside_hold(bool still) {
+    if (tt_outside_still) tt_outside_still(still);
+}
+
 static bool tt_decodes(const char *p, int64_t n, int line) {
     tt_bytes read = {.ptr = (char *)p, .len = n};
     int64_t end = 0;

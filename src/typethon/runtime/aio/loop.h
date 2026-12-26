@@ -56,7 +56,6 @@ static void tt_task_finish(tt_task *task, int32_t state) {
     task->state = state;
     tt_live_remove(task);
     tt_task_purge(task);
-    tt_jobs_forget(task);
     tt_deadlines_forget(task);
     tt_wake_waiters(task);
 }
@@ -65,7 +64,6 @@ static void tt_task_cancel_now(tt_task *task) {
     tt_task_unjoin(task);
     tt_live_remove(task);
     tt_task_purge(task);
-    tt_jobs_forget(task);
     task->state = TT_TASK_CANCELLED;
     task->cancelling = false;
     tt_wake_waiters(task);
@@ -368,7 +366,7 @@ static void tt_loop_iteration(void) {
     for (int64_t todo = tt_ready_len; todo > 0 && tt_ready_head && tt_quits == quits; todo--) {
         tt_task_step(tt_ready_pop());
     }
-    if (tt_jobs_all) tt_jobs_reap();
+    if (tt_jobs_out) tt_jobs_reap();
     for (int64_t i = 0; i < events; i++) tt_poll_dispatch(i);
     while (tt_timer_len > 0 && tt_timers[0].due < end) tt_timer_fire();
 }

@@ -1,22 +1,57 @@
+static void tt_job_put(tt_jobs *to, tt_job *job) {
+    job->next = NULL;
+    if (to->tail) to->tail->next = job;
+    else to->head = job;
+    to->tail = job;
+}
+
+static tt_job *tt_job_get(tt_jobs *from) {
+    tt_job *job = from->head;
+    if (job) from->head = job->next;
+    if (!from->head) from->tail = NULL;
+    return job;
+}
+
+static bool tt_job_cut(tt_jobs *from, tt_job *job) {
+    tt_jobs kept = {NULL, NULL};
+    bool found = false;
+    for (tt_job *at = tt_job_get(from); at; at = tt_job_get(from)) {
+        if (at == job) found = true;
+        else tt_job_put(&kept, at);
+    }
+    *from = kept;
+    return found;
+}
+
+static void tt_job_free(tt_job *job) {
+    if (job->found) freeaddrinfo(job->found);
+    free(job->host);
+    free(job);
+}
+
+static void tt_job_look(tt_job *job) {
+    struct addrinfo wanted = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM, .ai_flags = job->flags};
+    job->code = getaddrinfo(job->host, job->service, &wanted, &job->found);
+    if (job->code != 0) job->found = NULL;
+}
+
 static void *tt_pool_worker(void *unused) {
     pthread_mutex_lock(&tt_pool_lock);
     for (;;) {
-        while (!tt_pool_head && !tt_pool_quit) {
+        while (!tt_jobs_sent.head && !tt_pool_quit) {
             tt_pool_waiting++;
             pthread_cond_wait(&tt_pool_work, &tt_pool_lock);
             tt_pool_waiting--;
         }
-        tt_job *job = tt_pool_head;
+        tt_job *job = tt_job_get(&tt_jobs_sent);
         if (!job) break;
-        tt_pool_head = job->next;
-        if (!tt_pool_head) tt_pool_tail = NULL;
-        job->state = TT_JOB_RUNNING;
+        tt_pool_busy++;
         pthread_mutex_unlock(&tt_pool_lock);
-        job->fn(job->arg);
+        tt_job_look(job);
         pthread_mutex_lock(&tt_pool_lock);
-        job->state = TT_JOB_FINISHED;
-        job->next = tt_jobs_done;
-        tt_jobs_done = job;
+        tt_pool_busy--;
+        if (job->left) tt_job_free(job);
+        else tt_job_put(&tt_jobs_done, job);
         pthread_cond_broadcast(&tt_pool_idle);
         tt_wake_poke();
     }
@@ -24,88 +59,63 @@ static void *tt_pool_worker(void *unused) {
     return NULL;
 }
 
-static bool tt_pool_submit(tt_job *job, void (*fn)(void *), void *arg, tt_task *task) {
+static void tt_pool_still(bool still) {
+    if (still) pthread_mutex_lock(&tt_pool_lock);
+    while (still && tt_pool_busy) pthread_cond_wait(&tt_pool_idle, &tt_pool_lock);
+    if (!still) pthread_mutex_unlock(&tt_pool_lock);
+}
+
+static bool tt_pool_grown(void) {
     pthread_mutex_lock(&tt_pool_lock);
     bool grow = tt_pool_waiting == 0 && tt_pool_count < TT_POOL_SIZE;
     pthread_mutex_unlock(&tt_pool_lock);
     int rc = grow ? pthread_create(&tt_pool_threads[tt_pool_count], NULL, tt_pool_worker, NULL) : 0;
     if (rc == 0 && grow) tt_pool_count++;
-    if (rc != 0 && tt_pool_count == 0) {
-        tt_loop_oserror(rc);
-        return false;
-    }
-    *job = (tt_job){.fn = fn, .arg = arg, .task = task, .state = TT_JOB_QUEUED};
-    job->all_next = tt_jobs_all;
-    tt_jobs_all = job;
+    if (rc != 0 && tt_pool_count == 0) tt_loop_oserror(rc);
+    tt_outside_still = tt_pool_still;
+    return tt_pool_count > 0;
+}
+
+static tt_job *tt_job_new(const char *host, int64_t port, int flags) {
+    tt_job *job = calloc(1, sizeof(tt_job));
+    if (job && host) job->host = strdup(host);
+    if (!job || (host && !job->host)) tt_out_of_memory();
+    snprintf(job->service, sizeof job->service, "%lld", (long long)port);
+    job->flags = flags;
+    return job;
+}
+
+static bool tt_job_send(tt_job *job, tt_task *task) {
+    if (!tt_pool_grown()) return false;
+    job->task = task;
+    tt_jobs_out++;
     pthread_mutex_lock(&tt_pool_lock);
-    if (tt_pool_tail) tt_pool_tail->next = job;
-    else tt_pool_head = job;
-    tt_pool_tail = job;
+    tt_job_put(&tt_jobs_sent, job);
     pthread_cond_signal(&tt_pool_work);
     pthread_mutex_unlock(&tt_pool_lock);
     return true;
 }
 
-static bool tt_job_poll(tt_job *job, void (*fn)(void *), void *arg, tt_task *task) {
-    if (job->state == TT_JOB_NEW) return !tt_pool_submit(job, fn, arg, task);
-    return job->state == TT_JOB_REAPED;
-}
-
-static void tt_job_cut(tt_job **head, tt_task *task) {
-    while (*head) {
-        if ((*head)->task == task) *head = (*head)->next;
-        else head = &(*head)->next;
-    }
-}
-
-static bool tt_jobs_running(tt_task *task) {
-    for (tt_job *job = tt_jobs_all; job; job = job->all_next) {
-        if (job->task == task && job->state == TT_JOB_RUNNING) return true;
-    }
-    return false;
-}
-
-static void tt_jobs_forget(tt_task *task) {
-    if (!tt_jobs_all) return;
+static void tt_job_leave(tt_job *job) {
+    if (!job) return;
     pthread_mutex_lock(&tt_pool_lock);
-    tt_job_cut(&tt_pool_head, task);
-    tt_pool_tail = tt_pool_head;
-    while (tt_pool_tail && tt_pool_tail->next) tt_pool_tail = tt_pool_tail->next;
-    while (tt_jobs_running(task)) pthread_cond_wait(&tt_pool_idle, &tt_pool_lock);
-    tt_job_cut(&tt_jobs_done, task);
+    bool running = job->task && !tt_job_cut(&tt_jobs_sent, job) && !tt_job_cut(&tt_jobs_done, job);
+    job->left = true;
+    if (job->task) tt_jobs_out--;
+    if (!running) tt_job_free(job);
     pthread_mutex_unlock(&tt_pool_lock);
-    tt_job **link = &tt_jobs_all;
-    while (*link) {
-        tt_job *job = *link;
-        if (job->task != task) {
-            link = &job->all_next;
-            continue;
-        }
-        *link = job->all_next;
-    }
 }
 
 static void tt_jobs_reap(void) {
-    pthread_mutex_lock(&tt_pool_lock);
-    tt_job *finished = tt_jobs_done;
-    tt_jobs_done = NULL;
-    pthread_mutex_unlock(&tt_pool_lock);
-    tt_job *fifo = NULL;
-    while (finished) {
-        tt_job *after = finished->next;
-        finished->next = fifo;
-        fifo = finished;
-        finished = after;
-    }
-    while (fifo) {
-        tt_job *job = fifo;
-        fifo = job->next;
+    for (;;) {
+        pthread_mutex_lock(&tt_pool_lock);
+        tt_job *job = tt_job_get(&tt_jobs_done);
+        pthread_mutex_unlock(&tt_pool_lock);
+        if (!job) return;
         tt_task *task = job->task;
-        tt_job **link = &tt_jobs_all;
-        while (*link != job) link = &(*link)->all_next;
-        *link = job->all_next;
-        job->state = TT_JOB_REAPED;
-        if (task) tt_task_notify(task);
+        job->task = NULL;
+        tt_jobs_out--;
+        tt_task_notify(task);
     }
 }
 
@@ -117,4 +127,5 @@ static void tt_pool_stop(void) {
     for (int i = 0; i < tt_pool_count; i++) pthread_join(tt_pool_threads[i], NULL);
     tt_pool_count = tt_pool_waiting = 0;
     tt_pool_quit = false;
+    tt_outside_still = NULL;
 }

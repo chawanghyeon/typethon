@@ -78,7 +78,7 @@ static void tt_server_drop(void *extra) {
     tt_server_shut(s);
     s->home->refs--;
     for (int fd = tt_server_answer(s); fd >= 0; fd = tt_server_answer(s)) close(fd);
-    tt_lookup_drop(&s->names);
+    tt_job_leave(s->names.job);
     tt_free(s->ears);
     tt_free(s->fault.text.ptr);
     tt_free(s);
@@ -158,7 +158,7 @@ static void tt_server_unbound(tt_server *s) {
     tt_text t = {0};
     const char *said = "could not bind on any address out of [";
     tt_text_put(&t, said, strlen(said));
-    for (struct addrinfo *a = s->names.found; a; a = a->ai_next) {
+    for (struct addrinfo *a = s->names.job->found; a; a = a->ai_next) {
         tt_address_put(&t, a->ai_addr);
         if (a->ai_next) tt_text_put(&t, ", ", 2);
     }
@@ -169,9 +169,10 @@ static void tt_server_unbound(tt_server *s) {
 
 static void tt_server_start(tt_server *s) {
     int64_t most = 0;
-    for (struct addrinfo *a = s->names.found; a; a = a->ai_next) most++;
+    struct addrinfo *found = s->names.job->found;
+    for (struct addrinfo *a = found; a; a = a->ai_next) most++;
     s->ears = tt_alloc((size_t)tt_size(0, most, (int64_t)sizeof(tt_ear)));
-    for (struct addrinfo *a = s->names.found; a && !s->fault.set; a = a->ai_next) tt_server_bind(s, a);
+    for (struct addrinfo *a = found; a && !s->fault.set; a = a->ai_next) tt_server_bind(s, a);
     if (s->count == 0) tt_server_unbound(s);
     for (int64_t i = 0; i < s->count && !s->fault.set; i++) {
         if (listen(s->ears[i].fd, s->backlog) != 0) tt_fault_errno(&s->fault, errno);
@@ -182,14 +183,14 @@ static void tt_server_start(tt_server *s) {
 static void tt_server_named(void *owner) {
     tt_server *s = owner;
     s->settled = true;
-    if (s->names.code != 0) tt_lookup_blame(&s->names, &s->fault);
+    if (s->names.job->code != 0) tt_lookup_blame(&s->names, &s->fault);
     else tt_server_start(s);
     if (s->fault.set) tt_server_shut(s);
     else tt_sync_rouse(s->home, 1);
 }
 
 static void tt_server_listen(tt_sync *h, tt_str *host, uint16_t port, int backlog, int64_t flags, int line) {
-    char *name = tt_lookup_of(host, line);
+    char *name = tt_host_of(host, line);
     if (tt_unwinding) return;
     tt_server *s = tt_alloc(sizeof(tt_server));
     *s = (tt_server){.home = h->obj, .flags = flags, .next = tt_servers};

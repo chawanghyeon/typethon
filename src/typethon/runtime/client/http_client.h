@@ -560,16 +560,20 @@ static void tt_net_build(tt_net_req *r) {
     r->head_only = strcmp(r->method, "HEAD") == 0;
 }
 
+static const tt_net_url *tt_net_next_host(const tt_net_req *r) {
+    const tt_net_url *proxy = tt_net_proxy_of(r);
+    return proxy != NULL ? proxy : &r->url;
+}
+
 static void tt_net_lookup(tt_net_req *r) {
     struct addrinfo hints;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    const tt_net_url *proxy = tt_net_proxy_of(r), *to = proxy != NULL ? proxy : &r->url;
     char port[16];
-    snprintf(port, sizeof port, "%d", to->port);
+    snprintf(port, sizeof port, "%d", tt_net_next_host(r)->port);
     r->addrs = NULL;
-    r->gai = getaddrinfo(to->host, port, &hints, &r->addrs);
+    r->gai = getaddrinfo(tt_net_next_host(r)->host, port, &hints, &r->addrs);
     if (r->gai != 0) r->addrs = NULL;
     r->resolved = true;
 }
@@ -583,8 +587,7 @@ static int tt_net_do_start(tt_net_req *r) {
 
 static int tt_net_do_resolve(tt_net_req *r) {
     if (!r->resolved) {
-        const tt_net_url *proxy = tt_net_proxy_of(r);
-        if (r->async && !tt_hc_is_address(proxy != NULL ? proxy->host : r->url.host)) return TT_NET_DNS;
+        if (r->async && !tt_hc_is_address(tt_net_next_host(r)->host)) return TT_NET_DNS;
         tt_net_lookup(r);
     }
     if (r->gai != 0) return tt_net_fail_gai(r);
