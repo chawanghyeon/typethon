@@ -548,19 +548,15 @@ class ZipFile:
         self.start_dir = found.at - found.size
         if self.start_dir < 0:
             raise BadZipFile("Bad offset for central directory")
-        at = self.start_dir
-        while at < found.at:
-            if at + 46 > found.at:
+        listed = self.ttw__data[self.start_dir : found.at]
+        at = 0
+        while at < len(listed):
+            if at + 46 > len(listed):
                 raise BadZipFile("Truncated central directory")
-            if self.ttw__data[at : at + 4] != ENTRY_MARK:
+            if listed[at : at + 4] != ENTRY_MARK:
                 raise BadZipFile("Bad magic number for central directory")
-            info = directory_info(self.ttw__data, at, self.start_dir - found.offset)
-            at += (
-                46
-                + number(self.ttw__data, at + 28, 2)
-                + number(self.ttw__data, at + 30, 2)
-                + number(self.ttw__data, at + 32, 2)
-            )
+            info = directory_info(listed, at, self.start_dir - found.offset)
+            at += 46 + number(listed, at + 28, 2) + number(listed, at + 30, 2) + number(listed, at + 32, 2)
             self.ttw__index[info.filename] = len(self.filelist)
             self.filelist.append(info)
         self.ttw__mark_ends()
@@ -632,7 +628,11 @@ class ZipFile:
     def ttw__piece(self, header: int, at: int, size: int) -> bytes:
         if header in self.ttw__written:
             return self.ttw__tail[self.ttw__written[header]][at : at + size]
-        start = max(header + at, 0)
+        if header < 0:
+            if self.filename is not None:
+                raise OSError("[Errno 22] Invalid argument")
+            raise ValueError(f"negative seek value {header}")
+        start = header + at
         return self.ttw__data[start : start + size]
 
     def ttw__opened(self, info: ZipInfo, shown: str, pwd: bytes | None) -> ZipExtFile:
