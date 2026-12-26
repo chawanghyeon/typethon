@@ -391,7 +391,7 @@ typedef struct {
     PyObject *weak;
 } tt_py_object;
 
-static bool tt_py_comes(const Py_ssize_t *borrows, int deep);
+static bool tt_py_comes(const void *borrows, int deep);
 
 static bool tt_py_returns(unsigned long thread, int deep) {
     TT_EACH_MARK(m) {
@@ -401,7 +401,7 @@ static bool tt_py_returns(unsigned long thread, int deep) {
     return false;
 }
 
-static bool tt_py_comes(const Py_ssize_t *borrows, int deep) {
+static bool tt_py_comes(const void *borrows, int deep) {
     bool held = false;
     TT_EACH_MARK(m) {
         if (m->what != TT_HOLDS || m->at != borrows) continue;
@@ -415,7 +415,7 @@ static bool tt_py_claimable(const Py_ssize_t *borrows, bool exclusive) {
     return exclusive ? *borrows == 0 : *borrows >= 0;
 }
 
-static bool tt_py_soon(const Py_ssize_t *borrows, bool exclusive) {
+static bool tt_py_soon(const void *borrows, bool exclusive) {
     if (!tt_py_comes(borrows, 0)) {
         PyErr_SetString(PyExc_RuntimeError, exclusive ? "Already borrowed" : "Already mutably borrowed");
         return false;

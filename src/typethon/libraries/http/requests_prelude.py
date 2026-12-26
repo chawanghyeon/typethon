@@ -1,4 +1,4 @@
-from typethon.libraries.http.digest_prelude import AUTHS, PREPARED, REQUESTS_AUTH, REQUESTS_SOURCE
+from typethon.libraries.http.digest_prelude import PREPARED, REQUESTS_AUTH, REQUESTS_SOURCE
 from typethon.libraries.http.httpx_prelude import HEADERS_CLASS
 from typethon.libraries.http.prelude import render
 from typethon.libraries.http.sessions_prelude import REQUESTS_COOKIES, cookies_class
@@ -56,7 +56,6 @@ SHOWN = {
     RESPONSE: "requests.Response",
     SESSION: "requests.Session",
     PREPARED: "requests.PreparedRequest",
-    AUTHS: "requests.auth",
     HEADERS: "requests.structures.CaseInsensitiveDict",
     REQUESTS_COOKIES: "requests.cookies.RequestsCookieJar",
     **{made: f"requests.{name}" for name, made in ERROR_NAMES.items()},
@@ -360,7 +359,6 @@ def ttw__requests_waits(
     if isinstance(timeout, tuple):
         first, second = timeout
         return ttw__requests_patience("connect", first), ttw__requests_patience("read", second)
-        return float(first), float(second)
     return ttw__requests_patience("connect", timeout), ttw__requests_patience("read", timeout)
 
 
@@ -459,7 +457,6 @@ SESSION_CLASS = r"""
 class RequestsSession:
     def __init__(self) -> None:
         self.ttw__handle: int = ttw__native_net_open_client(True, 2, "")
-        ttw__requests_forget(self.ttw__handle)
         ttw__native_net_note(self.ttw__handle, 0, ttw__requests_defaults())
 
     @property
@@ -477,7 +474,7 @@ class RequestsSession:
 
     @property
     def auth(self) -> tuple[str, str] | None:
-        if self.ttw__handle in REQUESTS_AUTHS:
+        if ttw__native_net_keeps(self.ttw__handle):
             raise TypeError("`session.auth` holds an object here: keep it in a variable of its own to read it")
         held = ttw__native_net_noted(self.ttw__handle, 1)
         if held == "":
@@ -489,10 +486,10 @@ class RequestsSession:
     def auth(self, value: own[RequestsAuthBase | None]) -> None:
         self.ttw__keep_login(None)
         if value is not None:
-            REQUESTS_AUTHS[self.ttw__handle] = value
+            ttw__native_net_login_keep(self.ttw__handle, value)
 
     def ttw__keep_login(self, value: tuple[str, str] | None) -> None:
-        ttw__requests_forget(self.ttw__handle)
+        ttw__native_net_forget(self.ttw__handle)
         held = "" if value is None else ttw__http_packed(value[0]) + "\n" + ttw__http_packed(value[1])
         ttw__native_net_note(self.ttw__handle, 1, held)
 
@@ -547,7 +544,7 @@ class RequestsSession:
         body = ttw__requests_body(data, content, files, json)
         if body.kind != "":
             merged = ttw__http_with(merged, "Content-Type", body.kind)
-        pair = None if auth is not None or self.ttw__handle in REQUESTS_AUTHS else self.auth
+        pair = None if auth is not None or ttw__native_net_keeps(self.ttw__handle) else self.auth
         if pair is not None:
             merged = ttw__http_put(merged, "Authorization", ttw__requests_basic(pair[0], pair[1]))
         waits = ttw__requests_waits(timeout)
@@ -559,35 +556,41 @@ class RequestsSession:
         through = dict(self.proxies.items())
         if proxies is not None:
             through.update(proxies)
-        ttw__requests_through(self.ttw__handle, target, through, self.trust_env)
-        checked = self.verify
         place = ttw__requests_trusted() if self.trust_env and (verify is None or verify) else ""
         if place != "" and target.lower().startswith("https") and not os.path.exists(place):
             raise OSError(f"Could not find a suitable TLS CA certificate bundle, invalid path: {place}")
-        ttw__native_net_trust(self.ttw__handle, place)
-        ttw__native_net_verify(self.ttw__handle, place != "" or (checked if verify is None else verify))
         ask = RequestsAsk(
-            method_name, url, target, merged, jar, body.content, body.readable, waits, allow_redirects
+            method_name,
+            url,
+            target,
+            merged,
+            jar,
+            body.content,
+            body.readable,
+            waits,
+            allow_redirects,
+            through,
+            self.trust_env,
+            verify,
+            place,
         )
-        try:
-            if auth is not None:
-                return ttw__requests_authorized(self.ttw__handle, ask, auth, self.max_redirects)
-            return self.ttw__handed(ask)
-        finally:
-            ttw__native_net_verify(self.ttw__handle, checked)
+        if auth is not None:
+            return ttw__requests_authorized(self.ttw__handle, ask, auth, self.max_redirects)
+        return self.ttw__handed(ask)
 
     def ttw__handed(self, ask: RequestsAsk) -> RequestsResponse:
         most = self.max_redirects
-        if self.ttw__handle not in REQUESTS_AUTHS:
+        if not ttw__native_net_keeps(self.ttw__handle):
             return $sent(self.ttw__handle, ask, most)
-        auth = REQUESTS_AUTHS.pop(self.ttw__handle)
+        witness: list[RequestsAuthBase] = []
+        auth = ttw__native_net_login_lend(self.ttw__handle, witness)
         try:
             return ttw__requests_authorized(self.ttw__handle, ask, auth, most)
         finally:
-            REQUESTS_AUTHS[self.ttw__handle] = auth
+            ttw__native_net_login_back(self.ttw__handle, auth)
 
     def close(self) -> None:
-        ttw__requests_forget(self.ttw__handle)
+        ttw__native_net_forget(self.ttw__handle)
         ttw__native_net_close_client(self.ttw__handle)
 
     def __enter__(self) -> Self:
@@ -610,16 +613,16 @@ def ttw__requests_$verb$suffix($taken) -> RequestsResponse:
 """
 SENT = r"""
 def ttw__requests_sent(client: int, ask: RequestsAsk, most: int) -> RequestsResponse:
-    raw = ttw__http_send(client, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits, ask.follow, most)
+    request = ttw__requests_started(client, ask, ask.follow, most)
+    ttw__native_net_run(request)
+    raw = ttw__http_raw(request)
+    ttw__native_net_release(request)
     return ttw__requests_response(raw, ask.url, ask.waits)
 """
 FOLLOWED = r"""
 def ttw__requests_followed(client: int, ask: RequestsAsk, most: int) -> RequestsResponse:
-    request = ttw__native_net_start(
-        client, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits[1], False, most
-    )
+    request = ttw__requests_started(client, ask, False, most)
     try:
-        ttw__native_net_connect_within(request, ask.waits[0])
         ttw__native_net_run(request)
         answer = ttw__requests_answer(request, ask.url, ask.waits)
         passed: list[RequestsResponse] = []

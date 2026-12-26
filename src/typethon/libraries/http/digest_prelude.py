@@ -1,5 +1,4 @@
 STATE, PREPARED = "HttpDigestState", "RequestsPrepared"
-AUTHS = "REQUESTS_AUTHS"
 REQUESTS_AUTH = {
     "AuthBase": "RequestsAuthBase",
     "HTTPBasicAuth": "RequestsHTTPBasicAuth",
@@ -141,6 +140,10 @@ class RequestsAsk:
         readable: bool,
         waits: tuple[float, float],
         follow: bool,
+        through: own[dict[str, str]],
+        trusts: bool,
+        verify: bool | None,
+        place: str,
     ) -> None:
         self.method: str = method
         self.url: str = url
@@ -151,6 +154,10 @@ class RequestsAsk:
         self.readable: bool = readable
         self.waits: tuple[float, float] = waits
         self.follow: bool = follow
+        self.through: dict[str, str] = through
+        self.trusts: bool = trusts
+        self.verify: bool | None = verify
+        self.place: str = place
 
 
 class RequestsAuthBase:
@@ -244,9 +251,6 @@ class RequestsHTTPDigestAuth(RequestsAuthBase):
         return r
 
 
-REQUESTS_AUTHS: dict[int, RequestsAuthBase] = {}
-
-
 def ttw__requests_basic(username: str, password: str) -> str:
     return "Basic " + ttw__native_net_code(username.encode("latin-1") + b":" + password.encode("latin-1"))
 
@@ -303,13 +307,24 @@ def ttw__requests_prepared(ask: RequestsAsk, url: str) -> RequestsPrepared:
     )
 
 
-def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBase, most: int) -> RequestsResponse:
+def ttw__requests_started(client: int, ask: RequestsAsk, follow: bool, most: int) -> int:
+    ttw__requests_through(client, ask.target, ask.through, ask.trusts)
+    held = ttw__native_net_verifies(client)
+    ttw__native_net_trust(client, ask.place)
+    ttw__native_net_verify(client, ask.place != "" or (held if ask.verify is None else ask.verify))
+    patience, within = ttw__http_patience(ask.waits[0]), ttw__http_patience(ask.waits[1])
     request = ttw__native_net_start(
-        client, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits[1], False, most
+        client, ask.method, ask.target, ask.headers, ask.jar, ask.content, within, follow, most
     )
+    ttw__native_net_verify(client, held)
+    ttw__native_net_connect_within(request, patience)
+    return request
+
+
+def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBase, most: int) -> RequestsResponse:
+    request = ttw__requests_started(client, ask, False, most)
     prepared = ttw__requests_prepared(ask, ttw__native_net_url(request))
     try:
-        ttw__native_net_connect_within(request, ask.waits[0])
         ttw__requests_raise(ttw__http_raw(request), ask.url, ask.waits)
         signed = auth(prepared)
         if signed.method != prepared.method or signed.url != prepared.url:
@@ -330,11 +345,6 @@ def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBa
     finally:
         ttw__native_net_release(request)
         ttw__native_net_close_client(prepared.ttw__handle)
-
-
-def ttw__requests_forget(handle: int) -> None:
-    if handle in REQUESTS_AUTHS:
-        del REQUESTS_AUTHS[handle]
 """
 
 HTTPX_SOURCE = r"""

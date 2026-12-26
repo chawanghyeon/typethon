@@ -20,23 +20,32 @@ struct tt_net_conn {
     tt_net_conn *next;
 };
 
+typedef struct {
+    int refs;
+    bool verify, nameless;
+    char *trusted;
+    tt_net_url proxies[2];
+    void *ctx;
+} tt_net_way;
+
 typedef struct tt_net_client tt_net_client;
 struct tt_net_client {
     tt_net_conn *idle;
-    void *ctx;
-    bool verify, closed, nameless;
+    tt_net_way *way;
+    bool closed, lent;
     int refs, style;
     tt_net_cookie *cookies;
-    tt_net_url proxies[2];
     tt_net_client *next;
     tt_str notes[TT_NET_NOTES];
     int64_t number;
-    char *trusted;
+    void *login;
+    void (*drop_login)(void *login);
 };
 
 typedef struct tt_net_req tt_net_req;
 struct tt_net_req {
     tt_net_client *client;
+    tt_net_way *way;
     tt_net_url url;
     char *method, *headers, *login, *answer, *error_text;
     tt_net_buf body, out, in, raw, kept;
@@ -76,6 +85,14 @@ static int tt_net_fail_gai(tt_net_req *r) {
     char text[200];
     snprintf(text, sizeof text, "[Errno %d] %s", r->gai, gai_strerror(r->gai));
     return tt_net_fail(r, TT_NE_CONNECT, text);
+}
+
+static void tt_net_way_drop(tt_net_way *w) {
+    if (--w->refs > 0) return;
+    for (int i = 0; i < 2; i++) tt_net_url_clear(&w->proxies[i]);
+    tt_hc_tls_context_free(w->ctx);
+    tt_free(w->trusted);
+    tt_free(w);
 }
 
 static void tt_net_conn_close(tt_net_conn *c) {
@@ -123,7 +140,8 @@ static void tt_net_conn_done(tt_net_req *r) {
     tt_net_conn *c = r->conn;
     r->conn = NULL;
     if (c == NULL) return;
-    if (r->keep && r->in.len == 0 && r->error == TT_NE_NONE && !r->client->closed) tt_net_conn_park(r->client, c);
+    bool lasts = r->keep && r->in.len == 0 && r->error == TT_NE_NONE && !r->client->closed;
+    if (lasts && r->way == r->client->way) tt_net_conn_park(r->client, c);
     else tt_net_conn_close(c);
 }
 
@@ -273,7 +291,7 @@ static char *tt_net_userinfo(const tt_net_url *u, int style) {
 }
 
 static const tt_net_url *tt_net_proxy_of(const tt_net_req *r) {
-    const tt_net_url *proxy = &r->client->proxies[r->url.secure];
+    const tt_net_url *proxy = &r->way->proxies[r->url.secure];
     return proxy->host != NULL ? proxy : NULL;
 }
 
@@ -388,7 +406,7 @@ static bool tt_net_built(tt_net_req *r) {
 
 static int tt_net_do_start(tt_net_req *r) {
     if (r->client->style != TT_NS_HTTPX && !r->url.secure && !tt_net_built(r)) return TT_NET_DONE;
-    r->conn = tt_net_conn_pop(r->client, &r->url);
+    r->conn = r->way == r->client->way ? tt_net_conn_pop(r->client, &r->url) : NULL;
     r->reused = r->conn != NULL;
     r->phase = r->reused ? TT_NP_SEND : TT_NP_RESOLVE;
     return TT_NET_STEP;
@@ -468,12 +486,12 @@ static int tt_net_do_connect(tt_net_req *r) {
 
 static int tt_net_do_tls(tt_net_req *r) {
     tt_net_conn *c = r->conn;
-    tt_net_client *client = r->client;
+    tt_net_way *w = r->way;
     char text[300];
     if (c->ssl == NULL) {
-        if (client->ctx == NULL) client->ctx = tt_hc_tls_context(client->verify, client->trusted, text, sizeof text);
-        if (client->ctx == NULL) return tt_net_fail(r, client->trusted != NULL ? TT_NE_TLS : TT_NE_CONNECT, text);
-        c->ssl = tt_hc_tls_session(client->ctx, c->fd, r->url.host, client->verify && !client->nameless);
+        if (w->ctx == NULL) w->ctx = tt_hc_tls_context(w->verify, w->trusted, text, sizeof text);
+        if (w->ctx == NULL) return tt_net_fail(r, w->trusted != NULL ? TT_NE_TLS : TT_NE_CONNECT, text);
+        c->ssl = tt_hc_tls_session(w->ctx, c->fd, r->url.host, w->verify && !w->nameless);
         if (c->ssl == NULL) return tt_net_fail(r, TT_NE_CONNECT, "[SSL] the TLS session could not be created");
     }
     tt_hc_tls.err_clear();

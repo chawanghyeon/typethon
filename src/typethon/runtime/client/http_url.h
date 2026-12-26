@@ -204,3 +204,13 @@ static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n) {
     tt_net_clear(&tail);
     return tt_net_take_text(&out);
 }
+
+static bool tt_net_alike(const char *a, const char *b) {
+    return a == NULL || b == NULL ? a == b : strcmp(a, b) == 0;
+}
+
+static char *tt_net_twin(const char *text) { return text != NULL ? tt_net_dup_text(text) : NULL; }
+
+static void tt_net_url_copy(tt_net_url *to, const tt_net_url *u) {
+    *to = (tt_net_url){tt_net_twin(u->scheme), tt_net_twin(u->host), tt_net_twin(u->target), tt_net_twin(u->userinfo), u->port, u->secure};
+}

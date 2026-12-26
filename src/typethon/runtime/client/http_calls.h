@@ -22,24 +22,48 @@ static void tt_net_flush(tt_net_client *c) {
     }
 }
 
+static void tt_net_login_end(void *login, void (*drop)(void *)) {
+    if (login == NULL) return;
+    drop(login);
+    tt_free(login);
+}
+
+static void tt_net_login_clear(tt_net_client *c) {
+    void *was = c->login;
+    c->login = NULL;
+    c->lent = false;
+    tt_net_login_end(was, c->drop_login);
+}
+
+static void tt_net_forget(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c != NULL) tt_net_login_clear(c);
+}
+
 static void tt_net_client_drop(tt_net_client *c) {
     tt_net_client **link = &tt_net_clients;
     while (*link != c) link = &(*link)->next;
     *link = c->next;
     tt_net_flush(c);
     tt_net_cookies_free(c->cookies);
-    for (int i = 0; i < 2; i++) tt_net_url_clear(&c->proxies[i]);
+    tt_net_way_drop(c->way);
+    tt_net_login_clear(c);
     for (int i = 0; i < TT_NET_NOTES; i++) tt_drop_str(&c->notes[i]);
-    tt_hc_tls_context_free(c->ctx);
-    tt_free(c->trusted);
     tt_free(c);
+}
+
+static void tt_net_unpin(tt_net_client *c) {
+    if (--c->refs == 0 && c->closed) tt_net_client_drop(c);
 }
 
 static int64_t tt_net_open_client(bool verify, int style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
     int64_t number = ++tt_net_opened;
-    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, style, NULL, {{0}}, tt_net_clients, {{0}}, number, NULL};
+    tt_net_way *way = tt_alloc(sizeof(tt_net_way));
+    *way = (tt_net_way){.refs = 1, .verify = verify};
+    *c = (tt_net_client){.way = way, .style = style, .next = tt_net_clients, .number = number};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
@@ -75,8 +99,9 @@ static void tt_net_free_req(tt_net_req *r) {
     tt_net_clear(&r->raw);
     tt_net_head_clear(&r->head);
     tt_net_client *c = r->client;
+    if (r->way != NULL) tt_net_way_drop(r->way);
     tt_free(r);
-    if (c != NULL && --c->refs == 0 && c->closed) tt_net_client_drop(c);
+    if (c != NULL) tt_net_unpin(c);
 }
 
 static void tt_net_free_all(void) {
@@ -131,6 +156,8 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     }
     r->client = c;
     c->refs++;
+    r->way = c->way;
+    r->way->refs++;
     r->jar = tt_net_cookies_copy(c->cookies);
     tt_str given = tt_net_latin(cookies);
     tt_net_cookies_add(&r->jar, &given);
@@ -260,40 +287,47 @@ static tt_str tt_net_noted(int64_t client, int64_t slot, int line) {
 static bool tt_net_verifies(int64_t client, int line) {
     (void)line;
     tt_net_client *c = tt_net_held(client);
-    return c == NULL || c->verify;
+    return c == NULL || c->way->verify;
+}
+
+static tt_net_way *tt_net_way_next(tt_net_client *c) {
+    tt_net_way *was = c->way, *next = tt_alloc(sizeof(tt_net_way));
+    *next = (tt_net_way){.refs = 1, .verify = was->verify, .nameless = was->nameless};
+    next->trusted = tt_net_twin(was->trusted);
+    for (int i = 0; i < 2; i++) tt_net_url_copy(&next->proxies[i], &was->proxies[i]);
+    tt_net_flush(c);
+    tt_net_way_drop(was);
+    c->way = next;
+    return next;
 }
 
 static void tt_net_verify(int64_t client, bool verify, int line) {
     (void)line;
     tt_net_client *c = tt_net_held(client);
-    if (c == NULL || c->verify == verify) return;
-    tt_net_flush(c);
-    tt_hc_tls_context_free(c->ctx);
-    c->ctx = NULL;
-    c->verify = verify;
+    if (c != NULL && c->way->verify != verify) tt_net_way_next(c)->verify = verify;
 }
 
 static void tt_net_trust(int64_t client, tt_str *place, int line) {
     tt_net_client *c = tt_net_held(client);
-    if (c == NULL || (c->trusted == NULL && place->len == 0)) return;
+    if (c == NULL) return;
     char *next = place->len == 0 ? NULL : tt_path_cstr(place, line);
-    if (next != NULL && c->trusted != NULL && strcmp(next, c->trusted) == 0) {
+    if (tt_net_alike(next, c->way->trusted)) {
         tt_free(next);
         return;
     }
-    tt_net_flush(c);
-    tt_hc_tls_context_free(c->ctx);
-    tt_free(c->trusted);
-    c->ctx = NULL;
-    c->trusted = next;
+    tt_net_way *way = tt_net_way_next(c);
+    tt_free(way->trusted);
+    way->trusted = next;
 }
 
 static void tt_net_names(int64_t client, bool names, int line) {
     (void)line;
     tt_net_client *c = tt_net_held(client);
-    if (c == NULL || c->nameless == !names) return;
-    tt_net_flush(c);
-    c->nameless = !names;
+    if (c != NULL && c->way->nameless == names) tt_net_way_next(c)->nameless = !names;
+}
+
+static bool tt_net_url_same(const tt_net_url *a, const tt_net_url *b) {
+    return a->port == b->port && tt_net_alike(a->host, b->host) && tt_net_alike(a->userinfo, b->userinfo);
 }
 
 static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
@@ -301,21 +335,79 @@ static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
     tt_net_client *c = tt_net_held(client);
     char why[200] = "";
     if (c == NULL) return tt_no_str();
-    tt_net_url *held = &c->proxies[secure], next = {0};
+    tt_net_url next = {0};
     if (url->len > 0) tt_net_url_parse(url->ptr, url->len, &next, why, sizeof why, c->style);
     if (why[0] == 0 && next.host != NULL && next.secure) {
         snprintf(why, sizeof why, "a proxy is reached over http://, and this one is https://%.120s", next.host);
     }
     if (why[0] != 0) tt_net_url_clear(&next);
-    tt_net_buf before = {NULL, 0, 0}, after = {NULL, 0, 0};
-    if (held->host != NULL) tt_net_hostport(held, &before);
-    if (next.host != NULL) tt_net_hostport(&next, &after);
-    if (before.len != after.len || (after.len > 0 && memcmp(before.ptr, after.ptr, (size_t)after.len) != 0)) tt_net_flush(c);
-    tt_net_clear(&before);
-    tt_net_clear(&after);
+    if (tt_net_url_same(&next, &c->way->proxies[secure])) {
+        tt_net_url_clear(&next);
+        return tt_outside_said(why);
+    }
+    tt_net_url *held = &tt_net_way_next(c)->proxies[secure];
     tt_net_url_clear(held);
     *held = next;
     return tt_outside_said(why);
+}
+
+#ifdef TT_MODULE
+static bool tt_py_soon(const void *borrows, bool exclusive);
+
+static bool tt_net_login_away(const tt_net_client *c) {
+    TT_EACH_MARK(m) {
+        if (m->what == TT_HOLDS && m->at == &c->login && m->thread != tt_me()) return true;
+    }
+    return false;
+}
+#endif
+
+static bool tt_net_keeps(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+#ifdef TT_MODULE
+    while (c != NULL && tt_net_login_away(c)) {
+        if (!tt_py_soon(&c->login, true)) {
+            tt_py_pass();
+            return false;
+        }
+        c = tt_net_held(client);
+    }
+#endif
+    return c != NULL && c->login != NULL;
+}
+
+static void tt_net_login_keep(int64_t client, void *login, void (*drop)(void *)) {
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL || c->closed) {
+        tt_net_login_end(login, drop);
+        return;
+    }
+    tt_net_login_clear(c);
+    c->login = login;
+    c->drop_login = drop;
+}
+
+static void *tt_net_login_lend(int64_t client) {
+    tt_net_client *c = tt_net_held(client);
+    void *login = c->login;
+    c->login = NULL;
+    c->lent = true;
+    c->refs++;
+#ifdef TT_MODULE
+    tt_mark_add(TT_HOLDS, &c->login);
+#endif
+    return login;
+}
+
+static void tt_net_login_back(int64_t client, void *login, void (*drop)(void *)) {
+    tt_net_client *c = tt_net_held(client);
+#ifdef TT_MODULE
+    tt_mark_end(TT_HOLDS, &c->login);
+#endif
+    if (c->lent) tt_net_login_keep(client, login, drop);
+    else tt_net_login_end(login, drop);
+    tt_net_unpin(c);
 }
 
 static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {

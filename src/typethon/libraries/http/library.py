@@ -4,6 +4,7 @@ from itertools import product
 from typethon.libraries.http import httpx_prelude, requests_prelude, sessions_prelude, uploads, urllib_prelude
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_MAKER, KEPT, PREPARED, REQUESTS_MAKER, STATE
+from typethon.libraries.http.logins import LOGIN_CALLS
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
@@ -59,6 +60,7 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
 LIBRARY = Library(
     "http_client",
     NATIVES,
+    derived=LOGIN_CALLS,
     variants={
         **{f"{name}.get": (Variant(f"{name}.$get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
         **raw_bodies(),
@@ -99,5 +101,5 @@ LIBRARY = Library(
         "urllib.request",
         "urllib.error",
     ),
-    writes=("Http*", "REQUESTS_AUTHS", "Requests*", "Url*"),
+    writes=("Http*", "Requests*", "Url*"),
 )
