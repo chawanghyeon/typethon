@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/raised"},
+  {"method": "GET", "path": "/raised-name"},
+  {"method": "GET", "path": "/cookie"},
+  {"method": "GET", "path": "/samesite"},
+  {"method": "GET", "path": "/latin"}
+]

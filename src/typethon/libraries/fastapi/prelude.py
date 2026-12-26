@@ -244,6 +244,10 @@ class RequestValidationError(Exception):
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
+    if exc.headers is not None:
+        for name, value in exc.headers.items():
+            ttw__sendable(name)
+            ttw__sendable(value)
     ttw__native_web_http_response(request, exc.status_code, exc.ttw__detail_json, ttw__native_web_json(exc.headers))
 
 
@@ -263,10 +267,10 @@ def ttw__cookie_text(value: str) -> str:
     for c in value:
         if c == '"' or c == chr(92):
             out.append(chr(92) + c)
-        elif c in kept:
+        elif c in kept or ord(c) > 255:
             out.append(c)
         else:
-            out += [f"{chr(92)}{b:03o}" for b in c.encode("latin-1")]
+            out.append(f"{chr(92)}{ord(c):03o}")
     return '"' + "".join(out) + '"'
 
 

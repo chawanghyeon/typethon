@@ -655,13 +655,10 @@ def guarded_lines(program: WebProgram, run: list[str], handlers: list[tuple[str,
 
 def answered_lines(program: WebProgram, app: WebApp, run: list[str]) -> list[str]:
     handlers, outer = exception_handlers(program, app)
-    last = ("Exception", outer)
-    if not custom(app):
-        return guarded_lines(program, run, [*handlers, last])
     return [
         "    try:",
         *(f"    {line}" for line in guarded_lines(program, run, handlers)),
-        *caught_lines(program, [last], "    "),
+        *caught_lines(program, [("Exception", outer)], "    "),
     ]
 
 
