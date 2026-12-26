@@ -12,7 +12,7 @@ SHARED_6: Final = ""
 RESERVED_6: Final = ""
 WORD: Final = 4294967295
 MODULUS: Final = 2305843009213693951
-HEX_DIGITS: Final = "0123456789ABCDEFabcdef"
+HEX_LETTERS: Final = "0123456789ABCDEFabcdef"
 Words = tuple[int, int, int, int]
 Block = tuple[Words, int]
 
@@ -33,7 +33,7 @@ def low_ones(free: int) -> Words:
     return ones(free - 96), ones(free - 64), ones(free - 32), ones(free)
 
 
-def joined(a: Words, b: Words) -> Words:
+def united(a: Words, b: Words) -> Words:
     return a[0] | b[0], a[1] | b[1], a[2] | b[2], a[3] | b[3]
 
 
@@ -41,7 +41,7 @@ def crossed(a: Words, b: Words) -> Words:
     return a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3]
 
 
-def cut(words: Words, free: int) -> Words:
+def cleared(words: Words, free: int) -> Words:
     low = low_ones(free)
     return words[0] & ~low[0], words[1] & ~low[1], words[2] & ~low[2], words[3] & ~low[3]
 
@@ -85,7 +85,7 @@ def reduced(words: Words) -> int:
     return found
 
 
-def version_of(bits: int) -> int:
+def ip_version(bits: int) -> int:
     return 4 if bits == 32 else 6
 
 
@@ -93,10 +93,10 @@ def moved(words: Words, n: int, bits: int) -> Words:
     over, out = plus(words, n)
     if over < 0:
         value = ((words[2] << 32) | words[3]) + n
-        raise AddressValueError(f"{value} (< 0) is not permitted as an IPv{version_of(bits)} address")
+        raise AddressValueError(f"{value} (< 0) is not permitted as an IPv{ip_version(bits)} address")
     if over > 0 or (bits == 32 and (out[0] | out[1] | out[2]) != 0):
         value_text = decimal_text(over, out)
-        raise AddressValueError(f"{value_text} (>= 2**{bits}) is not permitted as an IPv{version_of(bits)} address")
+        raise AddressValueError(f"{value_text} (>= 2**{bits}) is not permitted as an IPv{ip_version(bits)} address")
     return out
 
 
@@ -108,7 +108,7 @@ def from_packed(data: bytes, bits: int) -> Words:
     size = bits // 8
     if len(data) != size:
         raise AddressValueError(
-            f"{data!r} (len {len(data)} != {size}) is not permitted as an IPv{version_of(bits)} address"
+            f"{data!r} (len {len(data)} != {size}) is not permitted as an IPv{ip_version(bits)} address"
         )
     parts = [int.from_bytes(data[i : i + 4], "big") for i in range(0, size, 4)]
     if bits == 32:
@@ -161,7 +161,7 @@ def v4_hextets(part: str, text: str) -> list[str]:
 
 
 def hextet(text: str) -> int:
-    if not all(c in HEX_DIGITS for c in text):
+    if not all(c in HEX_LETTERS for c in text):
         raise ValueError(f"Only hex digits permitted in {text!r}")
     if len(text) > 4:
         raise ValueError(f"At most 4 characters permitted in {text!r}")
@@ -352,7 +352,7 @@ def network_given(
     if made is not None:
         return made
     words, prefix, scope = split_given(address, bits)
-    first = cut(words, bits - prefix)
+    first = cleared(words, bits - prefix)
     if first == words:
         return words, prefix, scope
     if strict:
@@ -504,7 +504,7 @@ def carrier(words: Words) -> bool:
 
 def fitting(first: Words, last: Words, bits: int) -> int:
     free = 0
-    while free < bits and cut(first, free + 1) == first and joined(first, low_ones(free + 1)) <= last:
+    while free < bits and cleared(first, free + 1) == first and united(first, low_ones(free + 1)) <= last:
         free += 1
     return free
 
@@ -515,7 +515,7 @@ def blocks_between(first: Words, last: Words, bits: int) -> list[Block]:
     while True:
         free = fitting(start, last, bits)
         out.append((start, bits - free))
-        end = joined(start, low_ones(free))
+        end = united(start, low_ones(free))
         if end == last:
             return out
         start = following(end)
@@ -532,12 +532,12 @@ def address_blocks(found: list[Words], bits: int) -> list[Block]:
     return out
 
 
-def merged(waiting: own[list[Block]], bits: int) -> list[Block]:
+def merged_blocks(waiting: own[list[Block]], bits: int) -> list[Block]:
     halves: dict[Block, Block] = {}
     while len(waiting) > 0:
         block = waiting.pop()
         wider = max(block[1] - 1, 0)
-        above = (cut(block[0], bits - wider), wider)
+        above = (cleared(block[0], bits - wider), wider)
         other = halves.get(above)
         if other is None:
             halves[above] = block
@@ -552,8 +552,8 @@ def collapsed(blocks: list[Block], bits: int) -> list[Block]:
     waiting.extend([block for block in blocks if block[1] != bits])
     out: list[Block] = []
     reached = (0, 0, 0, 0)
-    for first, prefix in merged(waiting, bits):
-        last = joined(first, low_ones(bits - prefix))
+    for first, prefix in merged_blocks(waiting, bits):
+        last = united(first, low_ones(bits - prefix))
         if len(out) == 0 or last > reached:
             out.append((first, prefix))
             reached = last
@@ -562,11 +562,11 @@ def collapsed(blocks: list[Block], bits: int) -> list[Block]:
 
 def starts(first: Words, last: Words, free: int) -> Iterator[Words]:
     start = first
-    end = joined(start, low_ones(free))
+    end = united(start, low_ones(free))
     while end != last:
         yield start
         start = following(end)
-        end = joined(start, low_ones(free))
+        end = united(start, low_ones(free))
     yield start
 
 

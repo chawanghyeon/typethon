@@ -27,7 +27,7 @@ import pytest
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
 from typethon.expand.library_definitions import include_library
-from typethon.expand.library_source import host_values, provided, read
+from typethon.expand.library_source import defined_name, host_values, provided, read, statements
 from typethon.libraries.collections.factories import builtin_factory, specialized
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.library import DEFINITIONS_FILE, Library
@@ -906,3 +906,14 @@ def test_a_key_selects_the_keyed_form_of_a_search_and_of_nsmallest() -> None:
 )
 def test_a_repeat_that_cannot_be_read_again_is_refused(source: str, message: str) -> None:
     assert message in refused(source)
+
+
+@pytest.mark.parametrize("name", sorted(SOURCES))
+def test_a_library_and_the_source_it_imports_give_a_name_one_meaning(name: str) -> None:
+    library = SOURCES[name]
+    meanings: dict[str, set[str]] = {}
+    for stmt in statements(library.sources[name]):
+        defined = defined_name(stmt)
+        if defined is not None and defined not in host_values(library) and defined != "__all__":
+            meanings.setdefault(defined, set()).add(ast.dump(stmt))
+    assert [defined for defined, found in meanings.items() if len(found) > 1] == []

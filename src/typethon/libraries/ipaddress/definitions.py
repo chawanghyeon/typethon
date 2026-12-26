@@ -16,15 +16,15 @@ from typethon.libraries.ipaddress.words.definitions import (
     bare_text,
     blocks_between,
     carrier,
+    cleared,
     collapsed,
     crossed,
-    cut,
     exploded_v6,
     formatted,
     host_range,
     interface_given,
+    ip_version,
     is_mapped,
-    joined,
     link_local,
     long_text,
     loopback,
@@ -43,9 +43,9 @@ from typethon.libraries.ipaddress.words.definitions import (
     reserved,
     site_local,
     starts,
+    united,
     unspecified,
     v6_words,
-    version_of,
 )
 
 PYTHON: Final = 311
@@ -69,7 +69,7 @@ class BaseAddress:
         return (self.ttw__words[2] << 32) | self.ttw__words[3]
 
     def ttw__order(self) -> tuple[Words, int, Words]:
-        return cut(self.ttw__words, self.ttw__bits - self.ttw__prefix), self.ttw__prefix, self.ttw__words
+        return cleared(self.ttw__words, self.ttw__bits - self.ttw__prefix), self.ttw__prefix, self.ttw__words
 
     def __eq__(self, other: Self) -> bool:
         return (
@@ -96,7 +96,7 @@ class BaseAddress:
 
     @property
     def version(self) -> int:
-        return version_of(self.ttw__bits)
+        return ip_version(self.ttw__bits)
 
     @property
     def max_prefixlen(self) -> int:
@@ -260,7 +260,7 @@ class IPv4Interface(BaseV4):
         return IPv4Interface(0, ttw__words=moved(self.ttw__words, -other, 32))
 
     def ttw__hash_value(self) -> int:
-        return hash((self.ttw__words[3], self.ttw__prefix, cut(self.ttw__words, 32 - self.ttw__prefix)[3]))
+        return hash((self.ttw__words[3], self.ttw__prefix, cleared(self.ttw__words, 32 - self.ttw__prefix)[3]))
 
     @property
     def ip(self) -> IPv4Address:
@@ -268,7 +268,7 @@ class IPv4Interface(BaseV4):
 
     @property
     def network(self) -> IPv4Network:
-        return IPv4Network(0, ttw__made=(cut(self.ttw__words, 32 - self.ttw__prefix), self.ttw__prefix, None))
+        return IPv4Network(0, ttw__made=(cleared(self.ttw__words, 32 - self.ttw__prefix), self.ttw__prefix, None))
 
     @property
     def netmask(self) -> IPv4Address:
@@ -314,7 +314,9 @@ class IPv6Interface(BaseV6):
         return IPv6Interface(0, ttw__words=moved(self.ttw__words, -other, 128))
 
     def ttw__hash_value(self) -> int:
-        return hash((reduced(self.ttw__words), self.ttw__prefix, reduced(cut(self.ttw__words, 128 - self.ttw__prefix))))
+        return hash(
+            (reduced(self.ttw__words), self.ttw__prefix, reduced(cleared(self.ttw__words, 128 - self.ttw__prefix)))
+        )
 
     @property
     def ip(self) -> IPv6Address:
@@ -322,7 +324,7 @@ class IPv6Interface(BaseV6):
 
     @property
     def network(self) -> IPv6Network:
-        first = cut(self.ttw__words, 128 - self.ttw__prefix)
+        first = cleared(self.ttw__words, 128 - self.ttw__prefix)
         return IPv6Network(
             0, ttw__made=(first, self.ttw__prefix, self.ttw__scope if first == self.ttw__words else None)
         )
@@ -384,7 +386,7 @@ class BaseNetwork:
         self.ttw__scope: str | None = scope
 
     def ttw__last(self) -> Words:
-        return joined(self.ttw__first, low_ones(self.ttw__bits - self.ttw__prefix))
+        return united(self.ttw__first, low_ones(self.ttw__bits - self.ttw__prefix))
 
     def ttw__same_start(self, other: Self) -> bool:
         return self.ttw__first == other.ttw__first and self.ttw__scope == other.ttw__scope
@@ -426,11 +428,11 @@ class BaseNetwork:
 
     def __contains__(self, other: IPv4Address | IPv6Address | IPv4Interface | IPv6Interface) -> bool:
         words, bits = address_side(other)
-        return bits == self.ttw__bits and cut(words, bits - self.ttw__prefix) == self.ttw__first
+        return bits == self.ttw__bits and cleared(words, bits - self.ttw__prefix) == self.ttw__first
 
     @property
     def version(self) -> int:
-        return version_of(self.ttw__bits)
+        return ip_version(self.ttw__bits)
 
     @property
     def max_prefixlen(self) -> int:
@@ -515,19 +517,19 @@ class BaseNetwork:
     def overlaps(self, other: IPv4Network | IPv6Network) -> bool:
         first, prefix, bits = network_side(other)
         free = self.ttw__bits - min(self.ttw__prefix, prefix)
-        return bits == self.ttw__bits and cut(self.ttw__first, free) == cut(first, free)
+        return bits == self.ttw__bits and cleared(self.ttw__first, free) == cleared(first, free)
 
     def subnet_of(self, other: IPv4Network | IPv6Network) -> bool:
         first, prefix, bits = network_side(other)
         if bits != self.ttw__bits:
             raise TypeError(f"{self!s} and {other} are not of the same version")
-        return prefix <= self.ttw__prefix and cut(self.ttw__first, bits - prefix) == first
+        return prefix <= self.ttw__prefix and cleared(self.ttw__first, bits - prefix) == first
 
     def supernet_of(self, other: IPv4Network | IPv6Network) -> bool:
         first, prefix, bits = network_side(other)
         if bits != self.ttw__bits:
             raise TypeError(f"{other} and {self!s} are not of the same version")
-        return self.ttw__prefix <= prefix and cut(first, bits - self.ttw__prefix) == self.ttw__first
+        return self.ttw__prefix <= prefix and cleared(first, bits - self.ttw__prefix) == self.ttw__first
 
     def compare_networks(self, other: IPv4Network | IPv6Network) -> int:
         first, prefix, bits = network_side(other)
@@ -573,12 +575,12 @@ class BaseNetwork:
         first, prefix, bits = network_side(other)
         if bits != self.ttw__bits:
             raise TypeError(f"{self!s} and {other} are not of the same version")
-        if prefix < self.ttw__prefix or cut(first, bits - self.ttw__prefix) != self.ttw__first:
+        if prefix < self.ttw__prefix or cleared(first, bits - self.ttw__prefix) != self.ttw__first:
             raise ValueError(f"{other} not contained in {self!s}")
         out: list[Block] = []
         for length in range(self.ttw__prefix + 1, prefix + 1):
             free = bits - length
-            out.append((crossed(cut(first, free), crossed(low_ones(free + 1), low_ones(free))), length))
+            out.append((crossed(cleared(first, free), crossed(low_ones(free + 1), low_ones(free))), length))
         return out
 
 
@@ -634,7 +636,7 @@ class IPv4Network(BaseNetwork):
 
     def supernet(self, prefixlen_diff: int = 1, new_prefix: int | None = None) -> IPv4Network:
         prefix = self.ttw__shorter(prefixlen_diff, new_prefix)
-        return IPv4Network(0, ttw__made=(cut(self.ttw__first, 32 - prefix), prefix, None))
+        return IPv4Network(0, ttw__made=(cleared(self.ttw__first, 32 - prefix), prefix, None))
 
     def address_exclude(self, other: IPv4Network | IPv6Network) -> Iterator[IPv4Network]:
         for first, prefix in self.ttw__left_without(other):
@@ -700,7 +702,7 @@ class IPv6Network(BaseNetwork):
     def supernet(self, prefixlen_diff: int = 1, new_prefix: int | None = None) -> IPv6Network:
         prefix = self.ttw__shorter(prefixlen_diff, new_prefix)
         zone = self.ttw__scope if self.ttw__prefix == 0 else None
-        return IPv6Network(0, ttw__made=(cut(self.ttw__first, 128 - prefix), prefix, zone))
+        return IPv6Network(0, ttw__made=(cleared(self.ttw__first, 128 - prefix), prefix, zone))
 
     def address_exclude(self, other: IPv4Network | IPv6Network) -> Iterator[IPv6Network]:
         for first, prefix in self.ttw__left_without(other):
