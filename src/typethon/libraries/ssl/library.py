@@ -1,7 +1,6 @@
 import ast
 
 from typethon.libraries.socket.library import LIBRARY as SOCKET
-from typethon.libraries.socket.library import WAITS
 from typethon.middle.library import Forms, Library, Refusal, defined_in, internal_name, shared_from
 from typethon.middle.types import COPY_RAISES, ClassRules
 
@@ -57,5 +56,4 @@ LIBRARY = Library(
             f"a socket that `{WRAPPED}` gives is a `socket.socket` in typethon", "write `socket.socket`"
         ),
     },
-    blocking={f"{SSL_CONTEXT}.wrap_socket": WAITS},
 )

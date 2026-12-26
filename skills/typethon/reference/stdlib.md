@@ -130,14 +130,14 @@ if __name__ == "__main__":
   `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
 - `http.HTTPStatus`, `http.client.responses`, `HTTPResponse`, `HTTPMessage` and the exceptions of `http.client` are there,
-  and `HTTPConnection` and `HTTPSConnection` with `request`, `getresponse` and `close`, outside `async def`.
+  and `HTTPConnection` and `HTTPSConnection` with `request`, `getresponse` and `close`. In an `async def` use `httpx.AsyncClient`, as a request here holds up every other task.
 - `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
 - `email` writes messages and does not read them: `EmailMessage` and the `email.mime` classes, all of the type
   `email.message.Message`. Read a part with `msg.get_payload(0)`. A date in a header is `format_datetime(d)`.
 - `smtplib`: `SMTP` and `SMTP_SSL`, in a `with`. Check the server with `starttls(context=ssl.create_default_context())`;
   `ssl` has that context, `_create_unverified_context()`, and `check_hostname`, `verify_mode` and `wrap_socket` of a
   connected socket, which gives a `socket.socket`.
-- `socket.socket` blocks, so its calls stand outside `async def`. A field is `sock: socket.socket | None`. There is no
+- A call of `socket.socket` that waits holds up every other task of an `async def`: use `asyncio.open_connection` there. A field is `sock: socket.socket | None`. There is no
   `makefile`, `recv_into` or `select`, and an address is `(host, port)` of `AF_INET`. `getaddrinfo` names its family:
   `socket.getaddrinfo(host, port, socket.AF_INET)`. `create_connection`, `create_server`, `gethostbyaddr`,
   `gethostbyname_ex`, `getfqdn` and the errors `herror`, `gaierror` and `timeout` are there. `setdefaulttimeout` holds for

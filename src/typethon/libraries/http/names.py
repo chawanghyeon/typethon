@@ -3,7 +3,7 @@ from http import HTTPStatus
 
 from typethon.libraries.socket.library import LIBRARY as SOCKET
 from typethon.libraries.ssl.library import LIBRARY as SSL
-from typethon.middle.library import Library, Phase, Picked, Refusal, Stage, Variant, internal_name, shared_from
+from typethon.middle.library import Library, Phase, Picked, Stage, Variant, internal_name, shared_from
 from typethon.middle.types import COPY_RAISES, INT, ClassRules
 from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import imported_path
@@ -30,8 +30,6 @@ CLIENT_NAMES = (
 )
 MESSAGE, ANSWER = internal_name(CLIENT, "HTTPMessage"), internal_name(CLIENT, "HTTPResponse")
 CONNECTIONS = tuple(internal_name(CLIENT, name) for name in ("HTTPConnection", "HTTPSConnection"))
-WAITS = Refusal("a request of `http.client` blocks the event loop", "use `httpx.AsyncClient`")
-WAITING = ("connect", "getresponse", "request", "send")
 BASES = {f"{CLIENT}.{name}" for name in ("BadStatusLine", "HTTPException")}
 GONE = "RemoteDisconnected"
 HIDDEN = f"ttw__{GONE}"
@@ -67,7 +65,6 @@ HTTP_CLIENT = Library(
     same_as=shared_from(SOCKET.name, SSL.name),
     imported_from={"HTTPStatus": STATUS},
     stages=(Stage(Phase.DECORATED, lambda tree, given: Disconnections(tree).visit(tree)),),
-    blocking={f"{name}.{call}": WAITS for name in CONNECTIONS for call in WAITING},
     class_rules={
         **dict.fromkeys(CONNECTIONS, ClassRules(uncopied=COPY_RAISES)),
         MESSAGE: ClassRules(handle=True, listed="$listed"),

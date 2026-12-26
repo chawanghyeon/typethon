@@ -11,7 +11,6 @@ from typethon.middle.library import (
     Library,
     Phase,
     Picked,
-    Refusal,
     Stage,
     Variant,
     defined_in,
@@ -59,8 +58,6 @@ SOCKET = internal_name(MODULE, "socket")
 FOUR = TupleT((STR, INT, INT, INT))
 LOOKUP = "getaddrinfo"
 FAMILIES = {"AF_INET": "pairs_of", "AF_INET6": "fours_of"}
-WAITS = Refusal("a socket call blocks the event loop", "use `asyncio.open_connection` and `asyncio.start_server`")
-WAITING = ("accept", "connect", "connect_ex", "recv", "recvfrom", "send", "sendall", "sendto")
 
 
 def refusal_of(call: Callable[[], object]) -> str:
@@ -95,8 +92,6 @@ VARIANTS = {
         variant("sendto", "path", 1, "address"),
     ),
 }
-CALLS = [f"{SOCKET}.{method}" for method in WAITING]
-FORMS = [other.name for call in CALLS for other in VARIANTS.get(call, ())]
 
 LIBRARY = Library(
     MODULE,
@@ -117,6 +112,5 @@ LIBRARY = Library(
     },
     variants=VARIANTS,
     class_rules={SOCKET: ClassRules(uncopied=COPY_RAISES)},
-    blocking=dict.fromkeys((*CALLS, *FORMS, internal_name(MODULE, "create_connection")), WAITS),
     stages=(Stage(Phase.DECORATED, name_errors),),
 )

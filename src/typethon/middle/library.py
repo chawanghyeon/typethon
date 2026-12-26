@@ -497,7 +497,6 @@ class Library:
     whole_names: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
     offers: tuple[str, ...] = ()
-    blocking: Mapping[str, Refusal] = field(default_factory=dict)
 
     def supported(self, emitted: Emitted) -> Support:
         kept = emitted.prog.kept.get(self.name)
@@ -526,10 +525,6 @@ class Libraries:
 
     def writes(self, name: str) -> bool:
         return name in self.written or name.startswith(self.families)
-
-    @cached_property
-    def blocking(self) -> Mapping[str, Refusal]:
-        return {name: refusal for library in self.known for name, refusal in library.blocking.items()}
 
     @cached_property
     def same_as(self) -> Mapping[Key, Key]:
