@@ -107,6 +107,10 @@ exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/librarie
 include = ["tests/run/models/v1_*.py", "tests/run/modules/urllib_openers.py"]
 rules = { deprecated = "ignore" }
 
+[[tool.ty.overrides]]
+include = ["tests/run/modules/os_descriptors.py"]
+rules = { missing-attribute = "ignore" }
+
 [tool.importlinter]
 root_package = "typethon"
 
