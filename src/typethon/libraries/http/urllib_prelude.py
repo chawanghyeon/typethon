@@ -116,8 +116,21 @@ def ttw__url_scheme(url: str) -> str:
     return "" if colon == "" or "/" in scheme else scheme.lower()
 
 
-def ttw__url_place(url: str) -> tuple[str, str]:
-    page = url.rpartition("#")[0] if "#" in url else url
+def ttw__url_split(url: str) -> tuple[str, str | None]:
+    whole = url.strip()
+    if whole.startswith("<") and whole.endswith(">"):
+        whole = whole[1:-1].strip()
+    if whole.startswith("URL:"):
+        whole = whole[4:].strip()
+    page, mark, fragment = whole.rpartition("#")
+    if mark == "":
+        page = whole
+    if ttw__url_scheme(page) == "":
+        raise ValueError(f"unknown url type: {whole!r}")
+    return page, fragment if mark != "" else None
+
+
+def ttw__url_place(page: str) -> tuple[str, str]:
     rest = page.partition(":")[2]
     if not rest.startswith("//"):
         return "", rest
@@ -131,8 +144,8 @@ def ttw__url_portless(host: str) -> str:
     return (name if colon != "" and port.isdigit() else host).lower()
 
 
-def ttw__url_owner(url: str) -> str:
-    return ttw__url_portless(ttw__url_place(url)[0])
+def ttw__url_owner(page: str) -> str:
+    return ttw__url_portless(ttw__url_place(page)[0])
 
 
 class UrlRequest:
@@ -145,13 +158,13 @@ class UrlRequest:
         unverifiable: bool = False,
         method: str | None = None,
     ) -> None:
-        if ttw__url_scheme(url) == "":
-            raise ValueError(f"unknown url type: {url!r}")
-        self.full_url: str = url
+        page, fragment = ttw__url_split(url)
+        self.ttw__page: str = page
+        self.fragment: str | None = fragment
         self.data: bytes | None = data
         self.headers: dict[str, str] = {}
         self.unredirected_hdrs: dict[str, str] = {}
-        self.origin_req_host: str = ttw__url_owner(url) if origin_req_host is None else origin_req_host
+        self.origin_req_host: str = ttw__url_owner(page) if origin_req_host is None else origin_req_host
         self.unverifiable: bool = unverifiable
         self.method: str | None = method if method else None
         if headers is not None:
@@ -159,20 +172,24 @@ class UrlRequest:
                 self.headers[key.capitalize()] = value
 
     @property
+    def full_url(self) -> str:
+        return f"{self.ttw__page}#{self.fragment}" if self.fragment else self.ttw__page
+
+    @full_url.setter
+    def full_url(self: inout[Self], url: str) -> None:
+        self.ttw__page, self.fragment = ttw__url_split(url)
+
+    @property
     def type(self) -> str:
-        return ttw__url_scheme(self.full_url)
+        return ttw__url_scheme(self.ttw__page)
 
     @property
     def host(self) -> str:
-        return ttw__url_place(self.full_url)[0]
+        return ttw__url_place(self.ttw__page)[0]
 
     @property
     def selector(self) -> str:
-        return ttw__url_place(self.full_url)[1]
-
-    @property
-    def fragment(self) -> str | None:
-        return self.full_url.rpartition("#")[2] if "#" in self.full_url else None
+        return ttw__url_place(self.ttw__page)[1]
 
     def add_header(self: inout[Self], key: str, val: str) -> None:
         self.headers[key.capitalize()] = val
@@ -478,7 +495,7 @@ def ttw__url_send(opener: UrlOpener, request: UrlRequest, client: int, limit: fl
     ttw__url_through(opener.handlers, client, scheme, request.host)
     f"{asked} {request.selector} HTTP/1.1".encode("ascii")
     body = b"" if request.data is None else request.data
-    raw = ttw__http_send(client, asked, request.full_url, headers, "", body, (limit, limit), False, 0)
+    raw = ttw__http_send(client, asked, request.ttw__page, headers, "", body, (limit, limit), False, 0)
     ttw__url_failed(raw, scheme)
     shown = ttw__HTTPMessage(ttw__held=ttw__http_raw_pairs(raw.headers))
     sized = ttw__url_sized(asked, raw.status, shown)
