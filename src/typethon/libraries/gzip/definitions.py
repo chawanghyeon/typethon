@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Final
+
 
 class BadGzipFile(OSError):
     pass
@@ -9,8 +11,13 @@ class error(Exception):
     pass
 
 
+class struct_error(Exception):
+    pass
+
+
 SYSTEM_BYTE: int = 0
 STAMPED: int = 0
+PYTHON: Final = 311
 
 
 def compress(data: bytes, compresslevel: int = 9, *, mtime: int | None = None) -> bytes:
@@ -24,8 +31,12 @@ def compress_plain(data: bytes, compresslevel: int = 9) -> bytes:
 
 
 def stamped(data: bytes, compresslevel: int, stamp: int) -> bytes:
-    if compresslevel < 0 or compresslevel > 9:
-        raise ValueError("Bad compression level")
+    if stamp < 0 and PYTHON < 312:
+        raise struct_error("argument out of range")
+    if stamp < 0 or stamp >= 1 << 32:
+        raise struct_error("'L' format requires 0 <= number <= 4294967295")
+    if compresslevel < -1 or compresslevel > 9:
+        raise error("Bad compression level")
     raw = ttw__native_fs_zlib_deflate(data, compresslevel, 31)
     when = bytes([stamp & 255, (stamp >> 8) & 255, (stamp >> 16) & 255, (stamp >> 24) & 255])
     system = raw[9:10] if stamp == 0 and SYSTEM_BYTE == 1 else b"\xff"

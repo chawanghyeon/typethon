@@ -14,7 +14,7 @@ class error(Exception):
 
 
 def valid_deflate(wbits: int) -> bool:
-    return (9 <= wbits and wbits <= 15) or (-15 <= wbits and wbits <= -9) or (25 <= wbits and wbits <= 31)
+    return (8 <= wbits and wbits <= 15) or (-15 <= wbits and wbits <= -9) or (25 <= wbits and wbits <= 31)
 
 
 def valid_inflate(wbits: int) -> bool:

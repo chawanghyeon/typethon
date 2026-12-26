@@ -11,6 +11,6 @@ LIBRARY = Library(
         "SYSTEM_BYTE": int(gzip.compress(b"", mtime=0)[9] != 255),
         "STAMPED": int(inspect.signature(gzip.compress).parameters["mtime"].default is None),
     },
-    same_as={"error": ("zlib", "error")},
+    same_as={"error": ("zlib", "error"), "struct_error": ("struct", "error")},
     overloads={"compress": (("compress_plain", lambda c: not has_keyword(c, "mtime")),)},
 )
