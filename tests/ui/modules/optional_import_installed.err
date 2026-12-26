@@ -1,0 +1,15 @@
+error[unresolved-import]: `pytest` is installed beside the Python that compiles this program, so CPython runs this import and not the `except`, and typethon has no `pytest`
+ --> optional_import_installed.py:2:5
+  |
+2 |     import pytest
+  |     ^^^^^^^^^^^^^
+  = help: keep what the `except` does (unsafe fix)
+
+error[unresolved-import]: `pytest` is installed beside the Python that compiles this program, so CPython runs this import and not the `except`, and typethon has no `pytest`
+  --> optional_import_installed.py:17:9
+   |
+17 |         from pytest import approx
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep what the `except` does (unsafe fix)
+
+2 errors

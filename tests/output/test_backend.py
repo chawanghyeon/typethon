@@ -131,6 +131,21 @@ def test_a_module_reads_the_version_of_the_project_it_is_packed_in(
     assert run_importing("from myproj.fast import release\n\nprint(release())\n", tmp_path / "site").stdout == "0.1.0\n"
 
 
+def test_a_wheel_cannot_settle_whether_a_package_is_installed_where_it_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = "try:\n    import nowhere\nexcept ImportError:\n    FAST = False\n\n\ndef one() -> int:\n    return 1\n"
+    entered(tmp_path, monkeypatch, {**FILES, "src/myproj/fast.py": source, "src/myproj/__init__.py": ""})
+    with pytest.raises(CompileError):
+        backend.build_wheel(str(tmp_path / "dist"))
+    assert capsys.readouterr().err == (
+        "error[unresolved-import]: `nowhere` may be installed where the wheel is used, so CPython runs this import and "
+        "not the `except`, and typethon has no `nowhere`\n"
+        " --> src/myproj/fast.py:2:5\n  |\n2 |     import nowhere\n  |     ^^^^^^^^^^^^^^\n"
+        "  = help: keep what the `except` does (unsafe fix)\n\n1 error\n"
+    )
+
+
 def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -26,7 +26,7 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.middle.library import Libraries
-from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checking
+from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
@@ -260,6 +260,10 @@ class Loader:
             return found is not None
         return self.locate(f"{key}.{i.name}") is not None or i.name in WORDS.findall(read(found.path))
 
+    def place(self, package: str) -> Place:
+        packed = bool(self.origin.versions)
+        return Place(self.libraries, self.errors, partial(self.finds, package), packed)
+
     def raising(self, package: str, reader: str | None) -> Raising:
         modules = {*provided_modules(self.libraries), METADATA}
         given, quiet = partial(is_given, modules=modules), partial(self.quiet, package, reader)
@@ -368,7 +372,7 @@ class Loader:
             raise error_at(node, Code.INVALID_IMPORT, f"`{key}` cannot be read: {e}") from None
         self.register(unit)
         self.parsed(unit)
-        decide(unit.tree, self.libraries, partial(self.finds, unit.package))
+        decide(unit.tree, self.place(unit.package))
         raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
         raised.renames |= raise_classes(unit.tree, self.executable)
         unit.late = raised.late
@@ -789,7 +793,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     package = module.rpartition(".")[0]
     if loader is not None:
         loader.start_with(tree, package)
-    decide(tree, reading.libraries, alone if loader is None else partial(loader.finds, package))
+    decide(tree, Place(reading.libraries, reading.errors, alone) if loader is None else loader.place(package))
     modules = {*provided_modules(reading.libraries), METADATA}
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, None))

@@ -850,8 +850,12 @@ script, or in the folder above the package when the entry is in one. All files a
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
 - An `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name`, `hasattr(MODULE, "NAME")` of an
   imported standard module or a constant set from the first four keeps the branch that runs, and the other is not
-  checked. A `try` that only imports, with `except ImportError`, keeps its imports where typethon has them all, and
-  the `except` body otherwise.
+  checked.
+- A `try` that only imports, with `except ImportError`, is settled when the program is compiled. It keeps its imports
+  where typethon has them all, and the `except` body where one of them is not installed beside that Python. An import that
+  is installed and that typethon lacks, as `import numpy`, is `unresolved-import`, because CPython would run it; the fix
+  writes the `except` body in place of the `try`. In a wheel, a package that is not in the standard library is
+  refused even where it is not installed, as it may be where the wheel is used.
 - One local name cannot stand for things of two different modules in two files.
 - An error names its file, and `--fix` writes each file.
 

@@ -1,0 +1,20 @@
+TESTED = False
+
+try:
+    import a_module_no_one_has
+    import pytest as other
+except ImportError:
+    other = 3
+
+
+def named() -> str:
+    # without the package
+    return "plain"
+
+
+def main() -> None:
+    print(TESTED, other, named())
+
+
+if __name__ == "__main__":
+    main()

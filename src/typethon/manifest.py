@@ -9,6 +9,8 @@ import sysconfig
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
+from importlib.machinery import PathFinder
+from importlib.util import find_spec
 from pathlib import Path
 
 SETTINGS = "pyproject.toml"
@@ -85,6 +87,26 @@ def files_read(m: Module) -> set[Path]:
     return reached
 
 
+def installed(module: str) -> bool:
+    top, *inner = module.split(".")
+    try:
+        found = find_spec(top)
+    except (ImportError, ValueError):
+        return False
+    path = top
+    for name in inner:
+        if found is None or found.submodule_search_locations is None:
+            break
+        path = f"{path}.{name}"
+        found = PathFinder.find_spec(path, list(found.submodule_search_locations))
+    return found is not None
+
+
+def packages_seen(paths: Iterable[Path], root: Path) -> list[tuple[str, bool]]:
+    keys = {key for path in paths for key in imported_keys(path, root) if not files_of(key, root)}
+    return sorted((key, installed(key)) for key in keys if key.partition(".")[0] not in sys.stdlib_module_names)
+
+
 def contents(paths: Iterable[Path], root: Path) -> list[tuple[str, str]]:
     return sorted((p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths)
 
@@ -102,5 +124,6 @@ def build_key(m: Module) -> str:
     command = c_compiler()
     target = (sys.version, EXTENSION, sysconfig.get_platform(), sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"))
     tools = (command, shutil.which(command[0]), os.environ.get("CFLAGS"))
-    parts = (m.name, contents(files_read(m), m.top.parent), compiler_contents(), target, tools)
+    files, root = files_read(m), m.top.parent
+    parts = (m.name, contents(files, root), packages_seen(files, root), compiler_contents(), target, tools)
     return hashlib.sha256(repr(parts).encode()).hexdigest()

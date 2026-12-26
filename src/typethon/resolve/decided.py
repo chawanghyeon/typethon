@@ -2,14 +2,18 @@ import ast
 import sys
 from collections import Counter
 from collections.abc import Callable, Container
+from dataclasses import dataclass
 from importlib import import_module
 from operator import eq, ge, gt, le, lt, ne
 from typing import Any
 
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, help_only
+from typethon.manifest import installed
 from typethon.middle.library import Libraries
 from typethon.resolve.package_files import RESOURCES
 from typethon.resolve.package_versions import METADATA
 from typethon.syntax.astutil import placed
+from typethon.syntax.branches import handled
 from typethon.syntax.expressions import dotted_name, named, string_literal
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
@@ -20,6 +24,7 @@ from typethon.validate.library_constants import literal, part_of
 
 CHECKING = "TYPE_CHECKING"
 MISSING = ("ImportError", "ModuleNotFoundError")
+KEEPS_HANDLER = "keep what the `except` does"
 COMPARED: dict[type[ast.cmpop], Callable[[Any, Any], bool]] = {
     ast.Eq: eq,
     ast.NotEq: ne,
@@ -37,13 +42,34 @@ def is_type_checking(test: ast.expr) -> bool:
 def is_given(i: Imported, modules: Container[str]) -> bool:
     if not i.absolute or i.module not in modules:
         return False
-    standard = i.module.partition(".")[0] in sys.stdlib_module_names
-    return i.whole or not standard or hasattr(import_module(i.module), i.name)
+    return i.whole or not of_python(i.module) or hasattr(import_module(i.module), i.name)
+
+
+def of_python(module: str) -> bool:
+    return module.partition(".")[0] in sys.stdlib_module_names
+
+
+@dataclass(frozen=True)
+class Place:
+    libraries: Libraries
+    errors: Diagnostics
+    in_project: Callable[[Imported], bool]
+    packed: bool = False
+
+    def runs(self, i: Imported) -> str | None:
+        if not i.absolute:
+            return None
+        if installed(i.module):
+            return f"`{i.module}` is installed beside the Python that compiles this program"
+        if self.packed and not of_python(i.module):
+            return f"`{i.module}` may be installed where the wheel is used"
+        return None
 
 
 class Decided(Transformer):
-    def __init__(self, tree: ast.Module, libraries: Libraries, in_project: Callable[[Imported], bool]) -> None:
-        self.libraries = libraries
+    def __init__(self, tree: ast.Module, place: Place) -> None:
+        libraries, in_project = place.libraries, place.in_project
+        self.place = place
         self.in_project = in_project
         self.modules = {*provided_modules(libraries), METADATA, RESOURCES}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
@@ -93,7 +119,7 @@ class Decided(Transformer):
         if len(e.args) != 2 or e.keywords:
             return None
         module, name = self.whole.get(dotted_name(e.args[0]) or ""), string_literal(e.args[1])
-        if module is None or name is None or module.partition(".")[0] not in sys.stdlib_module_names:
+        if module is None or name is None or not of_python(module):
             return None
         return hasattr(import_module(module), name)
 
@@ -147,6 +173,18 @@ class Decided(Transformer):
     def available(self, i: Imported) -> bool:
         return self.in_project(i) or is_given(i, self.modules)
 
+    def absent(self, i: Imported) -> bool:
+        return not self.available(i) and (i.module in self.modules or self.place.runs(i) is None)
+
+    def refuse(self, node: ast.Try, i: Imported) -> None:
+        errors = self.place.errors
+        message = (
+            f"{self.place.runs(i)}, so CPython runs this import and not the `except`, and typethon has no `{i.module}`"
+        )
+        edit = handled(errors.text_at(i.statement), node)
+        fix = help_only(KEEPS_HANDLER) if edit is None else Fix(KEEPS_HANDLER, Applicability.UNSAFE, (edit,))
+        errors.unresolved(i.statement, message, fix)
+
     def visit_Try(self, node: ast.Try) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
         imports = [i for s in node.body for i in imported_by(s)]
@@ -158,6 +196,8 @@ class Decided(Transformer):
             for s in node.body:
                 vars(s)[GUARD] = None if node.orelse or len(node.body) > 1 else node
             return [*node.body, *node.orelse]
+        if not any(map(self.absent, imports)):
+            self.refuse(node, next(i for i in imports if not self.available(i)))
         taken = node.handlers[0].body
         self.ends |= {s for s in taken[-1:] if isinstance(s, ast.Return | ast.Raise)}
         return taken
@@ -169,5 +209,5 @@ class Decided(Transformer):
         return node
 
 
-def decide(tree: ast.Module, libraries: Libraries, in_project: Callable[[Imported], bool]) -> None:
-    Decided(tree, libraries, in_project).run(tree)
+def decide(tree: ast.Module, place: Place) -> None:
+    Decided(tree, place).run(tree)

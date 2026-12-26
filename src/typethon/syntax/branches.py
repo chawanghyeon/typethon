@@ -4,7 +4,7 @@ import tokenize
 
 from typethon.diagnostics.errors import Edit, Span, deleted_lines, replaced, source_lines
 from typethon.syntax.flow import has_yield, may_fall_off
-from typethon.syntax.rebinding import end, path_to, start
+from typethon.syntax.rebinding import Step, end, path_to, start
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
 
@@ -35,7 +35,7 @@ def inside_texts(lines: list[str]) -> set[int]:
 
 
 class Branches:
-    def __init__(self, lines: list[str], held: ast.If | ast.With, alone: bool) -> None:
+    def __init__(self, lines: list[str], held: ast.If | ast.With | ast.Try, alone: bool) -> None:
         self.lines, self.held, self.alone = lines, held, alone
         self.indent = lines[held.lineno - 1][: held.col_offset]
         self.follows = self.continues(held)
@@ -97,15 +97,31 @@ class Branches:
         return joined(lines if self.follows else [self.indent + lines[0].lstrip().removeprefix("el"), *lines[1:]])
 
 
-def settled(source: str, stmt: ast.If, answer: bool) -> Edit | None:
+def written_at(source: str, stmt: ast.stmt) -> Step | None:
     path = path_to(ast.parse(source), start(stmt))
-    held = path[-1].stmt if path else None
-    if not isinstance(held, ast.If) or start(held) != start(stmt) or start(held.test) != start(stmt.test):
+    return path[-1] if path and start(path[-1].stmt) == start(stmt) else None
+
+
+def left_with(at: Step, runs: list[ast.stmt], text: str | None) -> Edit | None:
+    last = after_end(at.block[at.index :], runs)
+    return None if text is None else Edit(Span(at.stmt.lineno, 0, last_line(last) + 1, 0), text)
+
+
+def settled(source: str, stmt: ast.If, answer: bool) -> Edit | None:
+    at = written_at(source, stmt)
+    if at is None or not isinstance(at.stmt, ast.If) or start(at.stmt.test) != start(stmt.test):
         return None
-    branches = Branches(source_lines(source), held, len(path[-1].block) == 1)
+    branches = Branches(source_lines(source), at.stmt, len(at.block) == 1)
     text = branches.when_true() if answer else branches.when_false()
-    last = after_end(path[-1].block[path[-1].index :], held.body if answer else held.orelse)
-    return None if text is None else Edit(Span(held.lineno, 0, last_line(last) + 1, 0), text)
+    return left_with(at, at.stmt.body if answer else at.stmt.orelse, text)
+
+
+def handled(source: str, stmt: ast.Try) -> Edit | None:
+    at = written_at(source, stmt)
+    if at is None or not isinstance(at.stmt, ast.Try):
+        return None
+    taken = at.stmt.handlers[0].body
+    return left_with(at, taken, Branches(source_lines(source), at.stmt, len(at.block) == 1).moved_out(taken))
 
 
 def after_end(block: list[ast.stmt], runs: list[ast.stmt]) -> ast.stmt:

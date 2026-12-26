@@ -95,6 +95,18 @@ def test_a_module_typethon_rejects_raises_import_error_with_its_diagnostics(proj
     assert (builds(project), cached(project)) == (0, [])
 
 
+def test_a_module_is_built_again_once_a_package_it_tries_to_import_is_installed(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fast = "try:\n    import quick_sums\nexcept ImportError:\n    pass\n\n\ndef one() -> int:\n    return 1\n"
+    (project / "src/myproj/fast.py").write_text(fast)
+    m = manifest.modules_near(project / "src" / "myproj")[(project / "src/myproj/fast.py").resolve()]
+    before = manifest.build_key(m)
+    write_files(project.parent / "site", {"quick_sums.py": ""})
+    monkeypatch.syspath_prepend(project.parent / "site")
+    assert manifest.build_key(m) != before
+
+
 def test_the_files_of_a_module_are_its_packages_and_those_its_imports_reach(tmp_path: Path) -> None:
     files = {
         "app/__init__.py": "import setup\n",
