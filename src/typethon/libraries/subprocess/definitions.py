@@ -320,6 +320,10 @@ class Child(Generic[S]):
         self.ttw__read_out: bytes = b""
         self.ttw__read_err: bytes = b""
 
+    def __del__(self) -> None:
+        if self.returncode is None:
+            ttw__native_fs_proc_leave(self.pid)
+
     @property
     def args(self) -> str | list[str]:
         if self.ttw__shown != "" and not self.ttw__tupled:
@@ -372,8 +376,10 @@ class Child(Generic[S]):
         self.ttw__finish()
 
     def ttw__finish(self: inout[Self]) -> None:
-        self.ttw__shut()
-        self.wait()
+        try:
+            self.ttw__shut()
+        finally:
+            self.wait()
 
     def ttw__shut(self: inout[Self]) -> None:
         if self.stdout is not None:
@@ -489,7 +495,12 @@ class Popen(Child[BinaryIO]):
         start_new_session: bool = False,
     ) -> None:
         started = launched(args, stdin, stdout, stderr, shell, cwd, env, start_new_session)
-        super().__init__(started, byte_writer(), byte_reader(1), byte_reader(2))
+        try:
+            writer, reader, errors = byte_writer(), byte_reader(1), byte_reader(2)
+        except OSError:
+            ttw__native_fs_proc_undo(started.pid)
+            raise
+        super().__init__(started, writer, reader, errors)
 
     def communicate(self: inout[Self], input: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:
         only = self.ttw__only_read(timeout)
@@ -523,7 +534,12 @@ class PopenText(Child[TextIO]):
         text: bool = True,
     ) -> None:
         started = launched(args, stdin, stdout, stderr, shell, cwd, env, start_new_session)
-        super().__init__(started, text_writer(), text_reader(1), text_reader(2))
+        try:
+            writer, reader, errors = text_writer(), text_reader(1), text_reader(2)
+        except OSError:
+            ttw__native_fs_proc_undo(started.pid)
+            raise
+        super().__init__(started, writer, reader, errors)
 
     def communicate(self: inout[Self], input: str | None = None, timeout: float | None = None) -> tuple[str, str]:
         only = self.ttw__only_read(timeout)

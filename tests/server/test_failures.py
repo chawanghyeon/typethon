@@ -92,6 +92,8 @@ def written(folder: Path) -> None:
 def asked(folder: Path) -> None:
     done = subprocess.run(["cat"], input="x" * 100000, capture_output=True, text=True)
     print(len(done.stdout), done.returncode)
+    with subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as talked:
+        print(len(talked.communicate(b"y" * 100000)[0]), talked.returncode)
     conn = sqlite3.connect(folder / "a.db")
     conn.execute("create table t (n integer, s text)")
     conn.execute("insert into t values (?, ?)", (1, "a"))
@@ -191,14 +193,19 @@ def test_a_call_of_the_system_that_fails_ends_in_an_exception_or_a_panic(name: s
     flags = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-include", str(tmp_path / "fault.h")]
     exe = tmp_path / name
     driver.compile_c(program_c(PROGRAMS[name]), exe.with_suffix(".c"), flags, exe)
-    broken = []
+    broken: list[object] = []
     for error in ERRORS:
         whole = faulted(exe, -1, error, FAULT_COUNT="1")
         count = int(whole.stderr.splitlines()[-1])
         assert whole.returncode == 0
+        said = set(whole.stdout.splitlines())
         for at in range(0, count, max(1, count // TRIED)):
             done = faulted(exe, at, error)
             ended = done.returncode == 0 or (done.returncode == 101 and "panic" in done.stderr)
             if not ended or "Sanitizer" in done.stderr or "runtime error" in done.stderr:
                 broken.append((error, at, done.returncode, done.stderr[:300]))
+            shown = [line for line in done.stdout.splitlines() if line not in said]
+            wrong = [line for line in shown if not line.endswith(("Error", "Timeout"))]
+            if wrong and done.returncode == 0 and len(done.stderr.splitlines()) == 1:
+                broken.append((error, at, wrong, done.stderr[:300]))
     assert broken == []
