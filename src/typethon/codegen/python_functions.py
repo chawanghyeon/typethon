@@ -1,6 +1,7 @@
 from typethon.codegen.c_definitions import prototype
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.callables import argument_type, block_type, returned
+from typethon.codegen.exports import changing, holds_changing
 from typethon.codegen.python_values import from_python, local_type, to_python
 from typethon.codegen.values import zero
 from typethon.middle.types import NONE, BoxFnT, FnT, Type, diverges, is_copy
@@ -19,11 +20,15 @@ def called_function(t: FnT | BoxFnT) -> str:
     params = "".join(f", {argument_type(p)} a{i}" for i, p in enumerate(sig.params))
     items = [to_python(p, f"&a{i}" if is_copy(p) else f"a{i}") for i, p in enumerate(sig.params)]
     ready = " && ".join(f"(given[{i}] = {item})" for i, item in enumerate(items)) or "true"
+    deep = str(any(map(holds_changing, sig.params))).lower()
+    watched = f"PyObject *held = ok ? tt_py_watched(given, {len(items)}, {deep}) : NULL; ok = held != NULL; "
+    watched = watched if any(map(changing, sig.params)) else ""
+    checked = "if (!tt_py_left_alone(origin, held)) Py_CLEAR(o); " if watched else ""
     failed = "return;" if sig.ret == NONE else f"return {zero(sig.ret)};"
     return (
         f"static {returned(sig.ret)} tt_py_call_{mangle(t)}({ctype(sig)} *self{params}) {{ "
         f"PyObject *origin = (({owner} *)self)->origin, *given[{max(len(items), 1)}] = {{NULL}}; "
-        f"bool ok = {ready}; PyObject *o = tt_py_called(origin, given, {len(items)}, ok); "
+        f"bool ok = {ready}; {watched}PyObject *o = tt_py_called(origin, given, {len(items)}, ok); {checked}"
         f"const tt_py_at at = {{.key = origin}}; {read_result(sig.ret)} "
         f"Py_XDECREF(o); tt_py_pass(); {failed} }}"
     )

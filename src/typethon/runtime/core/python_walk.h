@@ -59,6 +59,7 @@ static PyObject *tt_py_pairs_of(PyObject *o) {
 
 static PyObject *tt_py_items_of(PyObject *o) {
     if (PyByteArray_Check(o)) return PyBytes_FromStringAndSize(PyByteArray_AS_STRING(o), PyByteArray_GET_SIZE(o));
+    if (PyTuple_Check(o)) return Py_NewRef(o);
     if (PyDict_Check(o)) return tt_py_pairs_of(o);
     if (PyList_Check(o)) return PyList_AsTuple(o);
     if (!PyAnySet_Check(o)) return PyTuple_New(0);

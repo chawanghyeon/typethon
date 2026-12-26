@@ -1,9 +1,10 @@
 import ast
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.exports import mirrored, twin_of
+from typethon.codegen.exports import changing, holds_changing, mirrored, twin_of
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_iterators import Kept, Walker
@@ -122,14 +123,29 @@ def cleared(params: list[Param], first: int = 0) -> list[str]:
     return [f"Py_CLEAR(given[{k}]);" for k, p in enumerate(params) if k >= first and p.kind in GATHERED]
 
 
-def arguments(label: str, params: list[Param], held: list[bool], fail: str = LEAVE) -> tuple[list[str], list[str]]:
+def watching(func: Func, held: list[bool], uses: ModuleUses) -> list[int]:
+    if not isinstance(func.ret, IterT) and not uses.calls_python(func):
+        return []
+    read = [k for k, p in enumerate(func.params) if p.mode not in (Mode.INOUT, Mode.OWN) and not held[k]]
+    return [k for k in read if changing(each_given(func.params[k]))]
+
+
+def arguments(
+    label: str, params: list[Param], held: list[bool], fail: str = LEAVE, watched: Sequence[int] = ()
+) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     undo: list[str] = []
     for k, (p, borrowed) in enumerate(zip(params, held, strict=True)):
+        if k in watched:
+            failed = " ".join([*cleared(params, k), *undo, fail])
+            deep = str(holds_changing(p.type)).lower()
+            lines.append(f"PyObject *w{k} = tt_py_watched(&given[{k}], 1, {deep}); if (!w{k}) {{ {failed} }}")
+            undo.append(f"tt_py_unwatch(w{k});")
         lines += conversion(label, p, k, borrowed, " ".join([*cleared(params, k), *undo, fail]))
         lines += [f"Py_CLEAR(given[{k}]);"] if p.kind in GATHERED else []
         undone = f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")])
-        undo.append(f"{undone} Py_DECREF(was{k});" if refilled(p, borrowed) else undone)
+        undone = f"{undone} Py_DECREF(was{k});" if refilled(p, borrowed) else undone
+        undo.append(f"{undone} {undo.pop()}" if k in watched else undone)
     return lines, undo
 
 
@@ -167,16 +183,19 @@ class Call:
     func: Func
     body: Body
     held: list[bool]
+    watched: list[int]
     undo: list[str]
     given: str
 
     def returned(self, unused: str) -> list[str]:
-        params = [*zip(self.func.params, self.held, self.undo, strict=True)]
-        released = [undo for p, held, undo in params if p.mode != Mode.OWN and not refilled(p, held)]
-        changed = [(k, p) for k, (p, held, _) in enumerate(params) if refilled(p, held)]
-        if not changed:
+        params = self.func.params
+        changed = [(k, p) for k, p in enumerate(params) if refilled(p, self.held[k])]
+        late = [*(k for k, _ in changed), *self.watched]
+        released = [self.undo[k] for k, p in enumerate(params) if p.mode != Mode.OWN and k not in late]
+        if not late:
             return [self.given, *released, "if (tt_unwinding) return tt_py_raise();"]
         writes = [
+            *(f"tt_py_unread(&at{k}, w{k})" for k in self.watched),
             *(f"tt_py_untouched(&at{k}, {snapshot(p, k)}, was{k})" for k, p in changed),
             *(refill(p, k) for k, p in changed),
         ]
@@ -186,7 +205,7 @@ class Call:
             "bool raised = tt_unwinding || PyErr_Occurred();",
             "tt_py_held held = tt_py_caught();",
             f"bool written = {' && '.join(writes)};",
-            *(self.undo[k] for k, _ in changed),
+            *(self.undo[k] for k in late),
             f"if (!written) {{ {unused}return tt_py_unwritten(held); }}",
             "if (raised) { tt_py_unhold(held); return NULL; }",
         ]
@@ -298,7 +317,8 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         lends(p, ref) and not (entry.by_value and k < self)
         for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
     ]
-    converted, undo = arguments(func.name, func.params, held, entry.fail)
+    watched = watching(func, held, uses)
+    converted, undo = arguments(func.name, func.params, held, entry.fail, watched)
     taken, given = uses.around([func.name])
     args = ", ".join(
         passed_argument(p, k, ref and not borrowed)
@@ -308,12 +328,13 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     iterator = None
     if isinstance(func.ret, IterT):
         kept = [
-            Kept(p, k, borrowed, ref) for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
+            Kept(p, k, borrowed, ref, k in watched)
+            for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
         ]
         iterator = Walker(func, kept)
     called = [
         call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
-        *Call(func, body, held, undo, given).outcome(entry.result),
+        *Call(func, body, held, watched, undo, given).outcome(entry.result),
     ]
     lines = [
         iterator.declared(given) + entry.head if iterator else entry.head,

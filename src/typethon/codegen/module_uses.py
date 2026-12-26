@@ -1,18 +1,27 @@
 from collections.abc import Iterable
 
-from typethon.middle.program import INIT, Program
+from typethon.middle.program import INIT, Func, Program
+from typethon.middle.special import reached_types
+from typethon.middle.types import BoxFnT, FnT
 from typethon.mir.body import Body
 from typethon.mir.summaries import Summaries
 
 
 class ModuleUses:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
+        self.classes = prog.classes
+        self.values = {d.name: d.ty for body in bodies if body.name == INIT for d in body.locals}
         self.summaries = Summaries(prog, bodies) if INIT in prog.funcs else None
         changed = set() if self.summaries is None else self.summaries.changed
         self.numbers = {name: number for number, name in enumerate(sorted(changed))}
 
     def declared(self) -> list[str]:
         return [f"static Py_ssize_t tt_py_used[{len(self.numbers)}];"] if self.numbers else []
+
+    def calls_python(self, func: Func) -> bool:
+        read = self.summaries.union([func.name]).reads if self.summaries else set()
+        held = [*(p.type for p in func.params), *(self.values[name] for name in read if name in self.values)]
+        return any(isinstance(part, FnT | BoxFnT) for t in held for part in reached_types(self.classes, t))
 
     def around(self, functions: Iterable[str]) -> tuple[str, str]:
         if self.summaries is None:

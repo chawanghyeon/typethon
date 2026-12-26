@@ -348,6 +348,7 @@ class PythonClass:
         slots = {
             "tp_new": f"tt_py_new_{m}",
             "tp_dealloc": f"tt_py_dealloc_{m}",
+            "tp_free": "tt_py_memory",
             "tp_doc": text_signature(self.type.name, [], params),
             "tp_getset": f"tt_py_fields_{m}",
             "tp_methods": f"tt_py_methods_{m}",

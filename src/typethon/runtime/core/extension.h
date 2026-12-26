@@ -168,10 +168,16 @@ typedef struct tt_py_at {
     bool or_none;
 } tt_py_at;
 
-static PyObject *tt_py_result_of(PyObject *called) {
+static PyObject *tt_py_name_of(PyObject *called) {
     PyObject *name = PyObject_GetAttrString(called, "__qualname__");
     if (!name) PyErr_Clear();
-    PyObject *where = PyUnicode_FromFormat(name ? "result of %S()" : "result of %R", name ? name : called);
+    PyObject *shown = PyUnicode_FromFormat(name ? "%S()" : "%R", name ? name : called);
+    Py_XDECREF(name);
+    return shown;
+}
+
+static PyObject *tt_py_result_of(PyObject *called) {
+    PyObject *name = tt_py_name_of(called), *where = name ? PyUnicode_FromFormat("result of %U", name) : NULL;
     Py_XDECREF(name);
     return where;
 }
@@ -318,13 +324,17 @@ static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
     return 1;
 }
 
+static void tt_py_moved(const tt_py_at *at, const char *why) {
+    PyObject *where = tt_py_where(at);
+    if (where)
+        PyErr_Format(PyExc_RuntimeError, "Python code changed %U during the call, which %s; "
+                     "change it before or after the call", where, why);
+    Py_XDECREF(where);
+}
+
 static bool tt_py_untouched(const tt_py_at *at, PyObject *now, PyObject *was) {
     bool same = now && tt_py_same_items(now, was);
-    PyObject *where = now && !same ? tt_py_where(at) : NULL;
-    if (where)
-        PyErr_Format(PyExc_RuntimeError, "Python code changed %U during the call, which changes it too; "
-                     "change it before or after the call", where);
-    Py_XDECREF(where);
+    if (now && !same) tt_py_moved(at, "changes it too");
     Py_XDECREF(now);
     return same;
 }
@@ -385,6 +395,79 @@ static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *t
     return tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
 }
 
+static void tt_py_memory(void *o) { PyObject_Free(o); }
+
+static bool tt_py_ours(PyObject *o) { return Py_TYPE(o)->tp_free == tt_py_memory; }
+
+static bool tt_py_watch(PyObject *held, PyObject *o, bool deep) {
+    bool ours = tt_py_ours(o), holds = PyList_Check(o) || PyTuple_Check(o) || PyDict_Check(o);
+    if (!ours && !holds && !PyAnySet_Check(o) && !PyByteArray_Check(o)) return true;
+    if (ours && !tt_py_borrow((tt_py_object *)o, false)) return false;
+    PyObject *items = ours ? Py_NewRef(Py_None) : tt_py_items_of(o), *pair = items ? PyTuple_Pack(2, o, items) : NULL;
+    bool ok = pair && PyList_Append(held, pair) == 0;
+    Py_XDECREF(pair);
+    if (ours && !ok) tt_py_release((tt_py_object *)o);
+    if (ok && deep && holds) {
+        ok = Py_EnterRecursiveCall(" while reading an argument") == 0;
+        for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(items); i++)
+            ok = tt_py_watch(held, PyTuple_GET_ITEM(items, i), true);
+        Py_LeaveRecursiveCall();
+    }
+    Py_XDECREF(items);
+    return ok;
+}
+
+static void tt_py_unwatch(PyObject *held) {
+    tt_py_walk w = held ? tt_py_walk_of(held) : (tt_py_walk){.failed = true};
+    while (tt_py_next_item(&w)) {
+        PyObject *o = PyTuple_GET_ITEM(w.item, 0);
+        if (tt_py_ours(o)) tt_py_release((tt_py_object *)o);
+    }
+    Py_XDECREF(held);
+}
+
+static PyObject *tt_py_watched(PyObject *const *given, size_t n, bool deep) {
+    PyObject *held = PyList_New(0);
+    bool ok = held != NULL;
+    for (size_t k = 0; ok && k < n; k++) ok = !given[k] || tt_py_watch(held, given[k], deep);
+    if (ok) return held;
+    tt_py_unwatch(held);
+    return NULL;
+}
+
+static bool tt_py_unmoved(PyObject *held) {
+    bool same = true;
+    tt_py_walk w = tt_py_walk_of(held);
+    while (same && tt_py_next_item(&w)) {
+        PyObject *o = PyTuple_GET_ITEM(w.item, 0), *now = tt_py_ours(o) ? NULL : tt_py_items_of(o);
+        same = tt_py_ours(o) || (now && tt_py_same_items(now, PyTuple_GET_ITEM(w.item, 1)));
+        Py_XDECREF(now);
+    }
+    tt_py_walk_stop(&w);
+    return same;
+}
+
+static bool tt_py_unread(const tt_py_at *at, PyObject *held) {
+    bool same = tt_py_unmoved(held);
+    if (!same && !PyErr_Occurred()) tt_py_moved(at, "reads a copy of it");
+    return same;
+}
+
+static bool tt_py_left_alone(PyObject *callee, PyObject *held) {
+    if (!held) return true;
+    tt_py_held raised = tt_py_hold();
+    bool same = tt_py_unmoved(held);
+    tt_py_unwatch(held);
+    PyObject *name = same || PyErr_Occurred() ? NULL : tt_py_name_of(callee);
+    if (name)
+        PyErr_Format(PyExc_RuntimeError, "%U changed what the module gave it, which is a copy; "
+                     "return the changed value instead", name);
+    Py_XDECREF(name);
+    if (same) tt_py_unhold(raised);
+    else tt_py_unwritten(raised);
+    return same;
+}
+
 static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
     tt_py_object *o = (tt_py_object *)PyObject_Malloc(size);
     if (!o) return (tt_py_object *)PyErr_NoMemory();
@@ -412,7 +495,7 @@ static PyObject *tt_py_returned(PyObject *last) {
 
 static void tt_py_free(PyObject *o) {
     PyTypeObject *type = Py_TYPE(o);
-    PyObject_Free(o);
+    tt_py_memory(o);
     Py_DECREF(type);
 }
 

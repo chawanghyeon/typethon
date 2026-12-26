@@ -14,6 +14,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     STR,
     BoxFnT,
@@ -64,6 +65,14 @@ def function_given(t: Type) -> Type | None:
     if isinstance(t, FnT | BoxFnT):
         return t
     return next(filter(None, map(function_given, components(t))), None)
+
+
+def changing(t: Type) -> bool:
+    return t == JSONV or (not immutable(t) and not isinstance(t, FnT | BoxFnT))
+
+
+def holds_changing(t: Type) -> bool:
+    return t == JSONV or any(changing(part) or holds_changing(part) for part in components(t))
 
 
 def reject_contracts(sig: FnT, node: ast.AST) -> None:

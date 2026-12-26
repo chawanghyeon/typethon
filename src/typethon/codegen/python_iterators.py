@@ -15,7 +15,7 @@ def handed(t: Type, place: str) -> str:
     return f"made = {to_python(t, place)}; {unused}"
 
 
-def stepped(made: IterT, m: str) -> str:
+def stepped(made: IterT, m: str, unread: str) -> str:
     last = (
         "" if made.result == NONE else f"else if (done) {{ {handed(made.result, '&w->g._0')} w->g.state = {DONE}; }} "
     )
@@ -24,7 +24,7 @@ def stepped(made: IterT, m: str) -> str:
         f"{ctype(made.item)} item = {resume_function(made)}(&w->g, false); bool done = tt_unwinding || w->g.state < 0; "
         "if (tt_unwinding) tt_py_raise(); "
         f"{last}else if (!done) {{ {handed(made.item, '&item')} }} w->running = false; "
-        "if (!done) return made; tt_py_held held = tt_py_hold(); "
+        f"if (!done) return made; {unread}tt_py_held held = tt_py_hold(); "
         f"tt_py_walked_{m}(w); tt_py_unhold(held); return tt_py_returned(made);"
     )
 
@@ -69,9 +69,9 @@ def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
     ]
 
 
-def generator_steps(made: IterT, m: str) -> list[str]:
+def generator_steps(made: IterT, m: str, unread: str = "") -> list[str]:
     methods = f"{{Py_tp_methods, (void *)tt_py_walk_methods_{m}}}, "
-    return [*closing(made, m), *walker_steps(m, stepped(made, m), left(made), methods)]
+    return [*closing(made, m), *walker_steps(m, stepped(made, m, unread), left(made), methods)]
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,7 @@ class Kept:
     number: int
     held: bool
     ref: bool
+    watched: bool
 
     @property
     def local(self) -> str:
@@ -90,19 +91,26 @@ class Kept:
         return f"w->{self.local}" if self.held or self.ref else self.local
 
     def declared(self) -> str:
-        return f"{'tt_py_object *' if self.held else local_type(self.param.type) + ' '}{self.local};"
+        watch = f" PyObject *w{self.number};" if self.watched else ""
+        return f"{'tt_py_object *' if self.held else local_type(self.param.type) + ' '}{self.local};{watch}"
 
     def stored(self) -> str:
         value = f"(tt_py_object *)Py_NewRef((PyObject *){self.local})" if self.held else self.local
         shared = f" Py_INCREF({self.place}.origin);" if isinstance(self.param.type, FnT) else ""
-        return f"{self.place} = {value};{shared}"
+        watch = f" w->w{self.number} = w{self.number};" if self.watched else ""
+        return f"{self.place} = {value};{shared}{watch}"
 
     def released(self) -> str:
         if self.held:
             return f"tt_py_release({self.place}); Py_CLEAR({self.place});"
         if isinstance(self.param.type, FnT):
             return f"Py_CLEAR({self.place}.origin);"
-        return dropped([(self.param.type, f"&{self.place}")])
+        watch = f" tt_py_unwatch(w->w{self.number});" if self.watched else ""
+        return dropped([(self.param.type, f"&{self.place}")]) + watch
+
+    def unread(self, label: str) -> str:
+        at = f'&(const tt_py_at){{.fn = "{label}", .name = "{self.param.name}"}}'
+        return f"if (!PyErr_Occurred() && !tt_py_unread({at}, w->w{self.number})) Py_CLEAR(made); "
 
     def passed(self) -> str:
         t = self.param.type
@@ -132,7 +140,7 @@ class Walker:
             f"static PyTypeObject *tt_py_walker_{m};",
             f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; w->owner = false; "
             f"{returned} {freed} }}",
-            *generator_steps(made, m),
+            *generator_steps(made, m, "".join(k.unread(self.func.name) for k in kept if k.watched)),
         ]
         return "\n".join(lines) + "\n"
 

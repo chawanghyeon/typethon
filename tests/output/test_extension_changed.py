@@ -111,6 +111,206 @@ def test_an_object_that_python_changes_during_a_call_is_not_overwritten(tmp_path
     ]
 
 
+LENT = """from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Item:
+    count: int
+    tags: list[str]
+
+
+def run(f: Callable[[list[int]], None]) -> list[int]:
+    xs = [3, 1, 2]
+    f(xs)
+    return xs
+
+
+def rows(f: Callable[[list[list[int]]], int]) -> int:
+    return f([[1], [2]])
+
+
+def table(f: Callable[[dict[str, list[int]], set[int], bytearray], int]) -> int:
+    return f({"a": [1]}, {1}, bytearray(b"a"))
+
+
+def item(f: Callable[[Item], int]) -> int:
+    return f(Item(1, ["a"]))
+
+
+def items(f: Callable[[list[Item]], Item]) -> int:
+    return f([Item(1, ["a"]), Item(2, [])]).count
+
+
+def anything(f: Callable[[Any], int]) -> int:
+    x: Any = {"a": [1]}
+    return f(x)
+
+
+def caught(f: Callable[[list[int]], int]) -> str:
+    try:
+        return str(f([1]))
+    except RuntimeError as e:
+        return f"caught {e}"
+
+
+def each(xs: list[int], f: Callable[[int], None]) -> int:
+    total = 0
+    for x in xs:
+        f(x)
+        total += x
+    return total
+
+
+def deep(xs: list[Item], f: Callable[[int], None]) -> int:
+    f(1)
+    return sum(x.count for x in xs)
+
+
+def packed(f: Callable[[int], None], *xs: list[int]) -> int:
+    f(1)
+    return len(xs)
+
+
+def gen(xs: list[int]) -> Iterator[int]:
+    for x in xs:
+        yield x
+
+
+class Held:
+    def __init__(self, f: own[Callable[[int], None]]) -> None:
+        self.f: Callable[[int], None] = f
+
+    def go(self, xs: list[int]) -> int:
+        self.f(1)
+        return len(xs)
+
+
+class Tally:
+    def __init__(self) -> None:
+        self.n: int = 0
+
+    def __call__(self: inout[Self], x: int) -> None:
+        self.n += x
+"""
+
+READING = """import mod
+
+
+def shown(label, call, *given):
+    try:
+        said = call(*given)
+    except Exception as e:
+        said = f"{type(e).__name__} {e} {e.__context__!r}"
+    print(label, said)
+
+
+def raising(xs):
+    xs.append(1)
+    raise KeyError(3)
+
+
+def count(item):
+    item.count += 1
+    return 5
+
+
+shown("sort", mod.run, list.sort)
+shown("read", mod.run, lambda xs: None)
+shown("raise", mod.run, raising)
+shown("caught", mod.caught, lambda xs: xs.append(1) or 1)
+shown("row", mod.rows, lambda rows: rows[0].append(4) or 1)
+shown("rows", mod.rows, lambda rows: len(rows[0]))
+shown("dict", mod.table, lambda d, s, b: d.update(x=[1]) or 1)
+shown("dict value", mod.table, lambda d, s, b: d["a"].append(1) or 1)
+shown("set", mod.table, lambda d, s, b: s.add(9) or 1)
+shown("bytearray", mod.table, lambda d, s, b: b.append(9) or 1)
+shown("table", mod.table, lambda d, s, b: len(d) + len(s) + len(b))
+shown("item", mod.item, count)
+kept = []
+shown("item kept", mod.item, lambda item: kept.append(item) or item.count)
+print(count(kept[0]), kept)
+shown("popped", mod.items, lambda items: items.pop())
+shown("item of a list", mod.items, lambda items: items[count(items[0])])
+shown("items", mod.items, lambda items: items[1])
+shown("any", mod.anything, lambda a: a["a"].append(1) or 1)
+shown("anything", mod.anything, lambda a: a["a"][0])
+xs = [1, 2]
+shown("each", mod.each, xs, lambda n: xs.append(n) if n == 1 else None)
+print(xs)
+shown("each", mod.each, xs, lambda n: None)
+items = [mod.Item(1, [])]
+shown("longer", mod.deep, items, lambda n: items.append(mod.Item(n, [])))
+shown("counted", mod.deep, items, lambda n: count(items[0]))
+shown("deep", mod.deep, items, lambda n: None)
+print(count(items[0]), items)
+shown("packed", mod.packed, xs.append, xs, [2])
+shown("held", mod.Held(xs.append).go, xs)
+shown("holding", mod.Held(lambda n: None).go, xs)
+steps = mod.gen(xs)
+xs.append(8)
+shown("changed", list, steps)
+shown("steps", list, mod.gen(xs))
+steps = mod.gen(xs)
+print(next(steps))
+xs.append(9)
+steps.close()
+tally = mod.Tally()
+shown("tally", mod.each, [1, 2], tally)
+print(tally.n)
+"""
+
+COPY = "changed what the module gave it, which is a copy; return the changed value instead"
+READ = "during the call, which reads a copy of it; change it before or after the call"
+
+
+def test_a_callable_that_changes_what_it_was_given_raises(tmp_path: Path) -> None:
+    assert module_output(LENT, READING, tmp_path).splitlines() == [
+        f"sort RuntimeError list.sort() {COPY} None",
+        "read [3, 1, 2]",
+        f"raise RuntimeError raising() {COPY} KeyError(3)",
+        f"caught caught <lambda>() {COPY}",
+        f"row RuntimeError <lambda>() {COPY} None",
+        "rows 1",
+        f"dict RuntimeError <lambda>() {COPY} None",
+        f"dict value RuntimeError <lambda>() {COPY} None",
+        f"set RuntimeError <lambda>() {COPY} None",
+        f"bytearray RuntimeError <lambda>() {COPY} None",
+        "table 3",
+        "item RuntimeError Already borrowed None",
+        "item kept 1",
+        "5 [Item(count=2, tags=['a'])]",
+        f"popped RuntimeError <lambda>() {COPY} None",
+        "item of a list RuntimeError Already borrowed None",
+        "items 2",
+        f"any RuntimeError <lambda>() {COPY} None",
+        "anything 1",
+        f"each RuntimeError Python code changed each() argument 'xs' {READ} None",
+        "[1, 2, 1]",
+        "each 4",
+        f"longer RuntimeError Python code changed deep() argument 'xs' {READ} None",
+        "counted RuntimeError Already borrowed None",
+        "deep 2",
+        "5 [Item(count=2, tags=[]), Item(count=1, tags=[])]",
+        f"packed RuntimeError Python code changed packed() argument 'xs' {READ} None",
+        f"held RuntimeError Python code changed Held.go() argument 'xs' {READ} None",
+        "holding 5",
+        f"changed RuntimeError Python code changed gen() argument 'xs' {READ} None",
+        "steps [1, 2, 1, 1, 1, 8]",
+        "1",
+        "tally 3",
+        "3",
+    ]
+
+
+def test_what_was_lent_to_a_callable_is_released(tmp_path: Path) -> None:
+    assert sanitized_lines(LENT, READING, tmp_path)[-1] == "3"
+
+
 IN_PLACE = """from typethon import inout
 
 
