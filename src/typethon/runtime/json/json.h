@@ -592,7 +592,7 @@ static bool tt_json_parse_into(tt_str *text, tt_json_doc *doc, bool python, int 
     p.s = doc->text = text->ptr;
     p.n = doc->text_len = text->len;
     p.limit = limit;
-    if (python && p.n >= 3 && memcmp(p.s, "\xEF\xBB\xBF", 3) == 0) {
+    if (python && !into && p.n >= 3 && memcmp(p.s, "\xEF\xBB\xBF", 3) == 0) {
         p.s = doc->text = text->ptr + 3;
         p.n = doc->text_len = text->len - 3;
     }
