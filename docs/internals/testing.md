@@ -81,6 +81,7 @@ uv run python bench/run.py --write json_read regex_find
 uv run python bench/web.py --seconds 3
 uv run python tests/fuzz --count 1000
 uv run python tests/fuzz --wild --count 1000
+uv run python tests/fuzz --parsers --count 20000
 ```
 
 `bench/web.py` measures one FastAPI file, `bench/web/app.py` by default, as a typethon server and as FastAPI under
@@ -104,7 +105,11 @@ reaches. `tests/repo/test_declared_headers.py` fails when the compiler decides b
 a header, and when a header or a native uses a name of a header that its `needs` or `includes` do not lead to.
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
-still allocated at exit. `tests/fuzz` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
+still allocated at exit. `tests/fuzz/parsers.py` gives damaged texts, archives and encoded bytes, which
+`tests/fuzz/inputs.py` makes from good samples, to the programs of `tests/fuzz/readers`, which read each with a parser of a
+library, and compares every value and every error with CPython's; it lists each difference that is allowed.
+`tests/server/test_damaged.py` sends damaged requests to a server and damaged answers to the HTTP clients, which must end without
+a report of the sanitizers. `tests/fuzz` also generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
  generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`
 blocks that catch an exception raised at a random point: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random,

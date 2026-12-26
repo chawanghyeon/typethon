@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fuzz.modern import Modern
+from fuzz.parsers import compare_all
 from support.native import GUARD, PANIC, run_cpython, run_native
 
 from typethon import driver
@@ -816,7 +817,10 @@ def main() -> int:
     parser.add_argument(
         "--kind", choices=["mixed", "classic", "modern"], default="mixed", help="even seeds are classic"
     )
+    parser.add_argument("--parsers", action="store_true", help="give damaged texts and files to the parsers instead")
     args = parser.parse_args()
+    if args.parsers:
+        return compare_all(args.seed, args.count)
     run = check_wild if args.wild else check
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
