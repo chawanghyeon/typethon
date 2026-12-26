@@ -99,6 +99,6 @@ static int64_t tt_child_code(tt_sync *h, int line) { return tt_child_of(h)->code
 
 static int64_t tt_child_pid(tt_sync *h, int line) { return tt_child_of(h)->pid; }
 
-static void tt_child_signal(tt_sync *h, int64_t sig, int line) {
-    if (kill(tt_child_of(h)->pid, (int)sig) != 0) tt_raise_os(errno, NULL, line);
+static void tt_child_signal(tt_sync *h, int sig, int line) {
+    if (kill(tt_child_of(h)->pid, sig) != 0) tt_raise_os(errno, NULL, line);
 }

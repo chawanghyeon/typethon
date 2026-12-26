@@ -1,4 +1,5 @@
 from typethon.libraries.asyncio.prelude import SYNC_HANDLE
+from typethon.middle.limits import AS_INT
 from typethon.middle.natives import Signatures
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR
 
@@ -16,7 +17,7 @@ SPAWNING: Signatures = {
     "child_done": ((H,), BOOL),
     "child_code": ((H,), INT),
     "child_pid": ((H,), INT),
-    "child_signal": ((H, INT), NONE),
+    "child_signal": ((H, AS_INT), NONE),
 }
 LOOP, PROCESS = "AsyncioLoop", "AsyncioProcess"
 MODES = {"PIPE": -1, "STDOUT": -2, "DEVNULL": -3}

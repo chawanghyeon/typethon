@@ -7,6 +7,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
 from typethon.middle.format_spec import FormatField
+from typethon.middle.limits import Limit
 from typethon.middle.types import (
     FLOAT,
     INFERRED,
@@ -496,6 +497,7 @@ class Extern:
 @dataclass(frozen=True)
 class Inline:
     c: str
+    limits: tuple[Limit | None, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+from typethon.middle.limits import AS_INT
 from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, EXCEPTION, INT, NONE, STR, ClassT, CoroT
 
@@ -20,13 +21,13 @@ SIGNATURES: dict[str, Signatures] = {
         "errors": ((REQUEST,), STR),
         "body_json": ((REQUEST,), STR),
         "invalid": ((REQUEST,), NONE),
-        "http_response": ((REQUEST, INT, STR, STR), NONE),
+        "http_response": ((REQUEST, AS_INT, STR, STR), NONE),
         "server_error": ((REQUEST, EXCEPTION), NONE),
         "part": ((REQUEST, INT), STR),
         "port": ((REQUEST,), INT),
         "pairs": ((REQUEST, INT), INT),
         "pair": ((REQUEST, INT, INT, BOOL), STR),
-        "phrase": ((INT,), STR),
+        "phrase": ((AS_INT,), STR),
         "answered": ((REQUEST,), BOOL),
         "touch": ((ClassT("WebSession"),), NONE),
         "touched": ((REQUEST,), BOOL),

@@ -457,11 +457,7 @@ static void tt_dial_named(void *owner) {
     tt_dial_next(d);
 }
 
-static void tt_wire_connect(tt_sync *h, tt_str *host, int64_t port, int line) {
-    if (port < 0 || port > 65535) {
-        tt_raise(TT_OVERFLOW_ERROR, "connect(): port must be 0-65535.", line);
-        return;
-    }
+static void tt_wire_connect(tt_sync *h, tt_str *host, uint16_t port, int line) {
     tt_wire *w = tt_wire_new(h->obj);
     tt_dial *d = tt_alloc(sizeof(tt_dial));
     *d = (tt_dial){.wire = w, .fd = -1, .same = true, .names = {.ready = tt_dial_named, .owner = d}};

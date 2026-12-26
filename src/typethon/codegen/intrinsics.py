@@ -3,6 +3,7 @@ from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle, printed_name
 from typethon.codegen.coroutines import ASYNC_INTRINSICS
+from typethon.codegen.error_codes import error_code
 from typethon.codegen.exceptions import EXCEPTION_RENDERS
 from typethon.codegen.values import duplicate, live_entry
 from typethon.middle.conversions import (
@@ -13,6 +14,7 @@ from typethon.middle.conversions import (
     shown,
 )
 from typethon.middle.format_spec import FLOAT_TYPES, FormatField
+from typethon.middle.limits import Limit
 from typethon.middle.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.middle.types import (
     BOOL,
@@ -45,6 +47,16 @@ def c_string(s: str | bytes) -> tuple[str, int]:
     data = s if isinstance(s, bytes) else s.encode()
     body = "".join(chr(c) if 32 <= c < 127 and chr(c) not in '"\\?' else f"\\{c:03o}" for c in data)
     return f'"{body}"', len(data)
+
+
+def narrowed(arg: str, limit: Limit | None) -> str:
+    return arg if limit is None else f"({limit.c}){arg}"
+
+
+def beyond_limit(arg: str, limit: Limit, line: int | str) -> str:
+    low, high = constant(limit.low), constant(limit.high)
+    below, above = c_string(limit.below)[0], c_string(limit.above)[0]
+    return f"tt_beyond({arg}, {low}, {high}, {error_code(limit.error)}, {below}, {above}, {line})"
 
 
 def constant(v: object) -> str:

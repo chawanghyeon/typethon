@@ -5,6 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import ANY_METHOD
+from typethon.middle.limits import Limit
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.special import generated_from_fields
@@ -90,8 +91,8 @@ class LibrarySite:
     def local(self, name: str) -> bool:
         return name in self.cx.current().vars
 
-    def template(self, e: ast.Call, c: str) -> None:
-        self.cx.calls[e] = Inline(c)
+    def template(self, e: ast.Call, c: str, limits: tuple[Limit | None, ...] = ()) -> None:
+        self.cx.calls[e] = Inline(c, limits)
 
     def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None:
         self.cx.calls[e] = DerivedFn(name, given, types, self.cx.libraries.derived[name].runs)

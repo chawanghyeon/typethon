@@ -1,4 +1,5 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from itertools import zip_longest
 
 from typethon.codegen import coroutines, unions
 from typethon.codegen.c_names import c_function, c_name, ctype, mangle, printed_name, table_name
@@ -7,9 +8,11 @@ from typethon.codegen.error_codes import error_code, error_test, exception_code,
 from typethon.codegen.exceptions import GROUP_CALLS, KEY_KINDS, make_call
 from typethon.codegen.intrinsics import (
     INTRINSICS,
+    beyond_limit,
     c_string,
     constant,
     format_value,
+    narrowed,
     rendered,
     same_item,
     tuple_fields,
@@ -22,6 +25,7 @@ from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall, Libraries
+from typethon.middle.limits import Limit
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
 from typethon.middle.special import SHOWN_BY, ancestry, runs_user_code
 from typethon.middle.types import (
@@ -569,6 +573,8 @@ class FuncEmitter:
             special(self, term, types, args)
             return
         assert isinstance(term.callee, Intrinsic | FnDef | Inline)
+        if isinstance(term.callee, Inline):
+            self.limited(term, args, term.callee.limits)
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
@@ -610,7 +616,16 @@ class FuncEmitter:
     def native_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Extern)
         self.includes.update(dict.fromkeys(self.libraries.includes.get(term.callee.name, ())))
-        self.finish(term, call_value(term.callee, types, args, term.span.line))
+        limits = self.libraries.limits.get(term.callee.name, ())
+        self.limited(term, args, limits)
+        cut = [narrowed(arg, limit) for arg, limit in zip_longest(args, limits)]
+        self.finish(term, call_value(term.callee, types, cut, term.span.line))
+
+    def limited(self, term: Call, args: Sequence[str], limits: Sequence[Limit | None]) -> None:
+        for arg, limit in zip(args, limits, strict=False):
+            if limit is not None:
+                beyond = beyond_limit(arg, limit, term.span.line)
+                self.emit(f"if ({beyond}) {{ {self.blamed(term)}goto bb{term.unwind}; }}")
 
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
@@ -622,6 +637,7 @@ class FuncEmitter:
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
         self.asked += made.asks
+        self.limited(term, args, made.limits)
         self.unicode |= {"int"} if name == NUMBER and {STR, BYTES} & {*members_of(types[0])} else set()
         self.finish(term, made.call)
 

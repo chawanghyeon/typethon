@@ -35,11 +35,11 @@ static void tt_net_client_drop(tt_net_client *c) {
     tt_free(c);
 }
 
-static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
+static int64_t tt_net_open_client(bool verify, int style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
     int64_t number = ++tt_net_opened;
-    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}, number, NULL};
+    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, style, NULL, {{0}}, tt_net_clients, {{0}}, number, NULL};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
@@ -159,7 +159,7 @@ static void tt_net_run(int64_t handle, int line) {
         if (want == TT_NET_DONE) return;
         struct pollfd probe = {tt_net_fd(r), want == TT_NET_WRITE ? POLLOUT : POLLIN, 0};
         double most = tt_net_patient(r);
-        int ms = most < 0 ? -1 : most > 86400 ? 86400000 : (int)(most * 1000);
+        int ms = most < 0 ? -1 : tt_near_int(ceil(most * 1000));
         int ready = poll(&probe, 1, ms);
         while (ready < 0 && errno == EINTR && !tt_interrupts) ready = poll(&probe, 1, ms);
         if (tt_interrupted(line)) return;

@@ -47,3 +47,14 @@ async def logout(response: Response) -> dict[str, str]:
     response.headers.append("X-Custom", "one")
     response.headers.append("X-Custom", "two")
     return {"message": "bye"}
+
+
+@app.post("/late")
+async def late(response: Response, after: int) -> dict[str, str]:
+    try:
+        response.set_cookie("late", "x", expires=after)
+    except OverflowError as e:
+        return {"overflow": str(e)}
+    except OSError as e:
+        return {"system": str(e)}
+    return {"message": "set"}

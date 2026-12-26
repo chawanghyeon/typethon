@@ -33,12 +33,6 @@ static void tt_sock_allow(int fd, int level, int option) {
     setsockopt(fd, level, option, &yes, sizeof yes);
 }
 
-static bool tt_sock_port_refused(int64_t port, int line) {
-    if (port >= 0 && port <= 65535) return false;
-    tt_raise(TT_OVERFLOW_ERROR, "bind(): port must be 0-65535.", line);
-    return true;
-}
-
 static int tt_sock_unresolved;
 static int tt_sock_unknown;
 
@@ -121,10 +115,10 @@ static tt_bytes tt_fs_sock_aton(tt_str *text, int line) {
     return tt_no_str();
 }
 
-static tt_bytes tt_fs_sock_pton(int64_t family, tt_str *text, int line) {
+static tt_bytes tt_fs_sock_pton(int family, tt_str *text, int line) {
     char packed[16] = {0}, *c = tt_path_cstr(text, line);
     if (!c) return tt_no_str();
-    int known = inet_pton((int)family, c, packed);
+    int known = inet_pton(family, c, packed);
     int err = errno;
     tt_free(c);
     if (known > 0) return tt_bytes_new(packed, family == AF_INET ? 4 : 16);
@@ -133,10 +127,14 @@ static tt_bytes tt_fs_sock_pton(int64_t family, tt_str *text, int line) {
     return tt_no_str();
 }
 
-static tt_str tt_fs_sock_ntop(int64_t family, tt_bytes *packed, int line) {
+static tt_str tt_fs_sock_ntop(int family, tt_bytes *packed, int line) {
     char host[INET6_ADDRSTRLEN];
-    if (inet_ntop((int)family, packed->ptr, host, sizeof host)) return tt_outside_cstr(host, line);
-    tt_raise_os(errno, NULL, line);
+    if (family != AF_INET && family != AF_INET6)
+        tt_raise_said(TT_VALUE_ERROR, line, "unknown address family %d", family);
+    else if (packed->len != (family == AF_INET ? 4 : 16))
+        tt_raise(TT_VALUE_ERROR, "invalid length of packed IP address string", line);
+    else if (inet_ntop(family, packed->ptr, host, sizeof host)) return tt_outside_cstr(host, line);
+    else tt_raise_os(errno, NULL, line);
     return tt_no_str();
 }
 
@@ -145,6 +143,11 @@ static double tt_sock_patience = -1;
 static void tt_fs_sock_limit(double seconds, int line) {
     (void)line;
     tt_sock_patience = seconds;
+}
+
+static double tt_fs_sock_patience(double seconds, int line) {
+    if (tt_seconds_refused(seconds, "Timeout value out of range", line)) return 0;
+    return ceil(seconds * 1e9) / 1e9;
 }
 
 static double tt_fs_sock_timeout(int line) {

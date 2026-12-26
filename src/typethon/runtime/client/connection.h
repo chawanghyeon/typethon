@@ -77,9 +77,9 @@ static tt_socket *tt_socket_over(int fd, int family, int kind, int proto, double
     return s;
 }
 
-static int64_t tt_socket_open(int64_t family, int64_t kind, int64_t proto, int line) {
-    int fd = socket((int)family, (int)kind, (int)proto);
-    if (fd >= 0) return tt_socket_named(tt_socket_over(fd, (int)family, (int)kind, (int)proto, tt_sock_patience));
+static int64_t tt_socket_open(int family, int kind, int proto, int line) {
+    int fd = socket(family, kind, proto);
+    if (fd >= 0) return tt_socket_named(tt_socket_over(fd, family, kind, proto, tt_sock_patience));
     tt_raise_os(errno, NULL, line);
     return 0;
 }
@@ -95,7 +95,7 @@ static double tt_socket_until(tt_socket *s) { return s->limit < 0 ? -1 : tt_sock
 static int tt_socket_wait(int fd, short events, double until, int line) {
     for (;;) {
         double left = until < 0 ? -1 : until - tt_socket_clock();
-        int most = until < 0 || left > 2e6 ? -1 : left <= 0 ? 0 : (int)(left * 1000) + 1;
+        int most = until < 0 || left > 2e6 ? -1 : left <= 0 ? 0 : tt_near_int(left * 1000) + 1;
         struct pollfd ready = {fd, events, 0};
         int came = poll(&ready, 1, most);
         if (came > 0) return 1;
@@ -172,7 +172,7 @@ static int tt_socket_path(tt_socket_place *p, tt_str *path, int line) {
     return 1;
 }
 
-static int tt_socket_placed(tt_socket_place *p, tt_socket *s, tt_str *host, int64_t port, int64_t flow, int64_t scope,
+static int tt_socket_placed(tt_socket_place *p, tt_socket *s, tt_str *host, uint16_t port, uint32_t flow, uint32_t scope,
                             int line) {
     if (s == NULL) return -1;
     int family = s->family;
@@ -190,16 +190,16 @@ static int tt_socket_placed(tt_socket_place *p, tt_socket *s, tt_str *host, int6
     freeaddrinfo(found);
     if (family == AF_INET6) {
         struct sockaddr_in6 *six = (struct sockaddr_in6 *)&p->at;
-        six->sin6_port = htons((uint16_t)port);
-        six->sin6_flowinfo = htonl((uint32_t)flow);
-        if (scope != 0) six->sin6_scope_id = (uint32_t)scope;
+        six->sin6_port = htons(port);
+        six->sin6_flowinfo = htonl(flow);
+        if (scope != 0) six->sin6_scope_id = scope;
     } else {
-        ((struct sockaddr_in *)&p->at)->sin_port = htons((uint16_t)port);
+        ((struct sockaddr_in *)&p->at)->sin_port = htons(port);
     }
     return 1;
 }
 
-static int64_t tt_socket_reach(tt_socket *s, struct sockaddr *to, socklen_t size, int line) {
+static int tt_socket_reach(tt_socket *s, struct sockaddr *to, socklen_t size, int line) {
     if (connect(s->fd, to, size) == 0) return 0;
     int failed = errno;
     if (s->limit == 0 || (failed != EINPROGRESS && failed != EINTR)) return failed;
@@ -210,7 +210,7 @@ static int64_t tt_socket_reach(tt_socket *s, struct sockaddr *to, socklen_t size
     return failed;
 }
 
-static int64_t tt_socket_connect(int64_t id, tt_str *host, int64_t port, int64_t flow, int64_t scope, int line) {
+static int64_t tt_socket_connect(int64_t id, tt_str *host, uint16_t port, uint32_t flow, uint32_t scope, int line) {
     tt_socket_place to = {0};
     tt_socket *s = tt_socket_of(id, line);
     int known = tt_socket_placed(&to, s, host, port, flow, scope, line);
@@ -218,18 +218,18 @@ static int64_t tt_socket_connect(int64_t id, tt_str *host, int64_t port, int64_t
     return known < 0 ? TT_SOCKET_STOPPED : TT_SOCKET_UNKNOWN;
 }
 
-static void tt_socket_fail(int64_t code, int line) {
+static void tt_socket_fail(int code, int line) {
     if (code == TT_SOCKET_LATE) tt_raise(TT_TIMEOUT_ERROR, "timed out", line);
-    else if (code > 0) tt_raise_os((int)code, NULL, line);
+    else if (code > 0) tt_raise_os(code, NULL, line);
 }
 
-static void tt_socket_refused(int64_t code, tt_str *why, int line) {
+static void tt_socket_refused(int code, tt_str *why, int line) {
     tt_text said = {0};
     char head[32];
-    int n = snprintf(head, sizeof head, "[Errno %d] ", (int)code);
+    int n = snprintf(head, sizeof head, "[Errno %d] ", code);
     tt_text_put(&said, head, (size_t)n);
     tt_text_put(&said, why->ptr, (size_t)why->len);
-    tt_raise_text(tt_errno_kind((int)code), &said, said.len, line);
+    tt_raise_text(tt_errno_kind(code), &said, said.len, line);
     tt_raised.key = TT_ERRNO_KEY;
     tt_raised.key_int = code;
 }
@@ -242,7 +242,8 @@ static int64_t tt_socket_dial(tt_str *host, int64_t port, double seconds, int li
     tt_sock_unresolved = getaddrinfo(name, service, &asked, &found);
     tt_free(name);
     if (tt_sock_unresolved) return 0;
-    int64_t made = 0, failed = 0;
+    int64_t made = 0;
+    int failed = 0;
     for (struct addrinfo *to = found; to != NULL && made == 0 && failed != TT_SOCKET_STOPPED; to = to->ai_next) {
         int family = to->ai_family, fd = socket(family, to->ai_socktype, to->ai_protocol);
         failed = errno;
@@ -259,7 +260,7 @@ static int64_t tt_socket_dial(tt_str *host, int64_t port, double seconds, int li
     return made;
 }
 
-static int64_t tt_socket_bind(int64_t id, tt_str *host, int64_t port, int64_t flow, int64_t scope, int line) {
+static int64_t tt_socket_bind(int64_t id, tt_str *host, uint16_t port, uint32_t flow, uint32_t scope, int line) {
     tt_socket_place to = {0};
     tt_socket *s = tt_socket_of(id, line);
     int placed = tt_socket_placed(&to, s, host, port, flow, scope, line);
@@ -267,9 +268,9 @@ static int64_t tt_socket_bind(int64_t id, tt_str *host, int64_t port, int64_t fl
     return placed;
 }
 
-static void tt_socket_listen(int64_t id, int64_t backlog, int line) {
+static void tt_socket_listen(int64_t id, int backlog, int line) {
     tt_socket *s = tt_socket_of(id, line);
-    if (s != NULL && listen(s->fd, (int)backlog) != 0) tt_raise_os(errno, NULL, line);
+    if (s != NULL && listen(s->fd, backlog) != 0) tt_raise_os(errno, NULL, line);
 }
 
 static int64_t tt_socket_accept(int64_t id, int line) {
@@ -312,7 +313,7 @@ static int64_t tt_socket_port(int64_t id, int line) {
     return s == NULL ? 0 : tt_sock_address(&s->seen, shown, sizeof shown);
 }
 
-static tt_bytes tt_socket_recv(int64_t id, int64_t most, int64_t flags, int line) {
+static tt_bytes tt_socket_recv(int64_t id, int64_t most, int flags, int line) {
     tt_socket *s = tt_socket_of(id, line);
     if (s == NULL) return tt_no_str();
     if (s->ssl != NULL && flags != 0) {
@@ -329,7 +330,7 @@ static tt_bytes tt_socket_recv(int64_t id, int64_t most, int64_t flags, int line
     }
     if (size == 0) return tt_no_str();
     char *into = tt_alloc((size_t)size);
-    int got = tt_socket_get(s, into, (int)size, (int)flags, line);
+    int got = tt_socket_get(s, into, (int)size, flags, line);
     tt_bytes given = got > 0 ? tt_bytes_new(into, got) : tt_no_str();
     tt_free(into);
     return given;
@@ -364,25 +365,25 @@ static tt_bytes tt_socket_take(int64_t id, int64_t most, bool whole_line, int li
     return got;
 }
 
-static int64_t tt_socket_send(int64_t id, tt_bytes *data, int64_t flags, bool whole, int line) {
+static int64_t tt_socket_send(int64_t id, tt_bytes *data, int flags, bool whole, int line) {
     tt_socket *s = tt_socket_of(id, line);
     if (s == NULL) return 0;
     double until = tt_socket_until(s);
     int64_t sent = 0;
     do {
-        int took = tt_socket_put(s, data->ptr + sent, data->len - sent, (int)flags, NULL, until, line);
+        int took = tt_socket_put(s, data->ptr + sent, data->len - sent, flags, NULL, until, line);
         if (took < 0) return sent;
         sent += took;
     } while (whole && sent < data->len);
     return sent;
 }
 
-static int64_t tt_socket_post(int64_t id, tt_bytes *data, int64_t flags, tt_str *host, int64_t port, int line) {
+static int64_t tt_socket_post(int64_t id, tt_bytes *data, int flags, tt_str *host, uint16_t port, int line) {
     tt_socket_place to = {0};
     tt_socket *s = tt_socket_of(id, line);
     int known = tt_socket_placed(&to, s, host, port, 0, 0, line);
     if (known <= 0) return TT_SOCKET_UNKNOWN;
-    return tt_socket_put(s, data->ptr, data->len, (int)flags, &to, tt_socket_until(s), line);
+    return tt_socket_put(s, data->ptr, data->len, flags, &to, tt_socket_until(s), line);
 }
 
 static void tt_socket_limit(int64_t id, double seconds, int line) {
@@ -395,24 +396,23 @@ static double tt_socket_patience(int64_t id, int line) {
     return s == NULL ? -1 : s->limit;
 }
 
-static void tt_socket_option(int64_t id, int64_t level, int64_t name, int64_t value, int line) {
-    int given = (int)value;
+static void tt_socket_option(int64_t id, int level, int name, int value, int line) {
     tt_socket *s = tt_socket_of(id, line);
-    if (s == NULL || setsockopt(s->fd, (int)level, (int)name, &given, sizeof given) == 0) return;
+    if (s == NULL || setsockopt(s->fd, level, name, &value, sizeof value) == 0) return;
     tt_raise_os(errno, NULL, line);
 }
 
-static int64_t tt_socket_option_of(int64_t id, int64_t level, int64_t name, int line) {
+static int64_t tt_socket_option_of(int64_t id, int level, int name, int line) {
     int held = 0;
     socklen_t size = sizeof held;
     tt_socket *s = tt_socket_of(id, line);
-    if (s != NULL && getsockopt(s->fd, (int)level, (int)name, &held, &size) != 0) tt_raise_os(errno, NULL, line);
+    if (s != NULL && getsockopt(s->fd, level, name, &held, &size) != 0) tt_raise_os(errno, NULL, line);
     return held;
 }
 
-static void tt_socket_shut(int64_t id, int64_t how, int line) {
+static void tt_socket_shut(int64_t id, int how, int line) {
     tt_socket *s = tt_socket_of(id, line);
-    if (s != NULL && shutdown(s->fd, (int)how) != 0) tt_raise_os(errno, NULL, line);
+    if (s != NULL && shutdown(s->fd, how) != 0) tt_raise_os(errno, NULL, line);
 }
 
 static int64_t tt_socket_trait(int64_t id, int64_t which, int line) {
@@ -474,11 +474,11 @@ static void tt_socket_found(tt_text *all, struct addrinfo *to) {
     tt_text_put(all, "\n", 1);
 }
 
-static tt_str tt_socket_lookup(tt_str *host, bool given, tt_str *service, int64_t family, int64_t kind,
-                               int64_t proto, int64_t flags, int line) {
-    struct addrinfo asked = {.ai_family = (int)family, .ai_socktype = (int)kind}, *found = NULL;
-    asked.ai_protocol = (int)proto;
-    asked.ai_flags = (int)flags;
+static tt_str tt_socket_lookup(tt_str *host, bool given, tt_str *service, int family, int kind,
+                               int proto, int flags, int line) {
+    struct addrinfo asked = {.ai_family = family, .ai_socktype = kind}, *found = NULL;
+    asked.ai_protocol = proto;
+    asked.ai_flags = flags;
     char *name = tt_path_cstr(host, line), *port = name == NULL ? NULL : tt_path_cstr(service, line);
     if (port != NULL) tt_sock_unresolved = getaddrinfo(given ? name : NULL, *port ? port : NULL, &asked, &found);
     tt_free(name);

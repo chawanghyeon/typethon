@@ -161,7 +161,15 @@ static tt_file tt_file_over(FILE *fp, char mode, tt_str name, int line) {
     return (tt_file){0};
 }
 
+static bool tt_file_fd_refused(int64_t fd, int line) {
+    const char *huge = "expected str, bytes or os.PathLike object, not int";
+    if (tt_beyond(fd, INT32_MIN, INT32_MAX, TT_TYPE_ERROR, huge, huge, line)) return true;
+    if (fd < 0) tt_raise(TT_VALUE_ERROR, "negative file descriptor", line);
+    return fd < 0;
+}
+
 static tt_file tt_file_open_fd(int64_t fd, char mode, bool binary, int line) {
+    if (tt_file_fd_refused(fd, line)) return (tt_file){0};
     char digits[24];
     const char *how = tt_updates(mode) ? "r+" : mode == 'r' || mode == 'R' ? "r" : mode == 'a' ? "a" : "w";
     FILE *fp = fdopen((int)fd, how);

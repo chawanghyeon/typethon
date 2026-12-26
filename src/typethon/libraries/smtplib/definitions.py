@@ -7,7 +7,7 @@ from typethon.libraries.email.addresses.definitions import getaddresses, parsead
 from typethon.libraries.email.bodies.definitions import one_ended
 from typethon.libraries.email.coding.definitions import base64_word
 from typethon.libraries.email.definitions import Message, sent_bytes
-from typethon.libraries.socket.definitions import gaierror, getfqdn, gethostbyname, gethostname
+from typethon.libraries.socket.definitions import gaierror, getfqdn, gethostbyname, gethostname, limit_of
 from typethon.libraries.ssl.definitions import CERT_NONE, SSLContext, handshake
 
 LOWER_COMMANDS: int = 0
@@ -185,7 +185,7 @@ class SMTP:
         self.number: int = 0
         self.host: str = ""
         self.default_port: int = port
-        self.timeout: float = -1.0 if timeout is None else float(timeout)
+        self.timeout: float | None = None if timeout is None else float(timeout)
         self.wrapped: bool = False
         self.checks_chain: bool = False
         self.checks_name: bool = False
@@ -244,8 +244,7 @@ class SMTP:
         self.tell("connect: to", f"{(host, port)!r} None")
         self.close()
         self.host = host
-        limit = ttw__native_fs_sock_timeout() if self.timeout == OMITTED else self.timeout
-        number = ttw__native_socket_dial(host, port, limit)
+        number = ttw__native_socket_dial(host, port, limit_of(self.timeout))
         if number == 0:
             raise gaierror(ttw__native_fs_sock_failure())
         self.number = number

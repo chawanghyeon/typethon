@@ -294,10 +294,10 @@ static const char *tt_http_phrase(int status) {
 
 static int tt_http_time(char *out, size_t size, time_t at) {
     static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-    struct tm t;
-    gmtime_r(&at, &t);
-    return snprintf(out, size, "%.3s, %02d %.3s %04d %02d:%02d:%02d GMT", days + t.tm_wday * 3, t.tm_mday,
-                    months + t.tm_mon * 3, t.tm_year + 1900, t.tm_hour, t.tm_min, t.tm_sec);
+    struct tm t = {0};
+    if (!gmtime_r(&at, &t)) return 0;
+    return snprintf(out, size, "%.3s, %02d %.3s %04lld %02d:%02d:%02d GMT", days + t.tm_wday * 3, t.tm_mday,
+                    months + t.tm_mon * 3, (long long)t.tm_year + 1900, t.tm_hour, t.tm_min, t.tm_sec);
 }
 
 static const char *tt_http_date(void) {

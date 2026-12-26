@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
+from typethon.middle.limits import Limit
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.typed_keys import TypedDecl
@@ -76,7 +77,7 @@ class Site(Protocol):
 
     def local(self, name: str) -> bool: ...
 
-    def template(self, e: ast.Call, c: str) -> None: ...
+    def template(self, e: ast.Call, c: str, limits: tuple[Limit | None, ...] = ()) -> None: ...
 
     def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None: ...
 
@@ -147,6 +148,7 @@ class CText:
     includes: tuple[str, ...] = ()
     asks: tuple[object, ...] = ()
     helpers: tuple[str, ...] = ()
+    limits: tuple[Limit | None, ...] = ()
 
 
 def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, str], taken: str) -> Type:
@@ -627,6 +629,10 @@ class Libraries:
     @cached_property
     def includes(self) -> Mapping[str, tuple[str, ...]]:
         return {native.c: native.includes for overloads in self.natives.values() for native in overloads}
+
+    @cached_property
+    def limits(self) -> Mapping[str, tuple[Limit | None, ...]]:
+        return {native.c: native.limits for overloads in self.natives.values() for native in overloads}
 
     @cached_property
     def derived(self) -> Mapping[str, Derived]:

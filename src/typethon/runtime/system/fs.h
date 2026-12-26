@@ -126,10 +126,10 @@ static bool tt_fs_same(tt_str *a, tt_str *b, int line) {
     return same;
 }
 
-static bool tt_fs_access(tt_str *path, int64_t mode, int line) {
+static bool tt_fs_access(tt_str *path, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return false;
-    bool ok = access(c, (int)mode) == 0;
+    bool ok = access(c, mode) == 0;
     tt_free(c);
     return ok;
 }
@@ -229,10 +229,10 @@ static tt_str tt_fs_readlink(tt_str *path, int line) {
     return tt_outside_str(buf, (int64_t)n, line);
 }
 
-static void tt_fs_mkdir(tt_str *path, int64_t mode, int line) {
+static void tt_fs_mkdir(tt_str *path, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
-    int r = mkdir(c, (mode_t)mode);
+    int r = mkdir(c, mode);
     int err = errno;
     tt_free(c);
     tt_fs_check(r, err, path, line);
@@ -256,34 +256,27 @@ static void tt_fs_unlink(tt_str *path, int line) {
     tt_fs_check(r, err, path, line);
 }
 
-static void tt_fs_chmod(tt_str *path, int64_t mode, int line) {
+static void tt_fs_chmod(tt_str *path, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
-    int r = chmod(c, (mode_t)mode);
+    int r = chmod(c, mode);
     int err = errno;
     tt_free(c);
     tt_fs_check(r, err, path, line);
 }
 
-static bool tt_fs_id_refused(int64_t id, bool user, int line) {
-    if (id >= -1 && id <= (int64_t)UINT32_MAX) return false;
-    tt_raise(TT_OVERFLOW_ERROR, user ? "uid is less than minimum" : "gid is less than minimum", line);
-    return true;
-}
-
-static void tt_fs_chown(tt_str *path, int64_t user, int64_t group, int line) {
-    if (tt_fs_id_refused(user, true, line) || tt_fs_id_refused(group, false, line)) return;
+static void tt_fs_chown(tt_str *path, uid_t user, gid_t group, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
-    int failed = chown(c, (uid_t)user, (gid_t)group);
+    int failed = chown(c, user, group);
     int why = errno;
     tt_free(c);
     tt_fs_check(failed, why, path, line);
 }
 
-static int64_t tt_fs_terminal(int64_t fd, int line) {
+static int64_t tt_fs_terminal(int fd, int line) {
     struct winsize size;
-    if (ioctl((int)fd, TIOCGWINSZ, &size) == 0) return (int64_t)size.ws_col * 65536 + size.ws_row;
+    if (ioctl(fd, TIOCGWINSZ, &size) == 0) return (int64_t)size.ws_col * 65536 + size.ws_row;
     tt_raise_os(errno, NULL, line);
     return 0;
 }
@@ -306,18 +299,18 @@ static void tt_fs_symlink(tt_str *target, tt_str *name, int line) { tt_fs_paired
 
 static void tt_fs_link(tt_str *target, tt_str *name, int line) { tt_fs_paired(link, target, name, line); }
 
-static void tt_fs_lchmod(tt_str *path, int64_t mode, int line) {
+static void tt_fs_lchmod(tt_str *path, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
-    int r = fchmodat(AT_FDCWD, c, (mode_t)mode, AT_SYMLINK_NOFOLLOW);
+    int r = fchmodat(AT_FDCWD, c, mode, AT_SYMLINK_NOFOLLOW);
     int err = errno;
     tt_free(c);
     tt_fs_check(r, err, path, line);
 }
 
-static tt_str tt_fs_account(int64_t id, bool group, int line) {
-    struct group *held = group ? getgrgid((gid_t)id) : NULL;
-    struct passwd *owner = group ? NULL : getpwuid((uid_t)id);
+static tt_str tt_fs_account(uint32_t id, bool group, int line) {
+    struct group *held = group ? getgrgid(id) : NULL;
+    struct passwd *owner = group ? NULL : getpwuid(id);
     const char *name = held ? held->gr_name : owner ? owner->pw_name : "";
     return tt_outside_cstr(name, line);
 }
@@ -395,23 +388,28 @@ static int64_t tt_fs_known(int64_t result, int line) {
     return result;
 }
 
-static int64_t tt_fs_dup2(int64_t fd, int64_t to, bool inheritable, int line) {
-    int made = dup2((int)fd, (int)to);
+static void tt_fs_fsync(int fd, int line) {
+    if (fd >= 0) tt_fs_known(fsync(fd), line);
+    else tt_raise_said(TT_VALUE_ERROR, line, "file descriptor cannot be a negative integer (%d)", fd);
+}
+
+static int64_t tt_fs_dup2(int fd, int to, bool inheritable, int line) {
+    int made = dup2(fd, to);
     if (made >= 0 && !inheritable && fcntl(made, F_SETFD, FD_CLOEXEC) < 0) made = -1;
     return tt_fs_known(made, line);
 }
 
-static int64_t tt_fs_open(tt_str *path, int64_t flags, int64_t mode, int line) {
+static int64_t tt_fs_open(tt_str *path, int flags, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return -1;
-    int fd = open(c, (int)flags | O_CLOEXEC, (mode_t)mode);
+    int fd = open(c, flags | O_CLOEXEC, mode);
     int err = errno;
     tt_free(c);
     tt_fs_check(fd < 0, err, path, line);
     return fd;
 }
 
-static tt_bytes tt_fs_read(int64_t fd, int64_t n, int line) {
+static tt_bytes tt_fs_read(int fd, int64_t n, int line) {
     if (n < 0) {
         tt_raise_os(EINVAL, NULL, line);
         return tt_no_str();
@@ -419,7 +417,7 @@ static tt_bytes tt_fs_read(int64_t fd, int64_t n, int line) {
     tt_bytes held = tt_str_try(n, n, line);
     if (tt_unwinding) return held;
     ssize_t got;
-    do got = read((int)fd, held.ptr, (size_t)n);
+    do got = read(fd, held.ptr, (size_t)n);
     while (got < 0 && errno == EINTR);
     int err = errno;
     tt_bytes out = got < 0 ? tt_no_str() : tt_bytes_new(held.ptr, got);
@@ -428,21 +426,21 @@ static tt_bytes tt_fs_read(int64_t fd, int64_t n, int line) {
     return out;
 }
 
-static int64_t tt_fs_write(int64_t fd, tt_bytes *data, int line) {
+static int64_t tt_fs_write(int fd, tt_bytes *data, int line) {
     ssize_t put;
-    do put = write((int)fd, data->ptr, (size_t)data->len);
+    do put = write(fd, data->ptr, (size_t)data->len);
     while (put < 0 && errno == EINTR);
     return tt_fs_known(put, line);
 }
 
-static void tt_fs_touch(tt_str *path, bool exist_ok, int64_t mode, int line) {
+static void tt_fs_touch(tt_str *path, bool exist_ok, int mode, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
     if (exist_ok && utimensat(AT_FDCWD, c, NULL, 0) == 0) {
         tt_free(c);
         return;
     }
-    int fd = open(c, O_CREAT | O_WRONLY | (exist_ok ? 0 : O_EXCL), (mode_t)mode);
+    int fd = open(c, O_CREAT | O_WRONLY | (exist_ok ? 0 : O_EXCL), mode);
     int err = errno;
     tt_free(c);
     if (fd < 0) {
@@ -569,28 +567,28 @@ static int64_t tt_fs_fd_create(tt_str *path, int line) {
     return tt_fs_open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600, line);
 }
 
-static bool tt_fs_fd_at(int64_t fd, int64_t at, int line) {
-    return tt_fs_known(lseek((int)fd, (off_t)at, SEEK_SET), line) >= 0;
+static bool tt_fs_fd_at(int fd, int64_t at, int line) {
+    return tt_fs_known(lseek(fd, (off_t)at, SEEK_SET), line) >= 0;
 }
 
-static tt_bytes tt_fs_fd_read(int64_t fd, int64_t n, int64_t at, int line) {
+static tt_bytes tt_fs_fd_read(int fd, int64_t n, int64_t at, int line) {
     return tt_fs_fd_at(fd, at, line) ? tt_fs_read(fd, n, line) : tt_no_str();
 }
 
-static void tt_fs_fd_write(int64_t fd, tt_bytes *data, int64_t at, int line) {
+static void tt_fs_fd_write(int fd, tt_bytes *data, int64_t at, int line) {
     if (!tt_fs_fd_at(fd, at, line)) return;
-    if (!tt_fs_write_all((int)fd, data->ptr, data->len)) tt_raise_os(errno, NULL, line);
+    if (!tt_fs_write_all(fd, data->ptr, data->len)) tt_raise_os(errno, NULL, line);
 }
 
-static int64_t tt_fs_fd_size(int64_t fd, int line) {
+static int64_t tt_fs_fd_size(int fd, int line) {
     struct stat found = {0};
-    tt_fs_known(fstat((int)fd, &found), line);
+    tt_fs_known(fstat(fd, &found), line);
     return (int64_t)found.st_size;
 }
 
-static void tt_fs_fd_truncate(int64_t fd, int64_t n, int line) { tt_fs_known(ftruncate((int)fd, (off_t)n), line); }
+static void tt_fs_fd_truncate(int fd, int64_t n, int line) { tt_fs_known(ftruncate(fd, (off_t)n), line); }
 
-static void tt_fs_fd_close(int64_t fd, int line) { tt_fs_known(close((int)fd), line); }
+static void tt_fs_fd_close(int fd, int line) { tt_fs_known(close(fd), line); }
 
 static int tt_fs_note(tt_text *bad, const char *path, int err) {
     bad->len = 0;
@@ -792,31 +790,31 @@ static int64_t tt_fs_tty_open(int line) {
     return open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
 }
 
-static bool tt_fs_tty_hush(int64_t fd, int line) {
+static bool tt_fs_tty_hush(int fd, int line) {
     (void)line;
-    if (tcgetattr((int)fd, &tt_tty_before) != 0) return false;
+    if (tcgetattr(fd, &tt_tty_before) != 0) return false;
     struct termios quiet = tt_tty_before;
     quiet.c_lflag &= ~(tcflag_t)ECHO;
     tt_out_flush();
     sigaction(SIGINT, NULL, &tt_tty_old);
     tt_interrupts_on();
-    if (tcsetattr((int)fd, TT_TTY_SET, &quiet) == 0) return true;
+    if (tcsetattr(fd, TT_TTY_SET, &quiet) == 0) return true;
     sigaction(SIGINT, &tt_tty_old, NULL);
     return false;
 }
 
-static void tt_fs_tty_restore(int64_t fd, int line) {
-    int failed = tcsetattr((int)fd, TT_TTY_SET, &tt_tty_before);
+static void tt_fs_tty_restore(int fd, int line) {
+    int failed = tcsetattr(fd, TT_TTY_SET, &tt_tty_before);
     int why = errno;
     sigaction(SIGINT, &tt_tty_old, NULL);
     if (failed) tt_raise_os(why, NULL, line);
     else tt_interrupted(line);
 }
 
-static void tt_fs_tty_say(int64_t fd, tt_str *text, int line) {
+static void tt_fs_tty_say(int fd, tt_str *text, int line) {
     int64_t sent = 0;
     while (sent < text->len) {
-        ssize_t put = write((int)fd, text->ptr + sent, (size_t)(text->len - sent));
+        ssize_t put = write(fd, text->ptr + sent, (size_t)(text->len - sent));
         if (put < 0 && errno == EINTR && !tt_interrupted(line)) continue;
         if (put < 0) {
             tt_raise_os(errno, NULL, line);
@@ -826,11 +824,11 @@ static void tt_fs_tty_say(int64_t fd, tt_str *text, int line) {
     }
 }
 
-static tt_str tt_fs_tty_line(int64_t fd, int line) {
+static tt_str tt_fs_tty_line(int fd, int line) {
     tt_text typed = {0};
     char key = 0;
     while (key != '\n') {
-        ssize_t got = read((int)fd, &key, 1);
+        ssize_t got = read(fd, &key, 1);
         if (got < 0 && errno == EINTR && !tt_interrupted(line)) continue;
         if (got < 0) tt_raise_os(errno, NULL, line);
         if (got <= 0) break;

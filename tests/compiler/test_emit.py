@@ -29,7 +29,10 @@ def test_temporaries_are_declared_without_initializers() -> None:
     assert INITIALIZED.findall(code) == []
 
 
-WARNINGS = ["-Werror=uninitialized", "-Werror=sometimes-uninitialized", "-Werror=conditional-uninitialized"]
+WARNINGS = [
+    f"-Werror={name}"
+    for name in ("uninitialized", "sometimes-uninitialized", "conditional-uninitialized", "shorten-64-to-32")
+]
 
 
 UNASSIGNED = ["clang", "-std=c11", "-fsyntax-only", *WARNINGS]

@@ -25,11 +25,10 @@ static int64_t tt_httpd_failed(int fd, int code, int line) {
     return -1;
 }
 
-static int64_t tt_httpd_listen(tt_str *host, int64_t port, int64_t backlog, int line) {
+static int64_t tt_httpd_listen(tt_str *host, uint16_t port, int backlog, int line) {
     struct addrinfo wanted = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM, .ai_flags = AI_PASSIVE}, *found = NULL;
-    if (tt_sock_port_refused(port, line)) return -1;
     char service[8], *name = tt_cstr(host);
-    snprintf(service, sizeof service, "%d", (int)port);
+    snprintf(service, sizeof service, "%d", port);
     int code = getaddrinfo(host->len ? name : NULL, service, &wanted, &found);
     tt_free(name);
     if (code != 0) {
@@ -42,7 +41,7 @@ static int64_t tt_httpd_listen(tt_str *host, int64_t port, int64_t backlog, int 
     if (!failed) {
         fcntl(fd, F_SETFD, FD_CLOEXEC);
         tt_sock_allow(fd, SOL_SOCKET, SO_REUSEADDR);
-        if (bind(fd, found->ai_addr, found->ai_addrlen) != 0 || listen(fd, (int)backlog) != 0) failed = errno;
+        if (bind(fd, found->ai_addr, found->ai_addrlen) != 0 || listen(fd, backlog) != 0) failed = errno;
     }
     freeaddrinfo(found);
     if (failed) return tt_httpd_failed(fd, failed, line);
@@ -50,35 +49,35 @@ static int64_t tt_httpd_listen(tt_str *host, int64_t port, int64_t backlog, int 
     return fd;
 }
 
-static int tt_httpd_bound(int64_t fd, char *host, size_t size, int line) {
+static int tt_httpd_bound(int fd, char *host, size_t size, int line) {
     struct sockaddr_storage bound;
     socklen_t length = sizeof bound;
-    if (getsockname((int)fd, (struct sockaddr *)&bound, &length) != 0) {
+    if (getsockname(fd, (struct sockaddr *)&bound, &length) != 0) {
         tt_raise_os(errno, NULL, line);
         return 0;
     }
     return tt_sock_address(&bound, host, size);
 }
 
-static tt_str tt_httpd_host(int64_t fd, int line) {
+static tt_str tt_httpd_host(int fd, int line) {
     char host[INET6_ADDRSTRLEN] = "";
     tt_httpd_bound(fd, host, sizeof host, line);
     return tt_outside_cstr(host, line);
 }
 
-static int64_t tt_httpd_port(int64_t fd, int line) {
+static int64_t tt_httpd_port(int fd, int line) {
     char host[INET6_ADDRSTRLEN];
     return tt_httpd_bound(fd, host, sizeof host, line);
 }
 
-static int64_t tt_httpd_accept(int64_t fd, int line) {
+static int64_t tt_httpd_accept(int fd, int line) {
     struct sockaddr_storage from;
     socklen_t length = sizeof from;
     int taken = -1;
     while (!tt_interrupted(line)) {
-        struct pollfd heard = {(int)fd, POLLIN, 0};
+        struct pollfd heard = {fd, POLLIN, 0};
         if (poll(&heard, 1, 500) <= 0) continue;
-        taken = accept((int)fd, (struct sockaddr *)&from, &length);
+        taken = accept(fd, (struct sockaddr *)&from, &length);
         if (taken >= 0) break;
         if (errno != EINTR && errno != ECONNABORTED) return tt_httpd_failed(-1, errno, line);
     }
@@ -169,7 +168,7 @@ static void tt_httpd_hang_up(int64_t id, int line) {
     }
 }
 
-static void tt_httpd_close(int64_t fd, int line) {
+static void tt_httpd_close(int fd, int line) {
     (void)line;
-    close((int)fd);
+    close(fd);
 }

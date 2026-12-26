@@ -96,7 +96,7 @@ static bool tt_path_stat(tt_str *p, int kind) {
 
 static bool tt_path_isabs(tt_str *p) { return p->len > 0 && p->ptr[0] == '/'; }
 
-static void tt_os_makedirs(tt_str *name, int64_t mode, bool exist_ok, int line) {
+static void tt_os_makedirs(tt_str *name, int mode, bool exist_ok, int line) {
     char *c = tt_path_cstr(name, line);
     if (!c) return;
     int64_t end = name->len;
@@ -113,19 +113,19 @@ static void tt_os_makedirs(tt_str *name, int64_t mode, bool exist_ok, int line) 
         }
         c[i] = '/';
     }
-    if (!err && mkdir(c, (mode_t)mode) != 0) {
+    if (!err && mkdir(c, mode) != 0) {
         err = errno;
         if (!exist_ok || !tt_path_stat(name, S_IFDIR)) tt_raise_os(err, name, line);
     }
     tt_free(c);
 }
 
-static void tt_os_kill(int64_t pid, int64_t sig, int line) {
-    if (kill((pid_t)pid, (int)sig) != 0) tt_raise_os(errno, NULL, line);
+static void tt_os_kill(int pid, int sig, int line) {
+    if (kill(pid, sig) != 0) tt_raise_os(errno, NULL, line);
 }
 
-static void tt_os_killpg(int64_t group, int64_t sig, int line) {
-    if (killpg((pid_t)group, (int)sig) != 0) tt_raise_os(errno, NULL, line);
+static void tt_os_killpg(int group, int sig, int line) {
+    if (killpg(group, sig) != 0) tt_raise_os(errno, NULL, line);
 }
 
 static void tt_os_remove(tt_str *path, int line) {
@@ -137,10 +137,8 @@ static void tt_os_remove(tt_str *path, int line) {
     if (rc != 0) tt_raise_os(err, path, line);
 }
 
-static void tt_os_exit(int64_t status, int line) {
-    if (tt_unwinding) return;
-    if (status == (int64_t)(int)status) _exit((int)status);
-    tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
+static void tt_os_exit(int status, int line) {
+    if (!tt_unwinding) _exit(status);
 }
 
 static void tt_sys_by_line(bool on) {
@@ -172,18 +170,7 @@ static int64_t tt_time_nanos(clockid_t id) {
 static double tt_time_seconds(clockid_t id) { return (double)tt_time_nanos(id) / 1e9; }
 
 static void tt_time_sleep(double secs, int line) {
-    if (secs != secs) {
-        tt_raise(TT_VALUE_ERROR, "Invalid value NaN (not a number)", line);
-        return;
-    }
-    if (secs < 0) {
-        tt_raise(TT_VALUE_ERROR, "sleep length must be non-negative", line);
-        return;
-    }
-    if (secs > 9.2e18) {
-        tt_raise(TT_OVERFLOW_ERROR, "timestamp too large to convert to C _PyTime_t", line);
-        return;
-    }
+    if (tt_seconds_refused(secs, "sleep length must be non-negative", line)) return;
     struct timespec ts = {(time_t)secs, (long)((secs - (double)(time_t)secs) * 1e9)};
     while (!tt_interrupted(line) && nanosleep(&ts, &ts) != 0 && errno == EINTR) continue;
 }

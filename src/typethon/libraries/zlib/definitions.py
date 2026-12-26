@@ -46,11 +46,11 @@ def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
 
 
 def crc32(data: bytes, value: int = 0) -> int:
-    return ttw__native_fs_zlib_crc32(data, value)
+    return ttw__native_fs_zlib_crc32(data, value & 0xFFFFFFFF)
 
 
 def adler32(data: bytes, value: int = 1) -> int:
-    return ttw__native_fs_zlib_adler32(data, value)
+    return ttw__native_fs_zlib_adler32(data, value & 0xFFFFFFFF)
 
 
 __all__ = [

@@ -82,7 +82,7 @@ STATICS = signatures(
         "date.fromisoformat": ("date_string:str", DATE),
         "date.fromordinal": ("n:int", DATE),
         "date.fromtimestamp": ("timestamp:number", DATE),
-        "date.fromisocalendar": ("year:int week:int day:int", DATE),
+        "date.fromisocalendar": ("year:isoint week:isoint day:isoint", DATE),
         "datetime.now": ("tz:tz=None", DATETIME),
         "datetime.today": ("", DATETIME),
         "datetime.fromisoformat": ("date_string:str", DATETIME),

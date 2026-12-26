@@ -258,6 +258,13 @@ static void tt_raise_said(tt_error error, int line, const char *format, ...) {
     tt_raise_whole(error, &text, line);
 }
 
+static bool tt_beyond(int64_t n, int64_t low, int64_t high, tt_error error, const char *below, const char *above,
+                      int line) {
+    if (n >= low && n <= high) return false;
+    tt_raise(error, n < low ? below : above, line);
+    return true;
+}
+
 static void tt_raise_named(tt_error error, const char *why, tt_str *name, int line) {
     tt_text text = {0};
     tt_text_put(&text, why, strlen(why));

@@ -235,10 +235,15 @@ static void tt_web_moved(tt_web_ctx *c, int status, tt_str *url) {
 }
 
 static tt_str tt_web_date(int64_t after, int line) {
-    (void)line;
     char text[64];
-    int n = tt_http_time(text, sizeof text, time(NULL) + (time_t)after);
-    return tt_str_new(text, n);
+    int64_t at = 0;
+    if (__builtin_add_overflow((int64_t)time(NULL), after, &at)) {
+        tt_raise(TT_OVERFLOW_ERROR, "timestamp out of range for platform time_t", line);
+        return tt_no_str();
+    }
+    int n = tt_http_time(text, sizeof text, at);
+    if (n == 0) tt_raise_os(EOVERFLOW, NULL, line);
+    return n == 0 ? tt_no_str() : tt_str_new(text, n);
 }
 
 static void tt_web_redirect(tt_web_ctx *c, const tt_text *path) {
@@ -431,9 +436,9 @@ static tt_str tt_web_allowed(void *request, int64_t matched, int line) {
     return tt_text_take(&out);
 }
 
-static tt_str tt_web_phrase(int64_t status, int line) {
+static tt_str tt_web_phrase(int status, int line) {
     (void)line;
-    const char *phrase = tt_http_phrase((int)status);
+    const char *phrase = tt_http_phrase(status);
     tt_text out = {0};
     tt_json_quote(&out, phrase);
     return tt_text_take(&out);
@@ -914,11 +919,11 @@ static tt_bytes tt_web_reply_body(void *request, int line) {
     return body->len == 0 ? tt_bytes_new("", 0) : tt_bytes_new(body->ptr, body->len);
 }
 
-static void tt_web_http_response(void *request, int64_t status, tt_str *detail, tt_str *headers, int line) {
+static void tt_web_http_response(void *request, int status, tt_str *detail, tt_str *headers, int line) {
     tt_web_ctx *c = tt_web_of(request);
     tt_json_doc doc = {0};
     const tt_json *sent = tt_jv(headers, &doc, line);
-    bool bare = tt_web_bare((int)status) || status == 205;
+    bool bare = tt_web_bare(status) || status == 205;
     tt_text out = {0};
     if (c->answered) tt_web_reset(c);
     if (!bare) {
@@ -933,7 +938,7 @@ static void tt_web_http_response(void *request, int64_t status, tt_str *detail, 
     }
     tt_json_free(&doc);
     if (tt_unwinding) tt_free(out.ptr);
-    else tt_web_reply(c, (int)status, bare ? NULL : "application/json", &out);
+    else tt_web_reply(c, status, bare ? NULL : "application/json", &out);
 }
 
 static void tt_web_server_error(void *request, tt_exception *e, int line) {

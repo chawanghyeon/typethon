@@ -9,23 +9,24 @@ from typethon.libraries.http.names import HTTP, HTTP_CLIENT
 from typethon.libraries.http_server.forms import CONNECTION, MODULE, lower_handlers, unpack_parameters
 from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
 from typethon.middle.library import Header, Library, Phase, Refusal, Stage, internal_name
+from typethon.middle.limits import AS_INT, port_of
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules
 from typethon.syntax.walk import walk
 
 HEADER = "server/blocking.h"
 SIGNATURES: Signatures = {
-    "httpd_listen": ((STR, INT, INT), INT),
-    "httpd_host": ((INT,), STR),
-    "httpd_port": ((INT,), INT),
-    "httpd_accept": ((INT,), INT),
+    "httpd_listen": ((STR, port_of("bind"), AS_INT), INT),
+    "httpd_host": ((AS_INT,), STR),
+    "httpd_port": ((AS_INT,), INT),
+    "httpd_accept": ((AS_INT,), INT),
     "httpd_peer_host": ((INT,), STR),
     "httpd_peer_port": ((INT,), INT),
     "httpd_patience": ((INT, FLOAT), NONE),
     "httpd_read": ((INT, INT, BOOL), BYTES),
     "httpd_write": ((INT, BYTES), NONE),
     "httpd_hang_up": ((INT,), NONE),
-    "httpd_close": ((INT,), NONE),
+    "httpd_close": ((AS_INT,), NONE),
 }
 HANDLES = (CONNECTION, "SocketReader", "SocketWriter", "HTTPServer")
 LISTING = inspect.getsource(http.server.SimpleHTTPRequestHandler.list_directory)

@@ -5,6 +5,7 @@ from typethon.codegen.c_names import ctype, mangle
 from typethon.libraries.entries import Entry, arg, entry
 from typethon.libraries.filesystem.library import FILES, PROCESS
 from typethon.middle.library import ConstantValue
+from typethon.middle.limits import C_INT, GROUP, SIGNED, USER
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
 
 KEY = arg("key", STR)
@@ -14,7 +15,12 @@ PATH = arg("path", STR)
 FILENAME = arg("filename", STR)
 SRC = arg("src", STR)
 DST = arg("dst", STR)
-FD = arg("fd", INT)
+FD = arg("fd", INT, limit=C_INT)
+MODE = arg("mode", INT, limit=C_INT)
+NEW_MODE = arg("mode", INT, default="511", limit=C_INT)
+SIGNAL, STATUS = arg("signal", INT, limit=C_INT), arg("status", INT, limit=C_INT)
+GROUP_ID, GROUP_SIGNAL = arg("pgid", INT, limit=SIGNED), arg("signal", INT, limit=SIGNED)
+UID, GID = arg("uid", INT, limit=USER), arg("gid", INT, limit=GROUP)
 TIMES = OptT(TupleT((FLOAT, FLOAT)))
 RENAME = "tt_fs_rename({0}, {1}, {line})"
 
@@ -108,45 +114,45 @@ TABLE = {
     "os.environ.$get/2": entry(STR, GETENV_OR, KEY, arg("default", STR), label="`os.environ.get`"),
     "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY, label="`os.environ[...]`"),
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY, label="`in os.environ`"),
-    "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", arg("status", INT)),
+    "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", STATUS),
     "os.abort": entry(NEVER, "abort()"),
     **{
         f"os.{name}": entry(INT, f"(int64_t){name}()")
         for name in ("getpid", "getppid", "getpgrp", "getuid", "geteuid", "getgid", "getegid")
     },
     **{
-        f"os.{name}": with_files(entry(INT, f"tt_fs_known({name}((pid_t){{0}}), {{line}})", arg("pid", INT)))
+        f"os.{name}": with_files(entry(INT, f"tt_fs_known({name}({{0}}), {{line}})", arg("pid", INT, limit=SIGNED)))
         for name in ("getpgid", "getsid")
     },
     "os.setsid": with_files(entry(NONE, "tt_fs_known(setsid(), {line})")),
-    "os.umask": entry(INT, "(int64_t)umask((mode_t){0})", arg("mask", INT)),
+    "os.umask": entry(INT, "(int64_t)umask({0})", arg("mask", INT, limit=C_INT)),
     "os.system": with_process(entry(INT, "tt_proc_system({0}, {line})", arg("command", STR))),
-    "os.nice": with_process(entry(INT, "tt_proc_nice({0}, {line})", arg("increment", INT))),
-    "os.waitstatus_to_exitcode": with_process(entry(INT, "tt_proc_exit_code({0}, {line})", arg("status", INT))),
+    "os.nice": with_process(entry(INT, "tt_proc_nice({0}, {line})", arg("increment", INT, limit=C_INT))),
+    "os.waitstatus_to_exitcode": with_process(entry(INT, "tt_proc_exit_code({0}, {line})", STATUS)),
     "os.cpu_count": replace(entry(OptT(INT), "tt_os_cpu_count()"), helper=cpu_count),
     "os.urandom": entry(BYTES, "tt_random_bytes({0}, {line})", arg("size", INT)),
-    "os.strerror": entry(STR, "tt_outside_said(strerror((int){0}))", arg("code", INT)),
+    "os.strerror": entry(STR, "tt_outside_said(strerror({0}))", arg("code", INT, limit=C_INT)),
     "os.open": with_files(
-        entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT), arg("mode", INT, default="511"))
+        entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT, limit=C_INT), NEW_MODE)
     ),
     "os.read": with_files(entry(BYTES, "tt_fs_read({0}, {1}, {line})", FD, arg("length", INT))),
     "os.write": with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES))),
-    "os.close": with_files(entry(NONE, "tt_fs_known(close((int){0}), {line})", FD)),
-    "os.dup": with_files(entry(INT, "tt_fs_known(fcntl((int){0}, F_DUPFD_CLOEXEC, 0), {line})", FD)),
+    "os.close": with_files(entry(NONE, "tt_fs_known(close({0}), {line})", FD)),
+    "os.dup": with_files(entry(INT, "tt_fs_known(fcntl({0}, F_DUPFD_CLOEXEC, 0), {line})", FD)),
     "os.dup2": with_files(
         entry(
             INT,
             "tt_fs_dup2({0}, {1}, {2}, {line})",
             FD,
-            arg("fd2", INT),
+            arg("fd2", INT, limit=C_INT),
             arg("inheritable", BOOL, default="True"),
         )
     ),
     "os.pipe": replace(entry(TupleT((INT, INT)), "tt_os_pipe({line})"), helper=pipe, includes=(FILES,)),
-    "os.fsync": with_files(entry(NONE, "tt_fs_known(fsync((int){0}), {line})", FD)),
-    "os.fchmod": with_files(entry(NONE, "tt_fs_known(fchmod((int){0}, (mode_t){1}), {line})", FD, arg("mode", INT))),
-    "os.isatty": entry(BOOL, "(isatty((int){0}) == 1)", FD),
-    "os.access": with_files(entry(BOOL, "tt_fs_access({0}, {1}, {line})", PATH, arg("mode", INT))),
+    "os.fsync": with_files(entry(NONE, "tt_fs_fsync({0}, {line})", FD)),
+    "os.fchmod": with_files(entry(NONE, "tt_fs_known(fchmod({0}, {1}), {line})", FD, MODE)),
+    "os.isatty": entry(BOOL, "(isatty({0}) == 1)", FD),
+    "os.access": with_files(entry(BOOL, "tt_fs_access({0}, {1}, {line})", PATH, MODE)),
     "os.chdir": with_files(entry(NONE, "tt_fs_chdir({0}, {line})", PATH)),
     "os.truncate": with_files(entry(NONE, "tt_fs_truncate({0}, {1}, {line})", PATH, arg("length", INT))),
     "os.utime": replace(
@@ -154,8 +160,8 @@ TABLE = {
         helper=utime,
         includes=(FILES,),
     ),
-    "os.kill": entry(NONE, "tt_os_kill({0}, {1}, {line})", arg("pid", INT), arg("signal", INT)),
-    "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", arg("pgid", INT), arg("signal", INT)),
+    "os.kill": entry(NONE, "tt_os_kill({0}, {1}, {line})", arg("pid", INT, limit=SIGNED), SIGNAL),
+    "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", GROUP_ID, GROUP_SIGNAL),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
     "os.listdir": replace(
         entry(ListT(STR), "tt_os_listdir({0}, {line})", arg("path", STR, default='"."')), helper=listdir
@@ -164,13 +170,13 @@ TABLE = {
         NONE,
         "tt_os_makedirs({0}, {1}, {2}, {line})",
         arg("name", STR),
-        arg("mode", INT, default="511"),
+        NEW_MODE,
         arg("exist_ok", BOOL, default="False"),
     ),
-    "os.mkdir": with_files(entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511"))),
+    "os.mkdir": with_files(entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, NEW_MODE)),
     "os.rmdir": with_files(entry(NONE, "tt_fs_rmdir({0}, {line})", PATH)),
-    "os.chmod": with_files(entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT))),
-    "os.chown": with_files(entry(NONE, "tt_fs_chown({0}, {1}, {2}, {line})", PATH, arg("uid", INT), arg("gid", INT))),
+    "os.chmod": with_files(entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, MODE)),
+    "os.chown": with_files(entry(NONE, "tt_fs_chown({0}, {1}, {2}, {line})", PATH, UID, GID)),
     "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),

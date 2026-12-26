@@ -2,6 +2,7 @@ import ast
 import errno
 import socket
 from collections.abc import Callable
+from dataclasses import replace
 
 from typethon.libraries.filesystem.library import SOCKETS
 from typethon.libraries.socket.forms import MODULE, name_errors
@@ -16,6 +17,7 @@ from typethon.middle.library import (
     defined_in,
     internal_name,
 )
+from typethon.middle.limits import AS_INT, AS_SIGNED, AS_WORD, C_INT, Limited, port_of
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules, TupleT
 from typethon.syntax.calls import keyword_values
@@ -23,33 +25,35 @@ from typethon.syntax.expressions import dotted_name
 
 TLS = "client/http_tls.h"
 HEADER = "client/connection.h"
+NO_BUFFER = "a bytes-like object is required, not 'int'"
+OPTION = Limited(INT, replace(C_INT, below=NO_BUFFER, above=NO_BUFFER, error="TypeError"))
 SIGNATURES: Signatures = {
-    "socket_open": ((INT, INT, INT), INT),
+    "socket_open": ((AS_INT, AS_INT, AS_INT), INT),
     "socket_dial": ((STR, INT, FLOAT), INT),
-    "socket_connect": ((INT, STR, INT, INT, INT), INT),
-    "socket_fail": ((INT,), NONE),
-    "socket_refused": ((INT, STR), NONE),
-    "socket_bind": ((INT, STR, INT, INT, INT), INT),
-    "socket_listen": ((INT, INT), NONE),
+    "socket_connect": ((INT, STR, port_of("connect"), AS_WORD, AS_WORD), INT),
+    "socket_fail": ((AS_INT,), NONE),
+    "socket_refused": ((AS_INT, STR), NONE),
+    "socket_bind": ((INT, STR, port_of("bind"), AS_WORD, AS_WORD), INT),
+    "socket_listen": ((INT, AS_SIGNED), NONE),
     "socket_accept": ((INT,), INT),
     "socket_where": ((INT, BOOL), NONE),
     "socket_host": ((INT,), STR),
     "socket_port": ((INT,), INT),
-    "socket_recv": ((INT, INT, INT), BYTES),
+    "socket_recv": ((INT, INT, AS_SIGNED), BYTES),
     "socket_take": ((INT, INT, BOOL), BYTES),
-    "socket_send": ((INT, BYTES, INT, BOOL), INT),
-    "socket_post": ((INT, BYTES, INT, STR, INT), INT),
+    "socket_send": ((INT, BYTES, AS_SIGNED, BOOL), INT),
+    "socket_post": ((INT, BYTES, AS_SIGNED, STR, port_of("sendto")), INT),
     "socket_limit": ((INT, FLOAT), NONE),
     "socket_patience": ((INT,), FLOAT),
-    "socket_option": ((INT, INT, INT, INT), NONE),
-    "socket_option_of": ((INT, INT, INT), INT),
-    "socket_shut": ((INT, INT), NONE),
+    "socket_option": ((INT, AS_SIGNED, AS_SIGNED, OPTION), NONE),
+    "socket_option_of": ((INT, AS_SIGNED, AS_SIGNED), INT),
+    "socket_shut": ((INT, AS_INT), NONE),
     "socket_trait": ((INT, INT), INT),
     "socket_fd": ((INT,), INT),
     "socket_share": ((INT,), INT),
     "socket_close": ((INT,), NONE),
     "socket_secure": ((INT, STR, BOOL, BOOL), STR),
-    "socket_lookup": ((STR, BOOL, STR, INT, INT, INT, INT), STR),
+    "socket_lookup": ((STR, BOOL, STR, AS_SIGNED, AS_SIGNED, AS_SIGNED, AS_SIGNED), STR),
 }
 SOCKET = internal_name(MODULE, "socket")
 FOUR = TupleT((STR, INT, INT, INT))
@@ -105,7 +109,6 @@ LIBRARY = Library(
         "BACKLOG": min(socket.SOMAXCONN, 128),
         "WAITING": errno.EAGAIN,
         "WRONG_LENGTH": refusal_of(lambda: socket.inet_ntoa(b"")),
-        "TOO_LONG": refusal_of(lambda: socket.setdefaulttimeout(float("inf"))),
     },
     overloads={LOOKUP: tuple((made, asks_for(family)) for family, made in FAMILIES.items())},
     only_as={

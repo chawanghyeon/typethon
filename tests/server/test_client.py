@@ -618,6 +618,42 @@ def basic(login: str) -> str:
 
 
 SAFE = {
+    "httpx_seconds": (
+        sync("""
+for seconds in (float("nan"), 1e300, float("inf"), -1.0, -1e300):
+    try:
+        httpx.get(URL + "/plain", timeout=seconds)
+        print("sent")
+    except (ValueError, OverflowError) as e:
+        print(type(e).__name__, e)
+"""),
+        "ValueError Invalid value NaN (not a number)\n"
+        "OverflowError timestamp out of range for platform time_t\n"
+        "OverflowError timestamp out of range for platform time_t\n"
+        "ValueError Timeout value out of range\n"
+        "OverflowError timestamp out of range for platform time_t\n",
+    ),
+    "requests_seconds": (
+        sync(
+            """
+for seconds in (float("nan"), 1e300, float("inf"), -1.0, -1e300):
+    try:
+        requests.get(URL + "/plain", timeout=seconds)
+        print("sent")
+    except (ValueError, OverflowError) as e:
+        print(type(e).__name__, e)
+""",
+            "import requests",
+        ),
+        "ValueError Invalid value NaN (not a number)\n"
+        "OverflowError timestamp out of range for platform time_t\n"
+        "OverflowError timestamp out of range for platform time_t\n"
+        + "".join(
+            f"ValueError Attempted to set connect timeout to {seconds}, "
+            "but the timeout cannot be set to a value less than or equal to 0.\n"
+            for seconds in (-1.0, -1e300)
+        ),
+    ),
     "httpx_cookies": (
         sync(
             """

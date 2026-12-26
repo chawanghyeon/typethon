@@ -1,4 +1,5 @@
 import ast
+import sys
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
@@ -96,9 +97,11 @@ def held_as(names: tuple[str, ...]) -> tuple[Type, ...]:
     return (*found, *(OptT(t) for t in found))
 
 
+CLOCK = "PyTime_t" if sys.version_info >= (3, 13) else "_PyTime_t"
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
+    host={"TOO_LATE": f"timestamp too large to convert to C {CLOCK}"},
     overloads={
         "run": (("run_text", is_text_mode),),
         "check_output": (("check_output_text", is_text_mode),),

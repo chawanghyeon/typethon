@@ -160,6 +160,10 @@ static tt_dt_wide tt_dt_td_us(tt_N_timedelta t) {
 
 static tt_N_timedelta tt_dt_td_wide(tt_dt_wide us, int line) {
     tt_dt_wide days = tt_dt_wdiv(us, TT_DT_US_DAY), rest = us - days * TT_DT_US_DAY;
+    if (days < INT32_MIN || days > INT32_MAX) {
+        tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+        return (tt_N_timedelta){0, 0, 0};
+    }
     if (days < -999999999 || days > 999999999) {
         tt_dt_fail(TT_OVERFLOW_ERROR, "days=", tt_dt_clamp(days), "; must have magnitude <= 999999999", line);
         return (tt_N_timedelta){0, 0, 0};
@@ -441,7 +445,9 @@ static tt_N_IsoCalendarDate tt_dt_date_isocalendar(tt_N_date d, int line) { retu
 static tt_N_IsoCalendarDate tt_dt_datetime_isocalendar(tt_N_datetime d, int line) { return tt_dt_iso_of(d.f0, d.f1, d.f2); }
 
 static tt_N_date tt_dt_date_fromisocalendar(int64_t year, int64_t week, int64_t day, int line) {
-    if (year < 1 || year > 9999) tt_dt_iso_year_fail(year, line);
+    if (year < INT32_MIN || year > INT32_MAX || week < INT32_MIN || week > INT32_MAX || day < INT32_MIN || day > INT32_MAX)
+        tt_raise(TT_VALUE_ERROR, "ISO calendar component out of range", line);
+    else if (year < 1 || year > 9999) tt_dt_iso_year_fail(year, line);
     else if (week < 1 || week > 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
     else if (day < 1 || day > 7) tt_dt_fail(TT_VALUE_ERROR, TT_PYTHON >= 314 ? "Invalid weekday: " : "Invalid day: ", day, " (range is [1, 7])", line);
     else if (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
@@ -697,15 +703,15 @@ static tt_N_date tt_dt_date_today(int line) {
     return (tt_N_date){now.f0, now.f1, now.f2};
 }
 
-static bool tt_dt_stamp_ok(double whole, bool local, int line) {
-    struct tm v;
+static bool tt_dt_stamp_ok(double whole, bool local, struct tm *v, int line) {
     if (isnan(whole)) tt_raise(TT_VALUE_ERROR, "Invalid value NaN (not a number)", line);
     else if (!(whole >= -0x1p63 && whole < 0x1p63)) tt_raise(TT_OVERFLOW_ERROR, "timestamp out of range for platform time_t", line);
-    else return tt_dt_tm((int64_t)whole, local, &v, line);
+    else return tt_dt_tm((int64_t)whole, local, v, line);
     return false;
 }
 
 static bool tt_dt_stamp_us(double ts, bool local, int64_t *utc, int line) {
+    struct tm v;
     double whole, us = rint(modf(ts, &whole) * 1e6);
     if (us >= 1e6) {
         whole += 1;
@@ -714,7 +720,7 @@ static bool tt_dt_stamp_us(double ts, bool local, int64_t *utc, int line) {
         whole -= 1;
         us += 1e6;
     }
-    if (!tt_dt_stamp_ok(whole, local, line)) return false;
+    if (!tt_dt_stamp_ok(whole, local, &v, line)) return false;
     *utc = (int64_t)whole * TT_DT_US_SEC + (int64_t)us;
     return true;
 }
@@ -730,9 +736,9 @@ static tt_N_datetime tt_dt_datetime_utcfromtimestamp(double ts, int line) {
 }
 
 static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {
-    if (!tt_dt_stamp_ok(floor(ts), true, line)) return (tt_N_date){1, 1, 1};
-    tt_N_datetime v = tt_dt_in_local((int64_t)floor(ts) * TT_DT_US_SEC, line);
-    return (tt_N_date){v.f0, v.f1, v.f2};
+    struct tm v;
+    if (!tt_dt_stamp_ok(floor(ts), true, &v, line)) return (tt_N_date){1, 1, 1};
+    return (tt_N_date){v.tm_year + 1900, v.tm_mon + 1, v.tm_mday};
 }
 
 static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) {

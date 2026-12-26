@@ -3,13 +3,14 @@ import locale
 from typethon.libraries.filesystem.library import FILES
 from typethon.libraries.locale.forms import MODULE, check_locale
 from typethon.middle.library import Header, Library, Phase, Refusal, Stage, defined_in
+from typethon.middle.limits import AS_INT
 from typethon.middle.natives import Signatures, native_table
-from typethon.middle.types import INT, STR
+from typethon.middle.types import STR
 
 HEADER = "system/locale.h"
 CATEGORIES = ("LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME")
 CALLS: Signatures = {
-    "fs_locale_set": ((INT, STR), STR),
+    "fs_locale_set": ((AS_INT, STR), STR),
     "fs_locale_codeset": ((), STR),
 }
 NUMBERS = 'typethon writes numbers the same way in every locale; write the separators as `f"{n:,.2f}"` does'

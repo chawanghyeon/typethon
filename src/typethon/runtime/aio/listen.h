@@ -28,7 +28,8 @@ struct tt_server {
     tt_syncobj *home;
     tt_lookup names;
     tt_ear *ears;
-    int64_t count, backlog, active, flags;
+    int64_t count, active, flags;
+    int backlog;
     tt_caller *callers, *newest;
     bool settled, closed;
     tt_fault fault;
@@ -173,7 +174,7 @@ static void tt_server_start(tt_server *s) {
     for (struct addrinfo *a = s->names.found; a && !s->fault.set; a = a->ai_next) tt_server_bind(s, a);
     if (s->count == 0) tt_server_unbound(s);
     for (int64_t i = 0; i < s->count && !s->fault.set; i++) {
-        if (listen(s->ears[i].fd, (int)s->backlog) != 0) tt_fault_errno(&s->fault, errno);
+        if (listen(s->ears[i].fd, s->backlog) != 0) tt_fault_errno(&s->fault, errno);
     }
     for (int64_t i = 0; i < s->count && !s->fault.set; i++) tt_ear_arm(&s->ears[i]);
 }
@@ -187,13 +188,12 @@ static void tt_server_named(void *owner) {
     else tt_sync_rouse(s->home, 1);
 }
 
-static void tt_server_listen(tt_sync *h, tt_str *host, int64_t port, int64_t backlog, int64_t flags, int line) {
-    if (tt_sock_port_refused(port, line)) return;
+static void tt_server_listen(tt_sync *h, tt_str *host, uint16_t port, int backlog, int64_t flags, int line) {
     tt_server *s = tt_alloc(sizeof(tt_server));
     *s = (tt_server){.home = h->obj, .flags = flags, .next = tt_servers};
     s->names.ready = tt_server_named;
     s->names.owner = s;
-    s->backlog = backlog < 0 ? 0 : backlog > 65535 ? 65535 : backlog;
+    s->backlog = backlog < 0 ? 0 : backlog;
     if (tt_servers) tt_servers->prev = s;
     tt_servers = s;
     h->obj->extra = s;

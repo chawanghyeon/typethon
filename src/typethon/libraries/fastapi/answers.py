@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterator
 from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.intrinsics import beyond_limit
 from typethon.codegen.values import passed, zero
 from typethon.diagnostics.errors import UsageError
 from typethon.libraries.fastapi.calls import RESPONSE
@@ -33,6 +34,7 @@ from typethon.libraries.json.crossing import JsonUse, crossing
 from typethon.libraries.json.names import writer
 from typethon.libraries.json.trees import writing
 from typethon.middle.library import CText, DerivedCall
+from typethon.middle.limits import C_INT
 from typethon.middle.program import Program
 from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show
 
@@ -74,6 +76,7 @@ def text_answer(name: str, spec: RouteSpec, media: str | None) -> str:
 def sent_response(name: str, merged: RouteSpec | None) -> str:
     header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
     params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_given_status"
+    refused = f"if ({status}.has && {beyond_limit(f'{status}.val', C_INT, 'line')}) return; "
     json = merged is not None and merged.response_class == "JSONResponse"
     settled = (
         f"if ({status}.has) tt_web_settle(c, (int){status}.val, {str(json).lower()});"
@@ -85,7 +88,7 @@ def sent_response(name: str, merged: RouteSpec | None) -> str:
     )
     skipped = "if (c->direct) return; " if merged is not None else ""
     return (
-        f"static void tt_web_{name}({params}) {{ (void)line; tt_web_ctx *c = tt_web_of(request); {skipped}{settled} "
+        f"static void tt_web_{name}({params}) {{ tt_web_ctx *c = tt_web_of(request); {skipped}{refused}{settled} "
         f"for (int64_t i = 0; i < v->f_headers.f_names.len; i++) {header} }}"
     )
 

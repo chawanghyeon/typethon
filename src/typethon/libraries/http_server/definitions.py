@@ -35,7 +35,7 @@ class Connection:
         return ttw__native_httpd_peer_host(self.number), ttw__native_httpd_peer_port(self.number)
 
     def settimeout(self, value: float) -> None:
-        ttw__native_httpd_patience(self.number, value)
+        ttw__native_httpd_patience(self.number, ttw__native_fs_sock_patience(value))
 
 
 class SocketReader:

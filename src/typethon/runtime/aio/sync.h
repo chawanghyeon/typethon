@@ -93,10 +93,10 @@ static tt_wnode *tt_wnode_pending(tt_wnode *n) {
     return n;
 }
 
-static tt_syncnode tt_sync_waiter(tt_sync *h, int64_t list, int line) {
+static tt_syncnode tt_sync_waiter(tt_sync *h, int list, int line) {
     tt_syncobj *o = h->obj;
     tt_wnode *n = tt_alloc(sizeof(tt_wnode));
-    *n = (tt_wnode){.owner = o, .list = (int32_t)list, .refs = 1, .prev = o->tail[list]};
+    *n = (tt_wnode){.owner = o, .list = list, .refs = 1, .prev = o->tail[list]};
     if (o->tail[list]) o->tail[list]->next = n;
     else o->head[list] = n;
     o->tail[list] = n;

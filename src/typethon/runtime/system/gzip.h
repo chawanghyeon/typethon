@@ -22,17 +22,17 @@ static tt_bytes tt_deflated(tt_bytes *data, int level, int wbits, tt_deflate_ste
     return r;
 }
 
-static tt_bytes tt_gzip_compress(tt_bytes *data, int64_t level, bool partial, int line) {
+static tt_bytes tt_gzip_compress(tt_bytes *data, int level, bool partial, int line) {
     (void)line;
-    return tt_deflated(data, (int)level, 31, partial ? TT_DEFLATE_PARTIAL : TT_DEFLATE_FLUSHED);
+    return tt_deflated(data, level, 31, partial ? TT_DEFLATE_PARTIAL : TT_DEFLATE_FLUSHED);
 }
 
 static int64_t tt_zlib_status, tt_zlib_used;
 static char tt_zlib_message[96];
 
-static tt_bytes tt_fs_zlib_deflate(tt_bytes *data, int64_t level, int64_t wbits, int line) {
+static tt_bytes tt_fs_zlib_deflate(tt_bytes *data, int level, int wbits, int line) {
     (void)line;
-    return tt_deflated(data, (int)level, (int)wbits, TT_DEFLATE_WHOLE);
+    return tt_deflated(data, level, wbits, TT_DEFLATE_WHOLE);
 }
 
 static const char *tt_zlib_text(z_stream *z, int step) {
@@ -42,14 +42,14 @@ static const char *tt_zlib_text(z_stream *z, int step) {
     return step == Z_DATA_ERROR ? "invalid input data" : "";
 }
 
-static tt_bytes tt_fs_zlib_inflate(tt_bytes *data, int64_t wbits, int line) {
+static tt_bytes tt_fs_zlib_inflate(tt_bytes *data, int wbits, int line) {
     (void)line;
     z_stream z;
     memset(&z, 0, sizeof z);
     tt_zlib_status = 0;
     tt_zlib_used = 0;
     tt_zlib_message[0] = 0;
-    if (data->len > (int64_t)UINT32_MAX || inflateInit2(&z, (int)wbits) != Z_OK) tt_out_of_memory();
+    if (data->len > (int64_t)UINT32_MAX || inflateInit2(&z, wbits) != Z_OK) tt_out_of_memory();
     tt_text out = {0};
     char chunk[16384];
     z.next_in = (Bytef *)data->ptr;
@@ -87,8 +87,8 @@ static tt_str tt_fs_zlib_message(int line) {
     return tt_outside_said(tt_zlib_message);
 }
 
-static int64_t tt_checksum(uLong (*sum)(uLong, const Bytef *, uInt), tt_bytes *data, int64_t value) {
-    uLong total = (uLong)(uint32_t)value;
+static int64_t tt_checksum(uLong (*sum)(uLong, const Bytef *, uInt), tt_bytes *data, uint32_t value) {
+    uLong total = value;
     for (int64_t at = 0; at < data->len; at += INT32_MAX) {
         int64_t left = data->len - at;
         total = sum(total, (const Bytef *)data->ptr + at, (uInt)(left < INT32_MAX ? left : INT32_MAX));
@@ -96,12 +96,12 @@ static int64_t tt_checksum(uLong (*sum)(uLong, const Bytef *, uInt), tt_bytes *d
     return (int64_t)total;
 }
 
-static int64_t tt_fs_zlib_crc32(tt_bytes *data, int64_t value, int line) {
+static int64_t tt_fs_zlib_crc32(tt_bytes *data, uint32_t value, int line) {
     (void)line;
     return tt_checksum(crc32, data, value);
 }
 
-static int64_t tt_fs_zlib_adler32(tt_bytes *data, int64_t value, int line) {
+static int64_t tt_fs_zlib_adler32(tt_bytes *data, uint32_t value, int line) {
     (void)line;
     return tt_checksum(adler32, data, value);
 }

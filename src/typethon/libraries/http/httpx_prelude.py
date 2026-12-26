@@ -304,12 +304,12 @@ def ttw__httpx_response(raw: HttpRaw) -> HttpxResponse:
 class HttpxTimeout:
     def __init__(
         self,
-        timeout: int | float | None = -1.0,
+        timeout: int | float | None = -1e308,
         *,
-        connect: int | float | None = -1.0,
-        read: int | float | None = -1.0,
-        write: int | float | None = -1.0,
-        pool: int | float | None = -1.0,
+        connect: int | float | None = -1e308,
+        read: int | float | None = -1e308,
+        write: int | float | None = -1e308,
+        pool: int | float | None = -1e308,
     ) -> None:
         self.connect: float | None = ttw__httpx_limit(connect, timeout)
         self.read: float | None = ttw__httpx_limit(read, timeout)
@@ -325,11 +325,11 @@ class HttpxTimeout:
 def ttw__httpx_limit(given: int | float | None, default: int | float | None) -> float | None:
     if given is None:
         return None
-    if given != -1.0:
+    if given != -1e308:
         return float(given)
     if default is None:
         return None
-    if default == -1.0:
+    if default == -1e308:
         raise ValueError("httpx.Timeout must either include a default, or set all four parameters explicitly.")
     return float(default)
 
@@ -340,7 +340,7 @@ def ttw__httpx_waits(given: int | float | HttpxTimeout | None, default: tuple[fl
     if isinstance(given, HttpxTimeout):
         return ttw__http_limit(given.connect), ttw__http_limit(given.read)
     limit = float(given)
-    return default if limit == -1.0 else (limit, limit)
+    return default if limit == -1e308 else (ttw__http_limit(limit), ttw__http_limit(limit))
 
 
 def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
@@ -447,7 +447,7 @@ class $cls:
         content: bytes | str | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
-        timeout: int | float | HttpxTimeout | None = -1.0,
+        timeout: int | float | HttpxTimeout | None = -1e308,
     ) -> HttpxResponse:
         unfit = ttw__http_unfit(json)
         if unfit != "":
@@ -507,7 +507,7 @@ BODYLESS_VERB = r"""
         auth: HttpxDigestAuth | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
-        timeout: int | float | HttpxTimeout | None = -1.0,
+        timeout: int | float | HttpxTimeout | None = -1e308,
     ) -> HttpxResponse:
         return $await self.request(
             "$method",
@@ -535,7 +535,7 @@ SENDING_VERB = r"""
         auth: HttpxDigestAuth | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
-        timeout: int | float | HttpxTimeout | None = -1.0,
+        timeout: int | float | HttpxTimeout | None = -1e308,
     ) -> HttpxResponse:
         return $await self.request(
             "$method",
@@ -676,7 +676,7 @@ STREAM = r"""
         data: Any | None = None,
         files: list[HttpPart] | None = None,
         content: bytes | str | None = None,
-        timeout: int | float | HttpxTimeout | None = -1.0,
+        timeout: int | float | HttpxTimeout | None = -1e308,
         follow_redirects: bool | None = None,
     ) -> HttpxResponse:
         return self.request(

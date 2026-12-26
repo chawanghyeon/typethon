@@ -4,12 +4,13 @@ from encodings.aliases import aliases
 from pkgutil import iter_modules
 from string import Template
 
-from typethon.middle.natives import Native, Natives
+from typethon.middle.limits import AS_INT, Param
+from typethon.middle.natives import Natives, native
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT, Type
 
 CALLS, WAITING = "client/http_calls.h", "client/http_async.h"
-SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
-    "open_client": ((BOOL, INT, STR), INT, "open_client"),
+SIGNATURES: dict[str, tuple[tuple[Param, ...], Type, str]] = {
+    "open_client": ((BOOL, AS_INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
     "closed": ((INT,), BOOL, "closed"),
     "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
@@ -44,7 +45,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "json_fits": ((STR,), BOOL, "json_fits"),
 }
 NATIVES: Natives = {
-    f"net_{name}": (Native(params, result, f"tt_net_{c}", (WAITING if name == "wait" else CALLS,)),)
+    f"net_{name}": (native(params, result, f"tt_net_{c}", (WAITING if name == "wait" else CALLS,)),)
     for name, (params, result, c) in SIGNATURES.items()
 }
 CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii"}
@@ -110,8 +111,9 @@ def ttw__http_send(
     follow: bool,
     redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, cookies, body, waits[1], follow, redirects)
-    ttw__native_net_connect_within(request, waits[0])
+    patience, within = ttw__http_patience(waits[0]), ttw__http_patience(waits[1])
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, within, follow, redirects)
+    ttw__native_net_connect_within(request, patience)
     ttw__native_net_run(request)
     raw = ttw__http_raw(request)
     ttw__native_net_release(request)
@@ -121,7 +123,15 @@ def ttw__http_send(
 def ttw__http_limit(given: float | None) -> float:
     if given is None:
         return -1.0
-    return given
+    return min(given, -2.0) if given < 0.0 else given
+
+
+def ttw__http_patience(limit: float) -> float:
+    return limit if limit == -1.0 else ttw__native_fs_sock_patience(limit)
+
+
+def ttw__http_delay(limit: float) -> float:
+    return limit if limit == -1.0 else max(limit, 0.0)
 
 
 def ttw__http_raw_pairs(blob: str) -> list[tuple[str, str]]:
@@ -347,8 +357,9 @@ async def ttw__http_asend(
     follow: bool,
     redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, cookies, body, waits[1], follow, redirects)
-    ttw__native_net_connect_within(request, waits[0])
+    patience, within = ttw__http_delay(waits[0]), ttw__http_delay(waits[1])
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, within, follow, redirects)
+    ttw__native_net_connect_within(request, patience)
     try:
         await ttw__native_net_wait(request)
         return ttw__http_raw(request)

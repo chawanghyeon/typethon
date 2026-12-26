@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import math
 import time
-from typing import Generic, Self, TypeVar
+from typing import Final, Generic, Self, TypeVar
 
 from typethon import inout, own
 from typethon.libraries.io.definitions import BinaryIO, BinaryIO__opened, TextIO, TextIO__opened
 
 T = TypeVar("T")
+TOO_LATE: Final = ""
 PIPE = -1
 STDOUT = -2
 DEVNULL = -3
@@ -177,6 +179,17 @@ def packed(items: list[str]) -> str:
     return "\x00".join(items)
 
 
+def expects_millis(seconds: float) -> None:
+    if math.isnan(seconds):
+        raise ValueError("cannot convert float NaN to integer")
+    if math.isinf(seconds) and seconds > 0.0:
+        raise OverflowError("cannot convert float infinity to integer")
+    if seconds >= 9223372036.854775807:
+        raise OverflowError(TOO_LATE)
+    if seconds > 2147483.647:
+        raise OverflowError("timeout is too large")
+
+
 def execute(
     args: str | list[str] | tuple[str, ...],
     stdin: int | None,
@@ -202,6 +215,9 @@ def execute(
     argv = command(args, shell)
     pairs = settings(env)
     flags = flags_of(out_mode, err_mode, stdin, input_data is not None, env is not None, cwd is not None)
+    fed = input_data is not None and len(input_data) > 0
+    if timeout is not None and (fed or 1 in (out_mode, err_mode)):
+        expects_millis(timeout)
     limit = -1.0 if timeout is None else max(timeout, 0.0)
     ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
     code = ttw__native_fs_proc_run(
@@ -385,6 +401,8 @@ class Child(Generic[S]):
         self.shut()
 
     def exchange(self: inout[Self], out: int, err: int, timeout: float | None) -> None:
+        if timeout is not None:
+            expects_millis(timeout)
         start = time.monotonic()
         sent = ttw__native_fs_proc_talk(
             self.feed, out, err, self.unsent, -1.0 if timeout is None else max(timeout, 0.0)

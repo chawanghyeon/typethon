@@ -15,6 +15,7 @@ from typethon.libraries.datetime.table import (
 )
 from typethon.libraries.datetime.type import DATE, DATETIME, TIME, TIMEDELTA, TIMEZONE, TZINFO, ZONEINFO
 from typethon.middle.library import ANY_METHOD, CallCheck, Site
+from typethon.middle.limits import SIGNED, Limit
 from typethon.middle.types import FLOAT, INT, JSONV, STR, Mode, OptT, Type, UnionT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import impure, is_none, string_literal
@@ -38,7 +39,8 @@ LITERAL_FORMATS = {
     "datetime.strftime": (0, FORMAT_DIRECTIVES),
     "datetime.strptime": (1, STRPTIME_DIRECTIVES),
 }
-OMITTED = "keep"
+LIMITED = ("int", "keep")
+LEFT_OUT = "left out"
 
 
 def unsupported_directive(text: str, allowed: frozenset[str]) -> str | None:
@@ -54,10 +56,8 @@ def unsupported_directive(text: str, allowed: frozenset[str]) -> str | None:
 
 
 def default_of(p: Param, at: ast.Call) -> ast.expr | None:
-    if p.kind == "keep":
-        return placed(ast.Constant(KEEP), at)
-    if p.kind == "keeptz":
-        return placed(ast.Constant(OMITTED), at)
+    if p.kind in ("keep", "keeptz"):
+        return placed(ast.Constant(KEEP, LEFT_OUT), at)
     return None if p.default is None else placed(ast.parse(p.default, mode="eval").body, at)
 
 
@@ -73,10 +73,14 @@ def width(p: Param) -> int:
     return 2 if p.kind in TIMEZONE_KINDS else 1
 
 
+def left_out(a: ast.expr) -> bool:
+    return isinstance(a, ast.Constant) and a.kind == LEFT_OUT
+
+
 def expanded(site: Site, p: Param, a: ast.expr, op: str) -> list[ast.expr]:
     if p.kind not in TIMEZONE_KINDS:
         return [a]
-    if isinstance(a, ast.Constant) and a.value == OMITTED:
+    if left_out(a):
         return [constant(0, a), constant(0, a)]
     if is_none(a):
         return [constant(0 if p.kind == "tz" else 1, a), constant(0, a)]
@@ -163,7 +167,7 @@ def wanted_type(site: Site, p: Param, a: ast.expr) -> Type | None:
     return FLOAT if given == JSONV or isinstance(given, UnionT) else KIND_TYPES.get(p.kind, INT)
 
 
-def passed(site: Site, e: ast.Call, sig: Signature, op: str, what: str) -> list[Type]:
+def passed(site: Site, e: ast.Call, sig: Signature, op: str, what: str) -> tuple[list[Type], tuple[Limit | None, ...]]:
     site.bind(e, [(p.name, default_of(p, e)) for p in sig.params], what)
     given = site.arguments.get(e, e.args)
     site.arity(e, given, len(sig.params), what)
@@ -173,7 +177,8 @@ def passed(site: Site, e: ast.Call, sig: Signature, op: str, what: str) -> list[
     types = site.args(e, [(wanted_type(site, p, a), Mode.READ) for p, a in zip(kinds, flat, strict=True)], what)
     require_numbers(kinds, types, flat)
     literal_format(op, flat)
-    return types
+    limits = [SIGNED if p.kind in LIMITED and not left_out(a) else None for p, a in zip(kinds, flat, strict=True)]
+    return types, tuple(limits)
 
 
 def written(op: str, count: int) -> str:
@@ -182,8 +187,9 @@ def written(op: str, count: int) -> str:
 
 def called(sig: Signature, op: str, what: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
-        types = passed(site, e, sig, op, what)
-        site.template(e, written("timedelta_f" if op == "timedelta" and FLOAT in types else op, len(types)))
+        types, limits = passed(site, e, sig, op, what)
+        name = "timedelta_f" if op == "timedelta" and FLOAT in types else op
+        site.template(e, written(name, len(types)), limits)
         return sig.result
 
     return check
@@ -192,11 +198,11 @@ def called(sig: Signature, op: str, what: str) -> CallCheck:
 def method(sig: Signature, op: str, name: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         site.lend_receiver(e)
-        types = passed(site, e, sig, op, f"`{name}`")
+        types, limits = passed(site, e, sig, op, f"`{name}`")
         if op in DEFINED:
             site.derive(e, op)
         else:
-            site.template(e, written(op, len(types) + 1))
+            site.template(e, written(op, len(types) + 1), (None, *limits))
         return sig.result
 
     return check

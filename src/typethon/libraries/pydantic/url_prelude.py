@@ -15,8 +15,9 @@ from typethon.libraries.pydantic.url_types import (
     derived_name,
     rule_of,
 )
-from typethon.middle.natives import Native, built
-from typethon.middle.types import BOOL, INT, STR
+from typethon.middle.limits import AS_INT
+from typethon.middle.natives import Native, built, native
+from typethon.middle.types import BOOL, STR
 from typethon.syntax.annotation_parts import is_annotated, named_base, subscripts
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import named
@@ -27,8 +28,8 @@ from typethon.syntax.walk import Transformer, walk
 MODULES = ("pydantic", "pydantic.networks")
 NATIVES = {
     "url_new": (Native((STR, STR), STR, "tt_url_new", (WEB_URL,)),),
-    "url_part": (Native((STR, STR, INT), STR, "tt_url_part", (WEB_URL,)),),
-    "url_has": (Native((STR, STR, INT), BOOL, "tt_url_has", (WEB_URL,)),),
+    "url_part": (native((STR, STR, AS_INT), STR, "tt_url_part", (WEB_URL,)),),
+    "url_has": (native((STR, STR, AS_INT), BOOL, "tt_url_has", (WEB_URL,)),),
 }
 CHECKED = """
 def ttw__url_checked(spec: str, url: str) -> str:

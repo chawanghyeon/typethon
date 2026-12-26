@@ -164,7 +164,7 @@ static tt_sqlite tt_sqlite_open(tt_str *path, double timeout, tt_str *level, boo
         sqlite3_close_v2(db);
         return none;
     }
-    sqlite3_busy_timeout(db, (int)(timeout * 1000.0));
+    sqlite3_busy_timeout(db, tt_near_int(timeout * 1000.0));
     tt_sq_conn *c = tt_alloc(sizeof(tt_sq_conn));
     *c = (tt_sq_conn){{1, false}, db, implicit, tt_sq_begin_text(level)};
     return (tt_sqlite){&c->head};

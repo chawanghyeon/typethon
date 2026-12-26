@@ -184,10 +184,10 @@ static void tt_a2_tag(const tt_a2_job *j, unsigned char *tag, size_t len) {
 }
 
 static tt_bytes tt_argon2_hash(tt_bytes *pw, tt_bytes *salt, tt_bytes *secret, tt_bytes *data, int64_t t, int64_t m,
-                               int64_t p, int64_t len, int64_t kind, int64_t version, int line) {
+                               int64_t p, int64_t len, int kind, int version, int line) {
     if (!tt_a2_valid(salt, t, m, p, len, kind, version, line)) return tt_no_str();
     uint64_t lanes = (uint64_t)p, blocks = (uint64_t)m / (4 * lanes) * (4 * lanes);
-    tt_a2_job job = {NULL, lanes, blocks / lanes, blocks / lanes / 4, blocks, (uint64_t)t, (int)kind, (int)version};
+    tt_a2_job job = {NULL, lanes, blocks / lanes, blocks / lanes / 4, blocks, (uint64_t)t, kind, version};
     job.mem = malloc((size_t)tt_size(0, (int64_t)blocks, (int64_t)sizeof(tt_a2_block)));
     if (!job.mem) {
         tt_raise(TT_MEMORY_ERROR, "Argon2 could not get the memory it needs", line);

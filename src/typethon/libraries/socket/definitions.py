@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from enum import IntEnum
 from typing import Final, Self
 
@@ -42,8 +41,6 @@ INADDR_ANY: Final = 0
 WAITING: Final = 0
 BACKLOG: Final = 0
 WRONG_LENGTH: Final = ""
-TOO_LONG: Final = ""
-LONGEST: Final = 9223372036.854775807
 OMITTED: Final = -1e308
 UNRESOLVED: Final = -1
 TIMED_OUT: Final = -2
@@ -129,14 +126,7 @@ def getdefaulttimeout() -> float | None:
 def waits(timeout: int | float | None) -> float:
     if timeout is None:
         return -1.0
-    seconds = float(timeout)
-    if math.isnan(seconds):
-        raise ValueError("Invalid value NaN (not a number)")
-    if abs(seconds) >= LONGEST:
-        raise OverflowError(TOO_LONG)
-    if seconds < 0.0:
-        raise ValueError("Timeout value out of range")
-    return math.ceil(seconds * 1e9) / 1e9
+    return ttw__native_fs_sock_patience(float(timeout))
 
 
 def setdefaulttimeout(timeout: int | float | None) -> None:
@@ -156,6 +146,12 @@ def checked_port(caller: str, port: int) -> int:
     if port < 0 or port > 65535:
         raise OverflowError(f"{caller}(): port must be 0-65535.")
     return port
+
+
+def checked_flow(caller: str, flow: int) -> int:
+    if flow < 0 or flow > 1048575:
+        raise OverflowError(f"{caller}(): flowinfo must be 0-1048575.")
+    return flow
 
 
 def known_code(code: int) -> int:
@@ -261,7 +257,7 @@ class socket:
     def connect__four(self, address: tuple[str, int, int, int]) -> None:
         self.expects_four("connect")
         host, port, flow, scope = address
-        ttw__native_socket_fail(self.reach(host, checked_port("connect", port), flow, scope))
+        ttw__native_socket_fail(self.reach(host, checked_port("connect", port), checked_flow("connect", flow), scope))
 
     def connect_ex(self, address: tuple[str, int]) -> int:
         self.expects_pair("connect_ex")
@@ -285,7 +281,8 @@ class socket:
     def bind__four(self, address: tuple[str, int, int, int]) -> None:
         self.expects_four("bind")
         host, port, flow, scope = address
-        known_code(ttw__native_socket_bind(self.number, host, checked_port("bind", port), flow, scope) - 1)
+        place = checked_port("bind", port)
+        known_code(ttw__native_socket_bind(self.number, host, place, checked_flow("bind", flow), scope) - 1)
 
     def listen(self, backlog: int = BACKLOG) -> None:
         ttw__native_socket_listen(self.number, max(backlog, 0))
@@ -430,10 +427,6 @@ def inet_pton(address_family: int, ip_string: str) -> bytes:
 
 
 def inet_ntop(address_family: int, packed_ip: bytes) -> str:
-    if address_family not in (AF_INET, AF_INET6):
-        raise ValueError(f"unknown address family {address_family}")
-    if len(packed_ip) != (4 if address_family == AF_INET else 16):
-        raise ValueError("invalid length of packed IP address string")
     return ttw__native_fs_sock_ntop(address_family, packed_ip)
 
 

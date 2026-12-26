@@ -5,19 +5,19 @@ static tt_str tt_fs_locale_name(const char *name, int line) {
     return name ? tt_outside_cstr(name, line) : tt_no_str();
 }
 
-static char *tt_fs_locale_held(int64_t category) {
-    const char *now = setlocale((int)category, NULL);
+static char *tt_fs_locale_held(int category) {
+    const char *now = setlocale(category, NULL);
     if (!now) return NULL;
     size_t size = strlen(now) + 1;
     return memcpy(tt_alloc(size), now, size);
 }
 
-static tt_str tt_fs_locale_set(int64_t category, tt_str *name, int line) {
+static tt_str tt_fs_locale_set(int category, tt_str *name, int line) {
     char *wanted = tt_path_cstr(name, line);
     if (!wanted) return tt_no_str();
     char *before = tt_fs_locale_held(category);
-    tt_str chosen = tt_fs_locale_name(before ? setlocale((int)category, wanted) : NULL, line);
-    if (before) setlocale((int)category, before);
+    tt_str chosen = tt_fs_locale_name(before ? setlocale(category, wanted) : NULL, line);
+    if (before) setlocale(category, before);
     tt_free(before);
     tt_free(wanted);
     return chosen;

@@ -496,9 +496,9 @@ def ttw__url_opener(handlers: own[list[UrlHandler]]) -> UrlOpener:
 
 
 def ttw__urlopen_limit(timeout: int | float | None) -> float:
-    if timeout is None:
-        return -1.0
-    return ttw__native_fs_sock_timeout() if timeout == -1e308 else float(timeout)
+    if timeout is not None and timeout == -1e308:
+        return ttw__native_fs_sock_timeout()
+    return ttw__http_limit(None if timeout is None else float(timeout))
 
 
 def ttw__urlopen(

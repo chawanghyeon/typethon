@@ -2,6 +2,7 @@ import ast
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from typethon.middle.limits import Limit, Limited, Param
 from typethon.middle.types import Type
 from typethon.syntax.astutil import all_placed
 from typethon.syntax.import_forms import mark_parameters
@@ -22,14 +23,20 @@ class Native:
     result: Type
     c: str
     includes: tuple[str, ...] = ()
+    limits: tuple[Limit | None, ...] = ()
 
 
 Natives = Mapping[str, tuple[Native, ...]]
-Signatures = Mapping[str, tuple[tuple[Type, ...], Type]]
+Signatures = Mapping[str, tuple[tuple[Param, ...], Type]]
+
+
+def native(params: tuple[Param, ...], result: Type, c: str, includes: tuple[str, ...] = ()) -> Native:
+    types = tuple(p.type if isinstance(p, Limited) else p for p in params)
+    return Native(types, result, c, includes, tuple(p.limit if isinstance(p, Limited) else None for p in params))
 
 
 def native_table(signatures: Signatures, includes: tuple[str, ...] = ()) -> Natives:
-    return {name: (Native(params, result, f"tt_{name}", includes),) for name, (params, result) in signatures.items()}
+    return {name: (native(params, result, f"tt_{name}", includes),) for name, (params, result) in signatures.items()}
 
 
 def lookup(natives: Natives, name: str, types: Sequence[Type]) -> Native | None:

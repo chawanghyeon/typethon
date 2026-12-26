@@ -5,9 +5,11 @@ from typethon.libraries.random.era import ERA
 from typethon.libraries.random.objects import MEMBERS, lower_random
 from typethon.libraries.random.picks import lower
 from typethon.middle.library import Header, Library, Phase, Stage, visiting
+from typethon.middle.limits import LEAST, MOST, TOO_LARGE, Limit
 from typethon.middle.types import BYTES, FLOAT, INT, NONE, ListT, Mode
 
 NUMBER = (INT, FLOAT)
+COUNT = arg("n", INT, limit=Limit("int64_t", LEAST // 8, MOST // 8, TOO_LARGE, TOO_LARGE))
 MU = arg("mu", *NUMBER, default="0.0")
 SIGMA = arg("sigma", *NUMBER, default="1.0")
 LOW = arg("low", *NUMBER)
@@ -40,7 +42,7 @@ TABLE = {
     "random.betavariate": entry(
         FLOAT, "tt_rng_betavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
     ),
-    "random.randbytes": entry(BYTES, "tt_rng_randbytes(tt_rng_global(), {0}, {line})", arg("n", INT)),
+    "random.randbytes": entry(BYTES, "tt_rng_randbytes(tt_rng_global(), {0}, {line})", COUNT),
     "random.triangular/0": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), 0.0, 1.0, NAN)"),
     "random.triangular/1": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, 1.0, NAN)", LOW),
     "random.triangular/2": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, NAN)", LOW, HIGH),

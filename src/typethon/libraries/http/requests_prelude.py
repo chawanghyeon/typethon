@@ -336,6 +336,13 @@ def ttw__requests_all_params(held: str, params: Any | None) -> str:
     return ttw__requests_query(merged)
 
 
+def ttw__requests_patience(kind: str, given: int | float) -> float:
+    if float(given) <= 0.0:
+        why = "but the timeout cannot be set to a value less than or equal to 0."
+        raise ValueError(f"Attempted to set {kind} timeout to {given}, {why}")
+    return ttw__native_fs_sock_patience(float(given))
+
+
 def ttw__requests_waits(
     timeout: int | float | tuple[int | float, int | float] | None
 ) -> tuple[float, float]:
@@ -343,8 +350,9 @@ def ttw__requests_waits(
         return -1.0, -1.0
     if isinstance(timeout, tuple):
         first, second = timeout
+        return ttw__requests_patience("connect", first), ttw__requests_patience("read", second)
         return float(first), float(second)
-    return float(timeout), float(timeout)
+    return ttw__requests_patience("connect", timeout), ttw__requests_patience("read", timeout)
 
 
 class RequestsBody:

@@ -1,7 +1,8 @@
 import re
 
-from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NONE, CoroT, Prim, Type
+from typethon.middle.limits import AS_INT
+from typethon.middle.natives import Signatures, native_table
+from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NONE, CoroT, Prim
 
 SYNC = "aio/sync.h"
 GROUPS = "aio/groups.h"
@@ -12,12 +13,12 @@ WAITED_ON = tuple(f"{PREFIX}{name}" for name in ("Lock", "Event", "Condition", "
 STREAMS = ("Port", "StreamReader", "StreamReaderProtocol", "StreamWriter", "Transport", "Server", "Socket")
 HANDLES = (*WAITED_ON, *(f"{PREFIX}{name}" for name in ("Timeout", "TaskGroup", *STREAMS, "Loop", "Process")))
 H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("$future_sync", NONE, native="Asyncwait")
-SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
+SIGNATURES: Signatures = {
     "sync_new": ((INT, INT), H),
     "sync_get": ((H, INT), INT),
     "sync_set": ((H, INT, INT), NONE),
     "sync_count": ((H,), INT),
-    "sync_waiter": ((H, INT), N),
+    "sync_waiter": ((H, AS_INT), N),
     "sync_wait": ((N,), WAIT),
     "sync_state": ((N,), INT),
     "sync_cancel": ((N,), NONE),
@@ -32,7 +33,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "limit_forever": ((H,), NONE),
     "limit_end": ((H,), BOOL),
 }
-GROUPED: dict[str, tuple[tuple[Type, ...], Type]] = {
+GROUPED: Signatures = {
     "taskgroup_new": ((), H),
     "taskgroup_enter": ((H,), NONE),
     "taskgroup_exit": ((H,), NONE),

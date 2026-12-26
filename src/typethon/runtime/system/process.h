@@ -171,7 +171,7 @@ static int tt_proc_millis(double deadline) {
     if (deadline < 0) return -1;
     double left = (deadline - tt_proc_now()) * 1000.0;
     if (left <= 0) return 0;
-    return left > 1e9 ? 1000000000 : (int)left + 1;
+    return tt_near_int(ceil(left));
 }
 
 static int64_t tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
@@ -346,11 +346,11 @@ static tt_bytes tt_fs_proc_err(int line) {
     return tt_proc_take(&tt_proc_err);
 }
 
-static void tt_fs_proc_streams(int64_t in, int64_t out, int64_t err, int line) {
+static void tt_fs_proc_streams(int in, int out, int err, int line) {
     (void)line;
-    tt_proc_given[0] = (int)in;
-    tt_proc_given[1] = (int)out;
-    tt_proc_given[2] = (int)err;
+    tt_proc_given[0] = in;
+    tt_proc_given[1] = out;
+    tt_proc_given[2] = err;
 }
 
 static int tt_proc_ends[3];
@@ -372,15 +372,15 @@ static int64_t tt_fs_proc_end(int64_t which, int line) {
     return tt_proc_ends[which];
 }
 
-static int64_t tt_fs_proc_apart(int64_t fd, int line) {
-    int made = fcntl((int)fd, F_DUPFD_CLOEXEC, 3);
+static int64_t tt_fs_proc_apart(int fd, int line) {
+    int made = fcntl(fd, F_DUPFD_CLOEXEC, 3);
     if (made < 0) tt_raise_os(errno, NULL, line);
     return made;
 }
 
 static int64_t tt_fs_proc_talk(
-    int64_t in, int64_t out, int64_t err, tt_bytes *input, double timeout, int line) {
-    tt_proc_pipes p = {.in = {-1, (int)in}, .out = {(int)out, -1}, .err = {(int)err, -1}};
+    int in, int out, int err, tt_bytes *input, double timeout, int line) {
+    tt_proc_pipes p = {.in = {-1, in}, .out = {out, -1}, .err = {err, -1}};
     int64_t sent = tt_proc_exchange(&p, input, timeout < 0 ? -1.0 : tt_proc_now() + timeout);
     for (int i = 0; i < 2; i++) {
         int *end = i ? &p.err[0] : &p.out[0];
@@ -391,13 +391,13 @@ static int64_t tt_fs_proc_talk(
     return sent;
 }
 
-static int64_t tt_fs_proc_reap(int64_t pid, double timeout, int line) {
+static int64_t tt_fs_proc_reap(int pid, double timeout, int line) {
     double deadline = tt_proc_now() + timeout;
     int status = 0;
     pid_t ended = 0;
     tt_proc_state = 0;
     while (ended == 0 && !tt_interrupted(line)) {
-        ended = waitpid((pid_t)pid, &status, timeout < 0 ? 0 : WNOHANG);
+        ended = waitpid(pid, &status, timeout < 0 ? 0 : WNOHANG);
         if (ended < 0 && errno == EINTR) ended = 0;
         else if (ended == 0 && tt_proc_now() >= deadline) {
             tt_proc_state = 1;
@@ -407,8 +407,8 @@ static int64_t tt_fs_proc_reap(int64_t pid, double timeout, int line) {
     return ended > 0 ? tt_proc_code(status) : 0;
 }
 
-static void tt_fs_proc_signal(int64_t pid, int64_t number, int line) {
-    if (kill((pid_t)pid, (int)number) != 0 && errno != ESRCH) tt_raise_os(errno, NULL, line);
+static void tt_fs_proc_signal(int pid, int number, int line) {
+    if (kill(pid, number) != 0 && errno != ESRCH) tt_raise_os(errno, NULL, line);
 }
 
 static void tt_fs_proc_replace(tt_str *file, tt_str *args, tt_str *env, int64_t flags, int line) {
@@ -437,12 +437,6 @@ static void tt_fs_proc_replace(tt_str *file, tt_str *args, tt_str *env, int64_t 
     if (own_env) tt_proc_unsplit(&pairs);
 }
 
-static bool tt_proc_not_int(int64_t n, int line) {
-    bool wide = n != (int64_t)(int)n;
-    if (wide) tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
-    return wide;
-}
-
 static int64_t tt_proc_system(tt_str *command, int line) {
     char *c = tt_path_cstr(command, line);
     if (!c) return -1;
@@ -452,17 +446,14 @@ static int64_t tt_proc_system(tt_str *command, int line) {
     return status;
 }
 
-static int64_t tt_proc_nice(int64_t increment, int line) {
-    if (tt_proc_not_int(increment, line)) return 0;
+static int64_t tt_proc_nice(int increment, int line) {
     errno = 0;
-    int now = nice((int)increment);
+    int now = nice(increment);
     if (now == -1 && errno != 0) tt_raise_os(errno, NULL, line);
     return now;
 }
 
-static int64_t tt_proc_exit_code(int64_t given, int line) {
-    if (tt_proc_not_int(given, line)) return 0;
-    int status = (int)given;
+static int64_t tt_proc_exit_code(int status, int line) {
     if (WIFEXITED(status) || WIFSIGNALED(status)) return tt_proc_code(status);
     char said[64];
     if (WIFSTOPPED(status)) snprintf(said, sizeof said, "process stopped by delivery of signal %d", WSTOPSIG(status));

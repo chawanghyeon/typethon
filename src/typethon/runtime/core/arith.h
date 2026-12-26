@@ -91,6 +91,19 @@ static int tt_cmp_fi(double d, int64_t i) {
     return c == 2 ? 2 : -c;
 }
 
+static int tt_near_int(double x) {
+    if (isnan(x)) return 0;
+    return x >= INT32_MAX ? INT32_MAX : x <= INT32_MIN ? INT32_MIN : (int)x;
+}
+
+static bool tt_seconds_refused(double seconds, const char *negative, int line) {
+    if (seconds >= 0 && seconds < 0x1p63 / 1e9) return false;
+    if (isnan(seconds)) tt_raise(TT_VALUE_ERROR, "Invalid value NaN (not a number)", line);
+    else if (fabs(seconds) < 0x1p63 / 1e9) tt_raise(TT_VALUE_ERROR, negative, line);
+    else tt_raise(TT_OVERFLOW_ERROR, "timestamp out of range for platform time_t", line);
+    return true;
+}
+
 static double tt_fmod(double a, double b) {
     double r = fmod(a, b);
     if (r == 0.0) return copysign(0.0, b);

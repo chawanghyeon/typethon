@@ -737,13 +737,13 @@ static bool tt_wurl_rendered(const tt_str *href, const tt_str *spec, tt_wurl *u)
     return tt_wurl_parse(href->ptr, href->len, &rules, u) == TT_WU_OK;
 }
 
-static tt_str tt_url_part(tt_str *spec, tt_str *href, int64_t kind, int line) {
+static tt_str tt_url_part(tt_str *spec, tt_str *href, int kind, int line) {
     (void)line;
     tt_wurl u;
     int64_t from = 0, to = 0;
     if (!tt_wurl_rendered(href, spec, &u)) return tt_no_str();
     tt_text out = {0};
-    bool has = tt_wurl_range(&u, kind < 8 ? (int)kind : 3, &from, &to);
+    bool has = tt_wurl_range(&u, kind < 8 ? kind : 3, &from, &to);
     const char *at = u.out.ptr;
     if (kind == 4 && !has) {
         char text[8];
@@ -762,12 +762,12 @@ static tt_str tt_url_part(tt_str *spec, tt_str *href, int64_t kind, int line) {
     return tt_text_str(&out);
 }
 
-static bool tt_url_has(tt_str *spec, tt_str *href, int64_t kind, int line) {
+static bool tt_url_has(tt_str *spec, tt_str *href, int kind, int line) {
     (void)line;
     tt_wurl u;
     int64_t from, to;
     if (!tt_wurl_rendered(href, spec, &u)) return false;
-    bool has = tt_wurl_range(&u, (int)kind, &from, &to);
+    bool has = tt_wurl_range(&u, kind, &from, &to);
     if (kind == 4 && !has) has = tt_wurl_known_port(u.out.ptr, u.scheme_end) >= 0;
     tt_free(u.out.ptr);
     return has;

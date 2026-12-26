@@ -103,12 +103,12 @@ static void tt_gzip_drop(tt_deflate *d) {
     tt_free(g);
 }
 
-static void tt_gzip_live(int64_t handle, int64_t level, int64_t minimum, bool zipped, bool had, tt_str *before, int line) {
+static void tt_gzip_live(int64_t handle, int level, int64_t minimum, bool zipped, bool had, tt_str *before, int line) {
     (void)line;
     tt_web_ctx *w = (tt_web_ctx *)(intptr_t)handle;
     tt_gzip_state *g = tt_alloc(sizeof(tt_gzip_state));
     memset(g, 0, sizeof *g);
-    if (zipped && deflateInit2(&g->z, (int)level, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY) != Z_OK) tt_out_of_memory();
+    if (zipped && deflateInit2(&g->z, level, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY) != Z_OK) tt_out_of_memory();
     g->base = (tt_deflate){tt_gzip_feed, tt_gzip_drop, tt_gzip_empty, minimum, false, zipped};
     g->had = had;
     g->before = tt_copy_str(before);

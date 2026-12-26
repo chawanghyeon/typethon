@@ -4,9 +4,11 @@ from dataclasses import dataclass, replace
 from functools import partial
 
 from typethon.codegen.c_names import mangle
+from typethon.codegen.intrinsics import narrowed
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import CText, Derived, DerivedCall, Site
+from typethon.middle.limits import Limit
 from typethon.middle.types import INT, EnumT, ListT, Mode, OptT, Type, shares, show
 
 LISTED = "list"
@@ -19,6 +21,7 @@ class Arg:
     kinds: tuple[Kind, ...]
     default: str | None = None
     mode: Mode = Mode.READ
+    limit: Limit | None = None
 
 
 @dataclass(frozen=True)
@@ -38,8 +41,9 @@ def arg(
     *kinds: Kind,
     default: str | None = None,
     mode: Mode = Mode.READ,
+    limit: Limit | None = None,
 ) -> Arg:
-    return Arg(name, kinds, default, mode)
+    return Arg(name, kinds, default, mode, limit)
 
 
 def entry(ret: Type | str, c: str | Mapping[Type, str], *args: Arg, label: str = "") -> Entry:
@@ -60,8 +64,10 @@ def result(e: Entry, types: list[Type]) -> Type:
 def written(entry: Entry, call: DerivedCall) -> CText:
     c = entry.c if isinstance(entry.c, str) else entry.c[call.types[0]]
     listed = next((t for t in call.types if isinstance(t, ListT)), INT)
-    text = c.format(*call.args, m=mangle(listed), line=call.line)
-    return CText(text, () if entry.helper is None else (entry.helper(),), entry.includes)
+    limits = [a.limit for a in entry.args]
+    text = c.format(*map(narrowed, call.args, limits), m=mangle(listed), line=call.line)
+    definitions = () if entry.helper is None else (entry.helper(),)
+    return CText(text, definitions, entry.includes, limits=tuple(limits))
 
 
 def typed(key: str, entry: Entry, site: Site, e: ast.Call, expected: Type | None) -> Type:
