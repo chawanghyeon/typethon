@@ -266,13 +266,10 @@ static void tt_proc_clear(void) {
 }
 
 static int64_t tt_proc_exchange(tt_proc_pipes *p, tt_bytes *input, double deadline) {
-    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
     tt_proc_clear();
     tt_proc_state = 0;
     tt_proc_nonblocking(p);
-    int64_t sent = tt_proc_pump(p, input, deadline);
-    signal(SIGPIPE, old);
-    return sent;
+    return tt_proc_pump(p, input, deadline);
 }
 
 static int64_t tt_proc_supervise(tt_proc_pipes *p, pid_t pid, tt_bytes *input, double timeout) {
@@ -387,7 +384,6 @@ static int64_t tt_fs_proc_start(
     tt_proc_pipes p = {0};
     pid_t started = tt_proc_launch(&p, &(tt_proc_order){args, env, cwd, flags, {in, out, err}}, line);
     int ends[3] = {p.in[1], p.out[0], p.err[0]};
-    if (ends[0] >= 0) signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < 3; i++) {
         tt_proc_ends[i] = started < 0 ? -1 : ends[i];
         if (tt_proc_ends[i] >= 0) fcntl(ends[i], F_SETFD, FD_CLOEXEC);

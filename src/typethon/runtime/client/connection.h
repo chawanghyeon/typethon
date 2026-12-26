@@ -73,7 +73,6 @@ static tt_socket *tt_socket_over(int fd, int family, int kind, int proto, double
     tt_socket *s = tt_alloc(sizeof(tt_socket));
     *s = (tt_socket){.fd = fd, .family = family, .kind = kind, .proto = proto, .limit = limit};
     tt_sock_nonblock(fd);
-    signal(SIGPIPE, SIG_IGN);
     return s;
 }
 

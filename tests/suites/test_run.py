@@ -408,8 +408,7 @@ def test_a_substring_search_takes_linear_time(tmp_path: Path) -> None:
 def test_a_write_to_a_closed_pipe_panics(tmp_path: Path) -> None:
     read, write = os.pipe()
     os.close(read)
-    ignore = functools.partial(signal.signal, signal.SIGPIPE, signal.SIG_IGN)
-    got = subprocess.run([built(tmp_path)], stdout=write, stderr=subprocess.PIPE, preexec_fn=ignore, check=False)
+    got = subprocess.run([built(tmp_path)], stdout=write, stderr=subprocess.PIPE, check=False)
     os.close(write)
     assert (got.returncode, got.stderr) == (101, b"panic: failed writing to stdout: Broken pipe\n")
 

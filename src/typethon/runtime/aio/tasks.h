@@ -134,7 +134,7 @@ static int tt_stop_count, tt_stop_signal, tt_poller = -1, tt_wake_pipe[2] = {-1,
 static tt_task *tt_main;
 static volatile sig_atomic_t tt_signalled;
 static _Atomic bool tt_poked;
-static struct sigaction tt_old_int, tt_old_term, tt_old_pipe;
+static struct sigaction tt_old_int, tt_old_term;
 
 static pthread_mutex_t tt_pool_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t tt_pool_work = PTHREAD_COND_INITIALIZER, tt_pool_idle = PTHREAD_COND_INITIALIZER;

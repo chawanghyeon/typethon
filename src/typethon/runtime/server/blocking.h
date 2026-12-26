@@ -46,7 +46,6 @@ static int64_t tt_httpd_listen(tt_str *host, uint16_t port, int backlog, int lin
     }
     freeaddrinfo(found);
     if (failed) return tt_httpd_failed(fd, failed, line);
-    signal(SIGPIPE, SIG_IGN);
     return fd;
 }
 

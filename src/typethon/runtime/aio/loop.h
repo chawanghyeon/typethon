@@ -252,17 +252,13 @@ static void tt_loop_signal_off(int sig, struct sigaction *old) {
 }
 
 static void tt_loop_signals_on(void) {
-    struct sigaction ignore = {.sa_handler = SIG_IGN};
-    sigemptyset(&ignore.sa_mask);
     tt_loop_signal_on(SIGINT, &tt_old_int);
     tt_loop_signal_on(SIGTERM, &tt_old_term);
-    sigaction(SIGPIPE, &ignore, &tt_old_pipe);
 }
 
 static void tt_loop_signals_off(void) {
     tt_loop_signal_off(SIGINT, &tt_old_int);
     tt_loop_signal_off(SIGTERM, &tt_old_term);
-    sigaction(SIGPIPE, &tt_old_pipe, NULL);
 }
 
 static void tt_loop_close_fds(void) {

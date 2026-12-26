@@ -44,7 +44,6 @@ static int64_t tt_net_open_client(bool verify, int style, tt_str *cookies, int l
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
     tt_on_exit(tt_net_free_all);
-    signal(SIGPIPE, SIG_IGN);
     return c->number;
 }
 

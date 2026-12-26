@@ -64,6 +64,7 @@ static void tt_runtime_init(char *stack_top) {
     sigemptyset(&on_fault.sa_mask);
     sigaction(SIGSEGV, &on_fault, &tt_old_faults[0]);
     sigaction(SIGBUS, &on_fault, &tt_old_faults[1]);
+    signal(SIGPIPE, SIG_IGN);
 }
 
 static volatile sig_atomic_t tt_interrupts;
