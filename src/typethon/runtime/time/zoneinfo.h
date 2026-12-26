@@ -50,6 +50,7 @@ typedef struct {
 static const tt_zi_tti tt_zi_none = {0, 0, {0}};
 static tt_zone **tt_zi_zones;
 static int64_t tt_zi_count, tt_zi_cap;
+static const char *tt_zi_path;
 static void tt_path_repr(tt_text *t, tt_str *path);
 static void tt_raise_os(int e, tt_str *path, int line);
 
@@ -569,8 +570,13 @@ static unsigned char *tt_zi_read_in(const char *dir, size_t dir_len, tt_str *key
     return data;
 }
 
+static const char *tt_zi_folders(void) {
+    const char *env = getenv("PYTHONTZPATH");
+    return tt_zi_path ? tt_zi_path : env ? env : TT_ZI_DEFAULT;
+}
+
 static unsigned char *tt_zi_find(tt_str *key, int64_t *got, int line) {
-    const char *env = getenv("PYTHONTZPATH"), *p = env ? env : TT_ZI_DEFAULT;
+    const char *p = tt_zi_folders();
     *got = -1;
     while (*p && !memchr(key->ptr, 0, (size_t)key->len)) {
         const char *stop = strchr(p, ':');

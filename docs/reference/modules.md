@@ -59,7 +59,8 @@ raises `TypeError`, as it keeps an order of its own beside the dict's.
 `Decimal`, `Fraction`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo` and `ZoneInfo` cross as Python's own
 classes in both directions, alone, in a field and inside a list, dict, tuple or optional. A `datetime` takes a `timezone` or a
 `ZoneInfo` of the system's zone files, a `time` a `timezone` without a name; any other zone raises `TypeError`, as in
-`later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo typethon can read`.
+`later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo of the system's zone files`;
+a `ZoneInfo.from_file` is refused, as its key names other data.
 A `date` parameter rejects a `datetime`, as its hours would be lost. A `Path` parameter rejects a `str` and a `str` one a
 `Path`, and `str | Path` takes both.
 

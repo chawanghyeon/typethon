@@ -1,5 +1,7 @@
 #include <datetime.h>
 
+#define TT_PY_ZONES 64
+
 static bool tt_py_dates(void) {
     if (!PyDateTimeAPI) {
         PyDateTime_IMPORT;
@@ -36,17 +38,51 @@ static bool tt_py_fixed_zone(PyObject *tz, tt_N_tzinfo *zone) {
     return held;
 }
 
-static bool tt_py_key_zone(PyObject *tz, tt_N_tzinfo *zone) {
-    PyObject *key = PyObject_GetAttrString(tz, "key");
+static bool tt_py_took_folders(PyObject *folders) {
+    PyObject *colon = PyUnicode_FromString(":"), *joined = colon ? PyUnicode_Join(colon, folders) : NULL;
+    const char *path = joined ? PyUnicode_AsUTF8(joined) : NULL;
+    bool same = path && strcmp(path, tt_zi_folders()) == 0, read = false;
+    for (int64_t i = 0; i < tt_zi_count; i++) read = read || !tt_zi_local(tt_zi_zones[i]);
+    if (path && !same && !read) same = (tt_zi_path = strdup(path)) != NULL;
+    Py_XDECREF(colon);
+    Py_XDECREF(joined);
+    return same;
+}
+
+static bool tt_py_same_folders(void) {
+    static PyObject *seen;
+    PyObject *module = PyImport_ImportModule("zoneinfo");
+    PyObject *folders = module ? PyObject_GetAttrString(module, "TZPATH") : NULL;
+    bool same = folders && (folders == seen || tt_py_took_folders(folders));
+    if (same) Py_XSETREF(seen, Py_NewRef(folders));
+    Py_XDECREF(folders);
+    Py_XDECREF(module);
+    return same;
+}
+
+static int64_t tt_py_read_zone(PyObject *tz) {
+    PyObject *again = PyObject_CallMethod(tz, "__reduce__", NULL), *key = PyObject_GetAttrString(tz, "key");
     Py_ssize_t n = 0;
-    const char *text = key && PyUnicode_Check(key) ? PyUnicode_AsUTF8AndSize(key, &n) : NULL;
-    if (text) {
-        tt_str view = tt_str_view(text, n);
-        *zone = (tt_N_tzinfo){2, tt_zi_open(&view, 0)};
-    }
+    const char *text = again && key && PyUnicode_Check(key) ? PyUnicode_AsUTF8AndSize(key, &n) : NULL;
+    tt_str view = tt_str_view(text, n);
+    int64_t number = text ? tt_zi_open(&view, 0) : 0;
     if (tt_unwinding) tt_drop_raised();
+    Py_XDECREF(again);
     Py_XDECREF(key);
-    return zone->f1 != 0;
+    return number;
+}
+
+static bool tt_py_key_zone(PyObject *tz, tt_N_tzinfo *zone) {
+    static PyObject *read;
+    if (!tt_py_same_folders() || (!read && !(read = PyDict_New()))) return false;
+    PyObject *had = PyDict_GetItemWithError(read, tz);
+    *zone = (tt_N_tzinfo){2, had ? PyLong_AsLongLong(had) : tt_py_read_zone(tz)};
+    if (had || zone->f1 == 0) return zone->f1 != 0;
+    if (PyDict_GET_SIZE(read) >= TT_PY_ZONES) PyDict_Clear(read);
+    PyObject *number = PyLong_FromLongLong(zone->f1);
+    if (number) (void)PyDict_SetItem(read, tz, number);
+    Py_XDECREF(number);
+    return true;
 }
 
 static bool tt_py_zone(PyObject *tz, tt_N_tzinfo *zone) {
@@ -111,7 +147,7 @@ static int tt_py_twin_into_N_datetime(const tt_py_at *at, PyObject *o, PyObject 
     tt_N_tzinfo zone;
     if (!tt_py_dates()) return 0;
     if (!tt_py_zone(PyDateTime_DATE_GET_TZINFO(o), &zone))
-        return tt_py_unlike(at, "datetime", o, "whose tzinfo is neither a timezone nor a ZoneInfo typethon can read");
+        return tt_py_unlike(at, "datetime", o, "whose tzinfo is neither a timezone nor a ZoneInfo of the system's zone files");
     int64_t hour = PyDateTime_DATE_GET_HOUR(o), minute = PyDateTime_DATE_GET_MINUTE(o);
     int64_t second = PyDateTime_DATE_GET_SECOND(o), us = PyDateTime_DATE_GET_MICROSECOND(o);
     tt_N_datetime made = {PyDateTime_GET_YEAR(o), PyDateTime_GET_MONTH(o), PyDateTime_GET_DAY(o), hour, minute, second,
@@ -156,7 +192,7 @@ static PyObject *tt_py_twin_of_N_timezone(tt_N_timezone *v, PyObject *cls) { ret
 static int tt_py_twin_into_N_ZoneInfo(const tt_py_at *at, PyObject *o, PyObject *cls, tt_N_ZoneInfo *out) {
     tt_N_tzinfo zone;
     if (!tt_py_dates()) return 0;
-    if (!tt_py_zone(o, &zone)) return tt_py_unlike(at, "ZoneInfo", o, "without a key typethon can read");
+    if (!tt_py_zone(o, &zone)) return tt_py_unlike(at, "ZoneInfo", o, "that is not of the system's zone files");
     out->f0 = zone.f1;
     return 1;
 }
@@ -166,7 +202,7 @@ static PyObject *tt_py_twin_of_N_ZoneInfo(tt_N_ZoneInfo *v, PyObject *cls) { ret
 static int tt_py_twin_into_N_tzinfo(const tt_py_at *at, PyObject *o, PyObject *cls, tt_N_tzinfo *out) {
     if (!tt_py_dates()) return 0;
     if (tt_py_zone(o, out)) return 1;
-    return tt_py_unlike(at, "tzinfo", o, "that is neither a timezone nor a ZoneInfo typethon can read");
+    return tt_py_unlike(at, "tzinfo", o, "that is neither a timezone nor a ZoneInfo of the system's zone files");
 }
 
 static PyObject *tt_py_twin_of_N_tzinfo(tt_N_tzinfo *v, PyObject *cls) { return tt_py_zone_of(v->f0, v->f1); }

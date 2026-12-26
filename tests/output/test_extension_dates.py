@@ -172,9 +172,9 @@ def test_a_zone_typethon_cannot_hold_or_a_value_of_another_class_is_a_type_error
     ]
     assert module_output(STORE, ELSEWHERE + reported(calls), tmp_path).splitlines() == [
         "TypeError later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone "
-        "nor a ZoneInfo typethon can read",
+        "nor a ZoneInfo of the system's zone files",
         "TypeError moved() argument 'zone' must be tzinfo | None, not Here that is neither a timezone nor a ZoneInfo "
-        "typethon can read",
+        "of the system's zone files",
         "TypeError same_time() argument 't' must be time, not datetime.time whose tzinfo is not a timezone "
         "without a name",
         "TypeError same_fixed() argument 'z' must be timezone, not datetime.timezone with a name",
@@ -194,3 +194,60 @@ def test_the_stub_imports_the_classes_of_the_standard_library_it_names() -> None
     assert "from zoneinfo import ZoneInfo\n" in stub
     assert "def moved(at: datetime, zone: tzinfo | None) -> datetime: ..." in stub
     assert "    due: date | None = ..." in stub
+
+
+FILES = """from datetime import datetime, tzinfo
+from zoneinfo import ZoneInfo
+
+
+def shown(at: datetime) -> str:
+    return at.isoformat()
+
+
+def same(z: ZoneInfo) -> ZoneInfo:
+    return z
+
+
+def zone(z: tzinfo) -> tzinfo:
+    return z
+"""
+
+FILE_CALLS = """import zoneinfo
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import mod
+
+with open("/usr/share/zoneinfo/Asia/Tokyo", "rb") as f:
+    odd = ZoneInfo.from_file(f, key="America/New_York")
+at, york = datetime(2024, 1, 2, 3), ZoneInfo("America/New_York")
+"""
+SYSTEM = "of the system's zone files"
+
+
+def test_a_zone_that_is_not_what_its_key_names_is_refused(tmp_path: Path) -> None:
+    calls = reported(
+        [
+            "print(mod.shown(at.replace(tzinfo=york)))",
+            "mod.shown(at.replace(tzinfo=odd))",
+            "mod.same(odd)",
+            "mod.zone(odd)",
+            "print(all(mod.same(ZoneInfo.no_cache('Europe/Rome')).key == 'Europe/Rome' for _ in range(100)))",
+            "zoneinfo.reset_tzpath(['/nowhere'])",
+            "mod.shown(at.replace(tzinfo=york))",
+            "zoneinfo.reset_tzpath()",
+            "print(mod.shown(at.replace(tzinfo=york)))",
+        ]
+    )
+    assert module_output(FILES, FILE_CALLS + calls, tmp_path).splitlines() == [
+        "2024-01-02T03:00:00-05:00",
+        "TypeError shown() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone "
+        f"nor a ZoneInfo {SYSTEM}",
+        f"TypeError same() argument 'z' must be ZoneInfo, not zoneinfo.ZoneInfo that is not {SYSTEM}",
+        "TypeError zone() argument 'z' must be tzinfo, not zoneinfo.ZoneInfo that is neither a timezone nor a "
+        f"ZoneInfo {SYSTEM}",
+        "True",
+        "TypeError shown() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone "
+        f"nor a ZoneInfo {SYSTEM}",
+        "2024-01-02T03:00:00-05:00",
+    ]
