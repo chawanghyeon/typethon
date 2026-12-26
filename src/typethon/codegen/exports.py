@@ -339,14 +339,14 @@ def shared_kind(prog: Program, t: Type) -> tuple[str, str] | None:
 
 
 def reject_library_class(prog: Program, t: Type, node: ast.AST) -> None:
-    name = t.name.partition("[")[0] if isinstance(t, ClassT | DynT) else ""
-    if name and twin_of(t) is None and name not in prog.written:
-        raise error_at(
-            node,
-            Code.INVALID_EXPORT,
-            f"`{prog.class_names.get(name, name)}` is a class of a library, and {REACHED} one yet",
-            help_only("keep it inside the module, and pass the text, the numbers or the list it stands for across"),
-        )
+    name = t.name.partition("[")[0] if isinstance(t, ClassT | DynT | NamedT) else ""
+    if not name or twin_of(t) is not None or name in prog.written:
+        return
+    text = "keep it inside the module, and pass the text, the numbers or the list it stands for across"
+    if isinstance(node, ast.ClassDef):
+        text = f"start the name of the class with `_`, as `_{node.name}`, so that only the module uses it"
+    held = f"`{prog.class_names.get(name, name)}` is a class of a library"
+    raise error_at(node, Code.INVALID_EXPORT, f"{held}, and {REACHED} one yet", help_only(text))
 
 
 def reject_shared_shape(prog: Program, t: Type) -> None:

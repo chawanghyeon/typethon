@@ -57,11 +57,13 @@ classes in both directions, alone, in a field and inside a list, dict, tuple or 
 A `date` parameter rejects a `datetime`, as its hours would be lost. A `Path` parameter rejects a `str` and a `str` one a
 `Path`, and `str | Path` takes both.
 
-No other class of a library crosses, as `re.Pattern`, `logging.Logger`, `HttpUrl` or an address of `ipaddress`: Python would get an
-object that is not one of the class it knows, and could reach the fields the library keeps to itself. Take and return the text, as
-`str(address)`, and build the object inside the module; for an element of `xml.etree.ElementTree`, take the document as a `str` or
-`bytes` and return `ET.tostring(root)`. A class of the module may extend a class of a library. Python sees the fields the
-library documents, and `copy.copy` or `pickle.dumps` of the object raises `TypeError` where the library keeps others.
+No other class of a library crosses, as `re.Pattern`, `logging.Logger`, `difflib.Match`, `HttpUrl` or an address of `ipaddress`:
+Python would get an object that is not one of the class it knows, and could reach the fields the library keeps to itself. Take
+and return the text, as `str(address)`, and build the object inside the module; for an element of `xml.etree.ElementTree`, take
+the document as a `str` or `bytes` and return `ET.tostring(root)`. A class of the module may extend a class of a library. Python
+sees the fields the library documents, and `copy.copy` or `pickle.dumps` of the object raises `TypeError` where the library
+keeps others. One with a method that takes a library's object, as `format(self, record: logging.LogRecord)` of a
+`logging.Formatter`, is for the module alone: name it `_Shouting`.
 
 A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, and as `own[...]` to keep it in
 a field. Each call converts the arguments as results are converted, so a list or an object of the module arrives as a

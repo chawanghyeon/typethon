@@ -1,0 +1,8 @@
+error[invalid-export]: `Match` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_library_record.py:4:1
+  |
+4 | def longest(a: str, b: str) -> list[Match]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep it inside the module, and pass the text, the numbers or the list it stands for across
+
+1 error

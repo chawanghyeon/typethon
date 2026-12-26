@@ -1,0 +1,8 @@
+error[invalid-export]: `LogRecord` is a class of a library, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_library_parameter.py:4:1
+  |
+4 | class Shouting(logging.Formatter):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: start the name of the class with `_`, as `_Shouting`, so that only the module uses it
+
+1 error
