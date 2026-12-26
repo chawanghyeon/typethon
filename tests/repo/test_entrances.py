@@ -211,9 +211,18 @@ WAITING = {
     *("ssl_connect", "ssl_read", "ssl_write", "select", "sleep", "usleep", "flock", "readdir", "tcsetattr"),
     *("getpwnam", "getpwuid", "getgrgid", "getgrnam", "pread", "pwrite", "wait", "wait4"),
 }
+NOT_IN_MODULES = ("server/web", "server/send.h", "system/sqlite.h", "client/http")
 ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
 MOVING = {"read", "write", "pread", "pwrite", "recv", "recvfrom", "send", "sendto", "ssl_read", "ssl_write"}
-SAID = {"tt_err_line", "tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
+SAID = {
+    "tt_err_line",
+    "tt_py_soon",
+    "tt_py_signalled",
+    "tt_out_failed",
+    "tt_out_write",
+    "tt_panic_exit",
+    "tt_write_error",
+}
 KEPT = re.compile(r"(?:(?:->|\.)\w+|\]) = \*?(\w+)(?:->obj)?[;,}]")
 SHARED = re.compile(r"\brefs\+\+")
 
@@ -289,6 +298,36 @@ def test_a_call_that_waits_is_declared() -> None:
     held = {key for key, _, name, _ in entry_calls() if name in waiting | WAITING}
     wrong += sorted(held ^ {key for key, entry in entry_tables() if entry.waits})
     assert wrong == [], "write `waits` for a call whose C may wait for the system, and only there"
+
+
+KEEPS_PYTHON_WAITING = {
+    *(
+        "tt_proc_read_some",
+        "tt_proc_write_some",
+        "tt_socket_get",
+        "tt_socket_put",
+        "tt_socket_accept",
+        "tt_socket_reach",
+    ),
+    *("tt_socket_greet", "tt_proc_open_end", "tt_proc_exec", "tt_file_give", "tt_zi_slurp"),
+    *("tt_sock_known_as", "tt_fs_sock_host", "tt_fs_account", "tt_fs_account_id", "tt_fs_expanduser", "tt_fs_username"),
+}
+
+
+def waits(called: str, given: list[str]) -> bool:
+    return called in WAITING and any(given) and "WNOHANG" not in given
+
+
+def test_python_goes_on_while_a_call_waits() -> None:
+    held = set()
+    for name, f in runtime_functions().items():
+        if f.file.startswith((*ON_LOOP, *NOT_IN_MODULES, "core/")):
+            continue
+        let_go = [text for called, given in calls(f.body) if called == "TT_WAITED" for text in given]
+        inside = [call for text in let_go for call in calls(text) if waits(*call)]
+        if len(inside) < sum(waits(*call) for call in calls(f.body)):
+            held.add(name)
+    assert held == KEEPS_PYTHON_WAITING, "write a call that may wait as `TT_WAITED(call)`, which lets the GIL go"
 
 
 def kept_by(f: Function) -> set[int]:

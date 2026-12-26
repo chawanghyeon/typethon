@@ -17,11 +17,13 @@ static PyObject *tt_py_version(tt_str *name) {
 
 static tt_str tt_package_version(tt_str *name, int line) {
     (void)line;
+    tt_call kept = tt_call_aside();
     PyObject *found = tt_py_version(name);
     Py_ssize_t size;
     const char *text = found ? PyUnicode_AsUTF8AndSize(found, &size) : NULL;
     tt_str version = text ? tt_str_new(text, (size_t)size) : tt_no_str();
-    if (!text) tt_py_pass();
     Py_XDECREF(found);
+    tt_call_back(kept);
+    if (!text) tt_py_pass();
     return version;
 }

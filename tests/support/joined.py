@@ -131,7 +131,7 @@ def named_by_directive(item: str) -> set[str]:
     names = set(DEFINED.findall(item))
     if OPENS.match(item) is None:
         return names
-    kept = [line for line in item.split("\n") if not DIRECTIVE.match(line)]
+    kept = [line for line in item.replace("\\\n", " ").split("\n") if not DIRECTIVE.match(line)]
     return names.union(*map(defined_by, items_of("\n".join(kept))))
 
 

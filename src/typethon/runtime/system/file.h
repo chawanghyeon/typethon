@@ -10,7 +10,7 @@ typedef struct {
     tt_text ahead;
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
-    bool readable, writable, closed, loaded, raw, binary, append, plain, iterating, piped, both, headed;
+    bool readable, writable, closed, loaded, stalls, raw, binary, append, plain, iterating, piped, both, headed;
     tt_str name;
     int64_t codec;
     tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
@@ -41,7 +41,7 @@ static int tt_file_sent(tt_file *f) {
     int fd = fileno(f->fp), why = 0;
     size_t sent = 0;
     while (sent < f->ahead.len && !why) {
-        ssize_t n = write(fd, f->ahead.ptr + sent, tt_io_most(f->ahead.len - sent));
+        ssize_t n = TT_WAITED(write(fd, f->ahead.ptr + sent, tt_io_most(f->ahead.len - sent)));
         if (n > 0) sent += (size_t)n;
         else if (n == 0 || errno != EINTR) why = n == 0 ? EIO : errno;
     }
@@ -53,7 +53,7 @@ static int tt_file_sent(tt_file *f) {
 static void tt_drop_file(tt_file *f) {
     if (f->kind == TT_FILE_DISK && f->fp) {
         if (f->both) (void)tt_file_sent(f);
-        fclose(f->fp);
+        TT_WAITED(fclose(f->fp));
     }
     tt_free(f->data);
     tt_free(f->ahead.ptr);
@@ -124,14 +124,15 @@ static bool tt_updates(char mode) { return strchr("uoecUOEC", mode) != NULL; }
 static FILE *tt_open_update(const char *name, char mode) {
     char kind = (char)(mode | 32);
     int made = kind == 'u' ? 0 : kind == 'o' ? O_CREAT | O_TRUNC : kind == 'e' ? O_CREAT | O_APPEND : O_CREAT | O_EXCL;
-    int fd = open(name, O_RDWR | O_CLOEXEC | made, 0666);
+    int fd = TT_WAITED(open(name, O_RDWR | O_CLOEXEC | made, 0666));
     FILE *fp = fd < 0 ? NULL : fdopen(fd, "r+");
-    if (fd >= 0 && !fp) close(fd);
+    if (fd >= 0 && !fp) TT_WAITED(close(fd));
     return fp;
 }
 
-static tt_file tt_file_over(FILE *fp, char mode, tt_str name, int line) {
+static tt_file tt_file_over(FILE *fp, char mode, tt_str name, bool stalls, int line) {
     tt_file f = {0};
+    f.stalls = stalls;
     f.fp = fp;
     f.name = name;
     f.kind = TT_FILE_DISK;
@@ -145,7 +146,7 @@ static tt_file tt_file_over(FILE *fp, char mode, tt_str name, int line) {
     f.start = lseek(fileno(fp), 0, f.append ? SEEK_END : SEEK_CUR);
     f.headed = f.start != 0;
     if (f.start >= 0) return f;
-    fclose(fp);
+    TT_WAITED(fclose(fp));
     tt_drop_str(&f.name);
     tt_raise(TT_O_S_ERROR, "File or stream is not seekable.", line);
     return (tt_file){0};
@@ -167,8 +168,10 @@ static tt_file tt_file_open_fd(int64_t fd, char mode, bool binary, int line) {
         tt_raise_os(errno, NULL, line);
         return (tt_file){0};
     }
+    struct stat info;
+    bool stalls = fstat((int)fd, &info) != 0 || !S_ISREG(info.st_mode);
     int n = snprintf(digits, sizeof digits, "%lld", (long long)fd);
-    tt_file f = tt_file_over(fp, mode, tt_str_new(digits, n), line);
+    tt_file f = tt_file_over(fp, mode, tt_str_new(digits, n), stalls, line);
     f.binary = binary;
     return f;
 }
@@ -177,11 +180,11 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
     char *name = tt_path_cstr(path, line);
     if (!name) return (tt_file){0};
     const char *how = mode == 'r' || mode == 'R' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
-    FILE *fp = tt_updates(mode) ? tt_open_update(name, mode) : fopen(name, how);
+    FILE *fp = tt_updates(mode) ? tt_open_update(name, mode) : TT_WAITED(fopen(name, how));
     int err = errno;
-    struct stat info;
+    struct stat info = {0};
     if (fp && fstat(fileno(fp), &info) == 0 && S_ISDIR(info.st_mode)) {
-        fclose(fp);
+        TT_WAITED(fclose(fp));
         fp = NULL;
         err = EISDIR;
     }
@@ -190,7 +193,7 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
         tt_raise_os(err, path, line);
         return (tt_file){0};
     }
-    return tt_file_over(fp, mode, tt_copy_str(path), line);
+    return tt_file_over(fp, mode, tt_copy_str(path), !S_ISREG(info.st_mode), line);
 }
 
 static tt_file tt_file_open_decoding(tt_str *path, char mode, int64_t errors, int line) {
@@ -312,7 +315,7 @@ static bool tt_file_load(tt_file *f, int line) {
             cap = tt_grown(cap, len + 1, 4096);
             buf = tt_realloc(buf, (size_t)cap);
         }
-        got = read(fileno(f->fp), buf + len, tt_io_most((cap - len)));
+        got = TT_WAITED(read(fileno(f->fp), buf + len, tt_io_most((cap - len))));
         if (got > 0) len += got;
     }
     if (got < 0) {
@@ -330,10 +333,10 @@ static bool tt_file_load(tt_file *f, int line) {
 }
 
 static int tt_stdin_byte(int line) {
-    int c = getc(stdin);
+    int c = TT_WAITED(getc(stdin));
     while (c == EOF && !tt_interrupted(line) && ferror(stdin) && errno == EINTR) {
         clearerr(stdin);
-        c = getc(stdin);
+        c = TT_WAITED(getc(stdin));
     }
     if (c == EOF && ferror(stdin) && !tt_unwinding) tt_raise_os(errno, NULL, line);
     if (c == EOF && tt_unwinding) clearerr(stdin);
@@ -381,7 +384,7 @@ static bool tt_pipe_more(tt_file *f, bool *ended, int line) {
     char part[16384];
     ssize_t got = -1;
     while (got < 0) {
-        got = read(fileno(f->fp), part, sizeof part);
+        got = TT_WAITED(read(fileno(f->fp), part, sizeof part));
         if (got <= 0 && tt_interrupted(line)) return false;
         if (got < 0 && errno != EINTR) {
             tt_raise_os(errno, NULL, line);
@@ -557,7 +560,7 @@ static void tt_file_move_writer(tt_file *f, int64_t to, int line) {
 
 static bool tt_file_emptied(tt_file *f, int line) {
     if (f->both) return tt_update_send(f, line);
-    if (!f->writable || fflush(f->fp) == 0) return true;
+    if (!f->writable || TT_WAITED(fflush(f->fp)) == 0) return true;
     tt_raise_os(errno, NULL, line);
     return false;
 }
@@ -589,7 +592,7 @@ static int64_t tt_update_truncate(tt_file *f, bool here, int64_t size, int line)
     if (!tt_update_send(f, line)) return 0;
     int64_t at = here || f->binary ? tt_update_spot(f, line) : 0, to = here ? at : size;
     if (at < 0) return 0;
-    if (ftruncate(fileno(f->fp), (off_t)to) != 0) {
+    if (TT_WAITED(ftruncate(fileno(f->fp), (off_t)to)) != 0) {
         tt_raise_os(errno, NULL, line);
         return 0;
     }
@@ -604,7 +607,7 @@ static int64_t tt_file_truncate(tt_file *f, bool here, int64_t size, int line) {
     }
     if (f->both) return tt_update_truncate(f, here, size, line);
     int64_t to = here ? ftello(f->fp) : size;
-    if ((here && to < 0) || fflush(f->fp) != 0 || ftruncate(fileno(f->fp), (off_t)to) != 0) {
+    if ((here && to < 0) || TT_WAITED(fflush(f->fp)) != 0 || TT_WAITED(ftruncate(fileno(f->fp), (off_t)to)) != 0) {
         tt_raise_os(errno, NULL, line);
         return 0;
     }
@@ -641,7 +644,9 @@ static tt_str tt_file_name(tt_file *f) {
 }
 
 static bool tt_file_give(tt_file *f, tt_bytes *sent, int line) {
-    if (!f->both) return !sent->len || fwrite(sent->ptr, 1, (size_t)sent->len, f->fp) == (size_t)sent->len;
+    size_t len = (size_t)sent->len;
+    if (!f->both && !f->stalls && len < TT_FILE_CHUNK) return len == 0 || fwrite(sent->ptr, 1, len, f->fp) == len;
+    if (!f->both) return TT_WAITED(fwrite(sent->ptr, 1, len, f->fp)) == len;
     tt_text_put(&f->ahead, sent->ptr, (size_t)sent->len);
     f->headed = true;
     return f->ahead.len < TT_FILE_CHUNK || tt_update_send(f, line);
@@ -687,7 +692,7 @@ static void tt_file_close(tt_file *f, int line) {
     tt_free(f->ahead.ptr);
     f->data = NULL;
     f->ahead = (tt_text){0};
-    if (fp && fclose(fp) != 0 && !why) why = errno;
+    if (fp && TT_WAITED(fclose(fp)) != 0 && !why) why = errno;
     if (why) tt_raise_os(why, NULL, line);
 }
 

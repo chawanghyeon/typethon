@@ -1,0 +1,134 @@
+#ifdef TT_MODULE
+typedef struct {
+    void *(*out)(void);
+    void (*in)(void *kept);
+} tt_beside;
+
+static const tt_beside *tt_beside_call;
+
+typedef struct {
+    tt_suspended was;
+    tt_text *into;
+    tt_late *lates;
+    void *beside;
+    int drop_depth;
+    bool copies;
+#ifdef TT_TRACK_CONTEXT
+    tt_handled_entry *handled;
+    int64_t handled_len, handled_cap;
+    const tt_exception *outer;
+#endif
+} tt_call;
+
+static tt_call tt_call_aside(void) {
+    tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
+    c.beside = tt_beside_call ? tt_beside_call->out() : NULL;
+    c.drop_depth = tt_drop_depth;
+    c.copies = tt_copies_objects;
+    tt_raised = (tt_exception){0};
+    tt_unwinding = tt_copies_objects = false;
+    tt_lates = NULL;
+    tt_drop_depth = 0;
+#ifdef TT_TRACK_CONTEXT
+    c.handled = tt_handled;
+    c.handled_len = tt_handled_len;
+    c.handled_cap = tt_handled_cap;
+    c.outer = tt_handled_outer;
+    if (tt_handled_len) tt_handled_outer = tt_handled[tt_handled_len - 1].item;
+    tt_handled = NULL;
+    tt_handled_len = tt_handled_cap = 0;
+#endif
+    return c;
+}
+
+static void tt_call_back(tt_call c) {
+    tt_close_end(c.was);
+    tt_capture(c.into);
+    tt_lates = c.lates;
+    tt_drop_depth = c.drop_depth;
+    tt_copies_objects = c.copies;
+    if (tt_beside_call) tt_beside_call->in(c.beside);
+#ifdef TT_TRACK_CONTEXT
+    free(tt_handled);
+    tt_handled = c.handled;
+    tt_handled_len = c.handled_len;
+    tt_handled_cap = c.handled_cap;
+    tt_handled_outer = c.outer;
+#endif
+}
+
+enum { TT_HOLDS, TT_WANTS, TT_AWAY };
+
+typedef struct {
+    const void *at;
+    unsigned long thread;
+    int what;
+} tt_mark;
+
+static tt_mark *tt_marks;
+static int64_t tt_marks_len, tt_marks_cap;
+
+#define TT_EACH_MARK(m) for (const tt_mark *m = tt_marks; m < tt_marks + tt_marks_len; m++)
+
+static unsigned long tt_me(void) { return PyThread_get_thread_ident(); }
+
+static void tt_mark_add(int what, const void *at) {
+    if (tt_marks_len == tt_marks_cap) {
+        tt_marks_cap = tt_marks_cap ? tt_marks_cap * 2 : 64;
+        tt_marks = realloc(tt_marks, (size_t)tt_marks_cap * sizeof *tt_marks);
+        if (!tt_marks) tt_out_of_memory();
+    }
+    tt_marks[tt_marks_len++] = (tt_mark){at, tt_me(), what};
+}
+
+static void tt_mark_end(int what, const void *at) {
+    for (int64_t i = tt_marks_len; i-- > 0;) {
+        if (tt_marks[i].at != at || tt_marks[i].what != what || tt_marks[i].thread != tt_me()) continue;
+        tt_marks[i] = tt_marks[--tt_marks_len];
+        return;
+    }
+}
+
+typedef struct {
+    tt_call call;
+    PyThreadState *state;
+    const void *wants;
+} tt_wait;
+
+static tt_wait tt_wait_begin(const void *wants) {
+    tt_wait w = {.call = tt_call_aside(), .wants = wants};
+    tt_mark_add(wants ? TT_WANTS : TT_AWAY, wants);
+    w.state = PyEval_SaveThread();
+    return w;
+}
+
+static void tt_wait_end(tt_wait w) {
+    int why = errno;
+    PyEval_RestoreThread(w.state);
+    tt_mark_end(w.wants ? TT_WANTS : TT_AWAY, w.wants);
+    tt_call_back(w.call);
+    errno = why;
+}
+
+#define TT_WAITED(call)                      \
+    __extension__({                          \
+        tt_wait tt_away = tt_wait_begin(NULL); \
+        __typeof__(call) tt_came = call;     \
+        tt_wait_end(tt_away);                \
+        tt_came;                             \
+    })
+
+static void tt_py_pass(void);
+
+static bool tt_py_signalled(void) {
+    int why = errno;
+    tt_call kept = tt_call_aside();
+    bool stopped = PyErr_CheckSignals() != 0;
+    tt_call_back(kept);
+    if (stopped) tt_py_pass();
+    errno = why;
+    return stopped;
+}
+#else
+#define TT_WAITED(call) (call)
+#endif

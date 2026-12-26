@@ -577,10 +577,12 @@ static void tt_net_lookup(tt_net_req *r) {
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    char port[16];
-    snprintf(port, sizeof port, "%d", tt_net_next_host(r)->port);
+    const tt_net_url *next = tt_net_next_host(r);
+    char port[16], *host = tt_net_dup(next->host, (int64_t)strlen(next->host));
+    snprintf(port, sizeof port, "%d", next->port);
     r->addrs = NULL;
-    r->gai = getaddrinfo(tt_net_next_host(r)->host, port, &hints, &r->addrs);
+    r->gai = TT_WAITED(getaddrinfo(host, port, &hints, &r->addrs));
+    tt_free(host);
     if (r->gai != 0) r->addrs = NULL;
     r->resolved = true;
 }

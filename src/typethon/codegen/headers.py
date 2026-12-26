@@ -13,6 +13,7 @@ RUNTIME = (
     "core/exception_groups.h",
     "core/heap.h",
     "core/memory.h",
+    "core/waiting.h",
     "objects/str.h",
     "core/hash.h",
     "core/index.h",

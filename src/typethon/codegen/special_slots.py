@@ -12,7 +12,7 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
-from typethon.codegen.python_iterators import generator_steps, walker_steps
+from typethon.codegen.python_iterators import generator_steps, resting, walker_steps
 from typethon.codegen.python_values import to_python, value_of
 from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program
@@ -312,7 +312,7 @@ def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: st
         f"if (!tt_py_borrow(o, {str(exclusive).lower()})) return NULL; {refused}"
         f"{walk} *w = ({walk} *)tt_py_alloc(tt_py_walker_{m}, sizeof *w); "
         f"if (!w) {{ {given} tt_py_release(o); return NULL; }} w->owner = (tt_py_object *)Py_NewRef(self); "
-        f"{start} return tt_py_made(&w->head); }}",
+        f"{start} tt_py_rested(o); {resting(given)} return tt_py_made(&w->head); }}",
         f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; {given} "
         "tt_py_release(w->owner); Py_CLEAR(w->owner); }",
     ]

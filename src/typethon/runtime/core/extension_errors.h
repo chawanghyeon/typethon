@@ -177,22 +177,15 @@ static void tt_py_again(PyObject *value) {
 }
 
 typedef struct {
-    tt_suspended was;
-    tt_text *into;
+    tt_call call;
     tt_py_held held;
 } tt_py_aside;
 
-static tt_py_aside tt_py_put_aside(void) {
-    tt_py_aside kept = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .held = tt_py_hold()};
-    tt_raised = (tt_exception){0};
-    tt_unwinding = false;
-    return kept;
-}
+static tt_py_aside tt_py_put_aside(void) { return (tt_py_aside){tt_call_aside(), tt_py_hold()}; }
 
 static void tt_py_take_back(tt_py_aside kept) {
     tt_py_unhold(kept.held);
-    tt_capture(kept.into);
-    tt_close_end(kept.was);
+    tt_call_back(kept.call);
 }
 
 static void tt_py_let_go(PyObject *o) {
@@ -342,7 +335,7 @@ static bool tt_py_in_chain(PyObject *from, PyObject *o) {
 }
 
 static tt_exception *tt_py_read_link(PyObject *value) {
-    static int depth;
+    static TT_THREAD int depth;
     if (!value || depth > TT_PY_LINKS) return NULL;
     tt_exception was = tt_raised, *made = malloc(sizeof *made);
     if (!made) tt_out_of_memory();
@@ -398,10 +391,19 @@ static void tt_py_tell_context(void) {
 }
 
 static void tt_py_pass_as(PyObject *value, tt_error code) {
-    if (tt_py_tell(value, code) == TT_PYTHON_ERROR) return;
-    tt_py_tell_context();
-    tt_py_read_links(tt_raised.outside);
-    tt_py_read_notes(tt_raised.outside);
+    tt_call kept = tt_call_aside();
+    if (tt_py_tell(value, code) != TT_PYTHON_ERROR) {
+        tt_py_tell_context();
+        tt_py_read_links(tt_raised.outside);
+        tt_py_read_notes(tt_raised.outside);
+    }
+    tt_exception told = tt_raised;
+    tt_raised = (tt_exception){0};
+    tt_unwinding = false;
+    tt_call_back(kept);
+    tt_drop_raised();
+    tt_raised = told;
+    tt_unwinding = true;
 }
 
 static void tt_py_given_context(void) {
@@ -410,17 +412,13 @@ static void tt_py_given_context(void) {
 }
 
 static void tt_py_pass(void) {
-    tt_text *into = tt_capture(NULL);
     PyObject *value = tt_py_fetched();
     tt_py_pass_as(value, tt_py_code(value, true));
-    tt_capture(into);
 }
 
 static PyObject *tt_py_called(PyObject *callee, PyObject **given, size_t n, bool ok) {
-    tt_text *into = tt_capture(NULL);
     PyObject *r = ok ? PyObject_Vectorcall(callee, given, n, NULL) : NULL;
     for (size_t k = 0; k < n; k++) Py_XDECREF(given[k]);
-    tt_capture(into);
     return r;
 }
 
@@ -433,14 +431,17 @@ static PyObject *tt_py_function(void *origin) {
 static bool tt_py_same_callable(void *a, void *b) {
     bool methods = PyMethod_Check((PyObject *)a) && PyMethod_Check((PyObject *)b);
     if (!methods && !(PyCFunction_Check((PyObject *)a) && PyCFunction_Check((PyObject *)b))) return a == b;
+    tt_call kept = tt_call_aside();
     PyObject *same = PyObject_RichCompare((PyObject *)a, (PyObject *)b, Py_EQ);
     if (!same) PyErr_Clear();
     Py_XDECREF(same);
+    tt_call_back(kept);
     return same == Py_True;
 }
 
 static size_t tt_py_write(const char *p, size_t n) {
     if (tt_unwinding) return n;
+    tt_call kept = tt_call_aside();
     Py_ssize_t used = 0;
     PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
     PyObject *out = text ? Py_XNewRef(PySys_GetObject("stdout")) : NULL;
@@ -448,12 +449,11 @@ static size_t tt_py_write(const char *p, size_t n) {
     PyObject *r = skip ? Py_NewRef(Py_None) : text && out ? PyObject_CallMethod(out, "write", "O", text) : NULL;
     Py_XDECREF(out);
     Py_XDECREF(text);
-    if (!r) {
-        tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
-        return n;
-    }
-    Py_DECREF(r);
-    return (size_t)used;
+    Py_XDECREF(r);
+    tt_call_back(kept);
+    if (r) return (size_t)used;
+    tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
+    return n;
 }
 
 static PyObject *tt_py_args(tt_str text, tt_str form) {

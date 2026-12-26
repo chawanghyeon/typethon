@@ -300,6 +300,7 @@ typedef struct {
 
 static tt_handled_entry *tt_handled;
 static int64_t tt_handled_len, tt_handled_cap, tt_handled_serial, tt_exception_serial;
+static TT_THREAD const tt_exception *tt_handled_outer;
 
 static void tt_identify(tt_exception *e) {
     if (!e->serial) e->serial = ++tt_exception_serial;
@@ -332,8 +333,8 @@ static void tt_unhandle(int64_t id) {
 }
 
 static void tt_attach_context(void) {
-    if (!tt_handled_len) return;
-    const tt_exception *handled = tt_handled[tt_handled_len - 1].item;
+    const tt_exception *handled = tt_handled_len ? tt_handled[tt_handled_len - 1].item : tt_handled_outer;
+    if (!handled) return;
     int64_t serial = tt_raised.serial;
     if (serial && handled->serial == serial) return;
     tt_release_link(&tt_raised.context);
@@ -504,12 +505,18 @@ static void tt_key_error_bool(bool k, int line) {
 
 #ifdef TT_MODULE
 static void tt_give(PyObject *args) {
-    if (!args) PyErr_Clear();
     void *old = tt_raised.given;
     tt_raised.given = args;
     tt_outside_left(old);
 }
-#define TT_GIVE(...) tt_give(Py_BuildValue(__VA_ARGS__))
+#define TT_GIVE(...)                                 \
+    do {                                             \
+        tt_call tt_kept = tt_call_aside();           \
+        PyObject *tt_args = Py_BuildValue(__VA_ARGS__); \
+        if (!tt_args) PyErr_Clear();                 \
+        tt_call_back(tt_kept);                       \
+        tt_give(tt_args);                            \
+    } while (0)
 #define TT_GIVE_KEY(raised, key) tt_py_give_key((void (*)(void))(raised), key)
 #else
 #define TT_GIVE(...) ((void)0)

@@ -1428,8 +1428,12 @@ A new module goes into the package of its stage, at its place in that package's 
    runtime under the class nearest to its own that typethon knows, with the Python object kept beside it, so an
    `except` of the module may catch it, each frame drops what it owns, and the caller gets the same object with its
    traceback; one that is no `Exception`, such as `KeyboardInterrupt`, passes through every `except`. The module holds the GIL, as it
-   does not declare free-threading support, and a panic is taken out of the runtime before any Python code runs, so
-   a call made from `sys.stdout.write` or from another thread never sees another call's panic.
+   does not declare free-threading support, except where the C may wait for the system: `core/waiting.h` has `TT_WAITED(call)`, which
+   puts the state of the running call aside (the raised and the handled exceptions, the captured text, how JSON is written), lets
+   the GIL go for that one call of the system and takes the state back, as CPython's `Py_BEGIN_ALLOW_THREADS` does. The same state is
+   put aside before any Python code runs, so a call made from `sys.stdout.write` or from another thread never sees another call's
+   panic. A table of marks says which thread holds which object or module value and which one waits, so a call that finds one taken
+   waits where the holder comes back and raises where it may not.
 7. `codegen/stub.py` writes `NAME.pyi` next to the module, as mypy's `stubgen` does: each public function and class with
    the types Python passes, without `inout` and `own`, so a type checker such as mypy, pyright or ty checks the caller.
 8. A module with a FastAPI `app` becomes a server. `libraries/fastapi/collect.py` takes the app, its routers and decorators out of the module,

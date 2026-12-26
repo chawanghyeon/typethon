@@ -12,6 +12,10 @@ FLAGS = "Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION"
 COLLECTED = "Py_TPFLAGS_HAVE_GC"
 
 
+def resting(given: str) -> str:
+    return given.replace("tt_py_give", "tt_py_rest", 1)
+
+
 def handed(t: Type, place: str) -> str:
     unused = "" if is_copy(t) else drop(t, place)
     return f"made = {to_python(t, place)}; {unused}"
@@ -201,6 +205,8 @@ class Walker:
             *(k.stored() for k in self.given if k.held or k.ref),
             f"w->g = {m}({', '.join(k.passed() for k in self.given)});",
             f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
+            *(f"tt_py_rested({k.place});" for k in self.given if k.held),
+            resting(returned),
             "return tt_py_made(&w->head);",
         ]
 

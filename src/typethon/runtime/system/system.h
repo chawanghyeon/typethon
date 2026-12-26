@@ -168,7 +168,7 @@ static double tt_time_seconds(clockid_t id) { return (double)tt_time_nanos(id) /
 static void tt_time_sleep(double secs, int line) {
     if (tt_seconds_refused(secs, "sleep length must be non-negative", line)) return;
     struct timespec ts = {(time_t)secs, (long)((secs - (double)(time_t)secs) * 1e9)};
-    while (!tt_interrupted(line) && nanosleep(&ts, &ts) != 0 && errno == EINTR) continue;
+    while (!tt_interrupted(line) && TT_WAITED(nanosleep(&ts, &ts)) != 0 && errno == EINTR) continue;
 }
 
 static void tt_time_put(tt_text *out, const char *f, size_t len, const struct tm *parts) {

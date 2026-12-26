@@ -11,8 +11,10 @@ def read_result(ret: Type) -> str:
     if diverges(ret):
         return 'if (o) tt_py_wrong(&at, "NoReturn", o);'
     if ret == NONE:
-        return 'if (o && (o == Py_None || tt_py_wrong(&at, "None", o))) { Py_DECREF(o); return; }'
-    return f"{ctype(ret)} r; if (o && {from_python(ret, '&at', 'o', '&r')}) {{ Py_DECREF(o); return r; }}"
+        checked = '(o == Py_None || tt_py_wrong(&at, "None", o))'
+        return f"if (o && {checked}) {{ Py_DECREF(o); tt_call_back(kept); return; }}"
+    read = from_python(ret, "&at", "o", "&r")
+    return f"{ctype(ret)} r; if (o && {read}) {{ Py_DECREF(o); tt_call_back(kept); return r; }}"
 
 
 def called_function(t: FnT | BoxFnT) -> str:
@@ -24,13 +26,14 @@ def called_function(t: FnT | BoxFnT) -> str:
     watched = f"PyObject *held = ok ? tt_py_watched(given, {len(items)}, {deep}) : NULL; ok = held != NULL; "
     watched = watched if any(map(changing, sig.params)) else ""
     checked = "if (!tt_py_left_alone(origin, held)) Py_CLEAR(o); " if watched else ""
+    begins = "tt_call kept = tt_call_aside();"
     failed = "return;" if sig.ret == NONE else f"return {zero(sig.ret)};"
     return (
         f"static {returned(sig.ret)} tt_py_call_{crossing_name(t)}({ctype(sig)} *self{params}) {{ "
         f"PyObject *origin = (({owner} *)self)->origin, *given[{max(len(items), 1)}] = {{NULL}}; "
-        f"bool ok = {ready}; {watched}PyObject *o = tt_py_called(origin, given, {len(items)}, ok); {checked}"
+        f"{begins} bool ok = {ready}; {watched}PyObject *o = tt_py_called(origin, given, {len(items)}, ok); {checked}"
         f"const tt_py_at at = {{.key = origin, .exact = true}}; {read_result(sig.ret)} "
-        f"Py_XDECREF(o); tt_py_pass(); {failed} }}"
+        f"Py_XDECREF(o); tt_call_back(kept); tt_py_pass(); {failed} }}"
     )
 
 

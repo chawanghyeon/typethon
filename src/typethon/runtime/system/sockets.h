@@ -33,8 +33,8 @@ static void tt_sock_allow(int fd, int level, int option) {
     setsockopt(fd, level, option, &yes, sizeof yes);
 }
 
-static int tt_sock_unresolved;
-static int tt_sock_unknown;
+static TT_THREAD int tt_sock_unresolved;
+static TT_THREAD int tt_sock_unknown;
 
 static char *tt_sock_sought(tt_str *name, const char *call, int line) {
     char *whole = tt_known_cstr(name);
@@ -47,7 +47,7 @@ static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
     char host[INET6_ADDRSTRLEN], *c = tt_sock_sought(name, "gethostbyname", line);
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = AF_INET}, *found = NULL;
-    tt_sock_unresolved = getaddrinfo(c, NULL, &wanted, &found);
+    tt_sock_unresolved = TT_WAITED(getaddrinfo(c, NULL, &wanted, &found));
     tt_free(c);
     if (tt_sock_unresolved) return tt_no_str();
     tt_sock_address(found->ai_addr, host, sizeof host);
@@ -88,7 +88,7 @@ static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = by_address ? AF_UNSPEC : AF_INET}, *found = NULL;
     struct hostent *host = NULL;
-    tt_sock_unresolved = by_address || *c ? getaddrinfo(c, NULL, &wanted, &found) : 0;
+    tt_sock_unresolved = by_address || *c ? TT_WAITED(getaddrinfo(c, NULL, &wanted, &found)) : 0;
     if (!tt_sock_unresolved) {
         host = by_address ? tt_sock_known_as(found->ai_addr) : gethostbyname(c);
         tt_sock_unknown = host ? 0 : h_errno;

@@ -78,17 +78,29 @@ static void tt_on_interrupt(int sig) {
 }
 
 static void tt_interrupts_on(void) {
+#ifndef TT_MODULE
     struct sigaction taken = {.sa_handler = tt_on_interrupt}, old;
     sigemptyset(&taken.sa_mask);
     sigaction(SIGINT, NULL, &old);
     if (old.sa_handler != SIG_IGN) sigaction(SIGINT, &taken, NULL);
+#endif
 }
 
+#ifdef TT_MODULE
+static bool tt_py_signalled(void);
+#endif
+
 static bool tt_interrupted(int line) {
-    if (!tt_interrupts || tt_unwinding) return false;
+    if (tt_unwinding) return false;
+#ifdef TT_MODULE
+    (void)line;
+    return tt_py_signalled();
+#else
+    if (!tt_interrupts) return false;
     tt_interrupts = 0;
     tt_raise_empty(TT_KEYBOARD_INTERRUPT, line);
     return true;
+#endif
 }
 
 static inline void tt_poll_interrupt(int line) {

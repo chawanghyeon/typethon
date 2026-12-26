@@ -215,7 +215,7 @@ static tt_json *tt_jv(tt_str *json, tt_json_doc *doc, int line) {
     return &none;
 }
 
-static tt_text tt_model_noted;
+static TT_THREAD tt_text tt_model_noted;
 
 static void tt_model_note(tt_errors *e) {
     tt_json_doc doc = {0};

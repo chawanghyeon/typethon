@@ -1,4 +1,4 @@
-static struct {
+static TT_THREAD struct {
     char *ptr;
     int64_t len;
 } tt_model_failure[2];

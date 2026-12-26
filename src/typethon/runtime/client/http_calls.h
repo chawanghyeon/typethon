@@ -159,9 +159,9 @@ static void tt_net_run(int64_t handle, int line) {
         struct pollfd probe = {tt_net_fd(r), want == TT_NET_WRITE ? POLLOUT : POLLIN, 0};
         double most = tt_net_patient(r);
         int ms = most < 0 ? -1 : tt_near_int(ceil(most * 1000));
-        int ready = poll(&probe, 1, ms);
-        while (ready < 0 && errno == EINTR && !tt_interrupts) ready = poll(&probe, 1, ms);
-        if (tt_interrupted(line)) return;
+        int ready = TT_WAITED(poll(&probe, 1, ms));
+        while (ready < 0 && errno == EINTR && !tt_interrupted(line)) ready = TT_WAITED(poll(&probe, 1, ms));
+        if (tt_unwinding || tt_interrupted(line)) return;
         if (ready < 0) tt_net_fail_errno(r, TT_NE_READ, errno);
         if (ready == 0) tt_net_expired(r);
     }

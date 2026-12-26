@@ -6,7 +6,7 @@
 #define TT_TM_ZONE tm_zone
 #endif
 
-static struct tm tt_tm_now;
+static TT_THREAD struct tm tt_tm_now;
 
 static void tt_tm_break(int64_t secs, bool local, int line) {
     time_t at = (time_t)secs;

@@ -30,7 +30,7 @@ static int64_t tt_httpd_listen(tt_str *host, uint16_t port, int backlog, int lin
     char service[8], *name = tt_host_cstr(host, line);
     if (name == NULL) return -1;
     snprintf(service, sizeof service, "%d", port);
-    int code = getaddrinfo(host->len ? name : NULL, service, &wanted, &found);
+    int code = TT_WAITED(getaddrinfo(host->len ? name : NULL, service, &wanted, &found));
     tt_free(name);
     if (code != 0) {
         char said[200];
@@ -76,8 +76,8 @@ static int64_t tt_httpd_accept(int fd, int line) {
     int taken = -1;
     while (!tt_interrupted(line)) {
         struct pollfd heard = {fd, POLLIN, 0};
-        if (poll(&heard, 1, 500) <= 0) continue;
-        taken = accept(fd, (struct sockaddr *)&from, &length);
+        if (TT_WAITED(poll(&heard, 1, 500)) <= 0) continue;
+        taken = TT_WAITED(accept(fd, (struct sockaddr *)&from, &length));
         if (taken >= 0) break;
         if (errno != EINTR && errno != ECONNABORTED) return tt_httpd_failed(-1, errno, line);
     }
@@ -118,7 +118,7 @@ static bool tt_httpd_stopped(int code, int line) {
 static bool tt_httpd_fill(tt_httpd *c, int line) {
     if (c->at < c->len) return true;
     for (;;) {
-        ssize_t got = recv(c->fd, c->held, TT_HTTPD_ROOM, 0);
+        ssize_t got = TT_WAITED(recv(c->fd, c->held, TT_HTTPD_ROOM, 0));
         if (got >= 0) {
             c->at = 0;
             c->len = got;
@@ -148,7 +148,7 @@ static tt_bytes tt_httpd_read(int64_t id, int64_t most, bool whole_line, int lin
 static void tt_httpd_write(int64_t id, tt_bytes *data, int line) {
     tt_httpd *c = tt_httpd_of(id, line);
     for (int64_t sent = 0; c != NULL && sent < data->len;) {
-        ssize_t n = send(c->fd, data->ptr + sent, tt_io_most((data->len - sent)), 0);
+        ssize_t n = TT_WAITED(send(c->fd, data->ptr + sent, tt_io_most((data->len - sent)), 0));
         if (n >= 0) sent += n;
         else if (tt_httpd_stopped(errno, line)) return;
     }

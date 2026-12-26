@@ -149,6 +149,23 @@ optional argument is copied. Each object counts its borrows, so passing one obje
 call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
 flag does.
 
+While the module waits for the system, in `time.sleep`, a child process, a socket, a file or a name lookup, it lets go of
+Python's lock, so other Python threads run, as CPython's own functions do. Everything else, such as a long loop or
+`zlib.compress`, holds the lock until it ends. A list, dict or set given to the module was copied when the call began, so another
+thread may change it meanwhile. An object or a module value that a waiting call holds is not changed under it: a call of
+another thread that needs it waits until that call is done, as here, where CPython may lose an addition:
+
+```text
+def add(self: inout["Counter"], by: int) -> None:
+    before = self.n
+    time.sleep(0.1)
+    self.n = before + by
+```
+
+Two threads that call `c.add(1)` at once take 0.2 seconds and add 2. Where waiting could last forever, because the holder is the same
+thread, a call that is inside a Python function it was given, or an iterator that nobody steps, the call raises
+`RuntimeError: Already borrowed`. Python's signal handlers run while a call waits, so Ctrl-C ends `time.sleep` with `KeyboardInterrupt`.
+
 A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
 `b[k] = v`, `del b[k]`, `for x in b`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so

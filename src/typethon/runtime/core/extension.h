@@ -391,35 +391,86 @@ typedef struct {
     PyObject *weak;
 } tt_py_object;
 
-static bool tt_py_claim(Py_ssize_t *borrows, bool exclusive) {
-    if (exclusive ? *borrows != 0 : *borrows < 0) {
+static bool tt_py_comes(const Py_ssize_t *borrows, int deep);
+
+static bool tt_py_returns(unsigned long thread, int deep) {
+    TT_EACH_MARK(m) {
+        if (m->thread != thread || m->what == TT_HOLDS) continue;
+        return m->what == TT_AWAY || tt_py_comes(m->at, deep + 1);
+    }
+    return false;
+}
+
+static bool tt_py_comes(const Py_ssize_t *borrows, int deep) {
+    bool held = false;
+    TT_EACH_MARK(m) {
+        if (m->what != TT_HOLDS || m->at != borrows) continue;
+        if (m->thread == tt_me() || deep > TT_PY_LINKS || !tt_py_returns(m->thread, deep)) return false;
+        held = true;
+    }
+    return held;
+}
+
+static bool tt_py_claimable(const Py_ssize_t *borrows, bool exclusive) {
+    return exclusive ? *borrows == 0 : *borrows >= 0;
+}
+
+static bool tt_py_soon(const Py_ssize_t *borrows, bool exclusive) {
+    if (!tt_py_comes(borrows, 0)) {
         PyErr_SetString(PyExc_RuntimeError, exclusive ? "Already borrowed" : "Already mutably borrowed");
         return false;
     }
+    tt_wait away = tt_wait_begin(borrows);
+    nanosleep(&(struct timespec){0, 1000000}, NULL);
+    tt_wait_end(away);
+    return PyErr_CheckSignals() == 0;
+}
+
+static bool tt_py_claim(Py_ssize_t *borrows, bool exclusive) {
+    while (!tt_py_claimable(borrows, exclusive))
+        if (!tt_py_soon(borrows, exclusive)) return false;
     *borrows = exclusive ? -1 : *borrows + 1;
     return true;
 }
 
 static void tt_py_unclaim(Py_ssize_t *borrows) { *borrows = *borrows < 0 ? 0 : *borrows - 1; }
 
-static bool tt_py_borrow(tt_py_object *o, bool exclusive) { return tt_py_claim(&o->borrows, exclusive); }
+static bool tt_py_borrow(tt_py_object *o, bool exclusive) {
+    bool ok = tt_py_claim(&o->borrows, exclusive);
+    if (ok) tt_mark_add(TT_HOLDS, &o->borrows);
+    return ok;
+}
 
-static void tt_py_release(tt_py_object *o) { tt_py_unclaim(&o->borrows); }
+static void tt_py_rested(tt_py_object *o) { tt_mark_end(TT_HOLDS, &o->borrows); }
+
+static void tt_py_release(tt_py_object *o) {
+    tt_py_rested(o);
+    tt_py_unclaim(&o->borrows);
+}
 
 typedef struct {
     Py_ssize_t *borrows;
     bool exclusive;
 } tt_py_use;
 
+static void tt_py_rest(const tt_py_use *uses, int n) {
+    while (n-- > 0) tt_mark_end(TT_HOLDS, uses[n].borrows);
+}
+
 static void tt_py_give(const tt_py_use *uses, int n) {
+    tt_py_rest(uses, n);
     while (n-- > 0) tt_py_unclaim(uses[n].borrows);
 }
 
 static bool tt_py_take(const tt_py_use *uses, int n) {
     for (int k = 0; k < n; k++) {
-        if (tt_py_claim(uses[k].borrows, uses[k].exclusive)) continue;
-        tt_py_give(uses, k);
-        return false;
+        if (tt_py_claimable(uses[k].borrows, uses[k].exclusive)) continue;
+        if (!tt_py_soon(uses[k].borrows, uses[k].exclusive)) return false;
+        k = -1;
+    }
+    for (int k = 0; k < n; k++) {
+        tt_py_claim(uses[k].borrows, uses[k].exclusive);
+        tt_mark_add(TT_HOLDS, uses[k].borrows);
     }
     return true;
 }
@@ -442,11 +493,11 @@ static bool tt_py_ours(PyObject *o) { return Py_TYPE(o)->tp_free == tt_py_memory
 static bool tt_py_watch(PyObject *held, PyObject *o, bool deep) {
     bool ours = tt_py_ours(o), holds = PyList_Check(o) || PyTuple_Check(o) || PyDict_Check(o);
     if (!ours && !holds && !PyAnySet_Check(o) && !PyByteArray_Check(o)) return true;
-    if (ours && !tt_py_borrow((tt_py_object *)o, false)) return false;
+    if (ours && !tt_py_claim(&((tt_py_object *)o)->borrows, false)) return false;
     PyObject *items = ours ? Py_NewRef(Py_None) : tt_py_items_of(o), *pair = items ? PyTuple_Pack(2, o, items) : NULL;
     bool ok = pair && PyList_Append(held, pair) == 0;
     Py_XDECREF(pair);
-    if (ours && !ok) tt_py_release((tt_py_object *)o);
+    if (ours && !ok) tt_py_unclaim(&((tt_py_object *)o)->borrows);
     if (ok && deep && holds) {
         ok = Py_EnterRecursiveCall(" while reading an argument") == 0;
         for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(items); i++)
@@ -461,7 +512,7 @@ static void tt_py_unwatch(PyObject *held) {
     tt_py_walk w = held ? tt_py_walk_of(held) : (tt_py_walk){.failed = true};
     while (tt_py_next_item(&w)) {
         PyObject *o = PyTuple_GET_ITEM(w.item, 0);
-        if (tt_py_ours(o)) tt_py_release((tt_py_object *)o);
+        if (tt_py_ours(o)) tt_py_unclaim(&((tt_py_object *)o)->borrows);
     }
     Py_XDECREF(held);
 }

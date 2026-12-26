@@ -41,9 +41,34 @@ static void tt_writing_set(const tt_writing *w) {
     tt_dump_exc = w->exc;
 }
 
-static tt_writing tt_writing_begin(void) {
-    tt_writing was = {tt_dump_flags, tt_json_style, tt_json_python_floats, tt_json_keep, tt_json_bad_float, tt_json_in_model, tt_dump_inc, tt_dump_exc};
+static tt_writing tt_writing_now(void) {
+    return (tt_writing){tt_dump_flags, tt_json_style, tt_json_python_floats, tt_json_keep, tt_json_bad_float, tt_json_in_model, tt_dump_inc, tt_dump_exc};
+}
+
+#ifdef TT_MODULE
+static void *tt_writing_out(void) {
+    tt_writing *was = malloc(sizeof *was);
+    if (!was) tt_out_of_memory();
+    *was = tt_writing_now();
     tt_writing_set(&(tt_writing){0});
+    return was;
+}
+
+static void tt_writing_in(void *kept) {
+    tt_writing_set(kept ? kept : &(tt_writing){0});
+    free(kept);
+}
+
+static const tt_beside tt_writing_beside = {tt_writing_out, tt_writing_in};
+#define TT_WRITING_BESIDE tt_beside_call = &tt_writing_beside
+#else
+#define TT_WRITING_BESIDE (void)0
+#endif
+
+static tt_writing tt_writing_begin(void) {
+    tt_writing was = tt_writing_now();
+    tt_writing_set(&(tt_writing){0});
+    TT_WRITING_BESIDE;
     return was;
 }
 
