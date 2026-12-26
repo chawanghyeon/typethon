@@ -168,7 +168,7 @@ PERCENT_DRIVER = string.Template("""def ttw__percent(ttw__t$params) -> str:
                 raise TypeError("not enough arguments for format string")
             prec = ttw__native_percent_star(int($item(used, keyed, key, 42, -1, False$params)))
             used += 1
-        if ttw__native_percent_kind(ttw__t, here) == 37:
+        if ttw__native_percent_kind(ttw__t, here) == 37 and ttw__native_percent_end(ttw__t, here) == here + 1:
             out += "%"
         else:
             if used >= $count:

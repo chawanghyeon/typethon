@@ -306,7 +306,7 @@ def printf_values(node: ast.BinOp, count: int, lone: set[ast.expr]) -> list[ast.
 def printf_match(m: re.Match[str], node: ast.AST) -> re.Match[str]:
     if m["type"] == "":
         raise error_at(node, Code.INVALID_FORMAT, "incomplete format")
-    if m["type"] not in PRINTF_TYPES:
+    if m["type"] not in PRINTF_TYPES or (m["type"] == "%" and m[0] != "%%"):
         code = ord(m["type"])
         message = f"unsupported format character '{m['type']}' (0x{code:x}) at index {m.end() - 1}"
         raise error_at(node, Code.INVALID_FORMAT, message)

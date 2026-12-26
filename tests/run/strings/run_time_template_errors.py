@@ -76,6 +76,10 @@ def main() -> None:
         "%99999999999999999999d",
         "%.99999999999d",
         "%d %*d",
+        "%5%",
+        "%d %-% %s",
+        "%d %s %.2%",
+        "%d%%%s",
     ]:
         printed(template)
     for template in ["none", "%s %s", "%d", "%(k)s"]:

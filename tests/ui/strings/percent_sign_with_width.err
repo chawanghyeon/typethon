@@ -1,0 +1,7 @@
+error[invalid-format]: unsupported format character '%' (0x25) at index 4
+ --> percent_sign_with_width.py:2:11
+  |
+2 |     print("%d%5%" % 7)
+  |           ^^^^^^^^^^^
+
+1 error
