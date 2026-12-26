@@ -285,6 +285,15 @@ static tt_str tt_bytes_hex_by_bytes(tt_bytes *s, tt_bytes *sep, int64_t per, int
     return tt_bytes_hex_apart(s, sep, sep->len, per, line);
 }
 
+static tt_bytes tt_bytes_not_hex(tt_str *s, int64_t at, int line) {
+    char msg[96] = "fromhex() arg must contain an even number of hexadecimal digits";
+    if (at < s->len || TT_PYTHON < 314)
+        snprintf(msg, sizeof msg, "non-hexadecimal number found in fromhex() arg at position %lld",
+                 (long long)tt_count_chars(s->ptr, at));
+    tt_raise(TT_VALUE_ERROR, msg, line);
+    return tt_no_str();
+}
+
 static tt_bytes tt_bytes_fromhex(tt_str *s, int line) {
     tt_bytes r = tt_str_alloc(tt_size(0, s->len / 2, 1), 0);
     int64_t n = 0, i = 0;
@@ -297,12 +306,8 @@ static tt_bytes tt_bytes_fromhex(tt_str *s, int line) {
         int hi = tt_hex_digit((unsigned char)s->ptr[i]);
         int lo = i + 1 < s->len ? tt_hex_digit((unsigned char)s->ptr[i + 1]) : -1;
         if (hi < 0 || lo < 0) {
-            char msg[96];
-            snprintf(msg, sizeof msg, "non-hexadecimal number found in fromhex() arg at position %lld",
-                     (long long)tt_count_chars(s->ptr, hi < 0 ? i : i + 1));
-            tt_raise(TT_VALUE_ERROR, msg, line);
             tt_free(r.ptr);
-            return tt_no_str();
+            return tt_bytes_not_hex(s, hi < 0 ? i : i + 1, line);
         }
         r.ptr[n++] = (char)(hi * 16 + lo);
         i += 2;
