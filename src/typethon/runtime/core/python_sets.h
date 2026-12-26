@@ -89,7 +89,7 @@ static bool tt_py_set_put(PyObject *o, int64_t i, PyObject *key, int64_t hash) {
 #endif
 }
 
-static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject **old) {
+static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject *was_items) {
 #if TT_PY_SET_LAYOUT
     if (!made) return false;
     PySetObject *a = (PySetObject *)o, *b = (PySetObject *)made, was = *a;
@@ -105,14 +105,9 @@ static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject **old) {
     b->finger = was.finger;
     b->table = was.table == a->smalltable ? b->smalltable : was.table;
     memcpy(b->smalltable, was.smalltable, sizeof was.smalltable);
-    *old = made;
+    Py_DECREF(made);
     return true;
 #else
-    *old = made ? PySet_New(o) : NULL;
-    PyObject *each = *old && PySet_Clear(o) == 0 ? PyObject_GetIter(made) : NULL, *key;
-    while (each && (key = PyIter_Next(each))) tt_py_set_put(o, 0, key, 0);
-    Py_XDECREF(each);
-    Py_XDECREF(made);
-    return each && !PyErr_Occurred();
+    return tt_py_change_set(o, made, was_items);
 #endif
 }

@@ -25,8 +25,10 @@ def said(v: str) -> str:
 
 def filler(c: ThrownClass) -> str:
     m = mangle(c.type)
-    sets = [f'tt_py_set(self, "{name}", {to_python(ft, f"&v->f_{name}")})' for name, ft in c.fields.items()]
+    sets = [f'tt_py_put(self, "{name}", {to_python(ft, f"&v->f_{name}")})' for name, ft in c.fields.items()]
+    names = "".join(f'"{name}", ' for name in c.fields)
     return (
+        f"static const char *const tt_py_names_{m}[] = {{{names}NULL}}; "
         f"static bool tt_py_fill_{m}(PyObject *self, {ctype(c.type)} *v) {{ (void)v; "
         f"return {' && '.join(sets) or 'true'}; }}"
     )

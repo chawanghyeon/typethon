@@ -318,19 +318,25 @@ static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
     return 1;
 }
 
-static bool tt_py_refill_list(PyObject *o, PyObject *made, PyObject **old) {
-    *old = made ? PyList_GetSlice(o, 0, PyList_Size(o)) : NULL;
-    bool ok = *old && PyList_SetSlice(o, 0, PyList_Size(o), made) == 0;
-    Py_XDECREF(made);
-    return ok;
+static bool tt_py_untouched(const tt_py_at *at, PyObject *now, PyObject *was) {
+    bool same = now && tt_py_same_items(now, was);
+    PyObject *where = now && !same ? tt_py_where(at) : NULL;
+    if (where)
+        PyErr_Format(PyExc_RuntimeError, "Python code changed %U during the call, which changes it too; "
+                     "change it before or after the call", where);
+    Py_XDECREF(where);
+    Py_XDECREF(now);
+    return same;
 }
 
-static bool tt_py_refill_dict(PyObject *o, PyObject *made, PyObject **old) {
-    *old = made ? PyDict_Items(o) : NULL;
-    if (*old) PyDict_Clear(o);
-    bool ok = *old && PyDict_Update(o, made) == 0;
-    Py_XDECREF(made);
-    return ok;
+static PyObject *tt_py_unwritten(tt_py_held raised) {
+    PyObject *now = tt_py_fetched(), *was = NULL;
+    tt_py_unhold(raised);
+    if (PyErr_Occurred()) was = tt_py_fetched();
+    if (was) PyException_SetContext(now, was);
+    tt_py_again(now);
+    Py_DECREF(now);
+    return NULL;
 }
 
 typedef struct {

@@ -41,10 +41,13 @@ module reaches Python as `UnicodeError`, with the message CPython gives, because
 the object and the position, which the module does not keep.
 
 An `inout` parameter may be a class or a `list`, `dict` or `set` whose items never change: numbers, texts, `bytes`, and tuples
-and optionals of them. The module works on its copy and, when the function returns or raises, writes the result into the
-same Python object, as `xs[:] = new` does, with a dict in its new order and a set slot for slot, so the caller sees each
-change made before a `raise`. The items are then new objects of the declared types, so `True` in a `list[int]` comes back
-as `1`, and code that runs during the call, such as `sys.stdout.write`, still sees the old items, which are released once every argument is written back. A list of lists or of
+and optionals of them. The module works on its copy and, when the function returns or raises, writes what changed into the
+same Python object, so the caller sees each change made before a `raise`, a dict keeps the place of each key as CPython does, and a
+loop of the caller over it goes on or raises `dictionary changed size during iteration`. An item that did not change stays the same object. One
+that did is a new object of the declared type, so `True` in a `list[int]` comes back as `1`. Code that runs during the call, such as
+`sys.stdout.write`, still sees the old items, which are released once every argument is written back. Where such code changes the object too, neither change can be kept for the other,
+so the call writes nothing and raises `RuntimeError`, as in `Python code changed grow() argument 'xs' during the call, which changes it too; change
+it before or after the call`. A list of lists or of
 objects is a compile error, because writing it back would put copies in place of the lists the caller holds; return the
 new value, or take a class that holds it. One object given twice to a call that changes it raises `TypeError`, as in
 `merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them`, and an `OrderedDict`

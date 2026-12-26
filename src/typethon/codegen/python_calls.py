@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.exports import twin_of
+from typethon.codegen.exports import mirrored, twin_of
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_iterators import Kept, Walker
@@ -22,6 +22,7 @@ from typethon.middle.types import (
     ListT,
     Mode,
     OptT,
+    SetT,
     TupleT,
     Type,
     UnionT,
@@ -58,10 +59,19 @@ def refilled(p: Param, held: bool) -> bool:
     return p.mode == Mode.INOUT and not held
 
 
-def refill(p: Param, k: int, old: str) -> str:
+def refill(p: Param, k: int) -> str:
     if isinstance(p.type, ClassT):
         return f"tt_py_fill_{mangle(p.type)}(given[{k}], &_{k + 1})"
-    return f"tt_py_refill_{runtime_class(p.type)}(given[{k}], {to_python(p.type, f'&_{k + 1}')}, {old})"
+    given = f"(given[{k}], {to_python(p.type, f'&_{k + 1}')}, was{k})"
+    if isinstance(p.type, SetT) and not mirrored(p.type.elem):
+        return f"tt_py_change_set{given}"
+    return f"tt_py_refill_{runtime_class(p.type)}{given}"
+
+
+def snapshot(p: Param, k: int) -> str:
+    if isinstance(p.type, ClassT) and twin_of(p.type) is None:
+        return f"tt_py_fields_of(given[{k}], tt_py_names_{mangle(p.type)})"
+    return f"tt_py_items_of(given[{k}])"
 
 
 def default_value(t: Type, value: ast.expr) -> str:
@@ -96,6 +106,9 @@ def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]
     convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
     if refilled(p, held) and isinstance(p.type, DictT):
         convert = f'if (!tt_py_unordered(&at{k}, "{show(p.type)}", given[{k}])) {{ {fail} }} {convert}'
+    if refilled(p, held):
+        at += f" PyObject *was{k} = {snapshot(p, k)}; if (!was{k}) {{ {fail} }}"
+        convert = convert.replace(fail, f"Py_DECREF(was{k}); {fail}")
     if p.default is None:
         return [f"{local_type(p.type)} {local};", at, convert]
     return [
@@ -115,7 +128,8 @@ def arguments(label: str, params: list[Param], held: list[bool], fail: str = LEA
     for k, (p, borrowed) in enumerate(zip(params, held, strict=True)):
         lines += conversion(label, p, k, borrowed, " ".join([*cleared(params, k), *undo, fail]))
         lines += [f"Py_CLEAR(given[{k}]);"] if p.kind in GATHERED else []
-        undo.append(f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")]))
+        undone = f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")])
+        undo.append(f"{undone} Py_DECREF(was{k});" if refilled(p, borrowed) else undone)
     return lines, undo
 
 
@@ -162,18 +176,19 @@ class Call:
         changed = [(k, p) for k, (p, held, _) in enumerate(params) if refilled(p, held)]
         if not changed:
             return [self.given, *released, "if (tt_unwinding) return tt_py_raise();"]
-        writes = [refill(p, k, f"&old[{i}]") for i, (k, p) in enumerate(changed)]
+        writes = [
+            *(f"tt_py_untouched(&at{k}, {snapshot(p, k)}, was{k})" for k, p in changed),
+            *(refill(p, k) for k, p in changed),
+        ]
         return [
             self.given,
             *released,
             "bool raised = tt_unwinding || PyErr_Occurred();",
             "tt_py_held held = tt_py_caught();",
-            f"PyObject *old[{len(changed)}] = {{0}};",
             f"bool written = {' && '.join(writes)};",
             *(self.undo[k] for k, _ in changed),
-            f"for (int i = 0; i < {len(changed)}; i++) Py_XDECREF(old[i]);",
+            f"if (!written) {{ {unused}return tt_py_unwritten(held); }}",
             "if (raised) { tt_py_unhold(held); return NULL; }",
-            f"if (!written) {{ {unused}return NULL; }}",
         ]
 
     def outcome(self, result: str) -> list[str]:

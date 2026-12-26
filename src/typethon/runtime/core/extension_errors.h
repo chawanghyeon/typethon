@@ -364,6 +364,27 @@ static bool tt_py_set(PyObject *o, const char *name, PyObject *value) {
     return ok;
 }
 
+static bool tt_py_put(PyObject *o, const char *name, PyObject *value) {
+    PyObject *was = PyObject_GetAttrString(o, name);
+    if (!was) PyErr_Clear();
+    bool alike = was && value && tt_py_alike(was, value);
+    if (alike) Py_CLEAR(value);
+    Py_XDECREF(was);
+    return alike || tt_py_set(o, name, value);
+}
+
+static PyObject *tt_py_fields_of(PyObject *o, const char *const *names) {
+    PyObject *held = PyList_New(0);
+    for (; held && *names; names++) {
+        PyObject *item = PyObject_GetAttrString(o, *names);
+        if (!item || PyList_Append(held, item) < 0) Py_CLEAR(held);
+        Py_XDECREF(item);
+    }
+    PyObject *items = held ? PyList_AsTuple(held) : NULL;
+    Py_XDECREF(held);
+    return items;
+}
+
 static PyObject *tt_py_method(PyTypeObject *type, PyMethodDef *def) {
     if (!(def->ml_flags & METH_STATIC)) return PyDescr_NewMethod(type, def);
     PyObject *f = PyCFunction_New(def, NULL), *made = f ? PyStaticMethod_New(f) : NULL;
