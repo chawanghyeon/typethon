@@ -540,3 +540,36 @@ print(p, p == mod.Point2(1, 2), mod.Point2(3), pickle.loads(pickle.dumps(p)))
 def test_a_subclass_reaches_python_with_its_inherited_methods_and_none_of_its_hidden_ones(tmp_path: Path) -> None:
     got, want = both(tmp_path, SUBCLASSES, SUBCLASS_CALLS)
     assert got == want
+
+
+BUTTON = """from collections.abc import Callable
+from dataclasses import dataclass
+
+
+@dataclass
+class Button:
+    on: Callable[[int], int]
+    pressed: int
+"""
+
+REPLACED = """import mod
+
+
+class Listener:
+    def __call__(self, n):
+        return n
+
+    def __del__(self):
+        print("left", button.pressed, button.on is abs)
+        button.pressed += 1
+
+
+button = mod.Button(Listener(), 3)
+button.on = abs
+print(button.pressed)
+"""
+
+
+def test_a_field_has_its_new_value_before_the_old_one_ends(tmp_path: Path) -> None:
+    got, want = both(tmp_path, BUTTON, REPLACED)
+    assert got == want

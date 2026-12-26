@@ -280,13 +280,15 @@ def accessors(t: ClassT, name: str, ft: Type, frozen: bool) -> list[str]:
     )
     if frozen:
         return [getter]
+    replaced = dropped([(ft, "&old")])
+    kept = f"{ctype(ft)} old = {field}; " if replaced else ""
     return [
         getter,
         f"static int tt_py_set_{m}_{name}(PyObject *self, PyObject *value, void *c) {{ "
         f'tt_py_object *b = (tt_py_object *)self; const tt_py_at at = {{.name = "{t.name}.{name}"}}; {ctype(ft)} v; '
         "if (!tt_py_undeletable(value) || !tt_py_borrow(b, true)) return -1; "
         f"if (!{from_python(ft, '&at', 'value', '&v')}) {{ tt_py_release(b); return -1; }} "
-        f"{dropped([(ft, '&' + field)])} {field} = v; tt_py_release(b); return 0; }}",
+        f"{kept}{field} = v; tt_py_release(b); {replaced} return 0; }}",
     ]
 
 
