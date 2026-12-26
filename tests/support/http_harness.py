@@ -409,7 +409,7 @@ class Running:
 
 
 def harness_source() -> CProgram:
-    return harness_c([*map(header, (*ASYNC, SOCKETS)), *map(Header, HTTP), APP], {"repr"})
+    return harness_c([*map(header, (*ASYNC, SOCKETS)), *map(Header, HTTP), APP])
 
 
 def build_harness(work: Path) -> Path:

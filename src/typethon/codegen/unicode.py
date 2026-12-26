@@ -171,7 +171,7 @@ def char_tests(props: tuple[str, ...]) -> list[str]:
 
 def definitions(uses: set[str]) -> list[str]:
     cases = sorted(uses & CASE_MAPS.keys())
-    out = [predicate("isspace"), *map(predicate, sorted(uses & RANGE_PROPS))]
+    out = [predicate("isspace"), repr_str(), *map(predicate, sorted(uses & RANGE_PROPS))]
     groups = [method.upper() for method in sorted(uses & (CASE_MAPS.keys() | METHOD_GROUPS))]
     if cases:
         defs, more = case_definitions(cases)
@@ -182,9 +182,6 @@ def definitions(uses: set[str]) -> list[str]:
         groups.append("CASED")
     if "isidentifier" in uses:
         out += char_tests(IDENTIFIER_TESTS)
-    if uses & {"int", "repr", "isprintable"}:
-        out.append(repr_str())
-        groups.append("REPR")
     if "int" in uses:
         out.append(to_int())
         groups.append("INT")

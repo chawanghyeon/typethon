@@ -373,8 +373,8 @@ def generated_c(path: Path) -> str:
     return program_c(path.read_text()).text.replace(header("system/file.h"), "")
 
 
-def harness_c(parts: list[Part], uses: set[str]) -> CProgram:
+def harness_c(parts: list[Part]) -> CProgram:
     included = Included(lambda name: name)
     texts = included.texts(map(LIBRARIES.listed, parts))
-    code = "\n".join([Literals().definition(), *runtime(), *definitions({"isspace", *uses}), *texts])
+    code = "\n".join([Literals().definition(), *runtime(), *definitions({"isspace"}), *texts])
     return CProgram(code, included.link())

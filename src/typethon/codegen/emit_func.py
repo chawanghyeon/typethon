@@ -555,14 +555,10 @@ class FuncEmitter:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
         if "KeyError" not in ancestors(name, self.prog.exceptions) and types[0] != INT:
             return f"tt_raise_str({code}, *{args[0]}, {line});"
-        if types[0] == STR:
-            self.unicode.add("repr")
         return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
 
     def made_exception(self, name: str, types: list[Type], args: list[str]) -> str:
         key = KEY_KINDS.get(types[0]) if types and "KeyError" in ancestors(name, self.prog.exceptions) else None
-        if key == "str":
-            self.unicode.add("repr")
         return make_call(self.prog, name, args[0] if args else None, key)
 
     def call(self, term: Call) -> None:
@@ -578,8 +574,6 @@ class FuncEmitter:
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
-        if (term.callee is Intrinsic.REPR and types[0] in (STR, EXCEPTION)) or term.callee is Intrinsic.POPITEM:
-            self.unicode.add("repr")
         if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] in (STR, BYTES):
             self.unicode.add("int")
         elif term.callee in UNICODE and types[0] != BYTES:
@@ -589,8 +583,6 @@ class FuncEmitter:
 
     def enum_of(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert term.destination is not None
-        if types[0] == STR:
-            self.unicode.add("repr")
         enum = self.place(term.destination)[1]
         self.finish(term, f"tt_enum_{mangle(enum)}({args[0]}, {term.span.line})")
 

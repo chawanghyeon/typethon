@@ -42,7 +42,7 @@ VARIANTS = {
     **match_variants("ReMatch"),
     **match_variants("ReBytesMatch"),
 }
-COMPILER_USES = frozenset(("repr", "isidentifier", "isalpha"))
+COMPILER_USES = frozenset(("isidentifier", "isalpha"))
 
 
 def program_tables(k: int, regex: Regex) -> list[str]:

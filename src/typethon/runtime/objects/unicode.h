@@ -1,4 +1,3 @@
-#ifdef TT_UNICODE_REPR
 static void tt_repr_char(uint32_t c, char quote) {
     if (c == '\\' || c == (uint32_t)quote) { tt_out_char('\\'); tt_out_char((int)c); }
     else if (c == '\n') tt_out_text("\\n");
@@ -53,7 +52,6 @@ static void tt_key_error_str(tt_str *k, int line) {
     tt_raised.key = TT_STR_KEY;
     tt_keep(&tt_raised.key_str, *k, line);
 }
-#endif
 
 #ifdef TT_UNICODE_INT
 static int tt_decimal(uint32_t c) {

@@ -50,7 +50,6 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     ancestors,
-    components,
     printable,
 )
 from typethon.middle.version import PYTHON
@@ -154,11 +153,6 @@ def base_only(prog: Program) -> list[str]:
     return [f"#define TT_USER_BASE_ONLY(error) ({tests})"] if outside else []
 
 
-def shows_repr(prog: Program, shown: list[Type]) -> bool:
-    held = [*shown, *(t for f in prog.fields().values() for t in f.values())]
-    return STR in held or EXCEPTION in held
-
-
 def library_support(
     prog: Program, bodies: Mapping[str, Body], emitters: list[FuncEmitter], libraries: Libraries
 ) -> Support:
@@ -242,9 +236,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     emitters = [emitter(prog, body, literals, libraries) for body in bodies]
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
-    shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     support = library_support(prog, named, emitters, libraries)
-    reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
     included = Included(partial(exception_code, prog))
     top = [
         *tracking(bodies, glue is not None),
@@ -253,7 +245,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
         *included.texts(early_headers(prog, support, bodies)),
     ]
     models = [*included.texts(support.parts), *derived_functions(emitters)]
-    unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
+    unicode = definitions(set().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else glue
     statics = module_values(named.get(INIT))
