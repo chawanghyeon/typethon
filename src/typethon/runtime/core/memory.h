@@ -86,7 +86,7 @@ static void tt_interrupts_on(void) {
 static bool tt_interrupted(int line) {
     if (!tt_interrupts || tt_unwinding) return false;
     tt_interrupts = 0;
-    tt_raise(TT_KEYBOARD_INTERRUPT, "", line);
+    tt_raise_empty(TT_KEYBOARD_INTERRUPT, line);
     return true;
 }
 

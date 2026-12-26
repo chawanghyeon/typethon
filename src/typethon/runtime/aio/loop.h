@@ -128,7 +128,7 @@ static bool tt_limit_poll(tt_sleep *limit, tt_task *task) {
 
 static void tt_limit_raise(tt_sleep *limit, tt_task *task, int line) {
     if (!limit->expired || !tt_uncancel(task, limit->cancels)) return;
-    if (tt_ended_cancelled()) tt_raise(TT_TIMEOUT_ERROR, "", line);
+    if (tt_ended_cancelled()) tt_raise_empty(TT_TIMEOUT_ERROR, line);
 }
 
 static bool tt_deadline_fire(void *frame, tt_task *self) {

@@ -148,7 +148,7 @@ static bool tt_task_cancelled_call(tt_Task *p) { return (*p)->task.state == TT_T
 static bool tt_task_settled(tt_Task *p, int line) {
     tt_task *task = &(*p)->task;
     if (!tt_task_finished(task)) tt_raise(TT_EXCEPTION, "Result is not set.", line);
-    else if (task->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", line);
+    else if (task->state == TT_TASK_CANCELLED) tt_raise_empty(TT_CANCELLED_ERROR, line);
     return !tt_unwinding;
 }
 
@@ -193,7 +193,7 @@ static bool tt_poll_Ajoin(tt_Ajoin *j, tt_task *task) {
     tt_task *target = &j->job->task;
     if (!tt_task_join(target, task)) return false;
     if (tt_unwinding) return true;
-    if (target->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    if (target->state == TT_TASK_CANCELLED) tt_raise_empty(TT_CANCELLED_ERROR, 0);
     else tt_task_raise(target);
     return true;
 }
@@ -243,7 +243,7 @@ static bool tt_poll_Agather(tt_Agather *a, tt_task *task) {
     tt_gather_release(&a->g, false);
     a->state = 2;
     tt_task *bad = a->g.failed;
-    if (bad ? bad->state == TT_TASK_CANCELLED : a->g.cancelled) tt_raise(TT_CANCELLED_ERROR, "", 0);
+    if (bad ? bad->state == TT_TASK_CANCELLED : a->g.cancelled) tt_raise_empty(TT_CANCELLED_ERROR, 0);
     else if (bad) tt_task_raise(bad);
     return true;
 }
@@ -288,11 +288,11 @@ typedef struct {
 static bool tt_poll_Aanext(tt_Aanext *f, tt_task *task) {
     int32_t *state = f->g;
     if (*state < 0) {
-        tt_raise(TT_STOP_ASYNC_ITERATION, "", 0);
+        tt_raise_empty(TT_STOP_ASYNC_ITERATION, 0);
         return true;
     }
     if (!f->step(f->g, task, false)) return false;
-    if (!tt_unwinding && *state < 0) tt_raise(TT_STOP_ASYNC_ITERATION, "", 0);
+    if (!tt_unwinding && *state < 0) tt_raise_empty(TT_STOP_ASYNC_ITERATION, 0);
     return true;
 }
 
@@ -374,6 +374,6 @@ static void tt_run_end(tt_handle *h) {
     }
     tt_loop_run(&h->task);
     if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) {
-        tt_raise(tt_stop_signal == SIGINT ? TT_KEYBOARD_INTERRUPT : TT_CANCELLED_ERROR, "", 0);
+        tt_raise_empty(tt_stop_signal == SIGINT ? TT_KEYBOARD_INTERRUPT : TT_CANCELLED_ERROR, 0);
     }
 }

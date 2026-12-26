@@ -146,11 +146,7 @@ static void tt_sys_by_line(bool on) {
     tt_out_by_line = on;
 }
 
-static void tt_sys_exit_none(int line) {
-    if (tt_unwinding) return;
-    tt_raise(TT_SYSTEM_EXIT, "", line);
-    tt_raised.key = TT_NO_ARGS;
-}
+static void tt_sys_exit_none(int line) { tt_raise_empty(TT_SYSTEM_EXIT, line); }
 
 static void tt_sys_exit_code(int64_t code, int line) {
     if (tt_unwinding) return;

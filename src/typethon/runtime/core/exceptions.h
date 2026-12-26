@@ -477,6 +477,12 @@ static void tt_raise(tt_error error, const char *msg, int line) {
     tt_raise_str(error, tt_str_view(msg, (int64_t)strlen(msg)), line);
 }
 
+static void tt_raise_empty(tt_error error, int line) {
+    if (tt_unwinding) return;
+    tt_raise(error, "", line);
+    tt_raised.key = TT_NO_ARGS;
+}
+
 typedef struct {
     bool unwinding;
     tt_exception raised;

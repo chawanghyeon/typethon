@@ -61,7 +61,7 @@ def creation(name: str, prototype: str, arg_count: int) -> str:
 
 
 def cancelled(a: Await) -> str:
-    return f'tt_raise(TT_CANCELLED_ERROR, "", {a.span.line});'
+    return f"tt_raise_empty(TT_CANCELLED_ERROR, {a.span.line});"
 
 
 def entered(k: int, unwind: int | None, following: str) -> str:
@@ -97,7 +97,7 @@ def limit_raised(a: Await, limit: str) -> str:
 def limit_entry(a: Await, limit: str, t: CoroT, future: str) -> str:
     if t.func == "$future_join":
         return f"tt_join_limit({future}, {limit}, task);"
-    late = f'{drop(t, future)} tt_raise(TT_TIMEOUT_ERROR, "", {a.span.line}); goto bb{a.unwind};'
+    late = f"{drop(t, future)} tt_raise_empty(TT_TIMEOUT_ERROR, {a.span.line}); goto bb{a.unwind};"
     return f"if (({limit})->due == 0) {{ {late} }}"
 
 
