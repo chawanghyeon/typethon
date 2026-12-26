@@ -150,8 +150,8 @@ class GeneratorEmitter(FrameEmitter):
             return
         (source,) = term.args
         given = self.operand_type(source)
-        assert isinstance(given, IterT)
-        shut = f"(void){resume_function(given)}({self.operand(source)}, 1)"
+        assert isinstance(given, IterT) and term.destination is not None
+        shut = f"{self.place(term.destination)[0]} = {resume_function(given)}({self.operand(source)}, 1)"
         self.emit(f"if (given == 1) {{ tt_suspended kept = tt_close_begin(); {shut}; tt_close_given(kept); }} else")
         super().call(term)
         self.emit("given = 0;")

@@ -53,7 +53,18 @@ def tree(depth: int) -> Iterator[int]:
         print("tree", depth)
 
 
+def names(depth: int, prefix: str) -> Iterator[str]:
+    here = prefix + "/" + str(depth)
+    yield here
+    if depth:
+        yield from names(depth - 1, here)
+
+
 def main() -> None:
+    for name in names(5, "root"):
+        print(name)
+        if name.endswith("/2"):
+            break
     for x in outer("a"):
         print(x)
         break

@@ -48,3 +48,5 @@ tests/web/middleware_settings.py
 tests/web/shop_service.py
 tests/web/tutorial_path_validations.py
 tests/web/tutorial_query_validations.py
+tests/run/functions/recursive_generators.py
+tests/run/functions/yield_from_closed.py
