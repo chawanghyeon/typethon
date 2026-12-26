@@ -181,7 +181,7 @@ static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {
     for (size_t cap = 256;; cap *= 2) {
         char *buf = tt_alloc(cap);
         size_t n = strftime(buf, cap, f, parts);
-        if (n > 0 || format->len == 0 || cap > ((size_t)1 << 20)) {
+        if (n > 0 || cap / 256 >= (size_t)format->len) {
             tt_str r = tt_outside_str(buf, (int64_t)n, line);
             tt_free(buf);
             tt_free(f);
