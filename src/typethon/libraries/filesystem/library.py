@@ -78,11 +78,9 @@ ZLIB_CALLS: Signatures = {
     "fs_zlib_adler32": ((BYTES, AS_WORD), INT),
 }
 PROCESS_CALLS: Signatures = {
-    "fs_proc_run": ((STR, STR, STR, BYTES, INT, FLOAT), Waits(INT)),
-    "fs_proc_streams": ((AS_INT, AS_INT, AS_INT), NONE),
-    "fs_proc_start": ((STR, STR, STR, INT), Waits(INT)),
+    "fs_proc_run": ((STR, STR, STR, BYTES, INT, FLOAT, AS_INT, AS_INT, AS_INT), Waits(INT)),
+    "fs_proc_start": ((STR, STR, STR, INT, AS_INT, AS_INT, AS_INT), Waits(INT)),
     "fs_proc_end": ((INT,), INT),
-    "fs_proc_apart": ((AS_INT,), INT),
     "fs_proc_talk": ((AS_INT, AS_INT, AS_INT, BYTES, FLOAT), Waits(INT)),
     "fs_proc_reap": ((AS_INT, FLOAT), Waits(INT)),
     "fs_proc_signal": ((AS_INT, AS_INT), NONE),

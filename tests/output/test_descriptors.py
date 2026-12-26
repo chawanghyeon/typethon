@@ -3,6 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from support.native import build_program
 
 FILES = 64
@@ -45,6 +46,72 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 """
+STREAMS = """import os
+import subprocess
+import tempfile
+
+
+def full() -> list[int]:
+    held: list[int] = []
+    while True:
+        try:
+            held.append(os.open("/dev/null", os.O_RDONLY))
+        except OSError:
+            return held
+
+
+def close(held: list[int]) -> None:
+    for fd in held:
+        os.close(fd)
+
+
+def without_null() -> str:
+    held = full()
+    said = "ran"
+    try:
+        subprocess.run(["true"], stdout=subprocess.DEVNULL)
+    except OSError as e:
+        said = f"{e} {e.filename}"
+    close(held)
+    return said
+
+
+def into(path: str) -> str:
+    said = "ran"
+    with open(path, "w") as log:
+        held = full()
+        close(held[:2])
+        try:
+            subprocess.run(["echo", "for the file"], stdout=log)
+        except OSError as e:
+            said = str(e)
+        close(held[2:])
+    with open(path) as shown:
+        return said + repr(shown.read())
+
+
+def talked() -> str:
+    p = subprocess.Popen(["echo", "hi"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    held = full()
+    said = ""
+    try:
+        said = str(p.communicate())
+    except OSError as e:
+        said = str(e)
+    close(held)
+    return said
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory() as base:
+        print(without_null())
+        print(into(base + "/log"))
+        print(talked())
+
+
+if __name__ == "__main__":
+    main()
+"""
 
 
 def limited() -> None:
@@ -57,8 +124,9 @@ def printed(*command: str) -> str:
     return done.stdout
 
 
-def test_a_child_that_cannot_start_for_lack_of_files_raises_an_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize("program", [STARVED, STREAMS])
+def test_a_child_that_cannot_start_for_lack_of_files_raises_an_error(program: str, tmp_path: Path) -> None:
     source = tmp_path / "starved.py"
-    source.write_text(STARVED)
-    exe = build_program(STARVED, tmp_path)
+    source.write_text(program)
+    exe = build_program(program, tmp_path)
     assert printed(str(exe)) == printed(sys.executable, str(source))

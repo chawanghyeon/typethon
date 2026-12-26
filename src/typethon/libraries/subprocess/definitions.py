@@ -219,7 +219,6 @@ def execute(
     if timeout is not None and (fed or 1 in (out_mode, err_mode)):
         expects_millis(timeout)
     limit = -1.0 if timeout is None else max(timeout, 0.0)
-    ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
     code = ttw__native_fs_proc_run(
         packed(argv),
         packed(pairs),
@@ -227,11 +226,14 @@ def execute(
         b"" if input_data is None else input_data,
         flags,
         limit,
+        given(stdin),
+        given(stdout),
+        given(stderr),
     )
     raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err())
     shown = spelled(args)
-    if ttw__native_fs_proc_state() == 1:
-        raise TimeoutExpired(raw.argv.copy(), limit, decoded(raw.out), decoded(raw.err), ttw__shown=shown)
+    if timeout is not None and ttw__native_fs_proc_state() == 1:
+        raise TimeoutExpired(raw.argv.copy(), timeout, decoded(raw.out), decoded(raw.err), ttw__shown=shown)
     if check and code != 0:
         raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), ttw__shown=shown)
     return raw
@@ -274,9 +276,16 @@ def launched(
     argv = command(args, shell)
     flags = flags_of(mode_of(stdout), mode_of(stderr), stdin, False, env is not None, cwd is not None)
     pairs = settings(env)
-    ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
     session = 256 if start_new_session else 0
-    pid = ttw__native_fs_proc_start(packed(argv), packed(pairs), "" if cwd is None else cwd, flags + session)
+    pid = ttw__native_fs_proc_start(
+        packed(argv),
+        packed(pairs),
+        "" if cwd is None else cwd,
+        flags + session,
+        given(stdin),
+        given(stdout),
+        given(stderr),
+    )
     return Started(argv, spelled(args), isinstance(args, tuple), pid)
 
 
@@ -307,7 +316,6 @@ class Child(Generic[S]):
         self.stderr: S | None = stderr
         self.returncode: int | None = None
         self.ttw__talking: bool = False
-        self.ttw__feed: int = -1
         self.ttw__unsent: bytes = b""
         self.ttw__read_out: bytes = b""
         self.ttw__read_err: bytes = b""
@@ -375,17 +383,22 @@ class Child(Generic[S]):
         if self.stdin is not None:
             self.stdin.close()
 
-    def ttw__feeding(self: inout[Self]) -> int:
-        if self.stdin is None or self.stdin.closed:
-            return -1
-        fd = -1
-        try:
-            self.stdin.flush()
-            fd = ttw__native_fs_proc_apart(self.stdin.fileno())
-            self.stdin.close()
-        except BrokenPipeError:
-            pass
-        return fd
+    def ttw__flush(self: inout[Self]) -> None:
+        if self.stdin is not None and not self.stdin.closed:
+            try:
+                self.stdin.flush()
+            except BrokenPipeError:
+                pass
+
+    def ttw__fed(self: inout[Self]) -> None:
+        if self.stdin is not None and len(self.ttw__unsent) == 0:
+            try:
+                self.stdin.close()
+            except BrokenPipeError:
+                pass
+
+    def ttw__feeds(self) -> bool:
+        return self.stdin is not None and not self.stdin.closed
 
     def ttw__only_read(self, timeout: float | None) -> int:
         if timeout is not None or self.ttw__talking or self.stdin is not None:
@@ -399,25 +412,35 @@ class Child(Generic[S]):
             raise ValueError("Cannot send input after starting communication")
         if not self.ttw__talking:
             self.ttw__unsent = b"" if data is None else data
-            self.ttw__feed = self.ttw__feeding()
+            self.ttw__flush()
+            self.ttw__fed()
         self.ttw__talking = True
-        out = -1 if self.stdout is None or self.stdout.closed else ttw__native_fs_proc_apart(self.stdout.fileno())
-        err = -1 if self.stderr is None or self.stderr.closed else ttw__native_fs_proc_apart(self.stderr.fileno())
-        self.ttw__exchange(out, err, timeout)
+        self.ttw__exchange(timeout)
         self.ttw__shut()
 
-    def ttw__exchange(self: inout[Self], out: int, err: int, timeout: float | None) -> None:
-        if timeout is not None:
-            expects_millis(timeout)
-        start = time.monotonic()
+    def ttw__late(self: inout[Self], limit: float) -> bool:
         sent = ttw__native_fs_proc_talk(
-            self.ttw__feed, out, err, self.ttw__unsent, -1.0 if timeout is None else max(timeout, 0.0)
+            -1 if self.stdin is None or self.stdin.closed else self.stdin.fileno(),
+            -1 if self.stdout is None or self.stdout.closed else self.stdout.fileno(),
+            -1 if self.stderr is None or self.stderr.closed else self.stderr.fileno(),
+            self.ttw__unsent,
+            limit,
         )
         late = ttw__native_fs_proc_state() == 1
         self.ttw__read_out += ttw__native_fs_proc_out()
         self.ttw__read_err += ttw__native_fs_proc_err()
-        self.ttw__feed = -1 if sent >= len(self.ttw__unsent) else self.ttw__feed
         self.ttw__unsent = self.ttw__unsent[sent:]
+        self.ttw__fed()
+        return late
+
+    def ttw__exchange(self: inout[Self], timeout: float | None) -> None:
+        if timeout is not None:
+            expects_millis(timeout)
+        start = time.monotonic()
+        feeds = self.ttw__feeds()
+        late = self.ttw__late(-1.0 if timeout is None else max(timeout, 0.0))
+        if feeds and not late:
+            late = self.ttw__late(-1.0 if timeout is None else max(timeout - (time.monotonic() - start), 0.0))
         if timeout is None:
             self.wait()
         elif late or not self.ttw__reaped(max(timeout - (time.monotonic() - start), 0.0)):

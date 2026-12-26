@@ -73,7 +73,7 @@ static void tt_child_drop(void *extra) {
 static void tt_child_start(tt_sync *h, tt_str *args, tt_str *env, tt_str *cwd, int64_t flags, int line) {
     tt_proc_pipes p = {0};
     tt_children_hear();
-    pid_t child = tt_proc_begin(&p, args, env, cwd, flags, line);
+    pid_t child = tt_proc_launch(&p, &(tt_proc_order){args, env, cwd, flags, {-1, -1, -1}}, line);
     if (child < 0) return;
     tt_child *c = tt_alloc(sizeof(tt_child));
     *c = (tt_child){.home = h->obj, .pid = child, .ends = {p.in[1], p.out[0], p.err[0]}, .next = tt_children};
