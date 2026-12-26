@@ -1,0 +1,20 @@
+error[name-conflict]: `end` is defined twice in `Parser.__init__`
+  --> constructor_body_lost.py:10:9
+   |
+10 |         def end(k: int) -> int:
+   |         ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give each nested function its own name
+
+error[unresolved-reference]: the caught exception `e` exists only inside its `except` block
+  --> constructor_body_lost.py:22:15
+   |
+22 |         print(e)
+   |               ^
+
+error[unsupported-operator]: unsupported operand types int and str
+  --> constructor_body_lost.py:28:11
+   |
+28 |     print(1 + "a")
+   |           ^^^^^^^
+
+3 errors

@@ -415,7 +415,7 @@ def collect_items(cx: FnCtxt) -> None:
 
 def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     func = cx.funcs[f"{node.name}.__init__"]
-    if unresolved(func):
+    if unresolved(func) or func.node in cx.errors.broken:
         return
     with cx.errors.within(func.node):
         check_until_settled(cx, func, partial(check_body, cx))
