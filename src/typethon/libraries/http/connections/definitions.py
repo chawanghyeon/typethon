@@ -32,6 +32,14 @@ SENT: Final = "Request-sent"
 LONGEST_FIELD: Final = 65536
 MOST_FIELDS: Final = 100
 UNKNOWN: Final = -1
+ENDLESS: Final = 1 << 62
+
+
+def wire_number(text: str, base: int) -> int:
+    try:
+        return int(text, base)
+    except OverflowError:
+        return UNKNOWN if text.lstrip().startswith("-") else ENDLESS
 
 
 def missing_text(partial: bytes, expected: int | None) -> str:
@@ -90,7 +98,7 @@ class WireBody:
             raise BadStatusLine(line)
         status = 0
         try:
-            status = int(parts[1])
+            status = wire_number(parts[1], 10)
         except ValueError:
             raise BadStatusLine(line) from None
         if status < 100 or status > 999:
@@ -128,10 +136,14 @@ class WireBody:
         text = self.field_line("chunk size").partition(b";")[0].decode("latin-1")
         size = 0
         try:
-            size = int(text, 16)
+            size = wire_number(text, 16)
         except ValueError:
             self.finish()
             raise IncompleteRead(b"") from None
+        if size < UNKNOWN:
+            raise ValueError("read length must be non-negative or -1")
+        if size == UNKNOWN:
+            size = ENDLESS
         if size == 0:
             self.skip_trailers()
             self.finish()
@@ -246,7 +258,7 @@ def body_length(headers: HTTPMessage, status: int, method: str) -> int:
     if given == "" or headers.ttw__get__text("transfer-encoding", "").lower() == "chunked":
         return UNKNOWN
     try:
-        return max(int(given), UNKNOWN)
+        return max(wire_number(given, 10), UNKNOWN)
     except ValueError:
         return UNKNOWN
 

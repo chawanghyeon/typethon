@@ -395,7 +395,7 @@ def netloc_port(netloc: str) -> int | None:
         return None
     if not (port.isdigit() and port.isascii()):
         raise ValueError(f"Port could not be cast to integer value as {port!r}")
-    number = int(port)
+    number = int(port.lstrip("0")[:6] or "0")
     if number > 65535:
         raise ValueError("Port out of range 0-65535")
     return number
