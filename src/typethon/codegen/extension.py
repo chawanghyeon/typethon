@@ -358,7 +358,7 @@ class PythonClass:
                 f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(self.rows())} {{NULL, NULL, 0, NULL}}}};",
                 f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
                 f"static void tt_py_dealloc_{m}(PyObject *self) {{ "
-                f"{drop(self.type, '&' + value_of(self.type, 'self'))} tt_py_free(self); }}",
+                f"tt_py_unseen(self); {drop(self.type, '&' + value_of(self.type, 'self'))} tt_py_free(self); }}",
                 self.table(),
                 f'static PyType_Spec tt_py_spec_{m} = {{"{self.type.name}", sizeof(tt_py_{m}), 0, '
                 f"Py_TPFLAGS_DEFAULT, tt_py_slots_{m}}};",

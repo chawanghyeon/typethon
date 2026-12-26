@@ -388,6 +388,7 @@ static PyObject *tt_py_unwritten(tt_py_held raised) {
 typedef struct {
     PyObject_HEAD
     Py_ssize_t borrows;
+    PyObject *weak;
 } tt_py_object;
 
 static bool tt_py_claim(Py_ssize_t *borrows, bool exclusive) {
@@ -509,6 +510,7 @@ static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
     if (!o) return (tt_py_object *)PyErr_NoMemory();
     PyObject_Init((PyObject *)o, type);
     o->borrows = 0;
+    o->weak = NULL;
     return o;
 }
 
@@ -533,6 +535,13 @@ static void tt_py_free(PyObject *o) {
     PyTypeObject *type = Py_TYPE(o);
     tt_py_memory(o);
     Py_DECREF(type);
+}
+
+static void tt_py_unseen(PyObject *o) {
+    if (!((tt_py_object *)o)->weak) return;
+    tt_py_aside kept = tt_py_put_aside();
+    PyObject_ClearWeakRefs(o);
+    tt_py_take_back(kept);
 }
 
 static int tt_py_undeletable(PyObject *value) {
@@ -657,13 +666,17 @@ static bool tt_py_only_interpreter(const char *module) {
     return home == here;
 }
 
-static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exported) {
-    PyObject *type = PyType_FromSpec(spec), *name = PyModule_GetNameObject(m);
-    int bad = !type || !name || PyObject_SetAttrString(type, "__module__", name) < 0 ||
-              (exported && PyModule_AddObjectRef(m, spec->name, type) < 0);
-    Py_XDECREF(name);
-    if (!bad) return (PyTypeObject *)type;
-    Py_XDECREF(type);
+static PyTypeObject *tt_py_add_type(PyObject *m, const PyType_Spec *spec, bool exported) {
+    PyObject *full = PyUnicode_FromFormat("%s.%s", PyModule_GetName(m), spec->name);
+    PyType_Spec named = *spec;
+    named.name = full ? PyUnicode_AsUTF8(full) : NULL;
+    PyTypeObject *type = named.name ? (PyTypeObject *)PyType_FromSpec(&named) : NULL;
+    Py_XDECREF(full);
+    if (!type) return NULL;
+    type->tp_name = spec->name;
+    type->tp_weaklistoffset = offsetof(tt_py_object, weak);
+    if (!exported || PyModule_AddObjectRef(m, spec->name, (PyObject *)type) == 0) return type;
+    Py_DECREF(type);
     return NULL;
 }
 

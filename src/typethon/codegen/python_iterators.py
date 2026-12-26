@@ -60,7 +60,8 @@ def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
     own = walked_object(m)
     return [
         f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
-        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} tt_py_aside kept = tt_py_put_aside(); "
+        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} tt_py_unseen(self); "
+        "tt_py_aside kept = tt_py_put_aside(); "
         f"{leave}tt_py_walked_{m}(w); tt_py_free(self); tt_py_take_back(kept); }}",
         f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, {methods}"
         f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",
