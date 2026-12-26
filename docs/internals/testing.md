@@ -51,8 +51,14 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/support/web_client.py` (starting servers and sending them requests),
   `tests/support/grouped.py` (one executable for several programs), `tests/support/joined.py` (their C as one text), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
   `tests/support/runtime_c.py` (the names each file of `runtime/` defines),
-  `tests/support/c_calls.py` (the functions of `runtime/`, their parameters, and which of them reach a given C call), `tests/fuzz/` and
+  `tests/support/c_calls.py` (the functions of `runtime/`, their parameters, and which of them reach a given C call),
+  `tests/support/declared.py` (the calls that the tables of the libraries declare), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
+- `tests/repo/test_entrances.py`: every C function that a program calls is declared with what it does to its arguments, whether it waits and
+  the range of each integer, and nothing reads a text of the system past the one check.
+- `tests/compiler/test_bad_values.py`: reads the same declarations and calls each C function with a text that holds a NUL
+  wherever a text goes to the system, and tries each declared range at and past its two ends, so a new declaration is tried
+  without a test of its own.
 - `tests/compiler/test_names_in_errors.py`: breaks a call, an attribute or the use of a result in a third of the programs of `tests/run`,
   and fails when the error shows a name that neither the program nor CPython has, such as a class the compiler wrote.
 - `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app, and
