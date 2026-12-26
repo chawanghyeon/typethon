@@ -82,7 +82,7 @@ from typethon.typeck.distinct import kept_apart
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
-from typethon.typeck.joins import branches_joined, either_type, item_joined
+from typethon.typeck.joins import any_beside, branches_joined, either_type, item_joined
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
@@ -134,7 +134,8 @@ def copied_as_json(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> b
 
 def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
-    message = f"a condition must be a value that can be false, and every {show(t)} is true"
+    always = "false" if t == NONE else "true"
+    message = f"a condition must be a value that can be false, and every {show(t)} is {always}"
     untested = f"typethon does not test whether {show(t)} is true"
     if isinstance(t, OptT):
         operand = text if isinstance(test, ATOMS) else f"({text})"
@@ -392,6 +393,13 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     apart = isinstance(body, NeverT) or (e in cx.mixed and isinstance(e.orelse, ast.IfExp))
     wanted = expected or (None if apart else body)
     orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
+    if expected is None and any_beside(cx, e.orelse, body):
+        return infer_IfExp(cx, e, JSONV, use)
+    return joined_branches(cx, e, (body, orelse), expected, use)
+
+
+def joined_branches(cx: FnCtxt, e: ast.IfExp, types: tuple[Type, Type], expected: Type | None, use: Mode) -> Type:
+    body, orelse = types
     if body != orelse and orelse == OptT(body):
         return coerce(cx, e.body, body, orelse, use)
     if expected is not None and orelse != JSONV and body == OptT(orelse):
@@ -448,7 +456,7 @@ def slot_type(cx: FnCtxt, one: Type, other: Type) -> Type | None:
 
 def one_of_both(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type | None:
     if e in cx.mixed:
-        return either_type(cx, e, body, orelse)
+        return JSONV if JSONV in (present(body), present(orelse)) else either_type(cx, e, body, orelse)
     wider = any_length(body, orelse)
     if wider is not None and isinstance(e.body if wider == orelse else e.orelse, ast.Tuple):
         return wider

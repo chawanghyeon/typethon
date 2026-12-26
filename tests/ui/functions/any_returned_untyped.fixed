@@ -1,0 +1,22 @@
+from typing import Any
+import json
+
+
+def read(text: str) -> Any:
+    if text == "":
+        return "nothing"
+    data = json.loads(text)
+    return data.get("data", data)
+
+
+def either(text: str, plain: bool) -> Any:
+    return text if plain else json.loads(text)
+
+
+def main() -> None:
+    found = read('{"data": {"n": 1}}')
+    print(isinstance(found, dict), read(""), either("[1]", False))
+
+
+if __name__ == "__main__":
+    main()

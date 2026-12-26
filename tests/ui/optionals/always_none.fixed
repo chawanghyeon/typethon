@@ -1,0 +1,9 @@
+def main() -> None:
+    after = None
+    print("a")
+    print(1)
+    print(1 if not after else 2)
+
+
+if __name__ == "__main__":
+    main()

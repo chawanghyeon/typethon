@@ -1,0 +1,15 @@
+error[missing-annotation]: function `read` needs a return annotation
+ --> any_returned_untyped.py:4:1
+  |
+4 | def read(text: str):
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Any` (safe fix)
+
+error[missing-annotation]: function `either` needs a return annotation
+  --> any_returned_untyped.py:11:1
+   |
+11 | def either(text: str, plain: bool):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Any` (safe fix)
+
+2 errors

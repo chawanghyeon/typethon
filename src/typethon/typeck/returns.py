@@ -8,6 +8,7 @@ from typethon.middle.types import (
     BOOL,
     FALSE,
     INFERRED,
+    JSONV,
     NONE,
     AsyncIterT,
     CoroT,
@@ -37,6 +38,7 @@ from typethon.typeck.annotations import converted_fix, merged_literals, union_ty
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
+from typethon.typeck.joins import any_beside
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
@@ -334,6 +336,7 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
     if part_is_none(value) and func.node.returns is None and (wider := widened_parts(cx, func, value, ret)) != ret:
         returns_as(cx, func, wider)
     t = owned_return(cx, func, value, ret)
+    returned_any(cx, func, value, ret)
     if t == NONE and not diverges(t):
         widen_return(cx, func, ret)
     if t == NONE and isinstance(ret, OptT):
@@ -342,6 +345,12 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
         join_return(cx, func, t, value)
         message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
         raise error_at(s, Code.INVALID_RETURN_TYPE, message, returned_fix(cx, value, t, ret))
+
+
+def returned_any(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> None:
+    written = func.node.returns is not None or func.generator or is_lambda_func(cx, func)
+    if not written and any_beside(cx, value, ret):
+        returns_as(cx, func, OptT(JSONV) if isinstance(ret, OptT) else JSONV)
 
 
 def gives_none(cx: FnCtxt, value: ast.expr) -> bool:

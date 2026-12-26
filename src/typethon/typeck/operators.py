@@ -798,7 +798,7 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
         cx.rewrites[e] = Rewrite(missing_or_null(cx, e), negate=isinstance(e.ops[0], ast.IsNot))
         return BOOL
     if not isinstance(t, OptT):
-        answer = isinstance(e.ops[0], ast.IsNot)
-        fix = without_test(cx, e, answer)
-        recover(cx, error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None", fix))
+        held = "always None" if t == NONE else f"{show(t)} and never None"
+        fix = without_test(cx, e, isinstance(e.ops[0], ast.Is) == (t == NONE))
+        recover(cx, error_at(e, Code.OPTIONAL_VALUE, f"this value is {held}", fix))
     return BOOL

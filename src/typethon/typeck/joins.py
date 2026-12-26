@@ -11,6 +11,7 @@ from typethon.middle.types import (
     OptT,
     Type,
     equal_number,
+    json_native,
     members_of,
     present,
 )
@@ -48,6 +49,20 @@ def widest_contract(one: Type, other: Type) -> Type | None:
 
 def item_joined(cx: FnCtxt, one: Type, other: Type) -> Type | None:
     return None if one == other else optional_of(one, other) or based(cx, one, other) or widest_contract(one, other)
+
+
+def checked_any(cx: FnCtxt, e: ast.expr) -> bool:
+    if isinstance(e, ast.IfExp):
+        return checked_any(cx, e.body) or checked_any(cx, e.orelse)
+    return present(cx.widened.get(e)) == JSONV
+
+
+def any_beside(cx: FnCtxt, value: ast.expr, one: Type) -> bool:
+    return present(one) != JSONV and json_native(one) and checked_any(cx, value)
+
+
+def value_joined(cx: FnCtxt, value: ast.expr, one: Type, other: Type) -> Type | None:
+    return JSONV if any_beside(cx, value, one) else item_joined(cx, one, other)
 
 
 def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:

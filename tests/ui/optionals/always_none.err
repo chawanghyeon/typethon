@@ -1,0 +1,29 @@
+error[optional-value]: this value is always None
+ --> always_none.py:3:8
+  |
+3 |     if after is None:
+  |        ^^^^^^^^^^^^^
+  = help: leave out `after is None`, which is always True (safe fix)
+
+error[optional-value]: this value is always None
+ --> always_none.py:5:8
+  |
+5 |     if after is not None:
+  |        ^^^^^^^^^^^^^^^^^
+  = help: leave out `after is not None`, which is always False (safe fix)
+
+error[optional-value]: this value is always None
+ --> always_none.py:7:16
+  |
+7 |     print(1 if after is None else 2)
+  |                ^^^^^^^^^^^^^
+  = help: leave out `after is None`, which is always True (safe fix)
+
+error[implicit-truthiness]: a condition must be a value that can be false, and every None is false
+ --> always_none.py:8:20
+  |
+8 |     print(1 if not after else 2)
+  |                    ^^^^^
+  = help: remove the test, or compare the value
+
+4 errors
