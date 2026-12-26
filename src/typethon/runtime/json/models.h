@@ -243,9 +243,3 @@ static tt_str tt_jv_made(tt_text *out) {
     tt_free(out->ptr);
     return tt_no_str();
 }
-
-static void tt_jv_raise(tt_error error, const char *format, const char *name, int line) {
-    char msg[200];
-    snprintf(msg, sizeof msg, format, name);
-    tt_raise(error, msg, line);
-}

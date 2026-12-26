@@ -273,7 +273,7 @@ static int tt_ws_complete(tt_ws *ws) {
         ws->frag = (tt_text){0};
     }
     if (!ok) return TT_WSP_FAIL;
-    tt_drop_str(&ws->msg);
+    tt_drop_bytes(&ws->msg);
     ws->msg = msg;
     ws->kind = text ? TT_WSK_TEXT : TT_WSK_BYTES;
     tt_ws_wake(ws);
@@ -511,7 +511,7 @@ static void tt_ws_free(tt_ws *ws) {
     int64_t at = (ws->handle & 0xFFFFFFFFLL) - 1;
     tt_sleep_cancel(&ws->timer);
     tt_ws_wake(ws);
-    tt_drop_str(&ws->msg);
+    tt_drop_bytes(&ws->msg);
     tt_drop_str(&ws->reason);
     tt_free(ws->frag.ptr);
     tt_free(ws->extra.ptr);

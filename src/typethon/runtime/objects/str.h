@@ -21,7 +21,7 @@ static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
 
 static tt_str tt_str_new(const char *s, int64_t n) { return tt_str_known(s, n, tt_count_chars(s, n)); }
 
-static tt_str tt_cstr_str(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }
+static tt_str tt_fixed_str(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }
 
 static tt_str tt_text_str(tt_text *text) {
     int64_t n = (int64_t)text->len, chars = tt_count_chars(text->ptr, n);
@@ -32,10 +32,18 @@ static tt_str tt_text_str(tt_text *text) {
 }
 
 #ifdef TT_COUNT_ALLOCS
-static void tt_check_chars(tt_str *s) {
+static void tt_check_count(tt_str *s) {
     if (s->chars != tt_count_chars(s->ptr, s->len)) tt_panic("internal error: a string holds a wrong length", 0);
 }
+
+static void tt_check_chars(tt_str *s) {
+    tt_check_count(s);
+    int64_t end = 0;
+    const char *why = "";
+    if (tt_utf8_broken(s->ptr, s->len, 0, &end, &why) != s->len) tt_panic("internal error: a string holds broken text", 0);
+}
 #else
+static void tt_check_count(tt_str *s) { (void)s; }
 static void tt_check_chars(tt_str *s) { (void)s; }
 #endif
 
@@ -121,7 +129,7 @@ static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 :
 static bool tt_is_space(uint32_t c);
 
 static int64_t tt_str_len(tt_str *s) {
-    tt_check_chars(s);
+    tt_check_count(s);
     return s->chars;
 }
 

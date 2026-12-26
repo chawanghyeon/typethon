@@ -8,6 +8,8 @@ from typethon.middle.library import ConstantValue
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
 
 KEY = arg("key", STR)
+GETENV = "tt_os_getenv({0}, {line})"
+GETENV_OR = "tt_os_getenv_or({0}, {1}, {line})"
 PATH = arg("path", STR)
 FILENAME = arg("filename", STR)
 SRC = arg("src", STR)
@@ -28,9 +30,9 @@ def with_process(made: Entry) -> Entry:
 def getenv() -> str:
     optional = ctype(OptT(STR))
     return (
-        f"static {optional} tt_os_getenv(tt_str *k) {{\n"
+        f"static {optional} tt_os_getenv(tt_str *k, int line) {{\n"
         "    const char *v = tt_env_lookup(k);\n"
-        f"    return v ? tt_some_{mangle(OptT(STR))}(tt_cstr_str(v)) : ({optional}){{0}};\n}}"
+        f"    return v ? tt_some_{mangle(OptT(STR))}(tt_outside_cstr(v, line)) : ({optional}){{0}};\n}}"
     )
 
 
@@ -48,8 +50,9 @@ def listdir() -> str:
         "        return r;\n"
         "    }\n"
         "    struct dirent *e;\n"
-        "    while ((e = readdir(d)))\n"
-        '        if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) tt_push_L_str(&r, tt_cstr_str(e->d_name));\n'
+        "    while (!tt_unwinding && (e = readdir(d)))\n"
+        '        if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))\n'
+        "            tt_push_L_str(&r, tt_outside_cstr(e->d_name, line));\n"
         "    closedir(d);\n"
         "    return r;\n}"
     )
@@ -99,10 +102,10 @@ def utime() -> str:
 
 
 TABLE = {
-    "os.getenv": replace(entry(OptT(STR), "tt_os_getenv({0})", KEY), helper=getenv),
-    "os.getenv/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
-    "os.environ.$get": replace(entry(OptT(STR), "tt_os_getenv({0})", KEY, label="`os.environ.get`"), helper=getenv),
-    "os.environ.$get/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR), label="`os.environ.get`"),
+    "os.getenv": replace(entry(OptT(STR), GETENV, KEY), helper=getenv),
+    "os.getenv/2": entry(STR, GETENV_OR, KEY, arg("default", STR)),
+    "os.environ.$get": replace(entry(OptT(STR), GETENV, KEY, label="`os.environ.get`"), helper=getenv),
+    "os.environ.$get/2": entry(STR, GETENV_OR, KEY, arg("default", STR), label="`os.environ.get`"),
     "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY, label="`os.environ[...]`"),
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY, label="`in os.environ`"),
     "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", arg("status", INT)),
@@ -122,7 +125,7 @@ TABLE = {
     "os.waitstatus_to_exitcode": with_process(entry(INT, "tt_proc_exit_code({0}, {line})", arg("status", INT))),
     "os.cpu_count": replace(entry(OptT(INT), "tt_os_cpu_count()"), helper=cpu_count),
     "os.urandom": entry(BYTES, "tt_random_bytes({0}, {line})", arg("size", INT)),
-    "os.strerror": entry(STR, "tt_cstr_str(strerror((int){0}))", arg("code", INT)),
+    "os.strerror": entry(STR, "tt_outside_said(strerror((int){0}))", arg("code", INT)),
     "os.open": with_files(
         entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT), arg("mode", INT, default="511"))
     ),

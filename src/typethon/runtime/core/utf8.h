@@ -40,3 +40,23 @@ static int64_t tt_ascii_end(const char *p, int64_t n, int64_t i) {
     while (i < n && (unsigned char)p[i] < 0x80) i++;
     return i;
 }
+
+static int64_t tt_utf8_broken(const char *p, int64_t n, int64_t i, int64_t *end, const char **why) {
+    for (i = tt_ascii_end(p, n, i); i < n; i = tt_ascii_end(p, n, *end))
+        if (!tt_utf8_step((const unsigned char *)p, n, i, end, why)) return i;
+    return n;
+}
+
+static int64_t tt_utf8_mend(char *into, const char *p, int64_t n) {
+    int64_t at = 0, end = 0, i = 0;
+    const char *why = "";
+    for (; i < n; i = end) {
+        int64_t bad = tt_utf8_broken(p, n, i, &end, &why);
+        memcpy(into + at, p + i, (size_t)(bad - i));
+        at += bad - i;
+        if (bad == n) break;
+        memcpy(into + at, "\xEF\xBF\xBD", 3);
+        at += 3;
+    }
+    return at;
+}

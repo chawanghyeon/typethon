@@ -164,7 +164,6 @@ static void tt_send_absolute(const char *path, char *out) {
 }
 
 static tt_str tt_web_static_lookup(tt_str *directory, tt_str *raw, bool follow, int line) {
-    (void)line;
     bool bad = memchr(raw->ptr, 0, (size_t)raw->len) != NULL || memchr(directory->ptr, 0, (size_t)directory->len) != NULL;
     if (bad || raw->len > 2000 || directory->len > 2000 || directory->len == 0) return tt_no_str();
     char relative[4200], joined[4200], full[4200], base[4200];
@@ -183,5 +182,5 @@ static tt_str tt_web_static_lookup(tt_str *directory, tt_str *raw, bool follow, 
     snprintf(base, sizeof base, "%s", joined);
     size_t k = strlen(base);
     bool inside = strcmp(full, base) == 0 || (strncmp(full, base, k) == 0 && (full[k] == '/' || base[k - 1] == '/'));
-    return inside ? tt_cstr_str(full) : tt_no_str();
+    return inside ? tt_outside_cstr(full, line) : tt_no_str();
 }

@@ -168,6 +168,16 @@ static void tt_text_put(tt_text *t, const char *p, size_t n) {
     t->len += n;
 }
 
+static void tt_text_say(tt_text *t, const char *format, va_list args) {
+    va_list again;
+    va_copy(again, args);
+    size_t n = (size_t)vsnprintf(NULL, 0, format, args);
+    tt_text_grow(t, n + 1);
+    vsnprintf(t->ptr + t->len, n + 1, format, again);
+    va_end(again);
+    t->len += n;
+}
+
 static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
     int64_t product, total;
     if (!__builtin_mul_overflow(count, each, &product) && !__builtin_add_overflow(base, product, &total) && total >= 0 &&
@@ -237,11 +247,22 @@ static void tt_raise_text(tt_error error, tt_text *text, size_t end, int line) {
     tt_free(text->ptr);
 }
 
+static void tt_raise_whole(tt_error error, tt_text *text, int line) { tt_raise_text(error, text, text->len, line); }
+
+static void tt_raise_said(tt_error error, int line, const char *format, ...) {
+    tt_text text = {0};
+    va_list args;
+    va_start(args, format);
+    tt_text_say(&text, format, args);
+    va_end(args);
+    tt_raise_whole(error, &text, line);
+}
+
 static void tt_raise_named(tt_error error, const char *why, tt_str *name, int line) {
     tt_text text = {0};
     tt_text_put(&text, why, strlen(why));
     tt_text_put(&text, name->ptr, (size_t)name->len);
-    tt_raise_text(error, &text, text.len, line);
+    tt_raise_whole(error, &text, line);
 }
 
 static void tt_raise_shown_key(tt_text *key, tt_text *was, int line) {

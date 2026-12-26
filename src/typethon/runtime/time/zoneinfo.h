@@ -297,6 +297,7 @@ static bool tt_zi_types(tt_zone *z, const tt_zi_raw *r, int line) {
             tt_zi_invalid("a time zone abbreviation is not usable", line);
             return false;
         }
+        if (!tt_decodes((const char *)start, stop - start, line)) return false;
         memcpy(tti->abbr, start, (size_t)(stop - start));
     }
     return true;
@@ -315,6 +316,7 @@ static bool tt_zi_transitions(tt_zone *z, const tt_zi_raw *r, int line) {
 }
 
 static bool tt_zi_after(tt_zone *z, const char *footer, int64_t size, int line) {
+    if (!tt_decodes(footer, size, line)) return false;
     if (size > 0 && tt_zi_parse_tz(footer, size, &z->after)) return true;
     if (size > 0) {
         char msg[96];
@@ -538,8 +540,9 @@ static unsigned char *tt_zi_slurp(const char *path, int64_t size, int64_t *got, 
     unsigned char *data;
     if (!f) {
         int err = errno;
-        tt_str shown = tt_str_view(path, (int64_t)strlen(path));
+        tt_str shown = tt_outside_cstr(path, line);
         tt_raise_os(err, &shown, line);
+        tt_drop_str(&shown);
         return NULL;
     }
     data = tt_alloc((size_t)tt_size(0, size + 1, 1));

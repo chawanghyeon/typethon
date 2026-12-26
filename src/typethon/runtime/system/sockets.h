@@ -51,14 +51,14 @@ static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
     if (tt_sock_unresolved) return tt_no_str();
     tt_sock_address(found->ai_addr, host, sizeof host);
     freeaddrinfo(found);
-    return tt_cstr_str(host);
+    return tt_outside_cstr(host, line);
 }
 
 static tt_str tt_fs_sock_failure(int line) {
     (void)line;
     char said[200];
     snprintf(said, sizeof said, "[Errno %d] %s", tt_sock_unresolved, gai_strerror(tt_sock_unresolved));
-    return tt_cstr_str(said);
+    return tt_outside_said(said);
 }
 
 static struct hostent *tt_sock_known_as(struct sockaddr *address) {
@@ -100,14 +100,14 @@ static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
     tt_sock_listed(&all, host->h_aliases, 0);
     tt_text_put(&all, "\n", 1);
     tt_sock_listed(&all, host->h_addr_list, host->h_addrtype);
-    return tt_text_str(&all);
+    return tt_outside_text(&all, line);
 }
 
 static tt_str tt_fs_sock_unknown(int line) {
     (void)line;
     char said[200];
     snprintf(said, sizeof said, "[Errno %d] %s", tt_sock_unknown, hstrerror(tt_sock_unknown));
-    return tt_sock_unresolved ? tt_no_str() : tt_cstr_str(said);
+    return tt_sock_unresolved ? tt_no_str() : tt_outside_said(said);
 }
 
 static tt_bytes tt_fs_sock_aton(tt_str *text, int line) {
@@ -135,7 +135,7 @@ static tt_bytes tt_fs_sock_pton(int64_t family, tt_str *text, int line) {
 
 static tt_str tt_fs_sock_ntop(int64_t family, tt_bytes *packed, int line) {
     char host[INET6_ADDRSTRLEN];
-    if (inet_ntop((int)family, packed->ptr, host, sizeof host)) return tt_cstr_str(host);
+    if (inet_ntop((int)family, packed->ptr, host, sizeof host)) return tt_outside_cstr(host, line);
     tt_raise_os(errno, NULL, line);
     return tt_no_str();
 }

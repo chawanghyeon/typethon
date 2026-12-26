@@ -120,7 +120,7 @@ static void tt_web_patterns_drop(tt_web_table *table) {
 }
 
 static void tt_web_header(tt_web_ctx *c, const char *name, const char *value, int64_t n) {
-    tt_response_header(c->response, name, tt_str_new(value, n));
+    tt_response_header(c->response, name, tt_bytes_new(value, n));
 }
 
 static bool tt_web_bare(int status) { return status < 200 || status == 204 || status == 304; }
@@ -131,7 +131,7 @@ static void tt_web_header_text(tt_web_ctx *c, tt_str *name, tt_str *value) {
     tt_text_put(&key, "", 1);
     tt_bytes sent = tt_str_encode(value, TT_LATIN1_CODEC, TT_REPLACE_ERRORS, 0);
     tt_web_header(c, key.ptr, sent.ptr, sent.len);
-    tt_drop_str(&sent);
+    tt_drop_bytes(&sent);
     tt_free(key.ptr);
 }
 
@@ -147,7 +147,7 @@ static void tt_json_restyle(tt_text *out, int line) {
 
 static void tt_web_reset(tt_web_ctx *c) {
     tt_http_headers_drop(c->response->headers, c->response->header_count);
-    tt_drop_str(&c->response->body);
+    tt_drop_bytes(&c->response->body);
     *c->response = (tt_response){.body = tt_no_str()};
     c->answered = c->direct = false;
 }
@@ -173,7 +173,7 @@ static void tt_web_reply(tt_web_ctx *c, int status, const char *type, tt_text *b
     tt_str length = tt_int_text(digits, (int64_t)body->len);
     if (!bare) tt_web_header_default(c, "content-length", length.ptr, length.len);
     if (type) tt_web_header_default(c, "content-type", type, (int64_t)strlen(type));
-    tt_drop_str(&c->response->body);
+    tt_drop_bytes(&c->response->body);
     c->response->body = tt_text_take(body);
 }
 
@@ -185,8 +185,8 @@ static void tt_web_drop_length(tt_response *r) {
             r->headers[kept++] = h;
             continue;
         }
-        tt_drop_str(&h.name);
-        tt_drop_str(&h.value);
+        tt_drop_bytes(&h.name);
+        tt_drop_bytes(&h.value);
     }
     r->header_count = kept;
 }
@@ -199,13 +199,13 @@ static void tt_web_settle(tt_web_ctx *c, int status, bool json) {
     if (was == bare) return;
     if (bare) {
         tt_web_drop_length(r);
-        tt_drop_str(&r->body);
+        tt_drop_bytes(&r->body);
         r->body = tt_no_str();
         return;
     }
     if (json && r->body.len == 0) {
-        tt_drop_str(&r->body);
-        r->body = tt_str_new("null", 4);
+        tt_drop_bytes(&r->body);
+        r->body = tt_bytes_new("null", 4);
     }
     tt_str length = tt_int_text(digits, r->body.len);
     tt_web_header(c, "content-length", length.ptr, length.len);
@@ -910,7 +910,7 @@ static int64_t tt_web_reply_status(void *request, int line) {
 
 static tt_bytes tt_web_reply_body(void *request, int line) {
     (void)line;
-    tt_str *body = &tt_web_of(request)->response->body;
+    tt_bytes *body = &tt_web_of(request)->response->body;
     return body->len == 0 ? tt_bytes_new("", 0) : tt_bytes_new(body->ptr, body->len);
 }
 

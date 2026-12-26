@@ -7,7 +7,6 @@
 #endif
 
 static struct tm tt_tm_now;
-static char tt_tm_name[64];
 
 static void tt_tm_break(int64_t secs, bool local, int line) {
     time_t at = (time_t)secs;
@@ -25,7 +24,7 @@ static int64_t tt_tm_part(int64_t i, int line) {
 
 static tt_str tt_tm_zone(int line) {
     const char *zone = tt_tm_now.TT_TM_ZONE;
-    return zone ? tt_cstr_str(zone) : tt_no_str();
+    return zone ? tt_outside_cstr(zone, line) : tt_no_str();
 }
 
 static void tt_tm_put(int64_t i, int64_t v, int line) {
@@ -36,12 +35,6 @@ static void tt_tm_put(int64_t i, int64_t v, int line) {
     *fields[i] = (int)(i == 0 ? v - 1900 : v);
 }
 
-static void tt_tm_put_zone(tt_str *zone, int64_t offset, bool known, int line) {
-    snprintf(tt_tm_name, sizeof tt_tm_name, "%.*s", (int)zone->len, zone->ptr);
-    tt_tm_now.TT_TM_ZONE = known ? tt_tm_name : NULL;
-    tt_tm_now.TT_TM_OFFSET = (long)offset;
-}
-
 static double tt_tm_make(int line) {
     struct tm given = tt_tm_now;
     given.tm_wday = -1;
@@ -50,4 +43,12 @@ static double tt_tm_make(int line) {
     return (double)made;
 }
 
-static tt_str tt_tm_format(tt_str *format, int line) { return tt_time_format(format, &tt_tm_now, line); }
+static tt_str tt_tm_format(tt_str *format, tt_str *zone, int64_t offset, bool known, int line) {
+    char *name = known ? tt_cstr(zone) : NULL;
+    struct tm given = tt_tm_now;
+    given.TT_TM_ZONE = name;
+    given.TT_TM_OFFSET = (long)offset;
+    tt_str made = tt_time_format(format, &given, line);
+    tt_free(name);
+    return made;
+}

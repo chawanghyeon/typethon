@@ -9,7 +9,7 @@
 typedef struct tt_ws tt_ws;
 
 typedef struct {
-    tt_str name, value;
+    tt_bytes name, value;
 } tt_header;
 
 typedef struct {
@@ -17,7 +17,7 @@ typedef struct {
     int64_t client_port;
     tt_header *headers;
     int64_t header_count;
-    tt_str body;
+    tt_bytes body;
     bool cut;
     tt_ws *ws;
 } tt_request;
@@ -26,7 +26,7 @@ typedef struct {
     int status;
     tt_header *headers;
     int64_t header_count;
-    tt_str body;
+    tt_bytes body;
 } tt_response;
 
 typedef tt_task *(*tt_app)(tt_request *request, tt_response *response);
@@ -337,20 +337,20 @@ static bool tt_request_header(tt_request *r, const char *lower_name, tt_str *val
     return false;
 }
 
-static void tt_response_header(tt_response *r, const char *name, tt_str value) {
+static void tt_response_header(tt_response *r, const char *name, tt_bytes value) {
     int64_t cap = 8;
     while (cap < r->header_count) cap *= 2;
     if (r->headers == NULL || r->header_count == cap) {
         int64_t grown = r->headers == NULL ? 8 : cap * 2;
         r->headers = tt_realloc(r->headers, (size_t)tt_size(0, grown, (int64_t)sizeof(tt_header)));
     }
-    r->headers[r->header_count++] = (tt_header){tt_cstr_str(name), value};
+    r->headers[r->header_count++] = (tt_header){tt_fixed_str(name), value};
 }
 
 static void tt_http_headers_drop(tt_header *headers, int64_t count) {
     for (int64_t i = 0; i < count; i++) {
-        tt_drop_str(&headers[i].name);
-        tt_drop_str(&headers[i].value);
+        tt_drop_bytes(&headers[i].name);
+        tt_drop_bytes(&headers[i].value);
     }
     tt_free(headers);
 }
@@ -420,7 +420,7 @@ static void tt_http_req_drop(tt_hconn *c) {
     tt_request *r = &c->req;
     tt_header *headers = r->headers;
     if (c->path_owned) tt_drop_str(&r->path);
-    tt_drop_str(&r->body);
+    tt_drop_bytes(&r->body);
     tt_http_hold(c, 0);
     *r = (tt_request){0};
     r->headers = headers;
@@ -430,7 +430,7 @@ static void tt_http_req_drop(tt_hconn *c) {
 static void tt_http_resp_drop(tt_hconn *c) {
     tt_response *resp = &c->resp;
     tt_http_headers_drop(resp->headers, resp->header_count);
-    tt_drop_str(&resp->body);
+    tt_drop_bytes(&resp->body);
     *resp = (tt_response){0};
 }
 

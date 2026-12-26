@@ -201,7 +201,8 @@ static int64_t tt_net_status(int64_t handle, int line) {
 
 static tt_str tt_net_error_text(int64_t handle, int line) {
     (void)line;
-    return tt_net_cstr(tt_net_of(handle)->error_text);
+    const char *said = tt_net_of(handle)->error_text;
+    return tt_outside_said(said ? said : "");
 }
 
 static tt_str tt_net_reason(int64_t handle, int line) {
@@ -230,14 +231,15 @@ static bool tt_net_json_fits(tt_str *text, int line) {
 }
 
 static tt_str tt_net_final_url(int64_t handle, int line) {
-    (void)line;
     tt_net_req *r = tt_net_of(handle);
     tt_net_buf out = {NULL, 0, 0};
     if (r->url.host != NULL) {
         tt_net_origin(&r->url, &out);
         tt_net_put_text(&out, r->url.target);
     }
-    return tt_net_buf_str(&out);
+    tt_str url = tt_outside_str(out.ptr ? out.ptr : "", out.len, line);
+    tt_net_clear(&out);
+    return url;
 }
 
 static void tt_net_note(int64_t client, int64_t slot, tt_str *text, int line) {
@@ -312,7 +314,7 @@ static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
     tt_net_clear(&after);
     tt_net_url_clear(held);
     *held = next;
-    return tt_cstr_str(why);
+    return tt_outside_said(why);
 }
 
 static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {

@@ -21,14 +21,14 @@ static const char *tt_env_lookup(tt_str *k) {
     return v;
 }
 
-static tt_str tt_os_getenv_or(tt_str *k, tt_str *dflt) {
+static tt_str tt_os_getenv_or(tt_str *k, tt_str *dflt, int line) {
     const char *v = tt_env_lookup(k);
-    return v ? tt_cstr_str(v) : tt_copy_str(dflt);
+    return v ? tt_outside_cstr(v, line) : tt_copy_str(dflt);
 }
 
 static tt_str tt_os_environ_item(tt_str *k, int line) {
     const char *v = tt_env_lookup(k);
-    if (v) return tt_cstr_str(v);
+    if (v) return tt_outside_cstr(v, line);
     if (tt_unwinding) return tt_no_str();
     tt_text shown = {0};
     tt_path_repr(&shown, k);
@@ -40,7 +40,7 @@ static tt_str tt_os_environ_item(tt_str *k, int line) {
 
 static tt_str tt_os_getcwd(int line) {
     char buf[4096];
-    if (getcwd(buf, sizeof buf)) return tt_cstr_str(buf);
+    if (getcwd(buf, sizeof buf)) return tt_outside_cstr(buf, line);
     tt_raise_os(errno, NULL, line);
     return tt_no_str();
 }
@@ -195,7 +195,7 @@ static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {
         char *buf = tt_alloc(cap);
         size_t n = strftime(buf, cap, f, parts);
         if (n > 0 || format->len == 0 || cap > ((size_t)1 << 20)) {
-            tt_str r = tt_str_new(buf, (int64_t)n);
+            tt_str r = tt_outside_str(buf, (int64_t)n, line);
             tt_free(buf);
             tt_free(f);
             return r;

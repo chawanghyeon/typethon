@@ -376,9 +376,21 @@ static void tt_blame(int line) {
     if (tt_raised.line <= 0) tt_raised.line = line;
 }
 
+static void tt_mend_raised(void) {
+    tt_str *text = &tt_raised.text;
+    int64_t end = 0;
+    const char *why = "";
+    if (tt_utf8_broken(text->ptr, text->len, 0, &end, &why) == text->len) return;
+    char *mended = malloc((size_t)text->len * 3);
+    if (!mended) tt_out_of_memory();
+    tt_keep(text, tt_str_view(mended, tt_utf8_mend(mended, text->ptr, text->len)), tt_raised.line);
+    free(mended);
+}
+
 static void tt_raise_str(tt_error error, tt_str msg, int line) {
     if (tt_unwinding) return;
     tt_raise_bare(error, msg, line);
+    tt_mend_raised();
     tt_attach_context();
 }
 

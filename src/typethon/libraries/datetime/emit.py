@@ -47,7 +47,7 @@ def name_definition() -> str:
         "    const char *name = a.f10 ? tt_dt_tti(&a, a.f7)->abbr : b;\n"
         f"    if (!a.f8) return ({text}){{0}};\n"
         "    if (!a.f10) tt_dt_text_timezone(b, sizeof b, (tt_N_timezone){a.f9});\n"
-        f"    return {some}(tt_cstr_str(name));\n}}"
+        f"    return {some}(tt_outside_cstr(name, line));\n}}"
     )
 
 

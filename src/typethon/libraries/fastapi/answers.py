@@ -81,7 +81,7 @@ def sent_response(name: str, merged: RouteSpec | None) -> str:
         else "if (c->answered) tt_web_reset(c); "
         f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
         "c->live = v->f_live && v->f_body.len == 0; "
-        "tt_drop_str(&c->response->body); c->response->body = tt_str_new(v->f_body.ptr, v->f_body.len);"
+        "tt_drop_bytes(&c->response->body); c->response->body = tt_bytes_new(v->f_body.ptr, v->f_body.len);"
     )
     skipped = "if (c->direct) return; " if merged is not None else ""
     return (

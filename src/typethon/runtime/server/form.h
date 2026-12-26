@@ -141,7 +141,7 @@ static void tt_item_drop(tt_form_item *it) {
     tt_drop_str(&it->filename);
     tt_drop_str(&it->content_type);
     tt_drop_str(&it->text);
-    tt_drop_str(&it->data);
+    tt_drop_bytes(&it->data);
     for (int64_t i = 0; i < it->header_count; i++) {
         tt_drop_str(&it->headers[i].name);
         tt_drop_str(&it->headers[i].value);
@@ -293,7 +293,7 @@ static const char *tt_part(tt_form_read *r) {
         if (!it.is_file && size > tt_form_cap(f, TT_CAP_PART)) error = tt_form_too_big(f, "Part");
         else if (r->kind == TT_DELIM_BAD) error = tt_invalid_multipart;
         else if (r->kind == TT_DELIM_CUT) error = tt_incomplete;
-        else if (it.is_file) it.data = tt_str_new(data, size);
+        else if (it.is_file) it.data = tt_bytes_new(data, size);
         else it.text = tt_safe_decode(data, size, r->mode);
     }
     if (error) tt_item_drop(&it);

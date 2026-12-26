@@ -165,22 +165,21 @@ def _time_checked(t: _time_struct_time) -> list[int]:
     return parts
 
 
-def _time_put(parts: list[int], t: _time_struct_time) -> None:
+def _time_put(parts: list[int]) -> None:
     for i, n in enumerate(parts):
         ttw__native_tm_put(i, n)
-    zone = t.zone
-    offset = t.offset
-    ttw__native_tm_put_zone("" if zone is None else zone, 0 if offset is None else offset, zone is not None)
 
 
 def _time_mktime(t: _time_struct_time) -> float:
-    _time_put(_time_given(t), t)
+    _time_put(_time_given(t))
     return ttw__native_tm_make()
 
 
 def _time_strftime(format: str, t: _time_struct_time) -> str:
-    _time_put(_time_checked(t), t)
-    return ttw__native_tm_format(format)
+    _time_put(_time_checked(t))
+    zone = t.zone
+    offset = 0 if t.offset is None else t.offset
+    return ttw__native_tm_format(format, "" if zone is None else zone, offset, zone is not None)
 
 
 def _time_shown(t: _time_struct_time) -> str:

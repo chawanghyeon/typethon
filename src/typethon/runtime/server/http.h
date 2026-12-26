@@ -490,7 +490,7 @@ static void tt_http_adopt(int fd, struct sockaddr_storage *ss) {
     tt_sock_nonblock(fd);
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     int port = tt_sock_address(ss, host, sizeof host);
-    tt_hconn *c = tt_conn_take(fd, port, tt_cstr_str(host));
+    tt_hconn *c = tt_conn_take(fd, port, tt_outside_said(host));
     tt_http_req_start(c);
     c->deadline = tt_loop_now() + TT_HTTP_IDLE_NS;
     tt_task_spawn(&c->task);

@@ -122,15 +122,10 @@ static tt_error tt_sq_kind(int code) {
     }
 }
 
-static void tt_sq_fail(sqlite3 *db, int line) { tt_raise(tt_sq_kind(sqlite3_errcode(db)), sqlite3_errmsg(db), line); }
-
-static void tt_sq_say(tt_error kind, int line, const char *format, ...) {
-    char buf[512];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(buf, sizeof buf, format, args);
-    va_end(args);
-    tt_raise(kind, buf, line);
+static void tt_sq_fail(sqlite3 *db, int line) {
+    tt_error kind = tt_sq_kind(sqlite3_errcode(db));
+    const char *said = sqlite3_errmsg(db);
+    if (tt_decodes(said, (int64_t)strlen(said), line)) tt_raise(kind, said, line);
 }
 
 static bool tt_sq_exec(sqlite3 *db, const char *sql, int line) {
@@ -333,20 +328,20 @@ static int tt_sq_bind_one(sqlite3_stmt *st, int i, tt_sq_arg *a) {
 static tt_sq_arg *tt_sq_named(sqlite3_stmt *st, int i, tt_sq_arg *args, int64_t count, int line) {
     const char *name = sqlite3_bind_parameter_name(st, i);
     if (!name) {
-        tt_sq_say(TT_SQ_PROGRAMMINGERROR, line, "Binding %d has no name, but you supplied a dictionary (which has only names).", i);
+        tt_raise_said(TT_SQ_PROGRAMMINGERROR, line, "Binding %d has no name, but you supplied a dictionary (which has only names).", i);
         return NULL;
     }
     size_t n = strlen(name + 1);
     for (int64_t k = 0; k < count; k++)
         if ((size_t)args[k].klen == n && memcmp(args[k].key, name + 1, n) == 0) return &args[k];
-    tt_sq_say(TT_SQ_PROGRAMMINGERROR, line, "You did not supply a value for binding parameter :%s.", name + 1);
+    tt_raise_said(TT_SQ_PROGRAMMINGERROR, line, "You did not supply a value for binding parameter :%s.", name + 1);
     return NULL;
 }
 
 static bool tt_sq_bind_all(sqlite3 *db, sqlite3_stmt *st, tt_sq_arg *args, int64_t count, bool named, int line) {
     int need = sqlite3_bind_parameter_count(st);
     if (!named && count != need) {
-        tt_sq_say(TT_SQ_PROGRAMMINGERROR, line, "Incorrect number of bindings supplied. The current statement uses %d, and there are %lld supplied.", need, (long long)count);
+        tt_raise_said(TT_SQ_PROGRAMMINGERROR, line, "Incorrect number of bindings supplied. The current statement uses %d, and there are %lld supplied.", need, (long long)count);
         return false;
     }
     for (int i = 1; i <= need; i++) {
@@ -370,12 +365,13 @@ static bool tt_sq_cell_of(tt_sq_cell *cell, sqlite3_stmt *st, int i, int line) {
     if (cell->kind == SQLITE_BLOB) return true;
     int64_t end = 0;
     const char *why = "";
-    for (int64_t k = 0; k < cell->n; k = end) {
-        if (tt_utf8_step((const unsigned char *)cell->p, cell->n, k, &end, &why)) continue;
-        tt_sq_say(TT_SQ_OPERATIONALERROR, line, "Could not decode to UTF-8 column '%s' with text '%.60s'", sqlite3_column_name(st, i), cell->p);
-        return false;
-    }
-    return true;
+    if (tt_utf8_broken(cell->p, cell->n, 0, &end, &why) == cell->n) return true;
+    char said[199];
+    tt_text shown = {0};
+    snprintf(said, sizeof said, "Could not decode to UTF-8 column '%s' with text '%s'", sqlite3_column_name(st, i), cell->p);
+    for (const char *c = said; *c; c++) tt_text_put(&shown, (unsigned char)*c < 0x80 ? c : "\xEF\xBF\xBD", (unsigned char)*c < 0x80 ? 1 : 3);
+    tt_raise_text(TT_SQ_OPERATIONALERROR, &shown, shown.len, line);
+    return false;
 }
 
 static bool tt_sq_store(tt_sq_cursor *c, sqlite3_stmt *st, int line) {
@@ -473,7 +469,7 @@ static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
 
 static bool tt_sq_columns(tt_sq_cursor *c, int64_t want, int line) {
     if (c->ncols == want) return true;
-    tt_sq_say(TT_SQ_DATAERROR, line, "the query returns %lld columns, but the row type has %lld", (long long)c->ncols, (long long)want);
+    tt_raise_said(TT_SQ_DATAERROR, line, "the query returns %lld columns, but the row type has %lld", (long long)c->ncols, (long long)want);
     return false;
 }
 
@@ -485,7 +481,7 @@ static const char *tt_sq_kind_name(int kind) {
 static bool tt_sq_expect(tt_sq_cursor *c, int64_t row, int64_t col, int mask, const char *want, int line) {
     int kind = c->cells[row * c->ncols + col].kind;
     if (mask & (1 << kind)) return true;
-    tt_sq_say(TT_SQ_DATAERROR, line, "column %lld (%s) holds %s, but the row type says %s", (long long)col, c->names[col], tt_sq_kind_name(kind), want);
+    tt_raise_said(TT_SQ_DATAERROR, line, "column %lld (%s) holds %s, but the row type says %s", (long long)col, c->names[col], tt_sq_kind_name(kind), want);
     return false;
 }
 

@@ -189,10 +189,8 @@ static void tt_json_put_items(tt_text *o, const tt_json *n, bool python, bool he
 }
 
 static void tt_json_unwritten(const tt_json *n, int line) {
-    char msg[200];
     tt_json name = tt_json_class(n);
-    snprintf(msg, sizeof msg, "Object of type %.*s is not JSON serializable", (int)name.len, name.ptr);
-    tt_raise(TT_TYPE_ERROR, msg, line);
+    tt_raise_said(TT_TYPE_ERROR, line, "Object of type %.*s is not JSON serializable", (int)name.len, name.ptr);
 }
 
 static void tt_json_put_kept(tt_text *o, const tt_json *n, bool python, bool held) {
@@ -291,18 +289,14 @@ static void tt_errors_add(tt_errors *e, const char *type, const tt_loc *loc, tt_
 }
 
 static void tt_errors_addf(tt_errors *e, const char *type, const tt_loc *loc, tt_json *input, const char *ctx, const char *fmt, ...) {
-    va_list args, again;
+    tt_text msg = {0};
+    va_list args;
     va_start(args, fmt);
-    va_copy(again, args);
-    int n = vsnprintf(NULL, 0, fmt, args);
+    tt_text_say(&msg, fmt, args);
     va_end(args);
-    size_t size = (size_t)tt_size(1, n, 1);
-    char *msg = tt_alloc(size);
-    vsnprintf(msg, size, fmt, again);
-    va_end(again);
     tt_str ctx_text = ctx ? tt_str_view(ctx, (int64_t)strlen(ctx)) : tt_ascii_view("", 0);
-    tt_errors_add(e, type, loc, tt_str_view(msg, n), input, ctx_text);
-    tt_free(msg);
+    tt_errors_add(e, type, loc, tt_str_view(msg.ptr, (int64_t)msg.len), input, ctx_text);
+    tt_free(msg.ptr);
 }
 
 static void tt_errors_drop(tt_errors *e) {

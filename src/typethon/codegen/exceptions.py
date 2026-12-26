@@ -33,7 +33,7 @@ HAS_PATH = "e->key == TT_PATH_KEY"
 HAS_ERRNO = f"(e->key == TT_ERRNO_KEY || {HAS_PATH})"
 OS_FIELDS = {
     "errno": (INT, HAS_ERRNO, "e->key_int"),
-    "strerror": (STR, HAS_ERRNO, "tt_str_cstr(strerror((int)e->key_int))"),
+    "strerror": (STR, HAS_ERRNO, "tt_outside_said(strerror((int)e->key_int))"),
     "filename": (STR, HAS_PATH, "tt_copy_str(&e->key_str)"),
 }
 
@@ -91,9 +91,9 @@ def args_function(prog: Program) -> str:
     odd = " || ".join([CHAIN_KEYS, "e->data", "e->key == TT_GROUP_KEY", *(family_test(prog, f) for f in FAMILIES)])
     return (
         f"static {ct} tt_exception_args(tt_exception *e, int line) {{ "
-        f"if ({odd}) {{ char msg[192]; "
-        'snprintf(msg, sizeof msg, "`args` of this %.99s is not one text; read `str(e)`, the whole message", '
-        f"tt_exception_class_name(e->error)); tt_raise(TT_NOT_IMPLEMENTED_ERROR, msg, line); return ({ct}){{0}}; }} "
+        f"if ({odd}) {{ tt_raise_said(TT_NOT_IMPLEMENTED_ERROR, line, "
+        '"`args` of this %s is not one text; read `str(e)`, the whole message", '
+        f"tt_exception_class_name(e->error)); return ({ct}){{0}}; }} "
         f"{ct} r = tt_new_{m}(1); if (e->key == TT_NO_ARGS) return r; "
         f"tt_push_{m}(&r, tt_copy_str(e->key == TT_STR_KEY ? &e->key_str : &e->text)); return r; }}"
     )
@@ -101,8 +101,8 @@ def args_function(prog: Program) -> str:
 
 def missing_attribute(name: str, ct: str, empty: str = "") -> str:
     return (
-        f"char msg[96]; snprintf(msg, sizeof msg, \"'%s' object has no attribute '{name}'\", "
-        f"tt_exception_class_name(e->error)); tt_raise(TT_ATTRIBUTE_ERROR, msg, line); "
+        f"tt_raise_said(TT_ATTRIBUTE_ERROR, line, \"'%s' object has no attribute '{name}'\", "
+        "tt_exception_class_name(e->error)); "
         f"return {empty or f'({ct}){{0}}'};"
     )
 
@@ -206,7 +206,7 @@ def exception_functions(prog: Program) -> list[str]:
     shown = [
         "static tt_str tt_exception_str(tt_exception *e) { if (e->shown) return e->shown(e->data); "
         'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
-        "static tt_str tt_str_cstr(const char *s) { return tt_cstr_str(s); }",
+        "static tt_str tt_str_cstr(const char *s) { return tt_fixed_str(s); }",
         "static void tt_print_exception(tt_exception *e) { if (tt_unwinding) return; "
         "tt_str text = tt_exception_str(e); if (!tt_unwinding) tt_print_str(&text); tt_drop_str(&text); }",
         "static bool tt_eq_exception(tt_exception *a, tt_exception *b) { return a == b; }",

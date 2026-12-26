@@ -747,7 +747,7 @@ static int64_t tt_dt_local_zone(int64_t utc, int line) {
     int64_t secs = tt_floordiv(utc, TT_DT_US_SEC), off = tt_dt_local_tm(secs, &v, line);
     if (tt_unwinding) return 0;
     if (strftime(name, sizeof name, "%Z", &v) == 0) name[0] = '\0';
-    return tt_zi_fixed(off, name);
+    return tt_decodes(name, (int64_t)strlen(name), line) ? tt_zi_fixed(off, name) : 0;
 }
 
 static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {

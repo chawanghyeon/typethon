@@ -269,7 +269,7 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
     tt_proc_list argv = tt_proc_split(o->args, true), envp = {NULL, NULL};
     if (has_env) envp = tt_proc_split(o->env, false);
     char **found = tt_proc_candidates(argv.v[0], tt_proc_search_path(envp.v, has_env));
-    char *where = moves ? tt_fs_cstr(o->cwd, line) : NULL;
+    char *where = moves ? tt_path_cstr(o->cwd, line) : NULL;
     pid_t pid = -1;
     if (!moves || where) {
         tt_proc_open_pipes(p, o->flags);
@@ -286,8 +286,9 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
         tt_proc_close(&p->report[0]);
         if (pid < 0 || got > 0) {
             if (pid > 0) waitpid(pid, NULL, 0);
-            tt_str program = tt_str_view(argv.v[0], (int64_t)strlen(argv.v[0]));
+            tt_str program = tt_outside_cstr(argv.v[0], line);
             tt_raise_os(pid < 0 ? err : bad[0], bad[1] == 'c' ? o->cwd : &program, line);
+            tt_drop_str(&program);
             tt_proc_close(&p->in[1]);
             tt_proc_close(&p->out[0]);
             tt_proc_close(&p->err[0]);
@@ -411,7 +412,7 @@ static void tt_fs_proc_signal(int64_t pid, int64_t number, int line) {
 }
 
 static void tt_fs_proc_replace(tt_str *file, tt_str *args, tt_str *env, int64_t flags, int line) {
-    char *given[2] = {tt_fs_cstr(file, line), NULL};
+    char *given[2] = {tt_path_cstr(file, line), NULL};
     if (!given[0]) return;
     bool own_env = flags & TT_PROC_ENV, absent = true;
     tt_proc_list words = tt_proc_split(args, true), pairs = {NULL, NULL};
@@ -427,8 +428,9 @@ static void tt_fs_proc_replace(tt_str *file, tt_str *args, tt_str *env, int64_t 
         failed = *c;
         absent = err == ENOENT || err == ENOTDIR;
     }
-    tt_str where = tt_str_view(failed, (int64_t)strlen(failed));
+    tt_str where = tt_outside_cstr(failed, line);
     tt_raise_os(err, own_env ? &where : NULL, line);
+    tt_drop_str(&where);
     if (tried != given) tt_proc_free_list(tried);
     tt_free(given[0]);
     tt_proc_unsplit(&words);
@@ -442,7 +444,7 @@ static bool tt_proc_not_int(int64_t n, int line) {
 }
 
 static int64_t tt_proc_system(tt_str *command, int line) {
-    char *c = tt_fs_cstr(command, line);
+    char *c = tt_path_cstr(command, line);
     if (!c) return -1;
     tt_out_flush();
     int status = system(c);

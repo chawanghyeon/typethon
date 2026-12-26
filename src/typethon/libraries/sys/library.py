@@ -12,9 +12,9 @@ from typethon.syntax.expressions import is_none
 
 def argv() -> str:
     return (
-        "static tt_L_str tt_sys_argv(void) {\n"
+        "static tt_L_str tt_sys_argv(int line) {\n"
         "    tt_L_str r = tt_new_L_str(tt_args_count);\n"
-        "    for (int i = 0; i < tt_args_count; i++) tt_push_L_str(&r, tt_cstr_str(tt_args_values[i]));\n"
+        "    for (int i = 0; i < tt_args_count; i++) tt_push_L_str(&r, tt_outside_cstr(tt_args_values[i], line));\n"
         "    return r;\n}"
     )
 
@@ -54,9 +54,9 @@ def leaving(name: str) -> dict[str, Entry]:
 
 LEAVING = {name: leaving(name) for name in ("exit", "quit")}
 TABLE = {
-    ARGV: replace(entry(ListT(STR), "tt_sys_argv()", label="`sys.argv`"), executable=True, helper=argv),
+    ARGV: replace(entry(ListT(STR), "tt_sys_argv({line})", label="`sys.argv`"), executable=True, helper=argv),
     "sys.getrecursionlimit": entry(INT, "INT64_C(1000)"),
-    "sys.getdefaultencoding": entry(STR, 'tt_cstr_str("utf-8")'),
+    "sys.getdefaultencoding": entry(STR, 'tt_fixed_str("utf-8")'),
     f"{RECONFIGURED}/0": entry(NONE, "tt_out_flush()", label=STREAM_LABEL),
     f"{RECONFIGURED}/1": entry(NONE, "tt_sys_by_line({0})", arg("line_buffering", BOOL), label=STREAM_LABEL),
     "sys.exit/0": entry(NEVER, EXIT_NONE),

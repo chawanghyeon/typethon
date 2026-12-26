@@ -21,9 +21,8 @@ CALLS: Signatures = {
     "tm_part": ((INT,), INT),
     "tm_zone": ((), STR),
     "tm_put": ((INT, INT), NONE),
-    "tm_put_zone": ((STR, INT, BOOL), NONE),
     "tm_make": ((), FLOAT),
-    "tm_format": ((STR,), STR),
+    "tm_format": ((STR, STR, INT, BOOL), STR),
 }
 LIBRARY = Library(
     name=MODULE,

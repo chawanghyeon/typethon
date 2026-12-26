@@ -361,9 +361,7 @@ static tt_str tt_stdin_text(bool whole, int64_t most, int line) {
         follow = follow ? follow - 1 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
         n += follow == 0;
     }
-    if (!tt_unwinding && tt_decodes(t.ptr, (int64_t)t.len, line)) return tt_text_str(&t);
-    tt_free(t.ptr);
-    return tt_no_str();
+    return tt_outside_text(&t, line);
 }
 
 static tt_bytes tt_stdin_bytes(bool whole, int64_t most, int line) {
@@ -640,7 +638,7 @@ static bool tt_file_seeks(tt_file *f, int line) {
 static tt_str tt_file_name(tt_file *f) {
     if (f->kind == TT_FILE_DISK) return tt_copy_str(&f->name);
     const char *name = f->kind == TT_FILE_STDIN ? "<stdin>" : f->kind == TT_FILE_STDOUT ? "<stdout>" : "<stderr>";
-    return tt_cstr_str(name);
+    return tt_fixed_str(name);
 }
 
 static bool tt_file_give(tt_file *f, tt_bytes *sent, int line) {

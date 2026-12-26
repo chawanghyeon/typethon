@@ -303,7 +303,7 @@ static tt_str tt_socket_host(int64_t id, int line) {
     tt_socket *s = tt_socket_of(id, line);
     if (s == NULL) return tt_no_str();
     tt_sock_address(&s->seen, shown, sizeof shown);
-    return tt_cstr_str(shown);
+    return tt_outside_cstr(shown, line);
 }
 
 static int64_t tt_socket_port(int64_t id, int line) {
@@ -457,7 +457,7 @@ static tt_str tt_socket_secure(int64_t id, tt_str *host, bool chain, bool named,
     tt_free(name);
     if (s->ctx != NULL && s->ssl == NULL) snprintf(why, sizeof why, "[SSL] the session was not made");
     int done = s->ssl == NULL ? 0 : tt_socket_greet(s, why, sizeof why, line);
-    return done != 0 ? tt_no_str() : tt_cstr_str(why);
+    return done != 0 ? tt_no_str() : tt_outside_said(why);
 }
 
 static void tt_socket_found(tt_text *all, struct addrinfo *to) {
@@ -487,5 +487,5 @@ static tt_str tt_socket_lookup(tt_str *host, bool given, tt_str *service, int64_
     tt_text all = {0};
     for (struct addrinfo *to = found; to != NULL; to = to->ai_next) tt_socket_found(&all, to);
     freeaddrinfo(found);
-    return tt_text_str(&all);
+    return tt_outside_text(&all, line);
 }
