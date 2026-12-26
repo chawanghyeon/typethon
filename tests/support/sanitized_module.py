@@ -40,6 +40,7 @@ def run_sanitized(module: str, caller: str, workdir: Path, *flags: str) -> subpr
     env["ASAN_OPTIONS"] = "detect_leaks=0"
 
     def run() -> subprocess.CompletedProcess[str]:
+        workdir.mkdir(exist_ok=True)
         link_c(code, built, workdir / MODULE)
         python = str(Path(sys.executable).resolve())
         return subprocess.run(
@@ -51,5 +52,5 @@ def run_sanitized(module: str, caller: str, workdir: Path, *flags: str) -> subpr
 
 def sanitized_lines(module: str, caller: str, workdir: Path, *flags: str) -> list[str]:
     done = run_sanitized(module, caller, workdir, *flags)
-    assert (done.returncode, done.stderr) == (0, "")
+    assert not done.returncode and not done.stderr, f"{done.stdout}{done.stderr}"
     return done.stdout.splitlines()

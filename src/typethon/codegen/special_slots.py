@@ -318,10 +318,12 @@ def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: st
 
 
 def list_walker(prog: Program, t: ClassT, item: Type) -> list[str]:
-    m, held = mangle(t), f"{value_of(t, 'w->owner')}.f_{prog.walked[t.name]}"
+    m, held = mangle(t), f"{value_of(t, 'o')}.f_{prog.walked[t.name]}"
     step = (
-        f"if (!w->owner) return NULL; if (w->at >= {held}.len) {{ tt_py_walked_{m}(w); return NULL; }} "
-        f"int64_t at = w->at++; return {to_python(item, f'&{held}.data[at]')};"
+        f"tt_py_object *o = w->owner; if (!o) return NULL; "
+        f"if (w->at >= {held}.len) {{ tt_py_walked_{m}(w); return NULL; }} "
+        "int64_t at = w->at++; if (!tt_py_borrow(o, false)) return NULL; Py_INCREF(o); "
+        f"PyObject *made = {to_python(item, f'&{held}.data[at]')}; tt_py_release(o); Py_DECREF(o); return made;"
     )
     return [*walker(m, "int64_t at;", False, ("", ""), "w->at = 0;"), *walker_steps(m, step, "")]
 

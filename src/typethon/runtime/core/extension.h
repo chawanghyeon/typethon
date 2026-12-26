@@ -383,6 +383,8 @@ static bool tt_py_resting(bool running) {
     return !running;
 }
 
+static const char tt_py_ignored[] = "generator ignored GeneratorExit";
+
 static PyObject *tt_py_returned(PyObject *last) {
     if (last && last != Py_None) {
         PyObject *stop = PyObject_CallOneArg(PyExc_StopIteration, last);

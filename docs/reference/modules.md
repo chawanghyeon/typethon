@@ -139,6 +139,11 @@ operand of a type the method does not take is left to the other operand, as `Not
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
 rejected, because it would run for every copy.
 
+A generator function gives Python an iterator with `close`. What the function borrowed stays borrowed until the iterator ends, is
+closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes to
+`sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
+Python code that makes the item, raises `ValueError: generator already executing`.
+
 A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with
 the same fields, annotations and defaults, which the module exports when the name is public, and a result is that
 class called with its items, so `p._fields`, `p._replace` and `p == (1, 2)` work in Python as on the original. A

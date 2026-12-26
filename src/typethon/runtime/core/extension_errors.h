@@ -140,16 +140,29 @@ static void tt_py_again(PyObject *value) {
     tt_py_unhold(held);
 }
 
-static void tt_py_let_go(PyObject *o) {
-    tt_suspended was = {tt_unwinding, tt_raised};
+typedef struct {
+    tt_suspended was;
+    tt_text *into;
+    tt_py_held held;
+} tt_py_aside;
+
+static tt_py_aside tt_py_put_aside(void) {
+    tt_py_aside kept = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .held = tt_py_hold()};
     tt_raised = (tt_exception){0};
     tt_unwinding = false;
-    tt_text *into = tt_capture(NULL);
-    tt_py_held held = tt_py_hold();
+    return kept;
+}
+
+static void tt_py_take_back(tt_py_aside kept) {
+    tt_py_unhold(kept.held);
+    tt_capture(kept.into);
+    tt_close_end(kept.was);
+}
+
+static void tt_py_let_go(PyObject *o) {
+    tt_py_aside kept = tt_py_put_aside();
     Py_DECREF(o);
-    tt_py_unhold(held);
-    tt_capture(into);
-    tt_close_end(was);
+    tt_py_take_back(kept);
 }
 
 static tt_error tt_py_code_of(PyObject *type) {

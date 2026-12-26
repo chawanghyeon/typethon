@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from support.native import both, module_output
+from support.sanitized_module import sanitized_lines
 
 GENERATORS = """from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
@@ -157,3 +158,131 @@ def test_what_a_running_generator_reads_stays_borrowed(tmp_path: Path) -> None:
         "generator already executing",
         "countdown() argument 'n' must be int, not str",
     ]
+
+
+UNSETTLED = """from collections.abc import Callable, Generator, Iterator
+from dataclasses import dataclass
+from fractions import Fraction
+
+
+@dataclass
+class Shares:
+    parts: list[Fraction]
+
+    def __iter__(self) -> Iterator[Fraction]:
+        return iter(self.parts)
+
+
+def halves(n: int) -> Generator[Fraction, None, list[Fraction]]:
+    for i in range(n):
+        yield Fraction(i, 2)
+    return [Fraction(n, 2)]
+
+
+def inverted(f: Callable[[int], int], n: int) -> Iterator[int]:
+    for i in range(n, -1, -1):
+        yield f(i) // i
+
+
+def size(xs: list[int]) -> int:
+    return len(xs)
+
+
+def guarded(n: int) -> Iterator[int]:
+    try:
+        for i in range(n):
+            yield i
+    finally:
+        print("left", 10 // (n - 3))
+"""
+ENTERED = """from fractions import Fraction
+
+import mod
+
+made = Fraction.__new__
+waiting = []
+
+
+def entered(cls, *args, **named):
+    while waiting:
+        try:
+            print("inside", waiting.pop()())
+        except (StopIteration, ValueError) as e:
+            print("inside", type(e).__name__, e)
+    return made(cls, *args, **named)
+
+
+def emptied(steps):
+    try:
+        return next(steps)
+    except StopIteration as e:
+        return e.value
+
+
+Fraction.__new__ = staticmethod(entered)
+"""
+RESULTS = """found = mod.halves(1)
+print(next(found))
+waiting += [lambda: next(found), lambda: found.close()]
+print(emptied(found), list(found))
+walked = iter(mod.Shares([Fraction(1, 2)]))
+waiting.append(lambda: next(walked, "end"))
+print(next(walked), list(walked))
+"""
+
+
+def test_python_that_runs_while_an_item_crosses_finds_the_generator_running(tmp_path: Path) -> None:
+    lines = sanitized_lines(UNSETTLED, ENTERED + RESULTS, tmp_path)
+    busy = "inside ValueError generator already executing"
+    assert lines == ["0", busy, busy, "[Fraction(1, 2)] []", "inside end", "1/2 []"]
+
+
+ENDINGS = """import gc
+import sys
+
+import mod
+
+
+class Said:
+    def __call__(self, n):
+        return n
+
+    def __del__(self):
+        sizes.append(mod.size([1, 2]))
+
+
+sizes = []
+
+
+try:
+    print(list(mod.inverted(Said(), 1)))
+except ZeroDivisionError as e:
+    print(type(e).__name__)
+
+
+def told(gone):
+    print("ignored", type(gone.exc_value).__name__)
+
+
+sys.unraisablehook = told
+found = mod.guarded(3)
+print(next(found))
+try:
+    found.close()
+except ZeroDivisionError as e:
+    print("closed", type(e).__name__)
+print(found.close(), list(found))
+found = mod.guarded(3)
+print(next(found))
+del found
+gc.collect()
+found = mod.guarded(4)
+print(next(found), found.close())
+print(mod.guarded(3).close(), sizes)
+"""
+
+
+def test_an_error_at_the_end_of_a_generator_reaches_the_caller(tmp_path: Path) -> None:
+    got, want = both(tmp_path, UNSETTLED, ENDINGS)
+    assert got == want
+    assert sanitized_lines(UNSETTLED, ENDINGS, tmp_path / "again") == want.splitlines()

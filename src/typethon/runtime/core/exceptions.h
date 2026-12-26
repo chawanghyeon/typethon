@@ -519,6 +519,11 @@ static void tt_exit_ignored(const char *message) {
     if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT && tt_raised.text.len) tt_iteration_raised(message);
 }
 
+static void tt_generator_exit_end(const char *ignored) {
+    tt_exit_ignored(ignored);
+    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) tt_drop_raised();
+}
+
 static _Noreturn void tt_system_exit(void) {
     tt_out_flush();
     int code = 0;

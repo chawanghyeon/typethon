@@ -5,29 +5,35 @@ from typethon.codegen.generators import DONE, resume_function
 from typethon.codegen.python_values import dropped, local_type, to_python, value_of
 from typethon.codegen.values import drop
 from typethon.middle.program import Func, Param
-from typethon.middle.types import NONE, ClassT, FnT, IterT, is_copy
+from typethon.middle.types import NONE, ClassT, FnT, IterT, Type, is_copy
 
 FLAGS = "Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION"
 
 
-def ended(made: IterT, close: str) -> str:
-    if made.result == NONE:
-        return f"{close} return tt_unwinding ? tt_py_raise() : NULL;"
-    unused = "" if is_copy(made.result) else drop(made.result, "&w->g._0")
-    return (
-        f"if (tt_unwinding) {{ {close} return tt_py_raise(); }} "
-        f"PyObject *last = {to_python(made.result, '&w->g._0')}; {unused} w->g.state = {DONE}; "
-        f"{close} return tt_py_returned(last);"
-    )
+def handed(t: Type, place: str) -> str:
+    unused = "" if is_copy(t) else drop(t, place)
+    return f"made = {to_python(t, place)}; {unused}"
 
 
 def stepped(made: IterT, m: str) -> str:
-    unused = "" if is_copy(made.item) else drop(made.item, "&item")
+    last = (
+        "" if made.result == NONE else f"else if (done) {{ {handed(made.result, '&w->g._0')} w->g.state = {DONE}; }} "
+    )
     return (
-        "if (!tt_py_resting(w->running) || !w->owner) return NULL; w->running = true; "
-        f"{ctype(made.item)} item = {resume_function(made)}(&w->g, false); w->running = false; "
-        f"if (tt_unwinding || w->g.state < 0) {{ {ended(made, f'tt_py_walked_{m}(w);')} }} "
-        f"PyObject *o = {to_python(made.item, '&item')}; {unused} return o;"
+        "if (!tt_py_resting(w->running) || !w->owner) return NULL; w->running = true; PyObject *made = NULL; "
+        f"{ctype(made.item)} item = {resume_function(made)}(&w->g, false); bool done = tt_unwinding || w->g.state < 0; "
+        "if (tt_unwinding) tt_py_raise(); "
+        f"{last}else if (!done) {{ {handed(made.item, '&item')} }} w->running = false; "
+        "if (!done) return made; tt_py_held held = tt_py_hold(); "
+        f"tt_py_walked_{m}(w); tt_py_unhold(held); return tt_py_returned(made);"
+    )
+
+
+def shut(made: IterT) -> str:
+    return (
+        f"if (w->g.state > 0) {{ tt_close_begin(); {resume_function(made)}(&w->g, true); "
+        f"tt_generator_exit_end(tt_py_ignored); }} else tt_drop_{mangle(made)}(&w->g); "
+        "if (tt_unwinding) tt_py_raise(); "
     )
 
 
@@ -35,15 +41,15 @@ def closing(made: IterT, m: str) -> list[str]:
     return [
         f"static PyObject *tt_py_close_{m}(PyObject *self, PyObject *unused) {{ (void)unused; {walked_object(m)} "
         f"if (!tt_py_resting(w->running)) return NULL; if (!w->owner) return Py_NewRef(Py_None); w->running = true; "
-        f"tt_drop_{mangle(made)}(&w->g); w->running = false; tt_py_walked_{m}(w); "
-        "return tt_unwinding ? tt_py_raise() : Py_NewRef(Py_None); }",
+        f"{shut(made)}w->running = false; tt_py_held held = tt_py_hold(); tt_py_walked_{m}(w); tt_py_unhold(held); "
+        "return PyErr_Occurred() ? NULL : Py_NewRef(Py_None); }",
         f"static PyMethodDef tt_py_walk_methods_{m}[] = "
         f'{{{{"close", tt_py_close_{m}, METH_NOARGS, NULL}}, {{NULL, NULL, 0, NULL}}}};',
     ]
 
 
 def left(made: IterT) -> str:
-    return f"tt_py_held held = tt_py_hold(); if (w->owner) tt_drop_{mangle(made)}(&w->g); tt_py_unhold(held); "
+    return f"if (w->owner) {{ {shut(made)}if (PyErr_Occurred()) PyErr_WriteUnraisable((PyObject *)Py_TYPE(self)); }} "
 
 
 def walked_object(m: str) -> str:
@@ -54,7 +60,8 @@ def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
     own = walked_object(m)
     return [
         f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
-        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} {leave}tt_py_walked_{m}(w); tt_py_free(self); }}",
+        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} tt_py_aside kept = tt_py_put_aside(); "
+        f"{leave}tt_py_walked_{m}(w); tt_py_free(self); tt_py_take_back(kept); }}",
         f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, {methods}"
         f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",
         f'static PyType_Spec tt_py_walk_spec_{m} = {{"generator", sizeof(tt_py_walk_{m}), 0, {FLAGS}, '

@@ -295,12 +295,11 @@ static bool tt_poll_Aanext(tt_Aanext *f, tt_task *task) {
     return true;
 }
 
-static void tt_drop_Aanext(tt_Aanext *f) { (void)f; }
-
-static void tt_generator_exit_end(void) {
-    tt_exit_ignored("async generator ignored GeneratorExit");
-    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) tt_drop_raised();
+static void tt_async_exit_end(void) {
+    tt_generator_exit_end("async generator ignored GeneratorExit");
 }
+
+static void tt_drop_Aanext(tt_Aanext *f) { (void)f; }
 
 static bool tt_poll_Aaclose(tt_Aaclose *f, tt_task *task) {
     int32_t *state = f->g;
@@ -322,7 +321,7 @@ static bool tt_poll_Aaclose(tt_Aaclose *f, tt_task *task) {
         tt_unwinding = false;
         return false;
     }
-    tt_generator_exit_end();
+    tt_async_exit_end();
     return true;
 }
 
@@ -345,7 +344,7 @@ static bool tt_closer_poll(void *frame, tt_task *task) {
         tt_unwinding = false;
         return false;
     }
-    tt_generator_exit_end();
+    tt_async_exit_end();
     c->dispose(c->g);
     c->g = NULL;
     return true;
