@@ -1,0 +1,36 @@
+error[invalid-format]: cannot show `Point`: CPython prints its address
+  --> library_items_without_repr.py:17:11
+   |
+17 |     print(held)
+   |           ^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-format]: cannot show `Point`: CPython prints its address
+  --> library_items_without_repr.py:18:11
+   |
+18 |     print([held], f"{held}")
+   |           ^^^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-format]: cannot show `Point`: CPython prints its address
+  --> library_items_without_repr.py:18:22
+   |
+18 |     print([held], f"{held}")
+   |                      ^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-format]: cannot show `Point`: CPython prints its address
+  --> library_items_without_repr.py:20:16
+   |
+20 |     print(repr(rows))
+   |                ^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-argument-type]: cannot show `Point`: CPython prints its address
+  --> library_items_without_repr.py:27:11
+   |
+27 |     print(parser.parse_args(["--at", "3"]))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: add `@dataclass` for a repr
+
+5 errors

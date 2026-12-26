@@ -48,12 +48,12 @@ from typethon.typeck.iteration import (
     loopable,
     looped_argument,
 )
-from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
 from typethon.typeck.places import callee_named, is_variable_place, lends, lends_default, settled, variable_place
 from typethon.typeck.reductions import sort_order
+from typethon.typeck.shown import has_equality
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import SPLITS, STR_OPTIONAL, STR_RANGED, STR_SIGNATURES
 
@@ -199,7 +199,7 @@ def keyword_entries(cx: FnCtxt, e: ast.Call, recv: DictT) -> None:
 
 
 def list_search(cx: FnCtxt, e: ast.Call, recv: ListT, name: str) -> Type:
-    if not hashable(recv.elem) and method_named(cx, recv.elem, "__eq__") is None:
+    if not hashable(recv.elem) and not has_equality(cx, recv.elem, e):
         raise error_at(
             e,
             Code.INVALID_ARGUMENT_TYPE,

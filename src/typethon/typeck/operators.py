@@ -64,7 +64,7 @@ from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import asked_early
 from typethon.typeck.places import is_variable_place, lends, reads_of, require_value, variable_place
 from typethon.typeck.returns import lent_value
-from typethon.typeck.shown import one_equality, plain_class
+from typethon.typeck.shown import has_equality, one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
 from typethon.typeck.typed_reads import changed_first, ordered_first, typed_first, typed_or_converted
@@ -492,7 +492,7 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     left, right = operand_pair(cx, e.left, e.comparators[0], searched=True)
     if method_named(cx, right, "__contains__") is not None:
         return contained(cx, e, negate, right)
-    if isinstance(right, ListT) and right.elem == left and method_named(cx, left, "__eq__") is not None:
+    if isinstance(right, ListT) and right.elem == left and has_equality(cx, left, e):
         return search_call(cx, e, negate)
     if right == ListT(JSONV) and not impure(e.left):
         return found_by(cx, e, any_equal(cx, e, e.comparators[0], right), negate)

@@ -63,6 +63,7 @@ from typethon.typeck.open_types import report_loose, unfilled, uninferred
 from typethon.typeck.places import learn_late
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.returns import close_end, close_return, end_open, settle_open
+from typethon.typeck.shown import refuse_unusable
 from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
@@ -102,6 +103,7 @@ def checked_program(cx: FnCtxt) -> Program:
     plain = [f for f in cx.funcs.values() if f.node not in cx.copies and f.name not in tried]
     check_all(cx, [*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
     report_unsettled(cx)
+    refuse_unusable(cx)
     check_implements(cx)
     publish_values(cx)
     if not cx.module.executable:
@@ -238,7 +240,8 @@ def check_all(cx: FnCtxt, pending: list[Func]) -> None:
         library_specials(cx)
         lifted = [f for name, f in cx.funcs.items() if name in cx.lifted and name not in cx.checked]
         specials = [f for f in special_methods(cx) if not from_library(cx, f)]
-        found = {f.name: f for f in [*called_copies(cx), *dispatched(cx), *lifted, *specials]}
+        shown = [cx.funcs[name] for name in sorted((cx.trying or set()) & set(cx.funcs) - cx.checked)]
+        found = {f.name: f for f in [*called_copies(cx), *dispatched(cx), *lifted, *specials, *shown]}
         pending = [f for f in found.values() if not unresolved(f)]
 
 
@@ -271,10 +274,11 @@ def trial(cx: FnCtxt, func: Func) -> None:
     errors, before, funcs = cx.errors, (set(cx.checked), set(cx.followed)), dict(cx.funcs)
     cx.errors = Diagnostics()
     cx.errors.shown, cx.errors.forms = errors.shown, errors.forms
-    outer, cx.trying = cx.trying, True
+    outer, cx.trying = cx.trying, set()
     check_all(cx, [func])
     cx.trying = outer
     if cx.errors.found or cx.errors.broken:
+        cx.unusable |= dict.fromkeys([func.name], *cx.errors.found[:1])
         (cx.checked, cx.followed), cx.funcs = before, funcs
     cx.errors = errors
 
@@ -540,7 +544,7 @@ def constants(cx: FnCtxt) -> None:
 
 
 def library_specials(cx: FnCtxt) -> None:
-    for func in [] if cx.trying else special_methods(cx):
+    for func in special_methods(cx) if cx.trying is None else []:
         if from_library(cx, func) and func.name not in cx.tried:
             cx.tried.add(func.name)
             if not delegates(func):

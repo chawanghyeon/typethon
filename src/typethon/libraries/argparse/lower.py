@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, written_after
+from typethon.diagnostics.errors import Diagnostics, Note, error_at, span_of, written_after
 from typethon.libraries.argparse.collect import CONSUMERS, Collected, Collector, Node
 from typethon.libraries.argparse.commands import Commands, Tested, loop_words, rows_of, words_in
 from typethon.libraries.argparse.flow import DROPPED, OWN, PARSES, Flow, hand_parsers, own_place
@@ -15,11 +15,11 @@ from typethon.libraries.argparse.subclasses import calls_base, class_read
 from typethon.libraries.argparse.values import Function, fail, once_stored
 from typethon.middle.contracts import type_fix
 from typethon.middle.natives import built
-from typethon.middle.program import UNKNOWN
+from typethon.middle.program import UNKNOWN, completes
 from typethon.syntax.arguments import keyword_defaults, positional_defaults, with_defaults
 from typethon.syntax.astutil import anchor_of, placed, tree_text
 from typethon.syntax.calls import called_name, is_method, keyword_values, method_call
-from typethon.syntax.declarations import definition_names
+from typethon.syntax.declarations import classes_by_name, definition_names
 from typethon.syntax.expressions import is_none, string_literal, visited
 from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
 from typethon.syntax.imports import imports_by_name, imports_whole
@@ -656,6 +656,13 @@ def converters_in(tree: ast.Module) -> set[str]:
     return {e.id for e in given if isinstance(e, ast.Name)}
 
 
+def when_used(namespace: ast.ClassDef, anchor: ast.stmt) -> None:
+    note = Note(span_of(anchor), "`argparse.Namespace` shows and compares every field", inherited=True)
+    for method in namespace.body:
+        if isinstance(method, ast.FunctionDef) and method.name != "__init__":
+            completes(method, note)
+
+
 def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     if not imports_module(tree, "argparse"):
         return
@@ -678,4 +685,7 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     head += [name_import(module, name, anchor) for module, name in NAMES if not imports_by_name(tree, name)]
     at = after_imports(tree.body)
     errors.shown |= dict.fromkeys(generated.namespaces, NAMESPACE)
-    tree.body[at:at] = [*head, *built(generated.source, anchor)]
+    made = built(generated.source, anchor)
+    for name in generated.namespaces:
+        when_used(classes_by_name(made)[name], anchor)
+    tree.body[at:at] = [*head, *made]

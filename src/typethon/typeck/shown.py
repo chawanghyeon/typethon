@@ -2,12 +2,13 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
+from typethon.middle.program import Func
+from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, shown_by_class, shown_with
 from typethon.middle.types import BoxFnT, ClassT, DynT, EitherT, OptT, TaskT, Type, UnionT, components, show
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.new_nodes import called, joined_text
 from typethon.typeck.arguments import read_again
-from typethon.typeck.lineage import method_named
+from typethon.typeck.lineage import from_library, method_named
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import CLASS_PATH, is_type_call
 
@@ -33,6 +34,18 @@ def reject_either(t: Type, node: ast.expr) -> None:
         raise error_at(node, Code.INVALID_ARGUMENT_TYPE, message, help_only("show `str(path)`"))
 
 
+def runs_unasked(cx: FnCtxt, method: Func | None, node: ast.expr) -> Func | None:
+    if method is not None and from_library(cx, method):
+        cx.shown_with[method.name, node] = cx.func
+        if cx.trying is not None:
+            cx.trying.add(method.name)
+    return method
+
+
+def has_equality(cx: FnCtxt, t: Type, node: ast.expr) -> bool:
+    return runs_unasked(cx, method_named(cx, t, "__eq__"), node) is not None
+
+
 def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
     work, seen = [(t, kind)], set()
     while work:
@@ -55,10 +68,20 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
             seen.add((t.name, kind))
             if not shown_by_class(cx.funcs, cx.classes, t.name, kind):
                 return t.name
-            if generated_from_fields(cx.funcs, t.name, kind):
+            method = runs_unasked(cx, shown_with(cx.funcs, t.name, kind), node)
+            if method is None:
                 left = cx.classes[t.name].uncompared if kind == "eq" else cx.classes[t.name].unshown
                 work += [(ft, inner) for fn, ft in cx.classes[t.name].fields.items() if fn not in left]
     return None
+
+
+def refuse_unusable(cx: FnCtxt) -> None:
+    for (name, node), func in cx.shown_with.items():
+        if name in cx.unusable and name not in cx.checked and (func is None or func.name in cx.checked):
+            why = cx.unusable[name]
+            note = None if func is None else cx.copies.get(func.node)
+            with cx.errors.within(None if func is None else func.node, note):
+                raise error_at(node, why.code, why.message, why.fix)
 
 
 def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:

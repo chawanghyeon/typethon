@@ -182,10 +182,13 @@ def shown_by_class(funcs: dict[str, Func], classes: dict[str, Class], cls: str, 
     return generated or method_of(funcs, cls, needed) is not None
 
 
+def shown_with(funcs: dict[str, Func], cls: str, kind: str) -> Func | None:
+    own = method_of(funcs, cls, "__str__") if kind == "str" else None
+    return own or method_of(funcs, cls, "__eq__" if kind == "eq" else "__repr__")
+
+
 def generated_from_fields(funcs: dict[str, Func], cls: str, kind: str) -> bool:
-    if kind == "str" and method_of(funcs, cls, "__str__") is not None:
-        return False
-    return method_of(funcs, cls, "__eq__" if kind == "eq" else "__repr__") is None
+    return shown_with(funcs, cls, kind) is None
 
 
 def ancestry(classes: dict[str, Class], name: str) -> list[str]:

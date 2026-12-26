@@ -3,7 +3,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import InitVar, dataclass, field
 
-from typethon.diagnostics.errors import Diagnostics, Note, Span
+from typethon.diagnostics.errors import Diagnostic, Diagnostics, Note, Span
 from typethon.lowering.closures import Lifted
 from typethon.lowering.lowered import Lowered
 from typethon.lowering.patterns import Matched
@@ -150,7 +150,7 @@ class FnCtxt:
     checked: set[str] = field(default_factory=set)
     followed: set[str] = field(default_factory=set)
     tried: set[str] = field(default_factory=set)
-    trying: bool = False
+    trying: set[str] | None = None
     choices: Choices = field(default_factory=Choices)
     unended: dict[Pair, str] = field(default_factory=dict)
     doubted: dict[Span, str] = field(default_factory=dict)
@@ -262,6 +262,8 @@ class FnCtxt:
     downcasts: dict[Pair, ast.expr] = field(default_factory=dict)
     virtual: dict[Pair, ast.expr] = field(default_factory=dict)
     shown_dyn: dict[Pair, ast.expr] = field(default_factory=dict)
+    shown_with: dict[tuple[str, ast.expr], Func | None] = field(default_factory=dict)
+    unusable: dict[str, Diagnostic] = field(default_factory=dict)
     instance_tests: dict[ast.expr, tuple[Narrowed, Narrowed]] = field(default_factory=dict)
     known: dict[ast.expr, str] = field(default_factory=dict)
 
