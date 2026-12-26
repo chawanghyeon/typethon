@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from support.native import both, module_output, reported
+from support.sanitized_module import sanitized_lines
 
 from typethon import driver
 
@@ -251,3 +252,58 @@ def test_a_zone_that_is_not_what_its_key_names_is_refused(tmp_path: Path) -> Non
         f"nor a ZoneInfo {SYSTEM}",
         "2024-01-02T03:00:00-05:00",
     ]
+
+
+CONTEXTS = """from collections.abc import Callable
+from decimal import Decimal, getcontext, localcontext
+
+
+def third(a: Decimal) -> Decimal:
+    return a / 3
+
+
+def within(prec: int, f: Callable[[], None]) -> tuple[Decimal, Decimal]:
+    with localcontext() as ctx:
+        ctx.prec = prec
+        first = Decimal(1) / 3
+        f()
+        return first, Decimal(1) / 3
+
+
+def settle(prec: int) -> int:
+    getcontext().prec = prec
+    return getcontext().prec
+"""
+
+CONTEXT_CALLS = """import threading
+from decimal import Decimal
+
+import mod
+
+got = []
+
+
+def alone(work, *given):
+    thread = threading.Thread(target=work, args=given)
+    thread.start()
+    thread.join()
+
+
+def setting(n):
+    mod.settle(n)
+    got.append((mod.third(Decimal(1)), mod.within(3, lambda: None)))
+
+
+print(mod.within(5, lambda: alone(lambda: got.append(mod.third(Decimal(1))))))
+print(mod.within(6, lambda: got.append(mod.third(Decimal(2)))))
+for n in (4, 7):
+    alone(setting, n)
+print(got, mod.third(Decimal(1)))
+print(mod.settle(9), mod.third(Decimal(1)))
+"""
+
+
+def test_each_thread_has_a_decimal_context_of_its_own(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CONTEXTS, CONTEXT_CALLS)
+    assert got == want
+    assert sanitized_lines(CONTEXTS, CONTEXT_CALLS, tmp_path / "sanitized") == want.splitlines()

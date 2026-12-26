@@ -1,17 +1,18 @@
 #define TT_BN_BASE 1000000000u
 #define TT_BN_INLINE 24
 #define TT_DEC_EMAX 999999
-#define TT_DEC_PREC (tt_dec_now->prec)
-#define TT_DEC_MODE (tt_dec_now->mode)
+#define TT_DEC_PREC (tt_dec_now ? tt_dec_now->prec : TT_DEC_PLACES)
+#define TT_DEC_MODE (tt_dec_now ? tt_dec_now->mode : 0)
+#define TT_DEC_PLACES 28
 #define TT_DEC_ETINY (1 - TT_DEC_EMAX - TT_DEC_PREC)
 
 typedef struct {
-    int64_t refs, prec;
+    _Atomic int64_t refs;
+    int64_t prec;
     int mode;
 } tt_dec_setting;
 
-static tt_dec_setting tt_dec_first = {2, 28, 0};
-static tt_dec_setting *tt_dec_now = &tt_dec_first;
+static TT_THREAD tt_dec_setting *tt_dec_now;
 
 typedef struct {
     uint32_t *d;

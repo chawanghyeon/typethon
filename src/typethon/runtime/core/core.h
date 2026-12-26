@@ -32,6 +32,12 @@
 #define TT_LAST_SIGNAL 64
 #endif
 
+#ifdef TT_MODULE
+#define TT_THREAD _Thread_local
+#else
+#define TT_THREAD
+#endif
+
 #ifndef TT_PYTHON
 #define TT_PYTHON 311
 #endif

@@ -2,8 +2,31 @@ typedef struct {
     tt_dec_setting *held;
 } tt_decimal_context;
 
+static pthread_key_t tt_dec_thread;
+
 static void tt_dec_release(tt_dec_setting *s) {
     if (--s->refs == 0) free(s);
+}
+
+static void tt_dec_left(void *setting) { tt_dec_release(setting); }
+
+static void tt_dec_threads(void) {
+    if (pthread_key_create(&tt_dec_thread, tt_dec_left) != 0) tt_out_of_memory();
+}
+
+static void tt_dec_use(tt_dec_setting *s) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, tt_dec_threads);
+    if (pthread_setspecific(tt_dec_thread, s) != 0) tt_out_of_memory();
+    if (tt_dec_now) tt_dec_release(tt_dec_now);
+    tt_dec_now = s;
+}
+
+static tt_dec_setting *tt_dec_made(int64_t prec, int mode) {
+    tt_dec_setting *s = malloc(sizeof *s);
+    if (!s) tt_out_of_memory();
+    *s = (tt_dec_setting){1, prec, mode};
+    return s;
 }
 
 static tt_decimal_context tt_copy_decimal_context(tt_decimal_context *c) {
@@ -29,23 +52,18 @@ static void tt_decctx_set_rounding(tt_decimal_context *c, tt_str *rounding, int 
 
 static tt_decimal_context tt_decctx_new(int64_t prec, tt_str *rounding, int line) {
     int mode = tt_dec_code(rounding, line);
-    if (mode < 0) return (tt_decimal_context){0};
-    tt_dec_setting *s = malloc(sizeof *s);
-    if (!s) tt_out_of_memory();
-    *s = (tt_dec_setting){1, prec, mode};
-    return (tt_decimal_context){s};
+    return (tt_decimal_context){mode < 0 ? NULL : tt_dec_made(prec, mode)};
 }
 
 static tt_decimal_context tt_decctx_now(int line) {
+    if (!tt_dec_now) tt_dec_use(tt_dec_made(TT_DEC_PLACES, 0));
     tt_dec_now->refs++;
     return (tt_decimal_context){tt_dec_now};
 }
 
 static void tt_decctx_use(tt_decimal_context *c, int line) {
-    tt_dec_setting *was = tt_dec_now;
     c->held->refs++;
-    tt_dec_now = c->held;
-    tt_dec_release(was);
+    tt_dec_use(c->held);
 }
 
 static int64_t tt_decctx_prec(tt_decimal_context *c, int line) { return c->held->prec; }

@@ -189,7 +189,7 @@ process's stdin and may have replaced `sys.stderr`, and a file closed by a manag
 `os`, `time`, `random` and `logging` work in a module as in a program, but they keep their own state: the module's
 `random` is seeded by its own `random.seed` and not by Python's, and its `logging` has its own tree of loggers: it
 writes to the process's stderr, to `sys.stdout` or to a file as its own handlers say, and never reaches the handlers
-Python configured. `decimal.getcontext()` in a module is the module's own context, not Python's.
+Python configured. `decimal.getcontext()` in a module is the module's own context, one per thread, not Python's.
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
 
