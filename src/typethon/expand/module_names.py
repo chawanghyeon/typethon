@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics
 from typethon.middle.library import Libraries
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.expressions import dotted_name
-from typethon.syntax.import_forms import defined_names, mark_own_names, unfold_imports
+from typethon.syntax.import_forms import defined_names, mark_own_names, unfold_imports, whole_names
 from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, taken_imports
 from typethon.syntax.new_nodes import loaded, name_import
 from typethon.syntax.scopes import Shadowing
@@ -100,6 +100,12 @@ class Reads(Shadowing):
         )
 
 
+def named_like_a_module(tree: ast.Module, libraries: Libraries) -> set[Member]:
+    modules = whole_names(tree)
+    members = [i for i in imports_in(tree) if not i.whole and i.name in modules]
+    return {(i.module, i.name) for i in members if moves(i, libraries) and i.module in libraries.modules}
+
+
 def one_module_each(stmt: ast.stmt) -> list[ast.stmt]:
     if not isinstance(stmt, ast.Import) or len(stmt.names) == 1:
         return [stmt]
@@ -112,6 +118,8 @@ def expand_module_names(tree: ast.Module, errors: Diagnostics, libraries: Librar
     apart = dict.fromkeys(libraries.standing - libraries.whole, frozenset[str]())
     for module, names in {**CORE_MODULES, **apart, **libraries.written_out}.items():
         unfold_imports(tree, module, names, errors)
+    for module, name in sorted(named_like_a_module(tree, libraries)):
+        unfold_imports(tree, module, {name}, errors)
     imports = Imports(tree, libraries)
     if not imports.modules and not imports.aliases:
         return
