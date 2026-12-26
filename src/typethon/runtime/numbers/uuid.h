@@ -87,47 +87,17 @@ static int64_t tt_uuid_clean(const tt_str *s, char *out) {
     return e - p;
 }
 
-static void tt_uuid_literal(const char *p, int64_t n, int line) {
-    tt_text t = {0};
-    tt_text_put(&t, "invalid literal for int() with base 16: '", 41);
-    tt_text_put(&t, p, (size_t)n);
-    tt_text_put(&t, "'", 1);
-    tt_raise_text(TT_VALUE_ERROR, &t, (int64_t)t.len, line);
-}
-
-static bool tt_uuid_digits_of(const char *p, int64_t n, uint8_t out[16]) {
-    const char *e = p + n;
-    tt_trim(&p, &e);
-    if (p < e && *p == '+') p++;
-    if (e - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
-    int nibbles[32], count = 0;
-    bool gap = true;
-    for (; p < e; p++) {
-        if (*p == '_' && !gap) {
-            gap = true;
-            continue;
-        }
-        int d = tt_hex_digit((unsigned char)*p);
-        gap = false;
-        if (d < 0 || count >= 32) return false;
-        if (count > 0 || d != 0) nibbles[count++] = d;
-    }
-    memset(out, 0, 16);
-    for (int i = 0; i < count; i++) {
-        int at = 32 - count + i;
-        out[at / 2] |= (uint8_t)(at % 2 ? nibbles[i] : nibbles[i] << 4);
-    }
-    return !gap || count > 0;
-}
+static void tt_hex_number(tt_str *s, uint8_t out[16], int line);
 
 static tt_UUID tt_uuid_from_str(tt_str *s, int line) {
     tt_UUID u = {{0}};
     char *clean = tt_alloc((size_t)tt_size(0, s->len, 1));
     int64_t n = tt_uuid_clean(s, clean);
+    tt_str text = {clean, n, tt_count_chars(clean, n)};
     bool digits = n == 32;
     for (int64_t i = 0; i < n && digits; i++) digits = tt_hex_digit((unsigned char)clean[i]) >= 0;
-    if (n != 32) tt_raise(TT_VALUE_ERROR, "badly formed hexadecimal UUID string", line);
-    else if (!digits && !tt_uuid_digits_of(clean, n, u.b)) tt_uuid_literal(clean, n, line);
+    if (text.chars != 32) tt_raise(TT_VALUE_ERROR, "badly formed hexadecimal UUID string", line);
+    else if (!digits) tt_hex_number(&text, u.b, line);
     for (int i = 0; i < 16 && digits; i++) u.b[i] = (uint8_t)(tt_hex_digit((unsigned char)clean[2 * i]) << 4 | tt_hex_digit((unsigned char)clean[2 * i + 1]));
     tt_free(clean);
     return u;

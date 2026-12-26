@@ -59,8 +59,16 @@ static int tt_decimal(uint32_t c) {
     return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1;
 }
 
+static bool tt_number_space(uint32_t c) { return c < 0x80 ? tt_isspace((int)c) : tt_is_space(c); }
+
 static tt_shown tt_str_number(tt_str *s) {
-    int64_t start = tt_skip(s, 0, true), end = tt_strip_end(s, NULL, start, s->len);
+    int64_t start = 0, end = s->len, w;
+    while (start < end && tt_number_space(tt_char_at(s, start, &w))) start += w;
+    while (end > start) {
+        int64_t k = tt_char_before(s, end, start);
+        if (!tt_number_space(tt_utf8_decode(s->ptr + k, end - k))) break;
+        end = k;
+    }
     return (tt_shown){s, tt_repr_str, start, end};
 }
 
@@ -133,6 +141,40 @@ static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
         return 0;
     }
     return neg ? (int64_t)(0 - v) : (int64_t)v;
+}
+
+static void tt_hex_number(tt_str *s, uint8_t out[16], int line) {
+    tt_shown number = tt_str_number(s);
+    int64_t base = 16, b = number.start, w, e = number.end;
+    b += b < e && s->ptr[b] == '+';
+    int64_t signed_at = b;
+    b = tt_base_prefix(s, b, e, &base);
+    bool digit = b > signed_at, any = false;
+    __uint128_t v = 0;
+    for (; b < e; b += w) {
+        uint32_t c = tt_char_at(s, b, &w);
+        if (c == '_' && digit && b + 1 < e) {
+            digit = false;
+            continue;
+        }
+        int d = tt_digit_value(c);
+        if (d >= base) break;
+        v = v << 4 | (unsigned)d;
+        digit = any = true;
+    }
+    if (b < e || !any) tt_bad_literal(number, base, line);
+    for (int i = 15; i >= 0; i--, v >>= 8) out[i] = (uint8_t)v;
+}
+
+static tt_str tt_as_ascii(tt_str *s) {
+    tt_str r = tt_str_alloc(s->chars, s->chars);
+    int64_t w;
+    for (int64_t b = 0, n = 0; b < s->len; b += w, n++) {
+        uint32_t c = tt_char_at(s, b, &w);
+        int d = c < 0x80 ? -1 : tt_decimal(c);
+        r.ptr[n] = c < 0x80 ? (char)c : d >= 0 ? (char)('0' + d) : tt_is_space(c) ? ' ' : '?';
+    }
+    return r;
 }
 
 static bool tt_plain_int(const tt_str *s, int64_t base, int64_t *value) {

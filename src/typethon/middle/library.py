@@ -193,6 +193,7 @@ class Header:
     needs: tuple[str, ...] = ()
     link: tuple[str, ...] = ()
     before: Callable[[ErrorNumber], Sequence[str]] = lambda number: ()
+    unicode: frozenset[str] = frozenset()
     late: bool = False
     on_loop: bool = False
 

@@ -63,6 +63,9 @@ class Included:
         self.placed[part.file] = part
         return [*part.before(self.number), header(part.file)]
 
+    def unicode(self) -> set[str]:
+        return {use for part in self.placed.values() for use in part.unicode}
+
     def link(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(flag for part in self.placed.values() for flag in part.link))
 

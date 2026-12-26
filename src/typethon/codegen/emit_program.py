@@ -245,7 +245,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
         *included.texts(early_headers(prog, support, bodies)),
     ]
     models = [*included.texts(support.parts), *derived_functions(emitters)]
-    unicode = definitions(set().union(support.unicode, *(e.unicode for e in emitters)))
+    unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else glue
     statics = module_values(named.get(INIT))

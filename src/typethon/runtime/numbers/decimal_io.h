@@ -169,9 +169,12 @@ static bool tt_dec_scan_special(tt_dw *x, const char *w, int64_t k, char *dg) {
     return true;
 }
 
-static tt_Decimal tt_dec_from_str(tt_str *s, int line) {
+static tt_str tt_as_ascii(tt_str *s);
+
+static tt_Decimal tt_dec_from_ascii(tt_str *s, int line) {
     const char *p = s->ptr, *e = s->ptr + s->len;
-    tt_trim(&p, &e);
+    while (p < e && tt_is_space((unsigned char)*p)) p++;
+    while (e > p && tt_is_space((unsigned char)e[-1])) e--;
     char *w = tt_alloc((size_t)tt_size(0, e - p, 2));
     char *dg = w + (e - p);
     int64_t k = 0;
@@ -191,6 +194,14 @@ static tt_Decimal tt_dec_from_str(tt_str *s, int line) {
         return (tt_Decimal){0};
     }
     return tt_dw_take(&x);
+}
+
+static tt_Decimal tt_dec_from_str(tt_str *s, int line) {
+    if (s->chars == s->len) return tt_dec_from_ascii(s, line);
+    tt_str plain = tt_as_ascii(s);
+    tt_Decimal d = tt_dec_from_ascii(&plain, line);
+    tt_drop_str(&plain);
+    return d;
 }
 
 static tt_Decimal tt_dec_from_float(double v) {

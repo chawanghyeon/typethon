@@ -56,7 +56,7 @@ LIBRARY = Library(
     functions={"UUID": make, "uuid4": uuid4, "uuid5": uuid5},
     type_headers={UUID: ("numbers/uuid.h",)},
     headers=(
-        Header("numbers/uuid.h"),
+        Header("numbers/uuid.h", unicode=frozenset(("int",))),
         Header("json/uuid_json.h", needs=("numbers/uuid.h", "json/validate.h"), late=True),
     ),
 )

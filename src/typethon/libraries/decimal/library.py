@@ -131,7 +131,7 @@ LIBRARY = Library(
     type_headers={DECIMAL: (DECIMAL_IO,), HELD: (DECIMAL_CONTEXT,)},
     headers=(
         Header("numbers/decimal.h"),
-        Header(DECIMAL_IO, needs=("numbers/decimal.h",)),
+        Header(DECIMAL_IO, needs=("numbers/decimal.h",), unicode=frozenset(("int",))),
         Header(DECIMAL_CONTEXT, needs=(DECIMAL_IO,)),
         Header("json/decimal_json.h", needs=(DECIMAL_IO, "json/validate.h"), late=True),
     ),
