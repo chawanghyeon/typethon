@@ -950,6 +950,7 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "ProcessLookupError": ("OSError",),
     "BlockingIOError": ("OSError",),
     "CancelledError": ("BaseException",),
+    "GeneratorExit": ("BaseException",),
     "SystemExit": ("BaseException",),
     "KeyboardInterrupt": ("BaseException",),
     "TimeoutError": ("OSError",),

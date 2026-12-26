@@ -489,7 +489,11 @@ static tt_suspended tt_set_aside(tt_error now) {
     return kept;
 }
 
-static tt_suspended tt_close_begin(void) { return tt_set_aside(TT_GENERATOR_EXIT); }
+static tt_suspended tt_close_begin(void) {
+    tt_suspended kept = tt_set_aside(TT_GENERATOR_EXIT);
+    tt_raised.key = TT_NO_ARGS;
+    return kept;
+}
 
 static void tt_close_end(tt_suspended kept) {
     tt_drop_raised();

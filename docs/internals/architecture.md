@@ -1379,8 +1379,8 @@ A new module goes into the package of its stage, at its place in that package's 
    after it, while every other function borrows them, and a change in one that does not name the value in `global` is a
    `readonly-global` error; `codegen/intrinsics.py` gives the C of each builtin operation it calls. `codegen/generators.py` turns each
    generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
-   transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
-   catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does.
+   transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which only
+   an `except BaseException` or `except GeneratorExit` catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does.
    `codegen/coroutines.py` does the same for each `async def`, with an `Await` terminator in place of `yield`: it polls the
    future in a local of the frame and, if that is pending, stores the state and returns false; when it is
    done, its result is moved out, and a failure unwinds through the terminator's unwind edge as a call's does. A

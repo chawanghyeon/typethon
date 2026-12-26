@@ -491,6 +491,8 @@ if __name__ == "__main__":
   closes a generator.
 - `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
   `next(iter(xs))` the first of a value.
+- A generator that is closed before its end raises `GeneratorExit` at the `yield` where it stopped, so its `finally`, `except BaseException` and
+  `except GeneratorExit` run, as in CPython.
 - `found = (f(x) for x in xs)` keeps a generator expression in a variable, which one loop or `next` reads. A function that
   takes an `Iterable[T]` is given `[f(x) for x in xs]`. A generator given to `xs.extend` or `counts.update` does not read `xs` or `counts` itself.
 - `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`

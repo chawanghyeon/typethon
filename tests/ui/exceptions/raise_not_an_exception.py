@@ -1,5 +1,5 @@
 def f() -> None:
-    raise GeneratorExit
+    raise UnicodeTranslateError
 
 
 def main() -> None:

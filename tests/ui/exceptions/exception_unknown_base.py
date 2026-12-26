@@ -1,4 +1,4 @@
-class E(GeneratorExit):
+class E(UnicodeTranslateError):
     pass
 
 

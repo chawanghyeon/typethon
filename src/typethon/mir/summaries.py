@@ -317,7 +317,7 @@ class Summaries:
 
     def cleans_up(self, func: Func) -> bool:
         caught = [self.prog.catches.get(handler, ()) for t in suspended_tries(func.node) for handler in t.handlers]
-        return any(CATCH_ALL in errors for errors in caught)
+        return any({CATCH_ALL, "BaseException", "GeneratorExit"}.intersection(errors) for errors in caught)
 
     def closing_locals(self, body: Body, closing: set[str]) -> set[int]:
         owned = [(local, decl.ty) for local, decl in enumerate(body.locals) if decl.ref is None]
