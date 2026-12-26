@@ -17,9 +17,10 @@ from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.rebinding import Position, start
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.substitution import renamed
-from typethon.syntax.walk import Transformer, copied, parents_in, walk
+from typethon.syntax.walk import Transformer, copied, own_nodes, parents_in, walk
 from typethon.validate.class_shape import INIT_RETURNS, is_field, members
 
 
@@ -27,6 +28,7 @@ class FieldLocals(Transformer):
     def __init__(self, receiver: str) -> None:
         self.receiver = receiver
         self.assigned: dict[str, ast.Attribute] = {}
+        self.outer: dict[str, None] | None = None
 
     def names_class(self, node: ast.Attribute) -> bool:
         call = node.value
@@ -42,11 +44,23 @@ class FieldLocals(Transformer):
         if not named(node.value, (self.receiver,)):
             self.generic_visit(node)
             return node
-        if isinstance(node.ctx, ast.Store):
+        if isinstance(node.ctx, ast.Store) and self.outer is not None:
+            self.outer[field_local(node.attr)] = None
+        elif isinstance(node.ctx, ast.Store):
             first = self.assigned.setdefault(node.attr, node)
             if (node.lineno, node.col_offset) < (first.lineno, first.col_offset):
                 self.assigned[node.attr] = node
         return placed(ast.Name(field_local(node.attr), node.ctx), node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
+        if self.receiver in {arg.arg for arg in own_parameters(node.args)}:
+            return node
+        around, self.outer = self.outer, {}
+        self.generic_visit(node)
+        if self.outer:
+            node.body.insert(0, placed(ast.Nonlocal(list(self.outer)), node))
+        self.outer = around
+        return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id == self.receiver:
@@ -58,13 +72,19 @@ class FieldLocals(Transformer):
             )
         return node
 
-    def visit_Return(self, node: ast.Return) -> ast.stmt:
-        if node.value is not None:
-            raise error_at(node.value, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
-        return node
-
 
 NEW_OBJECT = FIELD_LOCAL
+
+
+def own_returns(body: ast.AST) -> list[ast.Return]:
+    return [node for node in own_nodes(body) if isinstance(node, ast.Return)]
+
+
+def empty_returns(init: ast.FunctionDef) -> None:
+    for node in own_returns(init):
+        if node.value is not None and not is_none(node.value):
+            raise error_at(node.value, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
+        node.value = None
 
 
 class Assembled(Transformer):
@@ -80,6 +100,9 @@ class Assembled(Transformer):
         )
         self.assembled.add(call)
         return placed(call, node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
+        return node
 
     def visit_Return(self, node: ast.Return) -> ast.stmt | list[ast.stmt]:
         built = self.built(node)
@@ -142,8 +165,8 @@ def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], so
             f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
             before_whole_use(source, place, late, span_of(tail[0]).file),
         )
-    for node in walk(ast.Module(made, [])):
-        if isinstance(node, ast.Return) and node.value is None:
+    for node in own_returns(ast.Module(made, [])):
+        if node.value is None:
             node.value = loaded(NEW_OBJECT, node)
     end = placed(ast.Return(loaded(NEW_OBJECT, at)), at)
     return [*made, end]
@@ -178,9 +201,10 @@ def never_assigned(missing: list[ast.AnnAssign], receiver: str, first: ast.stmt 
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
     receiver, written = init.args.args.pop(0).arg, init.body[is_docstring(init.body[0]) :]
     through_class(cls, init, receiver)
+    empty_returns(init)
     tail = split_at_whole_use(cls, init, receiver)
     locals_ = FieldLocals(receiver)
-    locals_.visit(init)
+    locals_.generic_visit(init)
     declared = {field_name(item): item for item in cls.body if is_field(item)}
     fields = sorted(
         locals_.assigned, key=lambda name: (locals_.assigned[name].lineno, locals_.assigned[name].col_offset)
@@ -208,7 +232,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
         init.body.append(end)
     assembled = Assembled(cls.name, fields, lowered.assembled, post_init(cls) is not None)
-    assembled.visit(init)
+    assembled.generic_visit(init)
     if tail:
         made = placed(
             ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), tail[0])], assembled.built(tail[0])), tail[0]
