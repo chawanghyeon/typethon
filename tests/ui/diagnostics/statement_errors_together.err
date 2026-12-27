@@ -22,6 +22,7 @@ error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...
   |
 7 |     for v in 5:
   |              ^
+  = help: count up to it with `range(5)` (unsafe fix)
 
 error[unresolved-reference]: `also_undefined` is not defined
  --> statement_errors_together.py:9:15

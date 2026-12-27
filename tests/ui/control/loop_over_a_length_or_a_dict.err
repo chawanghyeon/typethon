@@ -1,0 +1,22 @@
+error[invalid-loop]: can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got dict[str, int]
+ --> loop_over_a_length_or_a_dict.py:3:24
+  |
+3 |     for name, count in stock:
+  |                        ^^^^^
+  = help: loop over its keys and values: `stock.items()` (unsafe fix)
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got int
+  --> loop_over_a_length_or_a_dict.py:10:14
+   |
+10 |     for i in len(values):
+   |              ^^^^^^^^^^^
+   = help: count up to it with `range(len(values))` (unsafe fix)
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got int
+  --> loop_over_a_length_or_a_dict.py:19:27
+   |
+19 |     print([i * 2 for i in len("abc")])
+   |                           ^^^^^^^^^^
+   = help: count up to it with `range(len('abc'))` (unsafe fix)
+
+3 errors

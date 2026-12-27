@@ -221,6 +221,9 @@ def iterated(cx: FnCtxt, it: ast.expr) -> Type:
 def unlooped(cx: FnCtxt, it: ast.expr, t: Type) -> Fix | None:
     if method_named(cx, t, "__next__") is not None:
         return help_only(f"write `def __iter__(self) -> Self:` and `return self` in `{show(t)}`")
+    if t == INT:
+        text = f"range({source_text(it)})"
+        return Fix(f"count up to it with `{text}`", Applicability.UNSAFE, (replaced(it, text),))
     return as_table(cx, it, t)
 
 

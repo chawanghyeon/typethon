@@ -15,6 +15,7 @@ error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...
    |
 10 |     return [*3]
    |              ^
+   = help: count up to it with `range(3)` (unsafe fix)
 
 error[mismatched-types]: entries must share one type, got dict[str, int] and dict[int, int]
   --> spread_shapes.py:14:18

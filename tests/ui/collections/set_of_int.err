@@ -3,5 +3,6 @@ error[invalid-argument-type]: `set` takes a list, a set, a dict, a str, a `tuple
   |
 2 |     print(set(5))
   |               ^
+  = help: count up to it with `range(5)` (unsafe fix)
 
 1 error

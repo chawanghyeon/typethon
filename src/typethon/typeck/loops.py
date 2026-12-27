@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.lowering.iterables import one_for_all
 from typethon.middle.program import DictView, ForLoop, Intrinsic, LoopKind, Taken, Taking
 from typethon.middle.shared_copies import shared_copy
@@ -33,6 +33,7 @@ from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import call_args, calls_builtin
 from typethon.syntax.expressions import is_constant, is_place, listed_items, named
 from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.typeck.annotations import narrowed_fix
 from typethon.typeck.any_paths import any_rows
 from typethon.typeck.blocks import block, check_loop, poison
 from typethon.typeck.displays import list_literal
@@ -180,6 +181,13 @@ def rest_of(cx: FnCtxt, target: ast.Tuple) -> Taken | None:
     return by if by is not None and by.how is Taking.REST else None
 
 
+def unpacked_keys(it: ast.expr, t: Type, names: int) -> Fix | None:
+    if not isinstance(t, DictT) or parted(t.key) or names != 2:
+        return None
+    fix = narrowed_fix(it, "{}.items()")
+    return replace(fix, message=f"loop over its keys and values: `{fix.edits[0].content}`")
+
+
 def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> Unpacked:
     view = dict_view(cx, it)
     if view is not None and view[1].attr == "items":
@@ -209,6 +217,7 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
             it,
             Code.INVALID_LOOP,
             f"can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got {show(t)}",
+            unpacked_keys(it, t, names) if rest is None else None,
         )
     return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(parts_of(t.elem)), list(parts_of(t.elem)))
 
