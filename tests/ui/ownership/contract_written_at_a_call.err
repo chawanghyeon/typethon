@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `inout` stands only in a signature: write the value itself here
+  --> contract_written_at_a_call.py:14:15
+   |
+14 |     add_total(inout[row])
+   |               ^^^^^
+   = help: write `row` (safe fix)
+
+error[unsupported-syntax]: `own` stands only in a signature: write the value itself here
+  --> contract_written_at_a_call.py:16:16
+   |
+16 |     print(kept(own(row)))
+   |                ^^^
+   = help: write `row` (safe fix)
+
+2 errors

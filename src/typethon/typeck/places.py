@@ -4,6 +4,7 @@ from typing import NoReturn
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
+from typethon.middle.contracts import contract_passed
 from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import shown_name
 from typethon.middle.program import Enumeration, FnDef, Func, Var
@@ -52,6 +53,7 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import awaited_call, method_call
+from typethon.syntax.contracts import CONTRACTS
 from typethon.syntax.expressions import access_path, impure, int_literal, is_none
 from typethon.syntax.new_nodes import called_method, loaded, store_name
 from typethon.syntax.walk import Transformer, own_nodes
@@ -238,6 +240,8 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
         raise error_at(e, Code.LENT_FUNCTION, KEPT.format(name=e.id), CALLABLE)
     if e.id in cx.module.imported:
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used")
+    if e.id in CONTRACTS:
+        raise contract_passed(cx.errors, e)
     known_missing(cx, e.id)
     raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 

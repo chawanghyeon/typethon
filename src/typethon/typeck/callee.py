@@ -4,12 +4,14 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.builtin_lowering import KEYS
+from typethon.middle.contracts import contract_passed
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, show
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_hidden, empty_set
+from typethon.syntax.contracts import CONTRACTS
 from typethon.typeck.arguments import arity, no_keywords
 from typethon.typeck.attribute_calls import call_attribute, called_object
 from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
@@ -92,6 +94,8 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
         return made
     if is_type_call(cx, e):
         raise unshown_class(e)
+    if called.id in CONTRACTS:
+        raise contract_passed(cx.errors, called)
     refuse_named(cx, e)
     raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 

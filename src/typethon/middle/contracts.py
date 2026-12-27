@@ -281,3 +281,20 @@ def declared_change(function: ast.FunctionDef | ast.AsyncFunctionDef, names: lis
     else:
         edit = inserted(first_line(first), f"{' ' * first.col_offset}global {listed}\n")
     return Fix(said, Applicability.SAFE, (replace(edit, span=replace(edit.span, file=file)),))
+
+
+def contract_passed(errors: Diagnostics, e: ast.Name) -> CompileError:
+    message = f"`{e.id}` stands only in a signature: write the value itself here"
+    nodes = list(walk(ast.parse(errors.text_at(e))))
+    around: list[tuple[ast.expr, ast.expr]] = []
+    around += [(n, n.slice) for n in nodes if isinstance(n, ast.Subscript) and written_at(n.value, e)]
+    around += [(n, n.args[0]) for n in nodes if isinstance(n, ast.Call) and len(n.args) == 1 and written_at(n.func, e)]
+    if not around:
+        return error_at(e, Code.UNSUPPORTED_SYNTAX, message, help_only("leave it out"))
+    ((whole, held), *_) = around
+    fix = Fix(f"write `{source_text(held)}`", Applicability.SAFE, (replaced(whole, source_text(held)),))
+    return error_at(e, Code.UNSUPPORTED_SYNTAX, message, fix)
+
+
+def written_at(node: ast.expr, e: ast.Name) -> bool:
+    return isinstance(node, ast.Name) and (node.lineno, node.col_offset) == (e.lineno, e.col_offset)
