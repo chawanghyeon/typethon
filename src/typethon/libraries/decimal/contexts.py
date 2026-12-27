@@ -121,7 +121,8 @@ class _decimal_Context:
         ttw__native_decctx_use(self.ttw__h)
         try:
             if isinstance(num, str):
-                return ttw__native_decctx_fixed(Decimal(num))
+                exact = num == num.strip() and "_" not in num
+                return ttw__native_decctx_fixed(Decimal(num if exact else ""))
             if isinstance(num, int):
                 return ttw__native_decctx_fixed(Decimal(num))
             if isinstance(num, float):
