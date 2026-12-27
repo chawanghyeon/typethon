@@ -402,7 +402,7 @@ def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line
 
     def call(name: str, i: int, first: str) -> str:
         if isinstance(types[i], DictT):
-            return f"tt_pour_{m}({first}, {dict_keys(args[i])})"
+            return f"tt_{name}_{m}_D({first}, {dict_keys(args[i])})"
         listed = "_L" if isinstance(types[i], ListT) else ""
         return f"tt_{name}_{m}{listed}({first}, {args[i]})"
 

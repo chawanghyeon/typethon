@@ -426,17 +426,18 @@ def set_operand(cx: FnCtxt, a: ast.expr, op: Intrinsic, recv: SetT) -> ast.expr:
     if op not in GROWING:
         read_beside(cx, recv, a)
     t = cx.enter.expr(cx, a, hint, Mode.READ)
-    if op in ADDING and isinstance(t, ListT | SetT) and not held_beside(cx, op, t.elem, recv.elem):
+    given = item_type(t) or t
+    if op in ADDING and isinstance(t, ListT | SetT | DictT) and not held_beside(cx, op, given, recv.elem):
         cx.hinted.discard(a)
-        t = cx.enter.expr(cx, a, replace(t, elem=recv.elem), Mode.READ)
-    if t == listed or (isinstance(t, SetT) and t.elem == recv.elem):
+        want = DictT(recv.elem, t.value) if isinstance(t, DictT) else replace(t, elem=recv.elem)
+        t = cx.enter.expr(cx, a, want, Mode.READ)
+    if t == listed or (isinstance(t, SetT | DictT) and given == recv.elem):
         return a
     if op in STOPPING and isinstance(t, IterT):
         raise reads_on(a, op)
     if loopable(cx, t):
-        item = item_type(t) or t
-        strict = op in ADDING and item == recv.elem and not held_beside(cx, op, item, recv.elem)
-        wraps = strict or wrapped_by(item, recv.elem)
+        strict = op in ADDING and given == recv.elem and not held_beside(cx, op, given, recv.elem)
+        wraps = strict or wrapped_by(given, recv.elem)
         made = listed_over(cx, a, t, op.value)
         if cx.enter.expr(cx, made, listed if wraps else None, Mode.READ) == listed:
             return made
