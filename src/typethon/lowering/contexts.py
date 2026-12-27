@@ -433,7 +433,8 @@ def argument_values(func: ast.FunctionDef, call: ast.Call) -> dict[str, ast.expr
     found = bind(call, Parameters(params, required=params[:needed]))
     if isinstance(found, Mismatch):
         raise entry_mismatch(func, call, found)
-    return dict(zip(params[needed:], defaults, strict=True)) | found.given
+    left = zip(params[needed:], defaults, strict=True)
+    return found.given | {name: value for name, value in left if name not in found.given}
 
 
 def yields_nothing(target: ast.Name, name: str) -> CompileError:
@@ -749,11 +750,11 @@ class WithRewriter(Transformer):
 
     def bound_parameters(self, func: ast.FunctionDef, call: ast.Call, names: dict[str, str]) -> list[ast.stmt]:
         values = argument_values(func, call)
+        annotations = {arg.arg: unowned(func, arg) for arg in func.args.args}
         bound: list[ast.stmt] = []
-        for arg in func.args.args:
-            annotation = unowned(func, arg)
-            target = placed(ast.Name(names[arg.arg], ast.Store()), call)
-            declared = ast.AnnAssign(target, copied(annotation), copied(values[arg.arg]), 1)
+        for name, value in values.items():
+            target = placed(ast.Name(names[name], ast.Store()), call)
+            declared = ast.AnnAssign(target, copied(annotations[name]), copied(value), 1)
             bound.append(placed(declared, call))
         return bound
 
