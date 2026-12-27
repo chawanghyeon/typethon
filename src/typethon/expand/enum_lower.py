@@ -13,7 +13,7 @@ from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import loaded, membership, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.syntax.statements import is_docstring, only_name
-from typethon.validate.class_shape import class_parts, plain_enum_kind
+from typethon.validate.class_shape import class_parts, distinct_members, plain_enum_kind
 
 KEPT_DUNDERS = ("__str__", "__init__")
 DECORATORS = ("property", "staticmethod", "classmethod")
@@ -365,6 +365,7 @@ def data_enum(
     if any(called_name(m.value) == "auto" for m in kept):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "`auto()` cannot be mixed with values of a data enum")
     data = data_functions(node.name, names, [m.value for m in kept], init_of(inits[0]) if inits else None)
+    distinct_members(names, [literal(m.value) for m in kept], kept)
     for field, made in data.fields.items():
         if field in lifts.properties:
             raise error_at(node, Code.NAME_CONFLICT, f"`{node.name}` has a property `{field}` and a field `{field}`")

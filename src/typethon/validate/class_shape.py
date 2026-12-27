@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container
+from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from typing import TypeGuard
 
@@ -239,6 +239,18 @@ def enum_numbers(
     return [name.lower() if kind.mixin == "str" else i + 1 for i, name in enumerate(names)]
 
 
+def distinct_members(names: list[str], values: Sequence[object], at: Sequence[ast.stmt]) -> None:
+    for i, v in enumerate(values):
+        if v in values[:i] and names[i] not in names[:i]:
+            first = names[values.index(v)]
+            raise error_at(
+                at[i],
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
+                help_only("give each member its own value"),
+            )
+
+
 def validate_enum(node: ast.ClassDef) -> Enumeration:
     kind = enum_kind(node)
     node.decorator_list = []
@@ -261,15 +273,7 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
     if kind.mixin and type(numbered[0]).__name__ != kind.mixin:
         message = f"the members of an enum that is also a `{kind.mixin}` are all `{kind.mixin}`"
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
-    for i, v in enumerate(numbered):
-        if v in numbered[:i]:
-            first = names[numbered.index(v)]
-            raise error_at(
-                node.body[i],
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
-                help_only("give each member its own value"),
-            )
+    distinct_members(names, numbered, node.body)
     return Enumeration(
         node.name,
         tuple(names),

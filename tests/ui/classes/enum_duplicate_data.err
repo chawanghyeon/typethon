@@ -1,0 +1,15 @@
+error[invalid-class-definition]: `TILE` has the value of `SQUARE`, which CPython makes another name for `SQUARE`
+ --> enum_duplicate_data.py:7:5
+  |
+7 |     TILE = (4, "four")
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: give each member its own value
+
+error[invalid-class-definition]: `HALF` has the value of `LOW`, which CPython makes another name for `LOW`
+  --> enum_duplicate_data.py:16:5
+   |
+16 |     HALF = 0.5
+   |     ^^^^^^^^^^
+   = help: give each member its own value
+
+2 errors
