@@ -67,6 +67,7 @@ FILE_CALLS: Signatures = {
     "fs_clock": ((), INT),
     "fs_local_part": ((INT, INT), INT),
     "fs_redirect_begin": ((), NONE),
+    "fs_redirect_taken": ((), STR),
     "fs_redirect_end": ((), STR),
 }
 ZLIB_CALLS: Signatures = {

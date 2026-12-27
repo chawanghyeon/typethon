@@ -795,6 +795,12 @@ static void tt_fs_redirect_begin(int line) {
     tt_fs_redirected[tt_fs_redirects++] = tt_capture(into);
 }
 
+static tt_str tt_fs_redirect_taken(int line) {
+    tt_text printed = *tt_out_into;
+    *tt_out_into = (tt_text){0};
+    return tt_outside_text(&printed, line);
+}
+
 static tt_str tt_fs_redirect_end(int line) {
     tt_text *into = tt_out_into;
     tt_out_into = tt_fs_redirected[--tt_fs_redirects];

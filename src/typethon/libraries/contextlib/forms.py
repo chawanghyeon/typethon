@@ -12,7 +12,9 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.names import names_of
+from typethon.syntax.new_nodes import assigning, called, called_method, constants_at, loaded
+from typethon.syntax.rebinding import blocks
 from typethon.syntax.walk import Transformer, check_items, children, visit_items
 
 MODULE = "contextlib"
@@ -25,6 +27,7 @@ MANAGER_FIX = help_only(
     "the function with `@contextmanager` and `-> Iterator[T]`, or `@asynccontextmanager` and `-> AsyncIterator[T]`"
 )
 REDIRECT_BEGIN = f"{PREFIX}fs_redirect_begin"
+REDIRECT_TAKEN = f"{PREFIX}fs_redirect_taken"
 REDIRECT_END = f"{PREFIX}fs_redirect_end"
 STDERR_ADVICE = "write the text with `print(..., file=buffer)` where it is produced"
 ONLY_WITH = "works only as the manager of a `with`, where typethon knows when it ends"
@@ -52,6 +55,7 @@ class Forms(Transformer):
     def __init__(self) -> None:
         self.count = 0
         self.kept: set[str] = set()
+        self.redirected: set[ast.stmt] = set()
 
     def fresh(self) -> str:
         self.count += 1
@@ -126,9 +130,38 @@ class Forms(Transformer):
 
     def with_redirect_stdout(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
         begin = placed(ast.Expr(called(REDIRECT_BEGIN, [], call)), call)
+        given = [e.id for e in (target, *call.args) if isinstance(e, ast.Name)]
+        body = self.handed_on(inner, given, call) if given else inner
         end: tuple[str, list[ast.expr]] = ("write", [called(REDIRECT_END, [], call)])
-        *before, guarded = self.ended(call, target, inner, "redirect_stdout", end)
+        *before, guarded = self.ended(call, target, body, "redirect_stdout", end)
+        self.redirected.add(guarded)
         return [*before, begin, guarded]
+
+    def handed_on(self, body: list[ast.stmt], given: list[str], call: ast.Call) -> list[ast.stmt]:
+        out: list[ast.stmt] = []
+        for at, stmt in enumerate(body):
+            redirects = not self.redirected.isdisjoint(body[at + 1 : at + 2])
+            uses = any(names_of(body[at : at + 2] if redirects else [stmt], name) for name in given)
+            if uses and stmt not in self.redirected:
+                out += self.written(given[0], call)
+                self.hand_on_inside(stmt, given, call)
+            out.append(stmt)
+        return out
+
+    def hand_on_inside(self, stmt: ast.stmt, given: list[str], call: ast.Call) -> None:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            return
+        for block in blocks(stmt):
+            block[:] = self.handed_on(block, given, call)
+        if isinstance(stmt, ast.While) and any(names_of([stmt.test], name) for name in given):
+            stmt.body += self.written(given[0], call)
+
+    def written(self, name: str, call: ast.Call) -> list[ast.stmt]:
+        held = self.fresh()
+        some = placed(ast.Compare(loaded(held, call), [ast.NotEq()], constants_at([""], call)), call)
+        write = placed(ast.Expr(called_method(loaded(name, call), "write", [loaded(held, call)], call)), call)
+        taken = assigning(held, called(REDIRECT_TAKEN, [], call), call)
+        return [taken, placed(ast.If(some, [write], []), call)]
 
     def with_redirect_stderr(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
         raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`redirect_stderr` is not supported", help_only(STDERR_ADVICE))
