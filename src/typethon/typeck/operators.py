@@ -3,7 +3,8 @@ from collections.abc import Sequence
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.lowering.builtin_lowering import IN_RANGE
+from typethon.lowering.builtin_lowering import IN_RANGE, KEYS
+from typethon.middle.key_calls import key_sides
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import BINARY, REFLECTED, UNARY
@@ -218,7 +219,7 @@ def refuse_views(cx: FnCtxt, e: ast.BinOp) -> None:
         view = dict_view(cx, e.right)
         if view is not None and view[1].attr == "keys":
             if isinstance(cx.enter.expr(cx, e.left, None, Mode.READ), SetT):
-                e.right = called("set", [view[1].value], e.right)
+                e.right = called(KEYS, [view[1].value], e.right)
                 return
     views = [view for view in (dict_view(cx, e.left), dict_view(cx, e.right)) if view is not None]
     sets = len(views) == 2 and all(f.attr != "values" for _, f in views) and type(e.op) in SET_OPERATORS
@@ -264,7 +265,13 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
     left, right = held_value(cx, e.left, left), held_value(cx, e.right, right)
     if reflected_method(cx, e, left, right):
         return reflected_binop(cx, e, right)
-    return open_operator(cx, e, e.op, [e.left, e.right], [right]) or plain(binop_type(cx, e.op, left, right, e))
+    return open_operator(cx, e, e.op, [e.left, e.right], [right]) or operated_type(cx, e, left, right)
+
+
+def operated_type(cx: FnCtxt, e: ast.BinOp, left: Type, right: Type) -> Type:
+    t = plain(binop_type(cx, e.op, left, right, e))
+    of_view = isinstance(t, SetT) and key_sides(e, cx.calls) != [e.left, e.right]
+    return SetT(t.elem) if of_view else t
 
 
 def reflected_method(cx: FnCtxt, e: ast.BinOp | ast.AugAssign, left: Type, right: Type) -> bool:

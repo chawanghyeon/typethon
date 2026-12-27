@@ -49,11 +49,11 @@ def shared_functions() -> list[str]:
     ]
 
 
-def table_functions(t: SetT, n: SetNames) -> list[str]:
+def set_values(t: SetT, n: SetNames) -> dict[str, str]:
     frozen = isinstance(t, FrozenSetT)
     karg, kptr = passed(t.elem, "k")
     drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
-    values = {
+    return {
         "m": n.m,
         "ct": n.ct,
         "e": n.e,
@@ -71,8 +71,6 @@ def table_functions(t: SetT, n: SetNames) -> list[str]:
         "repr_key": repr_item(t.elem, "&s->keys.data[j]"),
         **({"empty": "frozenset()", "open": "frozenset({", "close": "})"} if frozen else SET_ENDS),
     }
-    sections = ["table", "frozen rebuilt" if REBUILT else "frozen"]
-    return [d for section in sections for d in instantiate("objects/set.h", section, values)]
 
 
 def shared_bodies(n: SetNames) -> dict[str, str]:
@@ -139,6 +137,7 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
 
 def set_functions(t: SetT) -> list[str]:
     n = SetNames(t)
+    values = set_values(t, n)
     m = n.m
     order = (
         f"{compare_head(t)} {{ return op == TT_LT ? a->used < b->used && "
@@ -150,10 +149,12 @@ def set_functions(t: SetT) -> list[str]:
         f"while (i < o->len) tt_add_{m}(&s, tt_str_next(o, &i)); return s; }}"
     ]
     return [
-        *table_functions(t, n),
+        *instantiate("objects/set.h", "table", values),
+        *instantiate("objects/set.h", "frozen rebuilt" if REBUILT else "frozen", values),
         *operation_functions(n, "set"),
         *operation_functions(n, "list"),
         *operation_functions(n, "dict"),
+        *instantiate("objects/set.h", "key views", values),
         order,
         *(text if t.elem == STR else []),
         *(key_functions(t) if isinstance(t, FrozenSetT) else []),

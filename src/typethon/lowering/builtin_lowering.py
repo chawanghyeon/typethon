@@ -4,6 +4,7 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.lowering.templates import field_of, joined, piece
+from typethon.middle.key_calls import KEY_OPERATORS
 from typethon.middle.natives import PREFIX, Native, Natives
 from typethon.middle.types import BOOL, FLOAT, INT, STR
 from typethon.syntax.arguments import second_of_two
@@ -12,7 +13,7 @@ from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer
 
-KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)
+KEYS = "$keys"
 KEY_COMPARISONS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq)
 ASCII_NATIVE = f"{PREFIX}ascii"
 FORMAT_NATIVE = f"{PREFIX}format"
@@ -65,9 +66,9 @@ def set_like(e: ast.expr) -> bool:
     return isinstance(e, ast.Set | ast.SetComp) or (isinstance(e, ast.Call) and named(e.func, ("set", "frozenset")))
 
 
-def key_set(e: ast.expr) -> ast.expr:
+def key_set(e: ast.expr, name: str) -> ast.expr:
     base = key_view(e)
-    return e if base is None else called("set", [base], e)
+    return e if base is None else called(name, [base], e)
 
 
 class BuiltinRewriter(Transformer):
@@ -113,8 +114,8 @@ class BuiltinRewriter(Transformer):
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         self.generic_visit(node)
         views = (key_view(node.left) is not None, key_view(node.right) is not None)
-        if isinstance(node.op, KEY_OPERATORS) and self.viewed(node.left, node.right, views):
-            node.left, node.right = key_set(node.left), key_set(node.right)
+        if type(node.op) in KEY_OPERATORS and self.viewed(node.left, node.right, views):
+            node.left, node.right = key_set(node.left, KEYS), key_set(node.right, KEYS)
         return node
 
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
@@ -123,7 +124,7 @@ class BuiltinRewriter(Transformer):
             return node
         views = (key_view(node.left) is not None, key_view(node.comparators[0]) is not None)
         if self.viewed(node.left, node.comparators[0], views):
-            node.left, node.comparators[0] = key_set(node.left), key_set(node.comparators[0])
+            node.left, node.comparators[0] = key_set(node.left, "set"), key_set(node.comparators[0], "set")
         return node
 
     def viewed(self, left: ast.expr, right: ast.expr, views: tuple[bool, bool]) -> bool:

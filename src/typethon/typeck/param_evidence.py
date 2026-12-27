@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError
+from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.function_names import INIT
 from typethon.middle.library import QUALIFIER
 from typethon.middle.program import Func, Param, ParamKind
@@ -71,7 +72,7 @@ BYTES_WRITTEN = re.compile(
 )
 TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
 BY_KEY = ("get", "pop", "setdefault")
-COPIED = ("list", "dict", "set", "sorted")
+COPIED = ("list", "dict", "set", "sorted", KEYS)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 SCALARS = (STR, INT, FLOAT, BYTES)
@@ -701,9 +702,9 @@ class Evidence:
             given = [*e.args[1:2], *(kw.value for kw in e.keywords if kw.arg == "mode")]
             mode = string_literal(given[0]) if given else "r"
             return None if mode is None else ClassT("BinaryIO" if "b" in mode else "TextIO")
-        if name in ("list", "sorted", "set") and e.args:
+        if name in ("list", "sorted", "set", KEYS) and e.args:
             item = self.item_of(e.args[0])
-            return None if item is None else SetT(item) if name == "set" else ListT(item)
+            return None if item is None else SetT(item) if name in ("set", KEYS) else ListT(item)
         return one_of([self.type_of(a) for a in e.args]) if name in ("min", "max") and len(e.args) > 1 else None
 
     def checked(self, e: ast.Call) -> Type | None:

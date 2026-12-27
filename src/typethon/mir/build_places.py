@@ -2,7 +2,8 @@ import ast
 from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Once, Rewrite, defaulted_get
+from typethon.middle.key_calls import defaulted_get
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Once, Rewrite
 from typethon.middle.types import (
     BOOL,
     CHANGED_KIND,

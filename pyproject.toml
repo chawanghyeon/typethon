@@ -783,6 +783,7 @@ layers = [
     "special",
     "callables",
     "library",
+    "key_calls",
     "program",
     "bundle",
     "natives",

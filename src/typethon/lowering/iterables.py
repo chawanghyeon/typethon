@@ -4,6 +4,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.lowering.builtin_lowering import KEYS
 from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
 from typethon.middle.format_spec import written_repr
 from typethon.middle.program import Taken, Taking, taken_from
@@ -34,7 +35,7 @@ READ_AT_START = ("range", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
 STOPPING = ("any", "all")
-KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
+KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset", KEYS)
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 FRESH_PARTS = (*SHARED_DISPLAYS, ast.BinOp, ast.Slice)
 

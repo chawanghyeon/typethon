@@ -4,6 +4,7 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import UNFINISHED
+from typethon.middle.key_calls import KEY_OPERATORS, key_sides
 from typethon.middle.program import SET_OPERATORS, Inline, Intrinsic
 from typethon.middle.special import recurses, runs_user_code
 from typethon.middle.types import (
@@ -246,7 +247,11 @@ def tuple_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
 
 
 def into_BinOp(b: BodyBuilder, e: ast.BinOp, dest: Place) -> None:
-    left, right = in_order(b, [e.left, e.right], operand_of)
+    sides = key_sides(e, b.prog.calls)
+    left, right = in_order(b, sides, operand_of)
+    if sides != [e.left, e.right]:
+        b.emit_call(KEY_OPERATORS[type(e.op)], [left, right], dest, None, span_of(e))
+        return
     types = (read_type(b, e.left), read_type(b, e.right))
     target = operator_target(e.op, *types)
     if isinstance(types[0], DictT):

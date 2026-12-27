@@ -3,7 +3,8 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import FunctionValue, Rewrite, defaulted_get
+from typethon.middle.key_calls import defaulted_get
+from typethon.middle.program import FunctionValue, Rewrite
 from typethon.middle.types import (
     BOOL,
     BYTES,

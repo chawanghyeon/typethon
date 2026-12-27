@@ -3,7 +3,6 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cached_property
-from typing import TypeGuard
 
 from typethon.diagnostics.errors import FileTop, Fix, Note, Span
 from typethon.middle.bundle import Bundle
@@ -257,6 +256,11 @@ class Intrinsic(Enum):
     DICT_LIVE = "dict_live"
     FROZEN_SET = "frozen_set"
     SET_OF = "set_of"
+    KEY_SET = "key_set"
+    KEYS_OR = "keys_or"
+    KEYS_AND = "keys_and"
+    KEYS_SUB = "keys_sub"
+    KEYS_XOR = "keys_xor"
     TUPLE_OF = "tuple_of"
     NTH = "nth"
     SUM_STEP = "sum_step"
@@ -517,10 +521,6 @@ class DerivedFn:
 
 Native = Extern | Inline | DerivedFn
 CallTarget = Intrinsic | FnDef | Native | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
-
-
-def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuard[ast.Call]:
-    return isinstance(e, ast.Call) and len(e.args) == 2 and calls.get(e) is Intrinsic.DICT_GET
 
 
 @dataclass(eq=False)

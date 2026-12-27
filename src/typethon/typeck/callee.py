@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, show
@@ -20,7 +21,7 @@ from typethon.typeck.instance_tests import callable_call, instance_call
 from typethon.typeck.instances import class_instance, require_concrete
 from typethon.typeck.iteration import ended_value, iterated, next_item, throw_item, unlisted
 from typethon.typeck.lineage import method_named
-from typethon.typeck.methods import frozenset_of, set_of, tuple_of
+from typethon.typeck.methods import frozenset_of, key_set, set_of, tuple_of
 from typethon.typeck.named_attributes import refuse_named
 from typethon.typeck.named_calls import call_named, named_value
 from typethon.typeck.native_calls import library_call, native_call
@@ -47,6 +48,7 @@ COLLECTING: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
     "set": set_of,
     "frozenset": frozenset_of,
     "tuple": tuple_of,
+    KEYS: key_set,
 }
 
 

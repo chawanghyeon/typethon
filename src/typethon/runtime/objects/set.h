@@ -201,3 +201,59 @@ static $ct tt_frozen_$m($ct *o) {
 
 //// frozen
 static $ct tt_frozen_$m($ct *o) { return tt_merged_$m(o); }
+
+//// key views
+static $ct tt_keys_or_$m($ct s, $ct *o) {
+    tt_merge_$m(&s, o);
+    return s;
+}
+static $ct tt_keys_or_view_$m($ct s, $lt *o, const bool *gone, int64_t used) {
+    tt_pour_$m(&s, o, gone, 0);
+    return s;
+}
+static $ct tt_keys_sub_$m($ct s, $ct *o) {
+    tt_difference_update_$m(&s, o);
+    return s;
+}
+static $ct tt_keys_sub_view_$m($ct s, $lt *o, const bool *gone, int64_t used) {
+    $ct t = tt_poured_$m(o, gone, 0);
+    s = tt_keys_sub_$m(s, &t);
+    tt_drop_$m(&t);
+    return s;
+}
+static $ct tt_keys_xor_$m($ct s, $ct *o) {
+    tt_symmetric_difference_update_$m(&s, o);
+    return s;
+}
+static $ct tt_keys_xor_view_$m($ct s, $lt *o, const bool *gone, int64_t used) {
+    $ct t = tt_poured_$m(o, gone, 0);
+    s = tt_keys_xor_$m(s, &t);
+    tt_drop_$m(&t);
+    return s;
+}
+static $ct tt_keys_kept_$m($lt *o, const bool *gone, $ct *in) {
+    $ct r = {0};
+    for (int64_t j = 0; j < o->len; j++) {
+        if (gone && gone[j]) continue;
+        $e *k = &o->data[j];
+        if (tt_shas_$m(in, k)) tt_add_$m(&r, $own);
+    }
+    return r;
+}
+static $ct tt_keys_and_$m($lt *a, const bool *gone, int64_t used, $ct *o, bool frozen) {
+    if (!frozen && o->used >= used) return tt_keys_kept_$m(a, gone, o);
+    $ct r = {0}, t = tt_poured_$m(a, gone, used);
+    TT_EACH_LIVE(o, j) {
+        $e *k = &o->keys.data[j];
+        if (tt_shas_$m(&t, k)) tt_add_$m(&r, $own);
+    }
+    tt_drop_$m(&t);
+    return r;
+}
+static $ct tt_keys_and_view_$m($lt *a, const bool *ag, int64_t an, $lt *b, const bool *bg, int64_t bn) {
+    bool first = bn > an;
+    $ct t = first ? tt_poured_$m(b, bg, bn) : tt_poured_$m(a, ag, an);
+    $ct r = first ? tt_keys_kept_$m(a, ag, &t) : tt_keys_kept_$m(b, bg, &t);
+    tt_drop_$m(&t);
+    return r;
+}

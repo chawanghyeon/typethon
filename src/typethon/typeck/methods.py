@@ -334,6 +334,13 @@ def set_of(cx: FnCtxt, e: ast.Call) -> Type:
     return collected_set(cx, e, SetT, "set")
 
 
+def key_set(cx: FnCtxt, e: ast.Call) -> Type:
+    made = set_of(cx, e)
+    if cx.calls[e] is Intrinsic.SET_OF and isinstance(cx.types.get(e.args[0]), DictT):
+        cx.calls[e] = Intrinsic.KEY_SET
+    return made
+
+
 def frozenset_of(cx: FnCtxt, e: ast.Call) -> Type:
     return collected_set(cx, e, FrozenSetT, "frozenset")
 

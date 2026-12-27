@@ -28,6 +28,7 @@ from typethon.middle.types import (
     TEXTS,
     BoxFnT,
     DictT,
+    FrozenSetT,
     ListT,
     OpaqueT,
     OptT,
@@ -414,6 +415,37 @@ def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line
     return out
 
 
+KEY_CHANGES = {
+    Intrinsic.KEYS_OR: ("tt_keys_or_{m}({0}, {1})", "tt_keys_or_view_{m}({0}, {1})"),
+    Intrinsic.KEYS_SUB: ("tt_keys_sub_{m}({0}, {1})", "tt_keys_sub_view_{m}({0}, {1})"),
+    Intrinsic.KEYS_XOR: ("tt_keys_xor_{m}({0}, {1})", "tt_keys_xor_view_{m}({0}, {1})"),
+}
+
+
+def keyed_set(t: Type) -> str:
+    assert isinstance(t, SetT | DictT)
+    return mangle(SetT(t.key if isinstance(t, DictT) else t.elem))
+
+
+def key_change(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
+    left, right = types
+    m = keyed_set(left)
+    held = f"tt_poured_{m}({dict_keys(args[0])})" if isinstance(left, DictT) else f"tt_merged_{m}({args[0]})"
+    of_set, of_view = KEY_CHANGES[intrinsic]
+    if isinstance(right, DictT):
+        return of_view.format(held, dict_keys(args[1]), m=m)
+    return of_set.format(held, args[1], m=m)
+
+
+def keys_in_both(types: list[Type], args: list[str], line: int) -> str:
+    m = keyed_set(types[0])
+    if all(isinstance(t, DictT) for t in types):
+        return f"tt_keys_and_view_{m}({dict_keys(args[0])}, {dict_keys(args[1])})"
+    view, held = args if isinstance(types[0], DictT) else args[::-1]
+    frozen = "true" if any(isinstance(t, FrozenSetT) for t in types) else "false"
+    return f"tt_keys_and_{m}({dict_keys(view)}, {held}, {frozen})"
+
+
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
     access = f"({arg})." if is_copy(t) else f"({arg})->"
     return [(e, f"{access}f{i}") for i, e in enumerate(parts_of(t))]
@@ -523,6 +555,9 @@ INTRINSICS: dict[Intrinsic, Render] = {
     Intrinsic.SORTED: sorted_of,
     Intrinsic.SUM_STEP: sum_step,
     Intrinsic.SET_OF: set_of,
+    Intrinsic.KEY_SET: set_of,
+    Intrinsic.KEYS_AND: keys_in_both,
+    **{i: partial(key_change, i) for i in KEY_CHANGES},
     Intrinsic.TUPLE_OF: lambda types, args, line: f"tt_fit_{mangle(types[0])}({args[0]})",
     Intrinsic.CALL: called_value,
     **{i: partial(split_of, i) for i in (Intrinsic.SPLIT, Intrinsic.RSPLIT)},
