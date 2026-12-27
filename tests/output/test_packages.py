@@ -7,7 +7,7 @@ from support.sanitized_module import sanitized_lines
 
 PACKAGES = Path(__file__).parents[1] / "packages"
 MODULES = sorted(PACKAGES.glob("*.py"))
-PACKAGE = (PACKAGES / "tinypkg" / "__init__.py").read_text()
+PACKAGE = "".join(p.read_text() for p in sorted(PACKAGES.glob("*/*.py")))
 CALLER = f"""{PACKAGE!r}
 import sys
 sys.path.insert(0, {str(PACKAGES)!r})
@@ -38,6 +38,7 @@ def test_a_module_that_calls_a_package_prints_what_cpython_prints(path: Path, tm
 
 
 STRICT = """import tinypkg
+import typedpkg
 
 
 def number() -> int:
@@ -67,6 +68,11 @@ def absent() -> str:
     return s
 
 
+def lied() -> int:
+    n: int = typedpkg.lying()
+    return n
+
+
 def kept(n: int) -> int:
     for _ in range(n):
         d: dict[str, int] = tinypkg.table()
@@ -81,7 +87,7 @@ def kept(n: int) -> int:
 
 
 def test_a_result_is_what_its_annotation_says_or_an_error(tmp_path: Path) -> None:
-    calls = "\n".join(f"told(mod.{name})" for name in ("number", "texts", "whole", "lost", "absent"))
+    calls = "\n".join(f"told(mod.{name})" for name in ("number", "texts", "whole", "lost", "absent", "lied"))
     lines = sanitized_lines(STRICT, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
     assert [line.partition(" (")[0] for line in lines] == [
         "tinypkg loads",
@@ -96,6 +102,8 @@ def test_a_result_is_what_its_annotation_says_or_an_error(tmp_path: Path) -> Non
         "and this function then has no value to return",
         "<class 'TypeError'> tinypkg.nothing() must be str, not NoneType; "
         "change what it returns, or the type written for it",
+        "<class 'TypeError'> typedpkg.lying() must be int, not str; "
+        "write int(...) around it, or change the type written for it",
     ]
 
 

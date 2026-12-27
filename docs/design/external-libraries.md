@@ -425,7 +425,7 @@ with psycopg were not run, as they need a server.
 | 7 | `except pkg.Error` | `AxisError` and `psycopg.errors.UniqueViolation` |
 | 8 | attributes, items and loops | the three examples of section 4 |
 | 9 | `with` and operators | a transaction of psycopg; arithmetic on arrays |
-| 10 | stubs read: a wrong annotation found by `check`, a missing one written by `--fix` | a `.err` and `.fixed` for each; a package without stubs still works |
+| 10 | done: stubs read: a wrong annotation found by `check`, a missing one written by `--fix` | a `.err` and `.fixed` for each; a package without stubs still works |
 | 11 | a program started by Python: arguments, input, `sys.stderr`, and `sqlite3`, `atexit`, `warnings` and `contextvars` or a reason for each refusal; random, logging and decimal state shared or refused | the `random.seed` row; each name once |
 | 12 | threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
 | 13 | done: `asyncio.run` in a module | |

@@ -90,7 +90,8 @@ from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
-from typethon.typeck.open_objects import is_open, refuse_kept
+from typethon.typeck.open_objects import is_open
+from typethon.typeck.open_steps import refuse_kept
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (

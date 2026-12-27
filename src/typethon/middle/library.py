@@ -443,6 +443,26 @@ class LiteralCalls:
 
 
 @dataclass(frozen=True)
+class Known:
+    held: Callable[[str], ast.expr | None]
+    types: Mapping[ast.expr, Type]
+
+
+@dataclass(frozen=True)
+class Told:
+    text: str
+    type: Type | None
+    allows: Callable[[Type], bool]
+    converts: Callable[[Type], bool]
+
+
+@dataclass(frozen=True)
+class Packages:
+    loads: Callable[[Imported], ast.expr]
+    tells: Callable[[ast.expr, Known], Told | None]
+
+
+@dataclass(frozen=True)
 class Library:
     name: str
     natives: Natives = field(default_factory=dict)
@@ -502,7 +522,7 @@ class Library:
     serves: Callable[[ast.Module], bool] | None = None
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
-    loads_package: Callable[[Imported], ast.expr] | None = None
+    installed: Packages | None = None
     pure: tuple[str, ...] = ()
     outside: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
@@ -635,7 +655,14 @@ class Libraries:
         return {module: names for library in self.known for module, names in library.rewritten.items()}
 
     def loaded_package(self, i: Imported) -> ast.expr:
-        return next(library.loads_package for library in self.known if library.loads_package is not None)(i)
+        return self.outside_packages.loads(i)
+
+    def told(self, e: ast.expr, known: Known) -> Told | None:
+        return self.outside_packages.tells(e, known)
+
+    @cached_property
+    def outside_packages(self) -> Packages:
+        return next(library.installed for library in self.known if library.installed is not None)
 
     def leads_outside(self, value: ast.AST | None) -> bool:
         opened = [t.rules.open for library in self.known for t in library.types if isinstance(t, OpaqueT)]

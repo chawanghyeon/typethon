@@ -340,6 +340,10 @@ def ports(text: str) -> dict[str, int]:
 - **A result is what its type says, or an error.** `n: int = pkg.flag()` raises `TypeError` when the package gives `True`,
   and `x: float = ...` when it gives an `int` or a `numpy.float64`; the message names the edit, `int(...)` or `float(...)`.
   CPython would go on with the other type. `float(...)`, `int(...)`, `str(...)` and `bool(...)` convert as CPython does.
+- **The types a package declares are read, never trusted.** Where its stub files, or its source with `py.typed`, declare
+  another type than the one written, `typethon check` refuses the line. Where a result has no type, `check --fix` writes the
+  declared one: `n = pkg.count(text)` becomes `n: int = pkg.count(text)`. The running module still checks every result, and
+  a package that declares nothing works the same, with the type written by hand.
 - **A list, dict, set or object given to a package is handed over**, as to a parameter with `own`, because the package may
   keep or change it. `np.array(xs.copy())` keeps it.
 - **A list, dict or set taken is a copy.** A program that then changes it is refused, with the edit `.copy()`, because the

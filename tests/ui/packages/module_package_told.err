@@ -1,0 +1,134 @@
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+ --> module_package_told.py:9:9
+  |
+9 |     n = typedpkg.count(text)
+  |         ^^^^^^^^^^^^^^^^^^^^
+  = help: annotate `n: int`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:10:13
+   |
+10 |     found = typedpkg.found(text, "a")
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate `found: str | None`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:11:13
+   |
+11 |     table = typedpkg.table(text)
+   |             ^^^^^^^^^^^^^^^^^^^^
+   = help: annotate `table: dict[str, int]`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:12:13
+   |
+12 |     whole = pick([1, 2])
+   |             ^^^^^^^^^^^^
+   = help: annotate `whole: list[int]`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:13:11
+   |
+13 |     one = pick([1, 2], 0)
+   |           ^^^^^^^^^^^^^^^
+   = help: annotate `one: int`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:14:13
+   |
+14 |     label = unit().grown(2.0).label()
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate `label: str`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:15:12
+   |
+15 |     area = typedpkg.Circle(1.0).area
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate `area: float`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:16:14
+   |
+16 |     letter = unit()[0]
+   |              ^^^^^^^^^
+   = help: annotate `letter: str`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:17:13
+   |
+17 |     limit = typedpkg.LIMIT
+   |             ^^^^^^^^^^^^^^
+   = help: annotate `limit: int`, the type its package declares (safe fix)
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:23:9
+   |
+23 |     a = typedpkg.loose(text)
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:24:9
+   |
+24 |     b = typedpkg.unit()
+   |         ^^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:25:9
+   |
+25 |     c = tinypkg.add(1)
+   |         ^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_told.py:26:10
+   |
+26 |     d = [typedpkg.words(text)]
+   |          ^^^^^^^^^^^^^^^^^^^^
+   = help: its package declares `list[str]`: keep it in a variable first, as `n: list[str] = ...`
+
+error[mismatched-types]: `typedpkg.count(text)` gives `int`, as its package declares it, and `str` is expected here
+  --> module_package_told.py:31:14
+   |
+31 |     n: str = typedpkg.count(text)
+   |              ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type that it gives, or convert the value
+
+error[mismatched-types]: `Tag('a')` gives `Tag`, as its package declares it, and `str` is expected here
+  --> module_package_told.py:32:14
+   |
+32 |     s: str = Tag("a")
+   |              ^^^^^^^^
+   = help: write `str(Tag('a'))` (unsafe fix)
+
+error[mismatched-types]: `unit()` gives `Circle`, as its package declares it, and `float` is expected here
+  --> module_package_told.py:33:16
+   |
+33 |     x: float = unit()
+   |                ^^^^^^
+   = help: write `float(unit())` (unsafe fix)
+
+error[mismatched-types]: `typedpkg.count(text)` gives `int`, as its package declares it, and `float` is expected here
+  --> module_package_told.py:34:16
+   |
+34 |     y: float = typedpkg.count(text)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = help: write `float(typedpkg.count(text))` (unsafe fix)
+
+error[mismatched-types]: `typedpkg.unit()` gives `Circle`, as its package declares it, and `int` is expected here
+  --> module_package_told.py:35:14
+   |
+35 |     z: int = typedpkg.unit()
+   |              ^^^^^^^^^^^^^^^
+   = help: write the type that it gives, or convert the value
+
+error[mismatched-types]: `typedpkg.words(text)` gives `list[str]`, as its package declares it, and `list[int]` is expected here
+  --> module_package_told.py:38:12
+   |
+38 |     return typedpkg.words(text)
+   |            ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type that it gives, or convert the value
+
+19 errors

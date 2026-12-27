@@ -3,7 +3,8 @@ from typethon.libraries.python_packages.calls import leaving, loading, step
 from typethon.libraries.python_packages.emit import OPERATIONS, called_as, caught, emitter
 from typethon.libraries.python_packages.forms import write_forms
 from typethon.libraries.python_packages.objects import HEADER, NAME, OBJECT
-from typethon.middle.library import Derived, Header, Library, Phase, Stage
+from typethon.libraries.python_packages.told import told
+from typethon.middle.library import Derived, Header, Library, Packages, Phase, Stage
 from typethon.middle.types import BOOL, EXCEPTION, NONE
 
 LEAVING = {"left": ((OBJECT, EXCEPTION), BOOL), "closed": ((OBJECT,), NONE), "lost": ((), NONE)}
@@ -21,5 +22,5 @@ LIBRARY = Library(
     type_headers={OBJECT: (HEADER,)},
     headers=(Header(HEADER),),
     stages=(Stage(Phase.WRITTEN, write_forms),),
-    loads_package=loading,
+    installed=Packages(loading, told),
 )

@@ -131,6 +131,8 @@ def mean_of_squares(xs: list[float]) -> float:
 - What a package gives has no name: go on in the same expression, or give the result a type, as `rows: list[int] = pkg.rows()`.
   A variable, field or parameter that would hold a package's object is refused (`package-object`); keep that part in a
   Python file.
+- `typethon check --fix` writes the type of a result where the package declares it in its stubs or with `py.typed`. A written
+  type that these contradict is an error.
 - The result must be exactly the written type: write `float(...)` around a `numpy.float64`, `int(...)` around a `bool`.
 - A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
 - `except pkg.Error`, `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.

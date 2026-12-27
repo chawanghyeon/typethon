@@ -1,21 +1,78 @@
 import ast
 from dataclasses import replace
 
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
+from typethon.middle.library import Known, Told
 from typethon.middle.natives import PREFIX
-from typethon.middle.types import BOOL, Mode, OpaqueT, Type
-from typethon.syntax.astutil import placed
+from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, Type, show
+from typethon.syntax.astutil import placed, source_text, tree_text
+from typethon.syntax.calls import calls_hidden
 from typethon.syntax.expressions import access_path
 from typethon.syntax.new_nodes import called, constants_at, loaded
-from typethon.syntax.statements import caught_classes
-from typethon.typeck.open_objects import is_open
+from typethon.syntax.rebinding import end, path_to, start
+from typethon.syntax.statements import assigned_value, caught_classes
+from typethon.typeck.mixed_displays import FUNCTIONS, annotated
+from typethon.typeck.open_objects import holds_open, is_open
 from typethon.typeck.state import FnCtxt, written_as
 from typethon.typeck.variables import visible
+
+KEPT = (
+    "go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a "
+    "Python file and take the numbers and texts from it"
+)
+WRONG = "write the type that it gives, or convert the value"
+
+
+def told_of(cx: FnCtxt, e: ast.expr) -> Told | None:
+    values = cx.module.values
+    return cx.libraries.told(e, Known(lambda name: assigned_value(values[name]) if name in values else None, cx.types))
+
+
+def refuse_wrong(cx: FnCtxt, e: ast.expr, t: Type) -> None:
+    told = None if t == NONE else told_of(cx, e)
+    if told is None or told.allows(t):
+        return
+    text, wanted = source_text(e), show(t)
+    around = (written_before(e, f"{wanted}("), written_after(e, ")"))
+    fix = Fix(f"write `{wanted}({text})`", Applicability.UNSAFE, around) if told.converts(t) else help_only(WRONG)
+    message = f"`{text}` gives `{told.text}`, as its package declares it, and `{wanted}` is expected here"
+    raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
+
+
+def as_told(cx: FnCtxt, e: ast.expr) -> Fix:
+    told = told_of(cx, e)
+    if told is None or told.type is None:
+        return help_only(KEPT)
+    path, written = path_to(ast.parse(cx.errors.text_at(e)), start(e)), show(told.type)
+    held = path[-1].stmt if path else None
+    scope = next((step.parent for step in reversed(path) if isinstance(step.parent, FUNCTIONS)), None)
+    if (
+        isinstance(held, ast.Assign)
+        and scope is not None
+        and (start(held.value), end(held.value)) == (start(e), end(e))
+    ):
+        edit = annotated(held, scope, written)
+        if edit is not None:
+            place = f"{tree_text(held.targets[0])}{edit.content}"
+            return Fix(f"annotate `{place}`, the type its package declares", Applicability.SAFE, (edit,))
+    return help_only(f"its package declares `{written}`: keep it in a variable first, as `n: {written} = ...`")
+
+
+def refuse_kept(cx: FnCtxt, e: ast.expr, t: Type, use: Mode) -> None:
+    hidden = isinstance(e, ast.Call) and calls_hidden(e, PREFIX)
+    if use is Mode.OWN and holds_open(t) and e not in cx.discarded and not hidden:
+        message = "an object of a Python package cannot be kept, passed or returned"
+        raise error_at(e, Code.PACKAGE_OBJECT, message, as_told(cx, e) if is_open(t) else help_only(KEPT))
 
 
 def open_step(cx: FnCtxt, e: ast.expr, step: str, base: Type, given: ast.Call) -> Type:
     assert isinstance(base, OpaqueT)
     given.func = loaded(f"{PREFIX}{base.rules.open}_{step}", e)
-    return written_as(cx, e, given, None if e in cx.hinted else cx.hints.get(e))
+    made = written_as(cx, e, given, None if e in cx.hinted else cx.hints.get(e))
+    if not is_open(made):
+        refuse_wrong(cx, e, made)
+    return made
 
 
 def simple(e: ast.expr) -> bool:

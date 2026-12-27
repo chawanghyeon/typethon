@@ -2,20 +2,14 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.natives import PREFIX
 from typethon.middle.program import Func
-from typethon.middle.types import Mode, OpaqueT, Type, components
+from typethon.middle.types import OpaqueT, Type, components
 from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import calls_hidden
 from typethon.syntax.expressions import access_path
 from typethon.syntax.statements import assigned_value
 from typethon.typeck.state import FnCtxt
 
 APART = "do this in a Python file, and take the numbers, texts, lists and dicts that it gives"
-KEPT = (
-    "go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a "
-    "Python file and take the numbers and texts from it"
-)
 
 
 def is_open(t: Type | None) -> bool:
@@ -50,13 +44,3 @@ def refuse_open_loop(it: ast.expr, t: Type) -> None:
             "a loop would give its variable an object of a Python package",
             help_only(f"loop over typed values, kept before: `items: list[TYPE] = list({source_text(it)})`"),
         )
-
-
-def hidden_step(e: ast.expr) -> bool:
-    return isinstance(e, ast.Call) and calls_hidden(e, PREFIX)
-
-
-def refuse_kept(cx: FnCtxt, e: ast.expr, t: Type, use: Mode) -> None:
-    if use is Mode.OWN and holds_open(t) and e not in cx.discarded and not hidden_step(e):
-        message = "an object of a Python package cannot be kept, passed or returned"
-        raise error_at(e, Code.PACKAGE_OBJECT, message, help_only(KEPT))
