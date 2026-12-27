@@ -8,6 +8,7 @@ from typethon import inout, own
 N = TypeVar("N")
 BLOCK = 8192
 CLOSED = "I/O operation on closed file."
+SEEK_FIRST = "a change after a part of a long temporary file was read needs a `seek` first, as `f.seek(f.tell())`"
 UNCLEANED: dict[str, bool] = {}
 
 
@@ -312,6 +313,7 @@ class TextFile(Generic[N]):
         self.ttw__raw: BytesFile[N] = raw
         self.ttw__newline: str | None = newline
         self.ttw__looping: bool = False
+        self.ttw__from: int = -1
 
     @property
     def name(self) -> N:
@@ -355,6 +357,10 @@ class TextFile(Generic[N]):
         self.ttw__raw.ttw__check(CLOSED)
         if not self.ttw__raw.ttw__writes:
             raise UnsupportedOperation("not writable")
+        if self.ttw__from >= 0:
+            spot = self.ttw__spot()
+            self.ttw__raw.seek(spot)
+            self.ttw__from = -1
         self.ttw__raw.write(s.encode())
         return len(s)
 
@@ -363,10 +369,21 @@ class TextFile(Generic[N]):
         for line in lines:
             self.write(line)
 
-    def ttw__reading(self) -> None:
+    def ttw__spot(self) -> int:
+        at = self.ttw__raw.ttw__pos
+        if self.ttw__from < 0 or at == self.ttw__from:
+            return at
+        size = ttw__native_fs_fd_size(self.ttw__raw.ttw__fd)
+        if at < size and size - self.ttw__from > BLOCK:
+            raise OSError(SEEK_FIRST)
+        return size
+
+    def ttw__reading(self: inout[Self]) -> None:
         self.ttw__raw.ttw__check(CLOSED)
         if not self.ttw__raw.ttw__reads:
             raise UnsupportedOperation("not readable")
+        if self.ttw__from < 0:
+            self.ttw__from = self.ttw__raw.ttw__pos
 
     def ttw__shown(self, data: bytes) -> str:
         return without_returns(data.decode()) if self.ttw__newline is None else data.decode()
@@ -440,11 +457,13 @@ class TextFile(Generic[N]):
         if whence == 0 and offset < 0:
             raise ValueError(f"negative seek position {offset}")
         self.flush()
+        self.ttw__from = -1
         return self.ttw__raw.seek(offset, whence)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.flush()
-        return self.ttw__raw.truncate(size)
+        cut = self.ttw__spot() if size is None else size
+        return self.ttw__raw.truncate(cut)
 
 
 def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int, str]:
