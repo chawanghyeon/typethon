@@ -186,9 +186,9 @@ static const char *tt_dt_sp_stamp(double x, tt_dt_parts *r) {
 static const char *tt_dt_sp_datetime(const char *s, int64_t n, tt_dt_parts *r) {
     double x;
     const char *why = tt_dt_day(s, n, r);
-    if (!why && n > 10) {
+    if (!why) {
         why = tt_dt_sp_sep(s, n, 10, 'T', "invalid datetime separator, expected `T`, `t`, `_` or space");
-        if (why && (s[10] == 't' || s[10] == '_' || s[10] == ' ')) why = NULL;
+        if (why && n > 10 && (s[10] == 't' || s[10] == '_' || s[10] == ' ')) why = NULL;
         if (!why) why = tt_dt_sp_clock_at(s, n, 11, r);
     }
     if (why && tt_dt_sp_number(s, n, &x)) return tt_dt_sp_stamp(x, r);
@@ -320,6 +320,15 @@ static const char *tt_dt_sp_day(const char *s, int64_t n, tt_dt_parts *r) {
     return why && tt_dt_sp_number(s, n, &x) ? tt_dt_sp_stamp(x, r) : why;
 }
 
+typedef const char *(*tt_dt_reader)(const char *s, int64_t n, tt_dt_parts *r);
+
+static const char *tt_dt_sp_either(tt_json *node, tt_errors *e, tt_dt_reader first, tt_dt_reader second, tt_dt_parts *r) {
+    const char *why = first(node->ptr, node->len, r);
+    if (!why) return NULL;
+    tt_v_floor(e, TT_LAX);
+    return second(node->ptr, node->len, r);
+}
+
 static bool tt_dt_year_zero(tt_errors *e, const char *type, const tt_loc *loc, tt_json *node, const char *head) {
     return tt_fail_why(e, type, loc, node, head, "year 0 is out of range");
 }
@@ -332,8 +341,7 @@ static bool tt_dt_read_date(tt_json *node, tt_N_date *out, tt_errors *e, const t
         if (!tt_dt_json_numeric(node, e)) return tt_dt_json_type(e, "date_type", loc, node, "Input should be a valid date");
         why = tt_dt_json_stamp(node, &r);
     } else {
-        why = tt_dt_sp_date(node->ptr, node->len, &r);
-        if (why) why = tt_dt_sp_datetime(node->ptr, node->len, &r);
+        why = tt_dt_sp_either(node, e, tt_dt_sp_day, tt_dt_sp_datetime, &r);
     }
     if (why) return tt_fail_why(e, "date_from_datetime_parsing", loc, node, head, why);
     if (!tt_dt_sp_midnight(&r)) return tt_dt_json_type(e, "date_from_datetime_inexact", loc, node, inexact);
@@ -347,8 +355,7 @@ static bool tt_dt_read_datetime(tt_json *node, tt_N_datetime *out, tt_errors *e,
     const char *head = "Input should be a valid datetime, ", *why;
     tt_dt_parts r = {0};
     if (tt_dt_json_text(node, e)) {
-        why = tt_dt_sp_datetime(node->ptr, node->len, &r);
-        if (why) why = tt_dt_sp_day(node->ptr, node->len, &r);
+        why = tt_dt_sp_either(node, e, tt_dt_sp_datetime, tt_dt_sp_day, &r);
         if (why) return tt_fail_why(e, "datetime_from_date_parsing", loc, node, "Input should be a valid datetime or date, ", why);
     } else if (tt_dt_json_numeric(node, e)) {
         why = tt_dt_json_stamp(node, &r);

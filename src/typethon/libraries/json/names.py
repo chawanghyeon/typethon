@@ -17,7 +17,9 @@ from typethon.middle.types import (
     OptT,
     SetT,
     Type,
+    UnionT,
     VarTupleT,
+    components,
     formats,
     is_copy,
     parted,
@@ -35,8 +37,14 @@ def suffix(c: Constraints | None) -> str:
     return f"_c{zlib.crc32(repr(c).encode()):08x}"
 
 
+def orders(t: Type) -> list[tuple[str, ...]]:
+    mixed = [t] if isinstance(t, UnionT) and t.declared() != t.members else []
+    found = [tuple(map(show, union.declared())) for union in mixed]
+    return [*found, *(order for part in components(t) for order in orders(part))]
+
+
 def refined(t: Type) -> str:
-    marked = [*(r for r in refinements(t) if isinstance(r, LitT)), *formats(t)]
+    marked = [*(r for r in refinements(t) if isinstance(r, LitT)), *formats(t), *orders(t)]
     return f"_l{zlib.crc32(repr(marked).encode()):08x}" if marked else ""
 
 
@@ -53,7 +61,7 @@ def reader(t: Type, c: Constraints | None = None) -> str:
 
 
 def checker(t: Type, c: Constraints) -> str:
-    return f"tt_json_check_{mangle(t)}{suffix(c)}"
+    return f"tt_json_check_{checked_name(t)}{suffix(c)}"
 
 
 def writer(t: Type) -> str:
@@ -126,9 +134,14 @@ def label(t: Type) -> str:
         return f"{'list' if isinstance(t, ListT) else kind}[{label(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{label(t.key)},{label(t.value)}]"
-    if parted(t):
+    if parted(t) and not isinstance(t, OpaqueT):
         return f"tuple[{','.join(map(label, parts_of(t)))}]"
-    if isinstance(t, OptT):
-        return f"nullable[{label(t.inner)}]"
-    shown = f"literal[{','.join(map(repr, t.values))}]" if isinstance(t, LitT) else show(t)
-    return f"enum[{t.name}]" if isinstance(t, EnumT) else shown
+    return f"nullable[{label(t.inner)}]" if isinstance(t, OptT) else leaf_label(t)
+
+
+def leaf_label(t: Type) -> str:
+    if isinstance(t, LitT):
+        return f"literal[{','.join(map(repr, t.values))}]"
+    if isinstance(t, EnumT):
+        return f"enum[{t.name}]"
+    return t.name.lower() if isinstance(t, OpaqueT) else show(t)

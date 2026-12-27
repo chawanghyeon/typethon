@@ -152,7 +152,7 @@ def with_any_items(call: DerivedCall) -> CText:
     into = to_any(replace(call, args=["v"], result=JSONV, line="line"))
     back = read("to", from_any, replace(call, types=[JSONV], args=["&any"], line="line"))
     param = passed(given, "v")[0]
-    name = f"tt_any_items_{mangle(given)}_{mangle(target)}"
+    name = f"tt_any_items_{mangle(given)}_{checked_name(target)}"
     body = (
         f"{ctype(JSONV)} any = {into.call}; if (tt_unwinding) return {zero(target)}; "
         f"{ctype(target)} r = {back.call}; tt_drop_{mangle(JSONV)}(&any); return r;"
