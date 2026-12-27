@@ -349,7 +349,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
             Kept(p, k, borrowed, ref, k in watched)
             for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
         ]
-        iterator = Walker(func, kept)
+        iterator = Walker(func, kept, uses.holds_library([func.name]))
     called = [
         call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
         *Call(func, body, held, watched, undo, given).outcome(entry.result),

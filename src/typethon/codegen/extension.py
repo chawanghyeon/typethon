@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
-from typethon.codegen.emit_program import generate
+from typethon.codegen.emit_program import Glue, generate
 from typethon.codegen.exports import (
     Crossing,
     copied_fields,
@@ -455,5 +455,5 @@ def extension_source(
     glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
-    made = generate(prog, bodies, libraries, glue)
+    made = generate(prog, bodies, libraries, Glue(glue, uses.guards()))
     return CProgram(PRELUDE + made.text, made.link)

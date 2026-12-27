@@ -66,7 +66,12 @@ typedef struct {
     bool exclusive;
 } tt_py_use;
 
+static Py_ssize_t tt_py_whole;
+
+static bool tt_py_is_whole(const tt_py_use *uses, int n) { return n > 0 && uses->borrows == &tt_py_whole; }
+
 static void tt_py_rest(const tt_py_use *uses, int n) {
+    if (tt_py_is_whole(uses, n)) tt_in_library = false;
     while (n-- > 0) tt_mark_end(TT_HOLDS, uses[n].borrows);
 }
 
@@ -85,6 +90,7 @@ static bool tt_py_take(const tt_py_use *uses, int n) {
         tt_py_claim(uses[k].borrows, uses[k].exclusive);
         tt_mark_add(TT_HOLDS, uses[k].borrows);
     }
+    if (tt_py_is_whole(uses, n)) tt_in_library = true;
     return true;
 }
 

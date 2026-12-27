@@ -12,7 +12,7 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
-from typethon.codegen.python_iterators import generator_steps, resting, walker_steps
+from typethon.codegen.python_iterators import generator_steps, resting, walker_steps, within
 from typethon.codegen.python_values import to_python, value_of
 from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program
@@ -337,10 +337,9 @@ def generator_walker(prog: Program, t: ClassT, uses: ModuleUses, seen: str) -> l
     lent = f"tt_copy_{m}({value})" if mode is Mode.OWN else value
     start = f"w->running = false; w->g = {c_function(func.name)}({lent});"
     state = f"bool running; {ctype(made)} g;"
-    return [
-        *walker(m, state, mode is Mode.INOUT, uses.around([func.name]), start),
-        *generator_steps(made, m, f"{seen} {uses.visits.see(made, '&w->g')}".strip()),
-    ]
+    held = uses.around([func.name])
+    steps = generator_steps(made, m, f"{seen} {uses.visits.see(made, '&w->g')}".strip())
+    return [*walker(m, state, mode is Mode.INOUT, held, start), *within(steps, uses.holds_library([func.name]))]
 
 
 def iterator_class(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:

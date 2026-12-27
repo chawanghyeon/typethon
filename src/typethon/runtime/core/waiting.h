@@ -12,7 +12,7 @@ typedef struct {
     tt_late *lates;
     void *beside;
     int drop_depth;
-    bool copies;
+    bool copies, inside;
 #ifdef TT_TRACK_CONTEXT
     tt_handled_entry *handled;
     int64_t handled_len, handled_cap;
@@ -21,13 +21,16 @@ typedef struct {
 #endif
 } tt_call;
 
+static bool tt_in_library;
+
 static tt_call tt_state_aside(void) {
     tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
     c.beside = tt_beside_call ? tt_beside_call->out() : NULL;
     c.drop_depth = tt_drop_depth;
     c.copies = tt_copies_objects;
+    c.inside = tt_in_library;
     tt_raised = (tt_exception){0};
-    tt_unwinding = tt_copies_objects = false;
+    tt_unwinding = tt_copies_objects = tt_in_library = false;
     tt_lates = NULL;
     tt_drop_depth = 0;
 #ifdef TT_TRACK_CONTEXT
@@ -68,6 +71,7 @@ static void tt_call_back(tt_call c) {
     tt_lates = c.lates;
     tt_drop_depth = c.drop_depth;
     tt_copies_objects = c.copies;
+    tt_in_library = c.inside;
     if (tt_beside_call) tt_beside_call->in(c.beside);
 #ifdef TT_TRACK_CONTEXT
     free(tt_handled);

@@ -196,6 +196,8 @@ thread, a call that is inside a Python function it was given, or an iterator tha
 `RuntimeError: Already borrowed`. Python's signal handlers run while a call waits, so Ctrl-C ends `time.sleep` with `KeyboardInterrupt`.
 A process that `os.fork` makes has only the thread that called it. What another thread was changing at that moment stays taken in
 the child, so a call there that needs it raises `RuntimeError`.
+What a library keeps for the whole module, such as the handlers of `logging`, is held only while a function of the library runs, so
+a callback may log during a call that logs.
 
 `requests`, `httpx` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
 own. An error leaves it as the class of the installed package, so `except requests.HTTPError as e` catches it, and

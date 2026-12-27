@@ -255,6 +255,7 @@ class FuncEmitter:
         self.includes: dict[str, None] = {}
         self.asked: list[object] = []
         self.lines: list[str] = []
+        self.inside = False
 
     def local_type(self, local: int) -> str:
         return declared_type(self.body.locals[local])
@@ -266,9 +267,24 @@ class FuncEmitter:
         lasting = "static " if self.body.locals[local].kind is Kind.ABSENT else ""
         return f"{lasting}{self.local_type(local)} _{local}"
 
-    def prototype(self) -> str:
+    def prototype(self, inside: bool = False) -> str:
         ret = "void" if self.body.ret == NONE else self.local_type(0)
-        return f"static {ret} {c_function(self.body.name)}({self.params()})"
+        return f"static {ret} {c_function(self.body.name)}{'__inside' if inside else ''}({self.params()})"
+
+    def guarded(self, uses: str) -> str:
+        nothing, taken = self.body.ret == NONE, range(1, self.body.arg_count + 1)
+        call = f"{c_function(self.body.name)}__inside({', '.join(f'_{i}' for i in taken)});"
+        owned = [drop(self.body.locals[i].ty, f"&_{i}") for i in taken if self.body.locals[i].owns_heap]
+        lines = [
+            f"if (tt_in_library) {{ {call} return; }}" if nothing else f"if (tt_in_library) return {call}",
+            f"if (!tt_py_take{uses}) {{ tt_py_pass(); {' '.join(owned)} "
+            f"return{'' if nothing else f' {zero(self.body.ret)}'}; }}",
+            "tt_in_library = true;",
+            call if nothing else f"{self.local_type(0)} r = {call}",
+            f"tt_in_library = false; tt_py_give{uses};",
+            "}" if nothing else "return r; }",
+        ]
+        return "\n    ".join([f"{self.prototype()} {{", *lines])
 
     def blocks(self) -> list[str]:
         for b, block in enumerate(self.body.blocks):
@@ -279,7 +295,7 @@ class FuncEmitter:
         return self.lines
 
     def run(self) -> str:
-        head = [self.prototype() + " {"]
+        head = [self.prototype(self.inside) + " {"]
         for i, decl in enumerate(self.body.locals):
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count or decl.kind is Kind.GLOBAL:
                 continue
@@ -299,7 +315,7 @@ class FuncEmitter:
         return f"_{local}"
 
     def declarations(self) -> list[str]:
-        return [self.prototype() + ";"]
+        return [f"{self.prototype(inside)};" for inside in ((False, True) if self.inside else (False,))]
 
     def place(self, p: Place) -> tuple[str, Type]:
         text = self.var(p.local)

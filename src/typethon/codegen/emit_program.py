@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from functools import partial
 
 from typethon.codegen.c_definitions import prototype, used_definitions
@@ -188,7 +189,13 @@ def functions_of(prog: Program, t: Type) -> list[str]:
     return tuple_functions(t, prog.class_names) if isinstance(t, TupleT) else []
 
 
-def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list[str] | None = None) -> CProgram:
+@dataclass(frozen=True)
+class Glue:
+    lines: list[str]
+    guards: dict[str, str]
+
+
+def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue | None = None) -> CProgram:
     out: list[str] = []
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
@@ -238,6 +245,9 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals(prog.renames)
     emitters = [emitter(prog, body, literals, libraries) for body in bodies]
+    guards = {} if glue is None else glue.guards
+    for e in emitters:
+        e.inside = e.body.name in guards
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     support = library_support(prog, named, emitters, libraries)
@@ -251,7 +261,8 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
-    tail = main_function(prog, bodies, libraries) if glue is None else glue
+    tail = main_function(prog, bodies, libraries) if glue is None else glue.lines
+    guarded = [e.guarded(guards[e.body.name]) for e in emitters if e.inside]
     statics = module_values(prog, bodies)
     closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]
     defs = used_definitions(
@@ -261,5 +272,5 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += closures
-    out += [*defs, *unicode, *statics, *models, *functions, *tail]
+    out += [*defs, *unicode, *statics, *models, *functions, *tail, *guarded]
     return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())

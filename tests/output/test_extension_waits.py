@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from support.native import both
+from support.sanitized_module import sanitized_lines
 
 ACCOUNTS = """import time
 from collections.abc import Callable
@@ -151,3 +152,75 @@ writes.join()
 def test_a_call_waits_for_what_another_thread_holds(tmp_path: Path, caller: str) -> None:
     got, want = both(tmp_path, ACCOUNTS, THREADS + caller)
     assert got == want
+
+
+LOGS = """import logging
+import time
+from collections.abc import Callable, Iterator
+
+log = logging.getLogger("shop")
+
+
+def begin(path: str) -> None:
+    logging.basicConfig(filename=path, level=logging.INFO, format="%(name)s:%(levelname)s:%(message)s")
+
+
+def sold(name: str, call: Callable[[str], int]) -> int:
+    log.info("sold %s", name)
+    got = call(name)
+    log.info("got %d", got)
+    return got
+
+
+def each(n: int) -> Iterator[int]:
+    for i in range(n):
+        log.info("each %d", i)
+        yield i
+
+
+def slowly(n: int) -> int:
+    log.warning("slow %d", n)
+    time.sleep(0.05)
+    log.warning("done")
+    return n
+
+
+def level(name: str) -> int:
+    logging.getLogger(name).setLevel(logging.ERROR)
+    return logging.getLogger(name).getEffectiveLevel()
+
+
+def handlers(call: Callable[[str], int]) -> int:
+    root = logging.getLogger()
+    return len(root.handlers) + call("h")
+
+
+def shown(n: int) -> Iterator[int]:
+    for i in range(n):
+        log.info("shown %d", len(logging.getLogger().handlers))
+        yield i
+"""
+LOGS_CALLER = """import tempfile, threading, time
+import mod
+
+path = tempfile.mktemp()
+mod.begin(path)
+print(mod.sold("tea", lambda name: mod.sold(name + "!", lambda text: mod.level(text) + len(text))))
+steps = mod.each(3)
+print(next(steps), mod.level("other"), list(steps))
+print(mod.handlers(len), list(mod.shown(2)))
+start = time.monotonic()
+threads = [threading.Thread(target=mod.slowly, args=(n,)) for n in range(10)]
+[t.start() for t in threads]
+[t.join() for t in threads]
+print(time.monotonic() - start < 0.4)
+with open(path) as f:
+    lines = f.read().splitlines()
+print(lines[:10], sorted(lines[10:]))
+"""
+
+
+def test_a_callback_and_another_thread_may_log_during_a_call_that_logs(tmp_path: Path) -> None:
+    got, want = both(tmp_path, LOGS, LOGS_CALLER)
+    assert got == want
+    assert sanitized_lines(LOGS, LOGS_CALLER, tmp_path / "address") == want.splitlines()

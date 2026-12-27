@@ -16,6 +16,12 @@ def resting(given: str) -> str:
     return given.replace("tt_py_give", "tt_py_rest", 1)
 
 
+def within(steps: list[str], whole: bool) -> list[str]:
+    if not whole:
+        return steps
+    return [step.replace("w->running = ", "w->running = tt_in_library = ") for step in steps]
+
+
 def handed(t: Type, place: str) -> str:
     unused = "" if is_copy(t) else drop(t, place)
     return f"made = {to_python(t, place)}; {unused}"
@@ -181,6 +187,7 @@ class Kept:
 class Walker:
     func: Func
     given: list[Kept]
+    whole: bool
 
     @property
     def name(self) -> str:
@@ -197,7 +204,9 @@ class Walker:
             f"static PyTypeObject *tt_py_walker_{m};",
             f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; w->owner = false; "
             f"{returned} {freed} }}",
-            *generator_steps(made, m, seen, "".join(k.unread(self.func.name) for k in kept if k.watched)),
+            *within(
+                generator_steps(made, m, seen, "".join(k.unread(self.func.name) for k in kept if k.watched)), self.whole
+            ),
         ]
         return "\n".join(lines) + "\n"
 
