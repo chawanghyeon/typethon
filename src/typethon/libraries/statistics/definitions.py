@@ -6,6 +6,7 @@ from typing import Final, TypeVar
 
 T = TypeVar("T")
 PYTHON: Final = 311
+SPARE_BITS: Final = 64
 
 
 class StatisticsError(ValueError):
@@ -25,7 +26,10 @@ def fmean(data: Sequence[float]) -> float:
 def mean(data: Sequence[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("mean requires at least one data point")
-    return exact_sum(data) / len(data)
+    total = exact_sum(data)
+    if math.isfinite(total):
+        return total / len(data)
+    return math.ldexp(exact_sum([math.ldexp(x, -SPARE_BITS) for x in data]) / len(data), SPARE_BITS)
 
 
 def median(data: Sequence[float]) -> float:
@@ -106,33 +110,46 @@ def quantiles(data: Sequence[float], *, n: int = 4, method: str = "exclusive") -
     raise ValueError(f"Unknown method: {method!r}")
 
 
-def squared_deviations(data: Sequence[float]) -> float:
-    center = exact_sum(data) / len(data)
-    return exact_sum([(x - center) ** 2 for x in data])
+def exponent_of(data: Sequence[float]) -> int:
+    largest = 0.0
+    for x in data:
+        largest = max(largest, abs(x)) if math.isfinite(x) else largest
+    _, exponent = math.frexp(largest)
+    return exponent
+
+
+def mean_square(data: Sequence[float], exponent: int, count: int) -> float:
+    scaled = [math.ldexp(x, -exponent) for x in data]
+    center = exact_sum(scaled) / len(scaled)
+    return exact_sum([(x - center) ** 2 for x in scaled]) / count
 
 
 def pvariance(data: Sequence[float]) -> float:
     if len(data) < 1:
         raise StatisticsError("pvariance requires at least one data point")
-    return squared_deviations(data) / len(data)
+    exponent = exponent_of(data)
+    return math.ldexp(mean_square(data, exponent, len(data)), 2 * exponent)
 
 
 def variance(data: Sequence[float]) -> float:
     if len(data) < 2:
         raise StatisticsError("variance requires at least two data points")
-    return squared_deviations(data) / (len(data) - 1)
+    exponent = exponent_of(data)
+    return math.ldexp(mean_square(data, exponent, len(data) - 1), 2 * exponent)
 
 
 def pstdev(data: Sequence[float]) -> float:
     if len(data) < 1:
         raise StatisticsError("pstdev requires at least one data point")
-    return math.sqrt(pvariance(data))
+    exponent = exponent_of(data)
+    return math.ldexp(math.sqrt(mean_square(data, exponent, len(data))), exponent)
 
 
 def stdev(data: Sequence[float]) -> float:
     if len(data) < 2:
         raise StatisticsError("stdev requires at least two data points")
-    return math.sqrt(variance(data))
+    exponent = exponent_of(data)
+    return math.ldexp(math.sqrt(mean_square(data, exponent, len(data) - 1)), exponent)
 
 
 __all__ = [
