@@ -1,0 +1,43 @@
+error[unresolved-attribute]: a function holds no attributes, so `warn_once` has no `_shown`
+ --> function_attribute.py:2:8
+  |
+2 |     if getattr(warn_once, "_shown", False):
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep it in a module value, as `warn_once_shown`; a function that changes that names it in `global`
+
+error[unresolved-attribute]: a function holds no attributes, so `warn_once` has no `_shown`
+ --> function_attribute.py:4:5
+  |
+4 |     warn_once._shown = True
+  |     ^^^^^^^^^^^^^^^^
+  = help: keep it in a module value, as `warn_once_shown`; a function that changes that names it in `global`
+
+error[unresolved-attribute]: a function holds no attributes, so `counted` has no `calls`
+ --> function_attribute.py:9:12
+  |
+9 |     if not hasattr(counted, "calls"):
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep it in a module value, as `counted_calls`; a function that changes that names it in `global`
+
+error[unresolved-attribute]: a function holds no attributes, so `counted` has no `calls`
+  --> function_attribute.py:10:9
+   |
+10 |         counted.calls = 0
+   |         ^^^^^^^^^^^^^
+   = help: keep it in a module value, as `counted_calls`; a function that changes that names it in `global`
+
+error[unresolved-attribute]: a function holds no attributes, so `run` has no `__name__`
+  --> function_attribute.py:18:5
+   |
+18 |     run.__name__ = "run_all"
+   |     ^^^^^^^^^^^^
+   = help: a function keeps the name, the types and the docstring of its `def`
+
+error[unresolved-attribute]: a function holds no attributes, so `run` has no `__annotations__`
+  --> function_attribute.py:19:5
+   |
+19 |     run.__annotations__["n"] = float
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: a function keeps the name, the types and the docstring of its `def`
+
+6 errors

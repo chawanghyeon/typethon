@@ -8,7 +8,7 @@ from typethon.middle.contracts import contract_passed
 from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import shown_name
 from typethon.middle.near_names import near_fix
-from typethon.middle.program import Enumeration, FnDef, Func, Var
+from typethon.middle.program import Enumeration, FnDef, Func, FunctionValue, Var
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -208,17 +208,34 @@ def lost_change(cx: FnCtxt, root: ast.expr) -> Fix | None:
     return help_only(f"`{name}` hands its result over; one that returns a stored value says `-> borrow[...]`")
 
 
+def function_attribute(e: ast.expr, func: FunctionValue, name: str) -> CompileError:
+    kept = f"{shown_name(func.func)}_{name.strip('_')}"
+    if name.startswith("__"):
+        fix = help_only("a function keeps the name, the types and the docstring of its `def`")
+    else:
+        fix = help_only(f"keep it in a module value, as `{kept}`; a function that changes that names it in `global`")
+    message = f"a function holds no attributes, so `{func.text}` has no `{name}`"
+    return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, fix)
+
+
+def no_place(cx: FnCtxt, e: ast.expr) -> CompileError:
+    root, *steps = access_path(e)
+    named = next((p.attr for p in steps if isinstance(p, ast.Attribute)), None)
+    if isinstance(root, FunctionValue) and named is not None:
+        return function_attribute(e, root, named)
+    if isinstance(root, ast.Call):
+        cx.enter.expr(cx, root, None, Mode.READ)
+    message = "can only assign to a variable, a field or a list element"
+    return error_at(e, Code.INVALID_ASSIGNMENT, message, lost_change(cx, root))
+
+
 def place_type(cx: FnCtxt, e: ast.expr) -> Type:
     if isinstance(e, ast.Name):
         t = name_type(cx, e)
     elif isinstance(e, ast.Attribute | ast.Subscript) and (base := variable_place(cx, e.value)) is not None:
         t = member_type(cx, e, base)
     else:
-        root = access_path(e)[0]
-        if isinstance(root, ast.Call):
-            cx.enter.expr(cx, root, None, Mode.READ)
-        message = "can only assign to a variable, a field or a list element"
-        raise error_at(e, Code.INVALID_ASSIGNMENT, message, lost_change(cx, root))
+        raise no_place(cx, e)
     cx.types[e] = t
     return t
 

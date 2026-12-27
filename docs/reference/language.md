@@ -435,6 +435,7 @@ if __name__ == "__main__":
   and `__name__` the name CPython gives that file. A named tuple without a docstring gives `Point(x, y)`, as in CPython; that of a dataclass
   without one is `unresolved-attribute`, as CPython makes a text of its signature.
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
+- A function holds no attributes: `f.shown = True` is `unresolved-attribute`. Keep such a value in a module value, which `f` names in `global`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.

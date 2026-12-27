@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.program import FunctionValue
 from typethon.middle.types import EXCEPTION, ClassT, DynT, Mode, Type, show
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import calls_builtin
@@ -10,6 +11,7 @@ from typethon.syntax.names import stored_attributes
 from typethon.typeck.constant_tests import enclosed, quiet, without_test
 from typethon.typeck.exception_values import OWNERS
 from typethon.typeck.lineage import ancestor_classes, method_named
+from typethon.typeck.places import function_attribute
 from typethon.typeck.state import FnCtxt
 
 
@@ -93,6 +95,8 @@ def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
         return
     t = cx.enter.expr(cx, e.args[0], None, Mode.READ)
     held = has_member(cx, e, name)
+    if isinstance(e.args[0], FunctionValue) and not held:
+        raise function_attribute(e, e.args[0], name)
     lower = [] if held else subclasses_with(cx, t, name)
     if len(lower) > 1:
         return
