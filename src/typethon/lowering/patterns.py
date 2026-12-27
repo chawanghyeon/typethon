@@ -11,7 +11,7 @@ from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import assigning, conjunction, loaded, store_name
-from typethon.syntax.scopes import bound_in
+from typethon.syntax.scopes import Bound, bound_in, bound_within
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import MATCHED, is_field, methods_of
@@ -169,7 +169,9 @@ class MatchRewriter(Transformer):
         before: list[ast.stmt] = []
         guards = [case.guard for case in node.cases if case.guard is not None]
         inner = set[str]().union(*(names for g in guards for names in bound_in(g)))
-        apart = any(impure(g) for g in guards) or not inner.isdisjoint(read_names(node.subject))
+        read = read_names(node.subject)
+        given_twice = any(len(read & bound_within(case.pattern)[Bound.CAPTURED]) > 1 for case in node.cases)
+        apart = given_twice or any(impure(g) for g in guards) or not inner.isdisjoint(read)
         if apart or not self.reads.repeatable(node.subject):
             temp = f"$m{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
@@ -194,7 +196,9 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     tests, binds = lowering.lower(case.pattern, lowering.access)
     if case.guard is not None:
         tests.append(Replaced({name: value for name, value, _ in binds}).visit(case.guard))
-    stores = [assigning(name, value, node) for name, value, node in binds]
+    read = read_names(lowering.subject)
+    last = sorted(binds, key=lambda bound: bound[0] in read)
+    stores = [assigning(name, value, node) for name, value, node in last]
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
 
