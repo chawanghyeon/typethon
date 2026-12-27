@@ -626,7 +626,12 @@ static int64_t tt_dt_floordiv_timedelta_timedelta(tt_N_timedelta a, tt_N_timedel
         tt_dt_zero_mod(line);
         return 0;
     }
-    return (int64_t)tt_dt_wdiv(tt_dt_td_us(a), tt_dt_td_us(b));
+    tt_dt_wide q = tt_dt_wdiv(tt_dt_td_us(a), tt_dt_td_us(b));
+    if (q < INT64_MIN || q > INT64_MAX) {
+        tt_too_big(line);
+        return 0;
+    }
+    return (int64_t)q;
 }
 
 static tt_N_timedelta tt_dt_mod_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta b, int line) {
