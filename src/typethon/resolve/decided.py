@@ -18,8 +18,10 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import dotted_name, named, string_literal
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
+from typethon.syntax.new_nodes import called, constants_at
 from typethon.syntax.scopes import Function, Shadowing
-from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
+from typethon.syntax.statements import assigned_name, assigned_value, caught_classes, replaced_in
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import own_nodes, walk
 from typethon.validate.exports import bound_by
 from typethon.validate.imports import provided_modules
@@ -219,6 +221,26 @@ class Decided(Shadowing):
                 advice = help_only("test in an `if` what that file tests, and import from both files above it")
                 self.place.errors.record(error_at(i.statement, Code.INVALID_IMPORT, message, advice))
 
+    def lacking(self, i: Imported) -> str | None:
+        name = i.module.partition(".")[0]
+        root = ast.alias(name)
+        ours = not i.absolute or self.in_project(Imported(ast.Import([root]), root))
+        return None if ours or installed(name) else name
+
+    def handled_by(self, handler: ast.ExceptHandler, imports: list[Imported]) -> list[ast.stmt]:
+        name = handler.name or ""
+        read = next((n for s in handler.body for n in walk(s) if named(n, (name,))), None)
+        if read is None:
+            return handler.body
+        first = next((i for i in imports if self.absent(i)), imports[0])
+        package = self.lacking(first)
+        if package is None and self.absent(first):
+            message = f"`{name}` holds a text of CPython that is not known when the program is compiled"
+            advice = help_only("write the text that the program needs in its place")
+            self.place.errors.record(error_at(read, Code.UNSUPPORTED_SYNTAX, message, advice))
+        text = constants_at([f"No module named {package!r}"], handler)
+        return replaced_in(handler.body, Replaced({name: called(MISSING[1], text, handler)}))
+
     def visit_Try(self, node: ast.Try) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
         imports = [i for s in node.body for i in imported_by(s)]
@@ -233,7 +255,7 @@ class Decided(Shadowing):
             return [*node.body, *node.orelse]
         if not any(map(self.absent, imports)):
             self.refuse(node, next(i for i in imports if not self.available(i)))
-        taken = node.handlers[0].body
+        taken = self.handled_by(node.handlers[0], imports)
         self.ends |= {s for s in taken[-1:] if isinstance(s, ast.Return | ast.Raise)}
         return taken
 

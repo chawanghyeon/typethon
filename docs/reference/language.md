@@ -897,6 +897,8 @@ script, or in the folder above the package when the entry is in one. All files a
   writes the `except` body in place of the `try`. A project file that raises `ImportError` itself as it loads is
   `invalid-import` in such a `try`: test its condition in an `if`. In a wheel, a package that is not in the standard library is
   refused even where it is not installed, as it may be where the wheel is used.
+  A read of `problem` in the body of `except ImportError as problem` is the `ModuleNotFoundError` CPython raises for the missing
+  package. Where the package is there and lacks the module or the name, CPython's text names more than that, so the read is refused.
 - Two files may give one name to different things, as `import json as os` in one and `import os.path` in the other. One file
   gives a name to one module only.
 - An import may name a [typethon package](modules.md) that is installed beside the Python that runs the compiler. A file of the project and a

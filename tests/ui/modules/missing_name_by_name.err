@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `problem` holds a text of CPython that is not known when the program is compiled
+ --> missing_name_by_name.py:4:17
+  |
+4 |     found = str(problem)
+  |                 ^^^^^^^
+  = help: write the text that the program needs in its place
+
+1 error
