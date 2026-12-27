@@ -3,6 +3,7 @@ from hashlib import blake2b
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.callables import argument_type, returned
+from typethon.codegen.error_codes import exception_code
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.python_functions import read_result
 from typethon.codegen.python_values import to_python
@@ -121,6 +122,11 @@ def class_object(call: DerivedCall) -> CText:
     name = f"tt_py_{'record' if record else 'type'}_{mangle(held)}"
     declared = f"static {'PyObject' if record else 'PyTypeObject'} *{name};"
     return CText(f"({ctype(OBJECT)}){{Py_NewRef((PyObject *){name})}}", (declared,), (HEADER,))
+
+
+def error_object(call: DerivedCall) -> CText:
+    code = exception_code(call.prog, call.words[0])
+    return CText(f"({ctype(OBJECT)}){{Py_NewRef(tt_py_error_type({code}, true))}}", includes=(HEADER,))
 
 
 def shown(call: DerivedCall) -> CText:

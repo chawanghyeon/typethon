@@ -311,3 +311,94 @@ class App:
     def homed(self):
         home = sys._getframe(1).f_globals["__name__"]
         return lambda f: self.commands.setdefault(home, f)
+
+
+Broad = ValueError
+Wide = Exception
+
+
+class Noted:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        call_back("note", f"enter {self.name}")
+        return self
+
+    def __exit__(self, kind, value, trace):
+        call_back("note", f"exit {self.name}")
+        return kind is not None and issubclass(kind, Broad)
+
+
+class Loud:
+    def __str__(self):
+        return f"loud {call_back('note', 'str')}"
+
+    def __repr__(self):
+        return f"Loud {call_back('note', 'repr')}"
+
+    def __int__(self):
+        return call_back("note", "int")
+
+    def __float__(self):
+        return call_back("note", "float") + 0.5
+
+    def __bool__(self):
+        return call_back("note", "bool") > 0
+
+
+class Asked:
+    def __init__(self, name):
+        self.name = name
+
+    def __bool__(self):
+        print("asked", self.name)
+        return False
+
+
+class Asking(Guard):
+    def __exit__(self, kind, value, trace):
+        return Asked(self.name)
+
+
+class Half:
+    def __enter__(self):
+        print("entered")
+
+
+class Still:
+    @staticmethod
+    def __enter__():
+        print("enter still")
+
+    @staticmethod
+    def __exit__(*given):
+        print("exit still", len(given))
+
+
+class Classy:
+    @classmethod
+    def __enter__(cls):
+        print("enter", cls.__name__)
+
+    @classmethod
+    def __exit__(cls, *given):
+        print("exit", cls.__name__, given[0])
+
+
+class Meter:
+    @property
+    def width(self):
+        print("width read")
+        return 7
+
+    def __getattr__(self, name):
+        print("look up", name)
+        if name == "turn":
+            return lambda n: -n
+        raise AttributeError("no such name")
+
+
+def found(key):
+    print("find", key)
+    return {"ann": "Ann", "empty": "", "web": 8080}.get(key)

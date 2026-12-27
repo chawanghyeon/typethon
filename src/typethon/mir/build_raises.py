@@ -71,7 +71,7 @@ def stmt_Raise(b: BodyBuilder, s: ast.Raise) -> None:
 def raise_landing(b: BodyBuilder, error: str | None) -> BlockId:
     line, depth = {CATCH_ALL, *ancestors(error or "", b.prog.exceptions)}, len(b.landings)
     while error is not None and depth and b.landings[depth - 1] in b.caught_by:
-        if any(line & set(b.prog.catches[h]) for h in b.caught_by[b.landings[depth - 1]]):
+        if any(h in b.prog.guards or line & set(b.prog.catches[h]) for h in b.caught_by[b.landings[depth - 1]]):
             break
         depth -= 1
     with b.landing_at(depth):

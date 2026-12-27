@@ -348,6 +348,8 @@ def ports(text: str) -> dict[str, int]:
 - **A result is what its type says, or an error.** `n: int = pkg.flag()` raises `TypeError` when the package gives `True`,
   and `x: float = ...` when it gives an `int` or a `numpy.float64`; the message names the edit, `int(...)` or `float(...)`.
   CPython would go on with the other type. `float(...)`, `int(...)`, `str(...)` and `bool(...)` convert as CPython does.
+- `name: str = pkg.find(k) or "nobody"` takes the default where the package gives `None` or an empty value. The result is still what
+  its type says: here a `str` or `None`, and a `0` raises `TypeError`.
 - **The types a package declares are read, never trusted.** Where its stub files, or its source with `py.typed`, declare
   another type than the one written, `typethon check` refuses the line. Where a result has no type, `check --fix` writes the
   declared one: `n = pkg.count(text)` becomes `n: int = pkg.count(text)`. The running module still checks every result, and
@@ -370,7 +372,7 @@ def ports(text: str) -> dict[str, int]:
 - A thread that a package started runs while the module waits, as in `time.sleep`, and while Python code runs. It stands still during
   a loop of the module.
 - **A function of the module may be given to a package**, as `signal.connect(on_save)`: a `def`, a nested one, a lambda without
-  parameters, a class or a builtin. The package sees the signature, defaults, annotations and docstring of the source, and the same
+  parameters, a class, an exception class or a builtin. The package sees the signature, defaults, annotations and docstring of the source, and the same
   object each time. It may call the function from another thread, and an exception goes through the package unchanged. A function
   that the caller only lends, as a parameter `f: Callable[[int], int]`, needs `own[...]`, because the package may keep it. A lambda with
   parameters, a generator function and a bound method are refused: write a `def`, or give the method a name with its type,

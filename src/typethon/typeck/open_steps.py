@@ -75,13 +75,10 @@ def open_step(cx: FnCtxt, e: ast.expr, step: str, base: Type, given: ast.Call) -
     return made
 
 
-def simple(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) or isinstance(access_path(e)[0], ast.Name)
-
-
 def call_open(cx: FnCtxt, e: ast.Call, base: Type) -> Type:
     f = e.func
-    if isinstance(f, ast.Attribute) and all(map(simple, [*e.args, *(k.value for k in e.keywords)])):
+    given = [*e.args, *(k.value for k in e.keywords)]
+    if isinstance(f, ast.Attribute) and all(isinstance(a, ast.Constant | ast.Name) for a in given):
         args = [*constants_at([f.attr], f), f.value, *e.args]
         return open_step(cx, e, "method", base, placed(ast.Call(f, args, e.keywords), e))
     return open_step(cx, e, "call", base, placed(ast.Call(f, [f, *e.args], e.keywords), e))

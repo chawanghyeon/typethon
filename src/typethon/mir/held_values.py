@@ -9,7 +9,7 @@ from typethon.mir.reaching_loans import Kept
 from typethon.mir.summaries import Summaries
 from typethon.mir.variants import ChangedVariants
 
-Leaves = Callable[[Node], bool]
+Leaves = Callable[[Body, Node], bool]
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class HeldValues:
 
     def leading_out(self) -> set[str]:
         bodies = self.summaries.bodies
-        found = {name for name, body in bodies.items() if any(map(self.leaves, nodes(body)))}
+        found = {name for name, body in bodies.items() if any(self.leaves(body, node) for node in nodes(body))}
         size = 0
         while size < len(found):
             size = len(found)
@@ -52,7 +52,7 @@ class HeldValues:
             if called:
                 given = set(places_in(node_operands(node)))
                 self.crossings[body.name].append(Crossing(called, always | lent(checker, node, kept, given)))
-            if self.leaves(node):
+            if self.leaves(body, node):
                 self.sites[body.name].append(Leaving(node, always | lent(checker, node, kept, set())))
 
     def at_sites(self) -> dict[int, set[str]]:

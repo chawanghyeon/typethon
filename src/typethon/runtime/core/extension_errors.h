@@ -80,8 +80,11 @@ static PyObject *tt_py_attribute(const char *module, const char *name, bool load
     return found;
 }
 
+static PyObject **tt_py_user_errors;
+
 static PyObject *tt_py_error_type(tt_error code, bool load) {
     static PyObject *known[TT_PYTHON_ERROR + 1];
+    if (code >= TT_USER) return tt_py_user_errors[code - TT_USER];
     if (tt_py_errors[code]) return *tt_py_errors[code];
     const tt_py_home *h = tt_py_homes;
     while (h->module && h->code != code) h++;
@@ -167,7 +170,6 @@ static PyObject *tt_py_raised(const tt_exception *e) {
 typedef PyObject *(*tt_py_thrown)(PyObject *type, tt_exception *e);
 typedef bool (*tt_py_reader)(PyObject *value);
 
-static PyObject **tt_py_user_errors;
 static const bool *tt_py_adopted;
 static const tt_py_thrown *tt_py_user_thrown;
 static const tt_py_reader *tt_py_user_readers;
@@ -255,7 +257,7 @@ static bool tt_py_is_also(PyObject *o, tt_error error) {
     if (error == TT_PYTHON_ERROR) return false;
     int64_t k = (int64_t)error - TT_USER;
     if (k >= 0 && tt_py_user_readers && tt_py_user_readers[k]) return false;
-    PyObject *type = k >= 0 ? tt_py_user_errors[k] : tt_py_error_type(error, false);
+    PyObject *type = tt_py_error_type(error, false);
     return type && PyErr_GivenExceptionMatches(o, type);
 }
 
@@ -753,7 +755,7 @@ static PyObject *tt_py_grouped(PyObject *type, tt_exception *e) {
 
 static PyObject *tt_py_alone(tt_exception *e) {
     if (e->outside && (e->error < TT_USER || !e->data)) return Py_NewRef((PyObject *)e->outside);
-    PyObject *type = e->error >= TT_USER ? tt_py_user_errors[e->error - TT_USER] : tt_py_error_type(e->error, true);
+    PyObject *type = tt_py_error_type(e->error, true);
     if (e->error >= TT_USER && e->data) return tt_py_user_thrown[e->error - TT_USER](type, e);
     if (e->key == TT_GROUP_KEY) return tt_py_grouped(type, e);
     if (e->given) return PyObject_CallObject(type, (PyObject *)e->given);

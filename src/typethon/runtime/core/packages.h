@@ -84,45 +84,64 @@ static PyObject *tt_package_method(PyObject *name, PyObject **given, size_t n, P
     return tt_package_called(given, n, words);
 }
 
+static uint64_t tt_py_hand_out(const tt_call *kept);
+static void tt_py_hand_back(const tt_call *kept, uint64_t alone);
+
+typedef struct {
+    tt_call kept;
+    uint64_t alone;
+} tt_visit;
+
+static tt_visit tt_visit_begin(void) {
+    tt_visit v = {.kept = tt_call_aside()};
+    v.alone = tt_py_hand_out(&v.kept);
+    return v;
+}
+
 static void tt_package_checked(tt_call kept) {
     bool failed = PyErr_Occurred() != NULL;
     tt_call_back(kept);
     if (failed) tt_py_pass();
 }
 
+static void tt_visit_end(tt_visit v) {
+    tt_py_hand_back(&v.kept, v.alone);
+    tt_package_checked(v.kept);
+}
+
 static int64_t tt_package_int(tt_package *v) {
-    tt_call kept = tt_call_aside();
+    tt_visit visit = tt_visit_begin();
     PyObject *made = PyNumber_Long(v->o);
     int64_t r = made ? PyLong_AsLongLong(made) : 0;
     Py_XDECREF(made);
-    tt_package_checked(kept);
+    tt_visit_end(visit);
     return r;
 }
 
 static double tt_package_float(tt_package *v) {
-    tt_call kept = tt_call_aside();
+    tt_visit visit = tt_visit_begin();
     PyObject *made = PyNumber_Float(v->o);
     double r = made ? PyFloat_AS_DOUBLE(made) : 0.0;
     Py_XDECREF(made);
-    tt_package_checked(kept);
+    tt_visit_end(visit);
     return r;
 }
 
 static bool tt_package_bool(tt_package *v) {
-    tt_call kept = tt_call_aside();
+    tt_visit visit = tt_visit_begin();
     bool r = PyObject_IsTrue(v->o) > 0;
-    tt_package_checked(kept);
+    tt_visit_end(visit);
     return r;
 }
 
 static tt_str tt_package_text(tt_package *v, PyObject *(*shown)(PyObject *)) {
-    tt_call kept = tt_call_aside();
+    tt_visit visit = tt_visit_begin();
     PyObject *text = shown(v->o);
     Py_ssize_t n = 0;
     const char *p = text ? PyUnicode_AsUTF8AndSize(text, &n) : NULL;
     tt_str r = p ? tt_str_new(p, n) : tt_no_str();
     Py_XDECREF(text);
-    tt_package_checked(kept);
+    tt_visit_end(visit);
     return r;
 }
 
@@ -155,7 +174,7 @@ static tt_package tt_package_raised(tt_exception *e) {
 
 static bool tt_package_caught(tt_package *root, const char *path) {
     PyObject *raised = tt_raised.outside;
-    if (!raised && tt_raised.error < TT_USER) raised = tt_py_error_type(tt_raised.error, false);
+    if (!raised) raised = tt_py_error_type(tt_raised.error, false);
     if (!raised) return false;
     tt_call kept = tt_call_aside();
     PyObject *type = tt_package_reached(root->o, path);
@@ -172,16 +191,35 @@ static PyObject *tt_package_holds(PyObject *all, PyObject *item) {
     return found < 0 ? NULL : PyBool_FromLong(found);
 }
 
-static PyObject *tt_package_special(PyObject *o, const char *name) {
-    PyObject *method = PyObject_GetAttrString((PyObject *)Py_TYPE(o), name);
-    if (method || !PyErr_ExceptionMatches(PyExc_AttributeError)) return method;
-    PyErr_Format(PyExc_TypeError, "'%.200s' object does not support the context manager protocol", Py_TYPE(o)->tp_name);
+static PyObject *tt_package_bound(PyObject *o, const char *name) {
+    PyObject *line = Py_TYPE(o)->tp_mro;
+    for (Py_ssize_t i = 0; line && i < PyTuple_GET_SIZE(line); i++) {
+        PyObject *held = PyObject_GetAttrString(PyTuple_GET_ITEM(line, i), "__dict__");
+        PyObject *found = held ? PyMapping_GetItemString(held, name) : NULL;
+        Py_XDECREF(held);
+        descrgetfunc bind = found ? Py_TYPE(found)->tp_descr_get : NULL;
+        if (bind) Py_SETREF(found, bind(found, o, (PyObject *)Py_TYPE(o)));
+        if (found || !PyErr_ExceptionMatches(PyExc_KeyError)) return found;
+        PyErr_Clear();
+    }
     return NULL;
 }
 
+static PyObject *tt_package_special(PyObject *o, const char *name, const char *missed) {
+    PyObject *method = tt_package_bound(o, name);
+    if (method || PyErr_Occurred()) return method;
+    const char *type = Py_TYPE(o)->tp_name;
+    PyErr_Format(PyExc_TypeError, "'%.200s' object does not support the context manager protocol%s", type, missed);
+    return NULL;
+}
+
+static PyObject *tt_package_leaver(PyObject *o) {
+    return tt_package_special(o, "__exit__", " (missed __exit__ method)");
+}
+
 static PyObject *tt_package_entered(PyObject *o) {
-    PyObject *enter = tt_package_special(o, "__enter__"), *leave = enter ? tt_package_special(o, "__exit__") : NULL;
-    PyObject *given = leave ? PyObject_CallOneArg(enter, o) : NULL;
+    PyObject *enter = tt_package_special(o, "__enter__", ""), *leave = enter ? tt_package_leaver(o) : NULL;
+    PyObject *given = leave ? PyObject_CallNoArgs(enter) : NULL;
     bool ok = given != NULL;
     Py_XDECREF(given);
     Py_XDECREF(leave);
@@ -189,29 +227,30 @@ static PyObject *tt_package_entered(PyObject *o) {
     return ok ? Py_NewRef(o) : NULL;
 }
 
-static bool tt_package_leave(PyObject *o, PyObject *type, PyObject *value, PyObject *trace) {
-    PyObject *leave = tt_package_special(o, "__exit__");
-    PyObject *hides = leave ? PyObject_CallFunctionObjArgs(leave, o, type, value, trace, NULL) : NULL;
-    bool r = hides && PyObject_IsTrue(hides) > 0;
-    Py_XDECREF(hides);
+static PyObject *tt_package_leave(PyObject *o, PyObject *type, PyObject *value, PyObject *trace) {
+    PyObject *leave = tt_package_leaver(o);
+    PyObject *hides = leave ? PyObject_CallFunctionObjArgs(leave, type, value, trace, NULL) : NULL;
     Py_XDECREF(leave);
-    return r;
+    return hides;
 }
 
 static bool tt_package_left(tt_package *manager, tt_exception *e) {
-    tt_call kept = tt_call_aside();
+    tt_visit visit = tt_visit_begin();
     PyObject *value = tt_py_chained(e), *trace = value ? PyException_GetTraceback(value) : NULL;
-    bool r = value && tt_package_leave(manager->o, (PyObject *)Py_TYPE(value), value, trace ? trace : Py_None);
+    PyObject *type = value ? (PyObject *)Py_TYPE(value) : NULL;
+    PyObject *hides = value ? tt_package_leave(manager->o, type, value, trace ? trace : Py_None) : NULL;
+    bool r = hides && PyObject_IsTrue(hides) > 0;
+    Py_XDECREF(hides);
     Py_XDECREF(trace);
     Py_XDECREF(value);
-    tt_package_checked(kept);
+    tt_visit_end(visit);
     return r;
 }
 
 static void tt_package_closed(tt_package *manager) {
-    tt_call kept = tt_call_aside();
-    tt_package_leave(manager->o, Py_None, Py_None, Py_None);
-    tt_package_checked(kept);
+    tt_visit visit = tt_visit_begin();
+    Py_XDECREF(tt_package_leave(manager->o, Py_None, Py_None, Py_None));
+    tt_visit_end(visit);
 }
 
 static void tt_package_lost(void) {

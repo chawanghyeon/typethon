@@ -169,6 +169,9 @@ class LibrarySite:
         cx = self.cx
         return any(e.id in table for table in (cx.classes, cx.record_nodes, cx.enums)) and not self.local(e.id)
 
+    def names_exception(self, e: ast.Name) -> bool:
+        return e.id in self.cx.exceptions and not self.local(e.id)
+
     def dataclass_fields(self, name: str) -> Mapping[str, Type] | None:
         found = self.cx.classes.get(name)
         return found.fields if found is not None and found.dataclass else None

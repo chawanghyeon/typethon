@@ -8,9 +8,10 @@ from typethon.middle.function_names import starts
 from typethon.middle.library import Libraries
 from typethon.middle.program import DerivedFn, Func, Program
 from typethon.middle.special import reached_types
-from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind
-from typethon.mir.body import Body, Call, Node
+from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT
+from typethon.mir.body import Body, Call, Node, node_operands
 from typethon.mir.held_values import HeldValues
+from typethon.mir.lending import places_in
 from typethon.mir.summaries import Effect, Summaries
 
 WHOLE = "{&tt_py_whole, false, 0}"
@@ -77,9 +78,11 @@ class ModuleUses:
         if self.summaries is None or not free:
             return {}
 
-        def leaves(node: Node) -> bool:
-            callee = node.callee if isinstance(node, Call) else None
-            return isinstance(callee, DerivedFn) and callee.name in libraries.leaving
+        def leaves(body: Body, node: Node) -> bool:
+            if isinstance(node, Call) and isinstance(node.callee, DerivedFn):
+                return node.callee.name in libraries.leaving
+            given = places_in(node_operands(node)) if isinstance(node, Call) else []
+            return any(isinstance(t := body.locals[local].ty, OpaqueT) and t.rules.open != "" for local in given)
 
         held = HeldValues(self.summaries, leaves).at_sites()
         lent = {at: sum(1 << self.numbers[name] for name in free - names) for at, names in held.items()}

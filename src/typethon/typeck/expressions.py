@@ -91,7 +91,7 @@ from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
-from typethon.typeck.open_steps import refuse_kept, refuse_one_open
+from typethon.typeck.open_steps import leads_open, refuse_kept, refuse_one_open
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
@@ -350,7 +350,7 @@ def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Typ
 
 
 def infer_NamedExpr(cx: FnCtxt, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
-    assign_value(cx, e.target, e.value, None)
+    assign_value(cx, e.target, e.value, cx.hints.get(e))
     kill_paths(cx, {path_key(cx, e.target)}, set())
     cx.uses[e.target] = use
     return infer_Name(cx, e.target, expected, use)
@@ -390,6 +390,8 @@ def bool_operand(cx: FnCtxt, e: ast.BoolOp, v: ast.expr) -> None:
 
 
 def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
+    if isinstance(e.test, ast.NamedExpr) and expected is not None and leads_open(cx, e.test.value) is not None:
+        cx.hints[e.test] = expected if isinstance(expected, OptT) else OptT(expected)
     condition(cx, e.test)
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:

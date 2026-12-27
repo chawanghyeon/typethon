@@ -12,6 +12,7 @@ from typethon.middle.natives import PREFIX
 from typethon.middle.types import CATCH_ALL
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.import_forms import reads_module
 from typethon.syntax.names import rebound_name
@@ -51,8 +52,14 @@ def tail_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
     yield body
     last = body[-1] if body else None
     if isinstance(last, ast.If | ast.With | ast.Try):
-        for part in (last.body, getattr(last, "orelse", []), *(h.body for h in getattr(last, "handlers", []))):
+        after = getattr(last, "orelse", [])
+        runs_on = [] if isinstance(last, ast.Try) and after else last.body
+        for part in (runs_on, after, *(h.body for h in getattr(last, "handlers", []))):
             yield from tail_blocks(part)
+
+
+def gives_nothing(returns: ast.expr | None) -> bool:
+    return returns is None or is_none(returns)
 
 
 class Forms(Transformer):
@@ -69,7 +76,8 @@ class Forms(Transformer):
         self.names, self.builtins = held
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
-        self.tails |= {id(block[-1]) for block in tail_blocks(node.body) if block}
+        if not gives_nothing(node.returns):
+            self.tails |= {id(block[-1]) for block in tail_blocks(node.body) if block}
         with self.hiding(names_held_in(node)):
             return self.generic_visit(node)
 
@@ -117,6 +125,13 @@ class Forms(Transformer):
         if names[-1] in COUNTED:
             return called("int", [made], node)
         return called("bool", [made], node) if names[-1] in TESTS else made
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        self.generic_visit(node)
+        template = isinstance(node.op, ast.Mod) and string_literal(node.left) is not None
+        if not template or not self.opened(node.right):
+            return node
+        return called("str", [step("Mod", [node.left, node.right], node)], node)
 
     def visit_Raise(self, node: ast.Raise) -> ast.AST | list[ast.stmt]:
         self.generic_visit(node)

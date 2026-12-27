@@ -72,10 +72,12 @@ def result_type(site: Site, e: ast.Call, expected: Type | None) -> Type:
 def names_builtin(site: Site, a: ast.expr) -> bool:
     if not isinstance(a, ast.Name) or not callable(getattr(builtins, a.id, None)):
         return False
-    return not (site.local(a.id) or site.is_function(a.id) or site.names_type(a))
+    return not (site.local(a.id) or site.is_function(a.id) or site.names_type(a) or site.names_exception(a))
 
 
 def as_object(site: Site, a: ast.expr) -> ast.expr:
+    if isinstance(a, ast.Name) and site.names_exception(a):
+        return called(f"{PREFIX}{NAME}_error", constants_at([a.id], a), a)
     if isinstance(a, ast.Name) and site.names_type(a):
         return called(f"{PREFIX}{NAME}_class", [a], a)
     if isinstance(a, ast.Name) and names_builtin(site, a):
@@ -92,6 +94,13 @@ def class_given(site: Site, e: ast.Call, expected: Type | None) -> Type:
     site.cross(held, e)
     site.arguments[e] = []
     site.derive(e, f"{NAME}_class", types=(held,))
+    return OBJECT
+
+
+def error_given(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    name = word(e.args[0])
+    site.arguments[e] = []
+    site.derive(e, f"{NAME}_error", words=(name,))
     return OBJECT
 
 
