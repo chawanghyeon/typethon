@@ -109,7 +109,10 @@ def test_each_export_is_defined_once_in_the_file(name: str) -> None:
 def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typethon_has(name: str) -> None:
     tree = ast.parse(definitions(name)[1].read_text())
     kinds = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.ClassDef)
-    assert [type(n).__name__ for n in tree.body if not isinstance(n, kinds)] == []
+    branches = [n for n in tree.body if isinstance(n, ast.If)]
+    found = [n for n in tree.body if n not in branches] + [n for b in branches for n in (*b.body, *b.orelse)]
+    assert [type(n).__name__ for n in found if not isinstance(n, kinds)] == []
+    assert all(ast.unparse(b.test).startswith("sys.version_info >= (") for b in branches)
     imported = [n.module for n in tree.body if isinstance(n, ast.ImportFrom)]
     imported += [i.module for i in imports_in(tree) if i.whole]
     shared = "typethon.libraries."

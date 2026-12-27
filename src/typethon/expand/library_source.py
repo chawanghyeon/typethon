@@ -8,7 +8,7 @@ from importlib.resources import files
 
 from typethon.middle.library import QUALIFIER, Library
 from typethon.middle.version import PYTHON
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.made_names import renamed
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
@@ -46,6 +46,12 @@ def versioned(stmt: ast.stmt, host: Mapping[str, int | str]) -> None:
         stmt.value = placed(ast.Constant(host[name]), stmt)
 
 
+def runs(test: ast.expr) -> bool:
+    if not isinstance(test, ast.Compare) or not tree_text(test).startswith("sys.version_info >= ("):
+        raise ValueError(f"a library branches on `sys.version_info >= (3, N)` only, not on `{tree_text(test)}`")
+    return sys.version_info >= ast.literal_eval(test.comparators[0])
+
+
 def host_values(library: Library) -> Mapping[str, int | str]:
     return {**HOST_VALUES, **library.host}
 
@@ -58,11 +64,17 @@ def statements(path: str) -> list[ast.stmt]:
     tree = ast.parse(files("typethon").joinpath("libraries", path).read_text())
     for node in walk(tree):
         renamed(node)
+    return joined(tree.body)
+
+
+def joined(body: list[ast.stmt]) -> list[ast.stmt]:
     out: list[ast.stmt] = []
-    for stmt in tree.body:
+    for stmt in body:
         module = stmt.module if isinstance(stmt, ast.ImportFrom) else None
         if module is not None and module.startswith(SHARED):
             out += statements(f"{module.removeprefix(SHARED).replace('.', '/')}.py")
+        elif isinstance(stmt, ast.If):
+            out += joined(stmt.body if runs(stmt.test) else stmt.orelse)
         else:
             out.append(stmt)
     return out

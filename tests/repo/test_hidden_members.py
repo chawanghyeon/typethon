@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
+from types import FunctionType
 from typing import TypeGuard
 
 import pytest
@@ -65,15 +66,20 @@ WRITERS = (
 )
 
 
+def fields_of(part: type | FunctionType | None) -> set[str]:
+    try:
+        return set() if part is None else set(FIELD.findall(inspect.getsource(part)))
+    except (OSError, TypeError):
+        return set()
+
+
 @cache
 def real_members(cls: type) -> frozenset[str]:
     names = set(dir(cls))
     for part in inspect.getmro(cls)[:-1]:
         names |= set(vars(part).get("__annotations__", {}))
-        try:
-            names |= set(FIELD.findall(inspect.getsource(part)))
-        except (OSError, TypeError):
-            continue
+        for source in (part, vars(part).get("__init__")):
+            names |= fields_of(source)
     return frozenset(names)
 
 

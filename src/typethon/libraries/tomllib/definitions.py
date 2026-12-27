@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from typing import Final, NoReturn, Self
 
 from typethon import inout, own
@@ -21,10 +22,6 @@ ESCAPE_NAMES: Final = 'btnfr"\\'
 ESCAPE_VALUES: Final = '\b\t\n\f\r"\\'
 BLANKS: Final = " \t"
 BLANKS_AND_NEWLINE: Final = " \t\n"
-
-
-class TOMLDecodeError(ValueError):
-    pass
 
 
 class Doc:
@@ -176,8 +173,27 @@ def where(src: str, pos: int) -> str:
     return f"line {line}, column {pos - before.rindex(chr(10))}"
 
 
-def fail(src: str, pos: int, msg: str) -> NoReturn:
-    raise TOMLDecodeError(f"{msg} (at {where(src, pos)})")
+if sys.version_info >= (3, 14):
+
+    class TOMLDecodeError(ValueError):
+        def __init__(self, msg: str, doc: str, pos: int) -> None:
+            super().__init__(f"{msg} (at {where(doc, pos)})")
+            self.msg: str = msg
+            self.doc: str = doc
+            self.pos: int = pos
+            self.lineno: int = doc.count("\n", 0, pos) + 1
+            self.colno: int = pos - doc.rfind("\n", 0, pos)
+
+    def fail(src: str, pos: int, msg: str) -> NoReturn:
+        raise TOMLDecodeError(msg, src, pos)
+
+else:
+
+    class TOMLDecodeError(ValueError):
+        pass
+
+    def fail(src: str, pos: int, msg: str) -> NoReturn:
+        raise TOMLDecodeError(f"{msg} (at {where(src, pos)})")
 
 
 def skip_chars(src: str, pos: int, chars: str) -> int:
