@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> params_handed_to_methods.py:16:24
+   |
+16 |     def __init__(self, text) -> None:
+   |                        ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `times` needs a type annotation
+  --> params_handed_to_methods.py:28:21
+   |
+28 |     def again(self, times) -> str:
+   |                     ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `org` needs a type annotation
+  --> params_handed_to_methods.py:32:28
+   |
+32 | def org_of(client: Client, org=None) -> str:
+   |                            ^^^
+   = help: write the type its calls pass: `: str | None` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> params_handed_to_methods.py:36:16
+   |
+36 | def first_word(text) -> str:
+   |                ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+4 errors

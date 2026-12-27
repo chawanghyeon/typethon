@@ -5,7 +5,7 @@ from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.function_names import FIELD_LOCAL, INIT
 from typethon.middle.library import Derived
 from typethon.middle.program import Func, Param, ParamKind
-from typethon.middle.types import JSONV, STR, DictT, FnT, ListT, RefinedT, Type, members_of, present, show
+from typethon.middle.types import JSONV, STR, ClassT, DictT, FnT, ListT, RefinedT, Type, members_of, present, show
 from typethon.syntax.astutil import tree_text, whole_function
 from typethon.syntax.calls import before_star, calls_builtin
 from typethon.syntax.expressions import access_path, dotted_name, named
@@ -34,17 +34,39 @@ def module_method(cx: FnCtxt, name: str, method: str) -> Func | None:
     return None if var is None else method_named(cx, var.type, method)
 
 
+def method_of_program(cx: FnCtxt, t: Type | None, method: str) -> Func | None:
+    found = None if t is None else method_named(cx, t, method)
+    return found if found is not None and found.node.lineno > 0 else None
+
+
+def unbound_method(cx: FnCtxt, name: str, method: str) -> Func | None:
+    known = name in cx.classes and name not in cx.generic_classes
+    found = method_of_program(cx, ClassT(name), method) if known else None
+    return None if found is None or found.receiver else found
+
+
+def receiver_type(cx: FnCtxt, func: Func, e: ast.expr) -> Type | None:
+    field = stored_field(e, receiver_of(func))
+    if field is not None:
+        owner = cx.classes.get(func.owner or "")
+        return None if owner is None else present(owner.fields.get(field))
+    var = func.vars.get(cx.bindings.key(e)) if isinstance(e, ast.Name) else None
+    return None if var is None else present(var.type)
+
+
 def callee_of(cx: FnCtxt, func: Func, e: ast.Call, local: set[str]) -> Func | None:
     f = e.func
     if e in cx.assembled:
         return None
     if free_name(f, local):
         return None if f.id in cx.generic_classes else cx.funcs.get(f"{f.id}.__init__" if f.id in cx.classes else f.id)
-    if not isinstance(f, ast.Attribute) or not isinstance(f.value, ast.Name) or names_module(f.value):
+    if not isinstance(f, ast.Attribute) or names_module(f.value):
         return None
-    if f.value.id == receiver_of(func):
+    if named(f.value, (receiver_of(func),)):
         return cx.funcs.get(f"{func.owner}.{f.attr}")
-    return None if f.value.id in local else module_method(cx, f.value.id, f.attr)
+    if free_name(f.value, local):
+        return unbound_method(cx, f.value.id, f.attr) or module_method(cx, f.value.id, f.attr)
+    return method_of_program(cx, receiver_type(cx, func, f.value), f.attr)
 
 
 def paired(callee: Func, e: ast.Call, args: list[ast.expr]) -> list[tuple[ast.expr, Param]]:
