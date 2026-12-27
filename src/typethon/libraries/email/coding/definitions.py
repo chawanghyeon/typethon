@@ -216,6 +216,26 @@ def unquoted_bytes(data: bytes) -> bytes:
     return b"".join(out)
 
 
+def unquoted_printable(data: bytes) -> bytes:
+    out: list[bytes] = []
+    at = 0
+    while at < len(data):
+        found = data.find(b"=", at)
+        mark = len(data) if found < 0 else found
+        out.append(data[at:mark])
+        after = data[mark + 1 : mark + 3]
+        if is_hex(after):
+            out.append(bytes([int(after.decode("ascii"), 16)]))
+            at = mark + 3
+        elif after.startswith((b"\r", b"\n")):
+            end = data.find(b"\n", mark + 1)
+            at = len(data) if end < 0 else end + 1
+        else:
+            out.append(b"" if after == b"" else b"=")
+            at = mark + 2 if after.startswith(b"=") else mark + 1
+    return b"".join(out)
+
+
 def is_context(text: str) -> bool:
     return text.isspace() or text in ("(", ")", "\\")
 

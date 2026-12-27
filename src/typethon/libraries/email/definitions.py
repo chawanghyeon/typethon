@@ -49,7 +49,7 @@ from typethon.libraries.email.coding.definitions import (
     base64_body,
     body_kind,
     charset_name,
-    unquoted_bytes,
+    unquoted_printable,
 )
 from typethon.libraries.email.folding.definitions import (
     decoded_value,
@@ -184,7 +184,7 @@ class Message:
         coding = "" if given is None else given.strip().lower()
         data = self.ttw__payload_bytes()
         if coding == "quoted-printable":
-            return unquoted_bytes(data.replace(b"=\r\n", b"").replace(b"=\n", b""))
+            return unquoted_printable(data)
         if coding == "base64":
             return unpacked_word("".join(data.decode("latin-1").split()))
         if coding in ("x-uuencode", "uuencode", "uue", "x-uue"):
