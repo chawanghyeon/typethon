@@ -9,7 +9,7 @@ from typethon.diagnostics.errors import FileTop, Fix, Note, Span
 from typethon.middle.bundle import Bundle
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
-from typethon.middle.function_names import INIT, SUPER
+from typethon.middle.function_names import CLASS_METHOD, INIT, SUPER
 from typethon.middle.limits import Limit
 from typethon.middle.types import (
     FLOAT,
@@ -673,6 +673,12 @@ class Func:
     @property
     def receiver(self) -> bool:
         return self.owner is not None and self.decorator != "staticmethod"
+
+    @property
+    def bound_first(self) -> str | None:
+        if CLASS_METHOD in vars(self.node):
+            return "cls"
+        return "self" if self.receiver or self.name.endswith(".__init__") else None
 
     @property
     def generator(self) -> bool:

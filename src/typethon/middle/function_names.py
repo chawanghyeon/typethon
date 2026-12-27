@@ -28,6 +28,7 @@ def field_local(name: str) -> str:
 
 
 SUPER = "$"
+CLASS_METHOD = "class_method"
 
 
 def inherited(name: str, base: str) -> str:

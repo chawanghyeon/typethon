@@ -34,6 +34,7 @@ from typethon.lowering.unpacking import (
     reads_among,
 )
 from typethon.lowering.updates import lower_updates
+from typethon.middle.function_names import CLASS_METHOD
 from typethon.middle.library import Lowering
 from typethon.middle.program import completion
 from typethon.middle.types import BUILTIN_CLASSES
@@ -121,6 +122,7 @@ def lower_methods(module: Module, errors: Diagnostics) -> None:
 def as_static(node: ast.FunctionDef, owner: str) -> None:
     renamed(node.args.args.pop(0).arg, owner).function(node)
     node.decorator_list = [placed(ast.Name("staticmethod", ast.Load()), node.decorator_list[0])]
+    vars(node)[CLASS_METHOD] = True
 
 
 class PowCalls(Transformer):

@@ -239,7 +239,9 @@ class Call:
         return [*self.returned(f"{unused} " if unused else ""), shown, unused, "return o;"]
 
 
-def binding(label: str, named: list[Param], self: int, slots: int, unspelled: tuple[str, ...] = ()) -> list[str]:
+def binding(
+    label: str, named: list[Param], bound: str | None, slots: int, unspelled: tuple[str, ...] = ()
+) -> list[str]:
     names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
     positional = [p for p in positional_params(named) if p.name not in unspelled]
     required = sum(p.default is None for p in positional)
@@ -251,8 +253,8 @@ def binding(label: str, named: list[Param], self: int, slots: int, unspelled: tu
 
     return [
         f"static const char *const names[] = {{{names}}};",
-        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {self}, '
-        f'{len(positional)}, "{"".join(map(letter, named))}"}};',
+        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {int(bound is not None)}, '
+        f'{len(positional)}, "{"".join(map(letter, named))}", "{bound or ""}"}};',
         f"PyObject *given[{max(slots, 1)}];",
     ]
 
@@ -364,7 +366,7 @@ def lent_result(body: Body) -> str:
 def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None) -> str:
     entry = entry or called_by_name(func)
     n, self, lead = len(func.params), int(func.receiver), len(entry.lead)
-    counted = int(func.receiver or func.name.endswith(".__init__"))
+    counted = func.bound_first
     refs = [d.ref is not None for d in body.locals[lead + 1 : lead + n + 1]]
     held = [
         lends(p, ref) and not (entry.by_value and k < self)

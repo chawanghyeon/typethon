@@ -118,3 +118,35 @@ TOO_MANY = [
 def test_too_many_positional_arguments_are_counted_beside_the_keyword_only_ones(tmp_path: Path) -> None:
     got, want = both(tmp_path, KEYWORD_ONLY, reported(TOO_MANY))
     assert got == want
+
+
+CLASS_METHODS = """class Account:
+    def __init__(self, owner: str, balance: int) -> None:
+        self.owner: str = owner
+        self.balance: int = balance
+
+    @classmethod
+    def opened(cls, owner: str) -> "Account":
+        return cls(owner, 5)
+
+    @classmethod
+    def rich(cls, owner: str, by: int = 100) -> "Account":
+        return cls(owner, by)
+
+    @staticmethod
+    def fee(n: int) -> int:
+        return n // 10
+"""
+WRONG_COUNTS = [
+    "mod.Account.opened('a', 'b')",
+    "mod.Account.opened()",
+    "mod.Account.opened('a', cls=1)",
+    "mod.Account.rich('a', 1, 2)",
+    "mod.Account('x', 1).opened('a', 'b')",
+    "mod.Account.fee(1, 2)",
+]
+
+
+def test_a_class_method_counts_its_class_among_the_arguments(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CLASS_METHODS, reported(WRONG_COUNTS))
+    assert got == want

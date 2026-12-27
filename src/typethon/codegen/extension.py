@@ -298,7 +298,7 @@ def constructor(cls: Class, t: ClassT, head: str) -> str:
         "\n    ".join(
             [
                 head,
-                *binding(label, params, 1, len(params)),
+                *binding(label, params, "self", len(params)),
                 bound_by_dict(0),
                 *converted,
                 f"tt_py_object *o = tt_py_alloc(type, sizeof(tt_py_{m}));",

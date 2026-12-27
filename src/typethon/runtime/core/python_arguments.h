@@ -4,7 +4,7 @@ typedef struct {
     const char *fn;
     const char *const *names;
     Py_ssize_t n, required, self, positional;
-    const char *kinds;
+    const char *kinds, *bound;
 } tt_py_sig;
 
 static Py_ssize_t tt_py_packed(const tt_py_sig *sig, char kind) {
@@ -82,8 +82,8 @@ static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, 
     }
     Py_ssize_t i = tt_py_index(sig, key);
     Py_ssize_t named = tt_py_packed(sig, '&');
-    if (sig->self && tt_py_name_is(key, "self")) {
-        PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument 'self'", sig->fn);
+    if (sig->self && tt_py_name_is(key, sig->bound)) {
+        PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument '%s'", sig->fn, sig->bound);
         return 0;
     }
     if (i < 0 && named >= 0) return PyDict_SetItem(given[named], key, value) == 0;
