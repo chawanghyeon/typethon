@@ -1,4 +1,8 @@
-static tt_JsonTree tt_py_json_constant(tt_str text) { return tt_tree_of(&text, 0); }
+static tt_JsonTree tt_py_json_constant(tt_str text) {
+    tt_JsonTree made = tt_tree_of(&text, 0);
+    tt_drop_str(&text);
+    return made;
+}
 
 static bool tt_py_is_json(PyObject *o) {
     bool number = PyBool_Check(o) || PyLong_Check(o) || PyFloat_Check(o);

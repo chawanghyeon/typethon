@@ -75,6 +75,42 @@ for held in (Item, Sub, Item(), Sub(3)):
     print(held.LIMITS, held.KIND, held.TEXT, held.BIG, held.RAW)
 print(Sub.EXTRA, Sub(2).EXTRA, Item().limit(), Sub(1).limit(), Item(), Sub(3), Failed.CODE)
 """
+MIXED_DEFAULTS = """from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class Plan:
+    name: str
+    steps: tuple[int, ...] = (1, 2)
+    tags: tuple[str, ...] = ()
+    size: int | str = "small"
+    ratio: float | str | None = 1.5
+
+
+def total(xs: tuple[int, ...] = (1, 2, 3), scale: int = 1) -> int:
+    return sum(xs) * scale
+
+
+def joined(words: tuple[str, ...] = ("a", "bc"), pairs: tuple[tuple[int, str], ...] = ((1, "x"), (2, "y"))) -> str:
+    return "-".join(words) + str(pairs)
+
+
+def shown(x: int | str = 3, y: str | float = "why", z: int | str | None = None, w: int | list[int] = []) -> str:
+    return f"{x!r} {y!r} {z!r} {w!r}"
+
+
+def held(x: Any = [], y: Any = {}, z: Any = "z") -> str:
+    return f"{x} {y} {z}"
+"""
+MIXED_DEFAULTS_CALLER = """import mod
+for _ in range(3):
+    print(mod.total(), mod.total(scale=2), mod.total((5, 6)), mod.joined(), mod.joined(("z",)))
+    print(mod.shown(), mod.shown("x"), mod.shown(y=0.5), mod.shown(z="z"), mod.shown(z=4, w=5), mod.shown(w=[1]))
+    print(mod.held(), mod.held(1), mod.held(y=[2]))
+print(mod.Plan("a"), mod.Plan("b", tags=("x",)), mod.Plan("c", (9,), size=3, ratio=None))
+print(mod.Plan("d") == mod.Plan("d", (1, 2), (), "small", 1.5))
+"""
 SAME_NAMES = {
     "src/v/__init__.py": "",
     "src/v/ids.py": """from typing import NewType
@@ -114,7 +150,10 @@ print(pickle.loads(pickle.dumps(rows.row(4))), typing.get_type_hints(rows.Row)["
 """
 
 
-@pytest.mark.parametrize("module, caller", [(NEW_TYPES, NEW_TYPES_CALLER), (CONSTANTS, CONSTANTS_CALLER)])
+@pytest.mark.parametrize(
+    "module, caller",
+    [(NEW_TYPES, NEW_TYPES_CALLER), (CONSTANTS, CONSTANTS_CALLER), (MIXED_DEFAULTS, MIXED_DEFAULTS_CALLER)],
+)
 def test_defaults_and_class_constants_are_the_values_cpython_has(tmp_path: Path, module: str, caller: str) -> None:
     got, want = both(tmp_path, module, caller)
     assert got == want

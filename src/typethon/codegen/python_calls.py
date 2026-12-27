@@ -12,6 +12,7 @@ from typethon.codegen.exports import (
     outside_name,
     plain_value,
     twin_of,
+    written_class,
 )
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
@@ -34,12 +35,15 @@ from typethon.middle.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
+    VarTupleT,
     runtime_class,
+    union_member,
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import empty_table
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import blank, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.statements import python_doc, written_doc
 
@@ -81,20 +85,30 @@ def snapshot(p: Param, k: int) -> str:
     return f"tt_py_items_of(given[{k}])"
 
 
-def default_value(t: Type, value: ast.expr) -> str:
-    if empty_table(value) and not isinstance(t, OptT):
-        return zero(t)
-    if isinstance(t, OptT):
-        empty = is_none(value)
-        return f"({ctype(t)}){{0}}" if empty else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"
+def tuple_default(t: Type, value: ast.Tuple) -> str:
     if isinstance(t, TupleT):
-        assert isinstance(value, ast.Tuple)
         items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))
         return f"({ctype(t)}){{{items}}}"
-    assert isinstance(value, ast.Constant)
+    assert isinstance(t, VarTupleT)
+    items = ", ".join(default_value(t.elem, v) for v in value.elts)
+    return f"tt_listed_{mangle(t)}(({ctype(t.elem)}[]){{{items}}}, {len(value.elts)})"
+
+
+def default_value(t: Type, value: ast.expr) -> str:
+    if isinstance(t, OptT):
+        return zero(t) if is_none(value) else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"
+    if isinstance(t, UnionT):
+        i = union_member(t, written_class(value))
+        assert i is not None
+        return f"({ctype(t)}){{{i}, .m{i} = {default_value(t.members[i], value)}}}"
     if t == JSONV:
-        text = constant(json.dumps(value.value, ensure_ascii=False))
+        text = constant(json.dumps(ast.literal_eval(value), ensure_ascii=False))
         return f"({ctype(t)}){JSON_TWIN.literal.format(text=text)}"
+    if empty_table(value) or blank(value):
+        return zero(t)
+    if isinstance(value, ast.Tuple):
+        return tuple_default(t, value)
+    assert isinstance(value, ast.Constant)
     return number_constant(t, value.value)
 
 

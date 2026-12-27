@@ -44,18 +44,22 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     components,
     held_function,
     immutable,
     made_of,
+    member_for,
     refinements,
     show,
 )
 from typethon.syntax.calls import called_name, empty_table
+from typethon.syntax.expressions import blank, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.walk import Transformer, copied
 
 MIRRORED = (INT, BOOL)
+WRITTEN: dict[type, str] = {ast.Tuple: "tuple", ast.List: "list", ast.Dict: "dict"}
 RUNS = "give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`"
 
 
@@ -255,12 +259,29 @@ def given_default(p: Param) -> ast.expr | None:
     return p.default and plain_value(p.default, [p.type])
 
 
-def constant_default(e: ast.expr) -> bool:
-    return (
-        isinstance(e, ast.Constant)
-        or empty_table(e)
-        or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
-    )
+def written_class(value: ast.expr) -> str:
+    return type(value.value).__name__ if isinstance(value, ast.Constant) else WRITTEN.get(type(value), "set")
+
+
+def json_default(e: ast.expr) -> bool:
+    if isinstance(e, ast.Constant):
+        return not isinstance(e.value, bytes)
+    return isinstance(e, ast.List | ast.Dict) and blank(e)
+
+
+def constant_items(t: Type, e: ast.Tuple) -> bool:
+    held = member_for("tuple", t)
+    assert held is not None
+    kinds = [held.elem] * len(e.elts) if isinstance(held, VarTupleT) else components(held)
+    return all(map(constant_default, kinds, e.elts))
+
+
+def constant_default(t: Type, e: ast.expr) -> bool:
+    if t == JSONV:
+        return json_default(e)
+    if not is_none(e) and member_for(written_class(e), t) is None:
+        return False
+    return isinstance(e, ast.Constant) or empty_table(e) or (isinstance(e, ast.Tuple) and constant_items(t, e))
 
 
 def kept_outside(t: Type) -> tuple[str, str] | None:
@@ -301,7 +322,8 @@ def signature_types(f: Func) -> list[Type]:
     require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
     given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
     reject_function_given(given, f.node, f"`{f.name}`")
-    built = next((p.name for p in f.params if (e := given_default(p)) is not None and not constant_default(e)), None)
+    defaults = [(p, given_default(p)) for p in f.params]
+    built = next((p.name for p, e in defaults if e is not None and not constant_default(p.type, e)), None)
     if built is not None:
         raise error_at(
             f.node,

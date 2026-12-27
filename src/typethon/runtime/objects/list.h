@@ -6,6 +6,12 @@ static $ct tt_new_$m(int64_t cap) {
     l.data = cap ? tt_alloc((size_t)tt_size(0, cap, sizeof($e))) : NULL;
     return l;
 }
+static $ct tt_listed_$m(const $e *items, int64_t n) {
+    $ct l = tt_new_$m(n);
+    memcpy(l.data, items, sizeof(*items) * (size_t)n);
+    l.len = n;
+    return l;
+}
 static $e *tt_block_$m($ct *l) { return l->cap < 0 ? l->data - tt_front(l->cap) : l->data; }
 static void tt_settle_$m($ct *l) {
     $e *block = tt_block_$m(l);
