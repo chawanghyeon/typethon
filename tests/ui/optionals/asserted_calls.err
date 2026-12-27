@@ -12,7 +12,7 @@ error[optional-value]: this value is re.Match | None
    |                  ^^^^^^^^^^
    = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
-error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str | None
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str
   --> asserted_calls.py:22:12
    |
 22 |     return ch in "uU"

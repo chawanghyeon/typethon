@@ -38,6 +38,7 @@ from typethon.middle.types import (
     parts_of,
     plain,
     present,
+    required_type,
     shared_items,
     show,
     wrapped_by,
@@ -503,7 +504,7 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
     elif item is not None:
         left = held_value(cx, e.left, left, item)
-    if isinstance(left, OptT) and contains(right, left.inner):
+    if isinstance(left, OptT) and right not in TEXTS and contains(right, left.inner):
         return tested_first(cx, e, e.left, negate)
     if not contains(right, left):
         of_left = isinstance(left, OptT) and not isinstance(e.left, ast.Constant)
@@ -624,12 +625,13 @@ def operand_pair(cx: FnCtxt, left: ast.expr, right: ast.expr, searched: bool = F
         known = searched or isinstance(hint, VarTupleT)
         return cx.enter.expr(cx, left, hint if known else None, Mode.READ), right_type
     left_type = cx.enter.expr(cx, left, None, Mode.READ)
+    text = plain(required_type(left_type)) if searched else None
     cx.hinted.add(right)
     read_as_base(cx, [right])
-    right_type = cx.enter.expr(cx, right, plain(left_type), Mode.READ)
+    right_type = cx.enter.expr(cx, right, text if text in TEXTS else plain(left_type), Mode.READ)
     if right_type == JSONV and any_held(cx, left) is not None:
         left_type = cx.enter.expr(cx, left, right_type, Mode.READ)
-    if wrapped_by(left_type, right_type):
+    if not searched and wrapped_by(left_type, right_type):
         left_type = cx.enter.coerce(cx, left, left_type, right_type, Mode.READ)
     return held_value(cx, left, left_type, right_type), held_value(cx, right, right_type, left_type)
 

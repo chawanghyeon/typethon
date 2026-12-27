@@ -1,0 +1,22 @@
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str
+ --> none_sought_in_text.py:2:12
+  |
+2 |     return part in text
+  |            ^^^^^^^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got bytes | None in bytes
+ --> none_sought_in_text.py:6:12
+  |
+6 |     return part not in data[0]
+  |            ^^^^^^^^^^^^^^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str in str | None
+  --> none_sought_in_text.py:14:12
+   |
+14 |     return part in text
+   |            ^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+3 errors

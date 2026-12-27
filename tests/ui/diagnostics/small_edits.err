@@ -33,7 +33,7 @@ error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CP
    |             ^^^^
    = help: give the start: `0.0` (unsafe fix)
 
-error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str | None
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str in str | None
   --> small_edits.py:27:13
    |
 27 |     found = "@" in x
