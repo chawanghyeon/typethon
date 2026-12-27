@@ -32,7 +32,16 @@ from typethon.resolve.package_files import Folders, write_package_files
 from typethon.resolve.package_reads import Location, PackageReads, key_of, package_of
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.packages import load_packages
-from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
+from typethon.resolve.project_rename import (
+    Binding,
+    Names,
+    Renamer,
+    Unit,
+    names_loading,
+    own_name,
+    replaced_builtins,
+    unused,
+)
 from typethon.resolve.quiet_files import QuietFile, Reach
 from typethon.resolve.rebound import FUNCTIONS, keep_as_imported, keep_import, keep_stated, rebound_names
 from typethon.shipped import shipped_with
@@ -406,7 +415,13 @@ class Loader:
     def emit(self, unit: Unit, node: ast.stmt) -> None:
         self.emitted.append((unit, node))
 
+    def pass_names(self, unit: Unit, node: ast.stmt) -> None:
+        for name in sorted(names_loading([node]) - unit.namespace.keys() - unit.outside):
+            self.define(unit, name, node, False)
+            unit.passing.add(name)
+
     def stmt_Other(self, unit: Unit, node: ast.stmt) -> None:
+        self.pass_names(unit, node)
         self.emit(unit, node)
 
     def clashes(self, unit: Unit, name: str, bound: Binding) -> bool:
@@ -425,6 +440,7 @@ class Loader:
         if self.clashes(unit, name, own):
             raise already_named(node, name, "definition")
         unit.namespace[name] = own
+        unit.passing.discard(name)
         if name not in unit.defs:
             unit.defs.append(name)
             unit.nodes[name] = node
@@ -458,11 +474,13 @@ class Loader:
 
     def stmt_If(self, unit: Unit, node: ast.If) -> None:
         if is_main_guard(node):
-            self.guard = (unit, node) if unit.root else self.guard
+            if unit.root:
+                self.pass_names(unit, node)
+                self.guard = (unit, node)
         elif is_type_checking(node.test):
             self.type_checking(unit, node)
         else:
-            self.emit(unit, node)
+            self.stmt_Other(unit, node)
 
     def type_checking(self, unit: Unit, node: ast.If) -> None:
         if (CHECKING if isinstance(node.test, ast.Name) else "typing") not in unit.imported:
@@ -586,10 +604,18 @@ class Loader:
             )
         return error_at(node, Code.UNRESOLVED_IMPORT, f"`{module.key}` has no name `{name}` to import")
 
+    def brings(self, unit: Unit, module: Unit, name: str) -> bool:
+        if name not in module.passing:
+            return True
+        wanted = name in WORDS.findall(unit.text) or not self.clashes(unit, name, module.namespace[name])
+        return wanted and name not in names_loading(unit.tree.body)
+
     def star(self, unit: Unit, module: Unit, node: ast.ImportFrom, typing: bool) -> None:
-        names = module.exports if module.exports is not None else [n for n in module.namespace if public(n)]
+        given = [n for n in module.namespace if public(n) and self.brings(unit, module, n)]
+        names = given if module.exports is None else module.exports
         for name in names:
             self.take(unit, module, Imported(node, ast.alias(name)), typing)
+        unit.passing |= module.passing.intersection(given if module.exports is None else ())
 
     def finish_imports(self) -> None:
         self.calling = True

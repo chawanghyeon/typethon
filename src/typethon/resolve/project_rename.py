@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import TypeVar
+from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, import_fix
@@ -37,6 +37,7 @@ N = TypeVar("N", bound=ast.AST)
 DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 WRITTEN_TYPES = (int, float, complex, bool, str, bytes, bytearray, list, dict, set, frozenset, tuple, object, type)
 HIDING = (Bound.STORED, Bound.DELETED, Bound.CAUGHT, Bound.CAPTURED, Bound.DEFINED)
+LOADING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.CAPTURED)
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class Unit:
     late_keys: set[str] = field(default_factory=set)
     rebound: dict[str, str] = field(default_factory=dict)
     taken: list[tuple[ast.stmt, Binding]] = field(default_factory=list)
+    passing: set[str] = field(default_factory=set)
 
     @property
     def held(self) -> set[str]:
@@ -127,6 +129,13 @@ def names_given(node: ast.stmt) -> set[str]:
     if isinstance(node, ast.AnnAssign) and node.value is None:
         return set()
     return {*names_defined(node), *names_bound_otherwise(node)}
+
+
+def names_loading(body: list[ast.stmt]) -> set[str]:
+    top = ast.Module(body, [])
+    added = {n.target for n in own_nodes(top) if isinstance(n, ast.AugAssign)}
+    scope = scope_table(top)
+    return {name for name in scope.names(*LOADING) if not added.issuperset(scope.sites[name])}
 
 
 def read_at_once(node: ast.AST) -> Iterator[str]:
@@ -434,6 +443,21 @@ class Renamer(ComprehensionScopes):
         return node
 
     visit_AsyncFunctionDef = visit_FunctionDef
+
+    def is_top(self, name: str | None) -> TypeGuard[str]:
+        return name is not None and (self.unit.key, name) in self.names.internal and not self.visible(name)
+
+    def caught(self, node: ast.ExceptHandler | ast.MatchAs | ast.MatchStar) -> ast.AST:
+        if self.is_top(node.name):
+            node.name = self.top_name(node.name)
+        return self.generic_visit(node)
+
+    visit_ExceptHandler = visit_MatchAs = visit_MatchStar = caught
+
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> ast.AST:
+        if self.is_top(node.rest):
+            node.rest = self.top_name(node.rest)
+        return self.generic_visit(node)
 
     def visit_Global(self, node: ast.Global) -> ast.Global:
         node.names = [self.top_name(name) for name in node.names]
