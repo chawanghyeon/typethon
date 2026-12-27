@@ -17,6 +17,7 @@ from typing import TypeVar
 
 from typethon.codegen.bundle_extension import bundle_source, loader_source
 from typethon.codegen.bundle_stubs import bundle_stubs
+from typethon.codegen.callables import boxed_closures
 from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import Crossing, exported
 from typethon.codegen.extension import extension_source
@@ -189,7 +190,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
-    prog.written, prog.docs = written, docs
+    prog.written, prog.docs, prog.files = written, docs, errors.tops
     prog.kept = dict(given.kept)
     prog.serves, prog.imported = serving, not executable
     prog.stored = stores.found
@@ -246,7 +247,8 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
         check_borrows(bodies, whole, errors)
         bodies = [body for body in bodies if body.name in prog.funcs]
         if not project.executable and not errors.found:
-            check_unlisted(prog, bodies, Crossing(prog, exported(prog), errors), errors)
+            crossing = Crossing(prog, exported(prog), errors, boxed_closures(bodies))
+            check_unlisted(prog, bodies, crossing, errors)
         errors.finish()
     return prog, bodies
 

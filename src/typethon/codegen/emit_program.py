@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from functools import partial
 
@@ -40,6 +40,7 @@ from typethon.middle.types import (
     EXCEPTION,
     STR,
     ClassT,
+    ClosureT,
     CoroT,
     DictT,
     EnumT,
@@ -199,6 +200,7 @@ class Glue:
     lines: list[str]
     guards: dict[str, str]
     lent: dict[int, int]
+    shown: Set[ClosureT] = frozenset()
 
 
 def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue | None = None) -> CProgram:
@@ -270,7 +272,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     tail = main_function(prog, bodies, libraries) if glue is None else [*glue.lines, *late_functions(emitters)]
     guarded = [e.guarded(held.guards[e.body.name]) for e in emitters if e.inside]
     statics = module_values(prog, bodies)
-    closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]
+    closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies, held.shown)]
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
         [*top, *out, *unicode, *statics, *models, *functions, *closures, *tail],

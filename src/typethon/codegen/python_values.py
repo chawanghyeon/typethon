@@ -109,12 +109,15 @@ def object_to_python(t: ClassT) -> str:
     )
 
 
+SHOWN = "return (*v)->origin ? Py_NewRef((PyObject *)(*v)->origin) : (PyObject *)(*v)->shown(*v);"
+
+
 def to_python_body(t: Type) -> str:
     twin = twin_of(t)
     if twin is not None:
         return twin_to_python(t, twin)
     if isinstance(t, ClassT | BoxFnT):
-        return "return tt_py_function((*v)->origin);" if isinstance(t, BoxFnT) else object_to_python(t)
+        return SHOWN if isinstance(t, BoxFnT) else object_to_python(t)
     return holder_to_python(t)
 
 
@@ -345,7 +348,7 @@ def object_from_python(t: ClassT) -> str:
 def function_from_python(t: FnT | BoxFnT) -> str:
     q = "" if isinstance(t, FnT) else block_type(t)
     lent = f"*out = ({local_type(t)}){{{{tt_py_call_{crossing_name(t)}}}, o}};"
-    held = f"({q}){{{{tt_py_call_{crossing_name(t)}}}, 1, tt_py_free_{crossing_name(t)}, Py_NewRef(o)}}"
+    held = f"({q}){{{{tt_py_call_{crossing_name(t)}}}, 1, tt_py_free_{crossing_name(t)}, Py_NewRef(o), NULL}}"
     kept = f"{q} *b = tt_alloc(sizeof({q})); *b = {held}; *out = b;"
     wrong = f"return tt_py_wrong(at, {c_string(outside_name(t))[0]}, o);"
     return f"if (!{admits(t, 'o')}) {wrong} {kept if q else lent} return 1;"

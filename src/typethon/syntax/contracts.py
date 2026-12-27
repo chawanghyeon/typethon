@@ -1,7 +1,7 @@
 import ast
 
 from typethon.syntax.annotation_parts import annotated_parts, unquoted
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import Transformer, walk
 
 INOUT = "inout"
 OWN = "own"
@@ -34,6 +34,16 @@ def take_result_contracts(tree: ast.AST) -> None:
             written, held = contract_named(unquoted(node.returns), (BORROW,))
             if written is not None:
                 node.returns, node.type_comment = held, BORROW
+
+
+class WithoutContracts(Transformer):
+    def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
+        written, held = contract_named(node, CONTRACTS)
+        return self.generic_visit(node) if written is None else self.visit(held)
+
+
+def without_contracts(node: ast.AST) -> ast.AST:
+    return WithoutContracts().visit(node)
 
 
 def hand_on_borrow(function: ast.FunctionDef, wrapper: ast.FunctionDef) -> None:

@@ -1,0 +1,22 @@
+error[readonly-parameter]: this keeps `f`, which the caller only lends
+ --> module_package_function.py:7:28
+  |
+7 |     n: int = tinypkg.apply(f, 1)
+  |                            ^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> module_package_function.py:12:28
+   |
+12 |     n: int = tinypkg.apply(lambda x: x + 1, 1)
+   |                            ^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+error[unresolved-attribute]: `Box` has no field `plus`
+  --> module_package_function.py:26:28
+   |
+26 |     n: int = tinypkg.apply(box.plus, 2)
+   |                            ^^^^^^^^
+   = help: `plus` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`
+
+3 errors

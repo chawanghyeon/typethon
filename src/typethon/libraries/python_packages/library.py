@@ -1,6 +1,6 @@
 from typethon.libraries.python_packages.calls import caught as taken_as
-from typethon.libraries.python_packages.calls import leaving, loading, step
-from typethon.libraries.python_packages.emit import OPERATIONS, called_as, caught, emitter
+from typethon.libraries.python_packages.calls import class_given, leaving, loading, step
+from typethon.libraries.python_packages.emit import OPERATIONS, called_as, caught, class_object, emitter
 from typethon.libraries.python_packages.forms import write_forms
 from typethon.libraries.python_packages.objects import HEADER, NAME, OBJECT
 from typethon.libraries.python_packages.told import told
@@ -17,6 +17,7 @@ LIBRARY = Library(
     "python_packages",
     derived={
         f"{NAME}_caught": Derived(caught, taken_as),
+        f"{NAME}_class": Derived(class_object, class_given),
         **{
             f"{NAME}_{kind}": Derived(emitter(kind), step(kind, first), leaves=True)
             for kind, (first, _) in OPERATIONS.items()

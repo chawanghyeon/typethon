@@ -91,8 +91,11 @@ whose callable leads back to it is freed when nothing else refers to it: a gener
 then the callable of each object is replaced by `None`. A callable that two values of the module share, as a copy of an object
 holds it, is left to its counts. Two fields are equal when they hold the same object, the
 same method of one object, or the same builtin method of one. An `==` that the class of a callable defines is not called. A function of the
-module itself does not cross: a function that returns a `Callable` is rejected, and reading a field that holds one raises
-`TypeError`.
+module that Python is given, as a result, in a field or as an argument of a callable, is a Python function with the signature,
+defaults, annotations and docstring of the source, so `inspect.signature` and `typing.get_type_hints` answer as for the `.py` file.
+The same function is the same object each time, and a function that reads variables of the one around it keeps them until Python
+lets go of it. One that changes such a variable gets `RuntimeError: Already borrowed` when it is called again while it runs. A bound
+method, a class or a builtin given where a `Callable[...]` stands is shown with the parameters of that `Callable`.
 
 A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
 through maturin:
@@ -366,4 +369,10 @@ def ports(text: str) -> dict[str, int]:
   class and that the calling function tests, and for what a library keeps, as the handlers of `logging`.
 - A thread that a package started runs while the module waits, as in `time.sleep`, and while Python code runs. It stands still during
   a loop of the module.
-- An argument `*xs` or `**d`, and a function as an argument, are refused.
+- **A function of the module may be given to a package**, as `signal.connect(on_save)`: a `def`, a nested one, a lambda without
+  parameters, a class or a builtin. The package sees the signature, defaults, annotations and docstring of the source, and the same
+  object each time. It may call the function from another thread, and an exception goes through the package unchanged. A function
+  that the caller only lends, as a parameter `f: Callable[[int], int]`, needs `own[...]`, because the package may keep it. A lambda with
+  parameters, a generator function and a bound method are refused: write a `def`, or give the method a name with its type,
+  `add: Callable[[int], int] = box.add`.
+- An argument `*xs` or `**d` is refused.

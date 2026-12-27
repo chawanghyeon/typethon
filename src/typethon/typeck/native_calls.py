@@ -9,7 +9,20 @@ from typethon.middle.limits import Limit
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.special import generated_from_fields
-from typethon.middle.types import BOOL, INT, JSONV, Mode, OpaqueT, ParamT, Type, of_any_length, parted, parts_of, show
+from typethon.middle.types import (
+    BOOL,
+    INT,
+    JSONV,
+    FnT,
+    Mode,
+    OpaqueT,
+    ParamT,
+    Type,
+    of_any_length,
+    parted,
+    parts_of,
+    show,
+)
 from typethon.syntax.calls import calls_hidden
 from typethon.syntax.expressions import access_path, dotted_name, int_literal
 from typethon.syntax.new_nodes import loaded
@@ -145,8 +158,16 @@ class LibrarySite:
     def is_function(self, name: str) -> bool:
         return name in self.cx.funcs
 
+    def is_lent_function(self, name: str) -> bool:
+        found = self.cx.current().vars.get(name)
+        return found is not None and isinstance(found.type, FnT)
+
     def named_class(self, e: ast.expr) -> str | None:
         return e.id if isinstance(e, ast.Name) and e.id in self.cx.classes and not self.local(e.id) else None
+
+    def names_type(self, e: ast.Name) -> bool:
+        cx = self.cx
+        return any(e.id in table for table in (cx.classes, cx.record_nodes, cx.enums)) and not self.local(e.id)
 
     def dataclass_fields(self, name: str) -> Mapping[str, Type] | None:
         found = self.cx.classes.get(name)

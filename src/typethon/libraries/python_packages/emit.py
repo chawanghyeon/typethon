@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from hashlib import blake2b
 
-from typethon.codegen.c_names import ctype
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.callables import argument_type, returned
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.python_functions import read_result
@@ -10,7 +10,7 @@ from typethon.codegen.values import drop, zero
 from typethon.libraries.python_packages.calls import Given
 from typethon.libraries.python_packages.objects import HEADER, NAME, OBJECT
 from typethon.middle.library import CText, DerivedCall
-from typethon.middle.types import NONE, Mode, Type, is_copy
+from typethon.middle.types import NONE, Mode, NamedT, Type, is_copy
 
 Operation = Callable[[int, int], str]
 Emitter = Callable[[DerivedCall], CText]
@@ -113,6 +113,14 @@ def caught(call: DerivedCall) -> CText:
     parts = zip(call.args, call.words, strict=True)
     tests = [f"tt_package_caught({root}, {c_string(path)[0]})" for root, path in parts]
     return CText(" || ".join(tests), includes=(HEADER,))
+
+
+def class_object(call: DerivedCall) -> CText:
+    held = call.named[0]
+    record = isinstance(held, NamedT)
+    name = f"tt_py_{'record' if record else 'type'}_{mangle(held)}"
+    declared = f"static {'PyObject' if record else 'PyTypeObject'} *{name};"
+    return CText(f"({ctype(OBJECT)}){{Py_NewRef((PyObject *){name})}}", (declared,), (HEADER,))
 
 
 def called_as(function: str) -> Emitter:

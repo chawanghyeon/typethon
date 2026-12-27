@@ -166,6 +166,7 @@ layers = [
     "unlisted",
     "python_errors",
     "raised_classes",
+    "python_shells",
     "shelves",
     "outside_objects",
     "special_slots",

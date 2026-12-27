@@ -420,14 +420,107 @@ class Table:
 """
 
 
-def test_a_function_of_the_module_kept_in_a_field_is_refused_when_python_reads_it(tmp_path: Path) -> None:
-    calls = ["print(mod.Table().names())", "mod.Table().rules", "mod.stop('enough')"]
+def test_python_reads_a_function_of_the_module_kept_in_a_field(tmp_path: Path) -> None:
+    calls = ["print(mod.Table().names())", "print(mod.Table().rules['double'](21))", "mod.stop('enough')"]
     text = module_output(HELD, reported(calls), tmp_path)
     assert text.splitlines() == [
         "['double']",
-        "TypeError Python cannot be given a function of the module yet; call it inside the module",
+        "42",
         "_Stop enough",
     ]
+
+
+GIVEN = """from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Annotated
+
+from typethon import own
+
+Size = Annotated[int, "size"]
+LIMIT: int = 10
+
+
+def adder(n: int) -> Callable[[int], int]:
+    def add(x: int) -> int:
+        '''Adds the number.'''
+        return x + n
+
+    return add
+
+
+def scaled(size: Size, by: int = LIMIT) -> int:
+    \"\"\"Scales.\"\"\"
+    return size * by
+
+
+def table() -> dict[str, Callable[[int, int], int]]:
+    return {"scaled": scaled}
+
+
+def counter() -> Callable[[], int]:
+    seen: list[int] = []
+
+    def step() -> int:
+        seen.append(len(seen))
+        return len(seen)
+
+    return step
+
+
+def registered(hook: Callable[[Callable[[int], int]], int]) -> int:
+    return hook(lambda n: n + 1)
+
+
+def again(f: own[Callable[[int], int]]) -> Callable[[int], int]:
+    return f
+
+
+class Holder:
+    def __init__(self, f: own[Callable[[int], int]]) -> None:
+        self.f: Callable[[int], int] = f
+
+
+def held() -> Holder:
+    return Holder(adder(5))
+"""
+
+
+def test_python_calls_the_functions_a_module_gives(tmp_path: Path) -> None:
+    calls = """import gc
+import inspect
+import typing
+import weakref
+
+import mod
+
+add = mod.adder(3)
+print(add(4), add(x=5), add.__name__, add.__qualname__, add.__doc__, inspect.signature(add), add.__module__)
+given = mod.table()["scaled"]
+print(given is mod.scaled, given(3), given(3, by=2), inspect.signature(given), given.__doc__)
+print(typing.get_type_hints(given, include_extras=True))
+step = mod.counter()
+print(step(), step(), mod.counter()())
+print(mod.registered(lambda f: f(1) + f(2)))
+print(mod.again(add) is add, mod.again(add)(1))
+holder = mod.held()
+print(holder.f(1), holder.f is holder.f)
+kept = holder.f
+del holder
+gc.collect()
+print(kept(2))
+for bad in (lambda: add(), lambda: add("a"), lambda: add(1, 2)):
+    try:
+        bad()
+    except TypeError as e:
+        print(type(e).__name__)
+gone = weakref.ref(step)
+del step
+gc.collect()
+print(gone())
+"""
+    got, want = both(tmp_path, GIVEN, calls)
+    assert got == want
 
 
 def test_the_stub_of_a_module_that_takes_callables_names_their_types() -> None:

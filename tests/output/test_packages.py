@@ -116,6 +116,52 @@ def test_calls_leave_no_object_behind(tmp_path: Path) -> None:
     assert sanitized_lines(STRICT, caller, tmp_path)[-1] == "True"
 
 
+HANDED = """from collections.abc import Callable
+
+import tinypkg
+
+
+def counter() -> Callable[[], int]:
+    seen: list[int] = []
+
+    def up() -> int:
+        seen.append(1)
+        return len(seen)
+
+    return up
+
+
+def adder(text: str) -> Callable[[str], str]:
+    return lambda more: text + more
+
+
+def kept(times: int) -> int:
+    total = 0
+    for _ in range(times):
+        up = counter()
+        tinypkg.apply(up)
+        total += up()
+        same: bool = tinypkg.same(up, up)
+        total += int(same)
+    return total
+"""
+
+
+def test_functions_given_away_are_freed(tmp_path: Path) -> None:
+    caller = (
+        f"{CALLER.replace('told(mod.main)', '')}\n"
+        "import gc\n"
+        "def run(n):\n"
+        "    mod.kept(n)\n"
+        "    for _ in range(n):\n"
+        "        add = mod.adder('a'); add.me = add; add('b')\n"
+        "    del add; gc.collect()\n"
+        "run(10); before = sys.getallocatedblocks()\n"
+        "run(500); print(sys.getallocatedblocks() - before < 50, mod.kept(3))\n"
+    )
+    assert sanitized_lines(HANDED, caller, tmp_path)[-1] == "True 9"
+
+
 BACK = """from collections.abc import Iterator
 
 import tinypkg

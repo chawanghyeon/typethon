@@ -122,7 +122,7 @@ def bundle_init(given: Given) -> list[str]:
         *first_steps(given.name, prog, given.crossing),
         f"if (!m || !tt_py_modules_made(tt_py_files, {len(files)}) || "
         f"{things_made(prog, given.crossing, given.funcs, shelf)}"
-        f"{making}{''.join(f' || !{call}' for call in shown)}) {{ Py_XDECREF(m); return NULL; }}",
+        f"{making}{given.shells(shelf)}{''.join(f' || !{call}' for call in shown)}) {{ Py_XDECREF(m); return NULL; }}",
         *loaded_first(given),
         "return made = Py_NewRef(m); }",
     ]

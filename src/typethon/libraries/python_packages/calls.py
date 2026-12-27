@@ -1,4 +1,5 @@
 import ast
+import builtins
 from enum import StrEnum
 
 from typethon.diagnostics.codes import Code
@@ -6,7 +7,21 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.python_packages.objects import NAME, OBJECT
 from typethon.middle.library import CallCheck, Site
 from typethon.middle.natives import PREFIX
-from typethon.middle.types import BOOL, NONE, CoroT, IterT, Mode, OpaqueT, ParamT, Type, components, immutable
+from typethon.middle.program import FunctionValue
+from typethon.middle.types import (
+    BOOL,
+    NONE,
+    ClassT,
+    CoroT,
+    IterT,
+    Mode,
+    NamedT,
+    OpaqueT,
+    ParamT,
+    Type,
+    components,
+    immutable,
+)
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import dict_entries
 from typethon.syntax.imports import Imported
@@ -54,6 +69,32 @@ def result_type(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return expected
 
 
+def names_builtin(site: Site, a: ast.expr) -> bool:
+    if not isinstance(a, ast.Name) or not callable(getattr(builtins, a.id, None)):
+        return False
+    return not (site.local(a.id) or site.is_function(a.id) or site.names_type(a))
+
+
+def as_object(site: Site, a: ast.expr) -> ast.expr:
+    if isinstance(a, ast.Name) and site.names_type(a):
+        return called(f"{PREFIX}{NAME}_class", [a], a)
+    if isinstance(a, ast.Name) and names_builtin(site, a):
+        return called(f"{PREFIX}{NAME}_member", constants_at(["builtins", a.id], a), a)
+    if isinstance(a, ast.Attribute) and names_builtin(site, a.value):
+        return called(f"{PREFIX}{NAME}_attribute", [*constants_at([a.attr], a), as_object(site, a.value)], a)
+    return in_place(a)
+
+
+def class_given(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    held = site.annotation(e.args[0])
+    if not isinstance(held, ClassT | NamedT):
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"a Python package cannot be given `{source_text(e)}`")
+    site.cross(held, e)
+    site.arguments[e] = []
+    site.derive(e, f"{NAME}_class", types=(held,))
+    return OBJECT
+
+
 def in_place(a: ast.expr) -> ast.expr:
     if isinstance(a, ast.Slice):
         ends = [placed(ast.Constant(None), a) if end is None else end for end in (a.lower, a.upper, a.step)]
@@ -79,7 +120,10 @@ def handed(site: Site, a: ast.expr, i: int) -> Given:
         return Given.NOTHING
     if isinstance(a, ast.Starred):
         raise unpacked(a)
-    t = site.typed_argument(a, None, Mode.READ, i, "a call of a Python package")
+    if isinstance(a, FunctionValue):
+        a.handed = True
+    lent = isinstance(a, ast.Name) and site.is_lent_function(a.id)
+    t = site.typed_argument(a, None, Mode.OWN if lent else Mode.READ, i, "a call of a Python package")
     if t == OBJECT:
         return Given.READ
     if t == NONE:
@@ -94,7 +138,7 @@ def handed(site: Site, a: ast.expr, i: int) -> Given:
 
 
 def hand_over(site: Site, e: ast.Call, values: list[ast.expr]) -> str:
-    values = [in_place(a) for a in values]
+    values = [as_object(site, a) for a in values]
     kinds = [handed(site, a, i) for i, a in enumerate(values)]
     site.arguments[e] = [a for a, kind in zip(values, kinds, strict=True) if kind is not Given.NOTHING]
     return "".join(kinds)

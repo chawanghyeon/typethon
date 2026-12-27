@@ -37,6 +37,7 @@ EXTENSION = (
     "core/python_arguments.h",
     "core/extension.h",
 )
+SHELLS = "core/python_shells.h"
 BUNDLE = "core/bundle.h"
 UNICODE = "objects/unicode.h"
 CODECS, CODED = "objects/codecs.h", "objects/coded_text.h"

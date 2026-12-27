@@ -198,7 +198,8 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
             owned_capture(cx, e, func, name, p)
         else:
             cx.enter.expr(cx, name, p.type, Mode.READ if p.mode is Mode.OWN else p.mode)
-    sig = function_type(cx, e, func, func.params[len(e.captures) :])
+    own = func.params[len(e.captures) :]
+    sig = function_type(cx, e, func, [p for p in own if p.kind is ParamKind.POSITIONAL] if e.handed else own)
     return BoxFnT(may_return(sig)) if owned else ClosureT(func.name, sig)
 
 

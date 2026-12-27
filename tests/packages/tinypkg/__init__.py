@@ -1,6 +1,8 @@
+import inspect
 import sys
 import threading
 import time
+import typing
 
 print("tinypkg loads")
 
@@ -185,3 +187,78 @@ class Counting:
 
 
 COUNTING = Counting()
+
+
+def apply(f, *args, **kw):
+    return f(*args, **kw)
+
+
+def twice(f, n):
+    return f(f(n))
+
+
+def in_a_thread(f, *args):
+    found = []
+    t = threading.Thread(target=lambda: found.append(f(*args)))
+    t.start()
+    t.join()
+    return found[0]
+
+
+def told(f):
+    where = inspect.signature(f)
+    notes = {name: getattr(a, "__name__", str(a)) for name, a in f.__annotations__.items()}
+    return f"{f.__name__}{where} {f.__doc__!r} {notes} {f.__qualname__} {f.__module__}"
+
+
+def hint(f, name):
+    return repr(typing.get_type_hints(f, include_extras=True)[name])
+
+
+class Mark:
+    def __init__(self, text):
+        self.text = text
+
+    def __repr__(self):
+        return f"Mark({self.text!r})"
+
+
+class Signal:
+    def __init__(self):
+        self.held = []
+
+    def connect(self, f):
+        self.held.append(f)
+
+    def disconnect(self, f):
+        self.held.remove(f)
+
+    def send(self, *args):
+        return [f(*args) for f in self.held]
+
+    def count(self):
+        return len(self.held)
+
+
+SIGNAL = Signal()
+
+
+def same(a, b):
+    return a is b
+
+
+def tagged(f):
+    f.tag = "yes"
+    return f.tag
+
+
+def caught(f):
+    try:
+        f()
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return "nothing"
+
+
+def name_of(kind):
+    return f"{kind.__module__}.{kind.__name__}"

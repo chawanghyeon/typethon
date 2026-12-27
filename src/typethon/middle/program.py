@@ -5,7 +5,7 @@ from enum import Enum
 from functools import cached_property
 from typing import TypeGuard
 
-from typethon.diagnostics.errors import Fix, Note, Span
+from typethon.diagnostics.errors import FileTop, Fix, Note, Span
 from typethon.middle.bundle import Bundle
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
@@ -576,6 +576,7 @@ class FunctionValue(ast.expr):
         self.unstable = unstable
         self.changed: frozenset[str] = frozenset()
         self.shared: frozenset[str] = frozenset()
+        self.handed = False
         write_as(placed(self, node), ast.Name(text))
 
 
@@ -919,6 +920,7 @@ class Program:
     stored: dict[Span, Stored] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)
     written: set[str] = field(default_factory=set)
+    files: dict[int, FileTop] = field(default_factory=dict)
     docs: dict[str, str | None] = field(default_factory=dict)
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)

@@ -2,9 +2,9 @@ import ast
 import importlib
 import inspect
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 
 from typethon.codegen.c_names import crossing_name
@@ -25,6 +25,7 @@ from typethon.middle.types import (
     STR,
     BoxFnT,
     ClassT,
+    ClosureT,
     CoroT,
     DictT,
     DynT,
@@ -90,10 +91,13 @@ def outside_name(t: Type) -> str:
     return named_outside(show(t), [t])
 
 
-def function_given(t: Type) -> Type | None:
-    if isinstance(t, FnT | BoxFnT):
-        return t
-    return next(filter(None, map(function_given, components(t))), None)
+def functions_in(t: Type) -> list[FnT]:
+    own = [t.sig if isinstance(t, BoxFnT) else t] if isinstance(t, FnT | BoxFnT) else []
+    return [*own, *(sig for part in components(t) for sig in functions_in(part))]
+
+
+def given_types(f: Func) -> list[Type]:
+    return [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
 
 
 def changing(t: Type) -> bool:
@@ -114,18 +118,6 @@ def reject_contracts(sig: FnT, node: ast.AST) -> None:
     if sig.changing:
         message = f"a function of Python only reads what the module gives it, so it cannot be {show(sig)}"
         raise error_at(node, Code.INVALID_EXPORT, message, KEPT_INSIDE)
-
-
-def reject_function_given(types: Iterable[Type], node: ast.AST, what: str) -> None:
-    found = next(filter(None, map(function_given, types)), None)
-    if found is not None:
-        raise error_at(
-            node,
-            Code.INVALID_EXPORT,
-            f"{what} gives Python the function value {show(found)}, "
-            "and Python cannot be given a function of the module yet",
-            KEPT_INSIDE,
-        )
 
 
 def unwritable(t: Type) -> tuple[str, str] | None:
@@ -230,7 +222,6 @@ def iterated_types(prog: Program, t: ClassT) -> list[Type]:
     made = iterator.ret.item if iterator is not None and isinstance(iterator.ret, IterT) else None
     items = [item for item in (walked or made,) if item is not None]
     require_crossing(items, prog.classes[t.name].node, f"`{t.name}`")
-    reject_function_given(items, prog.classes[t.name].node, f"`{t.name}`")
     return items
 
 
@@ -310,7 +301,6 @@ def require_crossing(types: Iterable[Type], node: ast.AST, what: str) -> None:
 
 def held_type(t: ClassT, held: Type, node: ast.AST) -> list[Type]:
     require_crossing([held], node, f"`{t.name}`")
-    reject_function_given([held], node, f"`{t.name}`")
     return [held]
 
 
@@ -326,8 +316,6 @@ def reject_typed(prog: Program, t: ClassT) -> None:
 
 def signature_types(f: Func) -> list[Type]:
     require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
-    given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
-    reject_function_given(given, f.node, f"`{f.name}`")
     defaults = [(p, given_default(p)) for p in f.params]
     built = next((p.name for p, e in defaults if e is not None and not constant_default(p.type, e)), None)
     if built is not None:
@@ -515,15 +503,23 @@ def given_fields(names: list[str], fields: list[str]) -> list[str]:
 
 
 class Crossing:
-    def __init__(self, prog: Program, funcs: list[Func], errors: Diagnostics | None = None) -> None:
+    def __init__(
+        self,
+        prog: Program,
+        funcs: list[Func],
+        errors: Diagnostics | None = None,
+        closures: Sequence[ClosureT] = (),
+    ) -> None:
         self.prog, self.errors = prog, errors
+        self.given: set[FnT] = set()
+        self.shown: list[ClosureT] = []
         self.types: list[Type] = []
         self.entered: set[str] = set()
         self.thrown: dict[str, ThrownClass] = {}
         self.makers: dict[ClassT, Func] = {}
         for func in funcs:
             with self.apart():
-                self.visit_all(signature(func), func.node)
+                self.visit_all(self.passed(func), func.node)
         for cls in map(prog.classes.__getitem__, exported_names(prog, prog.class_order)):
             if not cls.thrown and not cls.protocol:
                 with self.apart():
@@ -533,12 +529,31 @@ class Crossing:
                 reject_shared_shape(prog, prog.records[name][0])
         for t, node in prog.crossed.items():
             with self.apart():
+                self.give([t])
                 self.visit(t, node)
         public = exported_names(prog, list(prog.exceptions))
         for name in prog.exceptions:
             if name in prog.classes and prog.classes[name].thrown:
                 with self.apart():
                     self.thrown[name] = self.exception(ClassT(name), name in public)
+        self.show_functions(closures)
+
+    def show_functions(self, closures: Sequence[ClosureT]) -> None:
+        while left := [t for t in closures if t.sig in self.given and t not in self.shown]:
+            self.shown += left
+            for t in left:
+                func = self.prog.funcs[t.func]
+                with self.apart():
+                    own = replace(func, params=[p for p in func.params if not p.captured])
+                    self.visit_all(self.passed(own), func.node)
+
+    def give(self, types: Iterable[Type]) -> None:
+        self.given |= {sig for t in types for sig in functions_in(t)}
+
+    def passed(self, func: Func) -> list[Type]:
+        types = signature(func)
+        self.give(given_types(func))
+        return types
 
     def apart(self) -> AbstractContextManager[None]:
         return nullcontext() if self.errors is None else self.errors.within()
@@ -559,7 +574,7 @@ class Crossing:
         reject_running(t, node)
         if isinstance(t, FnT | BoxFnT):
             reject_contracts(t.sig if isinstance(t, BoxFnT) else t, node)
-            reject_function_given(components(held_function(t))[:-1], node, show(t))
+            self.give(components(held_function(t))[:-1])
         reject_exception_value(self.prog, t, node)
         reject_dataclass_options(self.prog, t)
         if crossing_name(t) in self.entered:
@@ -575,13 +590,15 @@ class Crossing:
         if twin_of(t) is not None:
             return []
         if isinstance(t, ClassT):
-            return [*held_types(self.prog, t), *(part for f in called_by(self.prog, t) for part in self.signed(f))]
+            held = held_types(self.prog, t)
+            self.give(held)
+            return [*held, *(part for f in called_by(self.prog, t) for part in self.signed(f))]
         return [part for part in components(held_function(t)) if part != NONE]
 
     def signed(self, func: Func) -> list[Type]:
         with self.apart():
             if not func.name.endswith(".__init__"):
-                return signature(func)
+                return self.passed(func)
             check_changed(func)
             return signature_types(func)
         return []
@@ -607,6 +624,7 @@ class Crossing:
         given = {name: ft for name, ft in kept.items() if not hidden(name)}
         held = {name: partial(held_type, t, ft, cls.node) for name, ft in given.items()}
         fields = {name: ft for name, ft in given.items() if self.crosses(held[name], cls.node, public)}
+        self.give(fields.values())
         found = ThrownClass(t, fields, len(fields) == len(kept))
         found.maker = self.makes(t)
         found.made = {name: ft for name, ft in given.items() if name not in fields and self.makes(ft)}
@@ -648,7 +666,7 @@ class Crossing:
         return [f for name, f in own.items() if name in overridden]
 
     def called(self, func: Func) -> list[Type]:
-        types = signature(func)
+        types = self.passed(func)
         return types[:-1] if func.name.endswith(".__init__") else types[int(func.receiver) :]
 
 

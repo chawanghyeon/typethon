@@ -117,6 +117,10 @@ static bool tt_py_keep(const tt_py_use *uses, int n) {
     return tt_py_take(uses, n);
 }
 
+static bool tt_py_enter(Py_ssize_t *entered) { return tt_py_take(&(tt_py_use){entered, true, 0}, 1); }
+
+static void tt_py_leave(Py_ssize_t *entered) { tt_py_give(&(tt_py_use){entered, true, 0}, 1); }
+
 static Py_ssize_t *tt_py_nth(uint64_t left) {
     return tt_py_lendable + __builtin_ctzll(left);
 }

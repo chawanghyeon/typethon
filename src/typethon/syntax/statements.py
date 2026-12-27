@@ -133,6 +133,11 @@ def assigned_name(node: ast.AST) -> str | None:
     return target.id if isinstance(target, ast.Name) else None
 
 
+def assignments(body: list[ast.stmt]) -> dict[str, ast.Assign | ast.AnnAssign]:
+    found = [s for s in body if isinstance(s, ast.Assign | ast.AnnAssign)]
+    return {name: s for s in found if (name := assigned_name(s)) is not None}
+
+
 class OwnStatements(Transformer):
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
         return node

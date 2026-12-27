@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
+from typethon.codegen.callables import boxed_closures
 from typethon.codegen.emit_program import Glue, generate
 from typethon.codegen.exports import (
     Crossing,
@@ -17,7 +18,7 @@ from typethon.codegen.exports import (
     setters,
     shown_fields,
 )
-from typethon.codegen.headers import EXTENSION, CProgram, header
+from typethon.codegen.headers import EXTENSION, SHELLS, CProgram, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.outside_objects import makers, makers_source
@@ -39,10 +40,11 @@ from typethon.codegen.python_calls import (
 from typethon.codegen.python_errors import adopted, error_homes, exception_types, key_makers, lost_keys
 from typethon.codegen.python_functions import python_functions
 from typethon.codegen.python_iterators import COLLECTED, deallocator, walker_added
+from typethon.codegen.python_shells import Shells
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.python_visits import reach_function
 from typethon.codegen.raised_classes import raised_class, raisers
-from typethon.codegen.shelves import Shelf
+from typethon.codegen.shelves import BundleShelf, Shelf
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
 from typethon.middle.function_names import INIT
@@ -227,6 +229,9 @@ class Given:
     crossing: Crossing
     uses: ModuleUses
 
+    def shells(self, shelf: Shelf) -> str:
+        return Shells(self.prog, self.crossing, shelf).made(self.funcs)
+
 
 def module_table(name: str, rows: list[str], written: str | None, apart: str = "") -> list[str]:
     table, module, doc = f"tt_py_methods{apart}", f"tt_py_module{apart}", doc_text(written)
@@ -264,10 +269,12 @@ def things_made(prog: Program, crossing: Crossing, funcs: list[Func], shelf: She
 
 def module_init(given: Given) -> list[str]:
     name, prog, funcs, crossing = given.name, given.prog, given.funcs, given.crossing
+    shelf = Shelf(prog, name)
+    made = things_made(prog, crossing, funcs, shelf) + given.shells(shelf)
     return [
         *module_table(name, [*map(method_row, funcs)], prog.docs[""]),
         *first_steps(name, prog, crossing),
-        f"if (!m || {things_made(prog, crossing, funcs, Shelf(prog, name))}) {{ Py_XDECREF(m); return NULL; }}",
+        f"if (!m || {made}) {{ Py_XDECREF(m); return NULL; }}",
         *module_values_built(prog),
         "made = Py_NewRef(m); return m; }",
     ]
@@ -440,10 +447,10 @@ def extension_source(
 ) -> CProgram:
     funcs = exported(prog)
     by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies, libraries)
-    crossing = Crossing(prog, funcs)
+    crossing = Crossing(prog, funcs, closures=boxed_closures(bodies))
     lost = lost_keys(prog, bodies, crossing)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
-    glue = [*map(header, (*EXTENSION, *twins)), *uses.declared()]
+    glue = [*map(header, (*EXTENSION, *([SHELLS] if crossing.shown else []), *twins)), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
     glue += [f"static PyObject *tt_py_twin_{crossing_name(t)};" for t, _ in crossing.twins]
@@ -456,8 +463,10 @@ def extension_source(
         glue.append(PythonClass(prog, t, by_name, uses).source())
     glue += makers(crossing)
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
+    shelf = BundleShelf(prog, name) if opened else Shelf(prog, name)
+    glue += Shells(prog, crossing, shelf).source(funcs, by_name, uses)
     glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
-    made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent))
+    made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent, set(crossing.shown)))
     return CProgram(PRELUDE + made.text, made.link)

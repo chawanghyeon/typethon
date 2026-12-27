@@ -60,6 +60,7 @@ class Entry:
     fail: str = LEAVE
     result: str = ""
     by_value: bool = False
+    lead: tuple[str, ...] = ()
 
 
 def lends(p: Param, ref: bool) -> bool:
@@ -320,14 +321,20 @@ def text_signature(name: str, bound: list[str], params: list[Param], doc: str | 
     return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n{python_doc(doc) or ''}")[0]
 
 
+BY_NAME = "METH_FASTCALL | METH_KEYWORDS"
+
+
+def passed_as(func: Func) -> str:
+    return f"(PyCFunction)(void (*)(void)){python_name(func)}"
+
+
 def method_row(func: Func, signature: str | None = None) -> str:
     name = func.name.rpartition(".")[2]
     bound = ["$self" if func.receiver else "$module", "/"]
     signature = signature or text_signature(name, bound, func.params[int(func.receiver) :], written_doc(func.node))
-    function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
     static = func.decorator == "staticmethod" and name != "__init__"
-    flags = f"METH_FASTCALL | METH_KEYWORDS{' | METH_STATIC' if static else ''}"
-    return f'{{"{name}", {function}, {flags}, {signature}}},'
+    flags = f"{BY_NAME}{' | METH_STATIC' if static else ''}"
+    return f'{{"{name}", {passed_as(func)}, {flags}, {signature}}},'
 
 
 def bound_by_dict(self: int) -> str:
@@ -356,9 +363,9 @@ def lent_result(body: Body) -> str:
 
 def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None) -> str:
     entry = entry or called_by_name(func)
-    n, self = len(func.params), int(func.receiver)
+    n, self, lead = len(func.params), int(func.receiver), len(entry.lead)
     counted = int(func.receiver or func.name.endswith(".__init__"))
-    refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
+    refs = [d.ref is not None for d in body.locals[lead + 1 : lead + n + 1]]
     held = [
         lends(p, ref) and not (entry.by_value and k < self)
         for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
@@ -368,11 +375,11 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     converted, undo = arguments(label, func.params, held, entry.fail, watched)
     taken, given = uses.around([func.name], lasting=isinstance(func.ret, IterT))
     waiting = awaited_first(func.params, held, taken, entry.fail)
-    args = ", ".join(
+    args = [
         passed_argument(p, k, ref and not borrowed)
         for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
-    )
-    call = f"{c_function(func.name)}({args});"
+    ]
+    call = f"{c_function(func.name)}({', '.join([*entry.lead, *args])});"
     iterator = None
     if isinstance(func.ret, IterT):
         kept = [

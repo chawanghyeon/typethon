@@ -66,12 +66,12 @@ if __name__ == "__main__":
 | crosses | does not cross (`invalid-export`) |
 |---|---|
 | `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `bytearray`, `None` | enums: pass `member.value` |
-| `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a function of the module as a result: call it inside |
+| `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a `Callable` with `inout` or `own` as a result |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` without methods | classes with subclasses, generic functions and classes, `TypedDict` |
 | `Any`, copied: a `dict` with `str`, `int`, `bool` or `None` keys, a `list`, a `tuple`, a text, a number, a `bool` or `None` | a set or an object where `Any` stands: `TypeError` at the call |
 | exceptions, raised, with their fields, properties and methods | coroutines (export a `def` that returns `asyncio.run(...)` of one), async generators, an exception as a value |
 | `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
-| any Python callable, for a `Callable[[A], R]` parameter | `async` callables |
+| any Python callable, for a `Callable[[A], R]` parameter; a function of the module, as a result, a field or an argument | `async` callables |
 | a generator, as an iterator with `close()` that keeps what it reads borrowed until it ends | a generator with `inout[list[T]]` |
 | `*args: T` and `**kwargs: T` | positional-only parameters, a default built at each call such as a `default_factory` |
 | special methods: `len(b)`, `b[k]`, `for x in b`, `a + b`, `a == b`, `with b` | abstract classes, classes that define `__del__` |
@@ -138,7 +138,9 @@ def mean_of_squares(xs: list[float]) -> float:
 - `except pkg.Error as e` gives the fields and methods of its class, as `code: int = e.code`.
 - A package may call a function of the module back, which reads and changes module values. One that the calling statement still uses,
   as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`.
-- `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.
+- Give a package a function by its name, as `signal.connect(on_save)`: it sees the signature and docstring of the source, may keep the
+  function and may call it from another thread. Write a `def`, not a lambda with parameters; a `Callable` parameter that is handed on needs `own[...]`.
+- `with pkg.manager():` and builtins such as `len` and `list` work. `*xs` and `**d` as arguments do not.
 
 ## Packaging
 

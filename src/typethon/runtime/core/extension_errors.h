@@ -547,12 +547,6 @@ static PyObject *tt_py_called(PyObject *callee, PyObject **given, size_t n, bool
     return r;
 }
 
-static PyObject *tt_py_function(void *origin) {
-    if (origin) return Py_NewRef((PyObject *)origin);
-    PyErr_SetString(PyExc_TypeError, "Python cannot be given a function of the module yet; call it inside the module");
-    return NULL;
-}
-
 static bool tt_py_same_callable(void *a, void *b) {
     bool methods = PyMethod_Check((PyObject *)a) && PyMethod_Check((PyObject *)b);
     if (!methods && !(PyCFunction_Check((PyObject *)a) && PyCFunction_Check((PyObject *)b))) return a == b;

@@ -84,6 +84,12 @@ def rejected(capsys: pytest.CaptureFixture[str], source: str, *options: str) -> 
     return capsys.readouterr().err
 
 
+def built(tmp_path: Path, source: str) -> tuple[Path, Path]:
+    app = tmp_path / "app"
+    write_files(app, {"pyproject.toml": SETTINGS, "use.py": source})
+    return app, backend.build_module(found(app, "use.py"), tmp_path / "out")
+
+
 def test_a_program_is_compiled_with_the_source_of_an_installed_package(
     site: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -114,13 +120,22 @@ def test_the_contract_of_an_installed_function_is_checked(site: Path, capsys: py
     assert "--> main.py:" in err
 
 
-@pytest.mark.parametrize("name", ["plain", "far", "missing"])
+@pytest.mark.parametrize(("name", "options"), [("plain", ()), ("far", ()), ("missing", ()), ("missing", ("--module",))])
 def test_a_module_that_is_not_shipped_as_typethon_is_refused(
-    site: Path, capsys: pytest.CaptureFixture[str], name: str
+    site: Path, capsys: pytest.CaptureFixture[str], name: str, options: tuple[str, ...]
 ) -> None:
-    err = rejected(capsys, f"import shapes.{name}\n\n\ndef f() -> int:\n    return 1\n", "--module")
+    err = rejected(capsys, f"import shapes.{name}\n\n\ndef main() -> None:\n    pass\n", *options)
     message = f"`shapes.{name}` is not a typethon module of the installed package `shapes`"
     assert err.startswith(f"error[unresolved-import]: {message}\n")
+
+
+def test_a_module_calls_the_python_files_of_an_installed_package(site: Path, tmp_path: Path) -> None:
+    (site / "shapes" / "plain.py").write_text("def size(xs):\n    return len(xs)\n")
+    used = "import shapes.plain\n\n\ndef count() -> int:\n    n: int = shapes.plain.size([1, 2])\n    return n\n"
+    made = built(tmp_path, used)[1]
+    caller = f"import sys\nsys.path.append({str(site)!r})\nimport use\nprint(use.count())\n"
+    got = run_importing(caller, made.parent)
+    assert (got.stdout, got.stderr) == ("2\n", "")
 
 
 def test_a_fix_leaves_an_installed_package_as_it_is(site: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -136,9 +151,7 @@ def test_a_module_uses_an_installed_package_and_cannot_give_python_its_class(
     site: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     used = "from shapes.box import boxed\n\n\ndef count() -> int:\n    return len(boxed(['a']).items)\n"
-    app = tmp_path / "app"
-    write_files(app, {"pyproject.toml": SETTINGS, "use.py": used})
-    made = backend.build_module(found(app, "use.py"), tmp_path / "out")
+    app, made = built(tmp_path, used)
     monkeypatch.chdir(made.parent)
     got = run_importing("import use\nprint(use.count())\n", made.parent)
     assert (got.stdout, got.stderr) == ("1\n", "")

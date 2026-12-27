@@ -6,7 +6,7 @@ from typethon.middle.library import Expansion
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.import_forms import reads_member, rewrites_module
-from typethon.syntax.statements import assigned_name
+from typethon.syntax.statements import assignments
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "locale"
@@ -49,11 +49,7 @@ def is_local(e: ast.expr, constants: Mapping[str, ast.expr | None]) -> bool:
 
 
 def writes_names(tree: ast.Module) -> bool:
-    constants = {
-        name: s.value
-        for s in tree.body
-        if isinstance(s, ast.Assign | ast.AnnAssign) and (name := assigned_name(s)) is not None
-    }
+    constants = {name: s.value for name, s in assignments(tree.body).items()}
     if any(last_name(n) in CALENDAR for n in walk(tree) if isinstance(n, ast.Name | ast.Attribute)):
         return True
     return any(is_local(e, constants) for e in dates_in(tree))

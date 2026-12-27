@@ -410,7 +410,7 @@ All were run on the compiler of 2026-12-26, and all are repaired since.
 Each is small enough to show as before → after. Each ends with `scripts/check --quick` and the checks named. The parts of the
 prototype are read for them, not merged.
 
-Steps 1 to 10, 12 and 13 are built, in `libraries/python_packages/`, `resolve/packages.py`, `typeck/open_steps.py` and `runtime/core/packages.h`. The rows
+Steps 1 to 10 and 12 to 14 are built, in `libraries/python_packages/`, `resolve/packages.py`, `typeck/open_steps.py` and `runtime/core/packages.h`. The rows
 with psycopg were not run, as they need a server.
 
 | step | what works after it | checks that must pass |
@@ -429,7 +429,7 @@ with psycopg were not run, as they need a server.
 | 11 | a program started by Python: arguments, input, `sys.stderr`, and `sqlite3`, `atexit`, `warnings` and `contextvars` or a reason for each refusal; random, logging and decimal state shared or refused | the `random.seed` row; each name once |
 | 12 | done: threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
 | 13 | done: `asyncio.run` in a module | |
-| 14 | functions handed over as callbacks, through the written shell | a call from a second thread; an exception that passes through the package |
+| 14 | done: functions handed over as callbacks, through the written shell | a call from a second thread; an exception that passes through the package |
 | 15 | decorators of a package | click, typer and mcp give the same help text and schema as under CPython |
 | 16 | `await` on a package, on Python's own event loop | the same order of output as CPython with an async package; cancellation |
 | 17 | classes that extend a class of a package | designed after step 15; it needs another object layout |
