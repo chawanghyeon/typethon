@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Var
-from typethon.middle.types import EXCEPTION, GROUPS, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, hashable, show
+from typethon.middle.types import EXCEPTION, GROUPS, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, OptT, hashable, show
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after
@@ -81,7 +81,7 @@ def raise_cause(cx: FnCtxt, s: ast.Raise, cause: ast.expr) -> None:
     if isinstance(cause, ast.Constant) and cause.value is None:
         cx.causes[s] = None
         return
-    if expr(cx, cause, EXCEPTION, Mode.READ) != EXCEPTION:
+    if expr(cx, cause, EXCEPTION, Mode.READ) not in (EXCEPTION, OptT(EXCEPTION)):
         raise error_at(cause, Code.INVALID_RAISE, "`from` takes an exception or `None`")
     kept_cause(cx, cause)
     cx.causes[s] = cause

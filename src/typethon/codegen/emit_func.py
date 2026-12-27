@@ -573,7 +573,7 @@ class FuncEmitter:
 
     def raise_call(self, callee: Raise, types: list[Type], args: list[str], line: int) -> str:
         chained = callee.chain == "from"
-        cause, given = (args[-1], len(args) - 1) if chained else ("NULL", len(args))
+        cause, given = (cause_given(types[-1], args[-1]), len(args) - 1) if chained else ("NULL", len(args))
         raised = self.raised_call(callee.error, types[:given], args[:given], line)
         if callee.error is None and not callee.bare:
             raised += " tt_raised.origin = 0;"
@@ -745,6 +745,10 @@ def downcast(text: str, t: ClassT | DynT) -> str:
     if isinstance(t, ClassT):
         return f"(*({ctype(t)} *)({text}).data)"
     return f"(({ctype(t)}){{{converted(t, t, text, False)}}})"
+
+
+def cause_given(t: Type, cause: str) -> str:
+    return f"({cause}->has ? tt_val_{mangle(t)}({cause}) : NULL)" if isinstance(t, OptT) else cause
 
 
 def boxed(target: DynT, source: Type, value: str) -> str:
