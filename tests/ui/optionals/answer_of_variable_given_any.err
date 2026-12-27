@@ -1,0 +1,29 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> answer_of_variable_given_any.py:10:9
+   |
+10 |         self.value = json.loads(text)
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[optional-value]: this value is str and never None
+  --> answer_of_variable_given_any.py:13:12
+   |
+13 |         if self.value is None:
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: leave out `self.value is None`, which is always False (unsafe fix)
+
+error[optional-value]: this value is str and never None
+  --> answer_of_variable_given_any.py:35:8
+   |
+35 |     if name is None:
+   |        ^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `name_new` (safe fix)
+
+error[invalid-argument-type]: this value is always str, so the test has one answer
+  --> answer_of_variable_given_any.py:42:19
+   |
+42 |     if isinstance(size, str):
+   |                   ^^^^
+   = help: leave out `isinstance(size, str)`, which is always True (unsafe fix)
+
+4 errors

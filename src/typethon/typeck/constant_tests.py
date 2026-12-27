@@ -1,11 +1,13 @@
 import ast
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
+from typethon.middle.types import JSONV, present
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.branches import removed, settled, without_condition
-from typethon.syntax.expressions import IMPURE, is_not, named
+from typethon.syntax.expressions import IMPURE, is_not, leaves, named
 from typethon.syntax.rebinding import end, is_written, start
-from typethon.syntax.walk import parents_in, walk
+from typethon.syntax.walk import own_nodes, parents_in, walk
+from typethon.typeck.renames import KEEPS_TYPE, NEW, OTHER_NAME, rename
 from typethon.typeck.state import FnCtxt
 
 LOOSE = (ast.BoolOp, ast.IfExp, ast.Lambda, ast.NamedExpr)
@@ -110,12 +112,59 @@ def without_test(cx: FnCtxt, e: ast.expr, answer: bool, sure: bool = True) -> Fi
         return help_only(f"leave out `{text}`, which has one answer in each copy the compiler makes of this function")
     if not quiet(e) or not is_written(source, e):
         return help_only(f"leave out `{text}`, which is always {answer}")
-    return left_out(text, answer, Answered(cx.current().node, source).edit(e, answer), sure)
+    return answered_fix(cx, e, answer, Answered(cx.current().node, source).edit(e, answer), sure)
 
 
-def left_out(text: str, answer: bool, edit: Edit, sure: bool) -> Fix:
+def tested_place(e: ast.expr) -> ast.expr:
+    value = e.left if isinstance(e, ast.Compare) else e
+    return value.args[0] if isinstance(value, ast.Call) and value.args else value
+
+
+def stored_values(node: ast.AST) -> list[tuple[ast.expr, ast.expr]]:
+    if not isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr) or node.value is None:
+        return []
+    target, value = node.targets[0] if isinstance(node, ast.Assign) else node.target, node.value
+    if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) and len(target.elts) == len(value.elts):
+        return list(zip(target.elts, value.elts, strict=True))
+    return [(target, value)]
+
+
+def given_to_variable(cx: FnCtxt, place: ast.Name) -> list[tuple[ast.expr, ast.expr]]:
+    func, key = cx.current(), cx.bindings.key(place)
+    var = func.vars.get(key)
+    if var is None or present(var.type) == JSONV:
+        return []
+    stored = [pair for n in own_nodes(func.node) for pair in stored_values(n)]
+    return [(at, value) for at, value in stored if isinstance(at, ast.Name) and cx.bindings.key(at) == key]
+
+
+def given_to_field(cx: FnCtxt, place: ast.Attribute) -> list[tuple[ast.expr, ast.expr]]:
+    if present(cx.types.get(place)) == JSONV:
+        return []
+    written = [f.node for f in cx.funcs.values() if f.node.lineno > 0]
+    stored = [pair for node in written for n in own_nodes(node) for pair in stored_values(n)]
+    return [(at, value) for at, value in stored if isinstance(at, ast.Attribute) and at.attr == place.attr]
+
+
+def takes_any_too(cx: FnCtxt, e: ast.expr) -> tuple[ast.Name | None, bool]:
+    place = tested_place(e)
+    given = given_to_variable(cx, place) if isinstance(place, ast.Name) else []
+    given += given_to_field(cx, place) if isinstance(place, ast.Attribute) else []
+    loose = [at for at, value in given if any(present(cx.types.get(v)) == JSONV for v in leaves(value))]
+    unseen = any(value not in cx.types and not isinstance(value, ast.Constant) for _, value in given)
+    annotated = {n.target for n in own_nodes(cx.current().node) if isinstance(n, ast.AnnAssign)}
+    named_again = loose[-1] if loose and loose[-1] not in annotated else None
+    later = unseen and (cx.loops > 0 or isinstance(place, ast.Attribute))
+    return named_again if isinstance(named_again, ast.Name) else None, bool(loose) or later
+
+
+def answered_fix(cx: FnCtxt, e: ast.expr, answer: bool, edit: Edit, sure: bool) -> Fix:
+    target, doubted = takes_any_too(cx, e)
+    if target is not None:
+        return rename(cx, target, NEW, KEEPS_TYPE) or OTHER_NAME
+    text = source_text(e)
     done = f"write `{answer}` for" if edit.content == str(answer) else "leave out"
-    applicability = Applicability.SAFE if sure else Applicability.UNSAFE
+    applicability = Applicability.SAFE if sure and not doubted else Applicability.UNSAFE
     return Fix(f"{done} `{text}`, which is always {answer}", applicability, (edit,))
 
 
@@ -124,4 +173,4 @@ def without_truth(cx: FnCtxt, e: ast.expr, answer: bool, sure: bool) -> Fix | No
     if varies(cx, e) or not quiet(e) or not is_written(source, e):
         return None
     edit = Answered(cx.current().node, source).truth(e, answer)
-    return None if edit is None else left_out(source_text(e), answer, edit, sure)
+    return None if edit is None else answered_fix(cx, e, answer, edit, sure)
