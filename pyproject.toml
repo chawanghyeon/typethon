@@ -790,6 +790,7 @@ exhaustive = true
 containers = ["typethon.mir"]
 layers = [
     "check_bodies",
+    "held_values",
     "module_changes",
     "borrowck",
     "reaching_loans",

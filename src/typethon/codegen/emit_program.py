@@ -198,6 +198,7 @@ def functions_of(prog: Program, t: Type) -> list[str]:
 class Glue:
     lines: list[str]
     guards: dict[str, str]
+    lent: dict[int, int]
 
 
 def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue | None = None) -> CProgram:
@@ -250,9 +251,9 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals(prog.renames)
     emitters = [emitter(prog, body, literals, libraries) for body in bodies]
-    guards = {} if glue is None else glue.guards
+    held = glue or Glue([], {}, {})
     for e in emitters:
-        e.inside = e.body.name in guards
+        e.inside, e.lending = e.body.name in held.guards, held.lent
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     support = library_support(prog, named, emitters, libraries)
@@ -267,7 +268,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else [*glue.lines, *late_functions(emitters)]
-    guarded = [e.guarded(guards[e.body.name]) for e in emitters if e.inside]
+    guarded = [e.guarded(held.guards[e.body.name]) for e in emitters if e.inside]
     statics = module_values(prog, bodies)
     closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]
     defs = used_definitions(

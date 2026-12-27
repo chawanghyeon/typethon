@@ -1,16 +1,20 @@
 from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 
 from typethon.codegen.python_visits import Visits
 from typethon.middle.function_names import starts
 from typethon.middle.library import Libraries
-from typethon.middle.program import Func, Program
+from typethon.middle.program import DerivedFn, Func, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind
-from typethon.mir.body import Body
+from typethon.mir.body import Body, Call, Node
+from typethon.mir.held_values import HeldValues
 from typethon.mir.summaries import Effect, Summaries
 
-WHOLE = "{&tt_py_whole, false}"
+WHOLE = "{&tt_py_whole, false, 0}"
+LENDABLE = 64
 
 
 def holds_alone(func: Func) -> bool:
@@ -40,6 +44,8 @@ class ModuleUses:
         late = [self.effect(start).writes - given for start, given in prog.bundle.given.items()]
         self.numbers = {name: number for number, name in enumerate(sorted(changed.union(self.on_loop, *late)))}
         self.apart = self.kept_by_libraries(prog, bodies)
+        self.lent = self.lent_to_packages(libraries)
+        self.bits = reduce(or_, self.lent.values(), 0)
 
     def declared(self) -> list[str]:
         return [f"static Py_ssize_t tt_py_used[{len(self.numbers)}];"] if self.numbers else []
@@ -66,6 +72,19 @@ class ModuleUses:
         guarded = [at for at in inner if touching[at] or self.summaries.calls[at] & lenders]
         return Apart(kept, lenders, guarded)
 
+    def lent_to_packages(self, libraries: Libraries) -> dict[int, int]:
+        free = {name for name, number in self.numbers.items() if number < LENDABLE} - self.apart.values - self.on_loop
+        if self.summaries is None or not free:
+            return {}
+
+        def leaves(node: Node) -> bool:
+            callee = node.callee if isinstance(node, Call) else None
+            return isinstance(callee, DerivedFn) and callee.name in libraries.leaving
+
+        held = HeldValues(self.summaries, leaves).at_sites()
+        lent = {at: sum(1 << self.numbers[name] for name in free - names) for at, names in held.items()}
+        return {at: mask for at, mask in lent.items() if mask}
+
     def guards(self) -> dict[str, str]:
         held = {name: self.listed(self.effect(name), self.apart.values) for name in self.apart.guarded}
         return {name: uses for name, uses in held.items() if uses}
@@ -73,19 +92,23 @@ class ModuleUses:
     def holds_library(self, functions: Iterable[str]) -> bool:
         return self.summaries is not None and bool(self.summaries.reached_calls(functions) & self.apart.lenders)
 
-    def around(self, functions: Iterable[str]) -> tuple[str, str]:
-        if self.summaries is None:
-            return "", ""
-        begun = list(functions)
+    def around(self, functions: Iterable[str], lasting: bool = False) -> tuple[str, str]:
+        given = "" if self.summaries is None else self.taken(self.summaries, list(functions))
+        kept = "keep" if lasting and self.lent else "take"
+        return (f"tt_py_{kept}{given}", f"tt_py_give{given};") if given else ("", "")
+
+    def taken(self, summaries: Summaries, begun: list[str]) -> str:
         whole = self.holds_library(begun)
         among = self.numbers.keys() - (set() if whole else self.apart.values)
-        given = self.listed(self.summaries.union(begun), among, [WHOLE] if whole else [])
-        return (f"tt_py_take{given}", f"tt_py_give{given};") if given else ("", "")
+        return self.listed(summaries.union(begun), among, [WHOLE] if whole else [])
 
     def listed(self, effect: Effect, among: Set[str], first: Sequence[str] = ()) -> str:
         reached = [name for name in self.numbers if name in among and name in effect.reads | effect.writes]
         if not reached:
             return ""
         alone = effect.writes | self.on_loop
-        flags = [f"{{&tt_py_used[{self.numbers[n]}], {str(n in alone).lower()}}}" for n in reached]
+        flags = [
+            f"{{&tt_py_used[{self.numbers[n]}], {str(n in alone).lower()}, {1 << self.numbers[n] & self.bits}u}}"
+            for n in reached
+        ]
         return f"((const tt_py_use[]){{{', '.join([*first, *flags])}}}, {len(first) + len(flags)})"

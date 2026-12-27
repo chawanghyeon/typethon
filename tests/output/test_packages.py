@@ -116,11 +116,52 @@ def test_calls_leave_no_object_behind(tmp_path: Path) -> None:
     assert sanitized_lines(STRICT, caller, tmp_path)[-1] == "True"
 
 
-SPIN = """def spin() -> int:
+BACK = """from collections.abc import Iterator
+
+import tinypkg
+
+ITEMS: list[int] = [1, 2]
+TOTAL: int = 0
+
+
+def bump(n: int) -> int:
+    global ITEMS, TOTAL
+    ITEMS.append(n)
+    TOTAL += n
+    return len(ITEMS)
+
+
+def held() -> None:
+    for x in ITEMS:
+        tinypkg.call_back("bump", x)
+
+
+def walk() -> Iterator[int]:
+    yield len(ITEMS)
+
+
+def kept() -> int:
+    n: int = tinypkg.keep_back("walk")
+    return n + len(ITEMS)
+
+
+def free() -> int:
+    n: int = tinypkg.call_back("bump", TOTAL)
+    return n
+
+
+def spin() -> int:
     n = 0
     while True:
         n = (n + 1) % 1000
 """
+
+
+def test_a_value_in_use_is_not_lent_to_a_call_back(tmp_path: Path) -> None:
+    calls = "told(mod.held)\nprint(mod.free())\ntold(mod.kept)\nprint(mod.free(), next(mod.walk()))"
+    lines = sanitized_lines(BACK, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
+    refused = "<class 'RuntimeError'> Already borrowed ('Already borrowed',) <class 'NoneType'> <class 'NoneType'>"
+    assert lines == ["tinypkg loads", refused, "3", refused, "4 4"]
 
 
 def test_ctrl_c_ends_a_loop_of_a_module(tmp_path: Path) -> None:
@@ -129,6 +170,7 @@ def test_ctrl_c_ends_a_loop_of_a_module(tmp_path: Path) -> None:
         "signal.setitimer(signal.ITIMER_REAL, 0.2)\n"
         "signal.signal(signal.SIGALRM, signal.default_int_handler)\n"
         "try:\n    mod.spin()\nexcept KeyboardInterrupt:\n    print('stopped')\n"
+        "print(mod.free())"
     )
-    lines = sanitized_lines(SPIN, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
-    assert lines == ["tinypkg loads", "stopped"]
+    lines = sanitized_lines(BACK, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
+    assert lines == ["tinypkg loads", "stopped", "3"]

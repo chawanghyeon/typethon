@@ -459,5 +459,5 @@ def extension_source(
     glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
-    made = generate(prog, bodies, libraries, Glue(glue, uses.guards()))
+    made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent))
     return CProgram(PRELUDE + made.text, made.link)

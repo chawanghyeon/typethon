@@ -181,6 +181,7 @@ class Derived:
     emit: Callable[[DerivedCall], CText]
     check: CallCheck | None = None
     runs: bool = False
+    leaves: bool = False
     takes: tuple[Type | None, ...] = ()
     gives: Type | None = None
 
@@ -716,6 +717,10 @@ class Libraries:
     @cached_property
     def limits(self) -> Mapping[str, tuple[Limit | None, ...]]:
         return {native.c: native.limits for overloads in self.natives.values() for native in overloads}
+
+    @cached_property
+    def leaving(self) -> set[str]:
+        return {name for name, found in self.derived.items() if found.leaves}
 
     @cached_property
     def derived(self) -> Mapping[str, Derived]:

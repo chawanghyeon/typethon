@@ -8,7 +8,7 @@ static bool tt_py_comes(const void *borrows, int deep);
 
 static bool tt_py_returns(unsigned long thread, int deep) {
     TT_EACH_MARK(m) {
-        if (m->thread != thread || m->what == TT_HOLDS) continue;
+        if (m->thread != thread || m->what == TT_HOLDS || m->what == TT_LENT) continue;
         return m->what == TT_AWAY || tt_py_comes(m->at, deep + 1);
     }
     return false;
@@ -28,14 +28,18 @@ static bool tt_py_claimable(const Py_ssize_t *borrows, bool exclusive) {
     return exclusive ? *borrows == 0 : *borrows >= 0;
 }
 
+static void tt_py_pause(const void *borrows) {
+    tt_wait away = tt_wait_begin(borrows);
+    nanosleep(&(struct timespec){0, 1000000}, NULL);
+    tt_wait_end(away);
+}
+
 static bool tt_py_soon(const void *borrows, bool exclusive) {
     if (!tt_py_comes(borrows, 0)) {
         PyErr_SetString(PyExc_RuntimeError, exclusive ? "Already borrowed" : "Already mutably borrowed");
         return false;
     }
-    tt_wait away = tt_wait_begin(borrows);
-    nanosleep(&(struct timespec){0, 1000000}, NULL);
-    tt_wait_end(away);
+    tt_py_pause(borrows);
     return PyErr_CheckSignals() == 0;
 }
 
@@ -64,7 +68,10 @@ static void tt_py_release(tt_py_object *o) {
 typedef struct {
     Py_ssize_t *borrows;
     bool exclusive;
+    uint64_t bit;
 } tt_py_use;
+
+static Py_ssize_t *tt_py_lendable;
 
 static Py_ssize_t tt_py_whole;
 
@@ -72,7 +79,10 @@ static bool tt_py_is_whole(const tt_py_use *uses, int n) { return n > 0 && uses-
 
 static void tt_py_rest(const tt_py_use *uses, int n) {
     if (tt_py_is_whole(uses, n)) tt_in_library = false;
-    while (n-- > 0) tt_mark_end(TT_HOLDS, uses[n].borrows);
+    while (n-- > 0) {
+        tt_mark_end(TT_HOLDS, uses[n].borrows);
+        tt_py_taken &= ~uses[n].bit;
+    }
 }
 
 static void tt_py_give(const tt_py_use *uses, int n) {
@@ -89,9 +99,49 @@ static bool tt_py_take(const tt_py_use *uses, int n) {
     for (int k = 0; k < n; k++) {
         tt_py_claim(uses[k].borrows, uses[k].exclusive);
         tt_mark_add(TT_HOLDS, uses[k].borrows);
+        if (uses[k].bit) tt_py_lendable = uses[k].borrows - __builtin_ctzll(uses[k].bit);
+        tt_py_taken |= uses[k].bit;
     }
     if (tt_py_is_whole(uses, n)) tt_in_library = true;
     return true;
+}
+
+static bool tt_py_keep(const tt_py_use *uses, int n) {
+    TT_EACH_MARK(m) {
+        for (int k = 0; m->what == TT_LENT && k < n; k++) {
+            if (m->at != uses[k].borrows) continue;
+            PyErr_SetString(PyExc_RuntimeError, "Already borrowed");
+            return false;
+        }
+    }
+    return tt_py_take(uses, n);
+}
+
+static Py_ssize_t *tt_py_nth(uint64_t left) {
+    return tt_py_lendable + __builtin_ctzll(left);
+}
+
+static uint64_t tt_py_hand_out(const tt_call *kept) {
+    uint64_t lent = kept->taken & kept->lends, alone = 0;
+    for (uint64_t left = lent; left; left &= left - 1) {
+        Py_ssize_t *flag = tt_py_nth(left);
+        if (*flag < 0) alone |= left & -left;
+        tt_mark_end(TT_HOLDS, flag);
+        tt_mark_add(TT_LENT, flag);
+        tt_py_unclaim(flag);
+    }
+    return alone;
+}
+
+static void tt_py_hand_back(const tt_call *kept, uint64_t alone) {
+    for (uint64_t left = kept->taken & kept->lends; left; left &= left - 1) {
+        Py_ssize_t *flag = tt_py_nth(left);
+        bool exclusive = alone & left & -left;
+        while (!tt_py_claimable(flag, exclusive)) tt_py_pause(flag);
+        tt_py_claim(flag, exclusive);
+        tt_mark_end(TT_LENT, flag);
+        tt_mark_add(TT_HOLDS, flag);
+    }
 }
 
 static void tt_py_memory(void *o) {

@@ -263,6 +263,7 @@ class FuncEmitter:
         self.asked: list[object] = []
         self.lines: list[str] = []
         self.inside = False
+        self.lending: dict[int, int] = {}
 
     def local_type(self, local: int) -> str:
         return declared_type(self.body.locals[local])
@@ -659,6 +660,8 @@ class FuncEmitter:
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
+        if id(term) in self.lending:
+            self.emit(f"tt_py_lends = {self.lending[id(term)]}u;")
         self.finish(term, self.derived_value(term.callee, term, types, result, args))
 
     def derived_value(self, callee: DerivedFn, term: Call, types: list[Type], result: Type, args: list[str]) -> str:

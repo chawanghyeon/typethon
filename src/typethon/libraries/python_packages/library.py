@@ -17,7 +17,10 @@ LIBRARY = Library(
     "python_packages",
     derived={
         f"{NAME}_caught": Derived(caught, taken_as),
-        **{f"{NAME}_{kind}": Derived(emitter(kind), step(kind, first)) for kind, (first, _) in OPERATIONS.items()},
+        **{
+            f"{NAME}_{kind}": Derived(emitter(kind), step(kind, first), leaves=True)
+            for kind, (first, _) in OPERATIONS.items()
+        },
         **{
             f"{NAME}_{kind}": Derived(called_as(f"tt_package_{kind}"), leaving(kind, types, result))
             for kind, (types, result) in LEAVING.items()

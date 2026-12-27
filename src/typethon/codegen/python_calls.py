@@ -176,7 +176,7 @@ def awaited_first(params: list[Param], held: list[bool], taken: str, fail: str) 
     needs = "".join("-" if not h else "x" if p.mode == Mode.INOUT else "s" for p, h in zip(params, held, strict=True))
     if sum(held) + bool(taken) < 2:
         return []
-    uses = taken.removeprefix("tt_py_take(")[:-1] if taken else "NULL, 0"
+    uses = taken.partition("(")[2][:-1] if taken else "NULL, 0"
     failed = " ".join([*cleared(params, ()), fail])
     return [f'if (!tt_py_ready(given, "{needs}", {uses})) {{ {failed} }}']
 
@@ -366,7 +366,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     watched = watching(func, held, uses)
     label = func.name.replace(SETTER, "")
     converted, undo = arguments(label, func.params, held, entry.fail, watched)
-    taken, given = uses.around([func.name])
+    taken, given = uses.around([func.name], lasting=isinstance(func.ret, IterT))
     waiting = awaited_first(func.params, held, taken, entry.fail)
     args = ", ".join(
         passed_argument(p, k, ref and not borrowed)

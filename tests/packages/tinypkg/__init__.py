@@ -1,3 +1,7 @@
+import sys
+import threading
+import time
+
 print("tinypkg loads")
 
 VERSION = "1.2"
@@ -148,3 +152,36 @@ def fail(kind):
     if kind == "coded":
         raise CodedError("too much", 7)
     raise ValueError("other")
+
+
+def call_back(name, *given):
+    return getattr(sys.modules["mod"], name)(*given)
+
+
+def keep_back(name):
+    walked = call_back(name)
+    return next(walked)
+
+
+class Counting:
+    def __init__(self):
+        self.n = 0
+        self.going = False
+
+    def begin(self):
+        self.going = True
+        self.thread = threading.Thread(target=self.run)
+        self.thread.start()
+
+    def run(self):
+        while self.going:
+            self.n += 1
+            time.sleep(0.001)
+
+    def end(self):
+        self.going = False
+        self.thread.join()
+        return self.n
+
+
+COUNTING = Counting()

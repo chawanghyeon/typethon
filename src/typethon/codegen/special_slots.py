@@ -339,7 +339,7 @@ def generator_walker(prog: Program, t: ClassT, uses: ModuleUses, seen: str) -> l
     lent = f"tt_copy_{m}({value})" if mode is Mode.OWN else value
     start = f"w->running = false; w->g = {c_function(func.name)}({lent});"
     state = f"bool running; {ctype(made)} g;"
-    held = uses.around([func.name])
+    held = uses.around([func.name], lasting=True)
     steps = generator_steps(made, m, f"{seen} {uses.visits.see(made, '&w->g')}".strip())
     return [*walker(m, state, mode is Mode.INOUT, held, start), *within(steps, uses.holds_library([func.name]))]
 

@@ -361,8 +361,8 @@ Run and different, in E unless named:
 | `s: str = markupsafe.escape("a"); print(s + "<b>")` | `a&lt;b&gt;` | `a<b>` | exact types |
 | `x: float = yaml.safe_load("2")` | 2 | 2.0 | exact types |
 | `b: int = pkg.flag()` that gives `True` | True | 1 | exact types |
-| a thread of a package counts while the program sleeps | counts | stands still | release the lock of Python around calls that wait |
-| the package calls back into the module | works | `RuntimeError: Already borrowed` | hold a module value for one statement, not for all of `main` |
+| a thread of a package counts while the program sleeps | counts | stands still | done: a module releases the lock of Python around calls that wait |
+| the package calls back into the module | works | `RuntimeError: Already borrowed` | done: a module value is lent out during a call of a package, unless the statement uses it |
 | `except IndexError` around numpy's `AxisError`, which is a `ValueError` and an `IndexError` | caught | not caught | compare with the real class |
 | a package that prints while loading | first | at the first call | load where the `import` stands |
 | `random.seed(1)`, then a package draws a number | always the same number | another one | refuse or forward, module by module |
@@ -410,7 +410,7 @@ All were run on the compiler of 2026-12-26, and all are repaired since.
 Each is small enough to show as before → after. Each ends with `scripts/check --quick` and the checks named. The parts of the
 prototype are read for them, not merged.
 
-Steps 1 to 9 are built, in `libraries/python_packages/`, `resolve/packages.py`, `typeck/open_steps.py` and `runtime/core/packages.h`. The rows
+Steps 1 to 10, 12 and 13 are built, in `libraries/python_packages/`, `resolve/packages.py`, `typeck/open_steps.py` and `runtime/core/packages.h`. The rows
 with psycopg were not run, as they need a server.
 
 | step | what works after it | checks that must pass |
@@ -427,7 +427,7 @@ with psycopg were not run, as they need a server.
 | 9 | `with` and operators | a transaction of psycopg; arithmetic on arrays |
 | 10 | done: stubs read: a wrong annotation found by `check`, a missing one written by `--fix` | a `.err` and `.fixed` for each; a package without stubs still works |
 | 11 | a program started by Python: arguments, input, `sys.stderr`, and `sqlite3`, `atexit`, `warnings` and `contextvars` or a reason for each refusal; random, logging and decimal state shared or refused | the `random.seed` row; each name once |
-| 12 | threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
+| 12 | done: threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
 | 13 | done: `asyncio.run` in a module | |
 | 14 | functions handed over as callbacks, through the written shell | a call from a second thread; an exception that passes through the package |
 | 15 | decorators of a package | click, typer and mcp give the same help text and schema as under CPython |

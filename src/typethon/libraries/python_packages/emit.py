@@ -100,7 +100,9 @@ def body_of(kind: str, call: DerivedCall) -> str:
     size = len(layout)
     return (
         f"{{ {statics}PyObject *given[{max(size, 1)}] = {{NULL}}; tt_call kept = tt_call_aside(); "
-        f"bool ok = true{found}{ready}; {word}PyObject *o = ok ? {operation(size, len(keywords))} : NULL; "
+        f"bool ok = true{found}{ready}; {word}"
+        f"uint64_t alone = tt_py_hand_out(&kept); "
+        f"PyObject *o = ok ? {operation(size, len(keywords))} : NULL; tt_py_hand_back(&kept, alone); "
         f"tt_package_release(given, {size}); {drops}"
         f"const tt_py_at at = {{.name = {c_string(shown)[0]}, .exact = true}}; {result_of(call.result)} "
         f"Py_XDECREF(o); tt_call_back(kept); tt_py_pass(); {failed} }}"

@@ -136,6 +136,8 @@ def mean_of_squares(xs: list[float]) -> float:
 - The result must be exactly the written type: write `float(...)` around a `numpy.float64`, `int(...)` around a `bool`.
 - A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
 - `except pkg.Error as e` gives the fields and methods of its class, as `code: int = e.code`.
+- A package may call a function of the module back, which reads and changes module values. One that the calling statement still uses,
+  as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`.
 - `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.
 
 ## Packaging

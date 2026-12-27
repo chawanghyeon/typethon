@@ -13,6 +13,7 @@ typedef struct {
     void *beside;
     int drop_depth;
     bool copies, inside;
+    uint64_t taken, lends;
 #ifdef TT_TRACK_CONTEXT
     tt_handled_entry *handled;
     int64_t handled_len, handled_cap;
@@ -22,6 +23,7 @@ typedef struct {
 } tt_call;
 
 static bool tt_in_library;
+static uint64_t tt_py_taken, tt_py_lends;
 
 static tt_call tt_state_aside(void) {
     tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
@@ -29,6 +31,9 @@ static tt_call tt_state_aside(void) {
     c.drop_depth = tt_drop_depth;
     c.copies = tt_copies_objects;
     c.inside = tt_in_library;
+    c.taken = tt_py_taken;
+    c.lends = tt_py_lends;
+    tt_py_taken = tt_py_lends = 0;
     tt_raised = (tt_exception){0};
     tt_unwinding = tt_copies_objects = tt_in_library = false;
     tt_lates = NULL;
@@ -72,6 +77,7 @@ static void tt_call_back(tt_call c) {
     tt_drop_depth = c.drop_depth;
     tt_copies_objects = c.copies;
     tt_in_library = c.inside;
+    tt_py_taken = c.taken;
     if (tt_beside_call) tt_beside_call->in(c.beside);
 #ifdef TT_TRACK_CONTEXT
     free(tt_handled);
@@ -82,7 +88,7 @@ static void tt_call_back(tt_call c) {
 #endif
 }
 
-enum { TT_HOLDS, TT_WANTS, TT_AWAY };
+enum { TT_HOLDS, TT_WANTS, TT_AWAY, TT_LENT };
 
 typedef struct {
     const void *at;

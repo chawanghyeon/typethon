@@ -359,4 +359,11 @@ def ports(text: str) -> dict[str, int]:
   `__exit__` without a traceback. Where the manager hides an exception and the function then has no value to
   return, CPython returns `None` and typethon raises `RuntimeError`.
 - `len`, `list`, `dict`, `sorted`, `sum`, `isinstance` and the other builtins that read a value work on such an object.
+- **A package may call the module back.** While the package runs, the module lends out the module values that the statement does not
+  use, so a function that the package calls reads and changes them, and the module reads the new value after the call. A value in
+  use stays taken: in `for x in ITEMS: pkg.notify(x)`, a call back that appends to `ITEMS` raises `RuntimeError: Already borrowed`,
+  as the loop still reads the list. Loop over `ITEMS.copy()`. The same holds for a module value that is `T | None`, a union or a base
+  class and that the calling function tests, and for what a library keeps, as the handlers of `logging`.
+- A thread that a package started runs while the module waits, as in `time.sleep`, and while Python code runs. It stands still during
+  a loop of the module.
 - An argument `*xs` or `**d`, and a function as an argument, are refused.
