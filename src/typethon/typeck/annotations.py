@@ -51,6 +51,7 @@ from typethon.middle.types import (
     set_type,
     show,
     union_of,
+    wrapped_by,
 )
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
@@ -227,7 +228,7 @@ def not_a_type(node: ast.expr) -> CompileError:
 def constant_value(cx: FnCtxt, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
     validate_constant_shape(value, cx.new_types, "a default value", enums=cx.enums)
     t = constant_type(cx, value, expected)
-    if expected is not None and t != expected:
+    if expected is not None and t != expected and not wrapped_by(t, expected):
         raise mismatch(value, t, name, expected)
     return fold(value, members_read(cx, value))
 
