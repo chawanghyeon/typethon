@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> param_tested_as_int_or_float.py:1:14
+  |
+1 | def describe(x):
+  |              ^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> param_tested_as_int_or_float.py:7:10
+  |
+7 | def kind(x):
+  |          ^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `x` needs a type annotation
+  --> param_tested_as_int_or_float.py:11:10
+   |
+11 | def half(x):
+   |          ^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+3 errors

@@ -70,7 +70,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import stands_for
-from typethon.syntax.calls import called_name, calls_builtin, gives_stream, method_call
+from typethon.syntax.calls import call_args, called_name, calls_builtin, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.loose_types import loose_annotation
@@ -548,6 +548,19 @@ def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix
     return replace(found, applicability=Applicability.UNSAFE)
 
 
+def number_tested(func: Func, name: str) -> bool:
+    for n in walk(func.node):
+        if isinstance(n, ast.Call) and calls_builtin(n, "isinstance") and len(n.args) == 2:
+            asked, classes = n.args[0], n.args[1:]
+        elif isinstance(n, ast.Compare) and calls_builtin(n.left, "type") and len(call_args(n.left)) == 1:
+            asked, classes = call_args(n.left)[0], n.comparators
+        else:
+            continue
+        if named(asked, (name,)) and any(named(c, ("int", "float")) for c in classes):
+            return True
+    return False
+
+
 def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     compared = compared_class(func, arg)
     if compared is not None:
@@ -564,7 +577,8 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     t = held[0] if held else None if isinstance(told, NewT) else type_from_uses(cx, func, arg.arg)
     if t is None or (told is not None and told != t):
         return from_operations(cx, func, arg, NONE in passed)
-    t = described(loose_annotation(arg), t)
+    apart = t == FLOAT and INT in passed and number_tested(func, arg.arg)
+    t = UnionT((INT, FLOAT)) if apart else described(loose_annotation(arg), t)
     if t is None or (NONE in passed and isinstance(t, FnT)):
         return written_by_hand(cx, func, arg, NONE in passed)
     text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)
