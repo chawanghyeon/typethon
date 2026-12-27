@@ -248,13 +248,15 @@ def Path__write_text(
 def Path__write_text_coded(
     p: Path, data: str, encoding: str | None, errors: str | None = None, newline: str | None = None
 ) -> int:
-    name, text = encoding if encoding is not None else "utf-8", ended(data, newline)
-    if errors == "ignore":
-        ttw__native_fs_write_bytes(str(p), text.encode(name, errors="ignore"))
-    elif errors == "replace":
-        ttw__native_fs_write_bytes(str(p), text.encode(name, errors="replace"))
-    else:
-        ttw__native_fs_write_bytes(str(p), text.encode(name))
+    name = encoding if encoding is not None else "utf-8"
+    with open(p, "wb") as f:
+        text = ended(data, newline)
+        if errors == "ignore":
+            f.write(text.encode(name, errors="ignore"))
+        elif errors == "replace":
+            f.write(text.encode(name, errors="replace"))
+        else:
+            f.write(text.encode(name))
     return len(data)
 
 
