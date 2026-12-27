@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from typethon import own
+from typethon import borrow, own
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -36,7 +36,7 @@ def count(items: Iterable[str]) -> Counts:
     return found
 
 
-def first(items: list[K]) -> K:
+def first(items: list[K]) -> borrow[K]:
     return items[0]
 
 

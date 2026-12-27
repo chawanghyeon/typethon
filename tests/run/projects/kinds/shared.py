@@ -1,6 +1,8 @@
 from enum import Enum
 from typing import NamedTuple, TypeVar
 
+from typethon import borrow
+
 T = TypeVar("T")
 
 LIMIT = 3
@@ -20,5 +22,5 @@ class Missing(Exception):
     pass
 
 
-def first(xs: list[T]) -> T:
+def first(xs: list[T]) -> borrow[T]:
     return xs[0]
