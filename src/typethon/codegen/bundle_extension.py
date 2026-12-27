@@ -58,25 +58,37 @@ def file_row(prog: Program, file: ModuleFile, k: int, numbers: dict[str, int]) -
     )
 
 
-def shown_object(given: Given, name: str) -> str | None:
+def objects_shown(given: Given) -> dict[str, str]:
     prog = given.prog
-    if name in prog.exceptions:
-        return f"tt_py_exceptions[{list(prog.exceptions).index(name)}]"
-    if name in prog.records:
-        return f"tt_py_record_{mangle(prog.records[name][0])}"
-    return next((f"(PyObject *)tt_py_type_{mangle(t)}" for t in given.crossing.classes if t.name == name), None)
+    return {
+        **{name: f"tt_py_exceptions[{k}]" for k, name in enumerate(prog.exceptions)},
+        **{name: f"tt_py_record_{mangle(record)}" for name, (record, _) in prog.records.items()},
+        **{t.name: f"(PyObject *)tt_py_type_{mangle(t)}" for t in given.crossing.classes},
+        **{name: f"tt_py_constants[{k}]" for k, name in enumerate(prog.constants)},
+        **{f.name: f"tt_py_functions[{k}]" for k, f in enumerate(given.funcs)},
+    }
 
 
-def shown_as(given: Given, shelf: BundleShelf, file: ModuleFile, local: str, name: str) -> str:
-    prog, here = given.prog, shelf.module(file.name)
-    made = shown_object(given, name)
-    if made is not None:
-        return f'tt_py_show({here}, "{local}", {made})'
-    holder = shelf.holder(name)
-    known = name in prog.constants or name in [f.name for f in given.funcs]
-    if not known or (holder == file.name and local == prog.renames.get(name, name)):
-        return ""
-    return f'tt_py_show_from({here}, "{local}", {shelf.module(holder)}, "{name}")'
+def names_shown(given: Given, shelf: BundleShelf, objects: dict[str, str]) -> dict[tuple[str, str], str]:
+    written = given.prog.renames
+    homes = {(shelf.written_in(name), written.get(name, name)): name for name in objects}
+    own = {(home, local): name for (home, local), name in homes.items() if home in shelf.files and "." not in local}
+    return own | {(f.name, local): name for f in shelf.files.values() for local, name in f.exports if name in objects}
+
+
+def functions_made(given: Given, shelf: BundleShelf) -> tuple[list[str], str]:
+    funcs = given.funcs
+    if not funcs:
+        return [], ""
+    homes = ", ".join(f'{{{shelf.module(shelf.home(f.name))}, "{shelf.written_in(f.name)}"}}' for f in funcs)
+    lines = [
+        f"static PyObject *tt_py_functions[{len(funcs)}];",
+        "static PyMethodDef tt_py_function_rows[] = {",
+        *map(method_row, funcs),
+        "};",
+    ]
+    made = f"(const tt_py_written_in[]){{{homes}}}, tt_py_functions, {len(funcs)}"
+    return lines, f" || !tt_py_functions_made(tt_py_function_rows, {made})"
 
 
 def loaded_first(given: Given) -> list[str]:
@@ -88,12 +100,15 @@ def bundle_init(given: Given) -> list[str]:
     prog, shelf = given.prog, BundleShelf(given.prog, given.name)
     files = list(prog.bundle.files.values())
     numbers = {file.name: k for k, file in enumerate(files)}
-    shown = [shown_as(given, shelf, file, local, name) for file in prog.bundle.listed for local, name in file.exports]
-    lines = [header(BUNDLE), f"static tt_py_file tt_py_files[{len(files)}];"]
+    functions, making = functions_made(given, shelf)
+    objects = objects_shown(given)
+    names = names_shown(given, shelf, objects).items()
+    shown = [f'tt_py_show({shelf.module(at)}, "{local}", {objects[name]})' for (at, local), name in names]
+    lines = [header(BUNDLE), f"static tt_py_file tt_py_files[{len(files)}];", *functions]
+    lines += [f"static PyObject *tt_py_constants[{len(prog.constants)}];"] if prog.constants else []
     for k, file in enumerate(files):
-        rows = [method_row(f) for f in given.funcs if shelf.holder(f.name) == file.name]
         if file.listed:
-            lines += module_table(file.name, rows, f"tt_py_methods_{k}", f"tt_py_module_{k}")
+            lines += module_table(file.name, [], f"tt_py_methods_{k}", f"tt_py_module_{k}")
         lines.append(file_run(given, file, k, numbers))
     row = '{"module", tt_py_module, METH_O, NULL},'
     return [
@@ -107,7 +122,7 @@ def bundle_init(given: Given) -> list[str]:
         *first_steps(given.name, prog, given.crossing),
         f"if (!m || !tt_py_modules_made(tt_py_files, {len(files)}) || "
         f"{things_made(prog, given.crossing, given.funcs, shelf)}"
-        f"{''.join(f' || !{call}' for call in shown if call)}) {{ Py_XDECREF(m); return NULL; }}",
+        f"{making}{''.join(f' || !{call}' for call in shown)}) {{ Py_XDECREF(m); return NULL; }}",
         *loaded_first(given),
         "return made = Py_NewRef(m); }",
     ]

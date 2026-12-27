@@ -122,9 +122,17 @@ static bool tt_py_show(PyObject *m, const char *name, PyObject *o) {
     return PyModule_AddObjectRef(m, name, o) == 0;
 }
 
-static bool tt_py_show_from(PyObject *m, const char *name, PyObject *home, const char *there) {
-    PyObject *o = PyObject_GetAttrString(home, there);
-    bool ok = o && tt_py_show(m, name, o);
-    Py_XDECREF(o);
-    return ok;
+typedef struct {
+    PyObject *module;
+    const char *file;
+} tt_py_written_in;
+
+static bool tt_py_functions_made(PyMethodDef *rows, const tt_py_written_in *homes, PyObject **made, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        PyObject *name = PyUnicode_FromString(homes[k].file);
+        made[k] = name ? PyCFunction_NewEx(&rows[k], homes[k].module, name) : NULL;
+        Py_XDECREF(name);
+        if (!made[k]) return false;
+    }
+    return true;
 }

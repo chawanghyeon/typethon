@@ -133,12 +133,10 @@ class PlainValues(Transformer):
 
 
 def constants_made(prog: Program, shelf: Shelf) -> str:
-    values = {name: PlainValues().visit(copied(value)) for name, (_, value) in prog.constants.items()}
-    parts: list[str] = []
-    for at, names in shelf.grouped([(name, name) for name in values]):
-        source = "\n".join(f"{name} = {tree_text(values[name])}" for name in names)
-        parts.append(records_call(at, source, names, "NULL", "NULL"))
-    return "".join(parts)
+    names = shelf.constant_names(list(prog.constants))
+    values = [PlainValues().visit(copied(value)) for _, value in prog.constants.values()]
+    source = "\n".join(f"{name} = {tree_text(value)}" for name, value in zip(names, values, strict=True))
+    return records_call("m", source, names, *shelf.constant_slots(len(names))) if names else ""
 
 
 def outside_imports(

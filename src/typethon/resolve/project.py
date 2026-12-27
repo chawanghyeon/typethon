@@ -603,7 +603,7 @@ class Loader:
                     check()
 
     def fresh(self, unit: Unit, name: str, taken: set[str]) -> str:
-        return own_name(name, taken) if unit.root else unused(f"{unit.key.rpartition('.')[2]}_{name}", taken)
+        return own_name(name, taken) if unit.root else unused(f"{name}__in_{unit.key.rpartition('.')[2]}", taken)
 
     def replaced(self, unit: Unit) -> list[str]:
         return [*replaced_builtins(unit.tree), *([MAIN] if self.enters else [])]

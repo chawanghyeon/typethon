@@ -150,7 +150,7 @@ def unused(wanted: str, taken: set[str]) -> str:
 
 
 def own_name(name: str, taken: set[str]) -> str:
-    return unused(f"{name}_own", taken)
+    return unused(f"{name}__own", taken)
 
 
 def body_names(node: Function | ast.ClassDef) -> set[str]:

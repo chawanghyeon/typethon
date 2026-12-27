@@ -23,6 +23,12 @@ class Shelf:
     def shows(self, name: str) -> bool:
         return bool(exported_names(self.prog, [name]))
 
+    def constant_names(self, names: list[str]) -> list[str]:
+        return names
+
+    def constant_slots(self, n: int) -> tuple[str, str]:
+        return "NULL", "NULL"
+
     def grouped(self, given: list[tuple[str, T]]) -> list[tuple[str, list[T]]]:
         found: dict[str, list[T]] = {}
         for name, held in given:
@@ -61,7 +67,14 @@ class BundleShelf(Shelf):
         return f"tt_py_files[{list(self.prog.bundle.files).index(name)}].module"
 
     def at(self, name: str) -> str:
-        return self.module(self.holder(name) if name in self.prog.constants else self.home(name))
+        return self.module(self.home(name))
+
+    def constant_names(self, names: list[str]) -> list[str]:
+        return [f"constant_{k}" for k in range(len(names))]
+
+    def constant_slots(self, n: int) -> tuple[str, str]:
+        slots = ", ".join(f"&tt_py_constants[{k}]" for k in range(n))
+        return f"(PyObject **[]){{{slots}}}", f"(const int[]){{{', '.join('0' * n)}}}"
 
     def shows(self, name: str) -> bool:
         return False
