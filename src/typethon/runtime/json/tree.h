@@ -44,15 +44,46 @@ static bool tt_jv_same_kept(const tt_json *a, const tt_json *b, int line) {
     return false;
 }
 
+static int tt_jv_versus_texts(const char *a, int64_t n, const char *b, int64_t m) {
+    bool below = a[0] == '-';
+    if (below != (b[0] == '-')) return below ? -1 : 1;
+    int c = n != m ? (n < m ? -1 : 1) : memcmp(a, b, (size_t)n);
+    c = (c > 0) - (c < 0);
+    return below ? -c : c;
+}
+
+static int tt_jv_versus_big(const tt_json *big, const tt_json *other) {
+    int outside = big->ptr[0] == '-' ? -1 : 1;
+    if (other->big) return tt_jv_versus_texts(big->ptr, big->len, other->ptr, other->len);
+    if (tt_jv_whole(other)) return outside;
+    if (isnan(other->f)) return 2;
+    if (isinf(other->f)) return other->f > 0 ? -1 : 1;
+    if (fabs(other->f) < 0x1p63) return outside;
+    char text[DBL_MAX_10_EXP + 3];
+    int n = snprintf(text, sizeof text, "%.0f", other->f);
+    return tt_jv_versus_texts(big->ptr, big->len, text, n);
+}
+
+static int tt_jv_versus(const tt_json *a, const tt_json *b) {
+    if (a->big) return tt_jv_versus_big(a, b);
+    if (b->big) {
+        int c = tt_jv_versus_big(b, a);
+        return c == 2 ? 2 : -c;
+    }
+    if (tt_jv_whole(a) && tt_jv_whole(b)) {
+        int64_t x = tt_jv_int(a), y = tt_jv_int(b);
+        return (x > y) - (x < y);
+    }
+    if (tt_jv_whole(b)) return tt_cmp_fi(a->f, tt_jv_int(b));
+    if (tt_jv_whole(a)) return tt_cmp_if(tt_jv_int(a), b->f);
+    return isnan(a->f) || isnan(b->f) ? 2 : (a->f > b->f) - (a->f < b->f);
+}
+
 static bool tt_jv_same(const tt_json *left, const tt_json *right, int line) {
     tt_json x = tt_jv_opened(left), y = tt_jv_opened(right);
     const tt_json *a = &x, *b = &y;
     if (tt_json_typed(a) || tt_json_typed(b)) return tt_jv_same_kept(a, b, line);
-    if (tt_jv_numbers(a, b)) {
-        if (a->big || b->big) return a->big && b->big && tt_json_same_text(a, b);
-        if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) == tt_jv_int(b);
-        return tt_jv_real(a) == tt_jv_real(b);
-    }
+    if (tt_jv_numbers(a, b)) return tt_jv_versus(a, b) == 0;
     if (a->kind != b->kind || a->tuple != b->tuple) return false;
     if (a->kind == TT_JSON_NULL) return true;
     if (a->kind == TT_JSON_STR) return tt_json_same_text(a, b);
@@ -83,10 +114,7 @@ static bool tt_jv_less(const tt_json *left, const tt_json *right, int line) {
         tt_jv_closed(tt_json_typed(a) ? a : b, line);
         return false;
     }
-    if (tt_jv_numbers(a, b)) {
-        if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) < tt_jv_int(b);
-        return tt_jv_real(a) < tt_jv_real(b);
-    }
+    if (tt_jv_numbers(a, b)) return tt_jv_versus(a, b) == -1;
     if (a->kind == TT_JSON_STR && b->kind == TT_JSON_STR) return tt_jv_before(a, b);
     if (a->kind == TT_JSON_LIST && b->kind == TT_JSON_LIST && a->tuple == b->tuple) {
         int64_t n = tt_jv_shorter(a, b);
