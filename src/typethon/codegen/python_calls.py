@@ -4,7 +4,14 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.exports import changing, holds_changing, mirrored, outside_name, twin_of
+from typethon.codegen.exports import (
+    changing,
+    given_default,
+    holds_changing,
+    mirrored,
+    outside_name,
+    twin_of,
+)
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_iterators import Kept, Walker
@@ -106,12 +113,13 @@ def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
     if refilled(p, held):
         at += f" PyObject *was{k} = {snapshot(p, k)}; if (!was{k}) {{ {fail} }}"
         convert = convert.replace(fail, f"Py_DECREF(was{k}); {fail}")
-    if p.default is None:
+    default = given_default(p)
+    if default is None:
         return [f"{local_type(p.type)} {local};", at, convert]
     return [
         f"{local_type(p.type)} {local};",
         at,
-        f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, p.default)};",
+        f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, default)};",
     ]
 
 
@@ -242,18 +250,21 @@ def getter_row(func: Func) -> str:
     return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, NULL, NULL}},'
 
 
-def default_text(e: ast.expr) -> str:
-    text = tree_text(e)
+def spelled_param(p: Param) -> str:
+    default = given_default(p)
+    if default is None:
+        return p.name
+    text = tree_text(default)
     try:
         ast.literal_eval(text)
     except ValueError:
-        return "..."
-    return text
+        text = "..."
+    return f"{p.name}={text}"
 
 
 def text_signature(name: str, bound: list[str], params: list[Param]) -> str:
     spelled = [p for p in params if not hidden(p.name)]
-    shown = shown_params(spelled, lambda p: p.name if p.default is None else f"{p.name}={default_text(p.default)}")
+    shown = shown_params(spelled, spelled_param)
     return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
 
 

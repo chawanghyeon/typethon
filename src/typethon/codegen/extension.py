@@ -12,6 +12,7 @@ from typethon.codegen.exports import (
     initializer,
     methods,
     named_outside,
+    plain_value,
     shown_fields,
 )
 from typethon.codegen.headers import EXTENSION, CProgram, header
@@ -55,14 +56,12 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
-from typethon.syntax.calls import called_name
-from typethon.syntax.walk import Transformer, copied
 
-DESCRIBING = ("dataclass", "field", "Callable", "Literal", "NewType", "NoReturn")
+DESCRIBING = ("made__dataclass", "made__field", "Callable", "Literal", "NewType", "NoReturn")
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
 
 
-def field_default(cls: Class, name: str, value: Callable[[ast.expr], str]) -> str:
+def field_default(cls: Class, name: str, value: Callable[[ast.expr], str], made: str) -> str:
     parts: list[str] = []
     if name in cls.defaults:
         parts.append(f"default={value(cls.defaults[name])}")
@@ -72,11 +71,11 @@ def field_default(cls: Class, name: str, value: Callable[[ast.expr], str]) -> st
         parts.append("kw_only=True")
     if len(parts) == 1 and name in cls.defaults:
         return f" = {value(cls.defaults[name])}"
-    return f" = field({', '.join(parts)})" if parts else ""
+    return f" = {made}field({', '.join(parts)})" if parts else ""
 
 
 def dataclass_decorator(cls: Class) -> str:
-    return "@dataclass(frozen=True)" if cls.frozen else "@dataclass"
+    return "dataclass(frozen=True)" if cls.frozen else "dataclass"
 
 
 def dataclass_import(prog: Program, classes: list[ClassT]) -> list[str]:
@@ -90,16 +89,18 @@ def class_body(fields: list[str], calls: list[str]) -> list[str]:
     return [*fields, *([""] if fields and calls else []), *calls]
 
 
-def dataclass_source(prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str]) -> str:
+def dataclass_source(
+    prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str], made: str = ""
+) -> str:
     cls = prog.classes[t.name]
-    fields = [f"    {n}: {show(ft)}{field_default(cls, n, value)}" for n, ft in shown_fields(cls).items()]
+    fields = [f"    {n}: {show(ft)}{field_default(cls, n, value, made)}" for n, ft in shown_fields(cls).items()]
     body = class_body(fields, calls) or ["    pass"]
-    return "\n".join([*([dataclass_decorator(cls)] if cls.dataclass else []), f"class {t.name}:", *body])
+    return "\n".join([*([f"@{made}{dataclass_decorator(cls)}"] if cls.dataclass else []), f"class {t.name}:", *body])
 
 
 def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]:
     def field_line(name: str, t: Type, default: ast.expr | None) -> str:
-        return f"    {name}: {show(t)}{'' if default is None else f' = {value(default)}'}"
+        return f"    {name}: {show(t)}{'' if default is None else f' = {value(plain_value(default, [t]))}'}"
 
     return [
         "\n".join([f"class {name}(NamedTuple):", *map(field_line, t.names, t.elems, defaults)])
@@ -126,15 +127,9 @@ def records_made(prog: Program, shelf: Shelf) -> str:
     return "".join(parts)
 
 
-class PlainValues(Transformer):
-    def visit_Call(self, node: ast.Call) -> ast.expr:
-        self.generic_visit(node)
-        return node if called_name(node) == "frozenset" else node.args[0]
-
-
 def constants_made(prog: Program, shelf: Shelf) -> str:
     names = shelf.constant_names(list(prog.constants))
-    values = [PlainValues().visit(copied(value)) for _, value in prog.constants.values()]
+    values = [plain_value(value, [t]) for t, value in prog.constants.values()]
     source = "\n".join(f"{name} = {tree_text(value)}" for name, value in zip(names, values, strict=True))
     return records_call("m", source, names, *shelf.constant_slots(len(names))) if names else ""
 
@@ -158,17 +153,22 @@ def described(prog: Program, crossing: Crossing, shelf: Shelf) -> str:
 
 
 def described_at(prog: Program, crossing: Crossing, at: str, classes: list[ClassT]) -> str:
-    head = ["from __future__ import annotations"] if prog.postponed else []
     fields = field_types(prog, classes)
+
+    def valued(e: ast.expr) -> str:
+        return tree_text(plain_value(e, fields))
+
     labels = [r.label for t in fields for r in refinements(t) if isinstance(r, NewT) and r.twin is None]
-    names = [*DESCRIBING, *labels, *(twin.name for _, twin in crossing.twins)]
+    outside = [*labels, *(twin.name for _, twin in crossing.twins)]
+    names = [*DESCRIBING, *(prog.renames.get(name, name) for name in outside)]
+    own = {prog.renames.get(t.name, t.name) for t in classes}
     lines = [
-        *head,
-        f"global {', '.join(names)}",
+        *(["from __future__ import annotations"] if prog.postponed or not own.isdisjoint(names) else []),
+        f"global {', '.join(n for n in names if n not in own)}",
         *outside_imports(crossing.types, crossing.twins),
-        *dataclass_import(prog, classes),
+        "from dataclasses import dataclass as made__dataclass, field as made__field",
         *refined_header(fields),
-        *(named_outside(dataclass_source(prog, t, tree_text, []), crossing.types) for t in classes),
+        *(named_outside(dataclass_source(prog, t, valued, [], "made__"), crossing.types) for t in classes),
     ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     source = c_string(chr(10).join(lines))[0]

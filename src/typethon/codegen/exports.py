@@ -46,10 +46,12 @@ from typethon.middle.types import (
     held_function,
     immutable,
     made_of,
+    refinements,
     show,
 )
-from typethon.syntax.calls import empty_table
+from typethon.syntax.calls import called_name, empty_table
 from typethon.syntax.made_names import hidden
+from typethon.syntax.walk import Transformer, copied
 
 MIRRORED = (INT, BOOL)
 RUNS = "give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`"
@@ -228,6 +230,23 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
     return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name) and not f.lends]
 
 
+class PlainValues(Transformer):
+    def __init__(self, types: Iterable[Type]) -> None:
+        self.new_types = {r.label for t in types for r in refinements(t) if isinstance(r, NewT)}
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        return node.args[0] if called_name(node) in self.new_types else node
+
+
+def plain_value(e: ast.expr, types: Iterable[Type]) -> ast.expr:
+    return PlainValues(types).visit(copied(e))
+
+
+def given_default(p: Param) -> ast.expr | None:
+    return p.default and plain_value(p.default, [p.type])
+
+
 def constant_default(e: ast.expr) -> bool:
     return (
         isinstance(e, ast.Constant)
@@ -274,7 +293,7 @@ def signature_types(f: Func) -> list[Type]:
     require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
     given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
     reject_function_given(given, f.node, f"`{f.name}`")
-    built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
+    built = next((p.name for p in f.params if (e := given_default(p)) is not None and not constant_default(e)), None)
     if built is not None:
         raise error_at(
             f.node,

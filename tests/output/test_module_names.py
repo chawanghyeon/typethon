@@ -1,0 +1,91 @@
+from pathlib import Path
+
+import pytest
+from support.native import both, run_importing
+from support.wheels import entered, unpacked
+
+NEW_TYPES = """from dataclasses import dataclass, field
+from typing import NamedTuple, NewType
+
+Id = NewType("Id", int)
+FOUR = Id(4)
+
+
+@dataclass
+class Rec:
+    id: Id = Id(5)
+    other: Id = field(default=FOUR, kw_only=True)
+
+
+class Row(NamedTuple):
+    id: Id = Id(3)
+    pair: tuple[int, str] = (1, "a")
+
+
+def shown(id: Id = Id(4), pair: tuple[int, str] = (2, "x"), most: Id = FOUR) -> str:
+    return f"{id} {pair} {most}"
+
+
+def rec() -> Rec:
+    return Rec()
+
+
+def row() -> Row:
+    return Row()
+"""
+NEW_TYPES_CALLER = """import inspect
+from mod import Rec, Row, rec, row, shown
+print(shown(), shown(7, (1, "y"), 2), rec(), Rec(), Rec(1, other=2), row(), Row())
+print([str(p.default) for f in (shown, Rec) for p in inspect.signature(f).parameters.values()])
+"""
+SAME_NAMES = {
+    "src/v/__init__.py": "",
+    "src/v/ids.py": """from typing import NewType
+
+Key = NewType("Key", int)
+
+
+def key(n: int) -> Key:
+    return Key(n)
+""",
+    "src/v/rows.py": """from dataclasses import dataclass, field
+
+from v.ids import Key as KeyId, key
+
+
+@dataclass
+class Key:
+    name: str
+    rest: list[int] = field(default_factory=list)
+
+
+@dataclass
+class Row:
+    id: KeyId
+    key: Key
+
+
+def row(n: int) -> Row:
+    return Row(key(n), Key(f"k{n}"))
+""",
+}
+SAME_NAMES_CALLER = """import dataclasses, pickle, typing
+import v.ids, v.rows as rows
+print(rows.row(1), rows.Row(2, rows.Key("z")), rows.Key("z") == rows.Key("z"), v.ids.key(3))
+print([f.name for f in dataclasses.fields(rows.Key)], dataclasses.asdict(rows.row(5)))
+print(pickle.loads(pickle.dumps(rows.row(4))), typing.get_type_hints(rows.Row)["key"] is rows.Key)
+"""
+
+
+def test_the_default_of_a_new_type_is_its_value(tmp_path: Path) -> None:
+    got, want = both(tmp_path, NEW_TYPES, NEW_TYPES_CALLER)
+    assert got == want
+
+
+def test_a_class_may_have_the_name_of_a_type_of_another_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    listed = '[tool.typethon]\nmodules = ["src/v/ids.py", "src/v/rows.py"]\n'
+    project = {"pyproject.toml": f'[project]\nname = "proj"\nversion = "1"\n\n{listed}', **SAME_NAMES}
+    entered(tmp_path, monkeypatch, project)
+    got = run_importing(SAME_NAMES_CALLER, unpacked(tmp_path))
+    want = run_importing(SAME_NAMES_CALLER, Path.cwd() / "src")
+    assert (got.stdout, got.stderr) == (want.stdout, "")
