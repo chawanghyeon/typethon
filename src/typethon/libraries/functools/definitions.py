@@ -10,15 +10,15 @@ V = TypeVar("V")
 
 
 def reduce(function: Callable[[T, T], T], xs: Iterable[T]) -> T:
-    total: T | None = None
+    total: list[T] = []
     for x in xs:
-        if total is None:
-            total = x
+        if len(total) == 0:
+            total.append(x)
         else:
-            total = function(total, x)
-    if total is None:
+            total[0] = function(total[0], x)
+    if len(total) == 0:
         raise TypeError("reduce() of empty iterable with no initial value")
-    return total
+    return total.pop()
 
 
 def reduce_with_initial(function: Callable[[V, T], V], xs: Iterable[T], initial: own[V]) -> V:
