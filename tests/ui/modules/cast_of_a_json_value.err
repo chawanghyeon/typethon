@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no `typing.cast`: `cast` claims an unchecked type; write `x: T = value`, which checks it, or test `isinstance`
+ --> cast_of_a_json_value.py:2:1
+  |
+2 | from typing import Any, cast
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out `cast`: the type written for the variable or the result checks the value (safe fix)
+
+1 error

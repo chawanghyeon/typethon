@@ -9,7 +9,7 @@ the limits that change how a program is written.
 
 ## Types and classes
 
-- `typing`: no `cast`, `overload`. `assert_never(x)` only in the last `case _:` of a `match`. `NoReturn` is written on a helper that always raises or exits.
+- `typing`: no `cast` (write `x: T = value`, which checks an `Any`), no `overload`. `assert_never(x)` only in the last `case _:` of a `match`. `NoReturn` is written on a helper that always raises or exits.
 - `collections.abc`: `MutableMapping` and `MutableSequence` are bases of a class, not types: write `dict[K, V]` or `list[T]`.
   No `Hashable`, `Collection`.
 - `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. A `TypedDict` is a class whose keys are read by literal name.

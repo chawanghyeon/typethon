@@ -24,6 +24,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.claimed_types import CAST, without_casts
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, PACKAGE, Imported, imported_by, imports_in
 from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
@@ -80,7 +81,7 @@ ALLOWED_IMPORTS = {
 
 
 UNSUPPORTED_IMPORTS = {
-    ("typing", "cast"): "`cast` claims a type nobody checked; narrow with `isinstance` or `is None`, or convert it",
+    ("typing", "cast"): "`cast` claims an unchecked type; write `x: T = value`, which checks it, or test `isinstance`",
     ("typing", "overload"): "write one function with a union parameter, or one function for each signature",
     ("typing", "assert_type"): "`ty check` and mypy read it, and the compiler already checks every type",
     ("typing", "reveal_type"): "the compiler prints no types of a correct program",
@@ -295,6 +296,21 @@ def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
     return Fix(message, Applicability.UNSAFE, edits) if edits else None
 
 
+def cast_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
+    text = errors.text_at(node)
+    statement, edits = written_import(node, ast.parse(text)), without_casts(text)
+    message = "leave out `cast`: the type written for the variable or the result checks the value"
+    if statement is None or not edits:
+        return None
+    return Fix(message, Applicability.SAFE, (without_name(statement, CAST), *edits))
+
+
+def edit_for(node: ast.stmt, refused: Imported, errors: Diagnostics) -> Fix | None:
+    if refused.module == THREADING:
+        return lock_free(node, errors)
+    return cast_free(node, errors) if (refused.module, refused.name) == ("typing", CAST) else None
+
+
 def package_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics) -> CompileError:
     name, module = errors.entry(), imported_by(node)[0].module
     root = module.partition(".")[0]
@@ -326,7 +342,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, l
     module, name = "" if refused.whole else refused.module, refused.name
     reason = reason_for(module, name, libraries)
     if reason is not None:
-        fix = lock_free(node, errors) if refused.module == THREADING else None
+        fix = edit_for(node, refused, errors)
         return error_at(node, Code.UNRESOLVED_IMPORT, reason, fix)
     if module in listed:
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{module}.{name}`")
