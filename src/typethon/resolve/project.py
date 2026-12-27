@@ -40,6 +40,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied
+from typethon.syntax.names import plain_names
 from typethon.syntax.scopes import bound_in, bound_names, names_inside
 from typethon.syntax.statements import assigned_name, assigned_names
 from typethon.syntax.walk import walk
@@ -673,7 +674,18 @@ class Loader:
     def written(self) -> set[str]:
         return set(filter(self.libraries.writes, self.words))
 
+    def part_builtins(self) -> None:
+        found = BUILTINS & self.holders.keys()
+        read = {unit.key: set(plain_names(walk(unit.tree))) for unit in self.order} if found else {}
+        for name in sorted(found):
+            if any(name in read[unit.key] and name not in unit.outside for unit in self.order):
+                del self.locals[name]
+                for held in self.holders.pop(name):
+                    self.set_apart(*held)
+        self.hoisted = [s for s in self.hoisted if not is_emptied(s)]
+
     def internal_names(self) -> dict[tuple[str, str], str]:
+        self.part_builtins()
         taken, written = set(self.words), self.written()
         for unit, i in self.apart:
             made = unit.renamed_imports.setdefault(i.local, "") or self.fresh(unit, i.local, taken)
@@ -690,7 +702,8 @@ class Loader:
             replaced = self.replaced(unit) if unit.root else []
             for name in unit.defs:
                 alone = counts[name] == 1 and name not in shared and name not in hidden
-                kept = name not in replaced if unit.root else alone
+                free = name not in replaced and (name not in self.locals or name in unit.outside)
+                kept = free if unit.root else alone
                 names[(unit.key, name)] = name if kept else self.fresh(unit, name, taken)
         return names
 
