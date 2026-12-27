@@ -11,7 +11,7 @@ typedef struct {
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
     bool readable, writable, closed, loaded, stalls, raw, returns, binary, append, plain, iterating, piped, both;
-    bool headed;
+    bool headed, exact;
     tt_str name;
     int64_t codec;
     tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
@@ -244,6 +244,8 @@ static char *tt_file_recoded(tt_file *f, char *buf, int64_t *len, int line) {
     int64_t codec = f->start && f->codec == TT_UTF8_SIG_CODEC ? TT_UTF8_CODEC : f->codec;
     tt_str text = f->decode(&read, codec, f->errors, line);
     if (!tt_unwinding) {
+        bool changed = f->loaded ? !f->exact : f->errors != TT_STRICT_ERRORS || f->codec == TT_UTF16_CODEC;
+        f->exact = !changed && (f->raw || !memchr(text.ptr, '\r', (size_t)text.len));
         *len = text.len;
         if (text.len) memcpy(buf = tt_realloc(buf, (size_t)text.len), text.ptr, (size_t)text.len);
     }
@@ -552,6 +554,18 @@ static bool tt_file_seekable(tt_file *f, const char *binary_text, int line) {
     return false;
 }
 
+static int64_t tt_unmarked(int64_t codec) {
+    return codec == TT_UTF16_CODEC ? TT_UTF16_LE_CODEC : codec == TT_UTF8_SIG_CODEC ? TT_UTF8_CODEC : codec;
+}
+
+static int64_t tt_file_coded_spot(tt_file *f, int line) {
+    tt_str rest = tt_str_view(f->data + f->pos, f->len - f->pos);
+    tt_bytes left = f->encode(&rest, tt_unmarked(f->codec), TT_STRICT_ERRORS, line);
+    int64_t at = lseek(fileno(f->fp), 0, SEEK_CUR) - left.len;
+    tt_drop_bytes(&left);
+    return at;
+}
+
 static int64_t tt_file_tell(tt_file *f, int line) {
     if (!tt_file_seekable(f, "I/O operation on closed file", line)) return 0;
     if (f->iterating) {
@@ -561,7 +575,9 @@ static int64_t tt_file_tell(tt_file *f, int line) {
     if (f->both && !f->binary && !tt_update_send(f, line)) return 0;
     if (!f->readable) return ftello(f->fp);
     if (f->plain || f->pos == 0) return f->start + f->pos + (f->both ? (int64_t)f->ahead.len : 0);
-    const char *why = "`tell` of a text file that holds `\\r` or is read with `errors` is not supported: open it with \"rb\"";
+    if (f->decode && f->exact) return tt_file_coded_spot(f, line);
+    const char *why = "`tell` of a text file that is utf-16, holds `\\r` or is read with `errors` is not supported: "
+                      "open it with \"rb\"";
     tt_raise(TT_O_S_ERROR, why, line);
     return 0;
 }
@@ -703,8 +719,7 @@ static bool tt_file_give(tt_file *f, tt_bytes *sent, int line) {
 static bool tt_file_put(tt_file *f, tt_str *s, int line) {
     if (f->both && !tt_update_turn(f, line)) return false;
     if (!f->encode) return tt_file_give(f, s, line);
-    int64_t codec = f->codec;
-    int64_t unmarked = codec == TT_UTF16_CODEC ? TT_UTF16_LE_CODEC : codec == TT_UTF8_SIG_CODEC ? TT_UTF8_CODEC : codec;
+    int64_t codec = f->codec, unmarked = tt_unmarked(codec);
     if (codec != unmarked && (f->both ? f->headed : ftello(f->fp) > 0)) codec = unmarked;
     tt_bytes sent = f->encode(s, codec, f->errors, line);
     bool put = tt_unwinding || tt_file_give(f, &sent, line);

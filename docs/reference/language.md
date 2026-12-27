@@ -834,6 +834,8 @@ if __name__ == "__main__":
   UTF-8 unless `encoding=` names utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii. `newline=` is `None`,
   `""` or `"\n"`, or an `if` expression of two of them. After a part of a text file longer than 8 KiB was read, a write
   needs a `seek` first: `f.seek(f.tell())`. A file has `closed` and `name`, and no `mode`, `encoding` or `buffering=`.
+  After a part was read, `tell` raises `OSError` for a file that is utf-16 without `-le` or `-be`, holds `\r`
+  or is read with `errors=`.
 - `*args: T` and `**kwargs: T` hold one type.
 - `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
   `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.
