@@ -895,6 +895,31 @@ is out of reach: `Fraction(1, 2).top` is `unresolved-attribute`. A program may u
 fields and subclasses. A class that only its library makes, as `zipfile.ZipExtFile` or `sqlite3.Connection`, is named in
 annotations and never called.
 
+A library of the standard library behaves as in the CPython that runs the compiler. A package from outside it is built into
+typethon and is not read from the environment, so the version you have installed changes nothing. Its behavior is that of one
+version, which the tests compare with:
+
+| package | version |
+|---|---|
+| `anyio` | 4.16.0 |
+| `bcrypt` | 5.1.0 |
+| `email-validator` | 2.4.0 |
+| `fastapi` | 0.168.4 |
+| `httpx` | 0.29.0 |
+| `pwdlib` | 0.4.2 |
+| `pydantic` | 2.14.4 |
+| `pydantic-settings` | 2.16.4 |
+| `pyjwt` | 2.15.1 |
+| `python-dotenv` | 1.2.4 |
+| `python-jose` | 3.5.0 |
+| `requests` | 2.34.2 |
+| `sqlmodel` | 0.0.51 |
+| `starlette` | 1.11.2 |
+| `uvicorn` | 0.58.0 |
+
+Code written for an older version may see another answer. A FastAPI route behind `HTTPBearer` or `APIKeyHeader` answers a request
+without credentials with 401, as FastAPI does since 0.122; before that it was 403. `passlib` follows 1.7.4, its last version.
+
 | module | what differs, and what to write instead |
 |---|---|
 | `anyio` | `sleep` only. For the rest, use `asyncio` |
