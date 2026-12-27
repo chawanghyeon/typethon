@@ -10,7 +10,8 @@ typedef struct {
     tt_text ahead;
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
-    bool readable, writable, closed, loaded, stalls, raw, binary, append, plain, iterating, piped, both, headed;
+    bool readable, writable, closed, loaded, stalls, raw, returns, binary, append, plain, iterating, piped, both;
+    bool headed;
     tt_str name;
     int64_t codec;
     tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
@@ -119,10 +120,12 @@ static void tt_raise_os_paths(int e, tt_str *path, tt_str *second, int line) {
 
 static void tt_raise_os(int e, tt_str *path, int line) { tt_raise_os_paths(e, path, NULL, line); }
 
-static bool tt_updates(char mode) { return strchr("uoecUOEC", mode) != NULL; }
+static char tt_mode_kind(char mode) { return (char)(mode | 96); }
+
+static bool tt_updates(char mode) { return strchr("uoec", tt_mode_kind(mode)) != NULL; }
 
 static FILE *tt_open_update(const char *name, char mode) {
-    char kind = (char)(mode | 32);
+    char kind = tt_mode_kind(mode);
     int made = kind == 'u' ? 0 : kind == 'o' ? O_CREAT | O_TRUNC : kind == 'e' ? O_CREAT | O_APPEND : O_CREAT | O_EXCL;
     int fd = TT_WAITED(open(name, O_RDWR | O_CLOEXEC | made, 0666));
     FILE *fp = fd < 0 ? NULL : fdopen(fd, "r+");
@@ -136,11 +139,13 @@ static tt_file tt_file_over(FILE *fp, char mode, tt_str name, bool stalls, int l
     f.fp = fp;
     f.name = name;
     f.kind = TT_FILE_DISK;
+    char kind = tt_mode_kind(mode);
     f.both = tt_updates(mode);
-    f.readable = f.both || mode == 'r' || mode == 'R';
+    f.readable = f.both || kind == 'r';
     f.writable = f.both || !f.readable;
     f.raw = mode < 'a';
-    f.append = mode == 'a' || (mode | 32) == 'e';
+    f.returns = mode < 'A';
+    f.append = kind == 'a' || kind == 'e';
     if (f.append && !f.both) fseeko(fp, 0, SEEK_END);
     if (!f.both) return f;
     f.start = lseek(fileno(fp), 0, f.append ? SEEK_END : SEEK_CUR);
@@ -162,7 +167,7 @@ static bool tt_file_fd_refused(int64_t fd, int line) {
 static tt_file tt_file_open_fd(int64_t fd, char mode, bool binary, int line) {
     if (tt_file_fd_refused(fd, line)) return (tt_file){0};
     char digits[24];
-    const char *how = tt_updates(mode) ? "r+" : mode == 'r' || mode == 'R' ? "r" : mode == 'a' ? "a" : "w";
+    const char *how = tt_updates(mode) ? "r+" : tt_mode_kind(mode) == 'r' ? "r" : mode == 'a' ? "a" : "w";
     FILE *fp = fdopen((int)fd, how);
     if (!fp) {
         tt_raise_os(errno, NULL, line);
@@ -179,7 +184,7 @@ static tt_file tt_file_open_fd(int64_t fd, char mode, bool binary, int line) {
 static tt_file tt_file_open(tt_str *path, char mode, int line) {
     char *name = tt_path_cstr(path, line);
     if (!name) return (tt_file){0};
-    const char *how = mode == 'r' || mode == 'R' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
+    const char *how = tt_mode_kind(mode) == 'r' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
     FILE *fp = tt_updates(mode) ? tt_open_update(name, mode) : TT_WAITED(fopen(name, how));
     int err = errno;
     struct stat info = {0};
@@ -428,9 +433,17 @@ static bool tt_pipe_release(tt_file *f, int64_t n, int line) {
     return true;
 }
 
+static char *tt_file_line_end(tt_file *f, int64_t n) {
+    char *at = f->data + f->pos, *stop = at + n;
+    if (!f->returns) return memchr(at, '\n', (size_t)n);
+    while (at < stop && *at != '\n' && *at != '\r') at++;
+    if (at == stop) return NULL;
+    return *at == '\r' && at + 1 < stop && at[1] == '\n' ? at + 1 : at;
+}
+
 static bool tt_pipe_enough(tt_file *f, bool whole, int64_t most) {
     int64_t left = f->len - f->pos;
-    if (left && !whole && memchr(f->data + f->pos, '\n', (size_t)left)) return true;
+    if (left && !whole && tt_file_line_end(f, left)) return true;
     if (most < 0) return false;
     if (f->binary || left < most) return left >= most;
     int64_t chars = 0;
@@ -476,7 +489,7 @@ static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
     if (most < 0) most = -1;
     if (!tt_file_ready(f, whole, most, line)) return tt_no_str();
     if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most, line) : tt_stdin_text(whole, most, line);
-    char *at = f->data + f->pos, *end = whole ? NULL : memchr(at, '\n', (size_t)(f->len - f->pos));
+    char *at = f->data + f->pos, *end = whole ? NULL : tt_file_line_end(f, f->len - f->pos);
     int64_t n = tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
     f->pos += n;
     return f->binary ? tt_bytes_new(at, n) : tt_str_new(at, n);

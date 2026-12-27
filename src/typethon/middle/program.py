@@ -360,7 +360,6 @@ class Intrinsic(Enum):
     FROMHEX = "fromhex"
     THROW = "throw"
     OPEN_READ = "open_read"
-    OPEN_READ_RAW = "open_read_raw"
     OPEN_DECODING = "open_decoding"
     OPEN_ENCODED = "open_encoded"
     OPEN_CODED = "open_coded"

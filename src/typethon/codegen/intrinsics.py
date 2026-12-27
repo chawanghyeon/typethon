@@ -195,7 +195,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true), tt_throw_passed({1}), "
     'tt_exit_ignored("generator didn\'t stop after throw()"))',
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
-    Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
     Intrinsic.OPEN_DECODING: "tt_file_open_decoding({0}, (char){1}, {2}, {line})",
     Intrinsic.OPEN_ENCODED: "tt_file_open_encoded({0}, {1}, {2}, {3}, {line})",
     Intrinsic.OPEN_DESCRIPTOR: "tt_file_open_fd({0}, (char){1}, {2}, {line})",
@@ -233,7 +232,7 @@ TEMPLATES: dict[Intrinsic, str] = {
 }
 OPENS_PATH = frozenset(
     {
-        *(Intrinsic.OPEN_READ, Intrinsic.OPEN_READ_RAW, Intrinsic.OPEN_DECODING, Intrinsic.OPEN_ENCODED),
+        *(Intrinsic.OPEN_READ, Intrinsic.OPEN_DECODING, Intrinsic.OPEN_ENCODED),
         *(Intrinsic.OPEN_CODED, Intrinsic.OPEN_WRITE, Intrinsic.OPEN_APPEND, Intrinsic.OPEN_CREATE),
         *(Intrinsic.OPEN_READ_BYTES, Intrinsic.OPEN_WRITE_BYTES, Intrinsic.OPEN_APPEND_BYTES),
         *(Intrinsic.OPEN_CREATE_BYTES, Intrinsic.OPEN_UPDATE_BYTES),

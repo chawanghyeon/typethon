@@ -20,7 +20,7 @@ from typethon.middle.types import (
     Type,
 )
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import int_literal, is_none
 from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.distinct import read_as_base
@@ -44,7 +44,7 @@ UPDATES = {"r": "u", "w": "o", "a": "e", "x": "c"}
 WRITES = ("w", "a", "x")
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
-RAW_NEWLINES = ("", "\n")
+NEWLINE_SHIFTS = {"\n": 32, "": 96}
 BUFFERS = (3, 4, 5)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
@@ -140,18 +140,18 @@ def open_text(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str) ->
     codec = codec_number(None if encoding is None or is_none(encoding) else encoding)
     if codec:
         open_as(cx, e, [file], Intrinsic.OPEN_CODED, [*constants_at([codec], e), letter, *handler])
-    elif mode not in OPENS or not isinstance(letter, ast.Constant) or (errors and mode == "r"):
-        open_as(cx, e, [file], Intrinsic.OPEN_DECODING, [letter, *handler])
+    elif mode in OPENS and int_literal(letter) == ord(mode) and (mode != "r" or not errors):
+        open_as(cx, e, [file], OPENS[mode], [])
     else:
-        open_as(cx, e, [file], Intrinsic.OPEN_READ_RAW if letter.value == ord("R") else OPENS[mode], [])
+        open_as(cx, e, [file], Intrinsic.OPEN_DECODING, [letter, *handler])
 
 
 def mode_letter(mode: str, newline: ast.expr | None, e: ast.Call) -> ast.expr:
     if isinstance(newline, ast.IfExp):
         body, orelse = mode_letter(mode, newline.body, e), mode_letter(mode, newline.orelse, e)
         return placed(ast.IfExp(newline.test, body, orelse), newline)
-    raw = raw_newlines(newline) and mode not in WRITES
-    return constants_at([ord(mode.upper() if raw else mode)], e)[0]
+    shift = newline_shift(newline)
+    return constants_at([ord(mode) - (0 if mode in WRITES else shift)], e)[0]
 
 
 def open_descriptor(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str, binary: bool) -> Type:
@@ -179,18 +179,18 @@ def error_handler(errors: ast.expr | None) -> int:
     return handler_number(None if errors is None or is_none(errors) else errors)
 
 
-def raw_newlines(newline: ast.expr | None) -> bool:
+def newline_shift(newline: ast.expr | None) -> int:
     if newline is None or (isinstance(newline, ast.Constant) and newline.value is None):
-        return False
+        return 0
     text = newline.value if isinstance(newline, ast.Constant) else None
-    if not isinstance(text, str) or text not in RAW_NEWLINES:
+    if not isinstance(text, str) or text not in NEWLINE_SHIFTS:
         raise error_at(
             newline,
             Code.INVALID_ARGUMENTS,
             '`open` takes `newline=""` or `newline="\\n"`, which read and write the text as it is',
             help_only("leave `newline` out to read `\\r\\n` and `\\r` as `\\n`"),
         )
-    return True
+    return NEWLINE_SHIFTS[text]
 
 
 def open_mode(mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:
