@@ -1,0 +1,15 @@
+error[package-object]: a chained comparison cannot hold an object of a Python package
+ --> module_package_chained.py:5:16
+  |
+5 |     return 1 < tinypkg.box(n).total() < 5
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+  = help: compare a typed value, kept before: `value: TYPE = tinypkg.box(n).total()`
+
+error[package-object]: a chained comparison cannot hold an object of a Python package
+ --> module_package_chained.py:9:43
+  |
+9 |     return n == int(tinypkg.add(n, 0)) == tinypkg.box(n).total()
+  |                                           ^^^^^^^^^^^^^^^^^^^^^^
+  = help: compare a typed value, kept before: `value: TYPE = tinypkg.box(n).total()`
+
+2 errors

@@ -61,7 +61,7 @@ from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, t
 from typethon.typeck.narrowing import NUMBER, any_held, narrow, path_key, tested_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
-from typethon.typeck.open_steps import open_compare, open_operator
+from typethon.typeck.open_steps import open_compare, open_operator, refuse_chained
 from typethon.typeck.open_types import asked_early
 from typethon.typeck.places import is_variable_place, lends, reads_of, require_value, variable_place
 from typethon.typeck.returns import lent_value
@@ -621,6 +621,7 @@ def chained_compare(cx: FnCtxt, e: ast.Compare) -> Type:
         raise error_at(
             e, Code.UNSUPPORTED_OPERATOR, "`in` and `is` cannot be chained", help_only("split the test with `and`")
         )
+    refuse_chained(cx, [e.left, *e.comparators])
     sides = [(x, cx.enter.expr(cx, x, None, Mode.READ)) for x in [e.left, *e.comparators]]
     for op, left, right in zip(e.ops, sides, sides[1:], strict=False):
         held_sides(cx, op, left, right, e)

@@ -116,6 +116,17 @@ def refuse_started(cx: FnCtxt, e: ast.expr, what: str) -> None:
     )
 
 
+def refuse_chained(cx: FnCtxt, sides: list[ast.expr]) -> None:
+    held = next((side for side in sides if leads_open(cx, side) is not None), None)
+    if held is not None:
+        raise error_at(
+            held,
+            Code.PACKAGE_OBJECT,
+            "a chained comparison cannot hold an object of a Python package",
+            help_only(f"compare a typed value, kept before: `value: TYPE = {source_text(held)}`"),
+        )
+
+
 def open_operator(cx: FnCtxt, e: ast.expr, op: ast.AST, sides: list[ast.expr], types: list[Type]) -> Type | None:
     base = next(filter(is_open, types), None)
     return None if base is None else open_step(cx, e, type(op).__name__, base, called("", sides, e))
