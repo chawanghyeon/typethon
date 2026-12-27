@@ -319,6 +319,7 @@ def lent_result(body: Body) -> str:
 def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None) -> str:
     entry = entry or called_by_name(func)
     n, self = len(func.params), int(func.receiver)
+    counted = int(func.receiver or func.name.endswith(".__init__"))
     refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
     held = [
         lends(p, ref) and not (entry.by_value and k < self)
@@ -345,7 +346,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     ]
     lines = [
         iterator.declared(given, uses.visits) + entry.head if iterator else entry.head,
-        *binding(func.name, func.params[self:], self, n, tuple(p.name for p in func.params if hidden(p.name))),
+        *binding(func.name, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
         *converted,

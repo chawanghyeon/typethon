@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from support.native import both, run_importing
+from support.native import both, build_extension, run_importing
 from support.wheels import entered, unpacked
 
 NEW_TYPES = """from dataclasses import dataclass, field
@@ -226,3 +226,62 @@ print([mod.Failure.__doc__, mod.Coded.__doc__, mod.Quiet.__doc__, dataclasses.re
 def test_docstrings_are_the_ones_cpython_keeps(tmp_path: Path) -> None:
     got, want = both(tmp_path, DOCS, DOCS_CALLER)
     assert got == want
+
+
+OPTIONS = """
+from dataclasses import dataclass
+from typing import ClassVar
+
+
+@dataclass(order=True)
+class Version:
+    KIND: ClassVar[str] = "v"
+    major: int
+    minor: int = 0
+
+
+@dataclass(frozen=True, order=True)
+class Tag:
+    n: int
+
+
+class Named:
+    def __init__(self, *, name: str) -> None:
+        self.name: str = name
+
+
+class Point:
+    def __init__(self, x: int, y: int = 0) -> None:
+        self.x: int = x
+        self.y: int = y
+"""
+OPTIONS_CALLER = """
+import mod
+
+
+def tried(f, *args, **given):
+    try:
+        print(f(*args, **given))
+    except TypeError as e:
+        print(e)
+
+
+print(mod.Version.__dataclass_params__, mod.Tag.__dataclass_params__)
+print(sorted([mod.Version(2), mod.Version(1, 3)]), mod.Tag(2) > mod.Tag(1))
+tried(mod.Named, "x")
+tried(mod.Point, 1, 2, 3)
+tried(mod.Version, 1, 2, 3)
+tried(mod.Point, 1, self=2)
+"""
+
+
+def test_a_class_names_its_options_and_counts_its_arguments_as_cpython_does(tmp_path: Path) -> None:
+    got, want = both(tmp_path, OPTIONS, OPTIONS_CALLER)
+    assert got == want
+
+
+def test_the_stub_declares_a_class_constant_as_one(tmp_path: Path) -> None:
+    build_extension(OPTIONS, tmp_path)
+    stub = (tmp_path / "mod.pyi").read_text(encoding="utf-8")
+    assert "from typing import ClassVar" in stub
+    assert "    KIND: ClassVar[str]\n" in stub

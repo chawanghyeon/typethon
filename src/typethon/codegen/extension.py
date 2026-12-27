@@ -77,8 +77,9 @@ def field_default(cls: Class, name: str, value: Callable[[ast.expr], str], made:
     return f" = {made}field({', '.join(parts)})" if parts else ""
 
 
-def dataclass_decorator(cls: Class) -> str:
-    return "dataclass(frozen=True)" if cls.frozen else "dataclass"
+def dataclass_decorator(cls: Class, described: bool) -> str:
+    options = [*(["frozen=True"] if cls.frozen else []), *(["order=True"] if cls.order and described else [])]
+    return f"dataclass({', '.join(options)})" if options else "dataclass"
 
 
 def dataclass_import(prog: Program, classes: list[ClassT]) -> list[str]:
@@ -103,7 +104,9 @@ def dataclass_source(
     fields = [f"    {n}: {show(ft)}{field_default(cls, n, value, made)}" for n, ft in shown_fields(cls).items()]
     docs = doc_lines(written_doc(cls.node)) if made else []
     body = [*docs, *(class_body(fields, calls) or ["    pass"])]
-    return "\n".join([*([f"@{made}{dataclass_decorator(cls)}"] if cls.dataclass else []), f"class {t.name}:", *body])
+    return "\n".join(
+        [*([f"@{made}{dataclass_decorator(cls, bool(made))}"] if cls.dataclass else []), f"class {t.name}:", *body]
+    )
 
 
 def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]:

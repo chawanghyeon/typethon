@@ -303,6 +303,7 @@ def declare_class(cx: FnCtxt, node: ast.ClassDef) -> None:
         node,
         dataclass=options is not None,
         eq=options is None or options.eq,
+        order=options is not None and options.order,
         base=base,
         frozen=frozen,
         abstract=left,

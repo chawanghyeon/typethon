@@ -778,6 +778,7 @@ class Class:
     abstract: tuple[str, ...] = ()
     thrown: bool = False
     eq: bool = True
+    order: bool = False
     uncompared: set[str] = field(default_factory=set)
     unshown: set[str] = field(default_factory=set)
     typed: bool = False

@@ -22,7 +22,7 @@ from typethon.codegen.extension import (
 )
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
-from typethon.middle.special import RETURNS_SELF
+from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF
 from typethon.middle.types import ClassT, DictT, IterT, ListT, Type, diverges, show
 
 EXIT = "self, exc_type: object, exc_value: object, traceback: object"
@@ -43,6 +43,8 @@ def parameters(params: list[Param]) -> list[str]:
 
 
 def signature(func: Func, indent: str) -> str:
+    if CLASS_CONSTANT in vars(func.node):
+        return f"{indent}{func.name.rpartition('.')[2]}: ClassVar[{show(func.ret)}]"
     params = ["self"] if func.receiver else []
     params += parameters(func.params[len(params) :])
     ret = show(func.ret)
@@ -142,6 +144,7 @@ def imports(prog: Program, crossing: Crossing, shown: Shown) -> list[str]:
         *outside_imports(crossing.types, crossing.twins, iterators),
         *dataclass_import(prog, shown.classes),
         *(["from typing import NamedTuple"] if shown.records else []),
+        *(["from typing import ClassVar"] if any(CLASS_CONSTANT in vars(f.node) for f in called) else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
         *refined_header([*crossing.types, *taken, *field_types(prog, shown.classes), *fields, *held]),
     ]
