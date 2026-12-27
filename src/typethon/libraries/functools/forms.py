@@ -3,9 +3,9 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.functools.partials import partial_call
+from typethon.middle.function_names import public
 from typethon.middle.library import Forms, Rewriting
 from typethon.middle.natives import built
-from typethon.middle.program import public
 from typethon.syntax.arguments import only_positional, positional_defaults
 from typethon.syntax.astutil import relocated, tree_text
 from typethon.syntax.contracts import hand_on_borrow

@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import count
 
-from typethon.middle.types import EXCEPTIONS
+from typethon.middle.exceptions import EXCEPTIONS
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path, named

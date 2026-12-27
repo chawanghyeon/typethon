@@ -10,7 +10,8 @@ from functools import partial
 from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.program import Class, Func, Param, Program, public
+from typethon.middle.function_names import public
+from typethon.middle.program import Class, Func, Param, Program
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SHOWN_BY, SPECIAL
 from typethon.middle.types import (
     BOOL,

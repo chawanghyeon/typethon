@@ -5,7 +5,7 @@ from typing import Any
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.functools.uses import Function, Uses
-from typethon.middle.program import public
+from typethon.middle.function_names import public
 from typethon.syntax.arguments import only_positional
 from typethon.syntax.astutil import placed, relocated, tree_text, write_as
 from typethon.syntax.calls import calls_within, starred

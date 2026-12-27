@@ -17,8 +17,9 @@ from typethon.expand.library_definitions import moved_into_library
 from typethon.libraries.collections_abc.prelude import PRELUDE
 from typethon.libraries.dataclasses.functions import decorated
 from typethon.lowering.inherit import TypeArguments
+from typethon.middle.function_names import inherited, shown_name
 from typethon.middle.library import QUALIFIER, Expansion, sibling_name, sibling_of
-from typethon.middle.program import DEFAULTED, UNSET, completes, inherited, shown_name
+from typethon.middle.program import DEFAULTED, UNSET, completes
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.syntax.annotation_parts import named_base, type_arguments, type_names, unquoted
 from typethon.syntax.astutil import placed

@@ -6,7 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.callables import called_future
 from typethon.middle.contracts import contract_fix
-from typethon.middle.program import DerivedFn, Func, Intrinsic, Param, shown_name
+from typethon.middle.function_names import shown_name
+from typethon.middle.program import DerivedFn, Func, Intrinsic, Param
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,

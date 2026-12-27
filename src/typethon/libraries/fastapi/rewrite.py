@@ -13,8 +13,8 @@ from typethon.libraries.fastapi.stream import collected, makes_async
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
 from typethon.libraries.fastapi.web_model import STAND_IN, Dependency, ParamKind, RouteParam
+from typethon.middle.function_names import UNKNOWN
 from typethon.middle.natives import built
-from typethon.middle.program import UNKNOWN
 from typethon.syntax.arguments import fixed_parameters, given_arguments
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import awaited_call, calls_within, method_call, visit_arguments

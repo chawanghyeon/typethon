@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import Diagnostic, Diagnostics, Note, Span
 from typethon.lowering.closures import Lifted
 from typethon.lowering.lowered import Lowered
 from typethon.lowering.patterns import Matched
+from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import Libraries
 from typethon.middle.program import (
@@ -30,7 +31,7 @@ from typethon.middle.program import (
     Taken,
     Var,
 )
-from typethon.middle.types import ClassT, DynT, Exceptions, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
+from typethon.middle.types import ClassT, DynT, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
 from typethon.resolve.resolve import Resolved
 from typethon.typeck.choices import Choices, tables_of
 from typethon.validate.module import Module

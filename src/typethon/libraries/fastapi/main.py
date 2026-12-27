@@ -9,7 +9,8 @@ from typethon.libraries.fastapi.openapi.pages import oauth2_redirect_page
 from typethon.libraries.fastapi.readers import quoted
 from typethon.libraries.fastapi.web_model import Mount, RouteSpec, WebApp, WebServer
 from typethon.libraries.pydantic.json_schema import definitions_of
-from typethon.middle.program import INIT, DerivedFn, Func, Program
+from typethon.middle.function_names import INIT
+from typethon.middle.program import DerivedFn, Func, Program
 from typethon.middle.types import ClassT
 
 ANSWERS = ("web_respond", "web_text", "web_empty")

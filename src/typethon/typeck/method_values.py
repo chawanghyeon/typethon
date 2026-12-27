@@ -6,7 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.closures import Lifted
 from typethon.lowering.key_arguments import METHOD_OWNERS
-from typethon.middle.program import LAMBDA, FunctionValue, nested
+from typethon.middle.function_names import LAMBDA, nested
+from typethon.middle.program import FunctionValue
 from typethon.middle.types import (
     BYTES,
     FLOAT,

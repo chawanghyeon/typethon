@@ -2,23 +2,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import Span
-from typethon.middle.program import (
-    Func,
-    Intrinsic,
-    Program,
-)
+from typethon.middle.program import Func, Intrinsic, Program
 from typethon.middle.special import family, reached_types
-from typethon.middle.types import (
-    ClassT,
-    DynT,
-    Mode,
-    OptT,
-    Type,
-    holds_loans,
-    immutable,
-    members_of,
-    required_type,
-)
+from typethon.middle.types import ClassT, DynT, Mode, OptT, Type, holds_loans, immutable, members_of, required_type
 from typethon.mir.body import (
     Aggregate,
     Assign,

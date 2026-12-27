@@ -2,7 +2,8 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import Collect, Func, FunctionValue, InstanceOf, NestedDef, Program, Steps, Var, starts
+from typethon.middle.function_names import starts
+from typethon.middle.program import Collect, Func, FunctionValue, InstanceOf, NestedDef, Program, Steps, Var
 from typethon.middle.types import NONE, Kind, Mode, NeverT, diverges, immutable, is_copy, lent_empty
 from typethon.mir.body import (
     Assign,

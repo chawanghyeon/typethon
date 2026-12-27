@@ -4,7 +4,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import dotted_name, is_none, string_literal

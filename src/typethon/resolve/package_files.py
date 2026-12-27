@@ -6,7 +6,7 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.astutil import anchor_of
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import dotted_name, string_literal

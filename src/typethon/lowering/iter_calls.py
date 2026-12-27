@@ -9,7 +9,8 @@ from typethon.lowering.closures import template
 from typethon.lowering.iterables import bound_names, loop_only, width
 from typethon.lowering.map_calls import READS_ITEMS
 from typethon.lowering.unpacking import MAPPED, ItemRewriter, Reads
-from typethon.middle.program import LAMBDA, Taken, Taking, taken_from
+from typethon.middle.function_names import LAMBDA
+from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none, named

@@ -4,7 +4,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.program import INIT
+from typethon.middle.function_names import INIT
 from typethon.middle.types import (
     JSONV,
     STR,

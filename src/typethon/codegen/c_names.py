@@ -1,5 +1,5 @@
 from typethon.middle.callables import called_future
-from typethon.middle.program import LAMBDA, LOCALS, SUPER
+from typethon.middle.function_names import LAMBDA, LOCALS, SUPER
 from typethon.middle.types import (
     BOOL,
     FLOAT,

@@ -49,8 +49,9 @@ from typethon.libraries.fastapi.web_model import (
     WebApp,
 )
 from typethon.libraries.json.crossing import ModelField
+from typethon.middle.exceptions import Exceptions, ancestors
 from typethon.middle.natives import HIDDEN, built
-from typethon.middle.types import NONE, Exceptions, ancestors
+from typethon.middle.types import NONE
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import anchor_of, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_within, method_call

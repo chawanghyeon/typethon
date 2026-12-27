@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
-from typethon.middle.program import INIT, Bindings
+from typethon.middle.function_names import INIT
+from typethon.middle.program import Bindings
 from typethon.syntax.astutil import order_of, placed
 from typethon.syntax.names import is_store, names_within, read_names
 from typethon.syntax.scopes import SLOT, Comprehension, bound_in, bound_names, own_parameters

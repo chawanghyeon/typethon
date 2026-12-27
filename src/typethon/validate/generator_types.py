@@ -9,7 +9,7 @@ from typethon.diagnostics.errors import (
     help_only,
     replaced,
 )
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.annotation_parts import subscripts, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.expressions import is_none, named

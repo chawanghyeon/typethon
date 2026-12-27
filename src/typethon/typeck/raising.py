@@ -2,21 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Var
-from typethon.middle.types import (
-    EXCEPTION,
-    GROUPS,
-    INT,
-    KEY_KINDS,
-    STR,
-    ClassT,
-    DynT,
-    Kind,
-    Mode,
-    ancestors,
-    hashable,
-    show,
-)
+from typethon.middle.types import EXCEPTION, GROUPS, INT, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, hashable, show
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after

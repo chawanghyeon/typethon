@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterator
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.program import ASYNC_SOURCE
+from typethon.middle.function_names import ASYNC_SOURCE
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.new_nodes import assigning, called, called_method, loaded

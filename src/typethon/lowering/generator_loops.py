@@ -4,7 +4,8 @@ from typing import TypeGuard
 
 from typethon.lowering.closures import template
 from typethon.lowering.iterables import YieldedLoops
-from typethon.middle.program import LAMBDA, Taken
+from typethon.middle.function_names import LAMBDA
+from typethon.middle.program import Taken
 from typethon.syntax.astutil import placed
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import Comprehension

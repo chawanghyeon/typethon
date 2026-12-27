@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.program import SUPER, FnDef, Func, Rewrite
+from typethon.middle.function_names import SUPER
+from typethon.middle.program import FnDef, Func, Rewrite
 from typethon.middle.special import RETURNS_SELF, SLICING
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as

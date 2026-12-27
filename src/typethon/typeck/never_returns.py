@@ -15,7 +15,8 @@ from typethon.diagnostics.errors import (
     span_of,
     within,
 )
-from typethon.middle.program import INIT, FnDef, Func, shown_name
+from typethon.middle.function_names import INIT, shown_name
+from typethon.middle.program import FnDef, Func
 from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_none

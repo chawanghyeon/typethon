@@ -14,7 +14,7 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import BINARY, RETURNS_SELF, UPDATING
 from typethon.syntax.annotation_parts import named_base, unquoted
 from typethon.syntax.astutil import placed, source_text

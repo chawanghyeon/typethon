@@ -6,7 +6,8 @@ from support.native import expected_file, origin_of
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics, render_text
-from typethon.middle.program import INIT, Func, Program
+from typethon.middle.function_names import INIT
+from typethon.middle.program import Func, Program
 from typethon.mir import check_bodies
 from typethon.mir.body import Body
 from typethon.mir.check_bodies import BodyForm

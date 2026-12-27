@@ -1,7 +1,8 @@
 import ast
 
 from typethon.diagnostics.errors import inside_library
-from typethon.middle.program import Func, Param, ParamKind, completion, public
+from typethon.middle.function_names import public
+from typethon.middle.program import Func, Param, ParamKind, completion
 from typethon.middle.special import ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (

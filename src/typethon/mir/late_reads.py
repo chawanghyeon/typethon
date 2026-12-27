@@ -3,7 +3,8 @@ from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Note, Span, error_in, help_only
-from typethon.middle.program import LAMBDA, FnDef, Program, shown_name
+from typethon.middle.function_names import LAMBDA, shown_name
+from typethon.middle.program import FnDef, Program
 from typethon.middle.types import Mode, TaskT, immutable
 from typethon.mir.body import (
     Assign,

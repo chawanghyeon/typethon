@@ -5,7 +5,7 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Note, error_at, help_only, span_of
 from typethon.lowering.dataclass_init import POST_INIT
-from typethon.middle.program import inherited
+from typethon.middle.function_names import inherited
 from typethon.middle.special import GENERATED, SPECIAL
 from typethon.syntax.annotation_parts import subscripts, unquoted
 from typethon.syntax.astutil import in_order, placed, side_by_side

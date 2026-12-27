@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.program import LAMBDA, FunctionValue, NestedDef, nested, shown_name
+from typethon.middle.function_names import LAMBDA, nested, shown_name
+from typethon.middle.program import FunctionValue, NestedDef
 from typethon.syntax.astutil import order_of, placed, source_text
 from typethon.syntax.names import read_as
 from typethon.syntax.new_nodes import loaded

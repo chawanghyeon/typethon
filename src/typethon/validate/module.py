@@ -3,10 +3,12 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.middle.exceptions import Exceptions
+from typethon.middle.function_names import INIT
 from typethon.middle.library import Libraries
-from typethon.middle.program import INIT, Enumeration
+from typethon.middle.program import Enumeration
 from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import PRIMS, Exceptions
+from typethon.middle.types import PRIMS
 from typethon.syntax.astutil import placed
 from typethon.validate.class_shape import Constant, base_name
 from typethon.validate.exception_classes import Thrown

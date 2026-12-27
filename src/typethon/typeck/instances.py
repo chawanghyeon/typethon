@@ -5,7 +5,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Note, already_named, error_at, help_only, span_of
 from typethon.lowering.inherit import duplicate
 from typethon.lowering.lower import lower_class, method_templates
-from typethon.middle.program import LOCALS, Class, Func
+from typethon.middle.function_names import LOCALS
+from typethon.middle.program import Class, Func
 from typethon.middle.types import NONE, ClassT, DynT, OptT, ParamT, Type, UnionT, alike_parts, components, show
 from typethon.resolve.resolve import defined_before, inline_class_body, resolve_scopes
 from typethon.syntax.annotation_parts import generic_name, named_base, type_arguments

@@ -9,12 +9,12 @@ from typing import Any, Protocol
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
+from typethon.middle.exceptions import EXCEPTIONS
 from typethon.middle.limits import Limit
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
-    EXCEPTIONS,
     JSONV,
     STR,
     ClassRules,

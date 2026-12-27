@@ -754,9 +754,11 @@ layers = [
     "format_spec",
     "version",
     "typed_keys",
+    "function_names",
     "shared_copies",
     "json_keys",
     "types",
+    "exceptions",
 ]
 
 [[tool.importlinter.contracts]]

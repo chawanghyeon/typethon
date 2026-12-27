@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
 from typethon.syntax.annotation_parts import named_base, subscripts, unquoted

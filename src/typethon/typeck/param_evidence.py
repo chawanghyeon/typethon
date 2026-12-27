@@ -4,8 +4,9 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError
+from typethon.middle.function_names import INIT
 from typethon.middle.library import QUALIFIER
-from typethon.middle.program import INIT, Func, Param, ParamKind
+from typethon.middle.program import Func, Param, ParamKind
 from typethon.middle.types import (
     BOOL,
     BYTES,

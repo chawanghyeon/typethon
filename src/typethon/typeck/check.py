@@ -6,20 +6,9 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lowered import Lowered
+from typethon.middle.function_names import INIT, LOCALS, field_local, public
 from typethon.middle.library import QUALIFIER
-from typethon.middle.program import (
-    INIT,
-    LOCALS,
-    Class,
-    Definitions,
-    FnDef,
-    Fresh,
-    Func,
-    Program,
-    completion,
-    field_local,
-    public,
-)
+from typethon.middle.program import Class, Definitions, FnDef, Fresh, Func, Program, completion
 from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (

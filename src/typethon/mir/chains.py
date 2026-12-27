@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.errors import Note, Span
-from typethon.middle.program import shown_name
+from typethon.middle.function_names import shown_name
 from typethon.middle.special import SPECIAL
 from typethon.mir.body import nodes, span_of_node
 from typethon.mir.summaries import Effect, Slot, Summaries

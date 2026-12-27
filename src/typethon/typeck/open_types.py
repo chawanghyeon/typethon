@@ -6,7 +6,8 @@ from typing import NoReturn
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of
 from typethon.middle.contracts import missing_type, nameable, typed_target
-from typethon.middle.program import INIT, Func, Var
+from typethon.middle.function_names import INIT
+from typethon.middle.program import Func, Var
 from typethon.middle.types import (
     FLOAT,
     INT,

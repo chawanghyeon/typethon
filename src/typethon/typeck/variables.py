@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
 from typethon.middle.contracts import result_error
-from typethon.middle.program import INIT, UNKNOWN, Class, Func, Var, shown_name
+from typethon.middle.function_names import INIT, UNKNOWN, shown_name
+from typethon.middle.program import Class, Func, Var
 from typethon.middle.types import LOST, NONE, PRIMS, CoroT, IterT, Kind, Type
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name

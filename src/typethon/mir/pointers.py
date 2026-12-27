@@ -2,7 +2,7 @@ from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 
-from typethon.middle.program import FIELD_LOCAL, KEY_LOCAL
+from typethon.middle.function_names import FIELD_LOCAL, KEY_LOCAL
 from typethon.middle.types import NONE, Fields, Kind, OptT, holds_loans, immutable
 from typethon.mir.body import (
     Aggregate,

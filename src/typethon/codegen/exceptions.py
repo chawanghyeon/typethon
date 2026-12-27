@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.error_codes import exception_code
+from typethon.middle.exceptions import ancestors
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import (
@@ -20,7 +21,6 @@ from typethon.middle.types import (
     ListT,
     OptT,
     UnionT,
-    ancestors,
 )
 
 LIST = ListT(STR)

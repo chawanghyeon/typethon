@@ -2,8 +2,9 @@ import ast
 
 from typethon.diagnostics.errors import Fix, Span, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
+from typethon.middle.function_names import FIELD_LOCAL, INIT
 from typethon.middle.library import Derived
-from typethon.middle.program import FIELD_LOCAL, INIT, Func, Param, ParamKind
+from typethon.middle.program import Func, Param, ParamKind
 from typethon.middle.types import JSONV, STR, DictT, FnT, ListT, RefinedT, Type, members_of, present, show
 from typethon.syntax.astutil import tree_text, whole_function
 from typethon.syntax.calls import before_star, calls_builtin

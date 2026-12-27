@@ -5,7 +5,8 @@ from typethon.codegen.exports import Crossing
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.bundle import unlisted_help
-from typethon.middle.program import Program, starts
+from typethon.middle.function_names import starts
+from typethon.middle.program import Program
 from typethon.mir.body import Body
 from typethon.mir.summaries import Summaries
 

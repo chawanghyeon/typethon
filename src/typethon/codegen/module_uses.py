@@ -2,8 +2,9 @@ from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
 
 from typethon.codegen.python_visits import Visits
+from typethon.middle.function_names import starts
 from typethon.middle.library import Libraries
-from typethon.middle.program import Func, Program, starts
+from typethon.middle.program import Func, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind
 from typethon.mir.body import Body

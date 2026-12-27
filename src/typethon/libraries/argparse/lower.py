@@ -14,8 +14,9 @@ from typethon.libraries.argparse.source import Dest, Generated, Known, generate,
 from typethon.libraries.argparse.subclasses import calls_base, class_read
 from typethon.libraries.argparse.values import Function, fail, once_stored
 from typethon.middle.contracts import type_fix
+from typethon.middle.function_names import UNKNOWN
 from typethon.middle.natives import built
-from typethon.middle.program import UNKNOWN, completes
+from typethon.middle.program import completes
 from typethon.syntax.arguments import keyword_defaults, positional_defaults, with_defaults
 from typethon.syntax.astutil import anchor_of, placed, tree_text
 from typethon.syntax.calls import called_name, is_method, keyword_values, method_call

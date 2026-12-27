@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, span_of, written_before
 from typethon.lowering.dataclass_init import POST_INIT, post_init
 from typethon.lowering.lowered import Lowered, Untyped
-from typethon.middle.program import FIELD_LOCAL, UNFINISHED, field_local
+from typethon.middle.function_names import FIELD_LOCAL, UNFINISHED, field_local
 from typethon.syntax.annotation_parts import annotation_members, last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument

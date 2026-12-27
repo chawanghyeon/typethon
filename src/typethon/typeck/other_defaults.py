@@ -1,19 +1,7 @@
 import ast
 
 from typethon.middle.program import Rewrite
-from typethon.middle.types import (
-    BOOL,
-    BYTES,
-    FLOAT,
-    INT,
-    NONE,
-    STR,
-    DictT,
-    ListT,
-    Mode,
-    Type,
-    present,
-)
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, DictT, ListT, Mode, Type, present
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import impure, int_literal, is_none

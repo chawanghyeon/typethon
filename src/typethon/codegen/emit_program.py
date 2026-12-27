@@ -30,8 +30,10 @@ from typethon.codegen.unions import union_functions
 from typethon.codegen.values import drop
 from typethon.codegen.vtables import vtable_functions, vtable_types
 from typethon.middle.callables import called_future
+from typethon.middle.exceptions import ancestors
+from typethon.middle.function_names import INIT, starts
 from typethon.middle.library import Emitted, Header, Libraries, Support
-from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program, starts
+from typethon.middle.program import DerivedFn, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import (
     BYTES,
@@ -50,7 +52,6 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
-    ancestors,
     printable,
 )
 from typethon.middle.version import PYTHON

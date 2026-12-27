@@ -3,7 +3,7 @@ from collections.abc import Callable, Set
 from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import UNKNOWN
+from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.astutil import keep_whole, placed
 from typethon.syntax.expressions import named
 from typethon.syntax.flow import has_yield

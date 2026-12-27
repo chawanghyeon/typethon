@@ -6,17 +6,8 @@ from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, 
 from typethon.lowering.closures import Lifted, template
 from typethon.middle.callables import callable_of, called_future, gives_future, value_result
 from typethon.middle.contracts import KEEPS, contract_fix
-from typethon.middle.program import (
-    LAMBDA,
-    Func,
-    FunctionValue,
-    Intrinsic,
-    NestedDef,
-    Param,
-    ParamKind,
-    nested,
-    shown_name,
-)
+from typethon.middle.function_names import LAMBDA, nested, shown_name
+from typethon.middle.program import Func, FunctionValue, Intrinsic, NestedDef, Param, ParamKind
 from typethon.middle.types import (
     INFERRED,
     NONE,

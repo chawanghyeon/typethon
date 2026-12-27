@@ -3,7 +3,8 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import Func, Rewrite, shown_name
+from typethon.middle.function_names import shown_name
+from typethon.middle.program import Func, Rewrite
 from typethon.middle.types import (
     BOOL,
     FALSE,

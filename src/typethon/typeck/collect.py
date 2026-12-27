@@ -18,16 +18,8 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.dataclass_init import ordered_fields
 from typethon.lowering.lowered import Untyped
-from typethon.middle.program import (
-    Func,
-    Param,
-    ParamKind,
-    boxed_classes,
-    field_local,
-    held_classes,
-    public,
-    shown_name,
-)
+from typethon.middle.function_names import field_local, public, shown_name
+from typethon.middle.program import Func, Param, ParamKind, boxed_classes, held_classes
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
     INFERRED,

@@ -19,7 +19,7 @@ from typethon.diagnostics.errors import (
     within,
     written_after,
 )
-from typethon.middle.program import KEY_LOCAL
+from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,

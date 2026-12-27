@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.lowering.unpacking import Reads
-from typethon.middle.program import KEY_LOCAL
+from typethon.middle.function_names import KEY_LOCAL
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import is_method
 from typethon.syntax.expressions import access_path

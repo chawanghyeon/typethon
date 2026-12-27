@@ -3,7 +3,8 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.program import INIT, Collect, NestedDef, Steps
+from typethon.middle.function_names import INIT
+from typethon.middle.program import Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
 from typethon.resolve.nested_definitions import KEPT
 from typethon.syntax.statements import assigned_names

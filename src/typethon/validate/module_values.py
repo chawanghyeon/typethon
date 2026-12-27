@@ -3,7 +3,7 @@ from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.program import INIT
+from typethon.middle.function_names import INIT
 from typethon.syntax.astutil import in_library, placed, stands_for, write_as
 from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named

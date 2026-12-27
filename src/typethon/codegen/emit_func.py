@@ -23,6 +23,7 @@ from typethon.codegen.structs import is_boxed
 from typethon.codegen.values import declared_type, drop, zero
 from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
+from typethon.middle.exceptions import ancestors
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall, Libraries
 from typethon.middle.limits import Limit
@@ -56,7 +57,6 @@ from typethon.middle.types import (
     SetT,
     Type,
     UnionT,
-    ancestors,
     class_number,
     is_copy,
     is_record,

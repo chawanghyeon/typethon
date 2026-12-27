@@ -7,7 +7,9 @@ from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
 from typethon.middle.bundle import Bundle
+from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
+from typethon.middle.function_names import INIT, SUPER
 from typethon.middle.limits import Limit
 from typethon.middle.types import (
     FLOAT,
@@ -20,7 +22,6 @@ from typethon.middle.types import (
     CoroT,
     DynT,
     EnumT,
-    Exceptions,
     Fields,
     FnT,
     IterT,
@@ -587,40 +588,6 @@ class NestedDef(ast.stmt):
 
 
 ONCE = "$once_"
-ASYNC_SOURCE = "$ai"
-UNFINISHED = "$unfinished"
-INIT = "__module_values__"
-UNKNOWN = "$unknown"
-LOCALS = ".<locals>."
-LAMBDA = "<lambda>"
-
-
-def nested(parent: str, name: str) -> str:
-    return parent + LOCALS + name
-
-
-def starts(name: str) -> bool:
-    return name.startswith(INIT)
-
-
-def shown_name(name: str) -> str:
-    last = name.rpartition(LOCALS)[2] or name
-    return last[:1] + last[1:].partition("$")[0]
-
-
-FIELD_LOCAL = "self."
-KEY_LOCAL = "$k"
-
-
-def field_local(name: str) -> str:
-    return FIELD_LOCAL + name
-
-
-SUPER = "$"
-
-
-def inherited(name: str, base: str) -> str:
-    return f"{name}{SUPER}{base}"
 
 
 DEFAULTED = "default"
@@ -634,12 +601,6 @@ def completes(node: ast.FunctionDef, note: Note) -> None:
 
 def completion(node: ast.AST) -> Note | None:
     return vars(node).get(COMPLETED)
-
-
-def public(name: str) -> bool:
-    method = name.rpartition(".")[2]
-    plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")
-    return plain and not method.startswith("_") and SUPER not in method
 
 
 class ParamKind(Enum):

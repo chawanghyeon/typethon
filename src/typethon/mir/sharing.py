@@ -1,7 +1,7 @@
 from collections.abc import Set as AbstractSet
 from dataclasses import replace
 
-from typethon.middle.program import FIELD_LOCAL, KEY_LOCAL, starts
+from typethon.middle.function_names import FIELD_LOCAL, KEY_LOCAL, starts
 from typethon.middle.types import Kind, immutable, is_copy
 from typethon.mir.body import (
     Assign,

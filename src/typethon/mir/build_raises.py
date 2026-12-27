@@ -3,9 +3,10 @@ from contextlib import nullcontext
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
+from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Intrinsic
 from typethon.middle.special import runs_user_code
-from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind, ancestors
+from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind
 from typethon.mir.body import (
     Assign,
     BasicBlock,

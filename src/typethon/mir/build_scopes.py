@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import ASYNC_SOURCE
+from typethon.middle.function_names import ASYNC_SOURCE
 from typethon.middle.special import reached_types
 from typethon.middle.types import BoxFnT, ClassT, Type
 from typethon.mir.body import Drop, Local, Place

@@ -15,9 +15,10 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.contracts import DESCRIBE, around, missing_param, type_advice
+from typethon.middle.exceptions import Exceptions
 from typethon.middle.program import ClassTools, Enumeration
 from typethon.middle.special import SPECIAL, UPDATING, Special
-from typethon.middle.types import GROUPS, Exceptions, show
+from typethon.middle.types import GROUPS, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
 from typethon.syntax.declarations import field_name

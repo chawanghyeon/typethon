@@ -1,7 +1,7 @@
 import re
 
+from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Program
-from typethon.middle.types import ancestors
 
 
 def error_code(name: str) -> str:

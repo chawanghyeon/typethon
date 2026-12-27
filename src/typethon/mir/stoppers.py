@@ -13,7 +13,8 @@ from typethon.diagnostics.errors import (
     help_only,
     written_after,
 )
-from typethon.middle.program import Func, shown_name
+from typethon.middle.function_names import shown_name
+from typethon.middle.program import Func
 from typethon.middle.types import CoroT, OptT, diverges
 from typethon.mir.body import Await, BasicBlock, Body, Call, MissingReturn, Terminator, called_function
 

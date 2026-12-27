@@ -31,7 +31,8 @@ from typethon.middle.contracts import (
     type_fix,
     typed_target,
 )
-from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
+from typethon.middle.function_names import INIT, LAMBDA, shown_name
+from typethon.middle.program import Class, Func, NestedDef, Param, ParamKind
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import (
     EXCEPTION,

@@ -4,7 +4,9 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library, span_of, top_of
-from typethon.middle.program import UNFINISHED, InstanceOf, Rewrite
+from typethon.middle.exceptions import ancestors
+from typethon.middle.function_names import UNFINISHED
+from typethon.middle.program import InstanceOf, Rewrite
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
@@ -28,7 +30,6 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
-    ancestors,
     class_name,
     members_of,
     present,

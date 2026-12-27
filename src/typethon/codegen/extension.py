@@ -41,21 +41,10 @@ from typethon.codegen.raised_classes import raised_class, raisers
 from typethon.codegen.shelves import Shelf
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
+from typethon.middle.function_names import INIT
 from typethon.middle.library import Libraries
-from typethon.middle.program import INIT, Class, Func, Program, field_params
-from typethon.middle.types import (
-    NONE,
-    BoxFnT,
-    ClassT,
-    FnT,
-    IterT,
-    NewT,
-    PythonTwin,
-    Type,
-    diverges,
-    refinements,
-    show,
-)
+from typethon.middle.program import Class, Func, Program, field_params
+from typethon.middle.types import NONE, BoxFnT, ClassT, FnT, IterT, NewT, PythonTwin, Type, diverges, refinements, show
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.statements import written_doc

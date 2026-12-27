@@ -6,7 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.callables import callable_of, future_of_call
 from typethon.middle.contracts import DESCRIBE
-from typethon.middle.program import UNKNOWN, Func
+from typethon.middle.function_names import UNKNOWN
+from typethon.middle.program import Func
 from typethon.middle.types import (
     BOOL,
     BYTES,

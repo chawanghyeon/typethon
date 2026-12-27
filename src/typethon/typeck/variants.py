@@ -4,8 +4,9 @@ from collections.abc import Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.iterables import loop_only
+from typethon.middle.function_names import inherited
 from typethon.middle.library import Otherwise, Picked, Variant
-from typethon.middle.program import DEFAULTED, UNSET, Func, FunctionValue, completion, inherited
+from typethon.middle.program import DEFAULTED, UNSET, Func, FunctionValue, completion
 from typethon.middle.types import JSONV, STR, ClassT, DynT, OptT, plain, present, show
 from typethon.syntax.calls import called_name, keyword_values
 from typethon.syntax.expressions import int_literal

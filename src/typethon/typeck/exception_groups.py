@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.middle.exceptions import ancestors
 from typethon.middle.program import DerivedFn, Rewrite
 from typethon.middle.types import (
     BASE_GROUP,
@@ -22,7 +23,6 @@ from typethon.middle.types import (
     OptT,
     Type,
     VarTupleT,
-    ancestors,
     show,
 )
 from typethon.syntax.astutil import source_text

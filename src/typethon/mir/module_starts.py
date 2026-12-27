@@ -2,7 +2,8 @@ import ast
 from dataclasses import replace
 
 from typethon.middle.bundle import LOADED, Bundle, Start
-from typethon.middle.program import INIT, Func, Program
+from typethon.middle.function_names import INIT
+from typethon.middle.program import Func, Program
 from typethon.middle.types import Kind, is_copy
 from typethon.syntax.astutil import in_library, placed
 

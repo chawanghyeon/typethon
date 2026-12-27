@@ -22,7 +22,8 @@ from typethon.diagnostics.errors import (
     written_after,
     written_result,
 )
-from typethon.middle.program import Class, Func, Param, shown_name
+from typethon.middle.function_names import shown_name
+from typethon.middle.program import Class, Func, Param
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import (
     JSON_CONTAINERS,
