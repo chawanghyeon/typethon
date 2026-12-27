@@ -20,6 +20,7 @@ from typethon.middle.types import (
     OptT,
     SetT,
     Type,
+    VarTupleT,
     immutable,
     of_any_length,
     parted,
@@ -278,7 +279,7 @@ def loop_element(cx: FnCtxt, s: ast.For) -> tuple[Kind, Type]:
 
 
 def fresh_list(cx: FnCtxt, it: ast.expr) -> bool:
-    if type(cx.types.get(it)) is not ListT:
+    if type(cx.types.get(it)) not in (ListT, VarTupleT):
         return False
     if it in cx.opened_reads or cx.calls.get(it) is Intrinsic.DEEPCOPY:
         return True
