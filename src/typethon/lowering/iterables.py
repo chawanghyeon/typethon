@@ -17,6 +17,7 @@ from typethon.syntax.new_nodes import (
     as_list,
     assigning,
     called,
+    called_method,
     entries_given,
     loaded,
     store_name,
@@ -251,10 +252,16 @@ class IterableRewriter(ItemRewriter):
         each = each_of(name, arg.value, arg)
         return placed(ast.Starred(placed(ast.ListComp(text_of(loaded(name, arg), arg), [each]), arg), ast.Load()), arg)
 
+    def joined_after(self, shown: ast.expr, sep: ast.expr) -> ast.expr:
+        items, (kept,) = self.once(shown, taken_from(shown, shown, Taking.READS))
+        between, (text,) = self.once(sep, taken_from(sep, sep, Taking.READS))
+        made = placed(ast.ListComp(called_method(text, "join", [kept], sep), [items, between]), shown)
+        return called_method(placed(ast.Constant(""), shown), "join", [made], shown)
+
     def printed(self, node: ast.Call) -> ast.Call:
         sep = next((kw.value for kw in node.keywords if kw.arg == "sep"), placed(ast.Constant(" "), node))
         shown = placed(ast.List([self.shown(a) for a in node.args], ast.Load()), node)
-        joined = placed(ast.Call(placed(ast.Attribute(sep, "join", ast.Load()), node), [shown], []), node)
+        joined = called_method(sep, "join", [shown], node) if self.reads.settled(sep) else self.joined_after(shown, sep)
         node.args.clear()
         node.args.append(joined)
         node.keywords = [kw for kw in node.keywords if kw.arg != "sep"]
