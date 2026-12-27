@@ -2,13 +2,14 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, span_of
 from typethon.middle.function_names import INIT
 from typethon.middle.program import Collect, NestedDef, Steps
-from typethon.middle.types import STR, Mode
+from typethon.middle.types import STR, Mode, Type
 from typethon.resolve.nested_definitions import KEPT
+from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.statements import assigned_names
-from typethon.typeck.annotations import resolve
+from typethon.typeck.annotations import ITERATORS, pinned_iterator, resolve
 from typethon.typeck.assignments import assign_value
 from typethon.typeck.blocks import after_loop, check_loop, decided, narrow_stored, narrowed_block
 from typethon.typeck.conditions import narrow_after
@@ -54,12 +55,22 @@ def builds_value(cx: FnCtxt, s: ast.stmt) -> bool:
     return s in func.node.body and any(name in cx.module.values for name in assigned_names(s))
 
 
+def declared_type(cx: FnCtxt, s: ast.AnnAssign) -> Type:
+    written, target, end = s.annotation, span_of(s.target), span_of(s.annotation)
+    beside = end.line == target.end_line and end.col > target.end_col
+    name = generic_name(written)
+    if not beside or name is None or name not in ITERATORS:
+        return resolve(cx, written)
+    edit = Edit(Span(target.end_line, target.end_col, end.end_line, end.end_col, target.file), "")
+    raise pinned_iterator(written, name, Fix("leave out the annotation", Applicability.SAFE, (edit,)))
+
+
 def stmt_AnnAssign(cx: FnCtxt, s: ast.AnnAssign) -> None:
     if not isinstance(s.target, ast.Name):
         raise error_at(s, Code.INVALID_ASSIGNMENT, "an annotated assignment needs a plain variable")
     if s.value is None:
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
-    assign_value(cx, s.target, s.value, resolve(cx, s.annotation))
+    assign_value(cx, s.target, s.value, declared_type(cx, s))
 
 
 def stmt_Expr(cx: FnCtxt, s: ast.Expr) -> None:

@@ -1,0 +1,22 @@
+error[pinned-iterator]: `Iterator[...]` is only the return type of a generator function
+  --> annotated_iterator.py:12:9
+   |
+12 |     it: Iterator[int] = iter(xs)
+   |         ^^^^^^^^^^^^^
+   = help: leave out the annotation (safe fix)
+
+error[pinned-iterator]: `Iterator[...]` is only the return type of a generator function
+  --> annotated_iterator.py:14:14
+   |
+14 |     doubled: Iterator[int] = (x * 2 for x in xs if x > 1)
+   |              ^^^^^^^^^^^^^
+   = help: leave out the annotation (safe fix)
+
+error[pinned-iterator]: `Iterator[...]` is only the return type of a generator function
+  --> annotated_iterator.py:16:11
+   |
+16 |     left: Iterator[int] = countdown(3)
+   |           ^^^^^^^^^^^^^
+   = help: leave out the annotation (safe fix)
+
+3 errors

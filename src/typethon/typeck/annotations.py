@@ -82,6 +82,7 @@ from typethon.validate.imports import NO_RETURN, UNTYPED, misplaced_no_return, u
 
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
+ITERATORS = {"Iterator": "a generator function", "AsyncIterator": "an async generator function"}
 EXACT_WHOLE = 2**53
 READ_WHOLE = ast.Name | ast.Attribute | ast.Call | ast.Subscript
 CONCRETE = {"Mapping": "dict", "Sequence": "list", "Iterable": "list"}
@@ -491,22 +492,14 @@ def union_type(cx: FnCtxt, node: ast.expr, members: list[Type], none: bool) -> T
     return OptT(inner) if none else inner
 
 
+def pinned_iterator(node: ast.expr, name: str, fix: Fix | None = None) -> CompileError:
+    message = f"`{name}[...]` is only the return type of {ITERATORS[name]}"
+    return error_at(node, Code.PINNED_ITERATOR, message, fix or help_only(PINNED))
+
+
 def generic_Iterator(cx: FnCtxt, node: ast.Subscript) -> Type:
-    raise error_at(
-        node,
-        Code.PINNED_ITERATOR,
-        "`Iterator[...]` is only the return type of a generator function",
-        help_only(PINNED),
-    )
-
-
-def generic_AsyncIterator(cx: FnCtxt, node: ast.Subscript) -> Type:
-    raise error_at(
-        node,
-        Code.PINNED_ITERATOR,
-        "`AsyncIterator[...]` is only the return type of an async generator function",
-        help_only(PINNED),
-    )
+    assert isinstance(node.value, ast.Name)
+    raise pinned_iterator(node, node.value.id)
 
 
 def concrete_fix(cx: FnCtxt, node: ast.Subscript) -> Fix:
@@ -598,7 +591,7 @@ GENERICS: dict[str, Callable[..., Type]] = {
     "Optional": generic_Optional,
     "Union": generic_Union,
     "Iterator": generic_Iterator,
-    "AsyncIterator": generic_AsyncIterator,
+    "AsyncIterator": generic_Iterator,
     "Callable": generic_Callable,
     "Awaitable": generic_Awaitable,
     "Coroutine": generic_Awaitable,
