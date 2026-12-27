@@ -31,6 +31,7 @@ SHOWN_BY = (
     "ipaddress",
     "tarfile",
     "http.client",
+    "urllib.parse",
 )
 DEFINED = re.compile(r"^\s*(?:async def|def|class) ([A-Za-z_]\w*)", re.MULTILINE)
 WORD = re.compile(r"[$A-Za-z_][\w$]*")
