@@ -6,17 +6,24 @@ throwaway prototypes. Every number was measured or counted; what nobody ran is m
 
 ## 1. Recommendation
 
-**Let a compiled module import the package itself, and check each value where it enters a typed name.** The program is started by the
-Python the user already has. Below this is way E; it was added to the four ways that were asked for.
+**Let a compiled module call the package itself, check each value where it enters, and leave the package's objects on the side of Python.**
+The program is started by the Python the user already has. Below this is way E; it was added to the four ways that were asked for.
+
+One principle decides the open points since 2026-12-27: inside typethon there are only typethon values, a value from outside is checked where it
+enters, and the six rules get no exception. An array or a connection is no typethon value: two names may hold it and any call may change it. So a
+package's object gets no name in a typethon program. It may stand between two calls of one expression, whose result has a written type:
 
 ```python
 import numpy as np
 
 
 def mean_of_squares(xs: own[list[float]]) -> float:
-    a = np.array(xs)
-    return float(np.square(a).mean())
+    return float(np.square(np.array(xs)).mean())
 ```
+
+An object that lives longer, such as a connection, stays in a Python file, which hands the module a function that takes and gives typethon
+values. That is way D, and it works today. The prototype allowed such names, so the counts and examples below that keep one, as `a = np.array(xs)`,
+show more than this recommendation; how many of the 557 programs do without such names was not counted.
 
 Why:
 
@@ -33,19 +40,18 @@ Four things speak against expecting too much from it:
   function or a class, or await it. `@click.command()` and `@mcp.tool()` are the common cases. They are steps 14 to 17.
 - **The simple version prints other output than CPython.** Ten such cases were found by running them. Section 7 lists them with the
   remedy, and steps 1 to 12 close them before anything is documented as supported. One difference stays open.
-- **A module refuses today what a program may do**: typethon's own HTTP clients, `sqlite3`, `sys.stderr`, `asyncio.run`, `atexit`, `warnings` and
-  `contextvars`. 233 of the 557 programs import requests or httpx. Steps 11 and 13 are about this.
+- **A module refuses today what a program may do**: `sqlite3`, `atexit`, `warnings` and `contextvars`. Step 11 is about this. typethon's own HTTP
+  clients and `asyncio.run` work in a module since 2026-12-27.
 - **The output is a module and not a native executable.** A program without outside packages stays a native executable as today.
 
 The mixture and its order:
 
-1. **First, whatever is chosen: repair today's border.** Seven faults of the present compiler were found on the way (section 8), two
-   of which read memory they do not own.
-2. **E**, in the steps of section 9.
+1. **First, whatever is chosen: repair today's border.** Seven faults of the compiler were found on the way (section 8). They are repaired.
+2. **E for calls whose arguments and results are typethon values**, in the steps of section 9.
 3. **B, an application folder that holds Python**, later and only for tools that must run without Python. It is the same border. An
    existing packer, PyInstaller, made such a folder from the prototype's module without code of ours.
-4. **D stays as it is.** Its pattern, Python hands in a `Callable`, should be written down in `docs/reference/modules.md` now. It
-   works today for all three examples.
+4. **D stays as it is, and is the way for objects of a package.** Python hands in a `Callable`, whose result must have exactly the
+   written type. It works today for all three examples.
 5. **C, declared C functions, not now.** Only 23 programs lack nothing but a C library (14 of them pyyaml's), and a correct declaration does not
    stop a call that makes C read past a text.
 6. **A, compiling a package's source, not at all.** None of 29 packages could be used, even after `--fix`.
@@ -249,11 +255,12 @@ The proposal adds no new word. What is new is that a package's name may stand wh
 
 | written | meaning |
 |---|---|
-| `import numpy as np` | the installed package, also for a name typethon has, as requests, when a module is built (question 5); loaded when the module loads, in the order of the file |
-| `a = np.zeros(3)` | an object of Python; its methods, attributes, items and operators give objects again |
+| `import numpy as np` | the installed package, but not for a name typethon has, as requests (question 5); loaded when the module loads, in the order of the file |
+| `np.zeros(3).sum()` | an object of Python inside one expression; its methods, attributes, items and operators give objects again |
+| `a = np.zeros(3)` | refused: the object would get a name |
 | `n: int = pkg.count()` | checked to be exactly an `int`, then an ordinary value |
-| `rows: list[tuple[int, str]] = cur.fetchall()` | every item checked, then copied |
-| `def f(conn: psycopg.Connection) -> None:` | the class is checked where a value enters |
+| `rows: list[tuple[int, str]] = psycopg.connect(dsn).execute(q).fetchall()` | every item checked, then copied |
+| `def f(conn: psycopg.Connection) -> None:` | refused, for the same reason |
 | `np.array(xs)` | hands `xs` over; `np.array(xs.copy())` keeps it |
 | `except psycopg.Error as e:` | compared with the real class |
 
@@ -266,37 +273,34 @@ Wrong uses. "Now" is what the prototype printed; "proposed" was not built.
 
 | written | error | edit |
 |---|---|---|
-| `r: int = a.sum()`, which gives a `numpy.int64` | now, at run time: `TypeError: result of 'sum' must be int, not numpy.int64`. CPython prints 6 | proposed, added to the message: `int(a.sum())` |
+| `r: int = np.array(xs).sum()`, which gives a `numpy.int64` | now, at run time: `TypeError: result of 'sum' must be int, not numpy.int64`. CPython prints 6 | proposed, added to the message: `int(np.array(xs).sum())` |
 | `x: float = yaml.safe_load("2")` | now: none, and the program prints 2.0 where CPython prints 2. Proposed: `must be float, not int` | `float(...)` |
 | `np.random.shuffle(xs)`, then `print(xs)` | now, with one line of the prototype changed: `error[moved-value]: xs is used after it was moved` | written by `--fix --unsafe-fixes`: `np.random.shuffle(xs.copy())`. Then both print the unshuffled list |
 | `np.array(xs)` of a parameter `xs: list[float]` | now, with the same change: `error[readonly-parameter]: this keeps xs, which the caller only lends` | written by `--fix`: `own[list[float]]` |
-| `wipe(np.int64(1))` for `def wipe(a: np.ndarray)` | now: none at the call, any object is accepted | proposed, at run time: `argument 'a' must be numpy.ndarray, not numpy.int64` |
-| `print(a.sum() + 1)` | now: `error[unsupported-operator]: unsupported operand types PythonObject and int` | proposed: accepted once operators exist |
-| `def twice(a) -> float:` | now: `error[missing-annotation]`, with the edit `: PythonObject` | proposed: `: np.ndarray`, from the call |
+| `print(np.zeros(3).sum() + 1)` | now: `error[unsupported-operator]: unsupported operand types PythonObject and int` | proposed: `float(np.zeros(3).sum()) + 1` |
+| `def twice(a) -> float:` | now: `error[missing-annotation]`, with the edit `: PythonObject` | proposed: a parameter cannot hold an object of a package: do this in a Python file, and take the numbers |
 | `except psycopg.Error as e:` | now: `error[invalid-raise]`, naming an internal name | proposed: accepted |
 | `import numpy` in a native executable | today: `error[unresolved-import]: typethon has no module numpy` | proposed: `build --module`, with the line that starts it |
 
 ## 6. The six rules
 
-Rules 1 and 5 stay as they are. Rules 2, 3 and 4 need a sentence, and rule 6 an exception that is written down.
+No rule changes, because a package's object gets no name.
 
-| rule | change | why |
-|---|---|---|
-| 3, one owner | no new text for lists, dicts and typethon objects: a package may keep or change what it is given, so giving it is handing over, as with `own` | this turned the silent loss into a compile error with an edit |
-| 2 and 3 | add: "An object of a Python package is a shared handle. Several names may hold it, any call may change it, and typethon does not track that." | two names for one array see each other's changes, and `a.fill(0)` changes it without `inout`. Nothing in a package tells which method changes its object |
-| 4 | add: "An object of a Python package may be held without a written class; it is checked where it enters a typed name, field, parameter or result." | such an object lives inside the program, which the rule forbids today |
-| 6 | add, unless question 4 is answered otherwise: "A list or dict taken from a package is a copy of that moment." | a later change by the package shows under CPython only (section 7) |
+| rule | what follows from it |
+|---|---|
+| 2, read-only parameters | nothing in a package tells which method changes its object, so no parameter of a typethon function takes one |
+| 3, one owner | a package may keep or change the list it is given, so giving it is handing over, as with `own`; this turned a silent loss into a compile error with an edit |
+| 4, unknown shapes at the edge | a result has a written type and is checked exactly; an object between two calls of one expression never becomes a value of the program |
+| 6, same output as CPython | a list taken from a package is a copy, as every list that enters a module is; a later change by the package shows under CPython only (section 7) |
 
-Such shared handles exist already: a `Logger`, and a callable that Python hands in.
+The first version of this proposal added a sentence to rules 2, 3, 4 and 6 so that a program could hold such objects as shared handles. That would let
+two names see each other's changes and a method change its object without `inout`, which is what the rules exist to exclude.
 
 **Places affected.**
 
 - Programs: of the 2,878 Python files of `tests/run`, `tests/ui` and `tests/web` none uses an installed package that typethon lacks. The few unknown
   imports belong to tests of the import error.
-- Texts: the sentence about `Any` stands in three, `CLAUDE.md`, `docs/reference/language.md` and `skills/typethon/SKILL.md`.
-- Exact types: this changes modules of today, because a callable that returns an `int` or a `numpy.float64` for a `float` is refused. The
-  prototype was changed to do it and the 111 tests of extension modules were run: none fails when only the results of callables are exact, and
-  6 fail when arguments are exact too, which `docs/reference/modules.md` documents otherwise. The proposal is results only.
+- Exact types: the results of callables that Python hands in are exact since 2026-12-27; arguments are not, as `docs/reference/modules.md` documents.
 
 For C two more would be needed: a mark for files that may call raw C functions, as Rust's `unsafe extern` ([R4](#10-sources)), and a word for
 "this result needs that argument alive".
@@ -344,7 +348,7 @@ the heap by at most 7 blocks. No library threads, cycles or child processes were
 
 - `PQfinish(conn: Connection)` declared without `own` compiles and frees twice. Written correctly with `own`, the compiled program is right and
   the CPython run of the prototype crashes, because `ctypes` never learns of it.
-- Reading a `list[Fraction]` whose items run Python code that shortens the list ends the process. This is today's border (section 8).
+- Reading a `list[Fraction]` whose items run Python code that shortens the list ended the process. It was today's border (section 8), and raises `RuntimeError` now.
 
 ### Same output as CPython
 
@@ -387,18 +391,19 @@ function, worked with click, typer and mcp, and costs 88 ns a call instead of 70
 - C: a library installed outside the default folders is not found, and an update does not rebuild the module.
 - A: a compiled package is a second copy, so its exceptions are not those of the installed one. Licences have to be shipped with it.
 
-## 8. Faults of today's compiler found on the way
+## 8. Faults of the compiler found on the way
 
-All were run on the unmodified compiler. None is fixed here.
+All were run on the compiler of 2026-12-26, and all are repaired since.
 
-1. `def f(xs: list[Fraction])`, given a list that an item's property shortens while it is read, ends the Python process (exit 139). By reading, `Path` and `UUID` share it.
-2. `os.environ.get("X", "")[::2]` with bytes that are not UTF-8 reads past the text (AddressSanitizer: heap-buffer-overflow). CPython gives two
-   characters.
-3. A callable that changes the list it is given has no effect. `docs/reference/modules.md` says it gets a copy, but nothing warns: `mod.run(list.sort)` gives `[3, 1, 2]`, CPython `[1, 2, 3]`.
-4. `try: from numpy import sqrt` with `except ImportError:` takes the handler without a word, though numpy is installed.
-5. `localcontext()` in one thread changes the precision in another: 0.333 instead of 28 digits.
-6. A `numpy.float64` that a callable returns becomes a plain float: `[2.0]` where CPython prints `[np.float64(2.0)]`.
-7. The check of the package `python_multipart` ends in `KeyError` inside the compiler.
+| fault | now |
+|---|---|
+| a list, dict or set that Python code changed while the module read it ended the process | `RuntimeError` |
+| a text of the system that is not UTF-8 became a `str` unchecked | `UnicodeDecodeError` |
+| a callable that changed the list it was given had no effect: `mod.run(list.sort)` | `RuntimeError` that names the edit |
+| `try: from numpy import sqrt` with `except ImportError:` took the handler, though numpy was installed | a compile error |
+| `localcontext()` in one thread changed the precision in another | each thread has its own context |
+| a `numpy.float64` that a callable returned became a plain float | `TypeError` that names the edit |
+| the check of `python_multipart` ended inside the compiler | errors of the program |
 
 ## 9. Steps
 
@@ -407,20 +412,20 @@ prototype are read for them, not merged.
 
 | step | what works after it | checks that must pass |
 |---|---|---|
-| 0 | the seven faults of section 8, one commit each | a failing case first for each; 1 and 2 under AddressSanitizer |
-| 1 | `import pkg` in a module: loaded where it stands; which package a name means | the load order row; an unknown package is an error at the import; `import requests` gives the installed one |
-| 2 | calls with numbers, texts and tuples, and methods of an object | the same file as module and under CPython, with a small package in `tests/` |
+| 0 | done: the seven faults of section 8 | |
+| 1 | `import pkg` in a module: loaded where it stands; which package a name means | the load order row; an unknown package is an error at the import; `import requests` stays typethon's own |
+| 2 | calls with numbers, texts and tuples, and methods of an object within one expression; a name for such an object is refused, with the edit that moves it into a Python file | the same file as module and under CPython, with a small package in `tests/` |
 | 3 | exact types of results | the `Markup`, `True`, `safe_load` and `numpy.float64` rows |
 | 4 | lists, dicts and objects given | `moved-value` and `readonly-parameter` cases with their `.fixed` |
 | 5 | lists and dicts taken | changing one that was not copied is refused, with its edit |
-| 6 | the written class is checked | `wipe(np.int64(1))` is refused at the call |
+| 6 | a variable, field or parameter that would hold an object of a package is refused | the error with its edit |
 | 7 | `except pkg.Error` | `AxisError` and `psycopg.errors.UniqueViolation` |
 | 8 | attributes, items and loops | the three examples of section 4 |
 | 9 | `with` and operators | a transaction of psycopg; arithmetic on arrays |
 | 10 | stubs read: a wrong annotation found by `check`, a missing one written by `--fix` | a `.err` and `.fixed` for each; a package without stubs still works |
 | 11 | a program started by Python: arguments, input, `sys.stderr`, and `sqlite3`, `atexit`, `warnings` and `contextvars` or a reason for each refusal; random, logging and decimal state shared or refused | the `random.seed` row; each name once |
 | 12 | threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
-| 13 | `asyncio.run` in such a program | the async programs of `tests/run` as modules |
+| 13 | done: `asyncio.run` in a module | |
 | 14 | functions handed over as callbacks, through the written shell | a call from a second thread; an exception that passes through the package |
 | 15 | decorators of a package | click, typer and mcp give the same help text and schema as under CPython |
 | 16 | `await` on a package, on Python's own event loop | the same order of output as CPython with an async package; cancellation |
@@ -468,20 +473,19 @@ Read at fixed versions. 326 claims were checked against the pages a second time;
 1. **May a typethon program that uses a package such as numpy need an installed Python to run?** The package is then installed with
    `pip`, and programs without packages stay executables. The other choice is a folder of about 60 MB per program that holds Python.
    Recommended: yes, and the folder later.
-2. **May two names hold the same numpy array or database connection, and may any call change it, without the compiler noticing?** It is
-   how Python works, and no package says which of its methods change an object. The rules would gain this sentence: "An object of a Python package is
-   a shared handle. Several names may hold it, any call may change it, and typethon does not track that." The other choice is to allow only numbers,
-   texts, lists and the like, and to refuse such objects. Recommended: allow it.
+2. **An array, a table or a database connection of a package can be changed by any call and through any name. Should a typethon program be unable to keep
+   one in a variable, and use it only inside one expression, as `float(np.square(np.array(xs)).mean())`?** What lives longer stays in a Python file, which
+   hands the module a function. The other choice is to allow the variable and to write into the rules that typethon does not track such objects.
+   Recommended: yes, keep them out, because the six rules then need no exception.
 3. **When a package gives a `numpy.float64` where the program wrote `float`, or `True` where it wrote `int`, should the program stop and name
-   the edit, `float(...)` or `int(...)`?** If it goes on, it can print something else than under CPython. No test of today breaks.
-   Recommended: stop.
+   the edit, `float(...)` or `int(...)`?** If it goes on, it can print something else than under CPython. The results of
+   callables that Python hands in are checked this way already. Recommended: stop.
 4. **A list that is given to or taken from a package is copied. Is it right that the program must write the copy when it goes on using a list
    it gave, as `np.array(xs.copy())`, and that a list it took is only documented as a copy?** `--fix` writes the first. For the second, a later change by
    the package stays invisible; the stricter choice is to demand `list(...)` around every list taken. Recommended: yes to both.
-5. **When requests is installed, should `import requests` in such a program mean the installed one and not typethon's own?** typethon's own does
-   not work in a module today, and 233 of the 557 programs that only call their packages import requests or httpx. Recommended: the installed one.
+5. **When requests is installed, should `import requests` in a compiled module go on meaning typethon's own?** It works in a module now, and its errors are
+   those of the installed package. The other choice is the installed one, which has every feature, but then the same line means two things in a module
+   and in a native program. Recommended: typethon's own.
 6. **Should functions with a package's decorator, as `@click.command()` and `@mcp.tool()`, and `await` follow after plain calls?** Without them at
    most 557 of 1,941 programs are served, with them 1,642. They are the larger and less certain half of the work. Recommended: yes, but decide
    again when plain calls work.
-7. **Should the seven faults of today's compiler be repaired first, before any of this?** Two of them read memory the program does not own.
-   Recommended: yes, also if everything else is refused.
