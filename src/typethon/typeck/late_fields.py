@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, help_only, span_of
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.astutil import tree_text
-from typethon.syntax.calls import called_on
+from typethon.syntax.calls import called_on, runs_code
 from typethon.syntax.expressions import is_none, literal_type_name, named
 from typethon.syntax.rebinding import path_to, start
 from typethon.syntax.scopes import bound_names
@@ -28,7 +28,7 @@ EMPTY = {
 def own_value(source: str, method: ast.FunctionDef, s: ast.stmt) -> str | None:
     value = assigned_value(s)
     local = {arg.arg for arg in method.args.args} | bound_names(method)
-    if value is None or any(named(n, local) for n in walk(value)):
+    if value is None or runs_code(value) or any(named(n, local) for n in walk(value)):
         return None
     text, kind = ast.get_source_segment(source, value), literal_type_name(value)
     return None if text is None or "\n" in text else f"{'' if kind is None else f': {kind}'} = {text}"

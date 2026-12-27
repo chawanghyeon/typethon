@@ -13,6 +13,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.calls import runs_code
 from typethon.syntax.declarations import classes_by_name
 from typethon.syntax.expressions import is_none, literal_type_name, named
 from typethon.syntax.new_nodes import annotated_assign
@@ -113,7 +114,8 @@ def moved_fix(source: str, node: ast.ClassDef, fields: Defaults, tree: ast.Modul
     init = initializer(node)
     kept = set_first(init) if init is not None else set()
     moved = {name: item for name, item in fields.items() if name not in kept}
-    if reads(tree, node.name) & set(fields):
+    once = any(item.value is not None and runs_code(item.value) for item in fields.values())
+    if once or reads(tree, node.name) & set(fields):
         return None
     made = written_init(source, node, moved, tree) if moved else None
     if moved and made is None:

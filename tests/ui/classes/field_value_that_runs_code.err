@@ -1,0 +1,35 @@
+error[unresolved-attribute]: `Visitor` has no field `ticket`
+  --> field_value_that_runs_code.py:15:9
+   |
+15 |         self.ticket = take_ticket()
+   |         ^^^^^^^^^^^
+   = help: assign `self.ticket` in `__init__` first
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> field_value_that_runs_code.py:15:9
+   |
+15 |         self.ticket = take_ticket()
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unresolved-attribute]: `Visitor` has no field `ticket`
+  --> field_value_that_runs_code.py:18:35
+   |
+18 |         return f"{self.name} has {self.ticket}"
+   |                                   ^^^^^^^^^^^
+
+error[invalid-class-definition]: `number` has a value in the class body, which every object shares, and a method sets it on one
+  --> field_value_that_runs_code.py:22:5
+   |
+22 |     number = take_ticket()
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: set `self.number` in `__init__`, and leave it out of the class body
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> field_value_that_runs_code.py:25:9
+   |
+25 |         self.number = 0
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+5 errors

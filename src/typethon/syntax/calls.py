@@ -2,6 +2,7 @@ import ast
 from itertools import takewhile
 from typing import TypeGuard
 
+from typethon.syntax.expressions import impure
 from typethon.syntax.walk import Transformer, walk
 
 STREAM_CALL = "$std_stream"
@@ -80,6 +81,10 @@ def empty_display(e: ast.expr) -> bool:
 
 def empty_table(e: ast.expr) -> bool:
     return empty_display(e) or empty_set(e, ("set",))
+
+
+def runs_code(e: ast.expr) -> bool:
+    return impure(e) and not empty_table(e)
 
 
 def calls_hidden(e: ast.Call, prefix: str) -> bool:
