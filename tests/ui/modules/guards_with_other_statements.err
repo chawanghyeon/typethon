@@ -1,0 +1,8 @@
+error[invalid-entry-point]: the `if __name__ == "__main__"` guard appears twice; a program has one
+  --> guards_with_other_statements.py:11:1
+   |
+11 | if __name__ == "__main__":
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the statements of both in the second `if __name__ == "__main__"` guard (unsafe fix)
+
+1 error

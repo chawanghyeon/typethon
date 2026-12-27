@@ -5,6 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     FILE_START,
     Applicability,
+    CompileError,
     Diagnostics,
     Fix,
     deleted_lines,
@@ -12,7 +13,10 @@ from typethon.diagnostics.errors import (
     error_in,
     help_only,
     inserted,
+    source_lines,
+    span_of,
 )
+from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import call_args, calls_builtin
 from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.walk import walk
@@ -37,12 +41,11 @@ def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bo
             FILE_START, Code.INVALID_ENTRY_POINT, f"the program has no {GUARD}, so CPython never runs `main`", fix=fix
         )
     if len(guards) > 1:
-        fix = Fix(f"remove the second {GUARD}", Applicability.UNSAFE, (deleted_lines(guards[1]),))
-        raise error_at(
-            guards[1], Code.INVALID_ENTRY_POINT, f"the {GUARD} appears twice; CPython would run `main` twice", fix
-        )
+        raise twice(guards[0], guards[1], errors.text_at(guards[0]))
     if tree.body[-1] is not guards[0]:
-        moved = (deleted_lines(guards[0]), inserted(end_line(tree), GUARD_TEXT))
+        span = span_of(guards[0])
+        held = "\n\n" + written_lines(errors.text_at(guards[0]), span.line, span.end_line)
+        moved = (deleted_lines(guards[0]), inserted(end_line(tree), held))
         raise error_at(
             guards[0],
             Code.INVALID_ENTRY_POINT,
@@ -50,6 +53,28 @@ def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bo
             Fix(f"move the {GUARD} to the end", Applicability.UNSAFE, moved),
         )
     return True
+
+
+def written_lines(text: str, first: int, last: int) -> str:
+    return "".join(f"{line}\n" for line in source_lines(text)[first - 1 : last])
+
+
+def merged(first: ast.If, second: ast.If, text: str) -> Fix:
+    apart = all(guard.body[0].lineno > (guard.test.end_lineno or 0) for guard in (first, second))
+    if not apart or first.body[0].col_offset != second.body[0].col_offset:
+        return help_only(f"write the statements of both in one {GUARD}, the last statement of the program")
+    top, inside = span_of(first.test).end_line + 1, span_of(second.test).end_line + 1
+    held = written_lines(text, top, span_of(first).end_line)
+    edits = (deleted_lines(first), inserted(inside, held))
+    return Fix(f"write the statements of both in the second {GUARD}", Applicability.UNSAFE, edits)
+
+
+def twice(first: ast.If, second: ast.If, text: str) -> CompileError:
+    message = f"the {GUARD} appears twice; "
+    if tree_text(first) != tree_text(second):
+        return error_at(second, Code.INVALID_ENTRY_POINT, f"{message}a program has one", merged(first, second, text))
+    fix = Fix(f"remove the second {GUARD}", Applicability.UNSAFE, (deleted_lines(second),))
+    return error_at(second, Code.INVALID_ENTRY_POINT, f"{message}CPython would run `main` twice", fix)
 
 
 def tests_name(node: ast.If) -> bool:

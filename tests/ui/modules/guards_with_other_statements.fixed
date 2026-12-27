@@ -1,0 +1,11 @@
+LIMIT = 3
+
+
+
+def main() -> None:
+    print("done", LIMIT)
+
+
+if __name__ == "__main__":
+    print("starting with", LIMIT)
+    main()
