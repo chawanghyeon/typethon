@@ -1,0 +1,22 @@
+error[invalid-raise]: a `SystemExit` holds the exit code, an int, or a message, a str
+  --> exit_with_a_test.py:14:22
+   |
+14 |     raise SystemExit(status)
+   |                      ^^^^^^
+   = help: write `int(status)` (unsafe fix)
+
+error[invalid-argument-type]: a `SystemExit` holds the exit code, an int, or a message, a str
+  --> exit_with_a_test.py:24:23
+   |
+24 |     stop = SystemExit(failed > 1)
+   |                       ^^^^^^^^^^
+   = help: write `int(failed > 1)` (unsafe fix)
+
+error[invalid-raise]: a `SystemExit` holds the exit code, an int, or a message, a str
+  --> exit_with_a_test.py:26:22
+   |
+26 |     raise SystemExit(failed > 0)
+   |                      ^^^^^^^^^^
+   = help: write `int(failed > 0)` (unsafe fix)
+
+3 errors

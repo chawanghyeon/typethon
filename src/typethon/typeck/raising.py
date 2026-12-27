@@ -4,13 +4,13 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Var
-from typethon.middle.types import EXCEPTION, GROUPS, INT, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, hashable, show
+from typethon.middle.types import EXCEPTION, GROUPS, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, hashable, show
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after
 from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_groups import known_exception, misshapen_group
-from typethon.typeck.exception_values import caught_object, kept_cause, not_a_message
+from typethon.typeck.exception_values import caught_object, kept_cause, message_types, not_a_message
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.none_asserts import held_help
@@ -143,9 +143,9 @@ def raises_builtin(cx: FnCtxt, s: ast.Raise) -> None:
     if arg is None:
         return
     if "KeyError" not in ancestors(name, cx.exceptions):
-        allowed = (STR, INT) if name == "SystemExit" else (STR,)
-        if expr(cx, arg, STR, Mode.READ) not in allowed:
-            raise not_a_message(arg, Code.INVALID_RAISE)
+        given = expr(cx, arg, STR, Mode.READ)
+        if given not in message_types(cx, name):
+            raise not_a_message(cx, arg, given, name, Code.INVALID_RAISE)
         return
     t = expr(cx, arg, None, Mode.READ)
     if not hashable(t):

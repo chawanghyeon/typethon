@@ -1,0 +1,8 @@
+error[invalid-raise]: a `SystemExit` holds the exit code, an int, or a message, a str
+ --> exit_code_maybe_none.py:6:22
+  |
+6 |     raise SystemExit(code_of(0))
+  |                      ^^^^^^^^^^
+  = help: test `code_of(0)` first, and give `SystemExit` an int or a str, or nothing where it is None
+
+1 error

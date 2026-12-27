@@ -595,7 +595,8 @@ class FuncEmitter:
         return f"tt_key_error_{printed_name(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
 
     def made_exception(self, name: str, types: list[Type], args: list[str]) -> str:
-        key = KEY_KINDS.get(types[0]) if types and "KeyError" in ancestors(name, self.prog.exceptions) else None
+        keyed = bool(types) and ("KeyError" in ancestors(name, self.prog.exceptions) or types[0] == INT)
+        key = KEY_KINDS.get(types[0]) if keyed else None
         return make_call(self.prog, name, args[0] if args else None, key)
 
     def call(self, term: Call) -> None:

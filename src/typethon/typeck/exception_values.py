@@ -16,11 +16,13 @@ from typethon.middle.types import (
     BoxFnT,
     ClassT,
     DynT,
+    EnumT,
     Kind,
     LitT,
     Mode,
     OptT,
     Type,
+    UnionT,
     components,
     show,
 )
@@ -41,10 +43,28 @@ WHOLE = ", or a field of the class; `print`, `str` and an f-string show the whol
 KEY_TYPES = (INT, BOOL, STR)
 
 
-def not_a_message(given: ast.expr, code: Code) -> CompileError:
-    text = f"str({source_text(given)})"
-    fix = Fix(f"write its text: `{text}`", Applicability.UNSAFE, (replaced(given, text),))
-    return error_at(given, code, "an exception message is a str", fix)
+def exits(cx: FnCtxt, name: str) -> bool:
+    return "SystemExit" in ancestors(name, cx.exceptions)
+
+
+def message_types(cx: FnCtxt, name: str) -> tuple[Type, ...]:
+    return (STR, INT) if exits(cx, name) else (STR,)
+
+
+def counts(cx: FnCtxt, t: Type) -> bool:
+    return t == BOOL or (isinstance(t, EnumT) and cx.enums[t.name].stands_for(INT))
+
+
+def not_a_message(cx: FnCtxt, given: ast.expr, t: Type, name: str, code: Code) -> CompileError:
+    leaves, held = exits(cx, name), source_text(given)
+    what = f"a `{name}` holds the exit code, an int, or a message, a str" if leaves else "an exception message is a str"
+    if leaves and (t == NONE or isinstance(t, OptT | UnionT)):
+        advice = f"test `{held}` first, and give `{name}` an int or a str, or nothing where it is None"
+        return error_at(given, code, what, help_only(advice))
+    text = f"int({held})" if leaves and counts(cx, t) else f"str({held})"
+    said = f"write `{text}`" if leaves else f"write its text: `{text}`"
+    fix = Fix(said, Applicability.UNSAFE, (replaced(given, text),))
+    return error_at(given, code, what, fix)
 
 
 def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
@@ -55,9 +75,10 @@ def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most one argument, the message")
     for given in e.args:
         keyed = "KeyError" in ancestors(name, cx.exceptions)
-        if cx.enter.expr(cx, given, None if keyed else STR, Mode.READ) not in (KEY_TYPES if keyed else (STR,)):
+        t = cx.enter.expr(cx, given, None if keyed else STR, Mode.READ)
+        if t not in (KEY_TYPES if keyed else message_types(cx, name)):
             if not keyed:
-                raise not_a_message(given, Code.INVALID_ARGUMENT_TYPE)
+                raise not_a_message(cx, given, t, name, Code.INVALID_ARGUMENT_TYPE)
             what = f"a `{name}` made here holds an int, bool or str"
             raise error_at(given, Code.INVALID_ARGUMENT_TYPE, what)
     cx.calls[e] = NewException(name)
