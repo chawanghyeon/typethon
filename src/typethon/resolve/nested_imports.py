@@ -8,7 +8,7 @@ from typethon.resolve.quiet_files import Import
 from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import Imported, imported_by, imports_in
-from typethon.syntax.names import is_store
+from typethon.syntax.names import is_store, names_within
 from typethon.syntax.new_nodes import assigning, loaded
 from typethon.syntax.scopes import names_held_in, names_inside
 from typethon.syntax.statements import after_imports
@@ -23,6 +23,7 @@ class Raising:
     in_project: Callable[[Imported], bool]
     quiet: Callable[[Imported], bool]
     is_function: Callable[[Imported], bool]
+    changes: Callable[[Imported], bool]
 
 
 @dataclass
@@ -78,6 +79,7 @@ class Raiser:
         self.taken = {n.id for n in walk(tree) if isinstance(n, ast.Name)} | self.bound | self.tops.keys()
         self.moved: dict[str, ast.stmt] = {}
         self.found = Raised()
+        self.handed: set[ast.AST] = set()
 
     def renamed(self, i: Imported) -> str | None:
         known = self.tops.setdefault(i.local, meaning(i))
@@ -92,7 +94,7 @@ class Raiser:
     def movable(self, node: Import, held: set[ast.AST], function: ast.AST, tried: set[ast.AST]) -> bool:
         found = imported_by(node)
         names = {i.local for i in found}
-        uses = [n for n in walk(function) if isinstance(n, ast.Name) and n.id in names]
+        uses = [n for n in names_within(function) if n.id in names and n not in self.handed]
         if any(i.name == "*" for i in found):
             return False
         if any(n not in held or is_store(n) for n in uses):
@@ -114,27 +116,31 @@ class Raiser:
             for node in [s for s in block if isinstance(s, Import)]:
                 after = block[block.index(node) + 1 :]
                 movable = self.movable(node, reached[ast.dump(node)], function, tried)
-                names = self.names_for(node) if movable else None
+                kept = [i for i in imported_by(node) if self.given.changes(i)]
+                names = self.names_for([i for i in imported_by(node) if i not in kept]) if movable else None
                 if names is None and not self.is_value(node, tried):
                     continue
                 changed = {k: v for k, v in (names or {}).items() if k != v}
                 for s in after:
                     Renaming(changed).visit(s)
                 at = block.index(node)
-                block[at : at + 1] = self.hand_over(node) if names is None else [placed(ast.Pass(), node)]
+                left = self.hand_over(imported_by(node) if names is None else kept)
+                block[at : at + 1] = left or [placed(ast.Pass(), node)]
                 self.keep(node)
 
-    def hand_over(self, node: Import) -> list[ast.stmt]:
+    def hand_over(self, given: list[Imported]) -> list[ast.stmt]:
         left: list[ast.stmt] = []
-        for i in imported_by(node):
+        for i in given:
             made, local = unused(i.local, self.taken), i.local
             self.found.renames[made] = local
             i.alias.asname = made
-            left.append(assigning(local, loaded(made, node), node))
+            stored = assigning(local, loaded(made, i.statement), i.statement)
+            self.handed |= set(stored.targets)
+            left.append(stored)
         return left
 
-    def names_for(self, node: Import) -> dict[str, str] | None:
-        found = [(i, self.renamed(i)) for i in imported_by(node)]
+    def names_for(self, given: list[Imported]) -> dict[str, str] | None:
+        found = [(i, self.renamed(i)) for i in given]
         names: dict[str, str] = {}
         for i, made in found:
             if made is None:

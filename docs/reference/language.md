@@ -882,7 +882,8 @@ script, or in the folder above the package when the entry is in one. All files a
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - `from counter import total` keeps the value of `total` at the import, as in CPython. Where a function of `counter.py`
-  gives `total` another value, that import is `invalid-import`: import the module and read `counter.total`. Only a function
+  gives `total` another value, that import at the top of a file is `invalid-import`: import the module and read `counter.total`.
+  Inside a function the import takes the value of that moment. Only a function
   of its own file gives a module value another one, so `counter.total = 0` in another file is refused.
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names. A
   file that is imported only there is read for its types, and its top level does not run.

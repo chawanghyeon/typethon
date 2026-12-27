@@ -1,0 +1,8 @@
+error[invalid-import]: `bump` in `counter.py` gives `total` another value, and CPython keeps the one of this import here
+ --> report.py:1:1
+  |
+1 | from counter import total
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: import the module, and read `counter.total` where it is used
+
+1 error

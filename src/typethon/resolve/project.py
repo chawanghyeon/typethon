@@ -238,7 +238,12 @@ class Loader:
     def raising(self, package: str, reader: str) -> Raising:
         modules = provided_modules(self.libraries)
         given, quiet = partial(is_given, modules=modules), partial(self.loads.quiet, package, reader)
-        return Raising(given, partial(self.finds, package), quiet, partial(self.loads.is_function, package))
+        of_function, changes = partial(self.loads.is_function, package), partial(self.changes, package)
+        return Raising(given, partial(self.finds, package), quiet, of_function, changes)
+
+    def changes(self, package: str, i: Imported) -> bool:
+        tree = None if i.whole else self.loads.files.tree(key_of(package, i))
+        return tree is not None and i.name in rebound_names(tree)
 
     def leave_packages(self, tree: ast.Module, package: str) -> None:
         if self.executable:
@@ -554,7 +559,7 @@ class Loader:
             return
         if bound is None or (bound.typing_only and not typing):
             raise self.missing(module, i.name, i.statement)
-        if not (typing or self.calling):
+        if not (typing or i.statement in unit.late):
             unit.taken.append((i.statement, bound))
         self.bind(unit, i.path, bound, i.statement, typing)
 
@@ -606,13 +611,14 @@ class Loader:
 
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
         tops = list(members(unit.tree).values())
+        taken = unit.taken if unit.taken and unit.key in self.running() else []
         found: list[Callable[[], object]] = [
             lambda: check_imported_names(annotations(unit.tree), unit.imported, self.errors.homes),
             lambda: check_context_imports(tops, unit.imported),
             lambda: self.module_uses(unit),
             lambda: self.generators(unit),
             lambda: self.runs_once(unit),
-            *(partial(keep_import, unit, node, bound, self.units) for node, bound in unit.taken),
+            *(partial(keep_import, unit, node, bound, self.units) for node, bound in taken),
             *(partial(keep_as_imported, unit, node, self.units) for node in unit.tree.body),
         ]
         if unit.root:
@@ -832,7 +838,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     decide(tree, place)
     load_packages(tree, place)
     modules = provided_modules(reading.libraries)
-    lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
+    lonely = Raising(partial(is_given, modules=modules), alone, alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, ""))
     raised.renames |= raise_classes(tree, reading.executable)
     folder = nowhere if loader is None else loader.folder
