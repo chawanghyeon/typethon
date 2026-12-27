@@ -1,9 +1,10 @@
 import ast
 import inspect
 import re
-from collections.abc import Collection, Container, Mapping
+from collections.abc import Callable, Collection, Container, Mapping
 from dataclasses import dataclass, field
 from functools import partial
+from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
@@ -52,6 +53,7 @@ from typethon.libraries.pydantic.generics import (
 )
 from typethon.libraries.pydantic.info import rewrite_info
 from typethon.libraries.pydantic.raw import (
+    HOOK,
     any_method,
     before_methods,
     check_before,
@@ -100,6 +102,7 @@ from typethon.validate.class_shape import constant, is_field, members, methods_o
 from typethon.validate.exports import bound_by
 from typethon.validate.imports import renamed_import
 
+Checked = TypeVar("Checked")
 SUPPORTED = (
     "AliasChoices",
     "BaseModel",
@@ -535,6 +538,32 @@ def serializers_of(
     return found, whole
 
 
+def field_hooks(decl: ModelDecl, fields: Container[str]) -> set[str]:
+    written = {s.name for s in decl.serializers.values() if s.inner and s.field in fields}
+    return written | {v.node.name for v in decl.validators if is_hook(v) and v.fields[0] in fields}
+
+
+def is_hook(v: Validator) -> bool:
+    return v.node.name.startswith(HOOK)
+
+
+def redefined(
+    name: Callable[[Checked], str], inherited: list[Checked], made: list[Checked], own: Container[str]
+) -> list[Checked]:
+    found = {name(item): item for item in made}
+    kept = {name(item): item for item in inherited if name(item) in found or name(item) not in own}
+    return list({**kept, **found}.values())
+
+
+def take_checks(decl: ModelDecl, parent: ModelDecl, methods: Methods, own: Container[str]) -> None:
+    validators = redefined(lambda v: v.node.name, parent.validators, methods.validators, own)
+    decl.validators = sorted(validators, key=lambda v: (is_v1(v.node), not is_hook(v)))
+    before = redefined(lambda m: m.name, parent.before_models, methods.before, own)
+    after = redefined(lambda m: m.name, parent.model_validators, methods.models, own)
+    decl.before_models, decl.model_validators = in_v1_order(before), in_v1_order(after)
+    decl.computed = redefined(lambda c: c.name, parent.computed, methods.computed, own)
+
+
 def declare(
     node: ast.ClassDef,
     decls: dict[str, ModelDecl],
@@ -575,15 +604,11 @@ def declare(
     decl.doc, decl.type_vars, decl.root, decl.kind = body.doc, generic_names(node, variables), root, kind
     inherited_privates = parent.privates if parent is not None else []
     decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
-    inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
-    validators = [*(v for v in inherited[0] if v.node.name not in own), *methods.validators]
-    decl.validators = sorted(validators, key=lambda v: is_v1(v.node))
-    decl.fields = with_defaults_checked(decl.fields, decl.validators)
     decl.methods = frozenset({*fields, *own, *(parent.methods if parent is not None else ())})
-    earlier = parent.before_models if parent is not None else []
-    decl.before_models = in_v1_order([*(m for m in earlier if m.name not in own), *methods.before])
-    decl.model_validators = in_v1_order([*(m for m in inherited[1] if m.name not in own), *methods.models])
-    decl.computed = [*(c for c in inherited[2] if c.name not in own), *methods.computed]
+    if parent is not None:
+        own |= field_hooks(parent, {f.name for f in own_fields})
+    take_checks(decl, parent or ModelDecl(node, None, [], config), methods, own)
+    decl.fields = with_defaults_checked(decl.fields, decl.validators)
     decl.serializers, decl.whole = serializers_of(parent, own, methods)
     check_order(decl)
     check_before_models(decl)
