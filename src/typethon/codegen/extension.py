@@ -294,10 +294,12 @@ def constructor(cls: Class, t: ClassT, head: str) -> str:
     label = f"{t.name}.__init__"
     converted, undo = arguments(label, params, [False] * len(params))
     fields = ", ".join(f"_{k + 1}" for k in range(len(params))) or "0"
+    plain = not params and not cls.dataclass
     return (
         "\n    ".join(
             [
                 head,
+                *(["if (!tt_py_no_arguments(type, args, kw)) return NULL;"] if plain else []),
                 *binding(label, params, "self", len(params)),
                 bound_by_dict(0),
                 *converted,

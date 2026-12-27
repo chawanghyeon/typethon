@@ -646,3 +646,38 @@ except ValueError:
 def test_an_assignment_from_python_runs_the_setter_of_the_class(tmp_path: Path) -> None:
     got, want = both(tmp_path, SETTERS, SET)
     assert got == want
+
+
+EMPTY = """from dataclasses import dataclass
+
+
+class Marker:
+    KIND = "marker"
+
+    def name(self) -> str:
+        return self.KIND
+
+
+@dataclass
+class Unit:
+    pass
+
+
+class Started:
+    def __init__(self) -> None:
+        self.n: int = 1
+"""
+EMPTY_CALLS = [
+    "mod.Marker().name()",
+    "mod.Marker(1)",
+    "mod.Marker(1, 2)",
+    "mod.Marker(n=1)",
+    "mod.Unit(1)",
+    "mod.Unit(n=1)",
+    "mod.Started(1)",
+]
+
+
+def test_a_class_without_an_init_takes_no_arguments(tmp_path: Path) -> None:
+    got, want = both(tmp_path, EMPTY, reported(EMPTY_CALLS))
+    assert got == want

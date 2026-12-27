@@ -149,6 +149,12 @@ static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, P
     return tt_py_done(sig, ok, PyTuple_GET_SIZE(args), given);
 }
 
+static bool tt_py_no_arguments(PyTypeObject *type, PyObject *args, PyObject *kw) {
+    if (!PyTuple_GET_SIZE(args) && !(kw && PyDict_Size(kw))) return true;
+    PyErr_Format(PyExc_TypeError, "%s() takes no arguments", type->tp_name);
+    return false;
+}
+
 typedef struct {
     PyObject *o;
     const char *name;
