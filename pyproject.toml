@@ -1082,6 +1082,7 @@ exhaustive = true
 containers = ["typethon.libraries.tomllib"]
 layers = [
     "library",
+    "placed",
     "definitions",
 ]
 

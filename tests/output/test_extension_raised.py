@@ -467,6 +467,8 @@ import mod
 def show(call, *given):
     try:
         print("gave", call(*given))
+    except AttributeError as e:
+        print("AttributeError", e, repr(e.__context__))
     except BaseException as e:
         traceback.print_exception(e, file=sys.stdout, limit=0)
         print(getattr(e, "__notes__", None), repr(e.__cause__), repr(e.__context__), e.__suppress_context__)

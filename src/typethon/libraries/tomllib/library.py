@@ -1,6 +1,7 @@
 import ast
 
-from typethon.middle.library import Forms, Library, defined_in
+from typethon.middle.library import DEFINITIONS_FILE, Forms, Library, defined_in
+from typethon.middle.version import PYTHON
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.import_forms import module_named
 from typethon.syntax.new_nodes import called_method
@@ -8,6 +9,7 @@ from typethon.syntax.new_nodes import called_method
 MODULE = "tomllib"
 JSON = "json"
 LOADS = "loads"
+PLACED = {MODULE: f"{MODULE}/placed/{DEFINITIONS_FILE}"}
 
 
 class TomllibForms(Forms):
@@ -29,7 +31,7 @@ class TomllibForms(Forms):
 
 LIBRARY = Library(
     MODULE,
-    sources=defined_in(MODULE),
+    sources=defined_in(MODULE) if PYTHON < 314 else PLACED,
     only_as={
         LOADS: "as a call such as `tomllib.loads(text)`, which gives an `Any` that holds the document",
         "load": 'as a call such as `tomllib.load(f)` of a file opened with `open(path, "rb")`',

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Final, Self
+from typing import Final, NoReturn, Self
 
 from typethon import inout, own
 
@@ -176,8 +176,8 @@ def where(src: str, pos: int) -> str:
     return f"line {line}, column {pos - before.rindex(chr(10))}"
 
 
-def failure(src: str, pos: int, msg: str) -> str:
-    return f"{msg} (at {where(src, pos)})"
+def fail(src: str, pos: int, msg: str) -> NoReturn:
+    raise TOMLDecodeError(f"{msg} (at {where(src, pos)})")
 
 
 def skip_chars(src: str, pos: int, chars: str) -> int:
@@ -210,10 +210,10 @@ def skip_until(src: str, pos: int, expect: str, multiline: bool, error_on_eof: b
     if stop < 0:
         stop = len(src)
         if error_on_eof:
-            raise TOMLDecodeError(failure(src, stop, f"Expected {expect!r}"))
+            fail(src, stop, f"Expected {expect!r}")
     bad = first_illegal(src, pos, stop, multiline)
     if bad >= 0:
-        raise TOMLDecodeError(failure(src, bad, f"Found invalid character {src[bad]!r}"))
+        fail(src, bad, f"Found invalid character {src[bad]!r}")
     return stop
 
 
@@ -268,11 +268,11 @@ def parse_hex_char(src: str, pos: int, hex_len: int) -> tuple[int, str]:
         if ch not in HEX_DIGITS:
             ok = False
     if not ok:
-        raise TOMLDecodeError(failure(src, pos, "Invalid hex value"))
+        fail(src, pos, "Invalid hex value")
     after = pos + hex_len
     code = hex_value(src, pos, hex_len)
     if not ((0 <= code and code <= 55295) or (57344 <= code and code <= 1114111)):
-        raise TOMLDecodeError(failure(src, after, "Escaped character is not a Unicode scalar value"))
+        fail(src, after, "Escaped character is not a Unicode scalar value")
     return after, chr(code)
 
 
@@ -292,7 +292,7 @@ def parse_basic_str_escape(src: str, pos: int, multiline: bool) -> tuple[int, st
             if p >= len(src):
                 return p, ""
             if src[p] != "\n":
-                raise TOMLDecodeError(failure(src, p, "Unescaped '\\' in a string"))
+                fail(src, p, "Unescaped '\\' in a string")
             p += 1
         p = skip_chars(src, p, BLANKS_AND_NEWLINE)
         return p, ""
@@ -302,7 +302,7 @@ def parse_basic_str_escape(src: str, pos: int, multiline: bool) -> tuple[int, st
         return parse_hex_char(src, p, 8)
     replacement = simple_escape(escape_id)
     if replacement == "":
-        raise TOMLDecodeError(failure(src, p, "Unescaped '\\' in a string"))
+        fail(src, p, "Unescaped '\\' in a string")
     return p, replacement
 
 
@@ -312,7 +312,7 @@ def parse_basic_str(src: str, pos: int, multiline: bool) -> tuple[int, str]:
     p = pos
     while True:
         if p >= len(src):
-            raise TOMLDecodeError(failure(src, p, "Unterminated string"))
+            fail(src, p, "Unterminated string")
         char = src[p]
         if char == '"':
             if not multiline:
@@ -328,7 +328,7 @@ def parse_basic_str(src: str, pos: int, multiline: bool) -> tuple[int, str]:
             start = p
             continue
         if illegal(char, multiline):
-            raise TOMLDecodeError(failure(src, p, f"Illegal character {char!r}"))
+            fail(src, p, f"Illegal character {char!r}")
         p += 1
 
 
@@ -375,7 +375,7 @@ def parse_key_part(src: str, pos: int) -> tuple[int, str]:
         return parse_literal_str(src, pos)
     if ch == '"':
         return parse_basic_str(src, pos + 1, False)
-    raise TOMLDecodeError(failure(src, pos, "Invalid initial character for a key part"))
+    fail(src, pos, "Invalid initial character for a key part")
 
 
 def parse_key(src: str, pos: int) -> tuple[int, list[str]]:
@@ -413,7 +413,7 @@ def int_value(src: str, pos: int, digits: str, base: int, negative: bool) -> int
     for ch in digits:
         d = DIGIT_VALUES.find(ch.lower())
         if value > (MAX_INT - d) // base:
-            raise TOMLDecodeError(failure(src, pos, "Integer does not fit in the 64 bits typethon holds"))
+            fail(src, pos, "Integer does not fit in the 64 bits typethon holds")
         value = value * base + d
     return -value if negative else value
 
@@ -467,7 +467,7 @@ def float_tail(src: str, pos: int) -> tuple[int, bool]:
 def float_json(src: str, pos: int, text: str) -> str:
     value = float(text)
     if value - value != 0.0:
-        raise TOMLDecodeError(failure(src, pos, "A float that is infinite cannot be held by Any"))
+        fail(src, pos, "A float that is infinite cannot be held by Any")
     return str(value)
 
 
@@ -561,7 +561,7 @@ def match_datetime(src: str, pos: int) -> tuple[int, str]:
     month = int(src[pos + 5 : pos + 7])
     day = int(src[pos + 8 : pos + 10])
     if year < 1 or day > days_in(year, month):
-        raise TOMLDecodeError(failure(src, pos, "Invalid date or datetime"))
+        fail(src, pos, "Invalid date or datetime")
     date_text = src[pos : pos + 10]
     sep = src[pos + 10 : pos + 11]
     if sep != "T" and sep != "t" and sep != " ":
@@ -615,8 +615,8 @@ def parse_scalar(src: str, pos: int, doc: inout[Doc]) -> tuple[int, int]:
     tail = first_four[1:]
     signed = (first_four[:1] == "+" or first_four[:1] == "-") and (tail == "inf" or tail == "nan")
     if special or signed:
-        raise TOMLDecodeError(failure(src, pos, "inf and nan cannot be held by Any"))
-    raise TOMLDecodeError(failure(src, pos, "Invalid value"))
+        fail(src, pos, "inf and nan cannot be held by Any")
+    fail(src, pos, "Invalid value")
 
 
 def parse_array(src: str, pos: int, doc: inout[Doc]) -> tuple[int, int]:
@@ -632,7 +632,7 @@ def parse_array(src: str, pos: int, doc: inout[Doc]) -> tuple[int, int]:
         if c == "]":
             return p + 1, array
         if c != ",":
-            raise TOMLDecodeError(failure(src, p, "Unclosed array"))
+            fail(src, p, "Unclosed array")
         p += 1
         p = skip_comments_and_array_ws(src, p)
         if src[p : p + 1] == "]":
@@ -642,7 +642,7 @@ def parse_array(src: str, pos: int, doc: inout[Doc]) -> tuple[int, int]:
 def parse_key_value_pair(src: str, pos: int, doc: inout[Doc]) -> tuple[int, list[str], int]:
     p, key = parse_key(src, pos)
     if src[p : p + 1] != "=":
-        raise TOMLDecodeError(failure(src, p, "Expected '=' after a key in a key/value pair"))
+        fail(src, p, "Expected '=' after a key in a key/value pair")
     p += 1
     p = skip_chars(src, p, BLANKS)
     p, value = parse_value(src, p, doc)
@@ -660,19 +660,19 @@ def parse_inline_table(src: str, pos: int, doc: inout[Doc]) -> tuple[int, int]:
         key_parent = key[:-1]
         key_stem = key[-1]
         if local.has(key, FROZEN):
-            raise TOMLDecodeError(failure(src, p, f"Cannot mutate immutable namespace {key_repr(key)}"))
+            fail(src, p, f"Cannot mutate immutable namespace {key_repr(key)}")
         cont = doc.nest(table, key_parent, False)
         if cont < 0:
-            raise TOMLDecodeError(failure(src, p, "Cannot overwrite a value"))
+            fail(src, p, "Cannot overwrite a value")
         if doc.find(cont, key_stem) >= 0:
-            raise TOMLDecodeError(failure(src, p, f"Duplicate inline table key {key_stem!r}"))
+            fail(src, p, f"Duplicate inline table key {key_stem!r}")
         doc.link(cont, key_stem, value)
         p = skip_chars(src, p, BLANKS)
         c = src[p : p + 1]
         if c == "}":
             return p + 1, table
         if c != ",":
-            raise TOMLDecodeError(failure(src, p, "Unclosed inline table"))
+            fail(src, p, "Unclosed inline table")
         if doc.kinds[value] != VALUE:
             local.mark(key, FROZEN, True)
         p += 1
@@ -683,12 +683,12 @@ def create_dict_rule(src: str, pos: int, doc: inout[Doc], flags: inout[Flags]) -
     p = skip_chars(src, pos + 1, BLANKS)
     p, key = parse_key(src, p)
     if flags.has(key, EXPLICIT) or flags.has(key, FROZEN):
-        raise TOMLDecodeError(failure(src, p, f"Cannot declare {key_repr(key)} twice"))
+        fail(src, p, f"Cannot declare {key_repr(key)} twice")
     flags.mark(key, EXPLICIT, False)
     if doc.nest(0, key, True) < 0:
-        raise TOMLDecodeError(failure(src, p, "Cannot overwrite a value"))
+        fail(src, p, "Cannot overwrite a value")
     if src[p : p + 1] != "]":
-        raise TOMLDecodeError(failure(src, p, "Expected ']' at the end of a table declaration"))
+        fail(src, p, "Expected ']' at the end of a table declaration")
     return p + 1, key
 
 
@@ -696,13 +696,13 @@ def create_list_rule(src: str, pos: int, doc: inout[Doc], flags: inout[Flags]) -
     p = skip_chars(src, pos + 2, BLANKS)
     p, key = parse_key(src, p)
     if flags.has(key, FROZEN):
-        raise TOMLDecodeError(failure(src, p, f"Cannot mutate immutable namespace {key_repr(key)}"))
+        fail(src, p, f"Cannot mutate immutable namespace {key_repr(key)}")
     flags.unset_all(key)
     flags.mark(key, EXPLICIT, False)
     if not doc.append_table(key):
-        raise TOMLDecodeError(failure(src, p, "Cannot overwrite a value"))
+        fail(src, p, "Cannot overwrite a value")
     if src[p : p + 2] != "]]":
-        raise TOMLDecodeError(failure(src, p, "Expected ']]' at the end of an array declaration"))
+        fail(src, p, "Expected ']]' at the end of an array declaration")
     return p + 2, key
 
 
@@ -714,15 +714,15 @@ def key_value_rule(src: str, pos: int, doc: inout[Doc], flags: inout[Flags], hea
     for i in range(1, len(key)):
         cont_key = header + key[:i]
         if flags.has(cont_key, EXPLICIT):
-            raise TOMLDecodeError(failure(src, after, f"Cannot redefine namespace {key_repr(cont_key)}"))
+            fail(src, after, f"Cannot redefine namespace {key_repr(cont_key)}")
         flags.add_pending(cont_key, EXPLICIT)
     if flags.has(abs_parent, FROZEN):
-        raise TOMLDecodeError(failure(src, after, f"Cannot mutate immutable namespace {key_repr(abs_parent)}"))
+        fail(src, after, f"Cannot mutate immutable namespace {key_repr(abs_parent)}")
     cont = doc.nest(0, abs_parent, True)
     if cont < 0:
-        raise TOMLDecodeError(failure(src, after, "Cannot overwrite a value"))
+        fail(src, after, "Cannot overwrite a value")
     if doc.find(cont, key_stem) >= 0:
-        raise TOMLDecodeError(failure(src, after, "Cannot overwrite a value"))
+        fail(src, after, "Cannot overwrite a value")
     if doc.kinds[value] != VALUE:
         flags.mark(header + key, FROZEN, True)
     doc.link(cont, key_stem, value)
@@ -759,7 +759,7 @@ def statement(src: str, pos: int, doc: inout[Doc], flags: inout[Flags], header: 
             after, table = create_dict_rule(src, pos, doc, flags)
         return skip_chars(src, after, BLANKS), table
     if char != "#":
-        raise TOMLDecodeError(failure(src, pos, "Invalid statement"))
+        fail(src, pos, "Invalid statement")
     return pos, list(header)
 
 
@@ -781,7 +781,7 @@ def loads(s: str) -> str:
         if pos >= len(src):
             break
         if src[pos] != "\n":
-            raise TOMLDecodeError(failure(src, pos, "Expected newline or end of document after a statement"))
+            fail(src, pos, "Expected newline or end of document after a statement")
         pos += 1
     out: list[str] = []
     emit(doc, 0, out)

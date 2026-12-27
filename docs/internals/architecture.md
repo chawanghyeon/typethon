@@ -685,7 +685,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/tomllib/library.py` | `tomllib.loads(text)` as `json.loads` of the JSON text its definitions make, and `tomllib.load(f)` as `loads` of `f.read().decode()` | CPython `Lib/tomllib/` |
+| `libraries/tomllib/library.py` | `tomllib.loads(text)` as `json.loads` of the JSON text its definitions make, and `tomllib.load(f)` as `loads` of `f.read().decode()`; from CPython 3.14 on, its definitions are those of `placed/`, whose error also holds `msg`, `doc`, `pos`, `lineno` and `colno` | CPython `Lib/tomllib/` |
 
 ### `libraries/unicodedata/`
 

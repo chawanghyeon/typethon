@@ -567,12 +567,15 @@ static bool tt_py_restart(PyObject *self, tt_str text, tt_str form) {
     return ok;
 }
 
-static PyObject *tt_py_instance(PyObject *type, tt_str text, tt_str form) {
-    PyObject *args = tt_py_args(text, form);
+static PyObject *tt_py_instance_of(PyObject *type, PyObject *args) {
     PyObject *o = args ? ((PyTypeObject *)type)->tp_new((PyTypeObject *)type, args, NULL) : NULL;
     if (o && !tt_py_start(o, args)) Py_CLEAR(o);
     Py_XDECREF(args);
     return o;
+}
+
+static PyObject *tt_py_instance(PyObject *type, tt_str text, tt_str form) {
+    return tt_py_instance_of(type, tt_py_args(text, form));
 }
 
 static bool tt_py_set(PyObject *o, const char *name, PyObject *value) {
@@ -712,7 +715,9 @@ static PyObject *tt_py_alone(tt_exception *e) {
     if (e->given) return PyObject_CallObject(type, (PyObject *)e->given);
     tt_settle_text(e);
     if (e->key == TT_NO_ARGS) return PyObject_CallNoArgs(type);
-    PyObject *value = tt_py_raised(e), *o = value ? PyObject_CallOneArg(type, value) : NULL;
+    bool adopted = e->error >= TT_USER && tt_py_adopted[e->error - TT_USER];
+    PyObject *value = tt_py_raised(e), *o = NULL;
+    if (value) o = adopted ? tt_py_instance_of(type, PyTuple_Pack(1, value)) : PyObject_CallOneArg(type, value);
     Py_XDECREF(value);
     return o;
 }
