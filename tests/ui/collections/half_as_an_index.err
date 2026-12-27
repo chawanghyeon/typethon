@@ -1,0 +1,8 @@
+error[invalid-index]: a list index must be int, got float
+ --> half_as_an_index.py:4:20
+  |
+4 |     return ordered[middle]
+  |                    ^^^^^^
+  = help: `/` gives a float, also of two ints; divide with `//` for an index
+
+1 error

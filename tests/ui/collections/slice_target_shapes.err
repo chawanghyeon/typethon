@@ -16,13 +16,13 @@ error[invalid-assignment]: cannot assign tuple[int, int] to a place of type list
 13 |     xs[1:] = (1, 2)
    |              ^^^^^^
 
-error[invalid-index]: a list index must be int
+error[invalid-index]: a list index must be int, got str
   --> slice_target_shapes.py:18:8
    |
 18 |     xs["a":] = [1]
    |        ^^^
 
-error[invalid-index]: a list index must be int
+error[invalid-index]: a list index must be int, got float
   --> slice_target_shapes.py:23:10
    |
 23 |     xs[::2.5] = [1]
