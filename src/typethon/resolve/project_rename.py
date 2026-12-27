@@ -24,7 +24,7 @@ from typethon.syntax.scopes import (
     scope_table,
 )
 from typethon.syntax.statements import assigned_names, assigned_target
-from typethon.syntax.walk import children, walk
+from typethon.syntax.walk import children, own_nodes, walk
 from typethon.validate.annotation_names import future_fix
 from typethon.validate.class_shape import constant
 from typethon.validate.exports import declares_exports
@@ -72,6 +72,7 @@ class Unit:
     late: list[ast.Import | ast.ImportFrom] = field(default_factory=list)
     renamed_imports: dict[str, str] = field(default_factory=dict)
     imports: list[tuple[int, str]] = field(default_factory=list)
+    late_keys: set[str] = field(default_factory=set)
     rebound: dict[str, str] = field(default_factory=dict)
     taken: list[tuple[ast.stmt, Binding]] = field(default_factory=list)
 
@@ -399,7 +400,8 @@ class Renamer(ComprehensionScopes):
         node.args = self.visit(node.args)
         if node.returns is not None:
             node.returns = self.annotation(node.returns)
-        names = body_names(node) | parameter_names(node.args)
+        imported = {i.local for n in own_nodes(node) for i in imported_by(n)}
+        names = body_names(node) | parameter_names(node.args) | imported
         node.body = self.inside(node.body, Frame(names, renamed=self.moved_locals(node)))
         return node
 

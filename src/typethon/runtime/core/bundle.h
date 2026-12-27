@@ -3,20 +3,39 @@ typedef struct {
     bool (*run)(void);
     struct PyModuleDef *made_from;
     const int *reached;
-    int count;
+    int count, shown;
     PyObject *module;
     enum { TT_FILE_NEW, TT_FILE_RUNNING, TT_FILE_DONE } state;
-    bool announced;
+    bool announced, package;
+    unsigned long by;
+    const char *asked;
 } tt_py_file;
 
-static unsigned long tt_py_loader;
+static bool tt_py_a_file_failed;
 
-static bool tt_py_run_file(tt_py_file *f) {
-    if (f->state != TT_FILE_NEW) return true;
+static tt_py_file *tt_py_reached(tt_py_file *files, const tt_py_file *f, int k) { return &files[f->reached[k]]; }
+
+static bool tt_py_run_file(tt_py_file *files, tt_py_file *f) {
+    if (f->state == TT_FILE_RUNNING) return true;
+    if (f->state == TT_FILE_DONE) {
+        for (int k = 0; tt_py_a_file_failed && k < f->count; k++) {
+            tt_py_file *again = tt_py_reached(files, f, k);
+            if (again->state == TT_FILE_NEW && !tt_py_run_file(files, again)) return false;
+        }
+        return true;
+    }
     f->state = TT_FILE_RUNNING;
     bool ok = f->run();
     f->state = ok ? TT_FILE_DONE : TT_FILE_NEW;
+    tt_py_a_file_failed |= !ok;
     return ok;
+}
+
+static bool tt_py_run_package(const char *name) {
+    PyObject *package = PyImport_ImportModule(name);
+    if (!package) tt_py_pass();
+    Py_XDECREF(package);
+    return package != NULL;
 }
 
 static bool tt_py_run_part(void (*part)(void), const tt_py_use *uses, int n) {
@@ -29,30 +48,42 @@ static bool tt_py_run_part(void (*part)(void), const tt_py_use *uses, int n) {
     return !tt_unwinding;
 }
 
-static bool tt_py_half_loaded(const tt_py_file *files, const tt_py_file *f) {
-    for (int k = 0; k < f->count; k++) {
-        const tt_py_file *other = &files[f->reached[k]];
-        if (other->state != TT_FILE_RUNNING) continue;
-        PyErr_Format(PyExc_ImportError, "cannot import '%s' while '%s', which it uses, is still loading", f->name,
-                     other->name);
-        return true;
-    }
+static bool tt_py_half_loaded(const tt_py_file *f, const tt_py_file *other) {
+    PyErr_Format(PyExc_ImportError, "cannot import '%s' while '%s', which it uses, is still loading", f->name,
+                 other->name);
     return false;
 }
 
-static bool tt_py_load_file(tt_py_file *files, tt_py_file *f) {
-    unsigned long me = PyThread_get_thread_ident(), before = tt_py_loader;
-    while (tt_py_loader && tt_py_loader != me) {
+static bool tt_py_away(const tt_py_file *f, unsigned long me) { return f->state != TT_FILE_DONE && f->by && f->by != me; }
+
+static bool tt_py_free_to_load(tt_py_file *files, const tt_py_file *f, unsigned long me) {
+    for (int k = 0; k < f->count; k++) {
+        const tt_py_file *other = tt_py_reached(files, f, k);
+        if (other->state == TT_FILE_RUNNING && other->by == me && !other->package) return tt_py_half_loaded(f, other);
+        if (!tt_py_away(other, me)) continue;
+        PyObject *awaited = PyImport_ImportModule(other->asked);
+        if (!awaited) PyErr_Clear();
+        Py_XDECREF(awaited);
         if (PyErr_CheckSignals() != 0) return false;
-        struct timespec moment = {0, 1000000};
-        Py_BEGIN_ALLOW_THREADS nanosleep(&moment, NULL);
-        Py_END_ALLOW_THREADS before = tt_py_loader;
+        if (tt_py_away(other, me)) return tt_py_half_loaded(f, other);
+        k = -1;
     }
-    if (tt_py_half_loaded(files, f)) return false;
-    tt_py_loader = me;
-    bool ok = true;
-    for (int k = 0; ok && k < f->count; k++) ok = tt_py_run_file(&files[f->reached[k]]);
-    tt_py_loader = before;
+    return true;
+}
+
+static bool tt_py_load_file(tt_py_file *files, tt_py_file *f) {
+    unsigned long me = PyThread_get_thread_ident();
+    if (!tt_py_free_to_load(files, f, me)) return false;
+    bool *claimed = calloc((size_t)f->count, sizeof *claimed), ok = true;
+    if (!claimed) tt_out_of_memory();
+    for (int k = 0; k < f->count; k++) {
+        tt_py_file *needed = tt_py_reached(files, f, k);
+        if ((claimed[k] = !needed->by)) needed->by = me, needed->asked = f->name;
+    }
+    for (int k = 0; ok && k < f->count; k++) ok = tt_py_run_file(files, tt_py_reached(files, f, k));
+    for (int k = 0; k < f->count; k++)
+        if (claimed[k]) tt_py_reached(files, f, k)->by = 0;
+    free(claimed);
     if (!ok) tt_py_raise();
     return ok;
 }
@@ -60,10 +91,10 @@ static bool tt_py_load_file(tt_py_file *files, tt_py_file *f) {
 static bool tt_py_announce(tt_py_file *files, tt_py_file *f) {
     if (f->announced) return true;
     f->announced = true;
-    for (int k = 0; k < f->count; k++) {
-        tt_py_file *other = &files[f->reached[k]];
-        if (!other->module || other->announced) continue;
-        PyObject *made = PyImport_ImportModule(other->name);
+    for (int k = 0; k < f->shown; k++) {
+        tt_py_file *shown = tt_py_reached(files, f, k);
+        if (!shown->module || shown->announced) continue;
+        PyObject *made = PyImport_ImportModule(shown->name);
         if (!made) return f->announced = false;
         Py_DECREF(made);
     }

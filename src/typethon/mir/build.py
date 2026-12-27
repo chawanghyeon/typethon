@@ -133,7 +133,8 @@ def build_body(prog: Program, func: Func) -> Body:
     b.terminate(Return())
     check_all_bounds(b)
     if b.unwind is not None:
-        b.blocks[b.unwind] = BasicBlock(list(drops), Resume())
+        left = kept if prog.bundle.several and starts(func.name) else drops
+        b.blocks[b.unwind] = BasicBlock(list(left), Resume())
     return Body(func.name, b.locals, len(func.params), b.blocks, span_of(node))
 
 

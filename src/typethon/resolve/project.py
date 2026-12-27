@@ -27,7 +27,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.bundle import Bundle, ModuleFile, folders_above, reached, unlisted_help
 from typethon.middle.library import Libraries
-from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
+from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking, refuses_to_load
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
@@ -196,7 +196,8 @@ class Loader:
         self.hoisted_keys: set[str] = set()
         self.apart: list[tuple[Unit, Imported]] = []
         self.moved: dict[str, str] = {}
-        self.calm: dict[str, bool] = {}
+        self.calm: dict[tuple[str, str], bool] = {}
+        self.loaded: dict[str, set[str]] = {}
         self.started: dict[str, int] = {}
         self.locals: dict[str, tuple[str, ...]] = {}
         self.misplaced: list[tuple[int, CompileError]] = []
@@ -206,6 +207,7 @@ class Loader:
         self.guard: tuple[Unit, ast.stmt] | None = None
         self.joining = len(origin.listed) > 1
         self.left = set[str]()
+        self.refused: dict[str, str | None] = {}
         self.calling = False
 
     def listing(self, folder: Path) -> set[str]:
@@ -253,9 +255,30 @@ class Loader:
         return self.locate(f"{key}.{i.name}") is not None or i.name in WORDS.findall(read(found.path))
 
     def place(self, package: str) -> Place:
-        return Place(self.libraries, self.errors, partial(self.finds, package), self.origin.packed)
+        refusing = partial(self.refusing, package)
+        return Place(self.libraries, self.errors, partial(self.finds, package), refusing, self.origin.packed)
 
-    def raising(self, package: str, reader: str | None) -> Raising:
+    def refusing(self, package: str, i: Imported) -> str | None:
+        return next(filter(None, map(self.refused_by, self.files_read(package, i))), None)
+
+    def refused_by(self, key: str) -> str | None:
+        if key not in self.refused:
+            at = self.locate(key)
+            refused = at is not None and at.path is not None and self.refuses(at.path, package_of(key, at))
+            self.refused[key] = self.label_of(at) if at is not None and refused else None
+        return self.refused[key]
+
+    def refuses(self, path: Path, package: str) -> bool:
+        errors = Diagnostics()
+        with suppress(CompileError, OSError, UnicodeDecodeError):
+            text = read(path)
+            tree = parse(text)
+            errors.tops[-1] = file_top(tree, text)
+            decide(tree, Place(self.libraries, errors, partial(self.finds, package), loads))
+            return refuses_to_load(tree)
+        return False
+
+    def raising(self, package: str, reader: str) -> Raising:
         modules = provided_modules(self.libraries)
         given, quiet = partial(is_given, modules=modules), partial(self.quiet, package, reader)
         return Raising(given, partial(self.finds, package), quiet, partial(self.is_function, package))
@@ -283,42 +306,53 @@ class Loader:
         reads.scan(tree, package)
         self.left = reads.left
 
-    def start_with(self, tree: ast.Module, package: str) -> None:
+    def start_with(self, tree: ast.Module, package: str, started: dict[str, int]) -> None:
         found = imports_in(tree)
         for key in [k for i in found if self.finds(package, i) for k in self.files_read(package, i)]:
-            if key in self.started:
+            if key in started:
                 continue
-            self.started[key] = sys.maxsize
+            started[key] = sys.maxsize
             location = self.locate(key)
             if location is not None and location.path is not None:
                 with suppress(CompileError, OSError, UnicodeDecodeError):
-                    self.start_with(parse(read(location.path)), package_of(key, location))
-            self.started[key] = len(self.started)
+                    self.start_with(parse(read(location.path)), package_of(key, location), started)
+            started[key] = len(started)
 
-    def quiet(self, package: str, reader: str | None, i: Imported) -> bool:
-        read_by = self.started.get(reader or "", sys.maxsize)
-        files = self.files_read(package, i)
-        return all(self.started.get(key, sys.maxsize) < read_by or self.is_calm(key) for key in files)
+    def loaded_before(self, reader: str) -> set[str]:
+        if reader not in self.loaded:
+            above = set() if self.executable else set(folders_above(reader or self.origin.name))
+            started: dict[str, int] = {}
+            location = self.locate(reader)
+            if self.joining and location is not None and location.path is not None:
+                self.start_with(parse(read(location.path)), package_of(reader, location), started)
+            else:
+                limit = self.started.get(reader, sys.maxsize)
+                started = {key: at for key, at in self.started.items() if at < limit}
+            self.loaded[reader] = above | started.keys()
+        return self.loaded[reader]
 
-    def is_calm(self, key: str) -> bool:
-        if key in self.calm:
-            return self.calm[key]
-        self.calm[key] = True
-        location = self.locate(key)
-        if location is not None and location.path is not None and key not in self.left:
-            self.calm[key] = self.reads_calmly(location.path, package_of(key, location))
-        return self.calm[key]
+    def quiet(self, package: str, reader: str, i: Imported) -> bool:
+        loaded = self.loaded_before(reader)
+        return all(key in loaded or self.is_calm(key, reader) for key in self.files_read(package, i))
 
-    def reads_calmly(self, path: Path, package: str) -> bool:
+    def is_calm(self, key: str, reader: str) -> bool:
+        if (key, reader) not in self.calm:
+            self.calm[key, reader] = True
+            location = self.locate(key)
+            if location is not None and location.path is not None:
+                self.calm[key, reader] = self.reads_calmly(location.path, package_of(key, location), reader)
+        return self.calm[key, reader]
+
+    def reads_calmly(self, path: Path, package: str, reader: str) -> bool:
         def calm(node: ast.Import | ast.ImportFrom) -> bool:
             found = [i for i in imported_by(node) if self.finds(package, i)]
-            return all(self.quiet(package, None, i) for i in found)
+            return all(self.quiet(package, reader, i) for i in found)
 
         try:
             tree = parse(read(path))
         except (CompileError, OSError, UnicodeDecodeError):
             return False
-        file = QuietFile(tree, self.libraries, calm)
+        file = QuietFile(tree, self.libraries, calm, strict=True)
         return all(is_main_guard(s) or file.is_quiet(s) for s in tree.body)
 
     def reaches_project(self, node: ast.stmt) -> bool:
@@ -419,15 +453,17 @@ class Loader:
         above = [folder for folder in folders_above(key) if not f"{unit.key}.".startswith(f"{folder}.")]
         known = {name for _, name in unit.imports}
         if not typing:
-            unit.imports += [(len(self.emitted), name) for name in (*above, key) if name not in known]
-        return self.import_module(key, node)
+            added = [name for name in (*above, key) if name not in known]
+            unit.imports += [(len(self.emitted), name) for name in added]
+            unit.late_keys.update(added if self.calling else ())
+        return self.import_module(key, node, listing=unit.root and self.joining)
 
-    def import_module(self, key: str, node: ast.AST) -> Unit:
+    def import_module(self, key: str, node: ast.AST, listing: bool) -> Unit:
         parts = key.split(".")
         for k in range(1, len(parts)):
-            self.load(self.unit_of(".".join(parts[:k]), node))
+            self.load(self.unit_of(".".join(parts[:k]), node), listing)
         unit = self.unit_of(key, node)
-        self.load(unit)
+        self.load(unit, listing)
         return unit
 
     def absolute(self, unit: Unit, node: ast.ImportFrom) -> str:
@@ -443,7 +479,7 @@ class Loader:
         base = parts[: len(parts) - node.level + 1]
         return ".".join([*base, *([node.module] if node.module else [])])
 
-    def load(self, unit: Unit) -> None:
+    def load(self, unit: Unit, listing: bool) -> None:
         if unit.state != "new":
             return
         unit.state = "loading"
@@ -454,7 +490,7 @@ class Loader:
         unit.state = "done"
         parent_key, _, leaf = unit.key.rpartition(".")
         parent = self.units.get(parent_key)
-        if parent is not None:
+        if parent is not None and not (listing and leaf in parent.namespace):
             parent.namespace[leaf] = Binding(unit.key)
 
     def emit(self, unit: Unit, node: ast.stmt) -> None:
@@ -600,7 +636,7 @@ class Loader:
 
     def take(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> None:
         bound = module.namespace.get(i.name)
-        if bound is None:
+        if bound is None or bound.target() == (f"{module.key}.{i.name}", None):
             bound = self.submodule(unit, module, i, typing)
         if bound is None and module.broken:
             return
@@ -676,7 +712,7 @@ class Loader:
     def runs_once(self, unit: Unit) -> None:
         if not self.origin.listed or unit.root or unit.key in self.origin.listed:
             return
-        file = QuietFile(unit.tree, self.libraries, lambda _: True)
+        file = QuietFile(unit.tree, self.libraries, lambda _: True, strict=False)
         shown = next((s for s in unit.tree.body if not (is_main_guard(s) or file.is_quiet(s))), None)
         if shown is not None:
             message = "this line would run twice: once as Python loads this file, and once in the compiled module"
@@ -752,7 +788,8 @@ class Loader:
         def file(unit: Unit) -> ModuleFile:
             exports = tuple((local, internal[made]) for local, made in self.offered(unit))
             imports = tuple((before + at, key) for at, key in unit.imports)
-            return ModuleFile(unit.key, unit.file, unit.label, unit.key in self.origin.listed, imports, exports)
+            listed, late = unit.key in self.origin.listed, frozenset(unit.late_keys)
+            return ModuleFile(unit.key, unit.file, unit.label, listed, imports, exports, unit.key in self.left, late)
 
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}
@@ -799,8 +836,8 @@ class Loader:
         self.track(root)
         with self.errors.within(file=root.file):
             for prefix in folders_above(root.key):
-                self.load(self.unit_of(prefix, root.tree))
-        self.load(root)
+                self.load(self.unit_of(prefix, root.tree), listing=False)
+        self.load(root, listing=False)
         self.finish_imports()
         self.errors.abort_if_errors()
         self.serves = any(self.is_app(u.tree) for u in self.order)
@@ -833,6 +870,10 @@ def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, 
     return Joined(made, errors.renames, unlisted)
 
 
+def loads(i: Imported) -> None:
+    return None
+
+
 def nowhere(key: str) -> Path | None:
     return None
 
@@ -848,11 +889,11 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     package = module.rpartition(".")[0]
     if loader is not None:
         loader.leave_packages(tree, package)
-        loader.start_with(tree, package)
-    decide(tree, Place(reading.libraries, reading.errors, alone) if loader is None else loader.place(package))
+        loader.start_with(tree, package, loader.started)
+    decide(tree, Place(reading.libraries, reading.errors, alone, loads) if loader is None else loader.place(package))
     modules = provided_modules(reading.libraries)
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
-    raised = raise_imports(tree, lonely if loader is None else loader.raising(package, None))
+    raised = raise_imports(tree, lonely if loader is None else loader.raising(package, ""))
     raised.renames |= raise_classes(tree, reading.executable)
     folder = nowhere if loader is None else loader.folder
     folders = Folders(package, reading.executable, folder, reading.libraries.folder_class)

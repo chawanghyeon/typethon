@@ -150,7 +150,8 @@ The wheel then holds one extension beside the packages, `pkg_errors__typethon` a
 all, and a small one for each module, `pkg/fast.cpython-311-darwin.so`, which hands out its part. Each file runs once, when
 the first import reaches it, in the order CPython runs them. If one raises, the import raises, and the next import runs the files that did not end;
 the others keep what they built. A module whose files are still loading cannot be imported by Python code that runs meanwhile, such as the `write` of a replaced `sys.stdout`:
-that raises `ImportError`, where CPython gives the half-made module.
+that raises `ImportError`, where CPython gives the half-made module. A thread that imports a module waits only while another
+thread loads a file that this module needs. An import inside a function does not make the module an attribute of its package.
 
 A project file that a listed module imports and that is not listed itself stays a Python file, and the compiled module holds a
 copy of it. That is fine for functions and constants. Where the two copies would differ, the build stops and asks to list the file:

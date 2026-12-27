@@ -30,13 +30,15 @@ def part_run(given: Given, start: str) -> str:
 
 
 def steps(given: Given, file: ModuleFile, numbers: dict[str, int]) -> list[str]:
+    if file.left:
+        return [f'tt_py_run_package("{file.name}")']
     starts = {start: name for name, start in given.prog.bundle.starts.items()}
     found: list[str] = []
     for segment in range(len(file.imports) + 1):
         if (file.name, segment) in starts:
             found.append(part_run(given, starts[file.name, segment]))
         if segment < len(file.imports):
-            found.append(f"tt_py_run_file(&tt_py_files[{numbers[file.imports[segment][1]]}])")
+            found.append(f"tt_py_run_file(tt_py_files, &tt_py_files[{numbers[file.imports[segment][1]]}])")
     return found
 
 
@@ -45,12 +47,14 @@ def file_run(given: Given, file: ModuleFile, k: int, numbers: dict[str, int]) ->
 
 
 def file_row(prog: Program, file: ModuleFile, k: int, numbers: dict[str, int]) -> str:
-    reached = prog.bundle.reached([*prog.bundle.run_before(file.name), file.name])
+    shown = prog.bundle.loaded_with(file.name)
+    reached = prog.bundle.reached(shown)
     listed = ", ".join(str(numbers[name]) for name in reached)
     made_from = f"&tt_py_module_{k}" if file.listed else "NULL"
     return (
         f'{{.name = "{file.name}", .run = tt_py_run_{k}, .made_from = {made_from}, '
-        f".reached = (const int[]){{{listed}}}, .count = {len(reached)}}},"
+        f".reached = (const int[]){{{listed}}}, .count = {len(reached)}, .shown = {len(shown)}, "
+        f".package = {str(file.left).lower()}}},"
     )
 
 

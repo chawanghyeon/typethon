@@ -14,6 +14,8 @@ class ModuleFile:
     listed: bool
     imports: tuple[tuple[int, str], ...] = ()
     exports: tuple[tuple[str, str], ...] = ()
+    left: bool = False
+    late: frozenset[str] = frozenset()
 
     def segment(self, rank: int) -> int:
         return sum(at <= rank for at, _ in self.imports)
@@ -66,11 +68,14 @@ class Bundle:
     def home(self, name: str, node: ast.AST | None = None) -> str:
         return self.homes.get(name) or ("" if node is None else self.tagged(node))
 
-    def run_before(self, name: str) -> list[str]:
-        return [folder for folder in folders_above(name) if folder in self.files]
-
     def reached(self, start: list[str]) -> list[str]:
         return reached(start, lambda name: [key for _, key in self.files[name].imports])
+
+    def loaded_with(self, name: str) -> list[str]:
+        def at_once(name: str) -> list[str]:
+            return [key for _, key in self.files[name].imports if key not in self.files[name].late]
+
+        return reached([name], at_once)
 
     @property
     def cyclic(self) -> bool:

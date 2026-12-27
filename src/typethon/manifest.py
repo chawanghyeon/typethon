@@ -102,7 +102,7 @@ def bundle_with(m: Module) -> list[Module]:
 
 
 def bundle_name(group: list[Module]) -> str:
-    return f"{group[0].name.replace('.', '_')}__typethon"
+    return f"{group[0].name.replace('_', '_1').replace('.', '_')}__typethon"
 
 
 def files_read(m: Module) -> set[Path]:

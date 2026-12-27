@@ -1,0 +1,8 @@
+error[invalid-import]: `fast.py` raises ImportError as it loads, so CPython may run the `except`, and typethon settles a `try` around imports when it compiles
+ --> main.py:2:5
+  |
+2 |     from fast import total
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  = help: test in an `if` what that file tests, and import from both files above it
+
+1 error

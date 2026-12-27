@@ -842,7 +842,8 @@ script, or in the folder above the package when the entry is in one. All files a
 
 - Every form of import works at the top of a file and inside a function, relative ones inside a package. An import inside a
   function is `invalid-import` where moving it would change what the program does: its file, which nothing has loaded yet,
-  prints as it loads, reads `os.environ`, `sys.argv`, a file or the clock, or calls what may do so, or a class or value it
+  prints as it loads, reads `os.environ`, `sys.argv`, a file or the clock, calls what may do so, or may raise, as
+  `LEVELS["mid"]` where the table in that file has no such key, or a class or value it
   gives is read outside its block. A function may be, as `backend` after `if backend is None: from .api import run as backend`.
   Constants, tables, `Path(__file__).parent`, `re.compile(...)` and calls of quiet functions and classes of that same file are
   fine. The fix moves the import up. A relative import in a script is `invalid-import`.
@@ -859,7 +860,8 @@ script, or in the folder above the package when the entry is in one. All files a
 - A `try` that only imports, with `except ImportError`, is settled when the program is compiled. It keeps its imports
   where typethon has them all, and the `except` body where one of them is not installed beside that Python. An import that
   is installed and that typethon lacks, as `import numpy`, is `unresolved-import`, because CPython would run it; the fix
-  writes the `except` body in place of the `try`. In a wheel, a package that is not in the standard library is
+  writes the `except` body in place of the `try`. A project file that raises `ImportError` itself as it loads is
+  `invalid-import` in such a `try`: test its condition in an `if`. In a wheel, a package that is not in the standard library is
   refused even where it is not installed, as it may be where the wheel is used.
 - One local name cannot stand for things of two different modules in two files.
 - An error names its file, and `--fix` writes each file.

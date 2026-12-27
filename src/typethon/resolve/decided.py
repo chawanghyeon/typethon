@@ -7,17 +7,19 @@ from importlib import import_module
 from operator import eq, ge, gt, le, lt, ne
 from typing import Any
 
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, help_only
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only
 from typethon.manifest import installed
 from typethon.middle.library import Libraries
 from typethon.resolve.package_files import RESOURCES
 from typethon.syntax.astutil import placed
 from typethon.syntax.branches import handled
+from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import dotted_name, named, string_literal
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.validate.imports import provided_modules
 from typethon.validate.library_constants import literal, part_of
 
@@ -53,6 +55,7 @@ class Place:
     libraries: Libraries
     errors: Diagnostics
     in_project: Callable[[Imported], bool]
+    refusing: Callable[[Imported], str | None]
     packed: bool = False
 
     def runs(self, i: Imported) -> str | None:
@@ -184,6 +187,17 @@ class Decided(Transformer):
         fix = help_only(KEEPS_HANDLER) if edit is None else Fix(KEEPS_HANDLER, Applicability.UNSAFE, (edit,))
         errors.unresolved(i.statement, message, fix)
 
+    def check_settled(self, imports: list[Imported]) -> None:
+        for i in filter(self.in_project, imports):
+            file = self.place.refusing(i)
+            if file is not None:
+                message = (
+                    f"`{file}` raises ImportError as it loads, so CPython may run the `except`, and typethon settles "
+                )
+                message += "a `try` around imports when it compiles"
+                advice = help_only("test in an `if` what that file tests, and import from both files above it")
+                self.place.errors.record(error_at(i.statement, Code.INVALID_IMPORT, message, advice))
+
     def visit_Try(self, node: ast.Try) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
         imports = [i for s in node.body for i in imported_by(s)]
@@ -192,6 +206,7 @@ class Decided(Transformer):
         if not only or len(node.handlers) != 1 or not caught or not set(caught) <= set(MISSING):
             return node
         if all(map(self.available, imports)):
+            self.check_settled(imports)
             for s in node.body:
                 vars(s)[GUARD] = None if node.orelse or len(node.body) > 1 else node
             return [*node.body, *node.orelse]
@@ -206,6 +221,11 @@ class Decided(Transformer):
         end = next((k for k, s in enumerate(node.body) if s in self.ends), len(node.body))
         node.body = node.body[: end + 1]
         return node
+
+
+def refuses_to_load(tree: ast.Module) -> bool:
+    raised = [n.exc for n in own_nodes(tree) if isinstance(n, ast.Raise) and n.exc is not None]
+    return any(named(e, MISSING) or called_name(e) in MISSING for e in raised)
 
 
 def decide(tree: ast.Module, place: Place) -> None:

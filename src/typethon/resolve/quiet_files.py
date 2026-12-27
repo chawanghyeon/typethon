@@ -2,6 +2,7 @@ import ast
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 
 from typethon.middle.library import Libraries
 from typethon.syntax.annotation_parts import name_of
@@ -26,6 +27,8 @@ PURE_METHODS = {
     *(f"{TEXT}.{method}" for method in dir(str)),
     *(f"{TABLE}.{method}" for method in ("copy", "fromkeys", "get", "items", "keys", "values")),
 }
+NUMBERS = {"abs", "float", "int", "len", "max", "min", "ord", "round", "sum"}
+FORMS = {"dict", "frozenset", "list", "set", "tuple", "type"}
 PLAIN_BASES = {
     *("ABC", "Enum", "Generic", "IntEnum", "NamedTuple", "Protocol", "StrEnum", "TypedDict"),
     *("Exception", "RuntimeError", "ValueError", "int", "object", "str"),
@@ -40,13 +43,25 @@ def calls_run(e: ast.AST) -> list[ast.Call]:
     return [call for part in children(e) for call in calls_run(part)]
 
 
+def held_constant(e: ast.expr) -> object:
+    with suppress(ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return ast.literal_eval(e)
+    return None
+
+
+def first_part(e: ast.expr, at: object) -> bool:
+    split = isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in ("split", "rsplit")
+    return split and bool(e.args) and at in (0, -1)
+
+
 def held_in_loops(tree: ast.Module) -> set[str]:
     loops = [n for n in walk(tree) if isinstance(n, ast.comprehension)]
     return {n.id for loop in loops for n in names_within(loop.target)}
 
 
 class QuietFile:
-    def __init__(self, tree: ast.Module, libraries: Libraries, imports: Callable[[Import], bool]) -> None:
+    def __init__(self, tree: ast.Module, libraries: Libraries, imports: Callable[[Import], bool], strict: bool) -> None:
+        self.strict = strict
         self.imports = imports
         self.pure = PURE_CALLS | PURE_METHODS | libraries.pure
         self.outside = libraries.outside
@@ -57,6 +72,7 @@ class QuietFile:
         self.own: dict[str, ast.AST] = {**lambdas, **functions, **classes}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
         self.hidden = names_inside(tree) | held_in_loops(tree)
+        self.held = {name: e for name, e in assigned if e is not None and self.stored[name] == 1}
         self.kinds: dict[str, str] = {}
         self.known: dict[str, bool] = {}
 
@@ -125,9 +141,39 @@ class QuietFile:
         func = call.func
         return isinstance(func, ast.Attribute) and f"{self.kind(func.value)}.{func.attr}" in self.pure
 
+    def meant(self, e: ast.expr) -> ast.expr:
+        known = isinstance(e, ast.Name) and e.id not in self.hidden
+        return self.held.get(e.id, e) if known else e
+
+    def is_form(self, e: ast.expr) -> bool:
+        path = self.path(e) or ""
+        written = isinstance(self.own.get(path), ast.ClassDef) or path in FORMS
+        return written or path.partition(".")[0] in sys.stdlib_module_names
+
+    def holds(self, e: ast.expr, key: ast.expr) -> bool:
+        held, at = self.meant(e), held_constant(key)
+        if isinstance(held, ast.Dict):
+            return at is not None and any(k is not None and held_constant(k) == at for k in held.keys)
+        if not isinstance(at, int):
+            return False
+        if isinstance(held, ast.List | ast.Tuple):
+            starred = any(isinstance(item, ast.Starred) for item in held.elts)
+            return not starred and -len(held.elts) <= at < len(held.elts)
+        of_path = isinstance(held, ast.Attribute) and held.attr == "parents"
+        return of_path or first_part(held, at)
+
+    def ends(self, e: ast.AST) -> bool:
+        if isinstance(e, ast.Subscript):
+            return isinstance(e.slice, ast.Slice) or self.is_form(e.value) or self.holds(e.value, e.slice)
+        if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Div | ast.FloorDiv | ast.Mod):
+            return bool(held_constant(self.meant(e.right))) or self.kind(e.left) not in (None, *NUMBERS)
+        return True
+
     def value(self, e: ast.expr | None) -> bool:
         if e is None:
             return True
+        if self.strict and not all(map(self.ends, walk(e))):
+            return False
         read = [self.path(n) for n in walk(e) if isinstance(n, ast.Name | ast.Attribute)]
         return self.outside.isdisjoint(read) and all(map(self.call, calls_run(e)))
 
