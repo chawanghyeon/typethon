@@ -18,8 +18,10 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import dotted_name, named, string_literal
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
+from typethon.syntax.scopes import Function, Shadowing
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
-from typethon.syntax.walk import Transformer, own_nodes, walk
+from typethon.syntax.walk import own_nodes, walk
+from typethon.validate.exports import bound_by
 from typethon.validate.imports import provided_modules
 from typethon.validate.library_constants import literal, part_of
 
@@ -79,8 +81,9 @@ class Place:
         return None
 
 
-class Decided(Transformer):
+class Decided(Shadowing):
     def __init__(self, tree: ast.Module, place: Place) -> None:
+        super().__init__()
         libraries, in_project = place.libraries, place.in_project
         self.place = place
         self.in_project = in_project
@@ -91,6 +94,9 @@ class Decided(Transformer):
         self.whole = {i.path: i.module for i in whole if is_given(i, self.modules)}
         self.known: dict[str, bool] = {}
         self.facts = libraries.facts
+        plain = [s for s in tree.body if not isinstance(s, ast.Import | ast.ImportFrom)]
+        imported = {i.local for i in imports_in(tree) if in_project(i)}
+        self.tops = imported | {name for s in plain for name in bound_by(s)}
         self.ends: set[ast.stmt] = set()
 
     def run(self, tree: ast.Module) -> None:
@@ -110,7 +116,9 @@ class Decided(Transformer):
     def fact(self, e: ast.expr) -> object:
         if isinstance(e, ast.Subscript):
             return part_of(self.fact(e.value), e.slice)
-        return self.facts.get(dotted_name(e) or "")
+        path = dotted_name(e) or ""
+        own = self.hides(path) or path.partition(".")[0] in self.tops
+        return None if own else self.facts.get(path)
 
     def compared(self, e: ast.Compare) -> bool | None:
         held = self.fact(e.left)
@@ -146,7 +154,8 @@ class Decided(Transformer):
             return self.compared(e)
         if isinstance(e, ast.Call):
             return self.held_by_module(e) if named(e.func, ("hasattr",)) else self.tested_text(e)
-        return self.known.get(e.id) if isinstance(e, ast.Name) else None
+        name = self.visible(e, self.known)
+        return None if name is None else self.known[name]
 
     def joined(self, answers: list[bool | None], ends: bool) -> bool | None:
         if ends in answers:
@@ -228,10 +237,11 @@ class Decided(Transformer):
         self.ends |= {s for s in taken[-1:] if isinstance(s, ast.Return | ast.Raise)}
         return taken
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
-        self.generic_visit(node)
-        end = next((k for k, s in enumerate(node.body) if s in self.ends), len(node.body))
-        node.body = node.body[: end + 1]
+    def visit_FunctionDef(self, node: Function) -> ast.AST:
+        self.scope(node)
+        if isinstance(node, ast.FunctionDef):
+            end = next((k for k, s in enumerate(node.body) if s in self.ends), len(node.body))
+            node.body = node.body[: end + 1]
         return node
 
 

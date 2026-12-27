@@ -283,6 +283,9 @@ class Shadowing(Transformer):
     def __init__(self) -> None:
         self.hidden: list[set[str]] = []
 
+    def hides(self, path: str) -> bool:
+        return any(path.partition(".")[0] in found for found in self.hidden)
+
     def scope(self, node: Function) -> ast.AST:
         self.hidden.append(names_held_in(node))
         try:
@@ -298,7 +301,7 @@ class Shadowing(Transformer):
     def visible(self, e: ast.expr, names: Container[str]) -> str | None:
         if not isinstance(e, ast.Name) or e.id not in names or names_module(e):
             return None
-        return None if any(e.id in found for found in self.hidden) else e.id
+        return None if self.hides(e.id) else e.id
 
 
 class NameMap(Transformer):
