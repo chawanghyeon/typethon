@@ -3,6 +3,7 @@ import builtins
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
@@ -27,7 +28,7 @@ from typethon.syntax.scopes import (
 from typethon.syntax.statements import assigned_names, assigned_target
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.validate.annotation_names import future_fix
-from typethon.validate.class_shape import constant
+from typethon.validate.class_shape import ENUM_BASES, constant, declared_alias, is_type_form
 from typethon.validate.exports import declares_exports
 from typethon.validate.type_names import calls_type_var
 
@@ -329,9 +330,16 @@ class Renamer(ComprehensionScopes):
         finally:
             self.annotating, self.quoting = saved
 
+    def holds_text(self, e: ast.expr) -> bool:
+        bound = self.binding(e.id) if isinstance(e, ast.Name) else None
+        node = None if bound is None else self.names.units[bound.module].nodes.get(bound.name or "")
+        bases = node.bases if isinstance(node, ast.ClassDef) else []
+        return last_name(e) == "Literal" or any(last_name(b) in ENUM_BASES for b in bases)
+
     def visit_Subscript(self, node: ast.Subscript) -> ast.Subscript:
+        quoting = self.quoting and not self.holds_text(node.value)
         node.value = self.visit(node.value)
-        saved, self.quoting = self.quoting, self.quoting and last_name(node.value) != "Literal"
+        saved, self.quoting = self.quoting, quoting
         node.slice = self.visit(node.slice)
         self.quoting = saved
         return node
@@ -351,8 +359,20 @@ class Renamer(ComprehensionScopes):
             if isinstance(item, ast.Constant) and bound is not None and bound.name is not None:
                 item.value = self.names.internal[bound.definition()]
 
+    @cached_property
+    def classes(self) -> set[str]:
+        held = [(name, b.name, self.names.units[b.module].nodes) for name, b in self.unit.namespace.items() if b.name]
+        return {name for name, made, nodes in held if isinstance(nodes.get(made), ast.ClassDef)}
+
+    def value_of(self, e: ast.expr, names_type: bool) -> ast.expr:
+        saved, self.quoting = self.quoting, names_type
+        made = self.visit(e)
+        self.quoting = saved
+        return made
+
     def visit_Assign(self, node: ast.Assign) -> ast.Assign:
-        self.generic_visit(node)
+        node.targets = self.visited(node.targets)
+        node.value = self.value_of(node.value, not self.scopes and is_type_form(node.value, self.classes))
         if self.scopes:
             return node
         target = assigned_target(node)
@@ -365,10 +385,11 @@ class Renamer(ComprehensionScopes):
         return node
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign:
+        alias = not self.scopes and declared_alias(node) is not None
         node.annotation = self.annotation(node.annotation)
         node.target = self.visit(node.target)
         if node.value is not None:
-            node.value = self.visit(node.value)
+            node.value = self.value_of(node.value, alias)
         if not self.scopes and declares_exports(node):
             self.exported(node)
         return node
