@@ -235,6 +235,7 @@ class FnCtxt:
 
     consumed: set[ast.expr] = field(default_factory=set)
     unpackable: set[ast.expr] = field(default_factory=set)
+    at_most: dict[ast.expr, int] = field(default_factory=dict)
     discarded: set[ast.expr] = field(default_factory=set)
     grown: set[ast.expr] = field(default_factory=set)
 

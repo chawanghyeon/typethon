@@ -88,15 +88,17 @@ def held_any(t: Type) -> Type:
     return t.value if isinstance(t, DictT) else t
 
 
-def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
+def comprehension_loop(e: Comprehension, name: str, mode: Gather, limit: int | None = None) -> ast.For:
     value = collected(e)
-    body: list[ast.stmt] = [Collect(name, value, mode, value)]
+    added = Collect(name, value, mode, value)
+    added.limit = limit
+    body: list[ast.stmt] = [added]
     for g in reversed(e.generators):
         for c in reversed(g.ifs):
             body = [placed(ast.If(test=c, body=body, orelse=[]), c)]
         loop = placed(ast.For(target=g.target, iter=g.iter, body=body, orelse=[]), e)
         body = [loop]
-        if mode in STOPPING and g is not e.generators[0]:
+        if (mode in STOPPING or limit is not None) and g is not e.generators[0]:
             loop.orelse.append(placed(ast.Continue(), e))
             body.append(placed(ast.Break(), e))
     outermost = body[0]
@@ -206,9 +208,8 @@ def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather)
     if len(e.generators) == 1:
         copy_from_dying(cx, e)
         cx.taken_once[name] = set(plain_names(walk(e.generators[0].target))), e.generators[0].iter
-    return lending_in(
-        cx, lent_parts(cx, e, mode), lambda: gathered(cx, e, (name, comprehension_loop(e, name, mode), mode), elem)
-    )
+    loop = comprehension_loop(e, name, mode, cx.at_most.get(e))
+    return lending_in(cx, lent_parts(cx, e, mode), lambda: gathered(cx, e, (name, loop, mode), elem))
 
 
 def copy_from_dying(cx: FnCtxt, e: Comprehension) -> None:

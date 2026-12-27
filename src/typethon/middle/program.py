@@ -541,6 +541,7 @@ class Collect(ast.stmt):
         self.value = value
         self.target = target
         self.mode = mode
+        self.limit: int | None = None
         placed(self, node)
 
     def parts(self) -> list[ast.expr]:

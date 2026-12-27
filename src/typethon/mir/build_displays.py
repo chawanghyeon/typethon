@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable
+from functools import partial
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.format_spec import AS_IS, given_arguments
@@ -31,7 +32,7 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
 )
-from typethon.mir.build_checks import take_last
+from typethon.mir.build_checks import length_of_place, take_last
 from typethon.mir.build_loops import break_loop
 from typethon.mir.build_order import in_order
 from typethon.mir.build_places import (
@@ -177,6 +178,15 @@ def stmt_Collect(b: BodyBuilder, s: Collect) -> None:
     add_to(b, s, Place(local), steps[s.mode], s.parts())
     if s.mode is Gather.FIRST:
         break_loop(b)
+    elif s.limit is not None:
+        stop_at(b, s, Place(local), s.limit)
+
+
+def stop_at(b: BodyBuilder, s: Collect, held: Place, limit: int) -> None:
+    where, full = span_of(s), b.temp(BOOL, s.value)
+    enough = BinaryOp("GtE", length_of_place(b, held, where), Constant(limit, INT), where.line)
+    b.push(Assign(Place(full), enough, where))
+    b.diamond(Copy(Place(full)), partial(break_loop, b), lambda: None, where)
 
 
 def join_items(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:

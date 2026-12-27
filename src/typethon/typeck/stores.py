@@ -39,6 +39,7 @@ from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import access_path, all_leaves, impure, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method
+from typethon.syntax.statements import unpacks_iterator
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, wrong_count
 from typethon.typeck.any_paths import any_parts, item_change_within
@@ -317,6 +318,8 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     known = [target_type(cx, e) for e in target.elts]
     expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
     cx.unpackable.add(s.value)
+    if target.elts and unpacks_iterator(target.elts):
+        cx.at_most[s.value] = len(target.elts) + 1
     t = unpacked_value(cx, s, target, None if s in cx.unpacked else expected)
     if t in TEXTS:
         s.value = listed_over(cx, s.value, t, "list")
