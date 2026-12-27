@@ -106,7 +106,7 @@ build-backend = "typethon.backend"
 modules = ["src/myproj/fast.py"]
 ```
 
-`uv build` writes an sdist of the sources and a wheel tagged for the running interpreter, such as
+`uv build` writes an sdist of the sources, with the files of other packages that a listed module is built from, and a wheel tagged for the running interpreter, such as
 `myproj-0.1.0-cp311-cp311-macosx_11_0_arm64.whl`, which holds each listed module compiled with its `.pyi`, a
 `py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
 module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so

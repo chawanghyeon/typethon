@@ -14,7 +14,7 @@ from platform import machine
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
-from typethon.manifest import EXTENSION, Module, bundle_name, bundles, found, listed_paths, settings
+from typethon.manifest import EXTENSION, Module, bundle_name, bundles, files_read, found, listed_paths, settings
 from typethon.metadata import Metadata, metadata
 from typethon.resolve.project import Origin
 
@@ -194,7 +194,8 @@ def build_sdist(sdist_directory: str, config_settings: dict | None = None) -> st
     name = f"{proj.stem()}.tar.gz"
     about = proj.metadata
     named = [proj.root / "pyproject.toml", *([about.readme] if about.readme else []), *about.licenses]
-    files = dict.fromkeys([*named, *sources(proj)])
+    read = {p for m in proj.modules for p in files_read(m)}
+    files = dict.fromkeys([*named, *sources(proj), *sorted(read)])
     Path(sdist_directory).mkdir(parents=True, exist_ok=True)
     with tarfile.open(Path(sdist_directory) / name, "w:gz") as sdist:
         add_file(sdist, f"{proj.stem()}/PKG-INFO", proj.metadata.text.encode())

@@ -271,6 +271,27 @@ def test_a_license_written_as_a_table_is_the_text_of_the_license(
     assert about.licenses == [Path.cwd() / "LICENSE"]
 
 
+SHARED = {
+    "src/alone.py": "import shared.sums\n\n\ndef three() -> int:\n    return shared.sums.plus(1, 2)\n",
+    "src/shared/__init__.py": "",
+    "src/shared/sums.py": "def plus(a: int, b: int) -> int:\n    return a + b\n",
+    "src/shared/notes.txt": "",
+}
+
+
+def test_an_sdist_holds_the_files_of_other_packages_that_a_module_is_built_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = PYPROJECT.replace("src/myproj/fast.py", "src/alone.py").replace("myproj.cli:main", "alone:three")
+    entered(tmp_path, monkeypatch, {"pyproject.toml": text, "README.md": "", **SHARED})
+    name = backend.build_sdist(str(tmp_path / "dist"))
+    with tarfile.open(tmp_path / "dist" / name) as sdist:
+        sdist.extractall(tmp_path / "again", filter="data")
+    monkeypatch.chdir(tmp_path / "again" / "my_proj-0.1.0")
+    caller = "import alone\n\nprint(alone.three())\n"
+    assert run_importing(caller, unpacked(tmp_path)).stdout == "3\n"
+
+
 def test_build_sdist_holds_the_sources_and_pkg_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entered(tmp_path, monkeypatch, FILES)
     name = backend.build_sdist(str(tmp_path / "dist"))
