@@ -48,6 +48,7 @@ file of each error; one whose folder starts with `extension_` is checked as an e
   `tests/suites/` the folders of programs, the benchmarks and the random programs, and `tests/repo/` the repository's own
   rules. `tests/support/native.py` (building and running a program natively and under CPython),
   `tests/support/sanitized_module.py` (an extension module built with the sanitizers and a Python that loads them),
+  `tests/support/wheels.py` (a project packed into a wheel and unpacked),
   `tests/support/web_client.py` (starting servers and sending them requests),
   `tests/support/grouped.py` (one executable for several programs), `tests/support/joined.py` (their C as one text), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
   `tests/support/runtime_c.py` (the names each file of `runtime/` defines),

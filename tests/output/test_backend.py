@@ -10,7 +10,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from support.native import macos_minimum, run_importing, write_files
+from support.native import macos_minimum, run_importing
+from support.wheels import entered, unpacked
 
 from typethon import backend
 from typethon.diagnostics.errors import CompileError
@@ -84,13 +85,6 @@ TAG = backend.tag()
 SUFFIX = sysconfig.get_config_var("EXT_SUFFIX")
 
 
-def entered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> Path:
-    root = tmp_path / "proj"
-    write_files(root, files)
-    monkeypatch.chdir(root)
-    return root
-
-
 def recorded_hash(data: bytes) -> str:
     digest = hashlib.sha256(data).digest()
     return "sha256=" + base64.urlsafe_b64encode(digest).decode().rstrip("=")
@@ -125,10 +119,8 @@ def test_a_module_reads_the_version_of_the_project_it_is_packed_in(
 ) -> None:
     source = 'from importlib.metadata import version\n\n\ndef release() -> str:\n    return version("my_proj")\n'
     entered(tmp_path, monkeypatch, {**FILES, "src/myproj/fast.py": source, "src/myproj/__init__.py": ""})
-    name = backend.build_wheel(str(tmp_path / "dist"))
-    with zipfile.ZipFile(tmp_path / "dist" / name) as wheel:
-        wheel.extractall(tmp_path / "site")
-    assert run_importing("from myproj.fast import release\n\nprint(release())\n", tmp_path / "site").stdout == "0.1.0\n"
+    caller = "from myproj.fast import release\n\nprint(release())\n"
+    assert run_importing(caller, unpacked(tmp_path)).stdout == "0.1.0\n"
 
 
 def test_a_wheel_cannot_settle_whether_a_package_is_installed_where_it_is_used(

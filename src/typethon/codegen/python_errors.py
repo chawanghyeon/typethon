@@ -4,9 +4,10 @@ from functools import partial
 from typethon.codegen.c_names import crossing_name, ctype, printed_name, shown_apart
 from typethon.codegen.containers import contained, named_types
 from typethon.codegen.error_codes import error_code
-from typethon.codegen.exports import Crossing, exported_names, made_outside
+from typethon.codegen.exports import Crossing, made_outside
 from typethon.codegen.keys import HashedT
 from typethon.codegen.raised_classes import extended
+from typethon.codegen.shelves import Shelf
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
 from typethon.middle.types import ClassT, DictT, OptT, SetT, Type, UnionT, components, hashable
@@ -25,14 +26,14 @@ def adopted(prog: Program) -> str:
     return f"static const bool tt_py_from_library[] = {{{flags}false}};"
 
 
-def exception_types(name: str, prog: Program, crossing: Crossing) -> str:
-    bases, public = prog.exceptions, exported_names(prog, list(prog.exceptions))
+def exception_types(prog: Program, crossing: Crossing, shelf: Shelf) -> str:
+    bases = prog.exceptions
     order = list(bases)
     parts: list[str] = []
     for k, (e, b) in enumerate(bases.items()):
         place, source = f"tt_py_exceptions[{k}]", made_outside(prog, e)
         base = f"tt_py_exceptions[{order.index(b)}]" if b in bases else f"tt_py_error_type({error_code(b)}, true)"
-        made = f'!({place} = tt_py_add_exception(m, "{name}.{e}", {base}, {int(e in public)}))'
+        made = f'!({place} = tt_py_add_exception({shelf.at(e)}, "{shelf.home(e)}.{e}", {base}, {int(shelf.shows(e))}))'
         made += extended(crossing.thrown, e, place)
         found = f'!({place} = tt_py_attribute("{source[0]}", "{source[1]}", true)) && ' if source else ""
         parts.append(f" || ({found}({made}))")

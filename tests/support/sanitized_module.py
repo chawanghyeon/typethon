@@ -30,22 +30,29 @@ def sanitizer() -> Path | None:
     return next((path for path in map(found, LIBRARIES) if path.is_file()), None)
 
 
-def run_sanitized(module: str, caller: str, workdir: Path, *flags: str) -> subprocess.CompletedProcess[str]:
-    library = sanitizer()
-    if library is None:
-        pytest.skip("the C compiler has no address sanitizer to load into Python; run with CC=clang")
-    code, _ = extension_c(module, "mod", None)
-    built = [*driver.extension_flags(), *FLAGS, *flags]
-    env = {**os.environ, "PYTHONPATH": str(workdir), LOADED: str(library), "PYTHONMALLOC": "malloc"}
+def with_sanitizer(caller: str, workdir: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(workdir), LOADED: str(sanitizer()), "PYTHONMALLOC": "malloc"}
     env["ASAN_OPTIONS"] = "detect_leaks=0"
+    python = str(Path(sys.executable).resolve())
+    return subprocess.run(
+        [python, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
+    )
+
+
+def sanitized_flags() -> list[str]:
+    if sanitizer() is None:
+        pytest.skip("the C compiler has no address sanitizer to load into Python; run with CC=clang")
+    return [*driver.extension_flags(), *FLAGS]
+
+
+def run_sanitized(module: str, caller: str, workdir: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    built = [*sanitized_flags(), *flags]
+    code, _ = extension_c(module, "mod", None)
 
     def run() -> subprocess.CompletedProcess[str]:
         workdir.mkdir(exist_ok=True)
         link_c(code, built, workdir / MODULE)
-        python = str(Path(sys.executable).resolve())
-        return subprocess.run(
-            [python, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
-        )
+        return with_sanitizer(caller, workdir)
 
     return cache.observed("module_run", (cache.host(), cache.toolchain(), code, built, caller), run)
 

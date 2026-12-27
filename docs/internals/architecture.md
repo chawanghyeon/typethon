@@ -999,6 +999,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 |---|---|---|
 | `codegen/stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
 | `codegen/extension.py` | an extension module: the Python type of each class, the constructors, the module's tables and its `PyInit`, with `core/extension.h` and, for exceptions, `core/extension_errors.h` | mypyc, PyO3 |
+| `codegen/shelves.py` | which Python module object holds each class, exception and constant, and the name it is given there | |
 | `codegen/python_errors.py` | which Python class each exception has when it leaves the module: the class of its library in the running CPython, or a new one of the module, and the Python object of a missing key | PyO3 `import_exception!` |
 | `codegen/outside_objects.py` | an object of a library class that only stands in a field of an exception, as the `response` of `requests.HTTPError`, made as Python's own object when the exception leaves the module, by the few lines of Python that the library gives in `ClassRules.outside` | PyO3 `IntoPyObject` |
 | `codegen/raised_classes.py` | an exception class with fields as Python sees it: the object made when one leaves the module, its fields set as attributes, `args` from the text the raise kept, the typethon value read back for each method, and `__init__` | PyO3 `create_exception!`, CPython `BaseException` |

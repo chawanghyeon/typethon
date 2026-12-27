@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
 from typethon.codegen.emit_program import generate
@@ -7,7 +8,6 @@ from typethon.codegen.exports import (
     Crossing,
     copied_fields,
     exported,
-    exported_names,
     field_types,
     initializer,
     methods,
@@ -35,6 +35,7 @@ from typethon.codegen.python_iterators import COLLECTED, walker_added
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.python_visits import reach_function
 from typethon.codegen.raised_classes import raised_class, raisers
+from typethon.codegen.shelves import Shelf
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
@@ -106,22 +107,23 @@ def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]
     ]
 
 
-def records_call(source: str, names: list[str], slots: str, flags: str) -> str:
+def records_call(at: str, source: str, names: list[str], slots: str, flags: str) -> str:
     listed = ", ".join(f'"{name}"' for name in names)
     given = f"{c_string(source)[0]}, (const char *[]){{{listed}}}, {slots}, {flags}, {len(names)}"
-    return f" || !tt_py_records(m, {given})"
+    return f" || !tt_py_records({at}, {given})"
 
 
-def records_made(prog: Program) -> str:
-    if not prog.records:
-        return ""
-    source = "\n".join(
-        ["from __future__ import annotations", "from typing import NamedTuple", *record_sources(prog, tree_text)]
-    )
-    slots = ", ".join(f"&tt_py_record_{mangle(t)}" for t, _ in prog.records.values())
-    public = set(exported_names(prog, list(prog.records)))
-    flags = ", ".join(str(int(name in public)) for name in prog.records)
-    return records_call(source, list(prog.records), f"(PyObject **[]){{{slots}}}", f"(const int[]){{{flags}}}")
+def records_made(prog: Program, shelf: Shelf) -> str:
+    made = zip(prog.records, record_sources(prog, tree_text), strict=True)
+    parts: list[str] = []
+    for at, held in shelf.grouped([(name, (name, source)) for name, source in made]):
+        names = [name for name, _ in held]
+        head = ["from __future__ import annotations", "from typing import NamedTuple"]
+        slots = ", ".join(f"&tt_py_record_{mangle(prog.records[name][0])}" for name in names)
+        flags = ", ".join(str(int(shelf.shows(name))) for name in names)
+        source = "\n".join([*head, *(source for _, source in held)])
+        parts.append(records_call(at, source, names, f"(PyObject **[]){{{slots}}}", f"(const int[]){{{flags}}}"))
+    return "".join(parts)
 
 
 class PlainValues(Transformer):
@@ -130,12 +132,13 @@ class PlainValues(Transformer):
         return node if called_name(node) == "frozenset" else node.args[0]
 
 
-def constants_made(prog: Program) -> str:
-    if not prog.constants:
-        return ""
+def constants_made(prog: Program, shelf: Shelf) -> str:
     values = {name: PlainValues().visit(copied(value)) for name, (_, value) in prog.constants.items()}
-    source = "\n".join(f"{name} = {tree_text(value)}" for name, value in values.items())
-    return records_call(source, list(prog.constants), "NULL", "NULL")
+    parts: list[str] = []
+    for at, names in shelf.grouped([(name, name) for name in values]):
+        source = "\n".join(f"{name} = {tree_text(values[name])}" for name in names)
+        parts.append(records_call(at, source, names, "NULL", "NULL"))
+    return "".join(parts)
 
 
 def outside_imports(
@@ -151,12 +154,13 @@ def outside_imports(
     ]
 
 
-def described(prog: Program, crossing: Crossing) -> str:
-    classes = crossing.classes
+def described(prog: Program, crossing: Crossing, shelf: Shelf) -> str:
+    classes = [(t.name, t) for t in crossing.classes if prog.classes[t.name].dataclass]
+    return "".join(described_at(prog, crossing, at, held) for at, held in shelf.grouped(classes))
+
+
+def described_at(prog: Program, crossing: Crossing, at: str, classes: list[ClassT]) -> str:
     head = ["from __future__ import annotations"] if prog.postponed else []
-    classes = [t for t in classes if prog.classes[t.name].dataclass]
-    if not classes:
-        return ""
     fields = field_types(prog, classes)
     labels = [r.label for t in fields for r in refinements(t) if isinstance(r, NewT) and r.twin is None]
     names = [*DESCRIBING, *labels, *(twin.name for _, twin in crossing.twins)]
@@ -169,7 +173,8 @@ def described(prog: Program, crossing: Crossing) -> str:
         *(named_outside(dataclass_source(prog, t, tree_text, []), crossing.types) for t in classes),
     ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
-    return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
+    source = c_string(chr(10).join(lines))[0]
+    return f" || !tt_py_describe({at}, {source}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
 
 
 def makers_made(prog: Program, crossing: Crossing) -> str:
@@ -177,7 +182,7 @@ def makers_made(prog: Program, crossing: Crossing) -> str:
         return ""
     source, names, slots = makers_source(prog, crossing)
     flags = ", ".join("0" for _ in names)
-    return records_call(source, names, f"(PyObject **[]){{{', '.join(slots)}}}", f"(const int[]){{{flags}}}")
+    return records_call("m", source, names, f"(PyObject **[]){{{', '.join(slots)}}}", f"(const int[]){{{flags}}}")
 
 
 def module_values_built(prog: Program) -> list[str]:
@@ -186,54 +191,78 @@ def module_values_built(prog: Program) -> list[str]:
     return [f"{c_function(INIT)}();", "if (tt_unwinding) { Py_DECREF(m); return tt_py_raise(); }"]
 
 
-def type_added(place: str, spec: str, public: bool) -> str:
-    return f" || !({place} = tt_py_add_type(m, &{spec}, {int(public)}))"
+def type_added(at: str, place: str, spec: str, public: bool) -> str:
+    return f" || !({place} = tt_py_add_type({at}, &{spec}, {int(public)}))"
 
 
-def types_added(prog: Program, crossing: Crossing, funcs: list[Func]) -> str:
+def types_added(prog: Program, crossing: Crossing, funcs: list[Func], shelf: Shelf) -> str:
     classes = crossing.classes
     twins = [
         f' || !(tt_py_twin_{crossing_name(t)} = tt_py_twin("{twin.module}", "{twin.name}"))'
         for t, twin in crossing.twins
     ]
-    public = exported_names(prog, prog.class_order)
-    held = [type_added(f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", t.name in public) for t in classes]
+    held = [
+        type_added(shelf.at(t.name), f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", shelf.shows(t.name))
+        for t in classes
+    ]
     called = [*funcs, *(f for t in classes for f in methods(prog, t))]
     called += [f for c in crossing.thrown.values() for f in c.methods]
-    walked = [mangle(t) for t in classes if iterates(prog, t)]
-    walked += [c_function(f.name) for f in called if isinstance(f.ret, IterT)]
-    iterators = [type_added(*walker_added(m), False) for m in walked]
-    made = [records_made(prog), makers_made(prog, crossing), constants_made(prog)]
-    return "".join([*twins, *held, *iterators, described(prog, crossing), *made])
+    walked = [(t.name, mangle(t)) for t in classes if iterates(prog, t)]
+    walked += [(f.owner or f.name, c_function(f.name)) for f in called if isinstance(f.ret, IterT)]
+    iterators = [type_added(shelf.at(name), *walker_added(m), False) for name, m in walked]
+    made = [records_made(prog, shelf), makers_made(prog, crossing), constants_made(prog, shelf)]
+    return "".join([*twins, *held, *iterators, described(prog, crossing, shelf), *made])
 
 
-def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing) -> str:
-    return "\n".join(
-        [
-            "static PyMethodDef tt_py_methods[] = {",
-            *map(method_row, funcs),
-            "{NULL, NULL, 0, NULL}};",
-            "static struct PyModuleDef tt_py_module = {",
-            f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = 0, .m_methods = tt_py_methods}};',
-            f"static PyObject *tt_py_exceptions[{len(prog.exceptions) + 1}];",
-            adopted(prog),
-            *raisers(prog, crossing.thrown),
-            f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
-            "static PyObject *made;",
-            f'if (!tt_py_only_interpreter("{name}")) return NULL;',
-            "if (made) return Py_NewRef(made);",
-            "tt_out_sink = tt_py_write; tt_out_emptied = tt_py_flush; tt_same_origin = tt_py_same_callable;",
-            "tt_py_user_errors = tt_py_exceptions; tt_py_adopted = tt_py_from_library;",
-            "tt_py_homes = tt_py_error_homes; tt_py_keys = tt_py_lost_keys;",
-            *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
-            "PyObject *m = PyModule_Create(&tt_py_module);",
-            f"if (!m || !tt_py_find_group(){types_added(prog, crossing, funcs)}"
-            f"{exception_types(name, prog, crossing)}) "
-            "{ Py_XDECREF(m); return NULL; }",
-            *module_values_built(prog),
-            "made = Py_NewRef(m); return m; }",
-        ]
-    )
+@dataclass(frozen=True)
+class Given:
+    name: str
+    prog: Program
+    funcs: list[Func]
+    crossing: Crossing
+    uses: ModuleUses
+
+
+def module_table(name: str, rows: list[str], table: str = "tt_py_methods", module: str = "tt_py_module") -> list[str]:
+    return [
+        f"static PyMethodDef {table}[] = {{",
+        *rows,
+        "{NULL, NULL, 0, NULL}};",
+        f"static struct PyModuleDef {module} = {{",
+        f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = 0, .m_methods = {table}}};',
+    ]
+
+
+def first_steps(name: str, prog: Program, crossing: Crossing) -> list[str]:
+    return [
+        f"static PyObject *tt_py_exceptions[{len(prog.exceptions) + 1}];",
+        adopted(prog),
+        *raisers(prog, crossing.thrown),
+        f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
+        "static PyObject *made;",
+        f'if (!tt_py_only_interpreter("{name}")) return NULL;',
+        "if (made) return Py_NewRef(made);",
+        "tt_out_sink = tt_py_write; tt_out_emptied = tt_py_flush; tt_same_origin = tt_py_same_callable;",
+        "tt_py_user_errors = tt_py_exceptions; tt_py_adopted = tt_py_from_library;",
+        "tt_py_homes = tt_py_error_homes; tt_py_keys = tt_py_lost_keys;",
+        *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
+        "PyObject *m = PyModule_Create(&tt_py_module);",
+    ]
+
+
+def things_made(prog: Program, crossing: Crossing, funcs: list[Func], shelf: Shelf) -> str:
+    return f"!tt_py_find_group(){types_added(prog, crossing, funcs, shelf)}{exception_types(prog, crossing, shelf)}"
+
+
+def module_init(given: Given) -> list[str]:
+    name, prog, funcs, crossing = given.name, given.prog, given.funcs, given.crossing
+    return [
+        *module_table(name, [*map(method_row, funcs)]),
+        *first_steps(name, prog, crossing),
+        f"if (!m || {things_made(prog, crossing, funcs, Shelf(prog, name))}) {{ Py_XDECREF(m); return NULL; }}",
+        *module_values_built(prog),
+        "made = Py_NewRef(m); return m; }",
+    ]
 
 
 def object_struct(t: ClassT) -> list[str]:
@@ -384,7 +413,13 @@ class PythonClass:
         )
 
 
-def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Libraries) -> CProgram:
+def extension_source(
+    prog: Program,
+    bodies: list[Body],
+    name: str,
+    libraries: Libraries,
+    opened: Callable[[Given], list[str]] | None = None,
+) -> CProgram:
     funcs = exported(prog)
     by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies, libraries)
     crossing = Crossing(prog, funcs)
@@ -405,6 +440,6 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
     glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]
-    glue.append(module_init(name, prog, funcs, crossing))
+    glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
     made = generate(prog, bodies, libraries, glue)
     return CProgram(PRELUDE + made.text, made.link)
