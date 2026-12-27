@@ -97,6 +97,7 @@ class Frame:
     names: set[str]
     of_class: bool = False
     renamed: dict[str, str] = field(default_factory=dict)
+    waiting: set[str] = field(default_factory=set)
 
 
 def replaceable(name: str) -> bool:
@@ -118,6 +119,12 @@ def names_bound_otherwise(node: ast.stmt) -> set[str]:
     if isinstance(node, ast.Import | ast.ImportFrom):
         return {i.local for i in imported_by(node)}
     return set[str]().union(*bound_within(node).values())
+
+
+def names_given(node: ast.stmt) -> set[str]:
+    if isinstance(node, ast.AnnAssign) and node.value is None:
+        return set()
+    return {*names_defined(node), *names_bound_otherwise(node)}
 
 
 def read_at_once(node: ast.AST) -> Iterator[str]:
@@ -197,15 +204,11 @@ class Renamer(ComprehensionScopes):
         self.for_types = for_types
         self.annotating = self.quoting = False
 
-    def frame(self, name: str) -> Frame | None:
-        crossed = False
-        for scope in reversed(self.scopes):
-            if scope.of_class and crossed:
-                continue
-            if name in scope.names:
-                return scope
-            crossed = crossed or not scope.of_class
-        return None
+    def frame(self, name: str, stored: bool = False) -> Frame | None:
+        inside = self.scopes[-1:]
+        around = [scope for scope in reversed(self.scopes[:-1]) if not scope.of_class]
+        held = (s for s in [*inside, *around] if name in s.names and (stored or name not in s.waiting))
+        return next(held, None)
 
     def visible(self, name: str) -> bool:
         return self.frame(name) is not None
@@ -261,7 +264,7 @@ class Renamer(ComprehensionScopes):
         raise error_at(at, Code.UNSUPPORTED_SYNTAX, f"`{module.key}` is a module, which cannot be used as a value")
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
-        frame = self.frame(node.id)
+        frame = self.frame(node.id, stored=not isinstance(node.ctx, ast.Load))
         if frame is not None:
             node.id = frame.renamed.get(node.id, node.id)
             return node
@@ -422,7 +425,12 @@ class Renamer(ComprehensionScopes):
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.heading(node)
         node.bases, node.keywords = self.visited(node.bases), self.visited(node.keywords)
-        node.body = self.inside(node.body, Frame(body_names(node), True))
+        names = body_names(node)
+        self.scopes.append(Frame(names, True, waiting=set(names)))
+        for k, item in enumerate(node.body):
+            node.body[k] = self.visit(item)
+            self.scopes[-1].waiting -= names_given(item)
+        self.scopes.pop()
         return node
 
     def enter(self, node: Comprehension) -> None:
