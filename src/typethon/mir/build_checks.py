@@ -3,7 +3,7 @@ import sys
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import BOOL, INT, ListT, Type, immutable
+from typethon.middle.types import BOOL, INT, ListT, Type, VarTupleT, immutable
 from typethon.mir.body import (
     Assign,
     BinaryOp,
@@ -21,6 +21,7 @@ from typethon.mir.body import (
     Use,
     indexed,
     node_places,
+    projected,
 )
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.statements import unpacks_iterator
@@ -93,8 +94,10 @@ def guard_int(b: BodyBuilder, op: str, operands: tuple[Operand, ...], origin: as
 def check_bounds(b: BodyBuilder, items: Place, index: Index) -> None:
     where = Span(index.line, 0, index.line, 0)
     inside = Fits("Index", (Copy(Place(index.local)), length_of_place(b, items, where)))
-    message = "list assignment index out of range" if index.store else "list index out of range"
     held = b.locals[index.local]
+    held_in = projected(b.locals[items.local].ty, items, b.prog.fields())
+    kind = "tuple" if isinstance(held_in, VarTupleT) else "list"
+    message = f"{kind} {'assignment ' if index.store else ''}index out of range"
     b.assert_holds(inside, lambda: f"{held.text} in range", message, where, "IndexError")
 
 

@@ -17,7 +17,6 @@ from typethon.middle.types import (
     ClassT,
     DynT,
     ListT,
-    Type,
     VarTupleT,
     extreme_item,
     hashable,
@@ -28,10 +27,12 @@ from typethon.middle.types import (
 )
 
 
-def not_in_list(t: Type, ptr: str) -> str:
+def not_among(t: ListT, ptr: str) -> str:
+    if isinstance(t, VarTupleT):
+        return 'tt_raise(TT_VALUE_ERROR, "tuple.index(x): x not in tuple", line);'
     if sys.version_info >= (3, 14):
         return 'tt_raise(TT_VALUE_ERROR, "list.index(x): x not in list", line);'
-    return raise_shown("TT_VALUE_ERROR", f'{repr_item(t, ptr)} tt_out_text(" is not in list");', "")
+    return raise_shown("TT_VALUE_ERROR", f'{repr_item(t.elem, ptr)} tt_out_text(" is not in list");', "")
 
 
 LIST_ENDS = {"open": "tt_out_char('[');", "close": "tt_out_char(']');"}
@@ -86,7 +87,7 @@ def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozen
         sections.append("mixed")
         values |= {"other": "double", "cmp": "tt_cmp_if"} if t.elem == INT else {"other": "int64_t", "cmp": "tt_cmp_fi"}
     if found:
-        values["not_in_list"] = not_in_list(t.elem, values["item"])
+        values["not_among"] = not_among(t, values["item"])
     if printable(t):
         sections.append("repr")
         values["repr_item"] = repr_item(t.elem, "&l->data[i]")

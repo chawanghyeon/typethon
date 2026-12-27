@@ -285,14 +285,14 @@ static int64_t tt_find_in_$m($ct *l, $e *v) {
 static bool tt_in_$m($ct *l, $key) { return tt_find_in_$m(l, $item) >= 0; }
 static int64_t tt_index_$m($ct *l, $key, int line) {
     int64_t i = tt_find_in_$m(l, $item);
-    if (i < 0) { $not_in_list }
+    if (i < 0) { $not_among }
     return i;
 }
 static int64_t tt_index_in_$m($ct *l, $key, int64_t start, int64_t stop, int line) {
     int64_t a = tt_clamp_index(start, l->len), b = tt_clamp_index(stop, l->len);
     for (int64_t i = a; i < b; i++)
         if (tt_eq_$em(&l->data[i], $item)) return i;
-    $not_in_list
+    $not_among
     return 0;
 }
 static int64_t tt_count_$m($ct *l, $key) {

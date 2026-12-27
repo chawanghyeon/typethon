@@ -392,11 +392,14 @@ def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
     return fields[ty.name][proj.name]
 
 
-def place_type(body: "Body", place: Place, fields: Fields) -> Type:
-    ty = body.locals[place.local].ty
+def projected(ty: Type, place: Place, fields: Fields) -> Type:
     for proj in place.projection:
         ty = project_type(ty, proj, fields)
     return ty
+
+
+def place_type(body: "Body", place: Place, fields: Fields) -> Type:
+    return projected(body.locals[place.local].ty, place, fields)
 
 
 def is_reference(body: "Body", place: Place) -> bool:
