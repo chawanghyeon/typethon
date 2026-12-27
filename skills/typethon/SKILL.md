@@ -146,6 +146,7 @@ when there is none. Lines and columns count from 1 and `end` is exclusive.
 | command | effect |
 |---|---|
 | `typethon check FILE [--module] [--fix [--unsafe-fixes]] [--format json]` | report errors, build nothing |
+| `typethon check FOLDER` | the same for the modules a project lists, or for every program in the folder and the files none of them imports |
 | `typethon run FILE` | build in a temporary folder and run; takes no program arguments |
 | `typethon build FILE [-o OUT] [--module]` | write the executable next to the source; with `--module`, an extension module and its `.pyi` |
 | `typethon serve FILE [--host H] [--port 8000] [--reload]` | build and serve a FastAPI app |

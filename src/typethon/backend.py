@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import io
-import os
 import re
 import sys
 import sysconfig
@@ -14,9 +13,9 @@ from platform import machine
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
-from typethon.manifest import EXTENSION, Module, bundle_name, bundles, files_read, found, listed_paths, settings
+from typethon.manifest import EXTENSION, Module, bundles, files_read, found, listed_paths, settings
 from typethon.metadata import Metadata, metadata
-from typethon.resolve.project import Origin
+from typethon.targets import group_origin
 
 EXCLUDED_DIRECTORIES = {
     "__pycache__",
@@ -96,8 +95,7 @@ def rejection(m: Module, error: CompileError) -> str:
 def build_module(m: Module, out: Path, packed: bool = False) -> Path:
     target = out / Path(*m.name.split(".")).with_name(m.path.stem + EXTENSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), packed, (m.name,))
-    driver.build_extension(m.path.read_text(), target, name=m.name, origin=origin)
+    driver.build_extension(m.path.read_text(), target, name=m.name, origin=group_origin([m], packed))
     return target
 
 
@@ -105,10 +103,8 @@ def build_group(group: list[Module], out: Path, packed: bool = False) -> None:
     if len(group) == 1:
         build_module(group[0], out, packed)
         return
-    root, name = group[0].top.parent, bundle_name(group)
-    listed = tuple(m.name for m in group)
-    prefix = Path(os.path.relpath(root))
-    driver.build_bundle(out, name, Origin(root / name, root, name, name, prefix, packed, listed))
+    origin = group_origin(group, packed)
+    driver.build_bundle(out, origin.name, origin)
 
 
 def compile_group(group: list[Module], out: Path) -> dict[str, bytes]:

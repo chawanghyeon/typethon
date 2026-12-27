@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
+from os.path import abspath
 from tokenize import OP, generate_tokens
 from typing import Protocol, TypeVar
 
@@ -695,10 +696,22 @@ def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
     return out, count
 
 
+def distinct(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> list[tuple[Diagnostic, list[SourceFile]]]:
+    placed: dict[tuple[object, ...], tuple[Diagnostic, list[SourceFile]]] = {}
+    for d, sources in found:
+        path = abspath(sources[file_slot(d.span)].path)
+        placed.setdefault((path, replace(d.span, file=None), d.code, d.message), (d, sources))
+    return list(placed.values())
+
+
+def text_of(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> str:
+    count = len(found)
+    return "\n".join(block(d, sources) for d, sources in found) + f"\n{count} error{'s' * (count != 1)}\n"
+
+
 def render_text(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
     sources = sources_of(source, path, files)
-    count = len(diagnostics)
-    return "\n".join(block(d, sources) for d in diagnostics) + f"\n{count} error{'s' * (count != 1)}\n"
+    return text_of([(d, sources) for d in diagnostics])
 
 
 def location(lines: list[str], line: int, col: int) -> dict[str, int]:
@@ -733,6 +746,10 @@ def diagnostic_json(d: Diagnostic, sources: list[SourceFile]) -> dict[str, objec
     }
 
 
+def json_of(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> str:
+    return json.dumps([diagnostic_json(d, sources) for d, sources in found], indent=2, ensure_ascii=False) + "\n"
+
+
 def render_json(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
     sources = sources_of(source, path, files)
-    return json.dumps([diagnostic_json(d, sources) for d in diagnostics], indent=2, ensure_ascii=False) + "\n"
+    return json_of([(d, sources) for d in diagnostics])

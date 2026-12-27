@@ -125,6 +125,8 @@ layers = [
     "metadata",
     "start",
     "cli",
+    "fixing",
+    "targets",
     "driver",
     "libraries",
     "typeck",

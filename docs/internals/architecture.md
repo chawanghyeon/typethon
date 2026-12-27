@@ -7,7 +7,7 @@ the packages below it in this order:
 
 | package | what it does | modeled on |
 |---|---|---|
-| `backend.py`, `importer.py`, `start.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `cuts.py`, `metadata.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
+| `backend.py`, `importer.py`, `start.py`, `cli.py`, `fixing.py`, `targets.py`, `serve.py`, `driver.py`, `items.py`, `cuts.py`, `metadata.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the forms it rewrites (FastAPI apps, pydantic models), the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
@@ -40,6 +40,8 @@ Entry points: the command line, the build backend, the import hook, and the driv
 | module | stage | modeled on |
 |---|---|---|
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
+| `targets.py` | what `check` is given: one file, or a folder, as the modules its project lists, each program or app in it with the files it imports, and each file that none of these reads | `cargo check` over the targets of a package |
+| `fixing.py` | `check --fix`: the fixes of each round written to the files of the same project, and the message for a file of another project | `cargo fix` |
 | `metadata.py` | `[project]` of a `pyproject.toml` read into the core metadata, the entry points and the license files of a wheel or an sdist | `pyproject-metadata`, PEP 621, PEP 639 |
 | `start.py` | the `typethon` command: has Python look for unused objects less often, as a compiler ends soon, before it loads `cli.py` | `rustc`'s arenas, freed at the end |
 | `cli.py` | command line | |
