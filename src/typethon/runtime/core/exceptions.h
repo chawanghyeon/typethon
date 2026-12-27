@@ -144,11 +144,20 @@ static void *tt_outside_kept(void *o) { return Py_XNewRef((PyObject *)o); }
 static void tt_outside_left(void *o) {
     if (o) tt_py_let_go((PyObject *)o);
 }
+static bool tt_py_is_also(PyObject *o, tt_error error);
+static bool tt_py_repr_outside(PyObject *o);
+static const char *tt_py_strerror(PyObject *o, int number);
+#define TT_REPR_OUTSIDE(e) ((e)->outside && tt_py_repr_outside((e)->outside))
+#define TT_STRERROR(e) tt_py_strerror((e)->outside, (int)(e)->key_int)
+#define TT_IS_ALSO(e, error) ((e)->outside && tt_py_is_also((e)->outside, error))
 #define TT_LINKED(link, cause) (tt_raised.outside ? tt_py_linked(tt_raised.outside, link, cause) : (void)0)
 #define TT_NOTING(e, note) ((e)->outside ? tt_py_noting((e)->outside, note) : (void)0)
 #else
 static void *tt_outside_kept(void *o) { return o; }
 static void tt_outside_left(void *o) { (void)o; }
+#define TT_REPR_OUTSIDE(e) false
+#define TT_STRERROR(e) strerror((int)(e)->key_int)
+#define TT_IS_ALSO(e, error) false
 #define TT_LINKED(link, cause) ((void)0)
 #define TT_NOTING(e, note) ((void)0)
 #endif

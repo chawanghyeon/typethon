@@ -82,7 +82,7 @@ static bool tt_group_holds(const tt_exception *e, int64_t mark) {
 
 static bool tt_group_hit(const tt_exception *e, tt_group_test test) {
     for (int64_t i = 0; i < test.errors.len; i++)
-        if (e->error == test.errors.codes[i]) return true;
+        if (e->error == test.errors.codes[i] || TT_IS_ALSO(e, test.errors.codes[i])) return true;
     for (int64_t i = 0; !tt_is_group(e) && i < test.kept_len; i++)
         if (tt_group_holds(&test.kept[i], e->mark)) return true;
     return false;

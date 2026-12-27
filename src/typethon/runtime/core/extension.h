@@ -689,8 +689,7 @@ static PyObject *tt_py_error_given(PyObject *const *given, Py_ssize_t n) {
 }
 
 static void tt_py_throw_in(PyObject *value, bool begun) {
-    tt_error code = PyErr_GivenExceptionMatches(value, PyExc_GeneratorExit) ? TT_GENERATOR_EXIT : tt_py_code(value, true);
-    tt_py_pass_as(value, code);
+    tt_py_pass_value(value);
 #if PY_VERSION_HEX < 0x030C0000
     if (!begun && tt_raised.error == TT_STOP_ITERATION) tt_iteration_raised("generator raised StopIteration");
 #else

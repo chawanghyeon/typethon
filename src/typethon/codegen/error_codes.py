@@ -16,7 +16,8 @@ def exception_code(prog: Program, name: str) -> str:
 def error_test(prog: Program, errors: tuple[str, ...], subject: str) -> str:
     bases = prog.exceptions
     names = [n for n in bases.every() if set(ancestors(n, bases)) & set(errors)]
-    return " || ".join(f"({subject}).error == {exception_code(prog, n)}" for n in names)
+    known = [f"({subject}).error == {exception_code(prog, n)}" for n in names]
+    return " || ".join([*known, *(f"TT_IS_ALSO(&({subject}), {exception_code(prog, e)})" for e in errors)])
 
 
 def raised_test(prog: Program, errors: tuple[str, ...]) -> str:

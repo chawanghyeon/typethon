@@ -82,8 +82,8 @@ which reads a copy of it; change it before or after the call`, and a generator r
 exactly the type written in the `Callable`, as its class is of code the module did not write: a `bool` for an `int`, an `int` for a `float` and
 an object of a subclass raise `result of double() must be int, not bool; write int(...) around it, or change the type in the Callable`. An exception the callable raises unwinds the module and
 reaches the caller as the same object with its traceback. `except ValueError` in the module catches it when its class is a
-`ValueError`, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that are not an
-`Exception` pass through. While the callable runs, the module values and objects the call uses keep their borrows, so
+`ValueError`, also beside other classes, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that
+are not an `Exception` are caught by `except BaseException`. `{e!r}` shows what `repr` of the object shows, and `e.filename` is a text. While the callable runs, the module values and objects the call uses keep their borrows, so
 a callable that calls the module and changes one of them gets `RuntimeError`. The module holds one reference to a callable it keeps
 and releases it with the field. An object or a generator that keeps a callable takes part in Python's cycle collector, so one
 whose callable leads back to it is freed when nothing else refers to it: a generator is closed first and runs its `finally`, and

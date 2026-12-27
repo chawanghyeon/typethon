@@ -50,7 +50,7 @@ def shut(made: IterT) -> str:
 def sent(m: str) -> str:
     return (
         f"static PyObject *tt_py_send_{m}(PyObject *self, PyObject *given) {{ {walked_object(m)} "
-        "if (w->owner && w->g.state == 0 && !tt_py_begins(given)) return NULL; "
+        "if (w->owner && !w->running && w->g.state == 0 && !tt_py_begins(given)) return NULL; "
         f"return tt_py_ended(tt_py_step_{m}(self)); }}"
     )
 

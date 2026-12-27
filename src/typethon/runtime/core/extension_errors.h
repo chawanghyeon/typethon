@@ -206,17 +206,49 @@ static tt_error tt_py_code(PyObject *value, bool whole) {
     PyObject *mro = Py_TYPE(value)->tp_mro;
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); i++) {
         PyObject *type = PyTuple_GET_ITEM(mro, i);
-        if (type == PyExc_GeneratorExit) break;
         tt_error code = tt_py_code_of(type, whole);
         if (code != TT_PYTHON_ERROR) return code;
     }
     return TT_PYTHON_ERROR;
 }
 
+static bool tt_py_is_also(PyObject *o, tt_error error) {
+    if (error == TT_PYTHON_ERROR) return false;
+    int64_t k = (int64_t)error - TT_USER;
+    if (k >= 0 && tt_py_user_readers && tt_py_user_readers[k]) return false;
+    PyObject *type = k >= 0 ? tt_py_user_errors[k] : tt_py_error_type(error, false);
+    return type && PyErr_GivenExceptionMatches(o, type);
+}
+
+static PyObject *tt_py_spelled(PyObject *text) {
+    PyObject *said = PyUnicode_AsEncodedString(text, "utf-8", "backslashreplace");
+    if (!said) PyErr_Clear();
+    return said;
+}
+
 static void tt_py_tell_str(tt_str *into, PyObject *o) {
-    Py_ssize_t size;
-    const char *text = PyUnicode_AsUTF8AndSize(o, &size);
-    if (text) tt_keep(into, tt_str_view(text, size), 0);
+    PyObject *said = tt_py_spelled(o);
+    if (said) tt_keep(into, tt_str_view(PyBytes_AS_STRING(said), PyBytes_GET_SIZE(said)), 0);
+    Py_XDECREF(said);
+}
+
+static bool tt_py_repr_outside(PyObject *o) {
+    tt_call kept = tt_call_aside();
+    PyObject *shown = PyObject_Repr(o), *said = shown ? tt_py_spelled(shown) : NULL;
+    if (!said) PyErr_Clear();
+    tt_call_back(kept);
+    if (said) tt_out_put(PyBytes_AS_STRING(said), (size_t)PyBytes_GET_SIZE(said));
+    Py_XDECREF(shown);
+    Py_XDECREF(said);
+    return said != NULL;
+}
+
+static const char *tt_py_strerror(PyObject *o, int number) {
+    bool given = o && PyObject_TypeCheck(o, (PyTypeObject *)PyExc_OSError);
+    PyObject *said = given ? ((PyOSErrorObject *)o)->strerror : NULL;
+    const char *text = said && PyUnicode_Check(said) ? PyUnicode_AsUTF8(said) : NULL;
+    if (!text) PyErr_Clear();
+    return text ? text : strerror(number);
 }
 
 static void tt_py_tell_one(PyObject *only) {
@@ -231,13 +263,21 @@ static void tt_py_tell_one(PyObject *only) {
     }
 }
 
+static PyObject *tt_py_ask(PyObject *o, const char *name) {
+    tt_call kept = tt_call_aside();
+    PyObject *found = name ? PyObject_GetAttrString(o, name) : PyOS_FSPath(o);
+    if (!found) PyErr_Clear();
+    tt_call_back(kept);
+    return found;
+}
+
 static void tt_py_tell_os(PyOSErrorObject *e) {
     if (!PyLong_Check(e->myerrno)) return;
     int64_t code = PyLong_AsLongLong(e->myerrno);
     if (PyErr_Occurred()) return;
     tt_raised.key = TT_ERRNO_KEY;
     tt_raised.key_int = code;
-    PyObject *path = e->filename ? PyOS_FSPath(e->filename) : NULL, *name = NULL;
+    PyObject *path = e->filename ? tt_py_ask(e->filename, NULL) : NULL, *name = NULL;
     if (path && PyUnicode_FSDecoder(path, &name)) {
         tt_raised.key = TT_PATH_KEY;
         tt_py_tell_str(&tt_raised.key_str, name);
@@ -268,8 +308,8 @@ static bool tt_py_find_group(void) {
 static tt_exception tt_py_read_part(PyObject *value);
 
 static void tt_py_tell_group(PyObject *value) {
-    PyObject *message = PyObject_GetAttrString(value, "message");
-    PyObject *given = PyObject_GetAttrString(value, "exceptions");
+    PyObject *message = tt_py_ask(value, "message");
+    PyObject *given = tt_py_ask(value, "exceptions");
     int64_t n = given && PyTuple_Check(given) ? PyTuple_GET_SIZE(given) : 0;
     tt_exception whole = tt_take();
     whole.key = TT_GROUP_KEY;
@@ -287,11 +327,10 @@ static void tt_py_tell_group(PyObject *value) {
 }
 
 static void tt_py_told(PyObject *value, tt_error code) {
-    PyObject *said = code == TT_PYTHON_ERROR ? NULL : PyObject_Str(value);
-    Py_ssize_t n = 0;
-    const char *p = said ? PyUnicode_AsUTF8AndSize(said, &n) : NULL;
-    tt_raise_str(code, tt_str_view(p ? p : "", n), 0);
-    PyErr_Clear();
+    PyObject *shown = code == TT_PYTHON_ERROR ? NULL : PyObject_Str(value), *said = shown ? tt_py_spelled(shown) : NULL;
+    if (!shown) PyErr_Clear();
+    tt_raise_str(code, said ? tt_str_view(PyBytes_AS_STRING(said), PyBytes_GET_SIZE(said)) : tt_no_str(), 0);
+    Py_XDECREF(shown);
     Py_XDECREF(said);
     if (code == TT_PYTHON_ERROR) return;
     if (code == TT_EXCEPTION_GROUP || code == TT_BASE_EXCEPTION_GROUP) {
@@ -310,7 +349,7 @@ static void tt_py_told(PyObject *value, tt_error code) {
 }
 
 static void tt_py_read_notes(PyObject *value) {
-    PyObject *notes = PyObject_GetAttrString(value, "__notes__");
+    PyObject *notes = tt_py_ask(value, "__notes__");
     tt_py_walk w = notes && PyList_Check(notes) ? tt_py_walk_of(notes) : (tt_py_walk){.failed = true};
     while (tt_py_next_item(&w)) {
         tt_str said = {0};
@@ -448,10 +487,9 @@ static void tt_py_pass_as(PyObject *value, tt_error code) {
     tt_unwinding = true;
 }
 
-static void tt_py_pass(void) {
-    PyObject *value = tt_py_fetched();
-    tt_py_pass_as(value, tt_py_code(value, true));
-}
+static void tt_py_pass_value(PyObject *value) { tt_py_pass_as(value, tt_py_code(value, true)); }
+
+static void tt_py_pass(void) { tt_py_pass_value(tt_py_fetched()); }
 
 static PyObject *tt_py_called(PyObject *callee, PyObject **given, size_t n, bool ok) {
     PyObject *r = ok ? PyObject_Vectorcall(callee, given, n, NULL) : NULL;

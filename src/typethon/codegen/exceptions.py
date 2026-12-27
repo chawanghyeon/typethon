@@ -33,7 +33,7 @@ HAS_PATH = "e->key == TT_PATH_KEY"
 HAS_ERRNO = f"(e->key == TT_ERRNO_KEY || {HAS_PATH})"
 OS_FIELDS = {
     "errno": (INT, HAS_ERRNO, "e->key_int"),
-    "strerror": (STR, HAS_ERRNO, "tt_outside_said(strerror((int)e->key_int))"),
+    "strerror": (STR, HAS_ERRNO, "tt_outside_said(TT_STRERROR(e))"),
     "filename": (STR, HAS_PATH, "tt_copy_str(&e->key_str)"),
 }
 
@@ -77,7 +77,7 @@ def repr_function(prog: Program) -> str:
         for n in objects
     )
     return (
-        f"static void tt_repr_exception(tt_exception *e) {{ {own} "
+        f"static void tt_repr_exception(tt_exception *e) {{ {own} if (TT_REPR_OUTSIDE(e)) return; "
         "tt_out_text(tt_exception_class_name(e->error)); tt_out_char('('); "
         "if (e->key == TT_GROUP_KEY) { tt_repr_group(e); return; } "
         "if (e->key == TT_STR_KEY) tt_repr_str(&e->key_str); "
