@@ -1259,6 +1259,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
 | `middle/encoding_names.py` | every spelling of an encoding that the running CPython knows, and the codec it means | CPython `Lib/encodings/` |
 | `middle/format_spec.py` | f-string format specs written out in the code, parsed once for checking and emitting; `runtime/objects/format_spec.h` parses the others while the program runs | CPython `Python/formatter_unicode.c` |
+| `middle/near_names.py` | the name of the program that is spelled almost as one nothing defines, as `append` for `apend`, for the help and the edit of an unknown name, type, field, method, enum member or keyword | `rustc_span::edit_distance` |
 | `middle/version.py` | the version of the running CPython as one number | |
 | `middle/function_names.py` | the names the compiler gives to nested functions, lambdas, copies of an inherited method and the function that builds the module values, and which names a module shows Python | `rustc_middle::ty::print` |
 | `middle/exceptions.py` | the classes of exceptions that the language and its libraries have, with the bases of each, and the ancestors of one | CPython `Objects/exceptions.c` |

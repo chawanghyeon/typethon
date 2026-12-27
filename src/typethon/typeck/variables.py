@@ -2,9 +2,10 @@ import ast
 from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Fix, already_named, error_at, help_only
 from typethon.middle.contracts import result_error
 from typethon.middle.function_names import INIT, UNKNOWN, shown_name
+from typethon.middle.near_names import last_word_as, near_fix, written_names
 from typethon.middle.program import Class, Func, Var
 from typethon.middle.types import LOST, NONE, PRIMS, CoroT, IterT, Kind, Type
 from typethon.syntax.astutil import source_text
@@ -12,12 +13,12 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import names_module, own_parameters
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import GENERICS
+from typethon.typeck.annotations import GENERICS, named_classes
 from typethon.typeck.lineage import PENDING
 from typethon.typeck.param_evidence import Evidence, one_of
 from typethon.typeck.renames import free_of_definition, free_of_taken
 from typethon.typeck.state import FnCtxt
-from typethon.validate.builtin_names import BUILTINS
+from typethon.validate.builtin_names import BUILTINS, undefined
 from typethon.validate.function_rules import values_returned
 from typethon.validate.imports import CORE_MODULES, IMPORTED_NAMES
 
@@ -192,3 +193,25 @@ def require_known(cx: FnCtxt, e: ast.Name) -> None:
     held = cx.current().vars.get(key)
     if key in cx.poisoned or (held is not None and held.type in (LOST, PENDING)):
         raise CompileError()
+
+
+def undefined_name(cx: FnCtxt, e: ast.Name) -> CompileError:
+    message = f"`{e.id}` is not defined"
+    return undefined(e, e.id, Code.UNRESOLVED_REFERENCE, message, of_receiver(cx, e) or near_variable(cx, e))
+
+
+def of_receiver(cx: FnCtxt, e: ast.Name) -> Fix | None:
+    func = cx.current()
+    owner = cx.classes.get(func.owner or "")
+    if owner is None or not func.receiver or func.node.name == "__init__" or not func.node.args.args:
+        return None
+    if e.id not in (*owner.fields, *cx.constructed.get(owner.name, ())) and f"{owner.name}.{e.id}" not in cx.funcs:
+        return None
+    written = f"{func.node.args.args[0].arg}.{e.id}"
+    return last_word_as(cx.errors, e, e.id, written, f"write `{written}`")
+
+
+def near_variable(cx: FnCtxt, e: ast.Name) -> Fix | None:
+    local = [var.name for var in cx.current().vars.values()]
+    named = [*local, *cx.module.constants, *cx.module.values, *cx.funcs, *named_classes(cx)]
+    return near_fix(cx.errors, e, e.id, [*written_names(cx.errors, e, named), *BUILTINS])

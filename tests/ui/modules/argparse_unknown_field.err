@@ -3,6 +3,7 @@ error[unresolved-attribute]: `argparse.Namespace` has no field `cuont`
   |
 8 |     print(args.cuont)
   |           ^^^^^^^^^^
+  = help: did you mean `count`? (unsafe fix)
 
 error[invalid-assignment]: cannot assign int to `total` of type str
  --> argparse_unknown_field.py:9:18

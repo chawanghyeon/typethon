@@ -3,5 +3,6 @@ error[invalid-arguments]: `wrap` has no parameter `expand_tab`
   |
 5 |     print(wrap("a b c", 3, expand_tab=False))
   |                                       ^^^^^
+  = help: did you mean `expand_tabs`?
 
 1 error

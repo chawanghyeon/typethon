@@ -10,6 +10,7 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
+from typethon.middle.near_names import near_fix
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -52,10 +53,16 @@ def set_below(cx: FnCtxt, owner: str, name: str) -> Fix | None:
     return None
 
 
-def missing_method(cx: FnCtxt, t: Type, name: str) -> Fix | None:
-    if not isinstance(t, ClassT | DynT):
+def missing_method(cx: FnCtxt, t: Type, f: ast.Attribute) -> Fix | None:
+    if not isinstance(t, ClassT | DynT) or t == JSONV:
         return None
-    return declared_abstract(cx, t.name, name, False) or set_below(cx, t.name, name)
+    return declared_abstract(cx, t.name, f.attr, False) or set_below(cx, t.name, f.attr) or near_member(cx, f, t.name)
+
+
+def near_member(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
+    own, held = f"{owner}.", cx.classes.get(owner)
+    methods = [name.removeprefix(own) for name in cx.funcs if name.startswith(own)]
+    return near_fix(cx.errors, e, e.attr, [*methods, *(() if held is None else held.fields)])
 
 
 def field_lost(cx: FnCtxt, t: Type, name: str) -> bool:
@@ -70,6 +77,8 @@ def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
         return help_only(f"`{e.attr}` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`")
     made = declared_abstract(cx, owner, e.attr, True) if isinstance(e.ctx, ast.Load) else None
     found = made or set_below(cx, owner, e.attr)
+    if found is None and isinstance(e.ctx, ast.Load) and owner != JSONV.name:
+        return near_member(cx, e, owner)
     if found is not None or isinstance(e.ctx, ast.Load):
         return found
     if cx.classes[owner].dataclass or of_library_class(cx, owner):

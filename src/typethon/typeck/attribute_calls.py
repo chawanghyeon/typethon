@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.near_names import near_fix
 from typethon.middle.program import Func, Intrinsic
 from typethon.middle.types import (
     BYTES,
@@ -54,7 +55,7 @@ from typethon.typeck.methods import (
     list_method,
     set_method,
 )
-from typethon.typeck.missing_members import field_lost, missing_method
+from typethon.typeck.missing_members import field_lost, missing_method, near_member
 from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
@@ -245,7 +246,8 @@ def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
     owner, var = static_owner(cx, f.value)
     callee = cx.funcs.get(f"{owner}.{f.attr}")
     if callee is None and var is None and owner is not None:
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{owner}` has no method `{f.attr}`")
+        advice = near_member(cx, f, owner)
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{owner}` has no method `{f.attr}`", advice)
     if callee is not None and var is None and callee.receiver:
         raise error_at(
             f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
@@ -288,13 +290,17 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
             require_value(cx, recv, f.value, f.value)
         if name in cx.errors.members or field_lost(cx, recv, name):
             raise CompileError()
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`", missing_method(cx, recv, name))
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`", near_method(cx, f, recv, owner))
     raise error_at(
         f,
         Code.UNRESOLVED_ATTRIBUTE,
         f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
         method_help(cx, f, recv, owners),
     )
+
+
+def near_method(cx: FnCtxt, f: ast.Attribute, recv: Type, owner: str) -> Fix | None:
+    return missing_method(cx, recv, f) or near_fix(cx.errors, f, f.attr, METHOD_OWNERS.get(owner, ()))
 
 
 def method_help(cx: FnCtxt, f: ast.Attribute, recv: Type, owners: list[str]) -> Fix | None:

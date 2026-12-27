@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.natives import built
+from typethon.middle.near_names import near_name
 from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_params, taken_from
 from typethon.middle.types import ListT, TupleT, Type
 from typethon.syntax.arguments import Bound, Mismatch, MismatchKind, Parameters, bind, missing_argument
@@ -113,7 +114,9 @@ def mismatch_error(e: ast.Call, wanted: Parameters, found: Mismatch, what: str) 
         MismatchKind.TWICE: f"{what} got two values for `{found.name}`",
         MismatchKind.MISSING: f"{what} is missing argument `{found.name}`",
     }
-    return error_at(found.at, Code.INVALID_ARGUMENTS, messages[found.kind])
+    near = near_name(found.name, wanted.names) if found.kind is MismatchKind.UNKNOWN else None
+    fix = None if near is None else help_only(f"did you mean `{near}`?")
+    return error_at(found.at, Code.INVALID_ARGUMENTS, messages[found.kind], fix)
 
 
 def matched_call(e: ast.Call, wanted: Parameters, what: str) -> Bound:

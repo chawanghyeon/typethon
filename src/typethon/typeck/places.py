@@ -7,6 +7,7 @@ from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
 from typethon.middle.contracts import contract_passed
 from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import shown_name
+from typethon.middle.near_names import near_fix
 from typethon.middle.program import Enumeration, FnDef, Func, Var
 from typethon.middle.types import (
     BOOL,
@@ -71,8 +72,16 @@ from typethon.typeck.renames import called_in_place
 from typethon.typeck.state import FnCtxt, LaterValue, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
-from typethon.typeck.variables import known_missing, named_variable, names_value, not_type_var, require_known, visible
-from typethon.validate.builtin_names import BUILTINS, undefined
+from typethon.typeck.variables import (
+    known_missing,
+    named_variable,
+    names_value,
+    not_type_var,
+    require_known,
+    undefined_name,
+    visible,
+)
+from typethon.validate.builtin_names import BUILTINS
 
 CHANGED_IN_PLACE = {
     STR: ("a string cannot be changed in place", "build a new string"),
@@ -243,7 +252,7 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     if e.id in CONTRACTS:
         raise contract_passed(cx.errors, e)
     known_missing(cx, e.id)
-    raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
+    raise undefined_name(cx, e)
 
 
 def bounded_help(name: str, limit: str) -> Fix:
@@ -304,7 +313,8 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
 def record_field(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     fields, name = named_fields(base), show(base)
     if e.attr not in fields:
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` has no field `{e.attr}`")
+        fix = near_fix(cx.errors, e, e.attr, fields)
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` has no field `{e.attr}`", fix)
     if not isinstance(e.ctx, ast.Load):
         raise error_at(
             e,

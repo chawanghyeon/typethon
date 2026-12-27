@@ -1,0 +1,57 @@
+error[unresolved-reference]: `discount` is not defined
+  --> near_names.py:22:35
+   |
+22 |         return sum(self.prices) - discount
+   |                                   ^^^^^^^^
+   = help: write `self.discount` (unsafe fix)
+
+error[unresolved-reference]: `total` is not defined
+  --> near_names.py:28:20
+   |
+28 |         return 2 * total()
+   |                    ^^^^^
+   = help: write `self.total` (unsafe fix)
+
+error[unresolved-attribute]: unknown method `apend`
+  --> near_names.py:35:13
+   |
+35 |             found.apend(word)
+   |             ^^^^^^^^^^^
+   = help: did you mean `append`? (unsafe fix)
+
+error[invalid-type-form]: unknown type `Pont`
+  --> near_names.py:39:17
+   |
+39 | def area(point: Pont) -> int:
+   |                 ^^^^
+   = help: did you mean `Point`? (unsafe fix)
+
+error[unresolved-attribute]: `Color` has no member `PURPEL`
+  --> near_names.py:45:14
+   |
+45 |     wanted = Color.PURPEL
+   |              ^^^^^^^^^^^^
+   = help: did you mean `PURPLE`? (unsafe fix)
+
+error[unresolved-reference]: `pritn` is not defined
+  --> near_names.py:47:5
+   |
+47 |     pritn(words, wanted.value)
+   |     ^^^^^
+   = help: did you mean `print`? (unsafe fix)
+
+error[unresolved-attribute]: unknown method `shwon`
+  --> near_names.py:48:11
+   |
+48 |     print(basket.shwon(), basket.prcies, basket.twice())
+   |           ^^^^^^^^^^^^
+   = help: did you mean `shown`? (unsafe fix)
+
+error[unresolved-reference]: `wrods` is not defined
+  --> near_names.py:49:34
+   |
+49 |     print(area(Point(2, 3)), len(wrods))
+   |                                  ^^^^^
+   = help: did you mean `words`? (unsafe fix)
+
+8 errors

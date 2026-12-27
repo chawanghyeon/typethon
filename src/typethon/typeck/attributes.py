@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.near_names import near_fix
 from typethon.middle.program import Enumeration, Rewrite
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
@@ -248,7 +249,8 @@ def rewrite_lent(cx: FnCtxt, e: ast.expr, call: ast.Call) -> Type:
 
 def enum_member(cx: FnCtxt, e: ast.Attribute, enum: Enumeration) -> Type:
     if e.attr not in enum.members:
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{enum.name}` has no member `{e.attr}`")
+        fix = near_fix(cx.errors, e, e.attr, enum.members)
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{enum.name}` has no member `{e.attr}`", fix)
     if not isinstance(e.ctx, ast.Load):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"`{enum.name}.{e.attr}` is a member and cannot be changed")
     cx.members[e] = enum.members.index(e.attr)

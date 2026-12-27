@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.middle.callables import callable_of, future_of_call
 from typethon.middle.contracts import DESCRIBE
 from typethon.middle.function_names import UNKNOWN
+from typethon.middle.near_names import near_fix, written_names
 from typethon.middle.program import Func
 from typethon.middle.types import (
     BOOL,
@@ -216,7 +217,11 @@ def no_stored_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
     return None
 
 
-def not_a_type(node: ast.expr) -> CompileError:
+def named_classes(cx: FnCtxt) -> list[str]:
+    return [*cx.classes, *cx.generic_classes, *cx.record_nodes, *cx.enums]
+
+
+def not_a_type(cx: FnCtxt, node: ast.expr) -> CompileError:
     if isinstance(node, ast.Name) and node.id in NO_RETURN:
         return misplaced_no_return(node, node.id)
     if isinstance(node, ast.Name) and node.id in UNTYPED:
@@ -226,7 +231,9 @@ def not_a_type(node: ast.expr) -> CompileError:
     if generic_name(node) in CONTRACTS:
         message = f"`{generic_name(node)}[...]` is written around {CONTRACT_PLACE[generic_name(node) == BORROW]}"
         return error_at(node, Code.INVALID_TYPE_FORM, message)
-    return undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+    known = [*written_names(cx.errors, node, named_classes(cx)), *cx.new_types, *PRIMS, *GENERICS]
+    fix = near_fix(cx.errors, node, node.id, known) if isinstance(node, ast.Name) else None
+    return undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`", fix)
 
 
 def constant_value(cx: FnCtxt, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
@@ -301,7 +308,7 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
         )
     if isinstance(node, ast.Name) and node.id in (UNKNOWN, *cx.errors.gone):
         raise CompileError()
-    raise no_stored_type(cx, node) or package_type(cx, node) or not_a_type(node)
+    raise no_stored_type(cx, node) or package_type(cx, node) or not_a_type(cx, node)
 
 
 def result_type(cx: FnCtxt, node: ast.expr) -> Type:

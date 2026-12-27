@@ -788,6 +788,7 @@ layers = [
     "bundle",
     "natives",
     "limits",
+    "near_names",
     "encoding_names",
     "format_spec",
     "version",

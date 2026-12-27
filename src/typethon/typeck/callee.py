@@ -39,10 +39,11 @@ from typethon.typeck.variables import (
     names_value,
     not_type_var,
     require_known,
+    undefined_name,
     unshown_class,
     variable,
 )
-from typethon.validate.builtin_names import BUILTINS, undefined
+from typethon.validate.builtin_names import BUILTINS
 
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
 REDUCERS = {"sorted", "sum", "any", "all"}
@@ -97,7 +98,7 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
     if called.id in CONTRACTS:
         raise contract_passed(cx.errors, called)
     refuse_named(cx, e)
-    raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
+    raise undefined_name(cx, called)
 
 
 def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name, t: Type) -> Type:
