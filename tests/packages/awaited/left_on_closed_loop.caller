@@ -1,0 +1,22 @@
+import asyncio
+import gc
+import logging
+
+import mod
+
+logging.getLogger("asyncio").setLevel(logging.CRITICAL)
+
+
+def once(coroutine):
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coroutine)
+    finally:
+        loop.close()
+
+
+for n in range(1, 4):
+    print("started", once(mod.start(n)))
+    gc.collect()
+    print("sum", once(mod.add(n, 10)))
+mod.main()

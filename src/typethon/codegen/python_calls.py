@@ -16,6 +16,7 @@ from typethon.codegen.exports import (
 )
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
+from typethon.codegen.python_coroutines import Driven
 from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type, zero
@@ -382,25 +383,29 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
     ]
     call = f"{c_function(func.name)}({', '.join([*entry.lead, *args])});"
-    iterator = None
-    if isinstance(func.ret, IterT):
-        kept = [
-            Kept(p, k, borrowed, ref, k in watched)
-            for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
-        ]
-        iterator = Walker(func, kept, uses.holds_library([func.name]))
+    kept = [
+        Kept(p, k, borrowed, ref, k in watched)
+        for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
+    ]
+    iterator = Walker(func, kept, uses.holds_library([func.name])) if isinstance(func.ret, IterT) else None
+    driven = Driven(func, kept, entry.lead) if func.coroutine else None
     called = [
         call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
         *Call(func, body, held, watched, undo, given).outcome(entry.result),
     ]
+    if driven:
+        called = driven.begun(given)
+    elif iterator:
+        called = iterator.begun(undo, given)
     lines = [
-        iterator.declared(given, uses.visits) + entry.head if iterator else entry.head,
+        iterator.declared(given, uses.visits) if iterator else driven.declared() if driven else "",
+        entry.head,
         *binding(label, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
         *waiting,
         *converted,
         f"if (!{taken}) {{ {' '.join([*undo, LEAVE])} }}" if taken else "",
-        *(iterator.begun(undo, given) if iterator else called),
+        *called,
     ]
     return "\n    ".join(lines) + "\n}"

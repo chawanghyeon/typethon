@@ -32,8 +32,10 @@ static void tt_task_keep_error(tt_task *task) {
     task->error = tt_take();
     task->failed = true;
     tt_unwinding = false;
+#ifndef TT_HOSTED
     tt_error error = task->error.error;
     if (tt_exits(error) || error == TT_KEYBOARD_INTERRUPT || TT_USER_QUIT(error)) tt_loop_quit(&task->error);
+#endif
 }
 
 static void tt_task_seen(tt_task *task);
@@ -110,6 +112,7 @@ static void tt_task_interrupt(tt_task *task) {
 
 static int32_t tt_task_cancels(tt_task *task);
 static int32_t tt_task_uncancel(tt_task *task);
+static void tt_cancel_raise(tt_task *task, int line);
 
 static bool tt_cancel_taken(tt_task *task) {
     bool taken = task && task->cancelling;

@@ -5,13 +5,6 @@ error[package-object]: a decorator of this program cannot take what a decorator 
    |  ^^^^
    = help: write the decorator of the package above the others, as the last one to run
 
-error[package-object]: a function that a Python package decorates cannot be `async def` yet
-  --> module_package_decorators.py:31:2
-   |
-31 | @app.command()
-   |  ^^^^^^^^^^^^^
-   = help: do this in a Python file
-
 error[package-object]: a decorator of a Python package is taken by a function at the top level of a module
   --> module_package_decorators.py:37:6
    |
@@ -33,4 +26,4 @@ error[package-object]: `click.Context` is a class of a Python package, whose obj
    |                ^^^^^^^^^^^^^
    = help: do this in a Python file, and take the numbers, texts, lists and dicts that it gives
 
-5 errors
+4 errors

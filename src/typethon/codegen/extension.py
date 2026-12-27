@@ -18,7 +18,7 @@ from typethon.codegen.exports import (
     setters,
     shown_fields,
 )
-from typethon.codegen.headers import EXTENSION, SHELLS, CProgram, header
+from typethon.codegen.headers import EXTENSION, HOSTED, SHELLS, CProgram, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.outside_objects import makers, makers_source
@@ -37,6 +37,7 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
+from typethon.codegen.python_coroutines import host_uses, turned
 from typethon.codegen.python_errors import adopted, error_homes, exception_types, key_makers, lost_keys
 from typethon.codegen.python_functions import python_functions
 from typethon.codegen.python_iterators import COLLECTED, deallocator, walker_added
@@ -454,6 +455,7 @@ def extension_source(
     lost = lost_keys(prog, bodies, crossing)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
     glue = [*map(header, (*EXTENSION, *([SHELLS] if crossing.shown else []), *twins)), *uses.declared()]
+    glue += [header(HOSTED), *host_uses(*uses.around(turned(prog)))] if prog.hosted else []
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
     glue += [f"static PyObject *tt_py_twin_{crossing_name(t)};" for t, _ in crossing.twins]
@@ -472,4 +474,4 @@ def extension_source(
     glue += [error_homes(libraries), *key_makers(lost)]
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
     made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent, set(crossing.shown)))
-    return CProgram(PRELUDE + made.text, made.link)
+    return CProgram(PRELUDE + ("#define TT_HOSTED\n" if prog.hosted else "") + made.text, made.link)

@@ -11,7 +11,7 @@ from typethon.diagnostics.errors import CompileError
 
 PACKAGES = Path(__file__).parents[1] / "packages"
 MODULES = sorted(PACKAGES.glob("*.py"))
-PACKAGE = "".join(p.read_text() for p in sorted(PACKAGES.glob("*/*.py")))
+PACKAGE = "".join(p.read_text() for p in sorted(PACKAGES.glob("*pkg/*.py")))
 CALLER = f"""{PACKAGE!r}
 import sys
 sys.path[:0] = [{str(PACKAGES)!r}, {get_path("purelib")!r}]

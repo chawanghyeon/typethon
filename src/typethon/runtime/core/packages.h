@@ -205,51 +205,75 @@ static PyObject *tt_package_bound(PyObject *o, const char *name) {
     return NULL;
 }
 
-static PyObject *tt_package_special(PyObject *o, const char *name, const char *missed) {
-    PyObject *method = tt_package_bound(o, name);
+typedef struct {
+    const char *enter, *leave, *kind, *missed;
+} tt_package_scope;
+
+static const tt_package_scope tt_package_with = {
+    "__enter__", "__exit__", "the context manager protocol", " (missed __exit__ method)"};
+static const tt_package_scope tt_package_async_with = {
+    "__aenter__", "__aexit__", "the asynchronous context manager protocol", " (missed __aexit__ method)"};
+
+static PyObject *tt_package_special(PyObject *o, const tt_package_scope *scope, bool leaving) {
+    PyObject *method = tt_package_bound(o, leaving ? scope->leave : scope->enter);
     if (method || PyErr_Occurred()) return method;
-    const char *type = Py_TYPE(o)->tp_name;
-    PyErr_Format(PyExc_TypeError, "'%.200s' object does not support the context manager protocol%s", type, missed);
+    const char *missed = leaving ? scope->missed : "";
+    PyErr_Format(PyExc_TypeError, "'%.200s' object does not support %s%s", Py_TYPE(o)->tp_name, scope->kind, missed);
     return NULL;
 }
 
-static PyObject *tt_package_leaver(PyObject *o) {
-    return tt_package_special(o, "__exit__", " (missed __exit__ method)");
+static PyObject *tt_package_enter(PyObject *o, const tt_package_scope *scope) {
+    PyObject *enter = tt_package_special(o, scope, false);
+    PyObject *leave = enter ? tt_package_special(o, scope, true) : NULL;
+    PyObject *given = leave ? PyObject_CallNoArgs(enter) : NULL;
+    Py_XDECREF(leave);
+    Py_XDECREF(enter);
+    return given;
 }
 
 static PyObject *tt_package_entered(PyObject *o) {
-    PyObject *enter = tt_package_special(o, "__enter__", ""), *leave = enter ? tt_package_leaver(o) : NULL;
-    PyObject *given = leave ? PyObject_CallNoArgs(enter) : NULL;
+    PyObject *given = tt_package_enter(o, &tt_package_with);
     bool ok = given != NULL;
     Py_XDECREF(given);
-    Py_XDECREF(leave);
-    Py_XDECREF(enter);
     return ok ? Py_NewRef(o) : NULL;
 }
 
-static PyObject *tt_package_leave(PyObject *o, PyObject *type, PyObject *value, PyObject *trace) {
-    PyObject *leave = tt_package_leaver(o);
+static PyObject *tt_package_leave(
+    PyObject *o, const tt_package_scope *scope, PyObject *type, PyObject *value, PyObject *trace) {
+    PyObject *leave = tt_package_special(o, scope, true);
     PyObject *hides = leave ? PyObject_CallFunctionObjArgs(leave, type, value, trace, NULL) : NULL;
     Py_XDECREF(leave);
     return hides;
 }
 
-static bool tt_package_left(tt_package *manager, tt_exception *e) {
-    tt_visit visit = tt_visit_begin();
+static PyObject *tt_package_told(tt_package *manager, const tt_package_scope *scope, tt_exception *e) {
     PyObject *value = tt_py_chained(e), *trace = value ? PyException_GetTraceback(value) : NULL;
     PyObject *type = value ? (PyObject *)Py_TYPE(value) : NULL;
-    PyObject *hides = value ? tt_package_leave(manager->o, type, value, trace ? trace : Py_None) : NULL;
-    bool r = hides && PyObject_IsTrue(hides) > 0;
-    Py_XDECREF(hides);
+    PyObject *hides = value ? tt_package_leave(manager->o, scope, type, value, trace ? trace : Py_None) : NULL;
     Py_XDECREF(trace);
     Py_XDECREF(value);
+    return hides;
+}
+
+static bool tt_package_left(tt_package *manager, tt_exception *e) {
+    tt_visit visit = tt_visit_begin();
+    PyObject *hides = tt_package_told(manager, &tt_package_with, e);
+    bool r = hides && PyObject_IsTrue(hides) > 0;
+    Py_XDECREF(hides);
     tt_visit_end(visit);
     return r;
 }
 
+static tt_package tt_package_leaving(tt_package *manager, tt_exception *e) {
+    tt_visit visit = tt_visit_begin();
+    PyObject *hides = tt_package_told(manager, &tt_package_async_with, e);
+    tt_visit_end(visit);
+    return (tt_package){hides};
+}
+
 static void tt_package_closed(tt_package *manager) {
     tt_visit visit = tt_visit_begin();
-    Py_XDECREF(tt_package_leave(manager->o, Py_None, Py_None, Py_None));
+    Py_XDECREF(tt_package_leave(manager->o, &tt_package_with, Py_None, Py_None, Py_None));
     tt_visit_end(visit);
 }
 

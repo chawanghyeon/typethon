@@ -44,6 +44,9 @@ file of each error; one whose folder starts with `extension_` is checked as an e
   `tests/packages/typedpkg`, one with stub files, or click, typer and mcp.
   `tests/output/test_packages.py` builds it with the sanitizers and compares what its `main()` prints, and how many objects stay
   alive, with CPython running the same file.
+- `tests/packages/awaited/NAME.py` with `NAME.caller`: a module whose `async def` functions await `tests/packages/tinyaio`, a small
+  asynchronous package, or are awaited, and the Python code that awaits them. `tests/output/test_awaited.py` runs that code with the
+  module built with the sanitizers and with its source, and compares the output.
 - `tests/compiler/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
   leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.

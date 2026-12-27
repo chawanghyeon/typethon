@@ -1,0 +1,23 @@
+import asyncio
+
+import mod
+
+
+async def main():
+    c = mod.outer(1)
+    c.send(None)
+    print(mod.log())
+    c.close()
+    print(mod.log())
+    c = mod.outer(2)
+    c.send(None)
+    del c
+    print(mod.log())
+    t = asyncio.create_task(mod.outer(3))
+    await asyncio.sleep(0.005)
+    t.cancel()
+    print(await asyncio.gather(t, return_exceptions=True), mod.log())
+
+
+asyncio.run(main())
+mod.main()

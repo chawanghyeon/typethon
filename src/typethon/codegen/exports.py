@@ -10,6 +10,7 @@ from functools import partial
 from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.middle.callables import gives_future
 from typethon.middle.function_names import public
 from typethon.middle.program import Class, Func, Param, Program
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SETTER, SHOWN_BY, SPECIAL
@@ -23,6 +24,7 @@ from typethon.middle.types import (
     NONE,
     OUTSIDE,
     STR,
+    AsyncIterT,
     BoxFnT,
     ClassT,
     ClosureT,
@@ -61,7 +63,6 @@ from typethon.syntax.walk import Transformer, copied
 
 MIRRORED = (INT, BOOL)
 WRITTEN: dict[type, str] = {ast.Tuple: "tuple", ast.List: "list", ast.Dict: "dict"}
-RUNS = "give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`"
 
 
 def mirrored(t: Type) -> bool:
@@ -314,6 +315,19 @@ def reject_typed(prog: Program, t: ClassT) -> None:
         )
 
 
+def require_awaitable(f: Func) -> None:
+    changed = next((p.name for p in f.params if p.mode is Mode.INOUT), None)
+    if isinstance(f.ret, AsyncIterT):
+        message = f"`{f.name}` is an async generator, and Python cannot call one in an extension module yet"
+        advice = "give Python an `async def` that returns the values as a list"
+    elif changed is not None:
+        message = f"`{f.name}` is a coroutine that changes `{changed}`, and Python may use it while the coroutine waits"
+        advice = "return the changed value instead"
+    else:
+        return
+    raise error_at(f.node, Code.INVALID_EXPORT, message, help_only(f"{advice}, or start its name with `_`"))
+
+
 def signature_types(f: Func) -> list[Type]:
     require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
     defaults = [(p, given_default(p)) for p in f.params]
@@ -325,19 +339,13 @@ def signature_types(f: Func) -> list[Type]:
             f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
             help_only("give it a constant default, or leave it out of `__all__`"),
         )
-    if f.coroutine:
-        kind = "an async generator" if f.generator else "a coroutine"
-        raise error_at(
-            f.node,
-            Code.INVALID_EXPORT,
-            f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
-            help_only(RUNS if not f.generator else "give Python a plain function, or leave this one out of `__all__`"),
-        )
+    if f.coroutine or isinstance(f.ret, AsyncIterT):
+        require_awaitable(f)
     return [*(p.type for p in f.params), *(t for t in returned_types(f) if t != NONE)]
 
 
 def returned_types(func: Func) -> list[Type]:
-    return [func.ret.item, func.ret.result] if isinstance(func.ret, IterT) else [func.ret]
+    return [func.ret.item, func.ret.result] if isinstance(func.ret, IterT) else [func.returned]
 
 
 def initializer(prog: Program, t: ClassT) -> Func | None:
@@ -382,6 +390,12 @@ def reject_dataclass_options(prog: Program, t: Type) -> None:
             f"`{t.name}` leaves out `eq`, `compare=False` or `repr=False`, and {REACHED} one yet",
             help_only("export a dataclass that compares and shows every field"),
         )
+
+
+def awaited_parts(t: Type) -> list[Type]:
+    *params, ret = components(held_function(t))
+    assert isinstance(ret, CoroT)
+    return [part for part in (*params, ret.result) if part != NONE]
 
 
 def reject_running(t: Type, node: ast.AST) -> None:
@@ -530,7 +544,8 @@ class Crossing:
         for t, node in prog.crossed.items():
             with self.apart():
                 self.give([t])
-                self.visit(t, node)
+                self.visit_all(awaited_parts(t) if gives_future(t) else [t], node)
+                self.types += [held_function(t)] if gives_future(t) else []
         public = exported_names(prog, list(prog.exceptions))
         for name in prog.exceptions:
             if name in prog.classes and prog.classes[name].thrown:

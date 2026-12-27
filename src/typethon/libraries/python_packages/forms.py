@@ -51,7 +51,7 @@ def opened_by(e: ast.expr, names: Container[str]) -> bool:
 def tail_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
     yield body
     last = body[-1] if body else None
-    if isinstance(last, ast.If | ast.With | ast.Try):
+    if isinstance(last, ast.If | ast.With | ast.AsyncWith | ast.Try):
         after = getattr(last, "orelse", [])
         runs_on = [] if isinstance(last, ast.Try) and after else last.body
         for part in (runs_on, after, *(h.body for h in getattr(last, "handlers", []))):
@@ -111,6 +111,8 @@ class Forms(Transformer):
     def replaced(self, f: ast.expr) -> list[str]:
         if isinstance(f, ast.Attribute) and f.attr == "deepcopy" and reads_module(f.value, "copy"):
             return ["copy", f.attr]
+        if isinstance(f, ast.Attribute) and f.attr == "run" and reads_module(f.value, "asyncio"):
+            return ["asyncio", f.attr]
         return ["builtins", f.id] if isinstance(f, ast.Name) and f.id in self.builtins else []
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
@@ -146,10 +148,10 @@ class Forms(Transformer):
         handler = placed(ast.ExceptHandler(loaded(CATCH_ALL, node), name, [again]), node)
         return placed(ast.Try([thrown, ended], [handler], [], []), node)
 
-    def visit_With(self, node: ast.With) -> ast.AST | list[ast.stmt]:
+    def visit_With(self, node: ast.With | ast.AsyncWith) -> ast.AST | list[ast.stmt]:
         first, *rest = node.items
         if rest:
-            inner: ast.stmt = placed(ast.With(rest, node.body), node)
+            inner: ast.stmt = placed(type(node)(rest, node.body), node)
             self.tails |= {id(inner)} if id(node) in self.tails else set()
             node.items = [first]
             node.body = [inner]
@@ -160,7 +162,9 @@ class Forms(Transformer):
             return self.entered(node, first)
         return node
 
-    def entered(self, node: ast.With, item: ast.withitem) -> list[ast.stmt]:
+    visit_AsyncWith = visit_With
+
+    def entered(self, node: ast.With | ast.AsyncWith, item: ast.withitem) -> list[ast.stmt]:
         if item.optional_vars is not None:
             raise error_at(
                 item.optional_vars,
@@ -171,20 +175,28 @@ class Forms(Transformer):
         number = next(self.fresh)
         manager, failed, caught = f"$manager{number}", f"$failed{number}", f"$caught{number}"
         ends = id(node) in self.tails and not may_fall_off(node.body)
-        left = step("left", [loaded(manager, node), loaded(caught, node)], node)
+        waits = isinstance(node, ast.AsyncWith)
+        asked = step("leaving" if waits else "left", [loaded(manager, node), loaded(caught, node)], node)
+        left = called("bool", [placed(ast.Await(asked), node)], node) if waits else asked
         again: ast.stmt = placed(ast.Raise(None, None), node)
         hidden = placed(ast.If(placed(ast.UnaryOp(ast.Not(), left), node), [again], []), node)
         noted = assigning(failed, placed(ast.Constant(True), node), node)
         lost = [placed(ast.Expr(step("lost", [], node)), node), placed(ast.Raise(None, None), node)] if ends else []
         handler = placed(ast.ExceptHandler(loaded(CATCH_ALL, node), caught, [noted, hidden, *lost]), node)
         body = placed(ast.Try(node.body, [handler], [], []), node)
-        closed = placed(ast.Expr(step("closed", [loaded(manager, node)], node)), node)
+        closed = self.reached("ending" if waits else "closed", manager, node)
         unless = placed(ast.If(placed(ast.UnaryOp(ast.Not(), loaded(failed, node)), node), [closed], []), node)
         return [
-            assigning(manager, step("entered", [item.context_expr], node), node),
+            assigning(manager, step("held" if waits else "entered", [item.context_expr], node), node),
+            *([self.reached("entering", manager, node)] if waits else []),
             assigning(failed, placed(ast.Constant(False), node), node),
             placed(ast.Try([body], [], [], [unless]), node),
         ]
+
+    def reached(self, name: str, manager: str, node: ast.With | ast.AsyncWith) -> ast.stmt:
+        call: ast.expr = step(name, [loaded(manager, node)], node)
+        waits = isinstance(node, ast.AsyncWith)
+        return placed(ast.Expr(placed(ast.Await(call), node) if waits else call), node)
 
 
 def write_forms(tree: ast.Module, given: Expansion) -> None:

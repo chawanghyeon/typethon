@@ -1,0 +1,6 @@
+import asyncio, mod
+mod.main()
+try:
+    asyncio.run(mod.not_manager())
+except Exception as e:
+    print(type(e), e)

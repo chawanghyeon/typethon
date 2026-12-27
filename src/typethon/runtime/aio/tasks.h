@@ -55,7 +55,20 @@ struct tt_task {
     tt_task *live_next, *live_prev;
     void *context;
     tt_exception error;
+#ifdef TT_HOSTED
+    PyObject *py, *waits, *thrown, *outside;
+    int64_t turn;
+    bool away;
+#endif
 };
+
+#ifdef TT_HOSTED
+static TT_THREAD int64_t tt_host_turns;
+static void tt_host_soon(void);
+static void tt_host_spawn(tt_task *task);
+static bool tt_host_wake(tt_task *task);
+static void tt_host_timed(void);
+#endif
 
 static bool tt_loop_ready(void);
 
@@ -177,6 +190,10 @@ static void tt_ready_push(tt_task *task) {
     else tt_ready_head = task;
     tt_ready_tail = task;
     tt_ready_len++;
+#ifdef TT_HOSTED
+    task->turn = ++tt_host_turns;
+    tt_host_soon();
+#endif
 }
 
 static tt_task *tt_ready_pop(void) {
@@ -211,6 +228,9 @@ static void tt_ready_discard(tt_task *first, int64_t count) {
 static void tt_task_wake(tt_task *task) {
     if (task->state != TT_TASK_WAITING || tt_closing) return;
     task->state = TT_TASK_READY;
+#ifdef TT_HOSTED
+    if (tt_host_wake(task)) return;
+#endif
     tt_ready_push(task);
 }
 
@@ -241,7 +261,11 @@ static void tt_task_spawn(tt_task *task) {
         .poll = task->poll, .drop = task->drop, .frame = task->frame, .cooperative = task->cooperative};
     task->context = TT_CONTEXT_COPY();
     tt_live_add(task);
+#ifdef TT_HOSTED
+    tt_host_spawn(task);
+#else
     if (!tt_closing) tt_ready_push(task);
+#endif
 }
 
 static void tt_task_unjoin(tt_task *waiter) {
@@ -335,6 +359,9 @@ static void tt_timer_add(tt_sleep *s, tt_task *task) {
     tt_timers[tt_timer_len] = (tt_timer){s->due, tt_timer_seq++, task, s};
     tt_timer_up(tt_timer_len++);
     task->regs++;
+#ifdef TT_HOSTED
+    tt_host_timed();
+#endif
 }
 
 static void tt_timer_fire(void) {

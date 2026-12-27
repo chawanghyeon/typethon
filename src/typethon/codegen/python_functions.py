@@ -4,6 +4,7 @@ from typethon.codegen.callables import argument_type, block_type, returned
 from typethon.codegen.exports import changing, holds_changing
 from typethon.codegen.python_values import from_python, local_type, to_python
 from typethon.codegen.values import zero
+from typethon.middle.callables import gives_future
 from typethon.middle.types import NONE, BoxFnT, FnT, Type, diverges, is_copy
 
 
@@ -46,7 +47,7 @@ def freed_function(t: BoxFnT) -> str:
 
 def python_functions(types: list[Type]) -> tuple[list[str], list[str]]:
     lent = [t for t in types if isinstance(t, FnT)]
-    kept = [t for t in types if isinstance(t, BoxFnT)]
+    kept = [t for t in types if isinstance(t, BoxFnT) and not gives_future(t)]
     structs = [f"typedef struct {{ {ctype(t)} head; PyObject *origin; }} {local_type(t)};" for t in lent]
     defs = [*map(called_function, [*lent, *kept]), *map(freed_function, kept)]
     return [*structs, *map(prototype, defs)], defs

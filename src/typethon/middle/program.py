@@ -9,7 +9,7 @@ from typethon.diagnostics.errors import FileTop, Fix, Note, Span
 from typethon.middle.bundle import Bundle
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
-from typethon.middle.function_names import CLASS_METHOD, INIT, SUPER
+from typethon.middle.function_names import CLASS_METHOD, INIT, SUPER, public
 from typethon.middle.limits import Limit
 from typethon.middle.types import (
     FLOAT,
@@ -29,8 +29,10 @@ from typethon.middle.types import (
     ListT,
     Mode,
     NamedT,
+    OpaqueT,
     OptT,
     SetT,
+    TaskT,
     TupleT,
     Type,
     UnionT,
@@ -889,6 +891,19 @@ class Program:
     silent: dict[str, Fix] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     generic: Definitions = field(default_factory=Definitions)
+
+    @cached_property
+    def hosted(self) -> bool:
+        waiting = [f for f in self.funcs.values() if f.coroutine]
+        offered = [f.name for f in waiting if public(f.name) and (f.owner or f.name) in self.written]
+        shown = [name for name in offered if self.exports is None or "." in name or name in self.exports]
+        opened = any(isinstance(t, OpaqueT) and t.rules.open for t in self.types.values())
+        return self.imported and bool(shown or (waiting and (opened or self.starts_tasks())))
+
+    def starts_tasks(self) -> bool:
+        written = [f for f in self.funcs.values() if not f.coroutine and f.name.partition(".")[0] in self.written]
+        inside = (e for f in written for e in walk(f.node) if isinstance(e, ast.expr))
+        return any(isinstance(self.types.get(e), TaskT) for e in inside)
 
     @cached_property
     def interruptible(self) -> bool:

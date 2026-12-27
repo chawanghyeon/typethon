@@ -1,8 +1,15 @@
-error[invalid-export]: `later` is a coroutine, and Python cannot call one in an extension module yet
- --> module_coroutine.py:4:1
-  |
-4 | async def later(n: int) -> int:
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`
+error[invalid-export]: `changed` is a coroutine that changes `xs`, and Python may use it while the coroutine waits
+  --> module_coroutine.py:12:1
+   |
+12 | async def changed(xs: inout[list[int]]) -> None:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return the changed value instead, or start its name with `_`
 
-1 error
+error[invalid-export]: `numbers` is an async generator, and Python cannot call one in an extension module yet
+  --> module_coroutine.py:17:1
+   |
+17 | async def numbers(n: int) -> AsyncIterator[int]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give Python an `async def` that returns the values as a list, or start its name with `_`
+
+2 errors

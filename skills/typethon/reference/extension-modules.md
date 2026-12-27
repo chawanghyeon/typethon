@@ -69,7 +69,8 @@ if __name__ == "__main__":
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a `Callable` with `inout` or `own` as a result |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` without methods | classes with subclasses, generic functions and classes, `TypedDict` |
 | `Any`, copied: a `dict` with `str`, `int`, `bool` or `None` keys, a `list`, a `tuple`, a text, a number, a `bool` or `None` | a set or an object where `Any` stands: `TypeError` at the call |
-| exceptions, raised, with their fields, properties and methods | coroutines (export a `def` that returns `asyncio.run(...)` of one), async generators, an exception as a value |
+| exceptions, raised, with their fields, properties and methods | async generators, an exception as a value |
+| an `async def`, which Python awaits on its own event loop | an `async def` with `inout[...]` or `borrow[...]` |
 | `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
 | any Python callable, for a `Callable[[A], R]` parameter; a function of the module, as a result, a field or an argument | `async` callables |
 | a generator, as an iterator with `close()` that keeps what it reads borrowed until it ends | a generator with `inout[list[T]]` |
@@ -143,8 +144,10 @@ def mean_of_squares(xs: list[float]) -> float:
   function and may call it from another thread. Write a `def`, not a lambda with parameters; a `Callable` parameter that is handed on needs `own[...]`.
 - `@click.command()`, `@app.command()` of typer and `@mcp.tool()` stand on a `def` at the top level of the module; `app = typer.Typer()`
   and `LEVELS = click.Choice([...])` may be named there when a decorator uses them. Write `name: Annotated[str, typer.Option("--name")] = "x"`,
-  not `name: str = typer.Option("x", "--name")` (`check --fix --unsafe-fixes` does it). A `ctx: click.Context` parameter, a method and an
-  `async def` under such a decorator are refused.
+  not `name: str = typer.Option("x", "--name")` (`check --fix --unsafe-fixes` does it). A `ctx: click.Context` parameter and a method
+  under such a decorator are refused; an `async def` works.
+- `n: int = await client.count()` and `async with pkg.connect():` work in an `async def`. `gather`, `create_task` and `wait_for` take a call of the
+  module's own `async def`: write one that awaits the package.
 - `with pkg.manager():` and builtins such as `len` and `list` work. `*xs` and `**d` as arguments do not.
 
 ## Packaging

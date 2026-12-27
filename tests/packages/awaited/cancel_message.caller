@@ -1,0 +1,18 @@
+import asyncio
+
+import mod
+
+
+async def main():
+    for f in (mod.joined, mod.gathered):
+        t = asyncio.create_task(f())
+        await asyncio.sleep(0.005)
+        t.cancel("why")
+        try:
+            await t
+        except asyncio.CancelledError as e:
+            print("python", e.args)
+
+
+asyncio.run(main())
+mod.main()

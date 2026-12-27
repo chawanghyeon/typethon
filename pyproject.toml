@@ -55,6 +55,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 [tool.ruff.lint.per-file-ignores]
 "{tests,examples,bench}/**/*.py" = ["PLW0602", "PLW0603"]
 "tests/packages/*pkg/*.py" = ["ANN"]
+"tests/packages/awaited/*.py" = ["RUF006"]
 "tests/packages/*pkg/*.pyi" = ["ANN401", "F403", "UP036"]
 "src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
@@ -119,6 +120,10 @@ rules = { deprecated = "ignore" }
 include = ["tests/run/modules/os_descriptors.py"]
 rules = { missing-attribute = "ignore" }
 
+[[tool.ty.overrides]]
+include = ["tests/packages/awaited/*.py"]
+rules = { invalid-await = "ignore", invalid-context-manager = "ignore" }
+
 [tool.importlinter]
 root_package = "typethon"
 
@@ -172,6 +177,7 @@ layers = [
     "outside_objects",
     "special_slots",
     "python_calls",
+    "python_coroutines",
     "python_iterators",
     "module_uses",
     "emit_program",

@@ -1,0 +1,21 @@
+import asyncio, mod, tinyaio
+
+mod.main()
+
+async def main():
+    t = asyncio.create_task(mod.stays())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    t.cancel()
+    print(await t)
+    for f in [mod.not_awaitable]:
+        try:
+            await f()
+        except Exception as e:
+            print(type(e), e)
+    t = asyncio.create_task(mod.limited())
+    await asyncio.sleep(0.001)
+    t.cancel("msg")
+    print(await asyncio.gather(t, return_exceptions=True), tinyaio.told())
+
+asyncio.run(main())

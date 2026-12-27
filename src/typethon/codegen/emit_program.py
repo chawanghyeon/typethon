@@ -17,7 +17,7 @@ from typethon.codegen.enums import enum_functions
 from typethon.codegen.error_codes import exception_code
 from typethon.codegen.exceptions import TRACKED, exception_functions
 from typethon.codegen.folds import FOLD_DEFS
-from typethon.codegen.headers import ASYNC, RUNTIME, CProgram, Included, header
+from typethon.codegen.headers import ASYNC, OWN_LOOP, RUNTIME, CProgram, Included, header
 from typethon.codegen.keys import key_functions, raised_apart
 from typethon.codegen.lists import list_functions
 from typethon.codegen.optionals import opt_functions
@@ -140,7 +140,8 @@ def early_headers(prog: Program, support: Support, bodies: list[Body]) -> list[H
     waits = any(h.on_loop for h in headers) or any(f.asynchronous for f in prog.funcs.values())
     waits = waits or any(map(called_future, used_types(prog, bodies, mentioned)))
     before, after = ([h for h in support.headers if h.on_loop is on_loop] for on_loop in (False, True))
-    return [*named_codecs(calls_of(bodies)), *before, *(map(Header, ASYNC) if waits else ()), *after]
+    loop = (*ASYNC, *(() if prog.hosted else (OWN_LOOP,))) if waits else ()
+    return [*named_codecs(calls_of(bodies)), *before, *map(Header, loop), *after]
 
 
 def user_equal(prog: Program) -> frozenset[str]:

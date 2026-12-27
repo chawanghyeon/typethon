@@ -7,7 +7,7 @@ from typethon.middle.library import Known, Told
 from typethon.middle.natives import PREFIX
 from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, Type, show
 from typethon.syntax.astutil import placed, source_text, tree_text
-from typethon.syntax.calls import calls_hidden
+from typethon.syntax.calls import called_name, calls_hidden
 from typethon.syntax.expressions import access_path
 from typethon.syntax.new_nodes import called, constants_at, loaded
 from typethon.syntax.rebinding import end, path_to, start
@@ -91,6 +91,31 @@ def open_part(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type, expected
     return open_step(cx, e, "attribute", base, called("", [*constants_at([e.attr], e), e.value], e))
 
 
+def open_await(cx: FnCtxt, e: ast.Await, expected: Type | None) -> Type | None:
+    base = leads_open(cx, e.value)
+    if not isinstance(base, OpaqueT):
+        return None
+    name = f"{PREFIX}{base.rules.open}_started"
+    if isinstance(e.value, ast.Call) and called_name(e.value) == name:
+        return None
+    cx.hints[e] = expected
+    started = called(name, [e.value], e)
+    return open_step(cx, e, "awaited", base, called("", [placed(ast.Await(started), e)], e))
+
+
+def refuse_started(cx: FnCtxt, e: ast.expr, what: str) -> None:
+    if leads_open(cx, e) is None:
+        return
+    text = source_text(e)
+    limited = f", or put `await {text}` in an `async with asyncio.timeout(...):`" if "wait_for" in what else ""
+    raise error_at(
+        e,
+        Code.PACKAGE_OBJECT,
+        f"{what} takes a coroutine of this module, and a Python package makes this one",
+        help_only(f"write an `async def` that awaits `{text}`, and pass a call of it{limited}"),
+    )
+
+
 def open_operator(cx: FnCtxt, e: ast.expr, op: ast.AST, sides: list[ast.expr], types: list[Type]) -> Type | None:
     base = next(filter(is_open, types), None)
     return None if base is None else open_step(cx, e, type(op).__name__, base, called("", sides, e))
@@ -106,7 +131,7 @@ def refuse_one_open(e: ast.IfExp, body: Type, orelse: Type) -> None:
 def leads_open(cx: FnCtxt, e: ast.expr) -> Type | None:
     if isinstance(e, ast.BinOp):
         return leads_open(cx, e.left) or leads_open(cx, e.right)
-    if isinstance(e, ast.Attribute | ast.Subscript):
+    if isinstance(e, ast.Attribute | ast.Subscript | ast.Await):
         return leads_open(cx, e.value)
     if isinstance(e, ast.Call):
         return cx.libraries.type_outside(e) or leads_open(cx, e.func)

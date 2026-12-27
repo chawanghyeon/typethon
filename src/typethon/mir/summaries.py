@@ -285,7 +285,7 @@ class Summaries:
         return found
 
     def beside(self, body: Body) -> bool:
-        return self.prog.serves or body.name in self.spawned
+        return self.prog.serves or self.prog.hosted or body.name in self.spawned
 
     def meanwhile(self, body: Body) -> Effect:
         return self.anywhere if self.beside(body) else self.in_tasks

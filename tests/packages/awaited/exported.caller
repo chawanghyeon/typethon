@@ -1,0 +1,35 @@
+import asyncio, mod
+
+
+async def main():
+    print(await mod.add(1), await mod.add(1, b=5))
+    print(await mod.both(["a", "b", "c"]), mod.seen())
+    print(await mod.spawn(mod.Point(7)))
+    try:
+        await mod.fails("no")
+    except ValueError as e:
+        print("caught", e)
+    t = asyncio.create_task(mod.waits(5))
+    await asyncio.sleep(0.01)
+    t.cancel("why")
+    try:
+        await t
+    except asyncio.CancelledError as e:
+        print("cancelled", e.args, t.cancelled())
+    try:
+        await asyncio.wait_for(mod.waits(5), 0.01)
+    except asyncio.TimeoutError:
+        print("late")
+    print(await asyncio.gather(mod.add(1), mod.add(2), mod.waits(0.001)))
+    print(mod.seen())
+
+
+asyncio.run(main())
+asyncio.run(main())
+c = mod.add(1)
+print(c.__name__, c.__qualname__)
+c.close()
+try:
+    mod.add(2).send(None)
+except RuntimeError as e:
+    print(e)

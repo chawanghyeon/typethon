@@ -1,0 +1,22 @@
+import asyncio
+import gc
+import warnings
+
+import mod
+
+warnings.simplefilter("ignore")
+
+
+async def main(name):
+    print(mod.start(name))
+    await asyncio.sleep(0.005)
+
+
+print(mod.start("no loop"))
+gc.collect()
+asyncio.run(main("a"))
+print(mod.log())
+print(mod.start("after"))
+asyncio.run(main("b"))
+print(mod.log())
+mod.main()

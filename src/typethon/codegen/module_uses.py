@@ -6,7 +6,7 @@ from operator import or_
 from typethon.codegen.python_visits import Visits
 from typethon.middle.function_names import starts
 from typethon.middle.library import Libraries
-from typethon.middle.program import DerivedFn, Func, Program
+from typethon.middle.program import DerivedFn, Func, Intrinsic, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT
 from typethon.mir.body import Body, Call, Node, node_operands
@@ -32,7 +32,7 @@ class Apart:
 
 class ModuleUses:
     def __init__(self, prog: Program, bodies: list[Body], libraries: Libraries) -> None:
-        self.classes = prog.classes
+        self.classes, self.hosted = prog.classes, prog.hosted
         self.visits = Visits(prog, bodies)
         self.values = {d.name: d.ty for body in bodies if starts(body.name) for d in body.locals if d.name}
         self.summaries = Summaries(prog, bodies) if any(map(starts, prog.funcs)) else None
@@ -45,8 +45,8 @@ class ModuleUses:
         late = [self.effect(start).writes - given for start, given in prog.bundle.given.items()]
         self.numbers = {name: number for number, name in enumerate(sorted(changed.union(self.on_loop, *late)))}
         self.apart = self.kept_by_libraries(prog, bodies)
+        self.bits = 0
         self.lent = self.lent_to_packages(libraries)
-        self.bits = reduce(or_, self.lent.values(), 0)
 
     def declared(self) -> list[str]:
         return [f"static Py_ssize_t tt_py_used[{len(self.numbers)}];"] if self.numbers else []
@@ -74,18 +74,23 @@ class ModuleUses:
         return Apart(kept, lenders, guarded)
 
     def lent_to_packages(self, libraries: Libraries) -> dict[int, int]:
-        free = {name for name, number in self.numbers.items() if number < LENDABLE} - self.apart.values - self.on_loop
+        free = {name for name, number in self.numbers.items() if number < LENDABLE} - self.apart.values
+        free -= set() if self.hosted else self.on_loop
         if self.summaries is None or not free:
             return {}
 
         def leaves(body: Body, node: Node) -> bool:
+            if isinstance(node, Call) and node.callee is Intrinsic.RUN_LOOP:
+                return self.hosted
             if isinstance(node, Call) and isinstance(node.callee, DerivedFn):
                 return node.callee.name in libraries.leaving
             given = places_in(node_operands(node)) if isinstance(node, Call) else []
             return any(isinstance(t := body.locals[local].ty, OpaqueT) and t.rules.open != "" for local in given)
 
         held = HeldValues(self.summaries, leaves).at_sites()
+        self.bits = sum(1 << self.numbers[name] for name in free) if self.hosted else 0
         lent = {at: sum(1 << self.numbers[name] for name in free - names) for at, names in held.items()}
+        self.bits = reduce(or_, lent.values(), self.bits)
         return {at: mask for at, mask in lent.items() if mask}
 
     def guards(self) -> dict[str, str]:

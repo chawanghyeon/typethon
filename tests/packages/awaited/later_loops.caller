@@ -1,0 +1,6 @@
+import asyncio, mod, traceback
+for f in mod.one, mod.two, mod.three:
+    try:
+        asyncio.run(f())
+    except Exception as e:
+        print(type(e), e)

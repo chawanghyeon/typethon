@@ -13,6 +13,13 @@ static int32_t tt_task_cancels(tt_task *task) { return task->cancels; }
 
 static int32_t tt_task_uncancel(tt_task *task) { return task->cancels > 0 ? --task->cancels : 0; }
 
+static void tt_cancel_raise(tt_task *t, int line) {
+    (void)t;
+    tt_raise_cancelled(line);
+}
+
+static bool tt_loop_here(void) { return tt_loop_active && !tt_closing; }
+
 #ifdef TT_MODULE
 static const char tt_loop_source[] =
     "class EventLoop:\n"

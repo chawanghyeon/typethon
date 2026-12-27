@@ -40,7 +40,7 @@ def run(site: Site, e: ast.Call, expected: Type | None) -> Type:
     if not isinstance(e.args[0], ast.Call):
         message = "`asyncio.run` takes a call of a coroutine function"
         raise error_at(e.args[0], Code.INVALID_ASYNC, message, help_only("write `asyncio.run(main())`"))
-    result = site.waited(e.args[0])
+    result = site.waited(e.args[0], "`asyncio.run`")
     if called_future(site.types.get(e.args[0])) is not None:
         message = "`asyncio.run` takes a call of a coroutine function by its name, not one through a variable or field"
         raise error_at(e.args[0], Code.INVALID_ASYNC, message, help_only(RUN_VALUE))
@@ -121,7 +121,7 @@ def wait_for(site: Site, e: ast.Call, expected: Type | None) -> Type:
             "`asyncio.wait_for` takes a call of a coroutine function or a task",
             help_only("keep the task in a variable first, and pass the variable"),
         )
-    result = site.waited(coro)
+    result = site.waited(coro, "`asyncio.wait_for`")
     seconds = site.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")
     if seconds not in (INT, FLOAT):
         raise error_at(limit, Code.INVALID_ARGUMENT_TYPE, f"the timeout is int or float seconds, not {show(seconds)}")

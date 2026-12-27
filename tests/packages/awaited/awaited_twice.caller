@@ -1,0 +1,24 @@
+import asyncio
+
+import mod
+
+
+async def reads(c):
+    return await c
+
+
+async def main():
+    c = mod.waits(1)
+    both = asyncio.gather(reads(c), reads(c), return_exceptions=True)
+    try:
+        print(await asyncio.wait_for(both, 1))
+    except asyncio.TimeoutError:
+        print("one waits for ever")
+    try:
+        await c
+    except RuntimeError as e:
+        print(e)
+
+
+asyncio.run(main())
+mod.main()

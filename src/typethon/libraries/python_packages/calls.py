@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.libraries.python_packages.objects import NAME, OBJECT
+from typethon.libraries.python_packages.objects import FUTURE, NAME, OBJECT
 from typethon.middle.library import CallCheck, Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
@@ -172,6 +172,12 @@ def thrown(site: Site, e: ast.Call, expected: Type | None) -> Type:
     site.typed_argument(e.args[0], OBJECT, Mode.READ, 0, "an exception")
     site.derive(e, f"{NAME}_thrown")
     return NONE
+
+
+def started(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.typed_argument(e.args[0], OBJECT, Mode.READ, 0, "`await`")
+    site.derive(e, f"{NAME}_started")
+    return FUTURE
 
 
 def shown(site: Site, e: ast.Call, expected: Type | None) -> Type:

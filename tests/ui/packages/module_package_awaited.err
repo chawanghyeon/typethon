@@ -1,0 +1,43 @@
+error[package-object]: `asyncio.wait_for` takes a coroutine of this module, and a Python package makes this one
+ --> module_package_awaited.py:7:37
+  |
+7 |     n: int = await asyncio.wait_for(tinyaio.double(2), 1.0)
+  |                                     ^^^^^^^^^^^^^^^^^
+  = help: write an `async def` that awaits `tinyaio.double(2)`, and pass a call of it, or put `await tinyaio.double(2)` in an `async with asyncio.timeout(...):`
+
+error[package-object]: `asyncio.gather` takes a coroutine of this module, and a Python package makes this one
+  --> module_package_awaited.py:12:31
+   |
+12 |     ns = await asyncio.gather(tinyaio.double(2), tinyaio.double(3))
+   |                               ^^^^^^^^^^^^^^^^^
+   = help: write an `async def` that awaits `tinyaio.double(2)`, and pass a call of it
+
+error[package-object]: `asyncio.create_task` takes a coroutine of this module, and a Python package makes this one
+  --> module_package_awaited.py:17:29
+   |
+17 |     t = asyncio.create_task(tinyaio.double(2))
+   |                             ^^^^^^^^^^^^^^^^^
+   = help: write an `async def` that awaits `tinyaio.double(2)`, and pass a call of it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_awaited.py:22:9
+   |
+22 |     c = tinyaio.double(2)
+   |         ^^^^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: `asyncio.create_task` takes a coroutine of this module, and a Python package makes this one
+  --> module_package_awaited.py:29:23
+   |
+29 |         g.create_task(tinyaio.double(2))
+   |                       ^^^^^^^^^^^^^^^^^
+   = help: write an `async def` that awaits `tinyaio.double(2)`, and pass a call of it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_awaited.py:33:20
+   |
+33 |     async for n in tinyaio.numbers(3):
+   |                    ^^^^^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+6 errors

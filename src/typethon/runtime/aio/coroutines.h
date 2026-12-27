@@ -16,6 +16,10 @@ typedef struct {
 
 typedef struct tt_handle tt_handle;
 
+#ifdef TT_HOSTED
+static void tt_host_forget(tt_task *task);
+#endif
+
 struct tt_handle {
     tt_task task;
     int32_t refs;
@@ -66,6 +70,9 @@ static void tt_handle_free(tt_handle *h) {
     tt_task_release(&h->task);
     tt_handle_end(h);
     TT_CONTEXT_DROP(h->task.context);
+#ifdef TT_HOSTED
+    tt_host_forget(&h->task);
+#endif
     tt_free(h);
 }
 
@@ -110,11 +117,16 @@ static tt_handle *tt_handle_new(size_t size, bool (*poll)(void *, tt_task *), vo
     h->prev = NULL;
     h->owner = NULL;
     h->leave = NULL;
+#ifdef TT_HOSTED
+    h->next = NULL;
+    h->listed = false;
+#else
     h->next = tt_handles;
     if (tt_handles) tt_handles->prev = h;
     tt_handles = h;
     h->listed = true;
     tt_handle_count++;
+#endif
     h->task = (tt_task){.poll = poll, .drop = drop, .frame = h->frame, .cooperative = true};
     return h;
 }
@@ -401,4 +413,5 @@ static void tt_closer_spawn(void *g, tt_frame_step step, void (*dispose)(void *)
     tt_task_spawn(&h->task);
 }
 
+static bool tt_loop_here(void);
 static void tt_run_end(tt_handle *h);

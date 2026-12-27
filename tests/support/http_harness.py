@@ -9,7 +9,7 @@ from typing import Self
 
 from support.native import SANITIZED, harness_c, link_c
 
-from typethon.codegen.headers import ASYNC, CProgram, header
+from typethon.codegen.headers import ASYNC, OWN_LOOP, CProgram, header
 from typethon.libraries.fastapi.library import HTTP
 from typethon.libraries.filesystem.library import SOCKETS
 from typethon.middle.library import Header
@@ -409,7 +409,7 @@ class Running:
 
 
 def harness_source() -> CProgram:
-    return harness_c([*map(header, (*ASYNC, SOCKETS)), *map(Header, HTTP), APP])
+    return harness_c([*map(header, (*ASYNC, OWN_LOOP, SOCKETS)), *map(Header, HTTP), APP])
 
 
 def build_harness(work: Path) -> Path:

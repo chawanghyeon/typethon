@@ -1,0 +1,22 @@
+import asyncio
+
+import mod
+import tinyaio
+
+
+async def main():
+    for f in (mod.survives, mod.survives_gather):
+        t = asyncio.create_task(f())
+        await asyncio.sleep(0.005)
+        t.cancel("why")
+        print(await asyncio.gather(t, return_exceptions=True), tinyaio.told())
+    t = asyncio.create_task(mod.twice())
+    await asyncio.sleep(0.005)
+    t.cancel("first")
+    await asyncio.sleep(0.005)
+    t.cancel()
+    print(await t)
+
+
+asyncio.run(main())
+mod.main()

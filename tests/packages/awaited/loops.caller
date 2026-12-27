@@ -1,0 +1,43 @@
+import asyncio, gc, mod
+
+
+async def main():
+    print(await mod.locked())
+    print(await mod.limited())
+    print(await mod.grouped())
+    print(await mod.counted(3))
+    print(await mod.queued())
+    b = mod.Box("x")
+    print(await b.told(4))
+    print(await mod.keeps(b, ["p", "q"]))
+    c = await mod.boxed("made")
+    print(c.name)
+    del c
+    print(await mod.calls(lambda n: n * 2))
+    def bad(n):
+        raise LookupError(n)
+    try:
+        await mod.calls(bad)
+    except LookupError as e:
+        print("lookup", e)
+    try:
+        mod.runs(0.1)
+    except RuntimeError as e:
+        print(e)
+    t = asyncio.create_task(mod.limited())
+    await asyncio.sleep(0.002)
+    t.cancel()
+    print(await asyncio.gather(t, return_exceptions=True))
+    asyncio.get_running_loop().set_exception_handler(lambda l, c: print(c["message"], repr(c["exception"])))
+    await mod.forgotten()
+    gc.collect()
+    await mod.left_behind()
+
+
+asyncio.run(main())
+print("closed")
+print(mod.runs(0.001))
+loop = asyncio.new_event_loop()
+print(loop.run_until_complete(mod.keeps(mod.Box("y"), [])))
+loop.close()
+print(asyncio.run(mod.queued()))

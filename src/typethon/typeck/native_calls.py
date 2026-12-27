@@ -121,8 +121,8 @@ class LibrarySite:
     def spawned(self, e: ast.Call, what: str) -> list[Type]:
         return spawned(self.cx, e, what)
 
-    def waited(self, operand: ast.expr) -> Type:
-        return waited(self.cx, operand)
+    def waited(self, operand: ast.expr, what: str) -> Type:
+        return waited(self.cx, operand, what)
 
     def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type:
         e.func, e.args, e.keywords = loaded(name, e.func), args, keywords

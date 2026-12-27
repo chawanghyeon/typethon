@@ -38,6 +38,7 @@ from typethon.typeck.arguments import no_keywords, typed_argument, typed_argumen
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.never_returns import target_function
 from typethon.typeck.none_asserts import held_help
+from typethon.typeck.open_steps import open_await, refuse_started
 from typethon.typeck.places import named_variable
 from typethon.typeck.state import FnCtxt
 
@@ -82,7 +83,8 @@ def frame_rule(cx: FnCtxt) -> Fix:
     return help_only(" ".join((FRAME, *cx.libraries.task_starts)))
 
 
-def waited(cx: FnCtxt, operand: ast.expr) -> Type:
+def waited(cx: FnCtxt, operand: ast.expr, what: str) -> Type:
+    refuse_started(cx, operand, what)
     t = awaited(cx, operand)
     lent_apart(cx, operand)
     return t.result
@@ -98,6 +100,9 @@ def infer_Await(cx: FnCtxt, e: ast.Await, expected: Type | None, use: Mode) -> T
             help_only("make the function `async def`, or call a plain function"),
         )
     operand = e.value
+    opened = open_await(cx, e, expected)
+    if opened is not None:
+        return opened
     t = awaited(cx, operand)
     if lending_coroutine(cx, operand) is not None:
         cx.lookups.add(e)
@@ -181,6 +186,7 @@ def spawned(cx: FnCtxt, e: ast.Call, what: str) -> list[Type]:
     for i, a in enumerate(given):
         if not isinstance(a, ast.Call):
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function", frame_rule(cx))
+        refuse_started(cx, a, what)
         cx.consumed.add(a)
         t = typed_argument(cx, a, (None, Mode.OWN), i, what)
         if not isinstance(t, CoroT) or (t.builtin and called_future(t) is None):

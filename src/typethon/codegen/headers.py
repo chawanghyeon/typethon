@@ -29,7 +29,7 @@ RUNTIME = (
     "system/outside.h",
     "system/file.h",
 )
-ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/own_loop.h")
+ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")
 EXTENSION = (
     "core/python_walk.h",
     "core/extension_errors.h",
@@ -38,6 +38,7 @@ EXTENSION = (
     "core/extension.h",
 )
 SHELLS = "core/python_shells.h"
+OWN_LOOP, HOSTED = "aio/own_loop.h", "aio/hosted.h"
 BUNDLE = "core/bundle.h"
 UNICODE = "objects/unicode.h"
 CODECS, CODED = "objects/codecs.h", "objects/coded_text.h"

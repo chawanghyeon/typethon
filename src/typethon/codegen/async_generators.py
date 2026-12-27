@@ -76,7 +76,7 @@ def drop_function(t: AsyncIterT, later: bool, yields: int) -> str:
     m = mangle(t)
     spawn = f"tt_closer_spawn(g, tt_stepv_{m}, tt_dispose_{m});"
     reached = f"g->state > 0 && g->state <= {yields}"
-    deferred = f"if (tt_loop_active && !tt_closing && {reached}) {{ {spawn} return; }} " if later else ""
+    deferred = f"if (tt_loop_here() && {reached}) {{ {spawn} return; }} " if later else ""
     return f"{drop_prototype(t)} {{ {frame_type(t)} *g = *p; if (!g) return; *p = NULL; {deferred}tt_dispose_{m}(g); }}"
 
 

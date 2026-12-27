@@ -5,6 +5,7 @@ from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import FROM_PYTHON, mirrored, outside_name, twin_of
 from typethon.codegen.intrinsics import c_string, constant
 from typethon.codegen.values import drop, live_entry, variants
+from typethon.middle.callables import gives_future
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -403,7 +404,7 @@ def reader_head(t: Type) -> str:
 def converters(types: list[Type]) -> list[str]:
     given = [t for t in types if not isinstance(t, FnT)]
     defs = [
-        *(f"{reader_head(t)} {{ {strictly(t)}{from_python_body(t)} }}" for t in types),
+        *(f"{reader_head(t)} {{ {strictly(t)}{from_python_body(t)} }}" for t in types if not gives_future(t)),
         *(f"static PyObject *tt_py_of_{crossing_name(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in given),
     ]
     return [*map(prototype, defs), *defs]

@@ -96,13 +96,18 @@ def shell_source(prog: Program, shown: Shown) -> str:
     func = shown.func
     name = shown_name(func.name)
     local = "made__lambda" if name == LAMBDA else name
-    doc = ast.get_docstring(shown.written, clean=False) if isinstance(shown.written, ast.FunctionDef) else None
+    doc = (
+        ast.get_docstring(shown.written, clean=False)
+        if isinstance(shown.written, ast.FunctionDef | ast.AsyncFunctionDef)
+        else None
+    )
     named = LOCALS.join(shown_name(part) for part in func.name.split(LOCALS) if not starts(part))
+    start, wait = ("async ", "await ") if func.coroutine else ("", "")
     lines = [
         "def made__shell(made__call):",
-        f"    def {local}({signature_text(shown)}){result_text(shown.written)}:",
+        f"    {start}def {local}({signature_text(shown)}){result_text(shown.written)}:",
         *([] if doc is None else [f"        {doc!r}"]),
-        f"        return made__call({', '.join(map(passed_on, func.params))})",
+        f"        return {wait}made__call({', '.join(map(passed_on, func.params))})",
         *([] if local == name else [f"    {local}.__name__ = {name!r}"]),
         f"    {local}.__qualname__ = {named!r}",
         f"    return {local}",

@@ -1,0 +1,17 @@
+import mod
+
+
+def closed(c):
+    c.send(None)
+    try:
+        print("closed", c.close())
+    except Exception as e:
+        print(repr(e), type(e.__context__).__name__)
+
+
+closed(mod.bad_cleanup(0))
+closed(mod.bad_cleanup(1))
+closed(mod.waits_again())
+c = mod.bad_cleanup(2)
+print("not begun", c.close(), c.close())
+mod.main()

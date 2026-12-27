@@ -64,7 +64,7 @@ def creation(name: str, prototype: str, arg_count: int) -> str:
 
 
 def cancelled(a: Await) -> str:
-    return f"tt_raise_empty(TT_CANCELLED_ERROR, {a.span.line});"
+    return f"tt_cancel_raise(task, {a.span.line});"
 
 
 def entered(k: int, leaving: str, following: str) -> str:

@@ -29,7 +29,6 @@ from typethon.validate.module_values import names_defined_later
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 PLACE = "a decorator of a Python package is taken by a function at the top level of a module"
 MOVE = "write the function at the top level of the module, or do this in a Python file"
-COROUTINE = "a function that a Python package decorates cannot be `async def` yet"
 OUTSIDE = "write the decorator of the package above the others, as the last one to run"
 
 
@@ -99,8 +98,6 @@ class Decorated:
         at = node.decorator_list[opened.index(True)]
         if not top or isinstance(node, ast.ClassDef):
             return error_at(at, Code.PACKAGE_OBJECT, PLACE, help_only(MOVE))
-        if isinstance(node, ast.AsyncFunctionDef):
-            return error_at(at, Code.PACKAGE_OBJECT, COROUTINE, help_only("do this in a Python file"))
         if opened != sorted(opened, reverse=True):
             message = "a decorator of this program cannot take what a decorator of a Python package gives"
             return error_at(node.decorator_list[0], Code.PACKAGE_OBJECT, message, help_only(OUTSIDE))

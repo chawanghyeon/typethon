@@ -62,9 +62,9 @@ def signature(func: Func, indent: str) -> str:
         return f"{indent}{func.name.rpartition('.')[2]}: ClassVar[{show(func.ret)}]"
     params = ["self"] if func.receiver else []
     params += parameters(func.params[len(params) :])
-    ret = show(func.ret)
+    ret = show(func.returned if func.coroutine else func.ret)
     decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
-    head = f"def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}"
+    head = f"{'async ' if func.coroutine else ''}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}"
     return decorator + declared(head, func.params, indent)
 
 

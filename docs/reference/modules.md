@@ -288,8 +288,32 @@ Python configured. `decimal.getcontext()` in a module is the module's own contex
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
 
-A function of a module may call `asyncio.run(f(...))`. The event loop is typethon's own and lives as long as that call, on
-the thread that made it. Other Python threads run while it waits, and each may run a loop of its own:
+Python awaits an `async def` of the module as any other, on the event loop that Python runs:
+
+```python
+import asyncio
+
+
+async def _part(n: int) -> int:
+    await asyncio.sleep(0.1)
+    return n * n
+
+
+async def squares(count: int) -> list[int]:
+    return await asyncio.gather(*[_part(n) for n in range(count)])
+```
+
+`await mod.squares(3)` gives `[0, 1, 4]` in Python, which may also cancel it, bound it with `asyncio.wait_for` or run it beside its own
+tasks; the module's tasks, locks, queues and timers run on the same loop. The arguments are converted when the coroutine is
+made and the result when it ends. A coroutine that changes an argument (`inout[...]`), one that lends a result and an async generator
+are refused where Python could call them: return the new value or a list, or start the name with `_`. A module value that the coroutine changes
+is taken only while the module's code runs, not while it waits. `inspect.iscoroutinefunction(mod.squares)` is False, as for any
+function written in C, although the call gives a coroutine. A coroutine goes on and ends on the thread where it began, and a module works
+on one event loop of a thread at a time: either raises `RuntimeError` where CPython would go on.
+
+A plain function of a module may call `asyncio.run(f(...))`. In a module that exports no `async def`, awaits no package and calls
+`asyncio.create_task` in no plain function, the event loop is typethon's own and lives as long as that call, on the thread that made it; in the others it is Python's. Other Python threads run
+while it waits, and each may run a loop of its own:
 
 ```python
 import asyncio
@@ -308,8 +332,7 @@ def names(count: int) -> list[str]:
     return asyncio.run(_names(count))
 ```
 
-Python cannot await an `async def` of the module, so the module exports a plain function such as `names`. As in CPython,
-`asyncio.run` raises `RuntimeError` where the thread already runs an event loop, Python's or the module's: call `names`
+As in CPython, `asyncio.run` raises `RuntimeError` where the thread already runs an event loop, Python's or the module's: call `names`
 there through `asyncio.to_thread(mod.names, 3)`. Signals stay with Python: Ctrl-C raises `KeyboardInterrupt` out of
 `asyncio.run` after the tasks were cancelled, and `loop.add_signal_handler` is refused. A module value that holds a lock, a
 queue, a task or another object of a loop is used by one call at a time, so a second thread that needs it waits for the
@@ -388,6 +411,11 @@ def ports(text: str) -> dict[str, int]:
 - A parameter whose default is an object of a package, as `name: str = typer.Option("x", "--name")`, is refused with the edit
   `name: Annotated[str, typer.Option("--name")] = "x"`, which `check --fix --unsafe-fixes` writes: the type of the parameter is then
   true for a plain call as well.
-- Refused under a decorator of a package: a method, a function inside another one, an `async def`, a decorator of the program
+- **A coroutine of a package is awaited**, as `n: int = await client.count()`, in an `async def` of the module: both run on Python's event
+  loop, and a cancellation reaches the package. `async with pkg.connect():` works as in CPython. `asyncio.run(pkg.main())` runs one from
+  a plain function. `asyncio.gather`, `create_task` and `wait_for` take a coroutine of the module: write an `async def` that awaits the package's,
+  or for a limit `async with asyncio.timeout(5):`. `async for` over an object of a package is refused.
+- An `async def` of the module may stand under a decorator of a package, as `@mcp.tool()`, or be given to a package, which awaits it.
+- Refused under a decorator of a package: a method, a function inside another one, a decorator of the program
   above it, and a parameter that holds an object of a package, as `ctx: click.Context`.
 - An argument `*xs` or `**d` is refused.

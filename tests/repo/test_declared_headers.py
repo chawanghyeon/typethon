@@ -7,7 +7,19 @@ from pathlib import Path
 from support.c_calls import functions
 from support.runtime_c import WORD, defining_files, runtime_texts
 
-from typethon.codegen.headers import ASYNC, BUNDLE, CODECS, CODED, EXTENSION, RUNTIME, SHELLS, TEMPLATES, UNICODE
+from typethon.codegen.headers import (
+    ASYNC,
+    BUNDLE,
+    CODECS,
+    CODED,
+    EXTENSION,
+    HOSTED,
+    OWN_LOOP,
+    RUNTIME,
+    SHELLS,
+    TEMPLATES,
+    UNICODE,
+)
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.types import JSONV, ClassT
 
@@ -128,7 +140,7 @@ def held_classes() -> list[ClassT]:
 
 
 def test_every_header_is_the_core_s_or_one_library_s() -> None:
-    core = {*RUNTIME, *ASYNC, *EXTENSION, BUNDLE, SHELLS, UNICODE, CODECS, CODED, *TEMPLATES}
+    core = {*RUNTIME, *ASYNC, OWN_LOOP, HOSTED, *EXTENSION, BUNDLE, SHELLS, UNICODE, CODECS, CODED, *TEMPLATES}
     crossing = {
         twin.header
         for t in (JSONV, *(t for library in LIBRARIES.known for t in library.types), *held_classes())
@@ -142,7 +154,7 @@ def test_every_header_is_the_core_s_or_one_library_s() -> None:
 def lacking(words: Iterable[str], files: Iterable[str]) -> list[str]:
     placed = LIBRARIES.with_needs(files)
     waits = any(LIBRARIES.headers[file].on_loop for file in placed)
-    held = {*RUNTIME, *EXTENSION, UNICODE, *TEMPLATES, *(ASYNC if waits else ()), *placed}
+    held = {*RUNTIME, *EXTENSION, UNICODE, *TEMPLATES, *((*ASYNC, OWN_LOOP) if waits else ()), *placed}
     return sorted(word for word in set(words) if held.isdisjoint(PLACES.get(word, held)))
 
 
@@ -154,8 +166,10 @@ def test_every_header_lists_the_headers_whose_names_it_uses() -> None:
 
 def test_a_function_of_the_runtime_has_a_name_of_its_own() -> None:
     folder = SOURCE / "runtime"
-    names = Counter(name for path in folder.rglob("*.h") for name in functions(path.read_text()))
-    assert [name for name, count in names.items() if count > 1] == [], "a program may include both headers"
+    for other in (OWN_LOOP, HOSTED):
+        paths = [path for path in folder.rglob("*.h") if path != folder / other]
+        names = Counter(name for path in paths for name in functions(path.read_text()))
+        assert [name for name, count in names.items() if count > 1] == [], "a program may include both headers"
 
 
 def test_every_native_names_the_header_that_defines_it() -> None:
