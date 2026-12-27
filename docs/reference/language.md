@@ -680,7 +680,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   path such as `node.next`. A list element is not narrowed: `first = xs[0]`, then test `first`.
 - Where the test shows that the value is None, the name fits every `T | None`: after `if x is None:`, `return x` gives
   None whatever `x` was declared as.
-- A narrowing ends at an assignment, and at a call or an `await` that may change the value. Keep the value in a local.
+- An assignment ends a narrowing and narrows the name to what it is given, also in `lo, hi = 0, len(xs)`.
+  A narrowing also ends at a call or an `await` that may change the value. Keep the value in a local.
 - `x not in (None, "")` and `x in KNOWN` show that `x` is not None, and `if exc.code == 404:` tells the type of a part of an
   exception. `int(x)`, `float(x)` and `sys.exit(x)` take a union whose members each fit.
 - The branches of `a if c else b`, `and` and `or` may have different types where the value is only shown or converted, as

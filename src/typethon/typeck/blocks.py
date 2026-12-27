@@ -4,7 +4,7 @@ from contextlib import suppress
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.program import Func
+from typethon.middle.program import Destructure, Func
 from typethon.middle.types import JSONV, NONE, DynT, EitherT, EnumT, Kind, LitT, OptT, Type, UnionT, has_error
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
@@ -162,7 +162,27 @@ def poison(cx: FnCtxt, s: ast.AST) -> None:
         del cx.partial[key]
 
 
+def given_names(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> list[tuple[ast.Name, ast.expr]]:
+    target, value = assigned_target(s), s.value
+    apart = isinstance(s, ast.Assign) and cx.destructures.get(s) in (Destructure.UNPACK, Destructure.SPLIT)
+    if not isinstance(target, ast.Tuple) or not isinstance(value, ast.Tuple) or not apart:
+        return []
+    names = [e.id for e in target.elts if isinstance(e, ast.Name)]
+    pairs = zip(target.elts, value.elts, strict=True)
+    return [(e, given) for e, given in pairs if isinstance(e, ast.Name) and names.count(e.id) == 1]
+
+
+def narrow_to_given(cx: FnCtxt, key: str, declared: Type, value: ast.expr) -> None:
+    got = reduce(either, map(cx.types.get, leaves(value)))
+    if got is not None and (got in members(declared) or isinstance(declared, EitherT)):
+        narrow(cx, {key: got, f"{key}{ASSIGNED}": got})
+
+
 def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
+    for name, given in given_names(cx, s):
+        whole, at = cx.wraps.get(name, cx.types.get(name)), path_key(cx, name)
+        if at is not None and whole is not None and whole != JSONV:
+            narrow_to_given(cx, at, whole, given)
     target, value = assigned_target(s), s.value
     key, declared = (None, None) if target is None else (path_key(cx, target), cx.types.get(target))
     if key is None or declared is None or value is None:
@@ -170,9 +190,7 @@ def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
     if declared == JSONV:
         narrow(cx, same_value(cx, key, value))
         return
-    got = reduce(either, map(cx.types.get, leaves(value)))
-    if got is not None and (got in members(declared) or isinstance(declared, EitherT)):
-        narrow(cx, {key: got, f"{key}{ASSIGNED}": got})
+    narrow_to_given(cx, key, declared, value)
 
 
 def narrowed_block(cx: FnCtxt, body: list[ast.stmt], names: Narrowed) -> Narrowed | None:
