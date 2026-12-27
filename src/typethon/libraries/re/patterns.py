@@ -151,6 +151,11 @@ def binds(n: ast.AST) -> list[str]:
     return []
 
 
+def changed_inside(nodes: list[ast.AST]) -> set[str]:
+    inner = [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)]
+    return global_names([*nodes, *(part for n in inner for part in walk(n))], ast.Nonlocal)
+
+
 class Patterns:
     def __init__(self, tree: ast.Module, errors: Diagnostics, registry: Registry) -> None:
         self.errors = errors
@@ -166,12 +171,13 @@ class Patterns:
             found = constant(n)
             if found is not None:
                 simple[found[0]] = found[1].value
+        changed = self.declared | (changed_inside(nodes) if self.frames else set())
         local = global_names(nodes)
         names = {n for n in stores if n not in local or not self.frames}
         frame = Frame(names, {n for n in names if stores[n] == 1})
         self.frames.append(frame)
         for name, value in sorted(simple.items(), key=lambda item: item[1].lineno):
-            if stores[name] == 1 and name not in self.declared:
+            if stores[name] == 1 and name not in changed:
                 with self.errors.within(value):
                     self.learn(frame, name, value)
         return frame
