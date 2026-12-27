@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import json
 import socket
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
@@ -438,6 +439,7 @@ def basic(login: str) -> str:
     return "Basic " + base64.b64encode(login.encode()).decode()
 
 
+TOO_LATE = f"timestamp out of range for {'platform time_t' if sys.version_info < (3, 13) else 'C PyTime_t'}"
 SAFE = {
     "httpx_seconds": (
         sync("""
@@ -449,10 +451,10 @@ for seconds in (float("nan"), 1e300, float("inf"), -1.0, -1e300):
         print(type(e).__name__, e)
 """),
         "ValueError Invalid value NaN (not a number)\n"
-        "OverflowError timestamp out of range for platform time_t\n"
-        "OverflowError timestamp out of range for platform time_t\n"
+        f"OverflowError {TOO_LATE}\n"
+        f"OverflowError {TOO_LATE}\n"
         "ValueError Timeout value out of range\n"
-        "OverflowError timestamp out of range for platform time_t\n",
+        f"OverflowError {TOO_LATE}\n",
     ),
     "requests_seconds": (
         sync(
@@ -467,8 +469,8 @@ for seconds in (float("nan"), 1e300, float("inf"), -1.0, -1e300):
             "import requests",
         ),
         "ValueError Invalid value NaN (not a number)\n"
-        "OverflowError timestamp out of range for platform time_t\n"
-        "OverflowError timestamp out of range for platform time_t\n"
+        f"OverflowError {TOO_LATE}\n"
+        f"OverflowError {TOO_LATE}\n"
         + "".join(
             f"ValueError Attempted to set connect timeout to {seconds}, "
             "but the timeout cannot be set to a value less than or equal to 0.\n"

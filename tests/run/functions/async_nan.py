@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 NAN = float("nan")
 
@@ -33,7 +34,9 @@ async def unlimited() -> str:
 
 
 async def main() -> None:
-    print(await nap(NAN), await limited(), await waited(), await unlimited())
+    print(await nap(NAN), await unlimited())
+    if sys.version_info < (3, 13):
+        print(await limited(), await waited())
 
 
 if __name__ == "__main__":

@@ -7,9 +7,13 @@ from typethon.libraries.random.picks import lower
 from typethon.middle.library import Header, Library, Phase, Stage, visiting
 from typethon.middle.limits import LEAST, MOST, TOO_LARGE, Limit
 from typethon.middle.types import BYTES, FLOAT, INT, NONE, ListT, Mode
+from typethon.middle.version import PYTHON
 
 NUMBER = (INT, FLOAT)
-COUNT = arg("n", INT, limit=Limit("int64_t", LEAST // 8, MOST // 8, TOO_LARGE, TOO_LARGE))
+AS_C_INT = Limit("int64_t", LEAST // 8, MOST // 8, TOO_LARGE, TOO_LARGE)
+AS_SIZE = Limit("int64_t", -(2**60), 2**60 - 1, "int too big to convert", "int too big to convert")
+AS_BITS = Limit("int64_t", -(2**63), 2**61 - 1, TOO_LARGE, "Python int too large for C uint64_t")
+COUNT = arg("n", INT, limit=AS_C_INT if PYTHON < 313 else AS_SIZE if PYTHON < 314 else AS_BITS)
 MU = arg("mu", *NUMBER, default="0.0")
 SIGMA = arg("sigma", *NUMBER, default="1.0")
 LOW = arg("low", *NUMBER)

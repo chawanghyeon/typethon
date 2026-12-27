@@ -15,8 +15,9 @@ from typethon.libraries.datetime.table import (
 )
 from typethon.libraries.datetime.type import DATE, DATETIME, TIME, TIMEDELTA, TIMEZONE, TZINFO, ZONEINFO
 from typethon.middle.library import ANY_METHOD, CallCheck, Site
-from typethon.middle.limits import SIGNED, Limit
+from typethon.middle.limits import C_INT, SIGNED, Limit
 from typethon.middle.types import FLOAT, INT, JSONV, STR, Mode, OptT, Type, UnionT, show
+from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import impure, is_none, string_literal
 from typethon.syntax.new_nodes import called_method
@@ -177,7 +178,8 @@ def passed(site: Site, e: ast.Call, sig: Signature, op: str, what: str) -> tuple
     types = site.args(e, [(wanted_type(site, p, a), Mode.READ) for p, a in zip(kinds, flat, strict=True)], what)
     require_numbers(kinds, types, flat)
     literal_format(op, flat)
-    limits = [SIGNED if p.kind in LIMITED and not left_out(a) else None for p, a in zip(kinds, flat, strict=True)]
+    limit = C_INT if PYTHON >= 313 and op.endswith(".replace") else SIGNED
+    limits = [limit if p.kind in LIMITED and not left_out(a) else None for p, a in zip(kinds, flat, strict=True)]
     return types, tuple(limits)
 
 

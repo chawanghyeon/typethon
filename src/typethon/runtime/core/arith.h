@@ -100,7 +100,7 @@ static bool tt_seconds_refused(double seconds, const char *negative, int line) {
     if (seconds >= 0 && seconds < 0x1p63 / 1e9) return false;
     if (isnan(seconds)) tt_raise(TT_VALUE_ERROR, "Invalid value NaN (not a number)", line);
     else if (fabs(seconds) < 0x1p63 / 1e9) tt_raise(TT_VALUE_ERROR, negative, line);
-    else tt_raise(TT_OVERFLOW_ERROR, "timestamp out of range for platform time_t", line);
+    else tt_raise_said(TT_OVERFLOW_ERROR, line, "timestamp out of range for %s", TT_PYTHON < 313 ? "platform time_t" : "C PyTime_t");
     return true;
 }
 
