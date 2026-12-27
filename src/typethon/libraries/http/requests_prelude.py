@@ -643,6 +643,9 @@ class RequestsSession:
             ttw__native_net_login_back(self.ttw__handle, auth)
 
     def close(self) -> None:
+        ttw__native_net_rest(self.ttw__handle)
+
+    def __del__(self) -> None:
         ttw__native_net_forget(self.ttw__handle)
         ttw__native_net_close_client(self.ttw__handle)
 

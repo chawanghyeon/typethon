@@ -41,6 +41,12 @@ static void tt_net_forget(int64_t client, int line) {
     if (c != NULL) tt_net_login_clear(c);
 }
 
+static void tt_net_rest(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c != NULL) tt_net_flush(c);
+}
+
 static void tt_net_client_drop(tt_net_client *c) {
     tt_net_client **link = &tt_net_clients;
     while (*link != c) link = &(*link)->next;

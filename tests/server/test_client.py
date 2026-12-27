@@ -186,6 +186,23 @@ except httpx.RequestError:
         ),
         "read timeout timed out\nconnect error\n",
     ),
+    "session_after_close": (
+        sync(
+            """
+s = requests.Session()
+s.headers["X-One"] = "team"
+s.auth = ("me", "pw")
+print(s.get(URL + "/enter").text)
+s.close()
+print(s.get(URL + "/cookies").text, s.headers["X-One"], s.auth is None)
+s.close()
+s.close()
+print(s.get(URL + "/conn").status_code)
+""",
+            "import requests",
+        ),
+        "entered=1\nentered=1 team False\n200\n",
+    ),
     "requests": (
         sync(
             """

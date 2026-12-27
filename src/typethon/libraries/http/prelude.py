@@ -41,6 +41,7 @@ SIGNATURES: dict[str, tuple[tuple[Param, ...], Result, str]] = {
     "signed": ((INT, STR), NONE, "signed"),
     "keeps": ((INT,), Waits(BOOL), "keeps"),
     "forget": ((INT,), NONE, "forget"),
+    "rest": ((INT,), NONE, "rest"),
     "answer": ((INT, STR), BOOL, "answer"),
     "hop": ((INT,), BOOL, "hop"),
     "method": ((INT,), STR, "method"),
