@@ -1,0 +1,36 @@
+error[implicit-truthiness]: a condition must be a value that can be false, and every Client is true
+  --> object_always_true.py:17:13
+   |
+17 |     if not (a and first):
+   |             ^
+   = help: leave out `a`, which is always True (safe fix)
+
+error[implicit-truthiness]: a condition must be a value that can be false, and every Client is true
+  --> object_always_true.py:26:8
+   |
+26 |     if a and a.name == "x":
+   |        ^
+   = help: leave out `a`, which is always True (safe fix)
+
+error[implicit-truthiness]: a condition must be a value that can be false, and every Client is true
+  --> object_always_true.py:35:22
+   |
+35 |     return a.name if a else "no name"
+   |                      ^
+   = help: leave out `a`, which is always True (safe fix)
+
+error[implicit-truthiness]: a condition must be a value that can be false, and every datetime is true
+  --> object_always_true.py:39:14
+   |
+39 |     return [(end or start) for end in ends if end is not None]
+   |              ^^^
+   = help: leave out `end`, which is always True (safe fix)
+
+error[implicit-truthiness]: a condition must be a value that can be false, and every datetime is true
+  --> object_always_true.py:43:17
+   |
+43 |     return bool(at and size > 1)
+   |                 ^^
+   = help: leave out `at`, which is always True (safe fix)
+
+5 errors

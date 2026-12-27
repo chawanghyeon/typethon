@@ -38,7 +38,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `optional-value` | bind the value to a name and test `is not None` |
 | `mismatched-types` | annotate a union, `list[int \| str]`, or give all items one type |
 | `unsupported-operator` | convert one side; give a part of an `Any` a typed variable first; test a union with `isinstance`; define `__lt__` or `__eq__` |
-| `implicit-truthiness` | test a field, or drop the test: an object without `__bool__` or `__len__` is always true |
+| `implicit-truthiness` | test a field, or drop the test: an object without `__bool__` or `__len__` is always true; `check --fix` drops it |
 | `invalid-key-type` | use an `int`, `str`, `bool`, `bytes`, `Decimal`, `Fraction`, `UUID`, enum, date or a tuple of them as the key |
 | `invalid-index` | index a tuple with a literal; use `int` for a list; use a `TypedDict` key by its literal name |
 | `invalid-format` | write a spec CPython accepts for the type; give a template held in a variable `str(x)` of a value it does not take; a class takes a spec when it defines `__format__(self, spec: str) -> str`; an f-string takes only `!s` and `!r` |

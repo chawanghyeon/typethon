@@ -706,7 +706,7 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   `int | None`.
 - After a `try`, a name is narrowed where each path that goes on has narrowed it.
 - A condition tests a value that can be false, or a union with such a type. An object without `__bool__` or `__len__`
-  is refused (`implicit-truthiness`).
+  is refused (`implicit-truthiness`), and `check --fix` takes the test out.
 - `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
   `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
 - The branches of `a if c else b` may have different types: `x if ok else None` is a `T | None`, `Dog() if big else Cat()`

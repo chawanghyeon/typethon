@@ -67,6 +67,7 @@ from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
 from typethon.typeck.callee import infer_Call
 from typethon.typeck.conditions import each_branch, narrowing, union_truth
+from typethon.typeck.constant_tests import without_truth
 from typethon.typeck.copying import copied_value
 from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, widened
 from typethon.typeck.displays import (
@@ -136,7 +137,13 @@ def copied_as_json(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> b
     return e in cx.discarded | cx.given_back or (present(expected) == JSONV and present(t) != JSONV)
 
 
-def condition_error(test: ast.expr, t: Type) -> CompileError:
+def always_answered(cx: FnCtxt, test: ast.expr, t: Type) -> Fix:
+    known = t == NONE or (isinstance(t, ClassT | DynT | EnumT | OpaqueT) and tests_presence(cx, t))
+    fix = without_truth(cx, test, t != NONE, not isinstance(t, DynT)) if known else None
+    return fix or help_only("remove the test, or compare the value")
+
+
+def condition_error(cx: FnCtxt, test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
     always = "false" if t == NONE else "true"
     message = f"a condition must be a value that can be false, and every {show(t)} is {always}"
@@ -148,7 +155,7 @@ def condition_error(test: ast.expr, t: Type) -> CompileError:
         return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, fix)
     if isinstance(t, UnionT):
         return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, member_help(t))
-    return error_at(test, Code.IMPLICIT_TRUTHINESS, message, help_only("remove the test, or compare the value"))
+    return error_at(test, Code.IMPLICIT_TRUTHINESS, message, always_answered(cx, test, t))
 
 
 def condition(cx: FnCtxt, test: ast.expr) -> None:
@@ -165,7 +172,7 @@ def condition(cx: FnCtxt, test: ast.expr) -> None:
     elif isinstance(t, UnionT) and may_be_empty(t) and tests_presence(cx, t):
         cx.truthy.add(test)
     else:
-        raise condition_error(test, t)
+        raise condition_error(cx, test, t)
 
 
 def tests_presence(cx: FnCtxt, t: Type) -> bool:

@@ -3,6 +3,6 @@ error[implicit-truthiness]: a condition must be a value that can be false, and e
   |
 8 |     if user:
   |        ^^^^
-  = help: remove the test, or compare the value
+  = help: leave out `user`, which is always True (safe fix)
 
 1 error

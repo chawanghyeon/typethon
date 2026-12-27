@@ -24,6 +24,6 @@ error[implicit-truthiness]: a condition must be a value that can be false, and e
   |
 8 |     print(1 if not after else 2)
   |                    ^^^^^
-  = help: remove the test, or compare the value
+  = help: leave out `after`, which is always False (safe fix)
 
 4 errors

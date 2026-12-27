@@ -1,6 +1,6 @@
 # implicit-truthiness
 
-A condition tests a value that can be false: a bool, a number, a text or container that can be empty, an object with `__bool__` or `__len__`, or a value that may be None. An object of any other class is always true, so a test of it hides a mistake, often a missing call or comparison.
+A condition tests a value that can be false: a bool, a number, a text or container that can be empty, an object with `__bool__` or `__len__`, or a value that may be None. An object of any other class is always true, so a test of it hides a mistake, often a missing call or comparison. `check --fix` takes such a test out, with the branch that never runs.
 
 ## Rejected
 
