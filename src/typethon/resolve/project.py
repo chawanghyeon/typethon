@@ -836,7 +836,8 @@ class Loader:
         self.serves = any(self.is_app(u.tree) for u in self.order)
         for file, misplaced in self.misplaced:
             self.errors.record(misplaced, file=file)
-        self.enters = self.executable and not self.serves and runs_more(root.tree, self.libraries.runner)
+        elsewhere = root.namespace.get(MAIN, Binding(root.key)).module != root.key
+        self.enters = self.executable and not self.serves and runs_more(root.tree, self.libraries.runner, elsewhere)
         self.check_units()
         return self.assemble(root)
 
@@ -872,7 +873,8 @@ def alone(i: Imported) -> bool:
 
 
 def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
-    if not reading.executable and runs_more(tree, reading.libraries.runner):
+    imported = any(i.local == MAIN for i in imports_in(tree))
+    if not reading.executable and runs_more(tree, reading.libraries.runner, imported):
         tree.body.pop()
     path, module = ("", SCRIPT) if origin is None else (os.path.abspath(origin.path), origin.name)
     reading.errors.tops[-1] = file_top(tree, source, path, module)

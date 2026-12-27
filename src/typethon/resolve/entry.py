@@ -19,13 +19,14 @@ def gives_nothing(main: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return not own_parameters(main.args) and all(map(is_none, values_returned(main))) and (written or endless)
 
 
-def runs_more(tree: ast.Module, runner: str) -> bool:
+def runs_more(tree: ast.Module, runner: str, elsewhere: bool = False) -> bool:
     guards = [node for node in tree.body if is_main_guard(node)]
     if len(guards) != 1 or tree.body[-1] is not guards[0]:
         return False
     main = functions_by_name(tree.body).get(MAIN)
     body = guards[0].body
-    return len(body) != 1 or not calls_main(body[0], runner) or (main is not None and not gives_nothing(main))
+    plain = len(body) == 1 and calls_main(body[0], runner) and (main is None or gives_nothing(main))
+    return elsewhere or not plain
 
 
 def with_entry(statements: list[ast.stmt]) -> list[ast.stmt]:
