@@ -423,7 +423,7 @@ def Path__glob(p: Path, pattern: str) -> list[Path]:
 
 
 def Path__rglob(p: Path, pattern: str) -> list[Path]:
-    return Path__glob(p, "**/" + pattern)
+    return Path__glob(p, join_text("**", pattern))
 
 
 def Path__absolute(p: Path) -> Path:
