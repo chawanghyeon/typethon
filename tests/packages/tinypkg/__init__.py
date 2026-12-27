@@ -11,6 +11,17 @@ class IndexTiny(TinyError, IndexError):
     pass
 
 
+class CodedError(TinyError):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+        self.where = Box(code)
+
+    def shown(self, mark="!"):
+        return f"{self.message} [{self.code}]{mark}"
+
+
 class Box:
     def __init__(self, n):
         self.n = n
@@ -134,4 +145,6 @@ def fail(kind):
         raise TinyError("own went wrong", 3)
     if kind == "index":
         raise IndexTiny("no such axis")
+    if kind == "coded":
+        raise CodedError("too much", 7)
     raise ValueError("other")

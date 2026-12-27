@@ -14,15 +14,18 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.import_forms import reads_module
+from typethon.syntax.names import rebound_name
 from typethon.syntax.new_nodes import assigning, called, constants_at, loaded
 from typethon.syntax.scopes import bound_names, names_held_in
-from typethon.syntax.statements import assigned_name, assigned_value
-from typethon.syntax.walk import Transformer
+from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
+from typethon.syntax.walk import Transformer, walk
 
 COUNTED = {"len"}
 TESTS = {"isinstance", "issubclass", "hasattr", "callable", "any", "all"}
 MAKERS = {"list", "tuple", "set", "frozenset", "dict", "sorted", "reversed", "iter", "next", "zip", "enumerate"}
 READS = {"sum", "min", "max", "abs", "round", "divmod", "pow", "getattr", "type", "vars", "dir", "slice", "format"}
+READ_HERE = {"__notes__", "__cause__", "__context__", "__suppress_context__", "add_note"}
+BY_NAME = {"getattr", "hasattr", "vars", "dir"}
 GIVEN = COUNTED | TESTS | MAKERS | READS
 
 
@@ -46,7 +49,7 @@ class Forms(Transformer):
     def __init__(self, tree: ast.Module, given: Expansion) -> None:
         self.names = {name for s in tree.body if loads_package(assigned_value(s)) and (name := assigned_name(s))}
         self.builtins = {name for name in GIVEN if hasattr(builtins, name)} - bound_names(tree)
-        self.given, self.fresh, self.tails = given, count(), set[int]()
+        self.given, self.fresh, self.tails, self.raised = given, count(), set[int](), frozenset[str]()
 
     @contextmanager
     def hiding(self, names: set[str]) -> Generator[None]:
@@ -75,6 +78,24 @@ class Forms(Transformer):
             return self.opened(e.func)
         return isinstance(e, ast.Name) and (e.id in self.names or e.id.startswith(f"{PREFIX}{NAME}_"))
 
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+        outer, names = self.raised, {node.name} if node.name is not None else set[str]()
+        kept = names & {n.id for s in node.body for n in walk(s) if rebound_name(n)}
+        outside = any(map(self.opened, caught_classes(node)))
+        self.raised = outer | names if outside and not kept else outer - names
+        self.generic_visit(node)
+        self.raised = outer
+        return node
+
+    def as_raised(self, e: ast.expr) -> ast.expr:
+        return step("raised", [e], e) if isinstance(e, ast.Name) and e.id in self.raised else e
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        self.generic_visit(node)
+        if node.attr not in READ_HERE:
+            node.value = self.as_raised(node.value)
+        return node
+
     def replaced(self, f: ast.expr) -> list[str]:
         if isinstance(f, ast.Attribute) and f.attr == "deepcopy" and reads_module(f.value, "copy"):
             return ["copy", f.attr]
@@ -83,6 +104,8 @@ class Forms(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
         names = self.replaced(node.func)
+        if names and (names[-1] in BY_NAME or any(map(self.opened, node.args))):
+            node.args = [self.as_raised(a) for a in node.args]
         if not names or not any(map(self.opened, [*node.args, *(k.value for k in node.keywords)])):
             return node
         function = step("member", constants_at(names, node), node)

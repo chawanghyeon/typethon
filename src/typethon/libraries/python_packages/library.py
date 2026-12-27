@@ -7,7 +7,12 @@ from typethon.libraries.python_packages.told import told
 from typethon.middle.library import Derived, Header, Library, Packages, Phase, Stage
 from typethon.middle.types import BOOL, EXCEPTION, NONE
 
-LEAVING = {"left": ((OBJECT, EXCEPTION), BOOL), "closed": ((OBJECT,), NONE), "lost": ((), NONE)}
+LEAVING = {
+    "left": ((OBJECT, EXCEPTION), BOOL),
+    "closed": ((OBJECT,), NONE),
+    "lost": ((), NONE),
+    "raised": ((EXCEPTION,), OBJECT),
+}
 LIBRARY = Library(
     "python_packages",
     derived={

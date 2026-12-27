@@ -349,6 +349,7 @@ def ports(text: str) -> dict[str, int]:
 - **A list, dict or set taken is a copy.** A program that then changes it is refused, with the edit `.copy()`, because the
   package may still hold its own. A later change by the package itself is not seen.
 - `except pkg.Error` catches by the package's class. An exception that nothing catches reaches the caller as the same object.
+  Under `except pkg.Error as e:` the fields and methods of the class are read as on any object of a package: `code: int = e.code`.
 - `with pkg.manager():` calls `__enter__` and `__exit__`. An exception raised by the module's own code reaches
   `__exit__` without a traceback. Where the manager hides an exception and the function then has no value to
   return, CPython returns `None` and typethon raises `RuntimeError`.

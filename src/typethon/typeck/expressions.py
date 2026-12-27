@@ -91,7 +91,7 @@ from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
-from typethon.typeck.open_steps import refuse_kept
+from typethon.typeck.open_steps import refuse_kept, refuse_one_open
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
@@ -464,6 +464,7 @@ def slot_type(cx: FnCtxt, one: Type, other: Type) -> Type | None:
 
 
 def one_of_both(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type | None:
+    refuse_one_open(e, body, orelse)
     if e in cx.mixed:
         return JSONV if JSONV in (present(body), present(orelse)) else either_type(cx, e, body, orelse)
     wider = any_length(body, orelse)

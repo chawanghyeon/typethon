@@ -664,10 +664,13 @@ class Libraries:
     def outside_packages(self) -> Packages:
         return next(library.installed for library in self.known if library.installed is not None)
 
-    def leads_outside(self, value: ast.AST | None) -> bool:
-        opened = [t.rules.open for library in self.known for t in library.types if isinstance(t, OpaqueT)]
+    def type_outside(self, value: ast.AST | None) -> OpaqueT | None:
+        opened = [t for library in self.known for t in library.types if isinstance(t, OpaqueT) and t.rules.open]
         name = called_name(value) if isinstance(value, ast.Call) else None
-        return name is not None and any(name.startswith(f"{PREFIX}{word}_") for word in opened if word)
+        return next((t for t in opened if name is not None and name.startswith(f"{PREFIX}{t.rules.open}_")), None)
+
+    def leads_outside(self, value: ast.AST | None) -> bool:
+        return self.type_outside(value) is not None
 
     @cached_property
     def packages(self) -> frozenset[str]:

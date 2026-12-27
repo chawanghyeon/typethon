@@ -60,3 +60,17 @@ def numbers() -> None:
     n = tinypkg.box(n).total() + "a"
     print(n)
     print(tinypkg.nothing() is None, tinypkg.box(1) if n else tinypkg.box(2))
+
+
+def branches(n: int) -> None:
+    print(tinypkg.box(1) if n else "none", tinypkg.box(1) if n else None)
+    text: str = tinypkg.VERSION if n else "none"
+    print(text)
+
+
+def caught() -> None:
+    try:
+        tinypkg.fail("coded")
+    except tinypkg.CodedError as e:
+        code = e.code
+        print(code)

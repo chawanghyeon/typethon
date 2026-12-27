@@ -723,7 +723,7 @@ Installed Python packages that an extension module calls, over `runtime/core/pac
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/python_packages/library.py` | the record: the type of an object of a package, the hidden calls below and the function that writes an import as one | PyO3 `Bound<PyAny>` |
-| `libraries/python_packages/forms.py` | first of all: `with pkg.manager():` as the `try` it means, and a builtin such as `len` or `list` given an object of a package as a call of Python's own | CPython `Python/compile.c` `compiler_with` |
+| `libraries/python_packages/forms.py` | first of all: `with pkg.manager():` as the `try` it means, a builtin such as `len` or `list` given an object of a package as a call of Python's own, and a field or method of an exception caught by a package's class as one of Python's object | CPython `Python/compile.c` `compiler_with` |
 | `libraries/python_packages/emit.py` | the C of each hidden call: the arguments made Python objects, the one call of the C API, and the result read as its type or kept as an object | PyO3 `call_method1` |
 | `libraries/python_packages/calls.py` | what a call may be given, which arguments are handed over, and the type of its result | `rustc_hir_typeck::callee` |
 | `libraries/python_packages/told.py` | the type that a package declares for an expression: names followed through its modules, classes, methods, properties and overloads, with no answer where a part of it is unknown; whether a written type can hold it, and the type to write | mypy `checkmember.py`, `checkexpr.py` |

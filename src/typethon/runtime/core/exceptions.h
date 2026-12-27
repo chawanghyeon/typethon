@@ -148,6 +148,9 @@ static void tt_outside_left(void *o) {
 static bool tt_py_is_also(PyObject *o, tt_error error);
 static bool tt_py_repr_outside(PyObject *o);
 static const char *tt_py_strerror(PyObject *o, int number);
+static tt_str tt_py_error_name(PyObject *o);
+#define TT_ERROR_NAME(e) \
+    ((e)->outside ? tt_py_error_name((e)->outside) : tt_str_cstr(tt_exception_class_name((e)->error)))
 #define TT_REPR_OUTSIDE(e) ((e)->outside && tt_py_repr_outside((e)->outside))
 #define TT_STRERROR(e) tt_py_strerror((e)->outside, (int)(e)->key_int)
 #define TT_IS_ALSO(e, error) ((e)->outside && tt_py_is_also((e)->outside, error))
@@ -156,6 +159,7 @@ static const char *tt_py_strerror(PyObject *o, int number);
 #else
 static void *tt_outside_kept(void *o) { return o; }
 static void tt_outside_left(void *o) { (void)o; }
+#define TT_ERROR_NAME(e) tt_str_cstr(tt_exception_class_name((e)->error))
 #define TT_REPR_OUTSIDE(e) false
 #define TT_STRERROR(e) strerror((int)(e)->key_int)
 #define TT_IS_ALSO(e, error) false

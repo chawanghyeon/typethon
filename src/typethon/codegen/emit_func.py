@@ -614,7 +614,7 @@ class FuncEmitter:
         self.finish(term, f"tt_enum_{mangle(enum)}({args[0]}, {term.span.line})")
 
     def exception_name(self, term: Call, types: list[Type], args: list[str]) -> None:
-        self.finish(term, f"tt_str_cstr(tt_exception_class_name(({args[0]})->error))")
+        self.finish(term, f"TT_ERROR_NAME({args[0]})")
 
     def formatted(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, FormatField)

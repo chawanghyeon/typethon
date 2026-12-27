@@ -129,6 +129,13 @@ static PyObject *tt_package_reached(PyObject *o, const char *path) {
 
 static PyObject *tt_py_chained(tt_exception *e), *tt_py_error_type(tt_error code, bool load);
 
+static tt_package tt_package_raised(tt_exception *e) {
+    tt_call kept = tt_call_aside();
+    PyObject *o = tt_py_chained(e);
+    tt_package_checked(kept);
+    return (tt_package){o};
+}
+
 static bool tt_package_caught(tt_package *root, const char *path) {
     PyObject *raised = tt_raised.outside;
     if (!raised && tt_raised.error < TT_USER) raised = tt_py_error_type(tt_raised.error, false);

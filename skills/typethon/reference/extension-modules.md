@@ -135,7 +135,8 @@ def mean_of_squares(xs: list[float]) -> float:
   type that these contradict is an error.
 - The result must be exactly the written type: write `float(...)` around a `numpy.float64`, `int(...)` around a `bool`.
 - A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
-- `except pkg.Error`, `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.
+- `except pkg.Error as e` gives the fields and methods of its class, as `code: int = e.code`.
+- `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.
 
 ## Packaging
 

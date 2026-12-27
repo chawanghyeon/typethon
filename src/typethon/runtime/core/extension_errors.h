@@ -232,6 +232,17 @@ static void tt_py_tell_str(tt_str *into, PyObject *o) {
     Py_XDECREF(said);
 }
 
+static tt_str tt_py_error_name(PyObject *o) {
+    tt_call kept = tt_call_aside();
+    PyObject *name = PyType_GetName(Py_TYPE(o)), *said = name ? tt_py_spelled(name) : NULL;
+    if (!said) PyErr_Clear();
+    tt_str r = said ? tt_str_new(PyBytes_AS_STRING(said), PyBytes_GET_SIZE(said)) : tt_no_str();
+    Py_XDECREF(name);
+    Py_XDECREF(said);
+    tt_call_back(kept);
+    return r;
+}
+
 static bool tt_py_repr_outside(PyObject *o) {
     tt_call kept = tt_call_aside();
     PyObject *shown = PyObject_Repr(o), *said = shown ? tt_py_spelled(shown) : NULL;

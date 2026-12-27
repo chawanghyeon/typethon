@@ -82,4 +82,18 @@ error[package-object]: an object of a Python package cannot be kept, passed or r
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
 
-12 errors
+error[package-object]: one branch gives an object of a Python package and the other does not
+  --> module_package_kept.py:66:11
+   |
+66 |     print(tinypkg.box(1) if n else "none", tinypkg.box(1) if n else None)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the whole expression a type that typethon has, as `s: str = ...`, or test with an `if` statement
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_kept.py:75:16
+   |
+75 |         code = e.code
+   |                ^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+14 errors

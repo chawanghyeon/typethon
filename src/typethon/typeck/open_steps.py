@@ -99,13 +99,20 @@ def open_operator(cx: FnCtxt, e: ast.expr, op: ast.AST, sides: list[ast.expr], t
     return None if base is None else open_step(cx, e, type(op).__name__, base, called("", sides, e))
 
 
+def refuse_one_open(e: ast.IfExp, body: Type, orelse: Type) -> None:
+    if holds_open(body) != holds_open(orelse):
+        kept = "give the whole expression a type that typethon has, as `s: str = ...`, or test with an `if` statement"
+        message = "one branch gives an object of a Python package and the other does not"
+        raise error_at(e, Code.PACKAGE_OBJECT, message, help_only(kept))
+
+
 def leads_open(cx: FnCtxt, e: ast.expr) -> Type | None:
     if isinstance(e, ast.BinOp):
         return leads_open(cx, e.left) or leads_open(cx, e.right)
     if isinstance(e, ast.Attribute | ast.Subscript):
         return leads_open(cx, e.value)
     if isinstance(e, ast.Call):
-        return leads_open(cx, e.func)
+        return cx.libraries.type_outside(e) or leads_open(cx, e.func)
     held = visible(cx, e) if isinstance(e, ast.Name) else None
     return held.type if held is not None and is_open(held.type) else None
 
