@@ -93,6 +93,7 @@ class BodyBuilder:
     given: dict[ast.expr, Place] = field(default_factory=dict)
     cycles: set[str] | None = None
     behind: set[Local] = field(default_factory=set)
+    gathered: list[Local] = field(default_factory=list)
     ended: Local | None = None
     delegated: set[ast.stmt] = field(default_factory=set)
 

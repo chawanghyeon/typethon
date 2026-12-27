@@ -89,7 +89,7 @@ def caught_local(b: BodyBuilder, handler: ast.ExceptHandler) -> Local:
 
 
 def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
-    landing, first = b.new_block(), len(b.locals)
+    landing, first, gathered = b.new_block(), len(b.locals), len(b.gathered)
     b.caught_by[landing] = s.handlers
     inside = b.leaving_with(partial(build_block, b, s.orelse)) if s in b.prog.scopes else nullcontext()
     with inside:
@@ -97,7 +97,8 @@ def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
         b.current = b.jump_to_new([b.current])
         build_block(b, s.body)
         b.landings.pop()
-    made = [t for t in range(first, len(b.locals)) if b.locals[t].owns_heap and t not in b.behind]
+    inner = dict.fromkeys([*b.gathered[gathered:], *range(first, len(b.locals))])
+    made = [t for t in inner if b.locals[t].owns_heap and t not in b.behind]
     returned = [0] if b.locals[0].owns_heap and not b.returning else []
     owned: list[Statement] = [Drop(Place(t), span_of(s)) for t in [*returned, *released(b, made)]]
     b.current = b.jump_to_new([b.current])

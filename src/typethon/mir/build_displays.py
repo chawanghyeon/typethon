@@ -51,9 +51,10 @@ from typethon.mir.build_places import (
     variable,
     viewing,
 )
-from typethon.mir.build_scopes import build_block, end_statement
+from typethon.mir.build_scopes import build_block, end_statement, release_since
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.expressions import dict_entries
+from typethon.syntax.walk import walk
 
 
 def into_ListComp(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
@@ -76,6 +77,10 @@ def comprehend(b: BodyBuilder, e: ast.expr, start: Rvalue) -> Local:
     b.drop_owned(local, span_of(e))
     b.push(Assign(Place(local), start, span_of(e)))
     build_block(b, [loop])
+    targets = {key for n in walk(loop) if isinstance(n, ast.For) for key in b.prog.bindings.targets(n.target)}
+    b.scope = named = [b.vars[key] for key in sorted(targets) if key in b.vars and b.locals[b.vars[key]].owns_heap]
+    release_since(b, 0, local, span_of(e))
+    b.gathered += [local, *(target for target in named if target not in b.scope)]
     b.scope = saved
     return local
 
