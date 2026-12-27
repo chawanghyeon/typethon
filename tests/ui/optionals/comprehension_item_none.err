@@ -3,5 +3,6 @@ error[invalid-assignment]: this call returns None and has no value to store
   |
 2 |     xs = [print(i) for i in range(2)]
   |           ^^^^^^^^
+  = help: write the call on a line of its own, and read what it changes after it
 
 1 error

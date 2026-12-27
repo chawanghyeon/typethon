@@ -6,9 +6,9 @@ from types import UnionType
 from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import LOST_TYPE, Applicability, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import LOST_TYPE, Applicability, CompileError, Edit, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import Exceptions, ancestors
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.expressions import leaves
 
 
@@ -517,9 +517,16 @@ def shared_items(t: Type) -> list[Type]:
     return [item for item in components(t) if shares(item)]
 
 
+def kept_nothing(node: ast.AST, edits: tuple[Edit, ...] = ()) -> CompileError:
+    advice = "write the call on a line of its own, and read what it changes after it"
+    fix = Fix(advice, Applicability.UNSAFE if edits else Applicability.DISPLAY, edits)
+    message = "this call returns None and has no value to store"
+    return error_at(node, Code.INVALID_ASSIGNMENT, message, fix if isinstance(stands_for(node), ast.Call) else None)
+
+
 def stored(t: Type, node: ast.AST) -> Type:
     if t == NONE:
-        raise error_at(node, Code.INVALID_ASSIGNMENT, "this call returns None and has no value to store")
+        raise kept_nothing(node)
     return t
 
 

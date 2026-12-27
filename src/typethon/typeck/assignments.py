@@ -3,7 +3,16 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, readonly_fix, readonly_value
+from typethon.diagnostics.errors import (
+    CompileError,
+    Edit,
+    Fix,
+    error_at,
+    help_only,
+    readonly_fix,
+    readonly_value,
+    replaced,
+)
 from typethon.middle.function_names import FIELD_LOCAL, INIT, KEY_LOCAL
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FnDef, Func, Var
@@ -24,6 +33,7 @@ from typethon.middle.types import (
     VarTupleT,
     immutable,
     is_copy,
+    kept_nothing,
     lendable_type,
     lent_empty,
     misfit,
@@ -33,7 +43,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.annotation_parts import subscripted_name
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.expressions import (
     access_path,
     dotted_name,
@@ -44,6 +54,7 @@ from typethon.syntax.expressions import (
     takes_slice,
 )
 from typethon.syntax.new_nodes import called
+from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.annotations import unassignable
 from typethon.typeck.choices import Again
@@ -122,9 +133,23 @@ def same_kind(t: Type, declared: Type) -> bool:
     return t == declared and show(t) == show(declared)
 
 
+def called_alone(cx: FnCtxt, target: ast.Name, value: ast.expr) -> tuple[Edit, ...]:
+    call, s = stands_for(value), statement_at(cx.errors.text_at(target), start(target))
+    changed = call.func.value if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) else None
+    alone = isinstance(s, ast.Assign) and same_expression(s.targets, [changed])
+    return (replaced(s, source_text(value)),) if s is not None and alone else ()
+
+
+def result_kept(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | None) -> Type:
+    t = cx.enter.expr(cx, value, expected, Mode.OWN)
+    if t == NONE:
+        raise kept_nothing(value, called_alone(cx, target, value))
+    return t
+
+
 def given_value(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | None) -> Type:
     try:
-        return stored_value(cx, lendable(cx, value), expected)
+        return result_kept(cx, target, lendable(cx, value), expected)
     except CompileError:
         if expected is None:
             raise
