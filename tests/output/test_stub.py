@@ -563,3 +563,37 @@ def test_a_listed_constant_is_a_value_of_the_module(tmp_path: Path) -> None:
     assert (tmp_path / "mod.pyi").read_text() == CONSTANTS_STUB
     shown = run_importing(READ_CONSTANTS, tmp_path).stdout
     assert shown == "3 0.5 ('a', 'b') ['\\t', ' '] 7 8 False\n"
+
+
+SETTER = """from typing import Self
+
+from typethon import inout
+
+
+class Heat:
+    def __init__(self, kelvin: float) -> None:
+        self.kelvin: float = kelvin
+
+    @property
+    def celsius(self) -> float:
+        return self.kelvin - 273.0
+
+    @celsius.setter
+    def celsius(self: inout[Self], value: float) -> None:
+        self.kelvin = value + 273.0
+"""
+
+SETTER_STUB = """class Heat:
+    kelvin: float
+
+    def __init__(self, kelvin: float) -> None: ...
+    @property
+    def celsius(self) -> float: ...
+    @celsius.setter
+    def celsius(self, value: float) -> None: ...
+"""
+
+
+def test_the_stub_shows_the_setter_after_its_property(tmp_path: Path) -> None:
+    build_extension(SETTER, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == SETTER_STUB

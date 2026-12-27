@@ -11,8 +11,8 @@ from typethon.libraries.json.support import WRITE
 from typethon.libraries.socket.library import TLS
 from typethon.libraries.ssl.library import SSL_CONTEXT
 from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, sibling_name
+from typethon.middle.special import SETTER
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, OUTSIDE, STR, ClassRules, ClassT, OptT, TupleT
-from typethon.validate.markers import SETTER
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)

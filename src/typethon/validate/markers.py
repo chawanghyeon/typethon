@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.special import SETTER
 from typethon.syntax.annotation_parts import named_base, type_names, unquoted
 from typethon.syntax.astutil import in_order, placed, tree_text
 from typethon.syntax.contracts import mode_of
@@ -14,7 +15,6 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import attributes_of, changes_self, is_field, linear_order, members
 
-SETTER = "$set_"
 MARKER_BASES = ("ABC", "Protocol")
 UNIMPLEMENTED = "NotImplementedError"
 SETTER_SELF = "inout[Self]"

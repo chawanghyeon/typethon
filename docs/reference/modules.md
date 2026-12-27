@@ -236,7 +236,8 @@ A special method the class defines is the slot of the Python type, as PyO3 makes
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so
 `b + 1` raises CPython's `TypeError` and `b == 1` is `False`. A class with `__eq__` is unhashable. The iterator `__iter__`
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
-rejected, because it would run for every copy.
+rejected, because it would run for every copy. A property with a setter takes `obj.name = value` from Python and runs
+the setter.
 
 A generator function gives Python an iterator with `send`, `throw` and `close`, which is an instance of
 `collections.abc.Generator`. `throw` raises the exception at the `yield` where the function stands, also inside a generator

@@ -573,3 +573,76 @@ print(button.pressed)
 def test_a_field_has_its_new_value_before_the_old_one_ends(tmp_path: Path) -> None:
     got, want = both(tmp_path, BUTTON, REPLACED)
     assert got == want
+
+
+SETTERS = """from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from typethon import inout
+
+
+class Heat:
+    def __init__(self, kelvin: float) -> None:
+        self.kelvin: float = kelvin
+        self.sets: int = 0
+
+    @property
+    def celsius(self) -> float:
+        return self.kelvin - 273.0
+
+    @celsius.setter
+    def celsius(self: inout[Self], value: float) -> None:
+        if value < -273.0:
+            raise ValueError("too cold")
+        self.kelvin = value + 273.0
+        self.sets += 1
+
+
+class Late(Exception):
+    def __init__(self, seconds: int) -> None:
+        super().__init__(f"late by {seconds}")
+        self.seconds: int = seconds
+
+    @property
+    def minutes(self) -> int:
+        return self.seconds // 60
+
+    @minutes.setter
+    def minutes(self: inout[Self], value: int) -> None:
+        self.seconds = value * 60
+
+
+class Shelf(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+    size: int = Field(gt=0)
+"""
+
+SET = """import mod
+
+h = mod.Heat(300.0)
+h.celsius = 5.0
+print(h.kelvin, h.celsius, h.sets)
+try:
+    h.celsius = -500.0
+except ValueError as e:
+    print(e, h.kelvin, h.sets)
+try:
+    del h.celsius
+except AttributeError as e:
+    print(e)
+late = mod.Late(90)
+late.minutes = 3
+print(late.seconds, late.minutes)
+shelf = mod.Shelf(size=2)
+shelf.size = 5
+try:
+    shelf.size = -1
+except ValueError:
+    print("refused", shelf.size)
+"""
+
+
+def test_an_assignment_from_python_runs_the_setter_of_the_class(tmp_path: Path) -> None:
+    got, want = both(tmp_path, SETTERS, SET)
+    assert got == want

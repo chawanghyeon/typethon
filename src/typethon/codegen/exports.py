@@ -12,7 +12,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.function_names import public
 from typethon.middle.program import Class, Func, Param, Program
-from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SHOWN_BY, SPECIAL
+from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SETTER, SHOWN_BY, SPECIAL
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -240,6 +240,12 @@ def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
 
 def methods(prog: Program, t: ClassT) -> list[Func]:
     return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name) and not f.lends]
+
+
+def setters(prog: Program, t: ClassT) -> dict[str, Func]:
+    head, frozen = f"{t.name}.{SETTER}", prog.classes[t.name].frozen
+    found = {} if frozen else prog.funcs
+    return {name.removeprefix(head): f for name, f in found.items() if name.startswith(head)}
 
 
 class PlainValues(Transformer):
@@ -470,7 +476,7 @@ def held_types(prog: Program, t: ClassT) -> list[Type]:
 
 def called_by(prog: Program, t: ClassT) -> list[Func]:
     special = [f for name, f in special_methods(prog, t).items() if name != "__iter__"]
-    return [*constructed_by(prog, t), *special]
+    return [*constructed_by(prog, t), *special, *setters(prog, t).values()]
 
 
 @dataclass
@@ -480,6 +486,7 @@ class ThrownClass:
     whole: bool
     init: Func | None = None
     methods: list[Func] = field(default_factory=list)
+    setters: dict[str, Func] = field(default_factory=dict)
     kept_text: Func | None = None
     adopted: bool = False
     given: list[str] = field(default_factory=list)
@@ -618,6 +625,8 @@ class Crossing:
             check_special(self.prog, t)
         calls = self.calls(t, public)
         found.methods = [f for f in calls if self.crosses(partial(self.called, f), f.node, public)]
+        assigned = setters(self.prog, t) if public else {}
+        found.setters = {name: f for name, f in assigned.items() if self.crosses(partial(self.called, f), f.node, True)}
         return found
 
     def makes(self, t: Type) -> bool:

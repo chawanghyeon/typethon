@@ -11,6 +11,7 @@ from typethon.codegen.exports import (
     made_outside,
     methods,
     named_outside,
+    setters,
     special_methods,
     told_apart,
     written_params,
@@ -24,7 +25,7 @@ from typethon.codegen.extension import (
 )
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
-from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF
+from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
 from typethon.middle.types import ClassT, DictT, IterT, ListT, Mode, Type, diverges, show
 
 EXIT = "self, exc_type: object, exc_value: object, traceback: object"
@@ -84,21 +85,33 @@ def init_signature(func: Func) -> str:
     return declared(f"def __init__({', '.join(['self', *parameters(params)])}) -> None", params, "    ")
 
 
-def calls(init: Func | None, special: list[Func], plain: list[Func]) -> list[str]:
+def setter_signature(func: Func) -> str:
+    name, params = func.name.rpartition(SETTER)[2], func.params[1:]
+    head = f"def {name}({', '.join(['self', *parameters(params)])}) -> None"
+    return f"    @{name}.setter\n{declared(head, params, '    ')}"
+
+
+def plain_signatures(plain: list[Func], assigned: dict[str, Func]) -> list[str]:
+    each = [(signature(f, "    "), assigned.get(f.name.rpartition(".")[2])) for f in plain]
+    return [text for shown, put in each for text in (shown, *([setter_signature(put)] if put else []))]
+
+
+def calls(init: Func | None, special: list[Func], plain: list[str]) -> list[str]:
     first = [init_signature(init)] if init else []
-    return [*first, *map(special_signature, special), *(signature(f, "    ") for f in plain)]
+    return [*first, *map(special_signature, special), *plain]
 
 
 def class_stub(prog: Program, t: ClassT) -> str:
     special = list(special_methods(prog, t).values())
-    return dataclass_source(prog, t, lambda _: "...", calls(initializer(prog, t), special, methods(prog, t)))
+    plain = plain_signatures(methods(prog, t), setters(prog, t))
+    return dataclass_source(prog, t, lambda _: "...", calls(initializer(prog, t), special, plain))
 
 
 def exception_body(thrown: ThrownClass) -> list[str]:
     fields = [f"    {name}: {show(t)}" for name, t in thrown.fields.items()]
     special = [f for f in thrown.methods if f.name.rpartition(".")[2].startswith("__")]
     plain = [f for f in thrown.methods if f not in special]
-    return class_body(fields, calls(thrown.init, special, plain))
+    return class_body(fields, calls(thrown.init, special, plain_signatures(plain, thrown.setters)))
 
 
 def shown_exceptions(prog: Program) -> list[str]:

@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, delete
 from typethon.middle.function_names import INIT
 from typethon.middle.library import Twins
 from typethon.middle.program import Destructure, Func, Once, Rewrite, Var
-from typethon.middle.special import BINARY, UPDATING
+from typethon.middle.special import BINARY, SETTER, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
     FLOAT,
@@ -86,7 +86,6 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.turned_rows import named_columns
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
 from typethon.typeck.variables import named_variable, variable
-from typethon.validate.markers import SETTER
 from typethon.validate.syntax import index_names, stored_roots
 
 DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)

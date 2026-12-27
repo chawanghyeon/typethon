@@ -9,7 +9,7 @@ from typethon.lowering.lowered import Lowered
 from typethon.middle.function_names import INIT, LOCALS, field_local, public
 from typethon.middle.library import QUALIFIER
 from typethon.middle.program import Class, Definitions, FnDef, Fresh, Func, Program, completion
-from typethon.middle.special import ENTERING, SPECIAL
+from typethon.middle.special import ENTERING, SETTER, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
     Resolved,
@@ -80,7 +80,7 @@ T = TypeVar("T")
 def offered(func: Func) -> bool:
     name = func.name.rpartition(".")[2]
     sibling = completion(func.node) is not None and QUALIFIER in name.strip("_")
-    return (public(func.name) and not sibling) or name in ENTERING
+    return (public(func.name) and not sibling) or name in ENTERING or name.startswith(SETTER)
 
 
 def read_in_place(cx: FnCtxt, func: Func) -> bool:

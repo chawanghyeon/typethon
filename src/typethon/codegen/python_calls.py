@@ -1,6 +1,6 @@
 import ast
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
@@ -20,7 +20,7 @@ from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
-from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF
+from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
 from typethon.middle.types import (
     JSON_TWIN,
     JSONV,
@@ -271,14 +271,29 @@ def getter_function(func: Func) -> str:
     )
 
 
+def assigner(func: Func) -> str:
+    return f"tt_py_assign_{c_function(func.name)}"
+
+
+def assigner_function(func: Func) -> str:
+    owner, _, name = func.name.rpartition(".")
+    return (
+        f"static int {assigner(func)}(PyObject *self, PyObject *value, void *c) {{ "
+        f'if (!value) return tt_py_no_deleter("{owner}", "{name.removeprefix(SETTER)}"); '
+        f"return tt_py_stored({python_name(func)}(self, &value, 1, NULL)); }}"
+    )
+
+
 def doc_text(written: str | None) -> str:
     doc = python_doc(written)
     return "NULL" if doc is None else c_string(doc)[0]
 
 
-def getter_row(func: Func) -> str:
+def getter_row(func: Func, setters: Mapping[str, Func]) -> str:
     doc = doc_text(written_doc(func.node))
-    return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, {doc}, NULL}},'
+    name = func.name.rpartition(".")[2]
+    put = assigner(setters[name]) if name in setters else "NULL"
+    return f'{{"{name}", {getter(func)}, {put}, {doc}, NULL}},'
 
 
 def class_constants(funcs: list[Func], type_: str) -> str:
@@ -349,7 +364,8 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
     ]
     watched = watching(func, held, uses)
-    converted, undo = arguments(func.name, func.params, held, entry.fail, watched)
+    label = func.name.replace(SETTER, "")
+    converted, undo = arguments(label, func.params, held, entry.fail, watched)
     taken, given = uses.around([func.name])
     waiting = awaited_first(func.params, held, taken, entry.fail)
     args = ", ".join(
@@ -370,7 +386,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     ]
     lines = [
         iterator.declared(given, uses.visits) + entry.head if iterator else entry.head,
-        *binding(func.name, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
+        *binding(label, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
         *waiting,

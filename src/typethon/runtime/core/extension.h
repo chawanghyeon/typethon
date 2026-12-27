@@ -369,6 +369,11 @@ static int tt_py_undeletable(PyObject *value) {
     return 0;
 }
 
+static int tt_py_no_deleter(const char *owner, const char *name) {
+    PyErr_Format(PyExc_AttributeError, "property '%s' of '%s' object has no deleter", name, owner);
+    return -1;
+}
+
 static PyObject *tt_py_render(PyObject *o, void (*show)(PyObject *)) {
     if (!tt_py_borrow((tt_py_object *)o, false)) return NULL;
     tt_text text = {0};

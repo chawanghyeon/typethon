@@ -14,6 +14,7 @@ from typethon.codegen.exports import (
     methods,
     named_outside,
     plain_value,
+    setters,
     shown_fields,
 )
 from typethon.codegen.headers import EXTENSION, CProgram, header
@@ -23,6 +24,8 @@ from typethon.codegen.outside_objects import makers, makers_source
 from typethon.codegen.python_calls import (
     Entry,
     arguments,
+    assigner,
+    assigner_function,
     binding,
     bound_by_dict,
     class_constants,
@@ -300,14 +303,14 @@ def constructor(cls: Class, t: ClassT, head: str) -> str:
     )
 
 
-def accessors(t: ClassT, name: str, ft: Type, frozen: bool) -> list[str]:
+def accessors(t: ClassT, name: str, ft: Type, stored: bool) -> list[str]:
     m, field = mangle(t), f"{value_of(t, 'self')}.f_{name}"
     getter = (
         f"static PyObject *tt_py_get_{m}_{name}(PyObject *self, void *c) {{ tt_py_object *b = (tt_py_object *)self; "
         f"if (!tt_py_borrow(b, false)) return NULL; PyObject *r = {to_python(ft, '&' + field)}; "
         "tt_py_release(b); return r; }"
     )
-    if frozen:
+    if not stored:
         return [getter]
     replaced = dropped([(ft, "&old")])
     kept = f"{ctype(ft)} old = {field}; " if replaced else ""
@@ -326,8 +329,7 @@ def constructed(init: Func, body: Body, m: str, uses: ModuleUses) -> str:
     return wrapper(init, body, uses, Entry(head, bound_by_dict(0)))
 
 
-def field_row(m: str, name: str, frozen: bool) -> str:
-    setter = "NULL" if frozen else f"tt_py_set_{m}_{name}"
+def field_row(m: str, name: str, setter: str) -> str:
     return f'{{"{name}", tt_py_get_{m}_{name}, {setter}, NULL, NULL}},'
 
 
@@ -340,6 +342,15 @@ class PythonClass:
         self.collected = uses.visits.holds(t)
         self.getters = [f for f in methods(prog, t) if f.decorator == "property"]
         self.calls = [f for f in methods(prog, t) if f not in self.getters]
+        self.setters = setters(prog, t)
+
+    def stored(self, name: str) -> bool:
+        return not self.described.frozen and name not in self.setters
+
+    def setter(self, name: str) -> str:
+        if name in self.setters:
+            return assigner(self.setters[name])
+        return f"tt_py_set_{self.name}_{name}" if self.stored(name) else "NULL"
 
     def constructors(self) -> list[str]:
         params = "PyObject *args, PyObject *kw"
@@ -394,16 +405,19 @@ class PythonClass:
         return [*reach_function(m, seen), cleared] if self.collected else []
 
     def source(self) -> str:
-        m, fields, frozen = self.name, shown_fields(self.described), self.described.frozen
+        m, fields = self.name, shown_fields(self.described)
         reduced = [] if "__reduce__" in self.slots.funcs else [self.reduced()]
-        rows = [*(field_row(m, n, frozen) for n in fields), *map(getter_row, self.getters)]
+        rows = [field_row(m, n, self.setter(n)) for n in fields]
+        rows += [getter_row(f, self.setters) for f in self.getters]
+        plain = [*self.getters, *self.calls, *self.setters.values()]
         return "\n".join(
             [
                 *self.constructors(),
-                *(line for name, ft in fields.items() for line in accessors(self.type, name, ft, frozen)),
-                *(wrapper(f, self.bodies[f.name], self.uses) for f in [*self.getters, *self.calls]),
+                *(line for n, ft in fields.items() for line in accessors(self.type, n, ft, self.stored(n))),
+                *(wrapper(f, self.bodies[f.name], self.uses) for f in plain),
                 *self.slots.wrappers,
                 *map(getter_function, self.getters),
+                *map(assigner_function, self.setters.values()),
                 *self.slots.functions.values(),
                 *reduced,
                 f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(self.rows())} {{NULL, NULL, 0, NULL}}}};",

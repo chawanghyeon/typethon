@@ -5,6 +5,7 @@ from typethon.codegen.exports import ThrownClass, written_params
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.outside_objects import made_of
 from typethon.codegen.python_calls import (
+    assigner_function,
     called_by_name,
     class_constants,
     getter_function,
@@ -116,16 +117,18 @@ def raised_class(c: ThrownClass, bodies: dict[str, Body], uses: ModuleUses) -> l
     getters = [f for f in c.methods if f.decorator == "property"]
     rows = [special_row(f) for f in c.methods if f not in getters]
     rows += [initializer_row(c.init)] if c.init else []
+    called = [*c.methods, *c.setters.values()]
     return [
         filler(c),
         *([reader(c)] if c.whole else []),
         catcher(c),
         raiser(c, uses),
         *(initializing(c, c.init, bodies[c.init.name], uses) if c.init else []),
-        *(wrapper(f, bodies[f.name], uses, replace(special_entry(f), by_value=True)) for f in c.methods),
+        *(wrapper(f, bodies[f.name], uses, replace(special_entry(f), by_value=True)) for f in called),
         *map(getter_function, getters),
+        *map(assigner_function, c.setters.values()),
         f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(rows)} {{NULL, NULL, 0, NULL}}}};",
-        f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(map(getter_row, getters))} "
+        f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(getter_row(f, c.setters) for f in getters)} "
         "{NULL, NULL, NULL, NULL, NULL}};",
     ]
 
