@@ -14,7 +14,7 @@ from typethon.middle.library import Libraries
 from typethon.resolve.decided import Place, decide, refuses_to_load
 from typethon.resolve.file_names import SCRIPT
 from typethon.resolve.package_reads import Location, key_of, package_of
-from typethon.resolve.quiet_files import Import, QuietFile
+from typethon.resolve.quiet_files import Import, QuietFile, Reach
 from typethon.syntax.astutil import keep_written
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.imports import Imported, imported_by, imports_in
@@ -170,5 +170,9 @@ class Loads:
 
         if tree is None:
             return False
-        file = QuietFile(tree, self.libraries, calm, strict=True)
+
+        def is_value(i: Imported, called: bool) -> bool:
+            return not called and not self.is_function(package, i)
+
+        file = QuietFile(tree, self.libraries, Reach(True, calm, partial(self.files.finds, package), is_value))
         return all(is_main_guard(s) or file.is_quiet(s) for s in tree.body)

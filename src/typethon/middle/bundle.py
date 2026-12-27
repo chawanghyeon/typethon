@@ -50,6 +50,7 @@ class Bundle:
     homes: dict[str, str] = field(default_factory=dict)
     nodes: dict[str, ast.stmt] = field(default_factory=dict)
     strict: bool = False
+    changed: set[str] = field(default_factory=set)
     idle: frozenset[str] = frozenset()
     starts: dict[str, Start] = field(default_factory=dict)
     given: dict[str, set[str]] = field(default_factory=dict)

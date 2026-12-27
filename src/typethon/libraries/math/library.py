@@ -19,5 +19,6 @@ LIBRARY = Library(
         "math.inf": math.inf,
         "math.nan": math.nan,
     },
+    pure=tuple(f"math.{name}" for name in NAMES),
     refused={"math.gamma": Refusal(GAMMA), "math.lgamma": Refusal(GAMMA)},
 )

@@ -3,13 +3,14 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import suppress
+from dataclasses import dataclass
 
 from typethon.middle.library import Libraries
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.calls import calls_within
 from typethon.syntax.declarations import classes_by_name, functions_by_name
 from typethon.syntax.expressions import dotted_name, string_literal
-from typethon.syntax.imports import imported_by
+from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.names import is_dunder, is_store, names_within
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.statements import assigned_name, assigned_targets, assigned_value, bare_constant
@@ -26,6 +27,13 @@ PURE_CALLS = {
 PURE_METHODS = {
     *(f"{TEXT}.{method}" for method in dir(str)),
     *(f"{TABLE}.{method}" for method in ("copy", "fromkeys", "get", "items", "keys", "values")),
+    *(f"list.{method}" for method in ("copy", "count", "index")),
+    *("set.copy", "set.union", "set.difference", "set.intersection"),
+}
+CHANGES = {
+    *(f"list.{method}" for method in ("append", "clear", "extend", "insert", "reverse", "sort")),
+    *(f"{TABLE}.{method}" for method in ("clear", "setdefault", "update")),
+    *(f"set.{method}" for method in ("add", "clear", "discard", "update")),
 }
 NUMBERS = {"abs", "float", "int", "len", "max", "min", "ord", "round", "sum"}
 FORMS = {"dict", "frozenset", "list", "set", "tuple", "type"}
@@ -59,10 +67,19 @@ def held_in_loops(tree: ast.Module) -> set[str]:
     return {n.id for loop in loops for n in names_within(loop.target)}
 
 
+@dataclass(frozen=True)
+class Reach:
+    strict: bool
+    imports: Callable[[Import], bool]
+    in_project: Callable[[Imported], bool]
+    elsewhere: Callable[[Imported, bool], bool]
+
+
 class QuietFile:
-    def __init__(self, tree: ast.Module, libraries: Libraries, imports: Callable[[Import], bool], strict: bool) -> None:
-        self.strict = strict
-        self.imports = imports
+    def __init__(self, tree: ast.Module, libraries: Libraries, reach: Reach) -> None:
+        self.strict, self.imports, self.elsewhere = reach.strict, reach.imports, reach.elsewhere
+        found = [i for n in walk(tree) for i in imported_by(n)]
+        self.projects = {i.local: i for i in found if not i.whole and reach.in_project(i)}
         self.pure = PURE_CALLS | PURE_METHODS | libraries.pure
         self.outside = libraries.outside
         self.given = {i.local: i.bound for n in walk(tree) for i in imported_by(n)}
@@ -98,6 +115,8 @@ class QuietFile:
             return TEXT
         if isinstance(e, ast.Dict | ast.DictComp):
             return TABLE
+        if isinstance(e, ast.List | ast.ListComp | ast.Set | ast.SetComp):
+            return "list" if isinstance(e, ast.List | ast.ListComp) else "set"
         if isinstance(e, ast.Name):
             return self.kinds.get(e.id)
         if isinstance(e, ast.Call):
@@ -129,13 +148,20 @@ class QuietFile:
         plain = bases <= PLAIN_BASES | self.own.keys()
         return plain and self.names(node.bases) and all(self.block(f.body) for f in special)
 
+    def gives(self, name: str, called: bool) -> bool:
+        if name in self.own:
+            return self.runs_quietly(name)
+        return self.elsewhere(self.projects[name], called) if name in self.projects else not called
+
     def names(self, parts: Iterable[ast.AST]) -> bool:
-        return all(self.runs_quietly(n.id) for part in parts for n in names_within(part) if n.id in self.own)
+        return all(self.gives(n.id, called=False) for part in parts for n in names_within(part))
 
     def call(self, call: ast.Call) -> bool:
         if not self.names([call]):
             return False
         path = self.path(call.func)
+        if isinstance(call.func, ast.Name) and call.func.id in self.projects:
+            return self.gives(call.func.id, called=True)
         if path in self.own or (path is not None and self.is_pure(path)):
             return True
         func = call.func
@@ -178,7 +204,10 @@ class QuietFile:
         return self.outside.isdisjoint(read) and all(map(self.call, calls_run(e)))
 
     def stores(self, targets: list[ast.expr]) -> bool:
-        return not any(n.id in self.given for target in targets for n in names_within(target))
+        own = not any(n.id in self.given for target in targets for n in names_within(target))
+        return own and all(
+            map(self.value, [part for target in targets for part in children(target) if isinstance(part, ast.expr)])
+        )
 
     def remember(self, node: ast.Assign | ast.AnnAssign) -> None:
         name, value = assigned_name(node), assigned_value(node)
@@ -187,6 +216,21 @@ class QuietFile:
         kind = self.kind(value)
         if kind is not None:
             self.kinds[name] = kind
+
+    def stmt_Expr(self, node: ast.Expr) -> bool:
+        call = node.value
+        if bare_constant(node) or not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            return bare_constant(node) or self.value(call)
+        owner, method = call.func.value, call.func.attr
+        held = isinstance(owner, ast.Name) and f"{self.kinds.get(owner.id)}.{method}" in CHANGES
+        given = [*call.args, *(kw.value for kw in call.keywords)]
+        return self.value(call) or (held and self.names(given) and all(map(self.value, given)))
+
+    def stmt_Assert(self, node: ast.Assert) -> bool:
+        return not self.strict and self.value(node.test) and self.value(node.msg)
+
+    def stmt_Delete(self, node: ast.Delete) -> bool:
+        return not self.strict and self.stores(node.targets)
 
     def stmt_Other(self, node: ast.stmt) -> bool:
         return isinstance(node, ast.Pass) or bare_constant(node)

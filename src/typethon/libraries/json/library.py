@@ -73,6 +73,7 @@ def add_json(tree: ast.Module, expansion: Expansion) -> None:
 
 LIBRARY = Library(
     "json",
+    pure=("json.dumps",),
     natives={
         **{f"json_{name}": (Native(taken, ret, f"tt_tree_{c}", (TREE,)),) for name, (taken, ret, c) in TREE_OF.items()},
     },

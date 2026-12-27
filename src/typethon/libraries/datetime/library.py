@@ -27,7 +27,7 @@ DATETIME = Library(
         Header(TEXT, needs=(RECORDS,)),
         Header("json/datetime_json.h", needs=(TEXT, "json/validate.h"), late=True),
     ),
-    pure=("timedelta", "datetime.timedelta"),
+    pure=tuple(f"datetime.{name}" for name in ("date", "datetime", "time", "timedelta", "timezone")),
 )
 ZONES = Library(
     name="zoneinfo",

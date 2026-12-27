@@ -592,6 +592,14 @@ class Summaries:
             changed = isinstance(node.rvalue, Ref) and node.rvalue.kind is RefKind.MUT and node.place.local not in lent
             (effect.writes if changed else effect.reads).add(shared[source.local])
 
+    def changed_from(self, body: Body) -> Iterator[tuple[str, int | None]]:
+        touch = self.touching(body)
+        for node in nodes(body):
+            effect = self.union(self.callees(body, node))
+            effect.writes |= set(self.lent_changed(body, node))
+            touch(node, effect)
+            yield from ((name, span_of_node(node).file) for name in effect.writes)
+
     def called(self, body: Body) -> set[str]:
         return {name for node in nodes(body) for name in self.callees(body, node)}
 

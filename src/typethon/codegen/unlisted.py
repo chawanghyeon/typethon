@@ -1,3 +1,4 @@
+import ast
 from collections.abc import Iterator
 
 from typethon.codegen.exports import Crossing
@@ -17,16 +18,29 @@ def written_apart(prog: Program, bodies: list[Body], crossing: Crossing) -> Iter
     for name in [*prog.exceptions, *(t.name for t in crossing.classes), *records]:
         yield name, CLASS
     if any(map(starts, prog.funcs)):
-        for name in sorted(Summaries(prog, bodies).changed):
+        for name in sorted(changed_apart(prog, bodies)):
             yield name, VALUE
 
 
+def built_at(prog: Program) -> dict[str, ast.stmt]:
+    begun = [node for name, func in prog.funcs.items() if starts(name) for node in func.node.body]
+    return {name: node for node in reversed(begun) for name in prog.bindings.targets(node)} | prog.bundle.nodes
+
+
+def changed_apart(prog: Program, bodies: list[Body]) -> set[str]:
+    summaries, built = Summaries(prog, bodies), built_at(prog)
+    tags = {name: vars(node).get("file") for name, node in built.items()}
+    begun = [change for body in bodies if starts(body.name) for change in summaries.changed_from(body)]
+    elsewhere = {name for name, file in begun if None not in (file, tags.get(name)) and file != tags[name]}
+    return summaries.changed | prog.bundle.changed | elsewhere
+
+
 def check_unlisted(prog: Program, bodies: list[Body], crossing: Crossing, errors: Diagnostics) -> None:
-    bundle, told = prog.bundle, set[str]()
+    bundle, told, built = prog.bundle, set[str](), built_at(prog)
     if not bundle.strict or all(file.listed for file in bundle.files.values()):
         return
     for name, reason in written_apart(prog, bodies, crossing):
-        node = prog.classes[name].node if name in prog.classes else bundle.nodes.get(name)
+        node = prog.classes[name].node if name in prog.classes else built.get(name)
         home = bundle.files.get("" if node is None else bundle.tagged(node))
         if node is not None and home is not None and not home.listed and home.name not in told:
             told.add(home.name)

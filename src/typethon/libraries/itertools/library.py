@@ -61,6 +61,7 @@ LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     since={"batched": (3, 12)},
+    pure=tuple(f"{MODULE}.{name}" for name in ("accumulate", "chain", "product", "repeat")),
     only_as={"tee": TEE_ONLY},
     overloads={
         "islice": (("islice_range", lambda c: len(c.args) >= 3),),

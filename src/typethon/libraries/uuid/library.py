@@ -53,6 +53,7 @@ LIBRARY = Library(
     names=frozenset(("UUID", "uuid4", "uuid5", *NAMESPACES)),
     types=(UUID,),
     unchanging=("UUID",),
+    pure=("uuid.UUID",),
     functions={"UUID": make, "uuid4": uuid4, "uuid5": uuid5},
     type_headers={UUID: ("numbers/uuid.h",)},
     headers=(

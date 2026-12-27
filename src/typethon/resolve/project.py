@@ -32,7 +32,7 @@ from typethon.resolve.package_files import Folders, write_package_files
 from typethon.resolve.package_reads import Location, PackageReads, key_of, package_of
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
-from typethon.resolve.quiet_files import QuietFile
+from typethon.resolve.quiet_files import QuietFile, Reach
 from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_names
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import definition_names
@@ -147,6 +147,7 @@ class Loader:
         self.serves = False
         self.enters = False
         self.units: dict[str, Unit] = {}
+        self.quiet_files: dict[str, QuietFile] = {}
         self.order: list[Unit] = []
         self.found: dict[str, Location | None] = {}
         self.listings: dict[Path, set[str]] = {}
@@ -587,10 +588,30 @@ class Loader:
             found.append(lambda: validate_annotation_order(unit.tree, self.errors, unit.file))
         return found
 
+    def running(self) -> set[str]:
+        begun = self.origin.listed if self.joining else [unit.key for unit in self.order if unit.root]
+        return set(reached(list(begun), self.edges))
+
+    def quiet_file(self, unit: Unit) -> QuietFile:
+        if unit.key not in self.quiet_files:
+            reach = Reach(False, lambda _: True, partial(self.is_ours, unit), partial(self.gives_quietly, unit))
+            self.quiet_files[unit.key] = QuietFile(unit.tree, self.libraries, reach)
+        return self.quiet_files[unit.key]
+
+    def is_ours(self, unit: Unit, i: Imported) -> bool:
+        return i.local in unit.namespace
+
+    def gives_quietly(self, unit: Unit, i: Imported, called: bool) -> bool:
+        key, name = unit.namespace[i.local].target()
+        if name is None:
+            return not called
+        file = self.quiet_file(self.units[key])
+        return file.runs_quietly(name) if name in file.own else not called
+
     def runs_once(self, unit: Unit) -> None:
-        if not self.origin.listed or unit.root or unit.key in self.origin.listed:
+        if not self.origin.listed or unit.root or unit.key in self.origin.listed or unit.key not in self.running():
             return
-        file = QuietFile(unit.tree, self.libraries, lambda _: True, strict=False)
+        file = self.quiet_file(unit)
         shown = next((s for s in unit.tree.body if not (is_main_guard(s) or file.is_quiet(s))), None)
         if shown is not None:
             message = "this line would run twice: once as Python loads this file, and once in the compiled module"
@@ -673,8 +694,10 @@ class Loader:
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}
         nodes = {new: self.units[key].nodes[name] for (key, name), new in internal.items()}
+        stated = [(unit.key, n) for unit in self.order for n in walk(unit.tree) if isinstance(n, ast.Global)]
+        changed = {internal[key, name] for key, n in stated for name in n.names if (key, name) in internal}
         run = set(reached([unit.key for unit in self.shown(root)], self.edges))
-        return Bundle(files, homes, nodes, bool(self.origin.listed), idle=frozenset(self.units.keys() - run))
+        return Bundle(files, homes, nodes, bool(self.origin.listed), changed, idle=frozenset(self.units.keys() - run))
 
     def edges(self, key: str) -> list[str]:
         return [*(k for k in folders_above(key) if k in self.units), *(name for _, name in self.units[key].imports)]

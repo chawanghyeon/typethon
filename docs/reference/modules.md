@@ -155,7 +155,7 @@ thread loads a file that this module needs. An import inside a function does not
 
 A project file that a listed module imports and that is not listed itself stays a Python file, and the compiled module holds a
 copy of it. That is fine for functions and constants. Where the two copies would differ, the build stops and asks to list the file:
-a class or named tuple that Python can meet, an exception, a value that a function changes, and a top-level statement that shows something or reads the clock, the
+a class or named tuple that Python can meet, an exception, a value that a function or another file changes, the results that a `@cache` function keeps, and a top-level statement that shows something or reads the clock, the
 environment or a file. `__init__.py` cannot be listed.
 `typethon build --module` knows no list, so it checks none of this: the files it joins are copies.
 

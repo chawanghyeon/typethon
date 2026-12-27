@@ -323,6 +323,56 @@ def test_a_file_of_which_python_would_have_another_copy_is_to_be_listed(
     assert told(f"from pkg.{taken}\n\n\ndef run() -> None:\n    {body}\n") == wanted
 
 
+HELD = {
+    "changed by the top level of another file": (
+        "NAMES: list[str] = []",
+        "from pkg.held import NAMES\n\nNAMES.append('a')\n\n\ndef run() -> int:\n    return len(NAMES)\n",
+        VALUE,
+    ),
+    "class attribute": (
+        "class Made:\n    count: int = 0\n\n\ndef add() -> int:\n    Made.count += 1\n    return Made.count",
+        "from pkg.held import add\n\n\ndef run() -> int:\n    return add()\n",
+        VALUE,
+    ),
+    "generic function": (
+        "from typing import TypeVar\n\nT = TypeVar('T')\nSEEN: list[str] = []\n\n\n"
+        "def note(x: T) -> T:\n    global SEEN\n    SEEN.append('x')\n    return x\n\n\n"
+        "def seen() -> int:\n    return len(SEEN)",
+        "from pkg.held import seen\n\n\ndef run() -> int:\n    return seen()\n",
+        VALUE,
+    ),
+    "call in a target": (
+        "def key(n: int) -> int:\n    print(n)\n    return n\n\n\nTABLE = {1: 1}\nTABLE[key(1)] = 2",
+        "from pkg.held import TABLE\n\n\ndef run() -> int:\n    return TABLE[1]\n",
+        TWICE,
+    ),
+    "function of another file": (
+        "from pkg.loud import three\n\nTHREE = three()",
+        "from pkg.held import THREE\n\n\ndef run() -> int:\n    return THREE\n",
+        None,
+    ),
+}
+
+
+@pytest.mark.parametrize("given", HELD.values(), ids=HELD.keys())
+def test_a_file_that_would_have_two_states_is_to_be_listed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    given: tuple[str, str, str | None],
+) -> None:
+    held, fast, what = given
+    quiet = "def three() -> int:\n    return 3\n"
+    files = {**COPIED, "src/pkg/loud.py": quiet, "src/pkg/held.py": f"{held}\n", "src/pkg/fast.py": fast}
+    entered(tmp_path, monkeypatch, project(files, ["pkg/fast.py"]))
+    if what is None:
+        backend.build_wheel(str(tmp_path / "dist"))
+        return
+    with pytest.raises(CompileError):
+        backend.build_wheel(str(tmp_path / "dist"))
+    assert capsys.readouterr().err.startswith(f"error[invalid-import]: {what}\n --> src/pkg/held.py:")
+
+
 def test_a_name_taken_from_the_package_joins_it(told: Callable[[str], str]) -> None:
     err = told("import pkg\n\n\ndef get() -> str:\n    return pkg.VERSION\n")
     assert TWICE in err
