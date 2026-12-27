@@ -248,6 +248,13 @@ def inner_functions(scope: Scope) -> list[Scope]:
     return [f for c in scope.children for f in ([c] if isinstance(c.node, Function) else inner_functions(c))]
 
 
+def visit_item(node: Comprehension, visitor: Transformer) -> None:
+    if isinstance(node, ast.DictComp):
+        node.key, node.value = visitor.visit(node.key), visitor.visit(node.value)
+    else:
+        node.elt = visitor.visit(node.elt)
+
+
 class ComprehensionScopes(Transformer, ABC):
     @abstractmethod
     def enter(self, node: Comprehension) -> None: ...
@@ -262,10 +269,7 @@ class ComprehensionScopes(Transformer, ABC):
         for k, g in enumerate(node.generators):
             g.iter = self.visit(g.iter) if k else g.iter
             g.ifs = [self.visit(i) for i in g.ifs]
-        if isinstance(node, ast.DictComp):
-            node.key, node.value = self.visit(node.key), self.visit(node.value)
-        else:
-            node.elt = self.visit(node.elt)
+        visit_item(node, self)
         self.leave()
         return node
 

@@ -22,9 +22,8 @@ from typethon.syntax.new_nodes import (
     whole,
     yielding_item,
 )
-from typethon.syntax.scopes import comprehension_targets
 from typethon.syntax.statements import caught_classes
-from typethon.syntax.substitution import renamed
+from typethon.syntax.substitution import own_targets
 from typethon.syntax.walk import Transformer, copied, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
@@ -318,12 +317,7 @@ class YieldedLoops(Transformer):
         return self.loop(generator, [yielding_item(whole(loads, source), source)])
 
     def apart(self, source: ast.GeneratorExp) -> ast.GeneratorExp:
-        first = source.generators[0].iter
-        for name in comprehension_targets(source):
-            other = renamed(name, f"$v{self.fresh()}")
-            source.elt = other.visit(source.elt)
-            source.generators = [other.visit(generator) for generator in source.generators]
-        source.generators[0].iter = first
+        own_targets(source, self.fresh)
         return source
 
     def nested(self, source: ast.GeneratorExp) -> ast.stmt:

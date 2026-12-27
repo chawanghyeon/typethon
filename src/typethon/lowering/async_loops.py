@@ -10,6 +10,7 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.names import is_store, stored_attributes
 from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded
 from typethon.syntax.statements import is_block, replaced_in
+from typethon.syntax.substitution import own_targets
 from typethon.syntax.walk import Transformer, children, walk
 from typethon.validate.function_rules import declared_global
 
@@ -177,6 +178,7 @@ class AsyncLoops(Transformer):
                 node.value = swapped(node.value, e, loaded(kept, e))
             before.clear()
             name = f"$ac{self.fresh()}"
+            own_targets(comp, self.fresh)
             steps = replaced_in([comprehension_steps(comp, name)], self)
             out += [assigning(name, empty_value(comp), comp), *steps]
             node.value = swapped(node.value, comp, loaded(name, comp))

@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from typethon.syntax.astutil import placed
 from typethon.syntax.scopes import (
@@ -11,6 +11,7 @@ from typethon.syntax.scopes import (
     names_module,
     parameter_names,
     scope_table,
+    visit_item,
 )
 from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import copied
@@ -66,3 +67,12 @@ class Replaced(ComprehensionScopes):
 
 def renamed(old: str, new: str) -> Replaced:
     return Replaced({old: ast.Name(new, ast.Load())})
+
+
+def own_targets(e: Comprehension, fresh: Callable[[], str]) -> None:
+    written = sorted(name for name in comprehension_targets(e) if "$" not in name[1:])
+    other = Replaced({name: ast.Name(f"$v{fresh()}", ast.Load()) for name in written})
+    source, e.generators[0].iter = e.generators[0].iter, ast.Constant(None)
+    e.generators = [other.visit(generator) for generator in e.generators]
+    e.generators[0].iter = source
+    visit_item(e, other)
