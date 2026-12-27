@@ -101,19 +101,23 @@ static void tt_os_makedirs(tt_str *name, int mode, bool exist_ok, int line) {
     if (!c) return;
     int64_t end = name->len;
     int err = 0;
+    bool fresh = false;
     while (end > 1 && c[end - 1] == '/') end--;
     for (int64_t i = 1; i < end && !err; i++) {
         if (c[i] != '/' || c[i - 1] == '/') continue;
         c[i] = 0;
         struct stat st;
-        if (stat(c, &st) != 0 && mkdir(c, 0777) != 0 && errno != EEXIST) {
+        bool missing = stat(c, &st) != 0;
+        fresh = fresh || missing;
+        if (missing && mkdir(c, 0777) != 0 && errno != EEXIST) {
             err = errno;
             tt_str prefix = tt_str_view(c, i);
             tt_raise_os(err, &prefix, line);
         }
         c[i] = '/';
     }
-    if (!err && mkdir(c, mode) != 0) {
+    bool done = fresh && c[end - 1] == '.' && c[end - 2] == '/';
+    if (!err && !done && mkdir(c, mode) != 0) {
         err = errno;
         if (!exist_ok || !tt_path_stat(name, S_IFDIR)) tt_raise_os(err, name, line);
     }
