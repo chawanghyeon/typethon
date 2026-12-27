@@ -1,0 +1,29 @@
+error[optional-value]: this value is str | None
+  --> read_after_change.py:19:12
+   |
+19 |     return conn.start() + conn.banner
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+error[optional-value]: this value is int | None
+  --> read_after_change.py:23:20
+   |
+23 |     return 0 < n < conn.limit
+   |                    ^^^^^^^^^^
+   = help: check `is not None` first
+
+error[optional-value]: this value is str | None
+  --> read_after_change.py:27:12
+   |
+27 |     return str(n) + conn.banner
+   |            ^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types int and Any
+  --> read_after_change.py:40:11
+   |
+40 |     print(advance(state) + state["pos"])
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as `int(state['pos'])`, which also takes a text or a fraction, where Python may raise (unsafe fix)
+
+4 errors

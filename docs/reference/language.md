@@ -577,8 +577,9 @@ if __name__ == "__main__":
   as do a slice `x["k"][:3]`, `a, b = x["pair"]`, `for a, b in x["pairs"]`, `x["k"] is True`, `dict(x)` and a format spec
   `f"{x['k']:>8}"`. `int(x["n"])`, `float(x["n"])` and `str(x["n"])` convert one.
 - Computing with one is an error. Where the operation tells the type, as `x["name"].lower()` does, the fix writes
-  `name: str = x["name"]` on the line before. Where no line can stand before, as in the test of a comprehension or an `elif`, it
-  writes `float(row["price"])`, `int(...)` or `str(...)` around the read, if the value beside it or the dicts the function
+  `name: str = x["name"]` on the line before. Where no line can stand before, as in the test of a comprehension or an `elif`
+  or after a call in the same statement that may change `x`, it writes
+  `float(row["price"])`, `int(...)` or `str(...)` around the read, if the value beside it or the dicts the function
   puts in the list show the type. These also take a text or make one, so review them: they are unsafe fixes.
 - `isinstance(x, Mapping)`, `MutableMapping`, `Sequence`, `MutableSequence` and `Iterable` test for the builtin types that
   fit them, for an `Any` and for a value that may be a dict or a list. `print(type(x))` and `f"{type(x)}"` show the class

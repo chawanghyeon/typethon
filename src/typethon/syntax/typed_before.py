@@ -3,6 +3,7 @@ import keyword
 import re
 
 from typethon.syntax.astutil import source_text, tree_text
+from typethon.syntax.call_effects import Effects
 from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none, same_expression
 from typethon.syntax.names import untaken
@@ -17,7 +18,7 @@ from typethon.syntax.rebinding import (
     statement_at,
     taken_names,
 )
-from typethon.syntax.unconditional import always_read, held_before
+from typethon.syntax.unconditional import always_read, changed_first, held_before
 from typethon.syntax.walk import walk
 
 Placed = tuple[int, int, str]
@@ -87,13 +88,15 @@ def is_reused(function: ast.AST, name: str, written: str, e: ast.expr) -> bool:
     return bool(stored) and len(lines) == len(stored)
 
 
-def typed_already(path: list[Step], written: str, e: ast.expr) -> str | None:
-    step = path[-1]
+def typed_already(tree: ast.Module, path: list[Step], written: str, e: ast.expr) -> str | None:
+    step, effects = path[-1], Effects(tree, path[0].parent)
     for s in reversed(step.block[: step.index]):
         if not isinstance(s, ast.AnnAssign) or not isinstance(s.target, ast.Name):
             return None
         if is_same_line(s, s.target.id, written, e):
             return s.target.id
+        if effects.may_change([s], e):
+            return None
     return None
 
 
@@ -118,7 +121,9 @@ def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str
     if target is not None:
         maybe = " | None" if tested_for_none(function, target.id) and "None" not in written else ""
         return target.id, [(*end(target), f": {written}{maybe}")]
-    known = typed_already(path, written, e)
+    if changed_first(tree, e):
+        return None
+    known = typed_already(tree, path, written, e)
     found = held_before(source, e)
     if known is not None or found is None:
         return None if known is None else (known, [])
@@ -136,4 +141,6 @@ def same_reads(source: str, e: ast.expr) -> list[ast.expr]:
         return []
     parts = [n for part in (always_read(held) if any(blocks(held)) else [held]) for n in walk(part)]
     same = [n for n in parts if isinstance(n, ast.expr) and same_expression(n, e)]
-    return [n for n in same if stands_at(source, n, e) and isinstance(getattr(n, "ctx", ast.Load()), ast.Load)]
+    read = [n for n in same if stands_at(source, n, e) and isinstance(getattr(n, "ctx", ast.Load()), ast.Load)]
+    tree = ast.parse(source)
+    return [n for n in read if not changed_first(tree, n)]

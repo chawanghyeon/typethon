@@ -3,6 +3,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span
+from typethon.syntax.call_effects import Effects
 from typethon.syntax.names import names_within, stored_attributes
 from typethon.syntax.rebinding import Position, end, function_path, start
 from typethon.syntax.statements import assigned_target, assigned_value
@@ -40,6 +41,12 @@ def between(left: ast.expr, right: ast.expr, file: int | None) -> Span:
     return Span(*end(left), *start(right), file)
 
 
+def changed_between(effects: Effects, rest: list[ast.stmt], found: list[Later]) -> bool:
+    moved = {later.stmt for later in found}
+    kept = [(s, later) for later in found for s in rest[: rest.index(later.stmt)] if s not in moved]
+    return any(effects.may_change([s], later.value) for s, later in kept)
+
+
 def fields_first(source: str, place: Position, names: Collection[str], file: int | None) -> Fix | None:
     tree = ast.parse(source)
     path = function_path(tree, place)
@@ -52,6 +59,8 @@ def fields_first(source: str, place: Position, names: Collection[str], file: int
     fixed = all(not bound & {n.id for n in names_within(later.value)} for later in found)
     alone = all(stands_alone(later.stmt, block, lines[later.stmt.lineno - 1]) for later in [*found])
     if {later.field for later in found} != {*names} or len(found) != len({*names}) or not fixed or not alone:
+        return None
+    if changed_between(Effects(tree, method), rest, found):
         return None
     first, edits, moved = rest[0].lineno, list[Edit](), list[str]()
     for later in found:

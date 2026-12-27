@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.number` is first assigned after this statement, which uses the whole object
+ --> init_field_after_change.py:7:9
+  |
+7 |         self.announce(name)
+  |         ^^^^^^^^^^^^^^^^^^^
+  = help: make `announce` a `@staticmethod` (safe fix)
+
+1 error
