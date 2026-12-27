@@ -12,10 +12,11 @@ error[invalid-type-form]: `type[ValueError]` is a class kept as a value
    |                ^^^^^^^^^^^^^^^^
    = help: test the value where it is raised, and write one `raise ValueError(...)` for each class; a dict that only counts or looks up classes has `type(e).__name__` as its key
 
-error[unresolved-reference]: `ValueError` is not defined
+error[lent-function]: `ValueError` is kept as a value only where its type is written
   --> class_as_a_value_type.py:16:10
    |
 16 |     fail(ValueError)
    |          ^^^^^^^^^^
+   = help: call it, or test the value where it is raised, and write one `raise ValueError(...)` for each class; a dict that only counts or looks up classes has `type(e).__name__` as its key
 
 3 errors

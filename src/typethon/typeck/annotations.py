@@ -196,12 +196,13 @@ def varying(parts: list[ast.expr]) -> bool:
     return len(parts) == 2 and is_ellipsis(parts[1])
 
 
-def class_as_type(cx: FnCtxt, node: ast.Subscript) -> Fix:
-    made = source_text(node.slice)
-    if isinstance(node.slice, ast.Name) and cx.exceptions.holds(made):
-        raised = f"test the value where it is raised, and write one `raise {made}(...)` for each class"
-        return help_only(f"{raised}; a dict that only counts or looks up classes has `type(e).__name__` as its key")
-    return help_only(f"write `Callable[[...], {made}]` with the types `{made}(...)` takes, and pass the class itself")
+def kept_class(cx: FnCtxt, name: str) -> str:
+    if cx.exceptions.holds(name):
+        raised = f"test the value where it is raised, and write one `raise {name}(...)` for each class"
+        return f"{raised}; a dict that only counts or looks up classes has `type(e).__name__` as its key"
+    called = any(name in held for held in (cx.new_types, cx.record_nodes, cx.generic_classes))
+    passed = "a lambda that calls it" if called else "the class itself"
+    return f"write `Callable[[...], {name}]` with the types `{name}(...)` takes, and pass {passed}"
 
 
 def no_stored_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
@@ -211,7 +212,7 @@ def no_stored_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
         return error_at(node, Code.INVALID_TYPE_FORM, message, help_only(advice))
     if isinstance(node, ast.Subscript) and named(node.value, ("type",)):
         message = f"`{source_text(node)}` is a class kept as a value"
-        return error_at(node, Code.INVALID_TYPE_FORM, message, class_as_type(cx, node))
+        return error_at(node, Code.INVALID_TYPE_FORM, message, help_only(kept_class(cx, source_text(node.slice))))
     return None
 
 

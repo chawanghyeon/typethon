@@ -55,6 +55,7 @@ from typethon.syntax.calls import awaited_call, method_call
 from typethon.syntax.expressions import access_path, impure, int_literal, is_none
 from typethon.syntax.new_nodes import called_method, loaded, store_name
 from typethon.syntax.walk import Transformer, own_nodes
+from typethon.typeck.annotations import kept_class
 from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
@@ -68,7 +69,7 @@ from typethon.typeck.renames import called_in_place
 from typethon.typeck.state import FnCtxt, LaterValue, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
-from typethon.typeck.variables import known_missing, named_variable, not_type_var, require_known, visible
+from typethon.typeck.variables import known_missing, named_variable, names_value, not_type_var, require_known, visible
 from typethon.validate.builtin_names import BUILTINS, undefined
 
 CHANGED_IN_PLACE = {
@@ -211,6 +212,7 @@ def place_type(cx: FnCtxt, e: ast.expr) -> Type:
     return t
 
 
+KEPT = "`{name}` is kept as a value only where its type is written"
 CALLABLE = help_only("annotate where it goes, as `f: Callable[[str], int] = int` or `dict[str, Callable[[str], int]]`")
 
 
@@ -228,10 +230,12 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
                 raise CompileError()
         return narrowed_type(cx, e, var.type)
     not_type_var(cx, e)
-    if e.id in cx.funcs or e.id in cx.classes:
-        raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
-    if e.id in BUILTINS or cx.libraries.gives_function(e.id, cx.module.brought):
-        raise error_at(e, Code.LENT_FUNCTION, f"`{e.id}` is kept as a value only where its type is written", CALLABLE)
+    made = any(e.id in held for held in (cx.classes, cx.record_nodes, cx.generic_classes))
+    if made or names_value(cx, e.id):
+        advice = help_only(f"call it, or {kept_class(cx, e.id)}")
+        raise error_at(e, Code.LENT_FUNCTION, KEPT.format(name=e.id), advice)
+    if e.id in cx.funcs or e.id in BUILTINS or cx.libraries.gives_function(e.id, cx.module.brought):
+        raise error_at(e, Code.LENT_FUNCTION, KEPT.format(name=e.id), CALLABLE)
     if e.id in cx.module.imported:
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used")
     known_missing(cx, e.id)

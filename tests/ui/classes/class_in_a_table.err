@@ -1,0 +1,22 @@
+error[lent-function]: `Dog` is kept as a value only where its type is written
+  --> class_in_a_table.py:26:21
+   |
+26 |     kinds = {"dog": Dog, "cat": Cat}
+   |                     ^^^
+   = help: call it, or write `Callable[[...], Dog]` with the types `Dog(...)` takes, and pass the class itself
+
+error[lent-function]: `Colour` is kept as a value only where its type is written
+  --> class_in_a_table.py:33:24
+   |
+33 |     kinds = {"colour": Colour}
+   |                        ^^^^^^
+   = help: call it, or write `Callable[[...], Colour]` with the types `Colour(...)` takes, and pass the class itself
+
+error[lent-function]: `Point` is kept as a value only where its type is written
+  --> class_in_a_table.py:38:23
+   |
+38 |     kinds = {"point": Point}
+   |                       ^^^^^
+   = help: call it, or write `Callable[[...], Point]` with the types `Point(...)` takes, and pass a lambda that calls it
+
+3 errors
