@@ -596,12 +596,10 @@ def narrowed_whole(body: Body, place: Place) -> bool:
 
 
 def moves_whole(body: Body, place: Place) -> bool:
-    if not place.projection:
-        return True
-    ty = body.locals[place.local].ty
-    if isinstance(ty, UnionT):
-        return len(place.projection) == 1 and place.projection[0] in map(Field, variant_fields(ty))
-    return place.projection == (Field("val"),) and isinstance(ty, OptT)
+    ty, steps = body.locals[place.local].ty, place.projection
+    if isinstance(ty, OptT) and steps[:1] == (Field("val"),):
+        ty, steps = ty.inner, steps[1:]
+    return not steps or (isinstance(ty, UnionT) and len(steps) == 1 and steps[0] in map(Field, variant_fields(ty)))
 
 
 def movable(body: Body, place: Place) -> bool:

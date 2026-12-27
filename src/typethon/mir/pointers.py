@@ -32,6 +32,7 @@ from typethon.mir.body import (
     lent_to_change,
     movable,
     moves_part,
+    moves_whole,
     node_operands,
     node_places,
     place_type,
@@ -86,7 +87,7 @@ class Handing:
         return {local for local in found if pointable(self.body.locals[local])}
 
     def takers(self, source: Local) -> set[Local]:
-        return self.named(to for to, place in self.given if place in (Place(source), Place(source, (HELD,))))
+        return self.named(to for to, p in self.given if p.local == source and moves_whole(self.body, p))
 
     def stored(self, place: Place) -> bool:
         return not movable(self.body, place) and not moves_part(self.body, place, self.fields)
