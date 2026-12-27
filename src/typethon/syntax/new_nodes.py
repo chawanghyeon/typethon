@@ -31,6 +31,10 @@ def assigning(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
     return placed(ast.Assign([store_name(name, node)], value), node)
 
 
+def deleting(name: str, node: ast.AST) -> ast.Delete:
+    return placed(ast.Delete([placed(ast.Name(name, ast.Del()), node)]), node)
+
+
 def store_name(name: str, node: ast.AST) -> ast.Name:
     return placed(ast.Name(name, ast.Store()), node)
 

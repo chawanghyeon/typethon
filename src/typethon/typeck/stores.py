@@ -620,7 +620,7 @@ def deleted_name(cx: FnCtxt, target: ast.Name, s: ast.Delete) -> None:
         whole = cx.current().name == INIT and len(s.targets) == 1
         fix = Fix("take it out", Applicability.UNSAFE, (deleted_lines(s),)) if whole else None
         raise error_at(target, Code.UNRESOLVED_REFERENCE, message, fix)
-    if var.kind not in DELETABLE:
+    if var.kind not in DELETABLE and not target.id.startswith("$"):
         what = f"{var.kind.value} `{target.id}`"
         message = f"`del` removes a local variable or a parameter, not {what}"
         raise error_at(target, Code.INVALID_ASSIGNMENT, message)

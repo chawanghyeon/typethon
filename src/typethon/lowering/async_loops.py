@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.function_names import ASYNC_SOURCE
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import called_name
-from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded
 from typethon.syntax.statements import is_block, replaced_in
 from typethon.syntax.walk import Transformer, children, walk
 
@@ -136,7 +136,7 @@ class AsyncLoops(Transformer):
         setup = [assigning(more, placed(ast.Constant(True), node), node)]
         if held is not None:
             return [*setup, loop]
-        done = placed(ast.Delete([placed(ast.Name(name, ast.Del()), node)]), node)
+        done = deleting(name, node)
         return [assigning(name, node.iter, node), *setup, loop, done]
 
     def hoisted(self, node: ast.Assign | ast.AnnAssign | ast.Return | ast.Expr) -> ast.stmt | list[ast.stmt]:

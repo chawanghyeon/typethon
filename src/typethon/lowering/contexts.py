@@ -16,7 +16,7 @@ from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import compares_identity, is_false, is_none, named
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
-from typethon.syntax.new_nodes import assigning, called_method, loaded, store_name
+from typethon.syntax.new_nodes import assigning, called_method, deleting, loaded, store_name
 from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
@@ -602,23 +602,25 @@ class WithRewriter(Transformer):
         setup: list[ast.stmt],
         body: list[ast.stmt],
         handlers: list[ast.ExceptHandler],
-        leave: ast.stmt,
+        leave: list[ast.stmt],
     ) -> list[ast.stmt]:
-        guarded = placed(ast.Try(body=body, handlers=handlers, orelse=[leave], finalbody=[]), node)
+        guarded = placed(ast.Try(body=body, handlers=handlers, orelse=leave, finalbody=[]), node)
         self.scopes.add(guarded)
         return [*setup, guarded]
 
-    def early_exits(self, node: ast.stmt, held: str, manager: ClassManager) -> list[ast.ExceptHandler]:
+    def early_exits(
+        self, node: ast.stmt, held: str, manager: ClassManager, ended: Callable[[], list[ast.stmt]]
+    ) -> list[ast.ExceptHandler]:
         found: list[ast.ExceptHandler] = []
         if manager.cancels:
             stop = self.statement(node, self.method_call(node, held, CANCELLED_EXIT, [], True))
-            caught = ast.ExceptHandler(loaded("CancelledError", node), None, [stop, self.reraise(node)])
+            caught = ast.ExceptHandler(loaded("CancelledError", node), None, [stop, *ended(), self.reraise(node)])
             found.append(placed(caught, node))
         if manager.raises:
             error = f"$e{self.fresh()}"
             call = called_method(loaded(held, node), RAISED_EXIT, [loaded(error, node)], node)
             stop = self.statement(node, placed(ast.Await(call), node))
-            found.append(self.caught(node, [stop, self.reraise(node)], error))
+            found.append(self.caught(node, [stop, *ended(), self.reraise(node)], error))
         return found
 
     def class_scope(
@@ -646,10 +648,13 @@ class WithRewriter(Transformer):
         def leave(failed: bool) -> ast.stmt:
             return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
 
-        failed = self.caught(node, [leave(True), self.reraise(node)])
-        handlers = [*self.early_exits(node, held, manager), failed]
+        def ended() -> list[ast.stmt]:
+            return [deleting(held, node)] if target is None and isinstance(call, ast.Call) else []
+
+        failed = self.caught(node, [leave(True), *ended(), self.reraise(node)])
+        handlers = [*self.early_exits(node, held, manager, ended), failed]
         setup = [entered] if named else [assigning(held, call, node), entered]
-        return self.scope(node, setup, body, handlers, leave(False))
+        return self.scope(node, setup, body, handlers, [leave(False), *ended()])
 
     def class_name(self, call: ast.expr) -> str:
         if isinstance(call, ast.Call):
@@ -739,7 +744,7 @@ class WithRewriter(Transformer):
             return self.statement(node, self.method_call(node, held, CLOSES[asynchronous], [], asynchronous))
 
         handler = self.caught(node, [close(), self.reraise(node)])
-        return self.scope(node, setup, body, [handler], close())
+        return self.scope(node, setup, body, [handler], [close()])
 
     def generator_scope(
         self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
@@ -762,7 +767,7 @@ class WithRewriter(Transformer):
         after = [] if info.swallows else [self.reraise(node)]
         handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
         setup = [*self.kept_arguments(call), assigning(held, call, call), entered]
-        return self.scope(node, setup, body, [handler], done)
+        return self.scope(node, setup, body, [handler], [done])
 
     def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
