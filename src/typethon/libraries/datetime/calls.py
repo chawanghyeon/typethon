@@ -187,11 +187,17 @@ def written(op: str, count: int) -> str:
     return f"{c_name(op)}({', '.join([*(f'{{{i}}}' for i in range(count)), '{line}'])})"
 
 
+def delta_written(types: list[Type]) -> str:
+    whole = ", ".join("0" if t == FLOAT else f"{{{i}}}" for i, t in enumerate(types))
+    real = ", ".join(f"{{{i}}}" if t == FLOAT else "0" for i, t in enumerate(types))
+    return f"{c_name('timedelta_f')}(tt_dt_td_sum({whole}), {real}, {{line}})"
+
+
 def called(sig: Signature, op: str, what: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         types, limits = passed(site, e, sig, op, what)
-        name = "timedelta_f" if op == "timedelta" and FLOAT in types else op
-        site.template(e, written(name, len(types)), limits)
+        mixed = op == "timedelta" and FLOAT in types
+        site.template(e, delta_written(types) if mixed else written(op, len(types)), limits)
         return sig.result
 
     return check

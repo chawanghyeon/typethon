@@ -218,10 +218,14 @@ static tt_N_datetime tt_dt_datetime(int64_t y, int64_t m, int64_t d, int64_t h, 
     return tt_dt_settled(r);
 }
 
-static tt_N_timedelta tt_dt_timedelta(int64_t d, int64_t s, int64_t us, int64_t ms, int64_t mi, int64_t h, int64_t w, int line) {
+static tt_dt_wide tt_dt_td_sum(int64_t d, int64_t s, int64_t us, int64_t ms, int64_t mi, int64_t h, int64_t w) {
     tt_dt_wide t = (tt_dt_wide)us + (tt_dt_wide)ms * 1000 + (tt_dt_wide)s * TT_DT_US_SEC;
     t += (tt_dt_wide)mi * TT_DT_US_MINUTE + (tt_dt_wide)h * TT_DT_US_HOUR + (tt_dt_wide)d * TT_DT_US_DAY;
-    return tt_dt_td_wide(t + (tt_dt_wide)w * 7 * TT_DT_US_DAY, line);
+    return t + (tt_dt_wide)w * 7 * TT_DT_US_DAY;
+}
+
+static tt_N_timedelta tt_dt_timedelta(int64_t d, int64_t s, int64_t us, int64_t ms, int64_t mi, int64_t h, int64_t w, int line) {
+    return tt_dt_td_wide(tt_dt_td_sum(d, s, us, ms, mi, h, w), line);
 }
 
 static bool tt_dt_accum(tt_dt_wide *sum, double *left, double num, double factor, int line) {
@@ -244,8 +248,7 @@ static bool tt_dt_accum(tt_dt_wide *sum, double *left, double num, double factor
     return true;
 }
 
-static tt_N_timedelta tt_dt_timedelta_f(double d, double s, double us, double ms, double mi, double h, double w, int line) {
-    tt_dt_wide sum = 0;
+static tt_N_timedelta tt_dt_timedelta_f(tt_dt_wide sum, double d, double s, double us, double ms, double mi, double h, double w, int line) {
     double left = 0.0;
     const double nums[7] = {us, ms, s, mi, h, d, w};
     const double factors[7] = {1.0, 1000.0, 1e6, 6e7, 3.6e9, 8.64e10, 6.048e11};
