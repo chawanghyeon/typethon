@@ -10,6 +10,7 @@ from typethon.typeck.arguments import read_again
 from typethon.typeck.iteration import kept_view
 from typethon.typeck.lineage import record_names
 from typethon.typeck.method_calls import base_type, operator_call
+from typethon.typeck.narrowing import WHOLE, is_opened
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
@@ -130,8 +131,9 @@ def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
     elif t == OptT(JSONV) and use is Mode.OWN and e in cx.lookups:
         call = called(KEPT, [read_again(cx, e), placed(ast.Constant(not of_new_value(cx, e)), e)], e)
         cx.enter.expr(cx, call, None, Mode.READ)
-    elif t == JSONV and use is Mode.OWN and (method := taken_by(cx, e, expected)) is not None:
+    elif t == JSONV and use is Mode.OWN and not is_opened(cx, e) and (method := taken_by(cx, e, expected)) is not None:
         again = read_again(cx, e)
+        cx.kept[again] = WHOLE
         cx.enter.expr(cx, again, None, Mode.READ)
         call, _ = operator_call(cx, e, method, [again], JSONV)
     else:
