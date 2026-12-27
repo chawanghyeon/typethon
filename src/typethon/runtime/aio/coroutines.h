@@ -235,6 +235,13 @@ static void tt_join_limit(tt_Ajoin *j, tt_sleep *limit, tt_task *task) {
     tt_task_cancel(&j->job->task);
 }
 
+static bool tt_limit_turns(tt_sleep *limit, tt_task *task, int64_t turns) {
+    if (limit->slot == turns || task->cancelling) return false;
+    limit->slot++;
+    tt_task_wake(task);
+    return true;
+}
+
 static void tt_drop_Ajoin(tt_Ajoin *j) {
     if (!j->job) return;
     tt_task_cancel(&j->job->task);

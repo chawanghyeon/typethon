@@ -12,6 +12,8 @@ DONE = -1
 TAKEN = -2
 FAILED = -3
 ASYNC_MARK = "tt_poll_"
+TASK_TURNS = 3
+GATHER_TURNS = 4
 
 
 def unboxed(t: CoroT) -> CoroT:
@@ -95,11 +97,14 @@ def limit_raised(a: Await, limit: str) -> str:
     return f"tt_limit_raise({limit}, task, {a.span.line});"
 
 
-def limit_entry(a: Await, limit: str, t: CoroT, future: str) -> str:
+def limit_entry(a: Await, k: int, limit: str, t: CoroT, future: str) -> str:
     if t.func == "$future_join":
         return f"tt_join_limit({future}, {limit}, task);"
-    late = f"{drop(t, future)} tt_raise_empty(TT_TIMEOUT_ERROR, {a.span.line}); goto bb{a.unwind};"
-    return f"if (({limit})->due == 0) {{ {late} }}"
+    turns = GATHER_TURNS if t.func in ("$future_gather", "$future_gather_list") else TASK_TURNS
+    dropped = f"if (({limit})->slot == 0) {{ {drop(t, future)} }}"
+    waits = f"if (tt_limit_turns({limit}, task, {turns})) {{ TT_PARK(g) g->state = {k}; return false; }}"
+    late = f"if (tt_cancel_taken(task)) {cancelled(a)} else tt_raise_empty(TT_TIMEOUT_ERROR, {a.span.line});"
+    return f"if (({limit})->due == 0) {{ {dropped} {waits} {late} goto bb{a.unwind}; }}"
 
 
 def limited(a: Await, limit: str, entry: str, leaf: bool) -> str:
