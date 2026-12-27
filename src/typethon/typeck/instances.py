@@ -174,20 +174,30 @@ def instance_of(cx: FnCtxt, name: str, args: tuple[Type, ...], at: ast.AST) -> C
                 Code.LIMIT_EXCEEDED,
                 f"`{name}` names itself with a larger type argument, so it would need endless copies, one per type",
             )
-        instantiate_class(cx, ClassInstance(name, args, Note(span_of(at), f"in `{inst}`")), inst)
+        made = ClassInstance(name, args, Note(span_of(at), f"in `{inst}`"))
+        if fitting_subclasses(cx, made):
+            cx.open_names.add(inst)
+        instantiate_class(cx, made, inst)
         subclass_copies(cx, inst, at)
     return class_type(cx, inst)
 
 
 def subclass_copies(cx: FnCtxt, inst: str, at: ast.AST) -> None:
     made = cx.instances[inst]
-    for sub, params in list(cx.generic_classes.items()):
+    for sub, args in fitting_subclasses(cx, made) if inst != made.template else []:
+        instance_of(cx, sub, args, at)
+
+
+def fitting_subclasses(cx: FnCtxt, made: ClassInstance) -> list[tuple[str, tuple[Type, ...]]]:
+    found: list[tuple[str, tuple[Type, ...]]] = []
+    for sub, params in cx.generic_classes.items():
         pattern = cx.instances.get(cx.classes[sub].base or "")
         bound: dict[str, Type] = {}
-        if pattern is None or pattern.template != made.template or inst == made.template:
+        if pattern is None or pattern.template != made.template:
             continue
         if all(fits_pattern(cx, p, t, bound) for p, t in zip(pattern.args, made.args, strict=True)):
-            instance_of(cx, sub, tuple(bound[p] for p in params), at)
+            found.append((sub, tuple(bound[p] for p in params)))
+    return found
 
 
 def fits_pattern(cx: FnCtxt, pattern: Type, got: Type, bound: dict[str, Type]) -> bool:
