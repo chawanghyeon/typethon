@@ -21,7 +21,7 @@ from typethon.middle.types import (
     present,
     set_type,
 )
-from typethon.syntax.astutil import order_of
+from typethon.syntax.astutil import order_of, placed
 from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
@@ -34,7 +34,7 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 
 Place = Callable[[ast.expr], bool]
-USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Subscript)
+USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Dict, ast.Subscript)
 POURS = {"extend": ListT, "update": DictT}
 OF_JSON: dict[type, Type] = {ListT: ListT(JSONV), DictT: DictT(STR, JSONV)}
 
@@ -167,6 +167,19 @@ def value_of(uses: Uses, entry: Place) -> Type | None:
     return next((t for value in [*later, *changes] if (t := uses.kept(value)) is not None), None)
 
 
+def without_spread(e: ast.Dict, place: Place) -> ast.Dict | None:
+    kept = [(k, v) for k, v in zip(e.keys, e.values, strict=True) if k is not None or not place(v)]
+    if len(kept) in (0, len(e.keys)):
+        return None
+    return placed(ast.Dict([k for k, _ in kept], [v for _, v in kept]), e)
+
+
+def spread_beside(uses: Uses, place: Place) -> Type | None:
+    rests = (without_spread(n, place) for n in uses.nodes if isinstance(n, ast.Dict))
+    found = (uses.read(rest) for rest in rests if rest is not None)
+    return next((t for t in found if isinstance(t, DictT)), None)
+
+
 def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     found = None
     with suppress(CompileError):
@@ -177,6 +190,7 @@ def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
         value = None if key is None else value_of(uses, entry)
         with suppress(CompileError):
             found = None if key is None or value is None else dict_type(key[0], value, key[1])
+        found = found or spread_beside(uses, place)
     return found if kind is None or isinstance(found, kind) else None
 
 

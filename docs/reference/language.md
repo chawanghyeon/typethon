@@ -45,7 +45,8 @@ error[missing-annotation]: parameter `prices` needs a type annotation
 - `main` and `__init__` write `-> None`. A lambda needs no types where a `Callable[...]` is expected.
 - A generator that yields `T` is annotated `-> Iterator[T]`, and an async one `-> AsyncIterator[T]`.
 - An empty `[]`, `list()`, `{}`, `dict()`, `set()` or `defaultdict(list)` of a function takes its type from what the function stores in it
-  later, also below a key: `groups.setdefault(name, []).append(3)` makes `groups` a `dict[str, list[int]]`. Where nothing
+  later, also below a key: `groups.setdefault(name, []).append(3)` makes `groups` a `dict[str, list[int]]`, or, for a dict
+  that is only spread, from the other parts of the display: `{**extra, "a": 1}` makes `extra` a `dict[str, int]`. Where nothing
   is stored, and at the top level of a file, write the type: `xs: list[int] = []`.
 - A FastAPI route function may leave types out. A parameter without one has the type of its default, or is a `str`.
 
