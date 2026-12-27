@@ -6,6 +6,7 @@ from typing import Generic, Self, TypeVar
 from typethon import inout, own
 
 N = TypeVar("N")
+PYTHON: int = 0
 BLOCK = 8192
 CLOSED = "I/O operation on closed file."
 SEEK_FIRST = "a change after a part of a long temporary file was read needs a `seek` first, as `f.seek(f.tell())`"
@@ -43,23 +44,24 @@ def gettempprefix() -> str:
     return "tmp"
 
 
-def random_path(suffix: str | None, prefix: str | None, dir: str | None) -> str:
-    base = gettempdir() if dir is None else absolute(dir)
+def random_path(suffix: str | None, prefix: str | None, base: str) -> str:
+    folder = base if base == "" or base.endswith("/") else base + "/"
     head = "tmp" if prefix is None else prefix
     tail = "" if suffix is None else suffix
-    return base.rstrip("/") + "/" + head + ttw__native_fs_random_name(8) + tail
+    return folder + head + ttw__native_fs_random_name(8) + tail
 
 
 def mkdtemp(suffix: str | None = None, prefix: str | None = None, dir: str | None = None) -> str:
+    base = gettempdir() if dir is None else dir if PYTHON < 312 else absolute(dir)
     for _ in range(100):
-        path = random_path(suffix, prefix, dir)
+        path = random_path(suffix, prefix, base)
         made = True
         try:
             ttw__native_fs_mkdir(path, 448)
         except FileExistsError:
             made = False
         if made:
-            return absolute(path)
+            return path if PYTHON < 312 else absolute(path)
     raise FileExistsError("[Errno 17] No usable temporary directory name found")
 
 
@@ -467,8 +469,9 @@ class TextFile(Generic[N]):
 
 
 def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int, str]:
+    base = gettempdir() if dir is None else absolute(dir)
     for _ in range(100):
-        path = random_path(suffix, prefix, dir)
+        path = random_path(suffix, prefix, base)
         fd = -1
         try:
             fd = ttw__native_fs_fd_create(path)
