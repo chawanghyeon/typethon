@@ -12,12 +12,17 @@ from typethon.syntax.comprehensions import each_of
 from typethon.syntax.expressions import named
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, rows_listed, store_name
-from typethon.syntax.scopes import Comprehension
+from typethon.syntax.scopes import Comprehension, bound_names
 from typethon.syntax.substitution import renamed
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, copied
 
 READS_ITEMS = (*CONSUMERS, "list", "tuple", "dict")
 READING_METHODS = ("join", "extend", *SET_METHODS)
+
+
+def reads_free(body: ast.expr, name: str) -> bool:
+    probe = f"${name}"
+    return probe in read_names(renamed(name, probe).visit(copied(body)))
 
 
 class MapRewriter(Transformer):
@@ -110,7 +115,7 @@ class MapRewriter(Transformer):
         if call is None:
             return [g]
         param, body, source = self.applied(call)
-        shadowed = read_names(g.target) & (read_names(body) - {param})
+        shadowed = {n for n in read_names(g.target) - {param} if reads_free(body, n)}
         if shadowed:
             raise error_at(
                 g.target,
@@ -118,14 +123,15 @@ class MapRewriter(Transformer):
                 f"the function given to `{'map' if self.is_map(call) else 'filter'}` reads another `{min(shadowed)}`",
                 help_only("give this loop variable another name"),
             )
-        if self.is_map(call):
-            loop = f"$m{self.fresh()}"
-            single = placed(ast.List([renamed(param, loop).visit(body)], ast.Load()), call)
-            return [
-                each_of(loop, source, call),
-                ast.comprehension(g.target, single, g.ifs, 0),
-            ]
-        if not isinstance(g.target, ast.Name):
+        if not self.is_map(call) and not isinstance(g.target, ast.Name):
             raise error_at(g.target, Code.INVALID_LOOP, "a loop over `filter` needs one loop variable")
-        test = renamed(param, g.target.id).visit(body)
-        return [ast.comprehension(g.target, source, [test, *g.ifs], 0)]
+        if isinstance(g.target, ast.Name) and not self.is_map(call) and g.target.id not in bound_names(body):
+            test = renamed(param, g.target.id).visit(body)
+            return [ast.comprehension(g.target, source, [test, *g.ifs], 0)]
+        loop = f"$m{self.fresh()}"
+        body = renamed(param, loop).visit(body)
+        each = each_of(loop, source, call)
+        value = body if self.is_map(call) else loaded(loop, call)
+        each.ifs = [] if self.is_map(call) else [body]
+        single = placed(ast.List([value], ast.Load()), call)
+        return [each, ast.comprehension(g.target, single, g.ifs, 0)]
