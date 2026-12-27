@@ -36,10 +36,15 @@ from typethon.mir.dataflow import Liveness, solve
 from typethon.syntax.flow import cleans_up
 
 
+def started_apart(t: Type) -> bool:
+    return isinstance(t, CoroT) and not t.builtin and not t.boxed
+
+
 def kept_in_frame(body: Body) -> set[int]:
     every = set(range(len(body.locals)))
     live = solve(body, Liveness(every, every))
-    kept = set(range(body.arg_count + 1)) | {i for i, d in enumerate(body.locals) if d.owns_heap}
+    owning = {i for i, d in enumerate(body.locals) if d.owns_heap and not started_apart(d.ty)}
+    kept = set(range(body.arg_count + 1)) | owning
     for node in nodes(body):
         borrowed = node.place if isinstance(node, Keep) else getattr(borrow_of(node), "place", None)
         kept |= set() if borrowed is None else {borrowed.local}
@@ -319,7 +324,7 @@ def frame_structs(emitters: list[FrameEmitter]) -> list[str]:
     def visit(e: FrameEmitter) -> None:
         if e in order:
             return
-        for decl in e.body.locals:
+        for decl in (e.body.locals[i] for i in sorted(e.kept)):
             held = by_type.get(decl.ty) if decl.ref is None else None
             if held is not None and not held.heap and not isinstance(decl.ty, AsyncIterT):
                 visit(held)
