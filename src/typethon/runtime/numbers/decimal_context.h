@@ -76,6 +76,10 @@ static tt_str tt_decctx_rounding(tt_decimal_context *c, int line) {
 }
 
 static tt_Decimal tt_decctx_fixed(tt_Decimal *a, int line) {
+    if (a->kind >= TT_DEC_NAN && tt_dec_ndigits(a) > TT_DEC_PREC) {
+        tt_dec_syntax(line);
+        return (tt_Decimal){0};
+    }
     if (a->kind != TT_DEC_FINITE) return tt_copy_Decimal(a);
     tt_dw w;
     tt_dw_init(&w);

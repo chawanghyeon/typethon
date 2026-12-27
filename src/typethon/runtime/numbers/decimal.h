@@ -452,6 +452,19 @@ static tt_Decimal tt_dec_done(tt_dw *w, bool fits, int line) {
     return (tt_Decimal){0};
 }
 
+static tt_Decimal tt_dec_payload(const tt_Decimal *nan) {
+    int64_t kept = TT_DEC_PREC, whole = kept / 9;
+    tt_dw w;
+    tt_dw_init(&w);
+    tt_dw_load(&w, nan);
+    if (tt_bn_digits(&w.c) > kept) {
+        if (kept % 9) w.c.d[whole] %= tt_dec_p10[kept % 9];
+        w.c.n = (int32_t)(whole + (kept % 9 != 0));
+        tt_bn_trim(&w.c);
+    }
+    return tt_dw_take(&w);
+}
+
 static bool tt_nans(const tt_Decimal *a, const tt_Decimal *b, tt_Decimal *out, int line) {
     const tt_Decimal *pick = NULL;
     if (a->kind == TT_DEC_SNAN) pick = a;
@@ -461,7 +474,7 @@ static bool tt_nans(const tt_Decimal *a, const tt_Decimal *b, tt_Decimal *out, i
     if (!pick) return false;
     *out = (tt_Decimal){0};
     if (pick->kind == TT_DEC_SNAN) tt_dec_invalid(line);
-    else *out = tt_copy_Decimal((tt_Decimal *)pick);
+    else *out = tt_dec_payload(pick);
     return true;
 }
 
