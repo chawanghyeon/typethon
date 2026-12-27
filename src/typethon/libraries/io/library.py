@@ -1,5 +1,5 @@
-from typethon.libraries.io.forms import MODULE, name_files, own_files
-from typethon.middle.library import Library, Phase, Stage, defined_in, internal_name
+from typethon.libraries.io.forms import MODULE, UNSUPPORTED, name_files, own_files
+from typethon.middle.library import Errors, Library, Phase, Stage, defined_in, internal_name
 from typethon.middle.types import BFILE, FILE
 
 LIBRARY = Library(
@@ -11,6 +11,7 @@ LIBRARY = Library(
         internal_name(MODULE, "BinaryIO"): internal_name(MODULE, "byte_lines"),
     },
     imported_from={"TextIO": "typing", "BinaryIO": "typing"},
+    errors=Errors({UNSUPPORTED: ("OSError", "ValueError")}, after="OSError", homes={UNSUPPORTED: MODULE}),
     stages=(
         Stage(Phase.NAMED, lambda tree, given: name_files(tree, given.errors)),
         Stage(Phase.DECORATED, lambda tree, given: own_files(tree)),

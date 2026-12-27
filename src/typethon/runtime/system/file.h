@@ -153,7 +153,7 @@ static tt_file tt_file_over(FILE *fp, char mode, tt_str name, bool stalls, int l
     if (f.start >= 0) return f;
     TT_WAITED(fclose(fp));
     tt_drop_str(&f.name);
-    tt_raise(TT_O_S_ERROR, "File or stream is not seekable.", line);
+    tt_raise(TT_UNSUPPORTED_OPERATION, "File or stream is not seekable.", line);
     return (tt_file){0};
 }
 
@@ -222,7 +222,7 @@ static bool tt_file_usable(tt_file *f, const char *binary_text, int line) {
 static bool tt_file_reading(tt_file *f, const char *binary_text, int line) {
     if (!tt_file_usable(f, binary_text, line)) return false;
     if (f->readable) return true;
-    tt_raise(TT_O_S_ERROR, "not readable", line);
+    tt_raise(TT_UNSUPPORTED_OPERATION, "not readable", line);
     return false;
 }
 
@@ -517,7 +517,7 @@ static bool tt_file_seekable(tt_file *f, const char *binary_text, int line) {
     bool usable = tt_file_usable(f, binary_text, line);
     if (!usable || (f->kind == TT_FILE_DISK && ftello(f->fp) >= 0)) return usable;
     const char *why = f->binary ? "File or stream is not seekable." : "underlying stream is not seekable";
-    tt_raise(TT_O_S_ERROR, why, line);
+    tt_raise(TT_UNSUPPORTED_OPERATION, why, line);
     return false;
 }
 
@@ -542,7 +542,7 @@ static bool tt_file_seek_allowed(tt_file *f, int64_t offset, int64_t whence, int
         const char *form = f->binary ? "whence value %lld unsupported" : "invalid whence (%lld, should be 0, 1 or 2)";
         snprintf(why, sizeof why, form, (long long)whence);
     } else if (!f->binary && whence != 0 && offset != 0) {
-        error = TT_O_S_ERROR;
+        error = TT_UNSUPPORTED_OPERATION;
         snprintf(why, sizeof why, "can't do nonzero %s-relative seeks", whence == 1 ? "cur" : "end");
     } else if (!f->binary && offset < 0) {
         snprintf(why, sizeof why, "negative seek position %lld", (long long)offset);
@@ -619,7 +619,7 @@ static int64_t tt_update_truncate(tt_file *f, bool here, int64_t size, int line)
 static int64_t tt_file_truncate(tt_file *f, bool here, int64_t size, int line) {
     if (!tt_file_usable(f, "truncate of closed file", line)) return 0;
     if (f->kind != TT_FILE_DISK || !f->writable) {
-        tt_raise(TT_O_S_ERROR, "truncate", line);
+        tt_raise(TT_UNSUPPORTED_OPERATION, "truncate", line);
         return 0;
     }
     if (f->both) return tt_update_truncate(f, here, size, line);
@@ -684,7 +684,7 @@ static bool tt_file_put(tt_file *f, tt_str *s, int line) {
 static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
     if (!tt_file_usable(f, "write to closed file", line)) return 0;
     if (!f->writable) {
-        tt_raise(TT_O_S_ERROR, "not writable", line);
+        tt_raise(TT_UNSUPPORTED_OPERATION, "not writable", line);
         return 0;
     }
     if (f->kind == TT_FILE_STDOUT) {

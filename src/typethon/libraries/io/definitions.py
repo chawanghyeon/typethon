@@ -42,32 +42,32 @@ class TextIO:
         return False
 
     def fileno(self) -> int:
-        raise OSError("fileno")
+        raise UnsupportedOperation("fileno")
 
     def flush(self: inout[Self]) -> None:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def tell(self: inout[Self]) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def write(self: inout[Self], s: str) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def writelines(self: inout[Self], lines: list[str]) -> None:
         for line in lines:
             self.write(line)
 
     def read(self: inout[Self], size: int | None = None) -> str:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def readline(self: inout[Self], size: int | None = None) -> str:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def readlines(self: inout[Self]) -> list[str]:
         return [line for line in text_lines(self)]
@@ -114,32 +114,32 @@ class BinaryIO:
         return False
 
     def fileno(self) -> int:
-        raise OSError("fileno")
+        raise UnsupportedOperation("fileno")
 
     def flush(self: inout[Self]) -> None:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def tell(self: inout[Self]) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def write(self: inout[Self], s: bytes) -> int:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def writelines(self: inout[Self], lines: list[bytes]) -> None:
         for line in lines:
             self.write(line)
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def readline(self: inout[Self], size: int | None = None) -> bytes:
-        raise OSError(UNSUPPORTED)
+        raise UnsupportedOperation(UNSUPPORTED)
 
     def readlines(self: inout[Self]) -> list[bytes]:
         return [line for line in byte_lines(self)]

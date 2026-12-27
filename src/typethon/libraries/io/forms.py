@@ -3,6 +3,7 @@ from collections.abc import Iterable
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.lowering.file_lowering import STREAMS, opens_file
+from typethon.syntax.astutil import placed
 from typethon.syntax.calls import STREAM_CALL, called_name, is_method, keyword_values
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.import_forms import (
@@ -20,6 +21,7 @@ from typethon.syntax.walk import Transformer, parents_in
 
 MODULE, SYS, PIPED = "io", "sys", "connect_read_pipe"
 TEXT, BYTES = "TextIO", "BinaryIO"
+UNSUPPORTED = "UnsupportedOperation"
 OPENED = "$opened"
 TYPING = (TEXT, BYTES, "IO")
 STANDS_FOR = {
@@ -30,7 +32,7 @@ STANDS_FOR = {
     "BufferedReader": BYTES,
     "BufferedWriter": BYTES,
 }
-KNOWN = ("StringIO", "BytesIO", *STANDS_FOR)
+KNOWN = ("StringIO", "BytesIO", UNSUPPORTED, *STANDS_FOR)
 MOVED = ("close", "flush", "seek", "tell", "truncate", "reconfigure")
 PLAIN = {"write", "writelines", "read", "readline", "readlines", *MOVED}
 READERS = {("json", "load"): 0, ("json", "dump"): 1, ("tomllib", "load"): 0}
@@ -58,6 +60,8 @@ class FileNames(Transformer):
         self.generic_visit(node)
         if not reads_module(node.value, MODULE):
             return node
+        if node.attr == UNSUPPORTED:
+            return placed(ast.Name(node.attr, node.ctx), node)
         if node.attr in (TEXT, BYTES):
             advice = f"write `from typing import {node.attr}` and `{node.attr}`"
             self.errors.unsupported(node, f"`io` has no `{node.attr}`; it is a name of `typing`", advice)

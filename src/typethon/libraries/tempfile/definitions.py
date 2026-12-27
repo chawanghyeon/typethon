@@ -176,7 +176,7 @@ class BytesFile(Generic[N]):
 
     def write(self: inout[Self], s: bytes) -> int:
         if not self.ttw__writes:
-            raise OSError("write")
+            raise UnsupportedOperation("write")
         self.ttw__check("write to closed file")
         self.ttw__ahead = b""
         self.ttw__pending.append(s)
@@ -218,7 +218,7 @@ class BytesFile(Generic[N]):
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
         if not self.ttw__reads:
-            raise OSError("read")
+            raise UnsupportedOperation("read")
         self.ttw__check("read of closed file")
         most = self.ttw__left()
         if size is not None and size < -1:
@@ -230,7 +230,7 @@ class BytesFile(Generic[N]):
 
     def readline(self: inout[Self], size: int | None = None) -> bytes:
         if not self.ttw__reads:
-            raise OSError("read")
+            raise UnsupportedOperation("read")
         self.ttw__check("readline of closed file")
         least = 1
         at = self.ttw__look(least)
@@ -285,7 +285,7 @@ class BytesFile(Generic[N]):
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.ttw__check("truncate of closed file")
         if not self.ttw__writes:
-            raise OSError("truncate")
+            raise UnsupportedOperation("truncate")
         self.flush()
         cut = self.ttw__pos if size is None else size
         if cut < 0:
@@ -354,7 +354,7 @@ class TextFile(Generic[N]):
     def write(self: inout[Self], s: str) -> int:
         self.ttw__raw.ttw__check(CLOSED)
         if not self.ttw__raw.ttw__writes:
-            raise OSError("not writable")
+            raise UnsupportedOperation("not writable")
         self.ttw__raw.write(s.encode())
         return len(s)
 
@@ -366,7 +366,7 @@ class TextFile(Generic[N]):
     def ttw__reading(self) -> None:
         self.ttw__raw.ttw__check(CLOSED)
         if not self.ttw__raw.ttw__reads:
-            raise OSError("not readable")
+            raise UnsupportedOperation("not readable")
 
     def ttw__shown(self, data: bytes) -> str:
         return without_returns(data.decode()) if self.ttw__newline is None else data.decode()
@@ -434,9 +434,9 @@ class TextFile(Generic[N]):
         if whence < 0 or whence > 2:
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
         if whence == 1 and offset != 0:
-            raise OSError("can't do nonzero cur-relative seeks")
+            raise UnsupportedOperation("can't do nonzero cur-relative seeks")
         if whence == 2 and offset != 0:
-            raise OSError("can't do nonzero end-relative seeks")
+            raise UnsupportedOperation("can't do nonzero end-relative seeks")
         if whence == 0 and offset < 0:
             raise ValueError(f"negative seek position {offset}")
         self.flush()
