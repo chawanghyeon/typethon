@@ -1,6 +1,6 @@
 import ast
 import builtins
-from collections.abc import Container, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -11,7 +11,7 @@ from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import impure, named, string_literal
 from typethon.syntax.made_names import parsed
 from typethon.syntax.new_nodes import loaded
-from typethon.syntax.statements import is_docstring
+from typethon.syntax.statements import is_docstring, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
 from typethon.validate.exception_dataclasses import write_exception_dataclasses
@@ -157,6 +157,7 @@ class Thrown:
     keyed: set[str] = field(default_factory=lambda: {"KeyError"})
     methods: dict[str, set[str]] = field(default_factory=dict)
     overrides: dict[str, str] = field(default_factory=dict)
+    kept: int = 0
 
     def takes_text(self, init: ast.FunctionDef) -> None:
         init.args.args += [placed(ast.arg(name, text_name(init)), init) for name in ARGS_HIDDEN]
@@ -166,22 +167,29 @@ class Thrown:
         texts = {a.arg for a in init.args.args if a.annotation is not None and named(a.annotation, ("str",))}
         args = call.args
         if len(args) == 1 and impure(args[0]) and read_twice(args[0], keyed):
-            args = [kept_as(GIVEN, args[0])]
+            self.kept += 1
+            args = [kept_as(f"{GIVEN}{self.kept}", args[0])]
         return said(args, call, keyed, texts)
+
+    def told(self, init: ast.FunctionDef, call: ast.Call, base: str) -> dict[str, ast.expr]:
+        if call.keywords:
+            raise error_at(call, Code.INVALID_ARGUMENTS, "the `__init__` of a builtin exception takes no keywords")
+        return self.passed(init, call, base in self.keyed)
 
     def initialize(self, node: ast.ClassDef, init: ast.FunctionDef, base: str) -> None:
         receiver = init.args.args[0].arg if init.args.args else "self"
         found = [s for s in init.body if isinstance(s, ast.Expr) and base_initializer(s.value)]
         call = found[0].value if found else None
+        branched = BranchedCalls(receiver, lambda call: self.told(init, call, base))
         if base in self.bases:
             self.initialize_base(node, init, call, base)
         elif isinstance(call, ast.Call):
-            if call.keywords:
-                raise error_at(call, Code.INVALID_ARGUMENTS, "the `__init__` of a builtin exception takes no keywords")
             at = init.body.index(found[0])
-            init.body[at : at + 1] = stored(receiver, self.passed(init, call, base in self.keyed), call)
+            later = replaced_in(init.body[at + 1 :], branched)
+            init.body[at:] = [*stored(receiver, self.told(init, call, base), call), *later]
         else:
             self.takes_text(init)
+            init.body = replaced_in(init.body, branched)
             init.body[:0] = stored(receiver, {name: loaded(name, init) for name in ARGS_HIDDEN}, init)
             self.texted.add(node.name)
 
@@ -226,6 +234,23 @@ class Thrown:
 def stored(receiver: str, texts: dict[str, ast.expr], at: ast.AST) -> list[ast.stmt]:
     targets = {name: placed(ast.Attribute(loaded(receiver, at), name, ast.Store()), at) for name in texts}
     return [placed(ast.AnnAssign(targets[name], loaded("str", at), texts[name], 0), at) for name in texts]
+
+
+class BranchedCalls(Transformer):
+    def __init__(self, receiver: str, given: Callable[[ast.Call], dict[str, ast.expr]]) -> None:
+        self.receiver = receiver
+        self.given = given
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        return node
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:
+        call = node.value
+        if not isinstance(call, ast.Call) or not base_initializer(call):
+            return node
+        fields = [(placed(ast.Attribute(loaded(self.receiver, call), n, ast.Store()), call), n) for n in ARGS_HIDDEN]
+        texts = self.given(call)
+        return [placed(ast.Assign([field], texts[name]), call) for field, name in fields]
 
 
 def bare_initializer(node: ast.ClassDef) -> ast.FunctionDef:
