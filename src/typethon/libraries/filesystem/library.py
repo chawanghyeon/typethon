@@ -41,6 +41,7 @@ FILE_CALLS: Signatures = {
     "fs_touch": ((AS_SYSTEM, BOOL, AS_INT), Waits(NONE)),
     "fs_scan": ((AS_SYSTEM,), Waits(INT)),
     "fs_scan_name": ((INT,), STR),
+    "fs_scan_kind": ((INT,), INT),
     "fs_scan_free": ((), NONE),
     "fs_read_bytes": ((AS_SYSTEM,), Waits(BYTES)),
     "fs_write_bytes": ((AS_SYSTEM, BYTES), Waits(INT)),

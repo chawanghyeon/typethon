@@ -453,6 +453,7 @@ static void tt_fs_touch(tt_str *path, bool exist_ok, int mode, int line) {
 
 typedef struct {
     char **names;
+    unsigned char *kinds;
     int64_t count, cap;
 } tt_fs_list;
 
@@ -461,7 +462,18 @@ static TT_THREAD tt_fs_list tt_fs_scanned;
 static void tt_fs_list_free(tt_fs_list *list) {
     for (int64_t i = 0; i < list->count; i++) tt_free(list->names[i]);
     tt_free(list->names);
+    tt_free(list->kinds);
     *list = (tt_fs_list){0};
+}
+
+static unsigned char tt_fs_kind_read(const struct dirent *entry) {
+    switch (entry->d_type) {
+    case DT_UNKNOWN: return 0;
+    case DT_REG: return 1;
+    case DT_DIR: return 2;
+    case DT_LNK: return 3;
+    default: return 4;
+    }
 }
 
 static int tt_fs_list_read(tt_fs_list *list, const char *path) {
@@ -472,10 +484,12 @@ static int tt_fs_list_read(tt_fs_list *list, const char *path) {
         if (list->count == list->cap) {
             list->cap = tt_grown(list->cap, list->count + 1, 16);
             list->names = tt_realloc(list->names, (size_t)tt_size(0, list->cap, (int64_t)sizeof(char *)));
+            list->kinds = tt_realloc(list->kinds, (size_t)list->cap);
         }
         size_t n = strlen(entry->d_name);
         char *copy = tt_alloc((size_t)tt_size((int64_t)n, 1, 1));
         memcpy(copy, entry->d_name, n + 1);
+        list->kinds[list->count] = tt_fs_kind_read(entry);
         list->names[list->count++] = copy;
     }
     int err = errno;
@@ -502,6 +516,8 @@ static tt_str tt_fs_scan_name(int64_t i, int line) {
     const char *name = tt_fs_scanned.names[i];
     return tt_outside_cstr(name, line);
 }
+
+static int64_t tt_fs_scan_kind(int64_t i, int line) { return tt_fs_scanned.kinds[i]; }
 
 static int tt_fs_open_file(tt_str *path, int flags, mode_t mode, int line) {
     char *c = tt_path_cstr(path, line);

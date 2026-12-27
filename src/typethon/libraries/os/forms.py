@@ -248,32 +248,41 @@ def _os_lstat(path: str) -> _os_stat_result:
 """,
     SCANDIR: """
 class _os_DirEntry:
-    def __init__(self, name: str, path: str) -> None:
+    def __init__(self, name: str, path: str, kind: int) -> None:
         self.name: str = name
         self.path: str = path
+        self.ttw__kind: int = kind
+
+    def ttw__asked(self, follow: bool) -> int:
+        if self.ttw__kind == 0 or (follow and self.ttw__kind == 3):
+            return ttw__native_fs_kind(self.path, follow)
+        return self.ttw__kind
 
     def __repr__(self) -> str:
         return f"<DirEntry {self.name!r}>"
 
     def is_dir(self, *, follow_symlinks: bool = True) -> bool:
-        return ttw__native_fs_kind(self.path, follow_symlinks) == 2
+        return self.ttw__asked(follow_symlinks) == 2
 
     def is_file(self, *, follow_symlinks: bool = True) -> bool:
-        return ttw__native_fs_kind(self.path, follow_symlinks) == 1
+        return self.ttw__asked(follow_symlinks) == 1
 
     def is_symlink(self) -> bool:
-        return ttw__native_fs_kind(self.path, False) == 3
+        return self.ttw__asked(False) == 3
 
     def stat(self, *, follow_symlinks: bool = True) -> _os_stat_result:
         return _os_stat_result(self.path, follow_symlinks)
 
 
 def _os_scandir(path: str = ".") -> list[_os_DirEntry]:
-    if "\\x00" in path:
-        ttw__native_fs_scan(path)
+    count = ttw__native_fs_scan(path)
     out: list[_os_DirEntry] = []
-    for name in os.listdir(path):
-        out.append(_os_DirEntry(name, os.path.join(path, name)))
+    try:
+        for i in range(count):
+            name = ttw__native_fs_scan_name(i)
+            out.append(_os_DirEntry(name, os.path.join(path, name), ttw__native_fs_scan_kind(i)))
+    finally:
+        ttw__native_fs_scan_free()
     return out
 """,
     "names": """
