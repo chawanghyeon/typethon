@@ -484,7 +484,11 @@ static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
 
 static tt_str tt_file_read(tt_file *f, int line) { return tt_file_take(f, true, -1, line); }
 
-static tt_str tt_file_read_some(tt_file *f, int64_t most, int line) { return tt_file_take(f, true, most, line); }
+static tt_str tt_file_read_some(tt_file *f, int64_t most, int line) {
+    if (!f->binary || !f->readable || most >= -1) return tt_file_take(f, true, most, line);
+    tt_raise(TT_VALUE_ERROR, "read length must be non-negative or -1", line);
+    return tt_no_str();
+}
 
 static tt_str tt_file_readline(tt_file *f, int line) { return tt_file_take(f, false, -1, line); }
 
