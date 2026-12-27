@@ -1,5 +1,9 @@
 #ifdef TT_MODULE
 typedef struct {
+    uint64_t of[TT_PY_WORDS];
+} tt_py_bits;
+
+typedef struct {
     void *(*out)(void);
     void (*in)(void *kept);
 } tt_beside;
@@ -13,7 +17,7 @@ typedef struct {
     void *beside;
     int drop_depth;
     bool copies, inside;
-    uint64_t taken, lends;
+    tt_py_bits taken, lends;
 #ifdef TT_TRACK_CONTEXT
     tt_handled_entry *handled;
     int64_t handled_len, handled_cap;
@@ -23,7 +27,7 @@ typedef struct {
 } tt_call;
 
 static bool tt_in_library;
-static uint64_t tt_py_taken, tt_py_lends;
+static tt_py_bits tt_py_taken, tt_py_lends;
 
 static tt_call tt_state_aside(void) {
     tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
@@ -33,7 +37,7 @@ static tt_call tt_state_aside(void) {
     c.inside = tt_in_library;
     c.taken = tt_py_taken;
     c.lends = tt_py_lends;
-    tt_py_taken = tt_py_lends = 0;
+    tt_py_taken = tt_py_lends = (tt_py_bits){0};
     tt_raised = (tt_exception){0};
     tt_unwinding = tt_copies_objects = tt_in_library = false;
     tt_lates = NULL;

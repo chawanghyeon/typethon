@@ -263,7 +263,7 @@ class FuncEmitter:
         self.asked: list[object] = []
         self.lines: list[str] = []
         self.inside = False
-        self.lending: dict[int, int] = {}
+        self.lending: dict[int, str] = {}
 
     def local_type(self, local: int) -> str:
         return declared_type(self.body.locals[local])
@@ -603,7 +603,7 @@ class FuncEmitter:
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
         if id(term) in self.lending:
-            self.emit(f"tt_py_lends = {self.lending[id(term)]}u;")
+            self.emit(f"tt_py_lends = (tt_py_bits){self.lending[id(term)]};")
         special = CALLS.get(type(term.callee))
         if special is not None:
             special(self, term, types, args)

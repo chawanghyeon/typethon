@@ -68,10 +68,13 @@ static void tt_py_release(tt_py_object *o) {
 typedef struct {
     Py_ssize_t *borrows;
     bool exclusive;
+    int word;
     uint64_t bit;
 } tt_py_use;
 
 static Py_ssize_t *tt_py_lendable;
+
+static int tt_py_place(int word, uint64_t bits) { return word * 64 + __builtin_ctzll(bits); }
 
 static Py_ssize_t tt_py_whole;
 
@@ -81,7 +84,7 @@ static void tt_py_rest(const tt_py_use *uses, int n) {
     if (tt_py_is_whole(uses, n)) tt_in_library = false;
     while (n-- > 0) {
         tt_mark_end(TT_HOLDS, uses[n].borrows);
-        tt_py_taken &= ~uses[n].bit;
+        tt_py_taken.of[uses[n].word] &= ~uses[n].bit;
     }
 }
 
@@ -99,8 +102,8 @@ static bool tt_py_take(const tt_py_use *uses, int n) {
     for (int k = 0; k < n; k++) {
         tt_py_claim(uses[k].borrows, uses[k].exclusive);
         tt_mark_add(TT_HOLDS, uses[k].borrows);
-        if (uses[k].bit) tt_py_lendable = uses[k].borrows - __builtin_ctzll(uses[k].bit);
-        tt_py_taken |= uses[k].bit;
+        if (uses[k].bit) tt_py_lendable = uses[k].borrows - tt_py_place(uses[k].word, uses[k].bit);
+        tt_py_taken.of[uses[k].word] |= uses[k].bit;
     }
     if (tt_py_is_whole(uses, n)) tt_in_library = true;
     return true;
@@ -117,19 +120,21 @@ static bool tt_py_keep(const tt_py_use *uses, int n) {
     return tt_py_take(uses, n);
 }
 
-static bool tt_py_enter(Py_ssize_t *entered) { return tt_py_take(&(tt_py_use){entered, true, 0}, 1); }
+static bool tt_py_enter(Py_ssize_t *entered) { return tt_py_take(&(tt_py_use){entered, true, 0, 0}, 1); }
 
-static void tt_py_leave(Py_ssize_t *entered) { tt_py_give(&(tt_py_use){entered, true, 0}, 1); }
+static void tt_py_leave(Py_ssize_t *entered) { tt_py_give(&(tt_py_use){entered, true, 0, 0}, 1); }
 
-static Py_ssize_t *tt_py_nth(uint64_t left) {
-    return tt_py_lendable + __builtin_ctzll(left);
-}
+static Py_ssize_t *tt_py_nth(int word, uint64_t left) { return tt_py_lendable + tt_py_place(word, left); }
 
-static uint64_t tt_py_hand_out(const tt_call *kept) {
-    uint64_t lent = kept->taken & kept->lends, alone = 0;
-    for (uint64_t left = lent; left; left &= left - 1) {
-        Py_ssize_t *flag = tt_py_nth(left);
-        if (*flag < 0) alone |= left & -left;
+#define TT_EACH_LENT(kept, w, left)         \
+    for (int w = 0; w < TT_PY_WORDS; w++)   \
+        for (uint64_t left = (kept)->taken.of[w] & (kept)->lends.of[w]; left; left &= left - 1)
+
+static tt_py_bits tt_py_hand_out(const tt_call *kept) {
+    tt_py_bits alone = {0};
+    TT_EACH_LENT(kept, w, left) {
+        Py_ssize_t *flag = tt_py_nth(w, left);
+        if (*flag < 0) alone.of[w] |= left & -left;
         tt_mark_end(TT_HOLDS, flag);
         tt_mark_add(TT_LENT, flag);
         tt_py_unclaim(flag);
@@ -137,10 +142,10 @@ static uint64_t tt_py_hand_out(const tt_call *kept) {
     return alone;
 }
 
-static void tt_py_hand_back(const tt_call *kept, uint64_t alone) {
-    for (uint64_t left = kept->taken & kept->lends; left; left &= left - 1) {
-        Py_ssize_t *flag = tt_py_nth(left);
-        bool exclusive = alone & left & -left;
+static void tt_py_hand_back(const tt_call *kept, tt_py_bits alone) {
+    TT_EACH_LENT(kept, w, left) {
+        bool exclusive = alone.of[w] & left & -left;
+        Py_ssize_t *flag = tt_py_nth(w, left);
         while (!tt_py_claimable(flag, exclusive)) tt_py_pause(flag);
         tt_py_claim(flag, exclusive);
         tt_mark_end(TT_LENT, flag);

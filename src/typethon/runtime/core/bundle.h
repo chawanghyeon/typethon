@@ -55,7 +55,7 @@ static bool tt_py_run_part(void (*part)(void), const tt_py_use *uses, int n) {
         tt_py_pass();
         return false;
     }
-    tt_py_taken = 0;
+    tt_py_taken = (tt_py_bits){0};
     part();
     tt_py_give(uses, n);
     return !tt_unwinding;

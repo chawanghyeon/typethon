@@ -84,12 +84,12 @@ static PyObject *tt_package_method(PyObject *name, PyObject **given, size_t n, P
     return tt_package_called(given, n, words);
 }
 
-static uint64_t tt_py_hand_out(const tt_call *kept);
-static void tt_py_hand_back(const tt_call *kept, uint64_t alone);
+static tt_py_bits tt_py_hand_out(const tt_call *kept);
+static void tt_py_hand_back(const tt_call *kept, tt_py_bits alone);
 
 typedef struct {
     tt_call kept;
-    uint64_t alone;
+    tt_py_bits alone;
 } tt_visit;
 
 static tt_visit tt_visit_begin(void) {

@@ -524,7 +524,7 @@ static void tt_host_spawn(tt_task *task) {
 
 static void tt_run_end(tt_handle *h) {
     tt_call kept = tt_leave_begin();
-    uint64_t alone = tt_py_hand_out(&kept);
+    tt_py_bits alone = tt_py_hand_out(&kept);
     PyObject *driver = tt_host_driver(h, NULL), *run = driver ? tt_host_tool(TT_HOST_RUN) : NULL;
     PyObject *r = run ? PyObject_CallOneArg(run, driver) : NULL;
     tt_py_held held = tt_py_hold();

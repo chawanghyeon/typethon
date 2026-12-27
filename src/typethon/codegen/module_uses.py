@@ -14,8 +14,13 @@ from typethon.mir.held_values import HeldValues
 from typethon.mir.lending import places_in
 from typethon.mir.summaries import Effect, Summaries
 
-WHOLE = "{&tt_py_whole, false, 0}"
-LENDABLE = 64
+WHOLE = "{&tt_py_whole, false, 0, 0}"
+WORD = 64
+
+
+def in_words(mask: int) -> str:
+    words = [mask >> at & (1 << WORD) - 1 for at in range(0, mask.bit_length(), WORD)]
+    return f"{{{{{', '.join(f'{word}u' for word in words)}}}}}"
 
 
 def holds_alone(func: Func) -> bool:
@@ -51,6 +56,9 @@ class ModuleUses:
     def declared(self) -> list[str]:
         return [f"static Py_ssize_t tt_py_used[{len(self.numbers)}];"] if self.numbers else []
 
+    def words(self) -> int:
+        return len(self.numbers) // WORD + 1
+
     def effect(self, name: str) -> Effect:
         return Effect() if self.summaries is None else self.summaries.union([name])
 
@@ -73,8 +81,8 @@ class ModuleUses:
         guarded = [at for at in inner if touching[at] or self.summaries.calls[at] & lenders]
         return Apart(kept, lenders, guarded)
 
-    def lent_to_packages(self, libraries: Libraries) -> dict[int, int]:
-        free = {name for name, number in self.numbers.items() if number < LENDABLE} - self.apart.values
+    def lent_to_packages(self, libraries: Libraries) -> dict[int, str]:
+        free = self.numbers.keys() - self.apart.values
         free -= set() if self.hosted else self.on_loop
         if self.summaries is None or not free:
             return {}
@@ -91,7 +99,7 @@ class ModuleUses:
         self.bits = sum(1 << self.numbers[name] for name in free) if self.hosted else 0
         lent = {at: sum(1 << self.numbers[name] for name in free - names) for at, names in held.items()}
         self.bits = reduce(or_, lent.values(), self.bits)
-        return {at: mask for at, mask in lent.items() if mask}
+        return {at: in_words(mask) for at, mask in lent.items() if mask}
 
     def guards(self) -> dict[str, str]:
         held = {name: self.listed(self.effect(name), self.apart.values) for name in self.apart.guarded}
@@ -115,8 +123,10 @@ class ModuleUses:
         if not reached:
             return ""
         alone = effect.writes | self.on_loop
-        flags = [
-            f"{{&tt_py_used[{self.numbers[n]}], {str(n in alone).lower()}, {1 << self.numbers[n] & self.bits}u}}"
-            for n in reached
-        ]
+        flags = [self.flag(self.numbers[n], n in alone) for n in reached]
         return f"((const tt_py_use[]){{{', '.join([*first, *flags])}}}, {len(first) + len(flags)})"
+
+    def flag(self, number: int, alone: bool) -> str:
+        word, at = divmod(number, WORD)
+        lent = 1 << at if self.bits >> number & 1 else 0
+        return f"{{&tt_py_used[{number}], {str(alone).lower()}, {word}, {lent}u}}"

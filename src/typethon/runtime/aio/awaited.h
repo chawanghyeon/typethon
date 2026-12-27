@@ -63,11 +63,15 @@ static PySendResult tt_package_step(PyObject *steps, PyObject *thrown, PyObject 
     return *out ? PYGEN_NEXT : tt_package_stopped(out);
 }
 
+static tt_visit tt_package_visit(void) {
+    memset(&tt_py_lends, 0xff, sizeof tt_py_lends);
+    return tt_visit_begin();
+}
+
 static bool tt_poll_Apackage(tt_Apackage *a, tt_task *task) {
     task->away = false;
     PyObject *out = NULL;
-    tt_py_lends = UINT64_MAX;
-    tt_visit visit = tt_visit_begin();
+    tt_visit visit = tt_package_visit();
     PyObject *thrown = tt_package_cancelled(task);
     PySendResult how = tt_package_step(a->steps, thrown, &out);
     Py_XDECREF(thrown);
@@ -95,8 +99,7 @@ static void tt_drop_Apackage(tt_Apackage *a) {
     if (a->made) tt_py_let_go(a->made);
     a->made = NULL;
     if (!steps) return;
-    tt_py_lends = UINT64_MAX;
-    tt_visit visit = tt_visit_begin();
+    tt_visit visit = tt_package_visit();
     PyObject *close = PyObject_GetAttrString(steps, "close");
     if (!close) PyErr_Clear();
     PyObject *closed = close ? PyObject_CallNoArgs(close) : NULL;

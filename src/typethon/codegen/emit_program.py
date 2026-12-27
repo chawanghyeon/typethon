@@ -205,7 +205,7 @@ def functions_of(prog: Program, t: Type) -> list[str]:
 class Glue:
     lines: list[str]
     guards: dict[str, str]
-    lent: dict[int, int]
+    lent: dict[int, str]
     shown: Set[ClosureT] = frozenset()
 
 

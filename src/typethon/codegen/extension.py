@@ -474,4 +474,5 @@ def extension_source(
     glue += [error_homes(libraries), *key_makers(lost)]
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses))
     made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent, set(crossing.shown)))
-    return CProgram(PRELUDE + ("#define TT_HOSTED\n" if prog.hosted else "") + made.text, made.link)
+    defined = f"#define TT_PY_WORDS {uses.words()}\n" + ("#define TT_HOSTED\n" if prog.hosted else "")
+    return CProgram(PRELUDE + defined + made.text, made.link)
