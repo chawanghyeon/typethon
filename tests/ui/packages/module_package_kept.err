@@ -1,0 +1,85 @@
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+ --> module_package_kept.py:5:9
+  |
+5 |     b = tinypkg.box(1)
+  |         ^^^^^^^^^^^^^^
+  = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_kept.py:10:11
+   |
+10 |     xs = [tinypkg.box(1)]
+   |           ^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: `tinypkg.Box` is a class of a Python package, whose objects have no place in a signature
+  --> module_package_kept.py:14:17
+   |
+14 | def given(conn: tinypkg.Box) -> None:
+   |                 ^^^^^^^^^^^
+   = help: do this in a Python file, and take the numbers, texts, lists and dicts that it gives
+
+error[package-object]: `tinypkg.Box` is a class of a Python package, whose objects have no place in a signature
+  --> module_package_kept.py:18:15
+   |
+18 | def back() -> tinypkg.Box:
+   |               ^^^^^^^^^^^
+   = help: do this in a Python file, and take the numbers, texts, lists and dicts that it gives
+
+error[package-object]: parameter `a` of `half` cannot hold an object of a Python package
+  --> module_package_kept.py:26:10
+   |
+26 | def half(a) -> float:
+   |          ^
+   = help: do this in a Python file, and take the numbers, texts, lists and dicts that it gives
+
+error[package-object]: a loop would give its variable an object of a Python package
+  --> module_package_kept.py:35:14
+   |
+35 |     for r in tinypkg.rows():
+   |              ^^^^^^^^^^^^^^
+   = help: loop over typed values, kept before: `items: list[TYPE] = list(tinypkg.rows())`
+
+error[package-object]: a loop would give its variable an object of a Python package
+  --> module_package_kept.py:37:23
+   |
+37 |     print([r for r in tinypkg.rows()])
+   |                       ^^^^^^^^^^^^^^
+   = help: loop over typed values, kept before: `items: list[TYPE] = list(tinypkg.rows())`
+
+error[package-object]: the name of this `with` would hold an object of a Python package
+  --> module_package_kept.py:41:32
+   |
+41 |     with tinypkg.guard("a") as g:
+   |                                ^
+   = help: leave out `as` if the body does not need it, or do this in a Python file
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_kept.py:47:18
+   |
+47 |         self.b = tinypkg.box(1)
+   |                  ^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[unsupported-syntax]: a call of a Python package takes no `*` or `**` argument yet
+  --> module_package_kept.py:51:19
+   |
+51 |     tinypkg.names(*xs)
+   |                   ^^^
+   = help: write the arguments out, or call it in a Python file
+
+error[unsupported-syntax]: a call of a Python package takes no `*` or `**` argument yet
+  --> module_package_kept.py:55:21
+   |
+55 |     tinypkg.names(**d)
+   |                     ^
+   = help: write the arguments out, or call it in a Python file
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_kept.py:60:9
+   |
+60 |     n = tinypkg.box(n).total() + "a"
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+12 errors

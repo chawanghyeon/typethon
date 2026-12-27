@@ -13,6 +13,7 @@ from typethon.typeck.exception_values import caught_object, kept_cause, not_a_me
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.none_asserts import held_help
+from typethon.typeck.open_steps import classes_outside
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import check_name, named_variable
 from typethon.validate.raised_names import caught, raised
@@ -23,7 +24,7 @@ def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
     end = block(cx, s.body)
     ends: list[Narrowed | None] = []
     for handler in s.handlers:
-        cx.catches[handler] = tuple(caught(handler))
+        cx.catches[handler] = tuple(caught(handler, classes_outside(cx, handler)))
         for name in cx.catches[handler]:
             known_exception(cx, handler.type or handler, name)
         if handler.name is not None:

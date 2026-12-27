@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 GUARD = "guard"
+PACKAGE = "package"
 
 
 @dataclass(frozen=True)

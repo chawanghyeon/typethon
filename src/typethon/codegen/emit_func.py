@@ -252,6 +252,7 @@ class FuncEmitter:
         self.unicode: set[str] = set()
         self.helpers: dict[str, None] = {}
         self.derived: dict[str, None] = {}
+        self.late: dict[str, None] = {}
         self.includes: dict[str, None] = {}
         self.asked: list[object] = []
         self.lines: list[str] = []
@@ -541,11 +542,12 @@ class FuncEmitter:
     def exception_code(self, name: str) -> str:
         return exception_code(self.prog, name)
 
-    def catch_call(self, errors: tuple[str, ...], held: str) -> str:
+    def catch_call(self, errors: tuple[str, ...], held: str, guard: str) -> str:
         taken = f"tt_unwinding = false; {held} = tt_take(); tt_caught(&{held});"
         if CATCH_ALL in errors:
             return f"{{ {taken} }}"
-        return f"if ({raised_test(self.prog, errors)}) {{ {taken} }}"
+        tests = [raised_test(self.prog, errors)] if errors else []
+        return f"if ({' || '.join([*tests, *([guard] if guard else [])])}) {{ {taken} }}"
 
     def blamed(self, term: Call) -> str:
         func = self.prog.funcs.get(term.callee.name) if isinstance(term.callee, FnDef) else None
@@ -621,7 +623,8 @@ class FuncEmitter:
 
     def caught(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Catch) and term.destination is not None
-        self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
+        guard = "" if term.callee.guard is None else self.derived_value(term.callee.guard, term, types, BOOL, args)
+        self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0], guard))
 
     def native_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Extern)
@@ -640,16 +643,21 @@ class FuncEmitter:
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
-        name, given, named = term.callee.name, term.callee.given, term.callee.types
+        self.finish(term, self.derived_value(term.callee, term, types, result, args))
+
+    def derived_value(self, callee: DerivedFn, term: Call, types: list[Type], result: Type, args: list[str]) -> str:
+        name = callee.name
         emit = CORE_DERIVED[name] if name in CORE_DERIVED else self.libraries.derived[name].emit
-        made = emit(DerivedCall(types, result, args, term.span.line, self.prog, given, named))
+        call = DerivedCall(types, result, args, term.span.line, self.prog, callee.given, callee.types, callee.words)
+        made = emit(call)
+        self.late.update(dict.fromkeys(made.late))
         self.helpers.update(dict.fromkeys(made.helpers))
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
         self.asked += made.asks
         self.limited(term, args, made.limits)
         self.unicode |= {"int"} if name == NUMBER and {STR, BYTES} & {*members_of(types[0])} else set()
-        self.finish(term, made.call)
+        return made.call
 
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:

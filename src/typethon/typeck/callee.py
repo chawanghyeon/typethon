@@ -24,6 +24,8 @@ from typethon.typeck.methods import frozenset_of, set_of, tuple_of
 from typethon.typeck.named_attributes import refuse_named
 from typethon.typeck.named_calls import call_named, named_value
 from typethon.typeck.native_calls import library_call, native_call
+from typethon.typeck.open_objects import is_open
+from typethon.typeck.open_steps import call_open
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.turned_rows import columns, turns_rows
@@ -91,7 +93,10 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
 
 
 def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name) -> Type:
-    if method_named(cx, cx.current().vars[held.id].type, "__call__") is None:
+    t = cx.current().vars[held.id].type
+    if is_open(t):
+        return call_open(cx, e, t)
+    if method_named(cx, t, "__call__") is None:
         raise error_at(held, Code.INVALID_CALL, f"`{held.id}` is not a function")
     return called_object(cx, e, held)
 

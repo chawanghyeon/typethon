@@ -11,11 +11,13 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    SetT,
     Type,
     immutable,
     members_of,
     present,
 )
+from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import order_of, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import changes_part, is_place, leaves
@@ -31,6 +33,7 @@ from typethon.typeck.variables import named_variable
 
 OWNED = (Kind.LOCAL, Kind.OWN)
 LONGEST = 8
+COPIERS = ("copy", "deepcopy")
 
 
 def shown_parts(e: ast.expr) -> list[ast.expr]:
@@ -112,6 +115,7 @@ def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
     if JSON_VALUE in cx.classes:
         reject_outdated(cx, nodes)
         reject_stale_parts(cx, nodes)
+    reject_changed_results(cx, nodes)
     copied = [n for n in nodes if isinstance(n, ast.expr) and copied_table(cx, n)]
     if not copied:
         return
@@ -123,6 +127,35 @@ def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
         for source in [part for part in leaves(value) if part in copied and steps_of(part)]:
             if any(reaches(path, steps_of(place)) for path in changed for place in (target, source)):
                 raise changed_copy(target, source)
+
+
+def from_outside(cx: FnCtxt, e: ast.expr) -> bool:
+    made = cx.rewrites.get(e)
+    held = cx.types.get(e, NONE)
+    fresh = isinstance(e, ast.Call) and last_name(e.func) in COPIERS
+    return (
+        made is not None
+        and cx.libraries.leads_outside(made.call)
+        and isinstance(held, ListT | DictT | SetT)
+        and not fresh
+    )
+
+
+def reject_changed_results(cx: FnCtxt, nodes: list[ast.AST]) -> None:
+    bound = [(target, value) for target, value in map(binding, nodes) if target is not None and value is not None]
+    taken = [(target, value) for target, value in bound if from_outside(cx, value)]
+    changed = changed_paths(cx, nodes) if taken else []
+    for target, value in taken:
+        depths = [len(path) for path in changed if path[:1] == steps_of(target)]
+        if depths:
+            raise changed_result(target, value, max(depths) > 1)
+
+
+def changed_result(target: ast.expr, value: ast.expr, inside: bool) -> CompileError:
+    name, text = source_text(target), source_text(value)
+    message = f"`{name}` is a copy of what a Python package gave, and changing it does not change the package's own"
+    copied = f"copy.deepcopy({text})" if inside else f"{text}.copy()"
+    return error_at(value, Code.SHARED_REFERENCE, message, copy_fix(value, copied))
 
 
 def changed_copy(target: ast.Name, source: ast.expr) -> CompileError:

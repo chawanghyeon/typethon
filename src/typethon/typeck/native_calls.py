@@ -94,8 +94,13 @@ class LibrarySite:
     def template(self, e: ast.Call, c: str, limits: tuple[Limit | None, ...] = ()) -> None:
         self.cx.calls[e] = Inline(c, limits)
 
-    def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None:
-        self.cx.calls[e] = DerivedFn(name, given, types, self.cx.libraries.derived[name].runs)
+    def derive(
+        self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = (), words: tuple[str, ...] = ()
+    ) -> None:
+        self.cx.calls[e] = DerivedFn(name, given, types, self.cx.libraries.derived[name].runs, words)
+
+    def cross(self, t: Type, node: ast.expr) -> None:
+        self.cx.crossed.setdefault(t, node)
 
     def intrinsic(self, e: ast.Call, name: str) -> None:
         self.cx.calls[e] = Intrinsic(name)

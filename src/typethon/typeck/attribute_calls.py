@@ -58,6 +58,8 @@ from typethon.typeck.native_calls import library_method, library_static, module_
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
 from typethon.typeck.open_fields import learn_added
+from typethon.typeck.open_objects import is_open
+from typethon.typeck.open_steps import call_open
 from typethon.typeck.open_types import fill, fill_list, partial_kind
 from typethon.typeck.other_defaults import get_or_other
 from typethon.typeck.places import require_value, static_owner
@@ -199,6 +201,8 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         cx.pinned.add(f.value)
     reads_tested(cx, f)
     recv = base_type(cx, f.value)
+    if is_open(recv):
+        return call_open(cx, e, recv)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or translated(cx, e, f, recv)
     made = made or get_or_other(cx, e, f, recv)
     made = made or special_receiver(cx, e, f, recv)

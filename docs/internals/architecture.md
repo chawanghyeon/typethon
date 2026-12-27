@@ -716,6 +716,18 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/urllib_robotparser/library.py` | which of CPython's two readings of the rules the running one has, and whether it keeps an empty query, found by asking it; and the import of `urllib.request` that `read` needs, put before the HTTP library reads the program | CPython `Lib/urllib/robotparser.py` |
 
+### `libraries/python_packages/`
+
+Installed Python packages that an extension module calls, over `runtime/core/packages.h`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/python_packages/library.py` | the record: the type of an object of a package, the hidden calls below and the function that writes an import as one | PyO3 `Bound<PyAny>` |
+| `libraries/python_packages/forms.py` | first of all: `with pkg.manager():` as the `try` it means, and a builtin such as `len` or `list` given an object of a package as a call of Python's own | CPython `Python/compile.c` `compiler_with` |
+| `libraries/python_packages/emit.py` | the C of each hidden call: the arguments made Python objects, the one call of the C API, and the result read as its type or kept as an object | PyO3 `call_method1` |
+| `libraries/python_packages/calls.py` | what a call may be given, which arguments are handed over, and the type of its result | `rustc_hir_typeck::callee` |
+| `libraries/python_packages/objects.py` | the type of an object of a package and its conversions | |
+
 ### `libraries/uuid/`
 
 `uuid`.
@@ -966,6 +978,7 @@ the modules below it.
 | `typeck/open_types.py` | a list, dict or set made empty: its item type taken from the first value stored in it or from `typeck/first_uses.py`, the base in place of a class that has subclasses, and the error for one that never gets a value | rustc inference variables, mypy `partial types` |
 | `typeck/arguments.py` | the arguments of a call bound to parameters and checked against their types, with `*args`, `**kwargs` and defaults | `rustc_hir_typeck::fn_ctxt::checks` `check_argument_types` |
 | `typeck/packed_keywords.py` | a `**kwargs` handed on to a function that takes a type no `Any` becomes: the error, and the fix of `syntax/handed_keywords.py` that writes the keywords its calls pass, with the types of that function; and the fix that takes out an untyped `*args` or `**kwargs` that no call fills | TypeScript's quick fix "remove unused declaration" |
+| `typeck/open_steps.py` | an attribute, item, call, operator or comparison of an object that only its own library knows, as one of a Python package: each written as a hidden call of that library, whose result is such an object again or has the type its place expects; and the classes of a package in an `except` | PyO3 `Bound<PyAny>` |
 | `typeck/variables.py` | what a name refers to where it is read: a local, a module value, a function, an enum or an exception; the names a program may not define, and the type of a function that is not known yet | `rustc_hir_typeck` `check_expr_path` |
 | `typeck/typed_dict_calls.py` | each `m["key"]`, `m.get("key")`, `del m["key"]`, dict display and `"key" in m` test of a `TypedDict`, read where the checker sees the type: the key is checked against the class, the site is recorded in `Modes.keyed` and the front end runs again, so `models/typed_dicts.py` rewrites it | mypy `typeddict.py` |
 | `typeck/bare_types.py` | the edit for a bare `list` or `dict`, which a program with JSON reads as holding `Any`, where that `Any` causes an error: what every call passes, also through functions that hand it on, or what the function returns, before it was converted to `Any` | TypeScript's quick fix "infer from usage" |
@@ -991,6 +1004,7 @@ the modules below it.
 | `typeck/tables.py` | the edit for a tuple of items of one type that is indexed by a variable, looped over or searched: the annotation `tuple[T, ...]` where the name is given its value | clippy's `useless_vec`, the other way round |
 | `typeck/joins.py` | the one type for values of different types that a function puts together, as the branches of an `if` expression or the items of a display: `T | None`, the common base of two classes, the `Callable[...]` with `inout` or `own` where only one of two functions has it, or the union of types whose values never change | `rustc_hir_typeck::coercion` `CoerceMany` |
 | `typeck/annotations.py` | the type a written annotation names, one function per generic form, the type of a module constant, and the error for a value of another type | `rustc_hir_analysis::hir_ty_lowering` |
+| `typeck/open_objects.py` | the refusal of a variable, field, parameter, item or loop that would hold such an object | |
 | `typeck/lineage.py` | the bases, protocols and subclasses of a class, the method a class has by a name, the class an instance was made from, and which classes a library made | `rustc_middle::ty::adt` |
 | `typeck/state.py` | `FnCtxt`, the one state of the checker: every table and every fact of the path being checked, declared once, with the current function and what `aside` puts back after another function is checked; and `Entries`, the eight calls that lead from a low module back up (an expression, a conversion, a condition, a statement, a call, an invocation, a generic class and the check of another function) | `rustc_hir_typeck::FnCtxt` |
 | `typeck/choices.py` | what the checker learns about the locals of one function while it checks it: which borrow, own or may be `None`, and which displays hold `Any`; when it learns one, what the function's check recorded is undone and that function alone is checked again | `rustc_hir_typeck` fallback, mypy `partial types` |
@@ -1149,6 +1163,7 @@ Names, constants and the files of a program (`rustc_resolve`, `rustc_const_eval`
 | `resolve/rebound.py` | names that a function of a file gives another value by `global`, and the errors for a `from` import of one and for `label += "x"` of an imported name, which CPython reads as a value of its own | CPython `IMPORT_FROM` |
 | `resolve/quiet_files.py` | whether a file does nothing visible as it loads, so that loading it early shows no difference: each statement of its top level, and the body of each function and class of the file that these call, makes only calls of the builtins listed here, of `Library.pure`, of methods of texts, lists, sets and dicts, and of the quiet functions of the file and of the project files it imports, reads nothing of `Library.outside`, as `os.environ`, and stores into nothing that another file holds | LLVM `FunctionAttrs` |
 | `resolve/nested_definitions.py` | a class defined in a function, as each file is read after `resolve/nested_imports.py`: moved before the function, or after the last definition its body names, when it reads no local, is no dataclass and makes no value; any other stays, with the reason in a mark that the checker's error states | Rust items inside a function |
+| `resolve/packages.py` | in an extension module, each import of an installed package that typethon does not have, as a module value that a library loads where the import stands; in a program, a mark on the import, which `validate/imports.py` refuses with the command that builds a module | CPython `Python/ceval.c` `import_name` |
 | `resolve/decided.py` | the branches whose answer is known when a file is compiled, as each file is read: an `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name`, `hasattr` of an imported standard module or a constant set from the first four keeps the branch that runs, a `try` that only imports keeps the imports typethon has or the body of its `except ImportError`, and is refused where the import is installed and typethon lacks it, and the `else` of `if TYPE_CHECKING:` stands in its place, and a slice or an item of `sys.version_info` | mypy `reachability.py` |
 | `resolve/file_names.py` | `__doc__` read as the docstring of its file, `NAME.__doc__` as that of a function or class of the file, and, in a program, `__file__` as its path and `__name__` as its module name, before the files are joined | CPython `Python/compile.c`, Rust `file!` |
 | `resolve/package_versions.py` | in a program, `importlib.metadata.version(NAME)` read as the version installed beside the Python that compiles it, and a `try` around it as the branch that runs; in an extension module, a `try` of the top level that reads one as a function whose result the name is given | Rust `env!("CARGO_PKG_VERSION")` |

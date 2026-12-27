@@ -160,3 +160,7 @@ def is_literal(e: ast.expr) -> bool:
 
 def owner_read(e: ast.expr, name: str) -> ast.Name | None:
     return e.value if isinstance(e, ast.Attribute) and e.attr == name and isinstance(e.value, ast.Name) else None
+
+
+def dict_entries(e: ast.Dict) -> list[ast.expr]:
+    return [part for entry in zip(e.keys, e.values, strict=True) for part in entry if part is not None]

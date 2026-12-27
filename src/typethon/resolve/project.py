@@ -31,6 +31,7 @@ from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
 from typethon.resolve.package_reads import Location, PackageReads, key_of, package_of
 from typethon.resolve.package_versions import Facts, write_versions
+from typethon.resolve.packages import load_packages
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile, Reach
 from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_names
@@ -230,7 +231,9 @@ class Loader:
 
     def place(self, package: str) -> Place:
         refusing = partial(self.loads.refusing, package)
-        return Place(self.libraries, self.errors, partial(self.finds, package), refusing, self.origin.packed)
+        return Place(
+            self.libraries, self.errors, partial(self.finds, package), refusing, self.origin.packed, self.executable
+        )
 
     def raising(self, package: str, reader: str) -> Raising:
         modules = provided_modules(self.libraries)
@@ -307,6 +310,7 @@ class Loader:
         self.register(unit)
         self.parsed(unit)
         decide(unit.tree, self.place(unit.package))
+        load_packages(unit.tree, self.place(unit.package))
         raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
         raised.renames |= raise_classes(unit.tree, self.executable)
         unit.late = raised.late
@@ -821,8 +825,10 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     if loader is not None:
         loader.leave_packages(tree, package)
         loader.loads.start(tree, package)
-    apart = Place(reading.libraries, reading.errors, alone, always_loads)
-    decide(tree, apart if loader is None else loader.place(package))
+    apart = Place(reading.libraries, reading.errors, alone, always_loads, executable=reading.executable)
+    place = apart if loader is None else loader.place(package)
+    decide(tree, place)
+    load_packages(tree, place)
     modules = provided_modules(reading.libraries)
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, ""))

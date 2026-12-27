@@ -94,6 +94,7 @@ class OpaqueRules:
     bases: Mapping["Type", str] = field(default_factory=dict)
     above: tuple[str, ...] = ()
     narrowed: Mapping["Type", str] = field(default_factory=dict)
+    open: str = ""
 
 
 @dataclass(frozen=True, eq=False)

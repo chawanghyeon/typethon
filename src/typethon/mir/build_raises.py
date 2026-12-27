@@ -4,7 +4,7 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.exceptions import ancestors
-from typethon.middle.program import Intrinsic
+from typethon.middle.program import DerivedFn, Intrinsic
 from typethon.middle.special import runs_user_code
 from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind
 from typethon.mir.body import (
@@ -109,8 +109,8 @@ def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
         test = b.new_block() if k + 1 < len(s.handlers) else b.cleanup()
         held = caught_local(b, handler)
         b.push(Drop(Place(held), span_of(handler)))
-        catch = Catch(b.prog.catches[handler])
-        b.terminate(Call(catch, (), Place(held), body, b.next_call(), span_of(handler), test))
+        catch, given = guarded_catch(b, handler)
+        b.terminate(Call(catch, given, Place(held), body, b.next_call(), span_of(handler), test))
         b.current = body
         with b.leaving_with(partial(leave_handler, b, handler, held)):
             b.handling.append(held)
@@ -119,6 +119,15 @@ def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
         b.push(Drop(Place(held), span_of(handler)))
         ends.append(b.current)
     b.current = b.jump_to_new(ends)
+
+
+def guarded_catch(b: BodyBuilder, handler: ast.ExceptHandler) -> tuple[Catch, tuple[Operand, ...]]:
+    errors, test = b.prog.catches[handler], b.prog.guards.get(handler)
+    if test is None:
+        return Catch(errors), ()
+    guard = b.prog.calls[test]
+    assert isinstance(guard, DerivedFn)
+    return Catch(errors, guard), tuple(operand_of(b, a) for a in b.prog.arguments[test])
 
 
 def hidden_by(b: BodyBuilder, handler: ast.ExceptHandler) -> Local | None:

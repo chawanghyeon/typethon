@@ -57,6 +57,17 @@ class Place:
     in_project: Callable[[Imported], bool]
     refusing: Callable[[Imported], str | None]
     packed: bool = False
+    executable: bool = True
+
+    def is_package(self, i: Imported) -> bool:
+        root = i.module.partition(".")[0]
+        given = {module.partition(".")[0] for module in provided_modules(self.libraries)}
+        if not i.absolute or i.name == "*" or root in given or of_python(root) or self.in_project(i):
+            return False
+        return installed(i.module)
+
+    def calls(self, i: Imported) -> bool:
+        return not self.executable and self.is_package(i)
 
     def runs(self, i: Imported) -> str | None:
         if not i.absolute:
@@ -173,7 +184,8 @@ class Decided(Transformer):
         return made if isinstance(made, list) else [made]
 
     def available(self, i: Imported) -> bool:
-        return self.in_project(i) or is_given(i, self.modules)
+        packaged = not self.place.packed and self.place.calls(i)
+        return packaged or self.in_project(i) or is_given(i, self.modules)
 
     def absent(self, i: Imported) -> bool:
         return not self.available(i) and (i.module in self.modules or self.place.runs(i) is None)

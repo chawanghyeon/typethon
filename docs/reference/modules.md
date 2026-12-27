@@ -312,3 +312,41 @@ context of each task and the warning filters: register, set or warn in the Pytho
 
 A module cannot `import sqlite3`: the program that holds the connection is a native executable linked with `-lsqlite3`, and
 an extension module is linked with nothing but Python.
+
+## Calling a package
+
+A module may import a package that is installed beside Python and that typethon does not have itself, such as numpy, jinja2
+or yaml, and call it. The import runs where it stands, when the module is loaded. A native executable holds no Python, so
+there the import is refused, with the command that builds the file as a module. A name typethon has, such as `requests`,
+stays typethon's own.
+
+```python
+import numpy as np
+import yaml
+
+
+def mean_of_squares(xs: list[float]) -> float:
+    return float(np.square(np.array(xs.copy())).mean())
+
+
+def ports(text: str) -> dict[str, int]:
+    found: dict[str, int] = yaml.safe_load(text)
+    return found
+```
+
+- **What a package gives has no name.** `np.array(...)` is an object of Python. Its methods, attributes, items, operators
+  and comparisons give such objects again, inside one expression. A variable, a field, a parameter, a list or the `as` of
+  a `with` cannot hold one (`package-object`): the program gives the result a type, or a Python file does this part.
+- **A result is what its type says, or an error.** `n: int = pkg.flag()` raises `TypeError` when the package gives `True`,
+  and `x: float = ...` when it gives an `int` or a `numpy.float64`; the message names the edit, `int(...)` or `float(...)`.
+  CPython would go on with the other type. `float(...)`, `int(...)`, `str(...)` and `bool(...)` convert as CPython does.
+- **A list, dict, set or object given to a package is handed over**, as to a parameter with `own`, because the package may
+  keep or change it. `np.array(xs.copy())` keeps it.
+- **A list, dict or set taken is a copy.** A program that then changes it is refused, with the edit `.copy()`, because the
+  package may still hold its own. A later change by the package itself is not seen.
+- `except pkg.Error` catches by the package's class. An exception that nothing catches reaches the caller as the same object.
+- `with pkg.manager():` calls `__enter__` and `__exit__`. An exception raised by the module's own code reaches
+  `__exit__` without a traceback. Where the manager hides an exception and the function then has no value to
+  return, CPython returns `None` and typethon raises `RuntimeError`.
+- `len`, `list`, `dict`, `sorted`, `sum`, `isinstance` and the other builtins that read a value work on such an object.
+- An argument `*xs` or `**d`, and a function as an argument, are refused.

@@ -116,6 +116,25 @@ error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[i
 - An exception reaches Python as its own class. An argument of a wrong type raises `TypeError`, and an `int` above 64 bits
   `OverflowError`. `sys.exit` raises `SystemExit`.
 
+## Calling a PyPI package
+
+A module, not an executable, may call an installed package that typethon does not have, such as numpy or yaml.
+
+```python
+import numpy as np
+
+
+def mean_of_squares(xs: list[float]) -> float:
+    return float(np.square(np.array(xs.copy())).mean())
+```
+
+- What a package gives has no name: go on in the same expression, or give the result a type, as `rows: list[int] = pkg.rows()`.
+  A variable, field or parameter that would hold a package's object is refused (`package-object`); keep that part in a
+  Python file.
+- The result must be exactly the written type: write `float(...)` around a `numpy.float64`, `int(...)` around a `bool`.
+- A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
+- `except pkg.Error`, `with pkg.manager():` and builtins such as `len` and `list` work. `*xs`, `**d` and functions as arguments do not.
+
 ## Packaging
 
 ```text

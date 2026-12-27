@@ -186,6 +186,8 @@ def checked_program(cx: FnCtxt) -> Program:
         recut=cx.recut,
         bound_values=cx.bound_values,
         causes=cx.causes,
+        crossed=cx.crossed,
+        guards=cx.guards,
         silent=ending_fixes(cx),
         generic=generic,
     )

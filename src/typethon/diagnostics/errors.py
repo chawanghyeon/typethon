@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
 from os.path import abspath
+from pathlib import Path
 from tokenize import OP, generate_tokens
 from typing import Protocol, TypeVar
 
@@ -294,6 +295,9 @@ class Diagnostics:
 
     def text_at(self, node: ast.AST) -> str:
         return top_of(self.tops, getattr(node, "file", None)).text
+
+    def entry(self) -> str:
+        return Path(self.tops[-1].path or "main.py").stem
 
     def words_on(self, span: Span) -> set[str]:
         lines = top_of(self.tops, span.file).text.split("\n")

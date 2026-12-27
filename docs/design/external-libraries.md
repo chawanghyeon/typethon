@@ -277,7 +277,7 @@ Wrong uses. "Now" is what the prototype printed; "proposed" was not built.
 | `x: float = yaml.safe_load("2")` | now: none, and the program prints 2.0 where CPython prints 2. Proposed: `must be float, not int` | `float(...)` |
 | `np.random.shuffle(xs)`, then `print(xs)` | now, with one line of the prototype changed: `error[moved-value]: xs is used after it was moved` | written by `--fix --unsafe-fixes`: `np.random.shuffle(xs.copy())`. Then both print the unshuffled list |
 | `np.array(xs)` of a parameter `xs: list[float]` | now, with the same change: `error[readonly-parameter]: this keeps xs, which the caller only lends` | written by `--fix`: `own[list[float]]` |
-| `print(np.zeros(3).sum() + 1)` | now: `error[unsupported-operator]: unsupported operand types PythonObject and int` | proposed: `float(np.zeros(3).sum()) + 1` |
+| `print(np.zeros(3).sum() + 1)` | the prototype: `error[unsupported-operator]`. Since step 9: none, because an operator gives an object again | |
 | `def twice(a) -> float:` | now: `error[missing-annotation]`, with the edit `: PythonObject` | proposed: a parameter cannot hold an object of a package: do this in a Python file, and take the numbers |
 | `except psycopg.Error as e:` | now: `error[invalid-raise]`, naming an internal name | proposed: accepted |
 | `import numpy` in a native executable | today: `error[unresolved-import]: typethon has no module numpy` | proposed: `build --module`, with the line that starts it |
@@ -409,6 +409,9 @@ All were run on the compiler of 2026-12-26, and all are repaired since.
 
 Each is small enough to show as before → after. Each ends with `scripts/check --quick` and the checks named. The parts of the
 prototype are read for them, not merged.
+
+Steps 1 to 9 are built, in `libraries/python_packages/`, `resolve/packages.py`, `typeck/open_steps.py` and `runtime/core/packages.h`. The rows
+with psycopg were not run, as they need a server.
 
 | step | what works after it | checks that must pass |
 |---|---|---|

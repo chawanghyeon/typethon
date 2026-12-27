@@ -176,6 +176,10 @@ def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
     return list(dict.fromkeys(text for e in emitters for text in e.derived))
 
 
+def late_functions(emitters: list[FuncEmitter]) -> list[str]:
+    return list(dict.fromkeys(text for e in emitters for text in e.late))
+
+
 def functions_of(prog: Program, t: Type) -> list[str]:
     if isinstance(t, ListT):
         return list_functions(t)
@@ -262,7 +266,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
-    tail = main_function(prog, bodies, libraries) if glue is None else glue.lines
+    tail = main_function(prog, bodies, libraries) if glue is None else [*glue.lines, *late_functions(emitters)]
     guarded = [e.guarded(guards[e.body.name]) for e in emitters if e.inside]
     statics = module_values(prog, bodies)
     closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]

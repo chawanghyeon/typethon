@@ -25,7 +25,7 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.import_forms import defined_names
-from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
+from typethon.syntax.imports import GUARD, PACKAGE, Imported, imported_by, imports_in
 from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
@@ -281,7 +281,22 @@ def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
     return Fix(message, Applicability.UNSAFE, edits) if edits else None
 
 
+def package_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics) -> CompileError:
+    name = errors.entry()
+    return error_at(
+        node,
+        Code.UNRESOLVED_IMPORT,
+        f"`{imported_by(node)[0].module}` is a Python package, which a native executable cannot call",
+        help_only(
+            f"build this file as a module with `typethon build --module {name}.py` and start it from Python with "
+            f"`python -c 'import {name}; {name}.main()'`"
+        ),
+    )
+
+
 def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, libraries: Libraries) -> CompileError:
+    if PACKAGE in vars(node):
+        return package_import(node, errors)
     listed = provided_modules(libraries)
     left = [i for i in imported_by(node) if not provided_plainly(i, libraries)]
     refused = next((i for i in left if i.module not in listed), left[0])

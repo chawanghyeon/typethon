@@ -1,0 +1,138 @@
+import ast
+import builtins
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from itertools import count
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.python_packages.objects import NAME
+from typethon.middle.library import Expansion
+from typethon.middle.natives import PREFIX
+from typethon.middle.types import CATCH_ALL
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.flow import may_fall_off
+from typethon.syntax.import_forms import reads_module
+from typethon.syntax.new_nodes import assigning, called, constants_at, loaded
+from typethon.syntax.scopes import bound_names, names_held_in
+from typethon.syntax.statements import assigned_name, assigned_value
+from typethon.syntax.walk import Transformer
+
+COUNTED = {"len"}
+TESTS = {"isinstance", "issubclass", "hasattr", "callable", "any", "all"}
+MAKERS = {"list", "tuple", "set", "frozenset", "dict", "sorted", "reversed", "iter", "next", "zip", "enumerate"}
+READS = {"sum", "min", "max", "abs", "round", "divmod", "pow", "getattr", "type", "vars", "dir", "slice", "format"}
+GIVEN = COUNTED | TESTS | MAKERS | READS
+
+
+def loads_package(e: ast.expr | None) -> bool:
+    return e is not None and (called_name(e) or "").startswith(f"{PREFIX}{NAME}_")
+
+
+def step(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return called(f"{PREFIX}{NAME}_{name}", args, at)
+
+
+def tail_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
+    yield body
+    last = body[-1] if body else None
+    if isinstance(last, ast.If | ast.With | ast.Try):
+        for part in (last.body, getattr(last, "orelse", []), *(h.body for h in getattr(last, "handlers", []))):
+            yield from tail_blocks(part)
+
+
+class Forms(Transformer):
+    def __init__(self, tree: ast.Module, given: Expansion) -> None:
+        self.names = {name for s in tree.body if loads_package(assigned_value(s)) and (name := assigned_name(s))}
+        self.builtins = {name for name in GIVEN if hasattr(builtins, name)} - bound_names(tree)
+        self.given, self.fresh, self.tails = given, count(), set[int]()
+
+    @contextmanager
+    def hiding(self, names: set[str]) -> Generator[None]:
+        held = self.names, self.builtins
+        self.names, self.builtins = self.names - names, self.builtins - names
+        yield
+        self.names, self.builtins = held
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
+        self.tails |= {id(block[-1]) for block in tail_blocks(node.body) if block}
+        with self.hiding(names_held_in(node)):
+            return self.generic_visit(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
+        with self.hiding(names_held_in(node)):
+            return self.generic_visit(node)
+
+    def opened(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.BinOp):
+            return self.opened(e.left) or self.opened(e.right)
+        if isinstance(e, ast.Attribute | ast.Subscript):
+            return self.opened(e.value)
+        if isinstance(e, ast.Call):
+            return self.opened(e.func)
+        return isinstance(e, ast.Name) and (e.id in self.names or e.id.startswith(f"{PREFIX}{NAME}_"))
+
+    def replaced(self, f: ast.expr) -> list[str]:
+        if isinstance(f, ast.Attribute) and f.attr == "deepcopy" and reads_module(f.value, "copy"):
+            return ["copy", f.attr]
+        return ["builtins", f.id] if isinstance(f, ast.Name) and f.id in self.builtins else []
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        names = self.replaced(node.func)
+        if not names or not any(map(self.opened, [*node.args, *(k.value for k in node.keywords)])):
+            return node
+        function = step("member", constants_at(names, node), node)
+        made = placed(ast.Call(loaded(f"{PREFIX}{NAME}_call", node), [function, *node.args], node.keywords), node)
+        if names[-1] in COUNTED:
+            return called("int", [made], node)
+        return called("bool", [made], node) if names[-1] in TESTS else made
+
+    def visit_With(self, node: ast.With) -> ast.AST | list[ast.stmt]:
+        first, *rest = node.items
+        if rest:
+            inner: ast.stmt = placed(ast.With(rest, node.body), node)
+            self.tails |= {id(inner)} if id(node) in self.tails else set()
+            node.items = [first]
+            node.body = [inner]
+        self.generic_visit(node)
+        if not self.opened(first.context_expr):
+            return node
+        with self.given.errors.within():
+            return self.entered(node, first)
+        return node
+
+    def entered(self, node: ast.With, item: ast.withitem) -> list[ast.stmt]:
+        if item.optional_vars is not None:
+            raise error_at(
+                item.optional_vars,
+                Code.PACKAGE_OBJECT,
+                "the name of this `with` would hold an object of a Python package",
+                help_only("leave out `as` if the body does not need it, or do this in a Python file"),
+            )
+        number = next(self.fresh)
+        manager, failed, caught = f"$manager{number}", f"$failed{number}", f"$caught{number}"
+        ends = id(node) in self.tails and not may_fall_off(node.body)
+        left = step("left", [loaded(manager, node), loaded(caught, node)], node)
+        again: ast.stmt = placed(ast.Raise(None, None), node)
+        hidden = placed(ast.If(placed(ast.UnaryOp(ast.Not(), left), node), [again], []), node)
+        noted = assigning(failed, placed(ast.Constant(True), node), node)
+        lost = [placed(ast.Expr(step("lost", [], node)), node), placed(ast.Raise(None, None), node)] if ends else []
+        handler = placed(ast.ExceptHandler(loaded(CATCH_ALL, node), caught, [noted, hidden, *lost]), node)
+        body = placed(ast.Try(node.body, [handler], [], []), node)
+        closed = placed(ast.Expr(step("closed", [loaded(manager, node)], node)), node)
+        unless = placed(ast.If(placed(ast.UnaryOp(ast.Not(), loaded(failed, node)), node), [closed], []), node)
+        return [
+            assigning(manager, step("entered", [item.context_expr], node), node),
+            assigning(failed, placed(ast.Constant(False), node), node),
+            placed(ast.Try([body], [], [], [unless]), node),
+        ]
+
+
+def write_forms(tree: ast.Module, given: Expansion) -> None:
+    forms = Forms(tree, given)
+    if forms.names:
+        forms.visit(tree)

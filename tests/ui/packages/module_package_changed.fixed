@@ -1,0 +1,29 @@
+from typethon import own
+import copy
+import tinypkg
+
+
+def moved() -> None:
+    xs = [1]
+    tinypkg.shuffle(xs.copy())
+    print(xs)
+
+
+def read(xs: own[list[int]]) -> None:
+    tinypkg.shuffle(xs)
+
+
+def changed() -> None:
+    d: dict[str, int] = tinypkg.table().copy()
+    d["a"] = 5
+    print(d)
+
+
+def nested() -> None:
+    rows: list[list[int]] = copy.deepcopy(tinypkg.grid())
+    rows[0].append(3)
+    kept: list[list[int]] = tinypkg.grid().copy()
+    kept.append([1])
+    made: list[int] = list(tinypkg.squares(3))
+    made.append(1)
+    print(rows, kept, made)

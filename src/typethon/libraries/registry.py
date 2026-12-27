@@ -50,6 +50,7 @@ from typethon.libraries.platform.library import LIBRARY as PLATFORM
 from typethon.libraries.pprint.library import LIBRARY as PPRINT
 from typethon.libraries.pydantic.library import LIBRARY as PYDANTIC
 from typethon.libraries.pydantic_settings.library import LIBRARY as PYDANTIC_SETTINGS
+from typethon.libraries.python_packages.library import LIBRARY as PYTHON_PACKAGES
 from typethon.libraries.random.library import LIBRARY as RANDOM
 from typethon.libraries.re.library import LIBRARY as RE
 from typethon.libraries.shutil.library import LIBRARY as SHUTIL
@@ -96,6 +97,7 @@ LIBRARIES = Libraries(
         SQLITE3,
         SQLMODEL,
         UUID,
+        PYTHON_PACKAGES,
         DATETIME,
         ZONES,
         *DIGESTS,

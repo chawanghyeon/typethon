@@ -195,12 +195,13 @@ static PyObject *tt_py_edit(const tt_py_at *at, const char *expected, PyObject *
     static const char *const makers[] = {"int",   "float", "str",     "bytes", "list",    "dict",     "set",
                                          "tuple", "bool",  "Decimal", "Path",  "PurePath", "Fraction", "frozenset"};
     if (!tt_py_strict(at)) return PyUnicode_FromString("");
+    const char *kept = tt_py_root(at)->key ? "the type in the Callable" : "the type written for it";
     bool made = strstr(expected, " | ") == NULL && PyUnicode_CompareWithASCIIString(got, "NoneType") != 0;
     size_t n = strcspn(expected, "[");
     for (size_t i = 0; made && i < sizeof makers / sizeof *makers; i++)
         if (strlen(makers[i]) == n && memcmp(makers[i], expected, n) == 0)
-            return PyUnicode_FromFormat("; write %s(...) around it, or change the type in the Callable", makers[i]);
-    return PyUnicode_FromString("; change what it returns, or the type in the Callable");
+            return PyUnicode_FromFormat("; write %s(...) around it, or change %s", makers[i], kept);
+    return PyUnicode_FromFormat("; change what it returns, or %s", kept);
 }
 
 static int tt_py_fail(const tt_py_at *at, const char *expected, PyObject *got) {

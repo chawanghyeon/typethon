@@ -95,6 +95,7 @@ from typethon.typeck.lineage import (
 )
 from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.never_returns import returning
+from typethon.typeck.open_objects import package_parameter
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
 from typethon.typeck.param_evidence import literal_type, plain, type_from_operations
@@ -413,7 +414,8 @@ def report_pending(cx: FnCtxt) -> None:
         names = {p.name for p in func.params if pending(p)}
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
             with cx.errors.within(func.node):
-                raise missing_param(arg, no_call_fills(cx, func, arg) or param_fix(cx, func, arg))
+                outside = package_parameter(cx, func, arg, passed_to(cx, func, arg))
+                raise outside or missing_param(arg, no_call_fills(cx, func, arg) or param_fix(cx, func, arg))
 
 
 def settle_result(cx: FnCtxt, func: Func) -> None:

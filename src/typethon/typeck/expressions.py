@@ -54,7 +54,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, empty_set, empty_table
 from typethon.syntax.expressions import access_path, is_none
-from typethon.syntax.new_nodes import conjunction, is_present
+from typethon.syntax.new_nodes import called, conjunction, is_present
 from typethon.typeck.annotations import PINNED, converted_fix
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
@@ -90,6 +90,7 @@ from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
+from typethon.typeck.open_objects import is_open, refuse_kept
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
@@ -191,6 +192,11 @@ def optional_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
 
 
 def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
+    if is_open(t):
+        made = called("bool", [test], test)
+        expr(cx, made, None, Mode.READ)
+        cx.truths[test] = Rewrite(made)
+        return True
     for name in ("__bool__", "__len__"):
         if method_named(cx, t, name) is not None:
             call, _ = operator_call(cx, test, name, [test], t)
@@ -229,6 +235,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         )
     if isinstance(t, CoroT):
         unconsumed(cx, e)
+    refuse_kept(cx, e, t, use)
     t = any_owned(cx, e, t, expected, use)
     if e in cx.lookups and use is Mode.OWN and not copied_as_json(cx, e, t, expected):
         raise lent_moved(cx, e, t)

@@ -37,6 +37,8 @@ from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
 from typethon.typeck.lineage import unresolved
 from typethon.typeck.narrowing import narrowed_type
+from typethon.typeck.open_objects import is_open
+from typethon.typeck.open_steps import call_open
 from typethon.typeck.param_uses import note_taken
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing, require_settled, variable, visible
@@ -367,6 +369,8 @@ def call_value(cx: FnCtxt, e: ast.Call, t: FnT | BoxFnT, typed: bool = False) ->
 
 def call_expression(cx: FnCtxt, e: ast.Call) -> Type:
     t = cx.enter.expr(cx, e.func, None, Mode.READ)
+    if is_open(t):
+        return call_open(cx, e, t)
     if not isinstance(t, BoxFnT):
         raise error_at(e, Code.INVALID_CALL, f"`{source_text(e.func)}` is {show(t)}, which is not a function")
     return call_value(cx, e, t, True)

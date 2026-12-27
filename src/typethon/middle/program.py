@@ -509,6 +509,7 @@ class DerivedFn:
     given: tuple[int, ...] = ()
     types: tuple[Type, ...] = ()
     runs: bool = False
+    words: tuple[str, ...] = ()
 
 
 Native = Extern | Inline | DerivedFn
@@ -875,6 +876,8 @@ class Program:
     recut: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
+    guards: dict[ast.ExceptHandler, ast.Call] = field(default_factory=dict)
+    crossed: dict[Type, ast.expr] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     generic: Definitions = field(default_factory=Definitions)

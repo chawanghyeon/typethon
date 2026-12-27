@@ -502,6 +502,9 @@ class Crossing:
         for name in exported_names(prog, list(prog.records)):
             with self.apart():
                 reject_shared_shape(prog, prog.records[name][0])
+        for t, node in prog.crossed.items():
+            with self.apart():
+                self.visit(t, node)
         public = exported_names(prog, list(prog.exceptions))
         for name in prog.exceptions:
             if name in prog.classes and prog.classes[name].thrown:

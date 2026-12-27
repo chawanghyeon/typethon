@@ -15,12 +15,15 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "click>=8.5.1",
     "email-validator>=2.4.0",
     "fastapi>=0.168.4",
     "httptools>=0.9.0",
     "httpx>=0.29.0",
     "import-linter>=2.17",
     "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
+    "numpy>=2.4.6",
     "orjson>=3.13.0",
     "pwdlib[argon2,bcrypt]>=0.4.2",
     "pydantic-settings>=2.16.4",
@@ -29,10 +32,12 @@ dev = [
     "pytest-xdist>=3.8.0",
     "python-jose>=3.5.0",
     "python-multipart>=0.0.37",
+    "pyyaml>=6.0.5",
     "requests>=2.34.2",
     "ruff",
     "sqlmodel>=0.0.51",
     "ty",
+    "typer>=0.30.1",
     "ujson>=6.1.0",
     "uvicorn>=0.58.0",
     "uvloop>=0.24.0",
@@ -48,6 +53,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 
 [tool.ruff.lint.per-file-ignores]
 "{tests,examples,bench}/**/*.py" = ["PLW0602", "PLW0603"]
+"tests/packages/tinypkg/*.py" = ["ANN"]
 "src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/modules/library_warnings.py" = ["B028"]
@@ -687,6 +693,19 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.python_packages has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.python_packages"]
+layers = [
+    "library",
+    "forms",
+    "emit",
+    "calls",
+    "objects",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.sqlite3 has no import cycle"
 type = "layers"
 exhaustive = true
@@ -825,6 +844,7 @@ layers = [
     "package_reads",
     "rebound",
     "quiet_files",
+    "packages",
     "decided",
     "package_files",
     "package_versions",
@@ -910,6 +930,7 @@ layers = [
     "ipaddress",
     "decimal",
     "uuid",
+    "python_packages",
     "warnings",
     "zipfile",
     "entries",
@@ -1470,6 +1491,7 @@ layers = [
     "open_types",
     "arguments",
     "packed_keywords",
+    "open_steps",
     "variables",
     "typed_dict_calls",
     "bare_types",
@@ -1494,6 +1516,7 @@ layers = [
     "tables",
     "joins",
     "annotations",
+    "open_objects",
     "lineage",
     "state",
     "choices",

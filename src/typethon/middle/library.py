@@ -11,7 +11,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.exceptions import EXCEPTIONS
 from typethon.middle.limits import Limit
-from typethon.middle.natives import Natives
+from typethon.middle.natives import PREFIX, Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
@@ -29,7 +29,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed
-from typethon.syntax.imports import imports_in
+from typethon.syntax.calls import called_name
+from typethon.syntax.imports import Imported, imports_in
 from typethon.syntax.walk import Transformer, copied
 
 ErrorNumber = Callable[[str], str]
@@ -83,7 +84,11 @@ class Site(Protocol):
 
     def template(self, e: ast.Call, c: str, limits: tuple[Limit | None, ...] = ()) -> None: ...
 
-    def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None: ...
+    def derive(
+        self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = (), words: tuple[str, ...] = ()
+    ) -> None: ...
+
+    def cross(self, t: Type, node: ast.expr) -> None: ...
 
     def intrinsic(self, e: ast.Call, name: str) -> None: ...
 
@@ -143,6 +148,7 @@ class DerivedCall:
     prog: Program
     given: tuple[int, ...] = ()
     named: tuple[Type, ...] = ()
+    words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,7 @@ class CText:
     asks: tuple[object, ...] = ()
     helpers: tuple[str, ...] = ()
     limits: tuple[Limit | None, ...] = ()
+    late: tuple[str, ...] = ()
 
 
 def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, str], taken: str) -> Type:
@@ -495,6 +502,7 @@ class Library:
     serves: Callable[[ast.Module], bool] | None = None
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
+    loads_package: Callable[[Imported], ast.expr] | None = None
     pure: tuple[str, ...] = ()
     outside: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
@@ -625,6 +633,14 @@ class Libraries:
     @cached_property
     def rewritten(self) -> Mapping[str, tuple[str, ...]]:
         return {module: names for library in self.known for module, names in library.rewritten.items()}
+
+    def loaded_package(self, i: Imported) -> ast.expr:
+        return next(library.loads_package for library in self.known if library.loads_package is not None)(i)
+
+    def leads_outside(self, value: ast.AST | None) -> bool:
+        opened = [t.rules.open for library in self.known for t in library.types if isinstance(t, OpaqueT)]
+        name = called_name(value) if isinstance(value, ast.Call) else None
+        return name is not None and any(name.startswith(f"{PREFIX}{word}_") for word in opened if word)
 
     @cached_property
     def packages(self) -> frozenset[str]:

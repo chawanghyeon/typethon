@@ -53,6 +53,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_scopes import build_block, end_statement
 from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.expressions import dict_entries
 
 
 def into_ListComp(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
@@ -293,8 +294,7 @@ def into_Set(b: BodyBuilder, e: ast.Set, dest: Place) -> None:
 def into_Dict(b: BodyBuilder, e: ast.Dict, dest: Place) -> None:
     if gathered(b, e, dest):
         return
-    entries = [part for entry in zip(e.keys, e.values, strict=True) for part in entry if part is not None]
-    aggregate_of(b, e, entries, dest)
+    aggregate_of(b, e, dict_entries(e), dest)
 
 
 def into_FunctionValue(b: BodyBuilder, e: FunctionValue, dest: Place) -> None:

@@ -1,0 +1,31 @@
+error[moved-value]: `xs` is used after it was moved
+ --> module_package_changed.py:7:11
+  |
+6 |     tinypkg.shuffle(xs)
+  |                     -- moved here
+7 |     print(xs)
+  |           ^^
+  = help: keep a copy: `xs.copy()` (unsafe fix)
+
+error[readonly-parameter]: this keeps `xs`, which the caller only lends
+  --> module_package_changed.py:11:21
+   |
+11 |     tinypkg.shuffle(xs)
+   |                     ^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[shared-reference]: `d` is a copy of what a Python package gave, and changing it does not change the package's own
+  --> module_package_changed.py:15:25
+   |
+15 |     d: dict[str, int] = tinypkg.table()
+   |                         ^^^^^^^^^^^^^^^
+   = help: use `tinypkg.table().copy()` (unsafe fix)
+
+error[shared-reference]: `rows` is a copy of what a Python package gave, and changing it does not change the package's own
+  --> module_package_changed.py:21:29
+   |
+21 |     rows: list[list[int]] = tinypkg.grid()
+   |                             ^^^^^^^^^^^^^^
+   = help: use `copy.deepcopy(tinypkg.grid())` (unsafe fix)
+
+4 errors

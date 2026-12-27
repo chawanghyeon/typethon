@@ -17,7 +17,7 @@ from typethon.middle.types import (
     required_type,
     show,
 )
-from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import loaded
@@ -25,7 +25,7 @@ from typethon.syntax.walk import walk
 from typethon.typeck.annotations import record_type, union_type
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.places import RECORD_FIELDS, reads_of, record_named, settled
-from typethon.typeck.state import FnCtxt
+from typethon.typeck.state import FnCtxt, written_as
 
 RECORD_METHODS = ("_asdict", "_replace")
 
@@ -113,10 +113,7 @@ def record_dict(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: NamedT) -> Type
     reads = field_reads(cx, f.value, recv, list(recv.names))
     keys: list[ast.expr | None] = [placed(ast.Constant(name), e) for name in recv.names]
     made = placed(ast.Dict(keys, reads), e)
-    write_as(made, e)
-    t = cx.enter.expr(cx, made, wanted, Mode.OWN)
-    cx.rewrites[e] = Rewrite(made)
-    return t
+    return written_as(cx, e, made, wanted)
 
 
 def record_fields(cx: FnCtxt, e: ast.Attribute, t: Type | None) -> Type | None:

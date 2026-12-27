@@ -61,6 +61,7 @@ from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, t
 from typethon.typeck.narrowing import NUMBER, any_held, narrow, path_key, tested_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
+from typethon.typeck.open_steps import open_compare, open_operator
 from typethon.typeck.open_types import asked_early
 from typethon.typeck.places import is_variable_place, lends, reads_of, require_value, variable_place
 from typethon.typeck.returns import lent_value
@@ -226,7 +227,7 @@ def holds_any_items(t: Type) -> bool:
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
     refuse_views(cx, e)
     left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
-    joined = distinct_operator(cx, e, left)
+    joined = distinct_operator(cx, e, left) or open_operator(cx, e, e.op, [e.left, e.right], [left])
     if joined is None and isinstance(e.op, ast.Mod):
         joined = percent_call(cx, e, held_value(cx, e.left, left))
     if joined is not None:
@@ -242,7 +243,7 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
     left, right = held_value(cx, e.left, left), held_value(cx, e.right, right)
     if reflected_method(cx, e, left, right):
         return reflected_binop(cx, e, right)
-    return plain(binop_type(cx, e.op, left, right, e))
+    return open_operator(cx, e, e.op, [e.left, e.right], [right]) or plain(binop_type(cx, e.op, left, right, e))
 
 
 def reflected_method(cx: FnCtxt, e: ast.BinOp | ast.AugAssign, left: Type, right: Type) -> bool:
@@ -278,7 +279,7 @@ def infer_UnaryOp(cx: FnCtxt, e: ast.UnaryOp, expected: Type | None, use: Mode) 
         return BOOL
     t = cx.enter.expr(cx, e.operand, None, Mode.READ)
     method = UNARY.get(type(e.op))
-    called = by_method(cx, e, method, [e.operand], t)
+    called = open_operator(cx, e, e.op, [e.operand], [t]) or by_method(cx, e, method, [e.operand], t)
     if called is not None:
         return called
     require_value(cx, t, e, e.operand)
@@ -424,7 +425,7 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
         return numbers
     if len(e.ops) != 1:
         return chained_compare(cx, e)
-    op, typed = e.ops[0], type_test(cx, e)
+    op, typed = e.ops[0], open_compare(cx, e) or type_test(cx, e)
     if typed is not None:
         return typed
     if isinstance(op, ast.Is | ast.IsNot):

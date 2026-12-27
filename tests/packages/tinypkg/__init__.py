@@ -1,0 +1,137 @@
+print("tinypkg loads")
+
+VERSION = "1.2"
+
+
+class TinyError(Exception):
+    pass
+
+
+class IndexTiny(TinyError, IndexError):
+    pass
+
+
+class Box:
+    def __init__(self, n):
+        self.n = n
+
+    def plus(self, k, *, times=1):
+        return Box(self.n + k * times)
+
+    def total(self):
+        return self.n
+
+    def __repr__(self):
+        return f"Box({self.n})"
+
+
+class Vec:
+    def __init__(self, xs):
+        self.xs = list(xs)
+
+    def __add__(self, o):
+        return Vec([x + o for x in self.xs])
+
+    def __radd__(self, o):
+        return Vec([o + x for x in self.xs])
+
+    def __matmul__(self, o):
+        return sum(a * b for a, b in zip(self.xs, o.xs, strict=True))
+
+    def __neg__(self):
+        return Vec([-x for x in self.xs])
+
+    def __getitem__(self, i):
+        return [self.xs[k] for k in i] if isinstance(i, tuple) else self.xs[i]
+
+    def __eq__(self, o):
+        return Vec([x == o for x in self.xs])
+
+    __hash__ = None
+
+    def __lt__(self, o):
+        return self.xs < o.xs
+
+    def __contains__(self, x):
+        return x in self.xs
+
+    def __len__(self):
+        return len(self.xs)
+
+    def __repr__(self):
+        return f"Vec({self.xs})"
+
+
+class Guard:
+    def __init__(self, name, hides):
+        self.name = name
+        self.hides = hides
+
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+
+    def __exit__(self, kind, value, trace):
+        print("exit", self.name, kind, value)
+        return self.hides is not None and isinstance(value, self.hides)
+
+
+def add(a, b=1):
+    return a + b
+
+
+def box(n):
+    return Box(n)
+
+
+def vec(*xs):
+    return Vec(xs)
+
+
+def guard(name, hides=None):
+    return Guard(name, hides)
+
+
+def flag():
+    return True
+
+
+def nothing():
+    return None
+
+
+def shuffle(xs):
+    xs.reverse()
+
+
+def rows():
+    return [(1, "a"), (2, "b")]
+
+
+def table():
+    return {"a": 1, "b": 2}
+
+
+def grid():
+    return [[1, 2], [3]]
+
+
+def size(d):
+    return len(d)
+
+
+def names(*args, **kw):
+    return [str(a) for a in args] + sorted(kw)
+
+
+def squares(n):
+    for i in range(n):
+        yield i * i
+
+
+def fail(kind):
+    if kind == "own":
+        raise TinyError("own went wrong", 3)
+    if kind == "index":
+        raise IndexTiny("no such axis")
+    raise ValueError("other")

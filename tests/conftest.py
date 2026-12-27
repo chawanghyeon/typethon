@@ -8,6 +8,7 @@ from pathlib import Path
 import pluggy
 import pytest
 
+sys.path.insert(0, str(Path(__file__).parent / "packages"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from support import cache, chosen, grouped

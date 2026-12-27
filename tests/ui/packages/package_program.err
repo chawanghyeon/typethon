@@ -1,0 +1,8 @@
+error[unresolved-import]: `tinypkg` is a Python package, which a native executable cannot call
+ --> package_program.py:1:1
+  |
+1 | import tinypkg
+  | ^^^^^^^^^^^^^^
+  = help: build this file as a module with `typethon build --module main.py` and start it from Python with `python -c 'import main; main.main()'`
+
+1 error

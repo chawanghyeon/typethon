@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, help_only, inserted
@@ -7,7 +8,7 @@ from typethon.syntax.statements import caught_classes
 from typethon.validate.module import Module
 
 
-def caught(handler: ast.ExceptHandler) -> list[str]:
+def caught(handler: ast.ExceptHandler, outside: Container[ast.expr] = ()) -> list[str]:
     if handler.type is None:
         raise error_at(
             handler,
@@ -19,7 +20,7 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
                 (inserted(handler.lineno, " Exception", handler.col_offset + len("except")),),
             ),
         )
-    names = caught_classes(handler)
+    names = [n for n in caught_classes(handler) if n not in outside]
     for n in names:
         if not isinstance(n, ast.Name):
             raise error_at(

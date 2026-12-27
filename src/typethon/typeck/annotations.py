@@ -73,6 +73,7 @@ from typethon.syntax.rebinding import is_written
 from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.lineage import class_type
+from typethon.typeck.open_objects import package_type
 from typethon.typeck.state import FnCtxt
 from typethon.validate.builtin_names import undefined
 from typethon.validate.class_shape import final_type, is_field
@@ -298,7 +299,7 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
         )
     if isinstance(node, ast.Name) and node.id in (UNKNOWN, *cx.errors.gone):
         raise CompileError()
-    raise no_stored_type(cx, node) or not_a_type(node)
+    raise no_stored_type(cx, node) or package_type(cx, node) or not_a_type(node)
 
 
 def result_type(cx: FnCtxt, node: ast.expr) -> Type:

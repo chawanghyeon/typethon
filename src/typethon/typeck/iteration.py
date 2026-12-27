@@ -40,6 +40,7 @@ from typethon.typeck.annotations import given_none, union_type
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, user_method
+from typethon.typeck.open_objects import refuse_open_loop
 from typethon.typeck.places import reads_of, variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
@@ -198,6 +199,7 @@ def element_loop(
             f"and a {show(t)} has a type for each of its items",
             help_only("give each item a name of its own, or hold the items in a list"),
         )
+    refuse_open_loop(it, t)
     raise error_at(
         it,
         Code.INVALID_LOOP,

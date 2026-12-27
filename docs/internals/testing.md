@@ -40,6 +40,9 @@ file of each error; one whose folder starts with `extension_` is checked as an e
 - `tests/web/NAME.ws.json`: websocket sessions of the same program, each a path and the frames to send (`text`, `bytes`,
   `ping`, `frag`, `raw_hex`, `close`), where `["read", n]` waits for `n` frames first, because uvicorn sends nothing after
   the client's close. `tests/server/test_stream.py` checks on a raw socket when each part of a streamed answer is sent.
+- `tests/packages/NAME.py`: a module that calls `tests/packages/tinypkg`, a small Python package without types.
+  `tests/output/test_packages.py` builds it with the sanitizers and compares what its `main()` prints, and how many objects stay
+  alive, with CPython running the same file.
 - `tests/compiler/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
   leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.

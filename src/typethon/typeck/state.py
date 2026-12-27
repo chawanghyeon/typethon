@@ -33,6 +33,7 @@ from typethon.middle.program import (
 )
 from typethon.middle.types import ClassT, DynT, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
 from typethon.resolve.resolve import Resolved
+from typethon.syntax.astutil import write_as
 from typethon.typeck.choices import Choices, tables_of
 from typethon.validate.module import Module
 
@@ -196,7 +197,7 @@ class FnCtxt:
     uses: dict[ast.expr, Mode] = field(default_factory=dict)
     calls: dict[ast.Call, CallTarget] = field(default_factory=dict)
     arguments: dict[ast.Call, list[ast.expr]] = field(default_factory=dict)
-    hints: dict[ast.Call, Type | None] = field(default_factory=dict)
+    hints: dict[ast.expr, Type | None] = field(default_factory=dict)
     receivers: set[ast.Call] = field(default_factory=set)
     defaulted: set[ast.Name] = field(default_factory=set)
     temporaries: set[ast.expr] = field(default_factory=set)
@@ -240,6 +241,8 @@ class FnCtxt:
     raises: dict[ast.Raise, tuple[str, ast.expr | None]] = field(default_factory=dict)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
+    guards: dict[ast.ExceptHandler, ast.Call] = field(default_factory=dict)
+    crossed: dict[Type, ast.expr] = field(default_factory=dict)
     catches: dict[ast.ExceptHandler, tuple[str, ...]] = field(default_factory=dict)
     handed: set[str] = field(default_factory=set)
     noted: dict[str, ast.Call] = field(default_factory=dict)
@@ -317,3 +320,10 @@ class FnCtxt:
         finally:
             for name, value in saved.items():
                 setattr(self, name, value)
+
+
+def written_as(cx: FnCtxt, e: ast.expr, made: ast.expr, expected: Type | None) -> Type:
+    write_as(made, e)
+    t = cx.enter.expr(cx, made, expected, Mode.OWN)
+    cx.rewrites[e] = Rewrite(made)
+    return t

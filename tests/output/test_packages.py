@@ -1,0 +1,108 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from support.sanitized_module import sanitized_lines
+
+PACKAGES = Path(__file__).parents[1] / "packages"
+MODULES = sorted(PACKAGES.glob("*.py"))
+PACKAGE = (PACKAGES / "tinypkg" / "__init__.py").read_text()
+CALLER = f"""{PACKAGE!r}
+import sys
+sys.path.insert(0, {str(PACKAGES)!r})
+import mod, tinypkg
+
+def told(f):
+    try:
+        f()
+    except Exception as e:
+        print(type(e), e, e.args, type(e.__cause__), type(e.__context__))
+
+told(mod.main)
+"""
+
+
+def in_python(source: str, caller: str, folder: Path) -> list[str]:
+    folder.mkdir()
+    (folder / "mod.py").write_text(source)
+    done = subprocess.run([sys.executable, "-c", caller], cwd=folder, capture_output=True, text=True, check=False)
+    assert not done.returncode, done.stderr
+    return done.stdout.splitlines()
+
+
+@pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)
+def test_a_module_that_calls_a_package_prints_what_cpython_prints(path: Path, tmp_path: Path) -> None:
+    source = path.read_text()
+    assert sanitized_lines(source, CALLER, tmp_path / "built") == in_python(source, CALLER, tmp_path / "source")
+
+
+STRICT = """import tinypkg
+
+
+def number() -> int:
+    n: int = tinypkg.flag()
+    return n
+
+
+def texts() -> dict[str, str]:
+    d: dict[str, str] = tinypkg.table()
+    return d
+
+
+def whole() -> int:
+    n: int = tinypkg.add(9223372036854775807)
+    return n
+
+
+def lost() -> int:
+    with tinypkg.guard("lost", tinypkg.TinyError):
+        n: int = tinypkg.add(1, 2)
+        tinypkg.fail("own")
+        return n
+
+
+def absent() -> str:
+    s: str = tinypkg.nothing()
+    return s
+
+
+def kept(n: int) -> int:
+    for _ in range(n):
+        d: dict[str, int] = tinypkg.table()
+        xs = [d["a"], n]
+        tinypkg.names(xs, d, tinypkg.box("text"), key=tinypkg.vec(1.5, None)[0])
+        try:
+            tinypkg.fail("own")
+        except tinypkg.TinyError:
+            pass
+    return n
+"""
+
+
+def test_a_result_is_what_its_annotation_says_or_an_error(tmp_path: Path) -> None:
+    calls = "\n".join(f"told(mod.{name})" for name in ("number", "texts", "whole", "lost", "absent"))
+    lines = sanitized_lines(STRICT, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
+    assert [line.partition(" (")[0] for line in lines] == [
+        "tinypkg loads",
+        "<class 'TypeError'> tinypkg.flag() must be int, not bool; "
+        "write int(...) around it, or change the type written for it",
+        "<class 'TypeError'> tinypkg.table() value of key 'a' must be str, not int; "
+        "write str(...) around it, or change the type written for it",
+        "<class 'OverflowError'> int too big to convert",
+        "enter lost",
+        "exit lost <class 'tinypkg.TinyError'>",
+        "<class 'RuntimeError'> the `with` of a Python package hid an exception, "
+        "and this function then has no value to return",
+        "<class 'TypeError'> tinypkg.nothing() must be str, not NoneType; "
+        "change what it returns, or the type written for it",
+    ]
+
+
+def test_calls_leave_no_object_behind(tmp_path: Path) -> None:
+    caller = CALLER.replace("told(mod.main)", "") + (
+        "import gc\n"
+        "mod.kept(10); gc.collect(); before = sys.getallocatedblocks()\n"
+        "mod.kept(500); gc.collect(); print(sys.getallocatedblocks() - before < 50)\n"
+    )
+    assert sanitized_lines(STRICT, caller, tmp_path)[-1] == "True"

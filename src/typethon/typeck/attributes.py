@@ -44,6 +44,8 @@ from typethon.typeck.narrowing import require_known_path
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.open_fields import learn_expected
+from typethon.typeck.open_objects import is_open
+from typethon.typeck.open_steps import open_part
 from typethon.typeck.other_defaults import first_or_none
 from typethon.typeck.places import (
     called_on_object,
@@ -132,7 +134,7 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
     else:
         e.value = subscripted(cx, e)
     base = base_type(cx, e.value)
-    made = made_attribute(cx, e, base)
+    made = open_part(cx, e, base, expected) if is_open(base) else made_attribute(cx, e, base)
     if made is None and isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load) and use is not Mode.INOUT:
         made = by_member(cx, e, e.value, base, use)
     if made is not None:

@@ -27,6 +27,7 @@ class Code(StrEnum):
     INVALID_ARGUMENTS = "invalid-arguments"
     INVALID_ARGUMENT_TYPE = "invalid-argument-type"
     INVALID_ASSIGNMENT = "invalid-assignment"
+    PACKAGE_OBJECT = "package-object"
     INVALID_RETURN_TYPE = "invalid-return-type"
     UNSUPPORTED_OPERATOR = "unsupported-operator"
     OPTIONAL_VALUE = "optional-value"
