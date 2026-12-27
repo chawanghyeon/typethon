@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.function_names import INIT
 from typethon.middle.program import Bindings
 from typethon.syntax.astutil import order_of, placed
-from typethon.syntax.names import is_store, names_within, read_names
+from typethon.syntax.names import is_store, loaded_names, names_within, read_names
 from typethon.syntax.scopes import SLOT, Comprehension, bound_in, bound_names, own_parameters
 from typethon.syntax.statements import assigned_targets, assigned_value
 from typethon.syntax.walk import Transformer, children, copied, parents_in, walk
@@ -58,8 +58,9 @@ class Resolver:
     def scope_Tuple(self, e: ast.Tuple) -> None:
         if isinstance(e.ctx, ast.Store):
             stored = stored_names(e)
-            last = {n.id: n for n in stored}
-            self.dropped |= {n for n in stored if last[n.id] is not n or n.id in self.unread}
+            last, read = {n.id: n for n in stored}, loaded_names(e)
+            again = {n for n in stored if last[n.id] is not n and n.id not in read}
+            self.dropped |= again | {n for n in stored if n.id in self.unread}
         self.generic(e)
 
     def scope_Name(self, n: ast.Name) -> None:
