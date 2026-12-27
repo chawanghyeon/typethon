@@ -761,14 +761,15 @@ class Codec:
 
     def same_as_default(self, model: Model, f: ModelField) -> str:
         t = ClassT(model.name)
-        name, ct = f"tt_json_default_{mangle(t)}_{f.name}", ctype(f.type)
-        write = f"{writer(f.type)}(&a, &v->f_{f.name}); {writer(f.type)}(&b, &d);"
-        compare = "bool same = tt_unwinding || (a.len == b.len && memcmp(a.ptr, b.ptr, a.len) == 0);"
+        name, held = f"tt_json_default_{mangle(t)}_{f.name}", f"&v->f_{f.name}"
+        equal = f"tt_eq_{mangle(f.type)}({held}, &d)"
+        if f.type == RAW:
+            equal = f"tt_tree_alike({held}.f_$tree, &d.f_$tree, 0)"
         self.defs.append(
-            f"static bool {name}({ctype(t)} *v) {{ if (tt_unwinding) return true; tt_text a = {{0}}, b = {{0}}; "
-            f"tt_writing was = tt_writing_begin(); {ct} d = {self.default_value(model, f)}; "
-            f"if (!tt_unwinding) {{ {write} }} tt_writing_set(&was); {compare} "
-            f"tt_free(a.ptr); tt_free(b.ptr); {dropped(f.type, '&d')} return same; }}"
+            f"static bool {name}({ctype(t)} *v) {{ if (tt_unwinding) return true; "
+            f"tt_writing was = tt_writing_begin(); {ctype(f.type)} d = {self.default_value(model, f)}; "
+            f"bool same = tt_unwinding || {equal} || tt_unwinding; tt_writing_set(&was); "
+            f"{dropped(f.type, '&d')} return same; }}"
         )
         return name
 
