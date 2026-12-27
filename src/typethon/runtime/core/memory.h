@@ -231,36 +231,6 @@ static bool tt_let_go(void *object) { return --((tt_holders *)object)[-1].held =
 
 static void tt_free_held(void *object) { tt_free((tt_holders *)object - 1); }
 
-#define TT_DROP_DEPTH 100
-
-typedef struct tt_late {
-    struct tt_late *next;
-    void (*drop)(void *);
-} tt_late;
-
-static tt_late *tt_lates;
-static int tt_drop_depth;
-
-static bool tt_drop_later(void *p, size_t size, void (*drop)(void *)) {
-    if (tt_drop_depth < TT_DROP_DEPTH) return false;
-    tt_late *late = malloc(sizeof *late + size);
-    if (!late) return false;
-    *late = (tt_late){tt_lates, drop};
-    memcpy(late + 1, p, size);
-    tt_lates = late;
-    return true;
-}
-
-static void tt_drop_end(void) {
-    while (tt_drop_depth == 1 && tt_lates) {
-        tt_late *late = tt_lates;
-        tt_lates = late->next;
-        late->drop(late + 1);
-        free(late);
-    }
-    tt_drop_depth--;
-}
-
 static void tt_raise_text(tt_error error, tt_text *text, size_t end, int line) {
     tt_raise_str(error, tt_str_view(text->ptr, (int64_t)end), line);
     tt_free(text->ptr);

@@ -168,8 +168,43 @@ static void tt_outside_left(void *o) { (void)o; }
 #define TT_NOTING(e, note) ((void)0)
 #endif
 
+#define TT_DROP_DEPTH 100
+
+typedef struct tt_late {
+    struct tt_late *next;
+    void (*drop)(void *);
+} tt_late;
+
+static tt_late *tt_lates;
+static int tt_drop_depth;
+
+static bool tt_drop_later(void *p, size_t size, void (*drop)(void *)) {
+    if (tt_drop_depth < TT_DROP_DEPTH) return false;
+    tt_late *late = malloc(sizeof *late + size);
+    if (!late) return false;
+    *late = (tt_late){tt_lates, drop};
+    memcpy(late + 1, p, size);
+    tt_lates = late;
+    return true;
+}
+
+static void tt_drop_end(void) {
+    while (tt_drop_depth == 1 && tt_lates) {
+        tt_late *late = tt_lates;
+        tt_lates = late->next;
+        late->drop(late + 1);
+        free(late);
+    }
+    tt_drop_depth--;
+}
+
+static void tt_drop_exception(tt_exception *e);
+static void tt_late_exception(void *e) { tt_drop_exception(e); }
+
 static void tt_drop_exception(tt_exception *e) {
     tt_unhandled(e);
+    if (tt_drop_later(e, sizeof *e, tt_late_exception)) return;
+    tt_drop_depth++;
     tt_forget_cursor(e->text.ptr);
     tt_forget_cursor(e->key_str.ptr);
     free(e->text.ptr);
@@ -178,6 +213,7 @@ static void tt_drop_exception(tt_exception *e) {
     tt_release_chain(e);
     tt_outside_left(e->outside);
     tt_outside_left(e->given);
+    tt_drop_end();
 }
 
 static void tt_release_link(tt_exception **link) {
