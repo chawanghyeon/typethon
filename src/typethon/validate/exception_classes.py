@@ -8,15 +8,17 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import decorated_by, functions_by_name
-from typethon.syntax.expressions import impure, named, string_literal
+from typethon.syntax.expressions import impure, is_none, named, string_literal
 from typethon.syntax.made_names import parsed
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
 from typethon.validate.exception_dataclasses import write_exception_dataclasses
+from typethon.validate.library_constants import literal
 
 GIVEN = "$given"
+EMPTY = {"list": "[]", "dict": "{}", "set": "set()"}
 
 
 def is_plain(item: ast.stmt) -> bool:
@@ -37,20 +39,39 @@ def base_initializer(e: ast.AST) -> bool:
     )
 
 
+def literal_text(e: ast.expr) -> str | None:
+    if is_none(e):
+        return "None"
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and not e.args and not e.keywords:
+        return EMPTY.get(e.func.id)
+    ordered = isinstance(e, ast.List | ast.Dict | ast.Tuple) and not any(isinstance(n, ast.Set) for n in walk(e))
+    value = literal(e) if ordered else None
+    return None if value is None else repr(value)
+
+
+def shown(arg: ast.expr, at: ast.AST) -> ast.expr:
+    text = literal_text(arg)
+    if text is not None:
+        return placed(ast.Constant(text), at)
+    return placed(ast.FormattedValue(copied(arg), ord("r"), None), at)
+
+
 def text_of_arguments(args: list[ast.expr], at: ast.AST, keyed: bool) -> ast.expr:
     if not args:
         return placed(ast.Constant(""), at)
     if len(args) == 1 and keyed:
-        return placed(ast.JoinedStr([placed(ast.FormattedValue(copied(args[0]), ord("r"), None), at)]), at)
+        return placed(ast.JoinedStr([shown(args[0], at)]), at)
     if len(args) == 1:
         single = args[0]
         if string_literal(single) is not None:
             return copied(single)
+        if literal_text(single) is not None:
+            return shown(single, at)
         return placed(ast.Call(text_name(at), [copied(single)], []), at)
     parts: list[ast.expr] = [placed(ast.Constant("("), at)]
     for i, arg in enumerate(args):
         parts += [placed(ast.Constant(", "), at)] if i else []
-        parts.append(placed(ast.FormattedValue(copied(arg), ord("r"), None), at))
+        parts.append(shown(arg, at))
     return placed(ast.JoinedStr([*parts, placed(ast.Constant(")"), at)]), at)
 
 
@@ -62,12 +83,12 @@ def form_of_arguments(args: list[ast.expr], at: ast.AST, keyed: bool, texts: Con
     text = string_literal(args[0]) is not None or isinstance(args[0], ast.JoinedStr) or named(args[0], texts)
     if text and not keyed:
         return placed(ast.Constant(""), at)
-    shown = placed(ast.FormattedValue(copied(args[0]), ord("r"), None), at)
-    return placed(ast.JoinedStr([placed(ast.Constant("("), at), shown, placed(ast.Constant(",)"), at)]), at)
+    parts: list[ast.expr] = [placed(ast.Constant("("), at), shown(args[0], at), placed(ast.Constant(",)"), at)]
+    return placed(ast.JoinedStr(parts), at)
 
 
 def read_twice(arg: ast.expr, keyed: bool) -> bool:
-    return keyed or not isinstance(arg, ast.JoinedStr)
+    return literal_text(arg) is None and (keyed or not isinstance(arg, ast.JoinedStr))
 
 
 def said(args: list[ast.expr], at: ast.AST, keyed: bool, texts: Container[str] = ()) -> dict[str, ast.expr]:
@@ -120,7 +141,7 @@ class Constructed(Transformer):
         give(node, said([self.kept(arg) for arg in args] if twice else args, node, name in self.keyed))
 
     def kept(self, arg: ast.expr) -> ast.expr:
-        if not impure(arg) and not any(map(self.runs_code, walk(arg))):
+        if literal_text(arg) is not None or not (impure(arg) or any(map(self.runs_code, walk(arg)))):
             return arg
         self.count += 1
         return kept_as(f"$x{self.count}", arg)

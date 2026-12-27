@@ -13,7 +13,7 @@ DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 def literal(e: ast.expr) -> object:
     try:
         return ast.literal_eval(e)
-    except ValueError:
+    except (ValueError, TypeError):
         return None
 
 
