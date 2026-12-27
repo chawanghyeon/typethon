@@ -37,16 +37,20 @@ def require_statement(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -
     )
 
 
-def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
-    if not callee.receiver and is_place(f.value):
-        return invoke_static(cx, e, f, callee)
-    if not callee.receiver:
+def require_place(f: ast.Attribute, callee: Func) -> None:
+    if not is_place(f.value):
         raise error_at(
             f,
             Code.INVALID_CALL,
             f"`{callee.name}` is a static method",
             help_only("call it on the class or on a variable"),
         )
+
+
+def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
+    if not callee.receiver:
+        require_place(f, callee)
+        return invoke_static(cx, e, f, callee)
     receiver, *params = callee.params
     require_statement(cx, e, f, callee)
     if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):

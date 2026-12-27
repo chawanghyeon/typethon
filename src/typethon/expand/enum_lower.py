@@ -350,7 +350,8 @@ def lower_enum(node: ast.ClassDef, errors: Diagnostics) -> Lowered | None:
     if inits or any(not plain_value(m.value) for m in kept):
         shown = data_enum(node, kept, names, inits, lifts)
     node.body = [*node.body[: is_docstring(node.body[0])], *kept]
-    tool = ClassTools(lifts.methods, lifts.properties, aliases, lifts.text, lifts.properties.get("value", ""), shown)
+    value = lifts.properties.get("value", "")
+    tool = ClassTools(lifts.methods, lifts.properties, aliases, lifts.statics, lifts.text, value, shown)
     vars(node)["class_tools"] = tool
     return Lowered(Info(node.name, len(names), aliases, lifts.statics), lifts.functions)
 

@@ -4,6 +4,7 @@ from typethon.middle.program import ClassTools
 from typethon.middle.types import EnumT, NamedT, Type
 from typethon.syntax.new_nodes import called, written_call
 from typethon.typeck.arguments import called_instead, rewritten_call
+from typethon.typeck.method_calls import require_place
 from typethon.typeck.state import FnCtxt
 from typethon.validate.class_shape import class_tools
 
@@ -21,8 +22,14 @@ def lifted_property(cx: FnCtxt, e: ast.Attribute, base: EnumT | NamedT) -> Type 
 
 
 def lifted_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: EnumT | NamedT) -> Type | None:
-    made = tools_of(cx, recv).methods.get(f.attr)
-    return None if made is None else called_instead(cx, e, cx.funcs[made], [f.value, *e.args], f"`{f.attr}`")
+    tools, shown = tools_of(cx, recv), f"`{f.attr}`"
+    if f.attr in tools.methods:
+        return called_instead(cx, e, cx.funcs[tools.methods[f.attr]], [f.value, *e.args], shown)
+    made = tools.statics.get(f.attr)
+    if made is None:
+        return None
+    require_place(f, cx.funcs[made])
+    return called_instead(cx, e, cx.funcs[made], e.args, shown)
 
 
 def lifted_text(cx: FnCtxt, a: ast.expr, t: Type) -> ast.Call | None:

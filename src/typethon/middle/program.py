@@ -786,6 +786,7 @@ class ClassTools:
     methods: dict[str, str] = field(default_factory=dict)
     properties: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
+    statics: dict[str, str] = field(default_factory=dict, compare=False)
     text: str = ""
     value: str = ""
     shown: tuple[str, ...] = ()

@@ -25,7 +25,7 @@ def lower_record(node: ast.ClassDef, errors: Diagnostics) -> Lifts:
         taken.add(item.name)
         lift(node, item, method_kind(item, "a NamedTuple"), lifts, errors)
     node.body = [item for item in node.body if item not in methods] or node.body
-    vars(node)["class_tools"] = ClassTools(lifts.methods, lifts.properties, {}, lifts.text)
+    vars(node)["class_tools"] = ClassTools(lifts.methods, lifts.properties, {}, lifts.statics, lifts.text)
     return lifts
 
 
