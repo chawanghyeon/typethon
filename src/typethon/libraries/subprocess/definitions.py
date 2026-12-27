@@ -71,36 +71,52 @@ class TimeoutExpired(SubprocessError):
 
 class CompletedProcess(Generic[T]):
     def __init__(
-        self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T], *, ttw__tupled: bool = False
+        self,
+        args: own[list[str]],
+        returncode: int,
+        stdout: own[T],
+        stderr: own[T],
+        *,
+        ttw__tupled: bool = False,
+        ttw__held: int = 3,
     ) -> None:
         self.args: list[str] = args
         self.returncode: int = returncode
         self.stdout: T = stdout
         self.stderr: T = stderr
         self.ttw__tupled: bool = ttw__tupled
+        self.ttw__held: int = ttw__held
 
     def ttw__written(self) -> str:
         return str(tuple(self.args)) if self.ttw__tupled else str(self.args)
 
+    def ttw__text(self, data: str) -> str:
+        return data
+
+    def ttw__text_bytes(self, data: bytes) -> str:
+        return decoded(data)
+
     def check_returncode(self) -> None:
         if self.returncode != 0:
-            raise CalledProcessError(self.returncode, self.args.copy(), "", "", ttw__shown=self.ttw__written())
+            out, err = self.ttw__text(self.stdout), self.ttw__text(self.stderr)
+            raise CalledProcessError(self.returncode, self.args.copy(), out, err, ttw__shown=self.ttw__written())
 
     def __repr__(self) -> str:
         parts = [f"args={self.ttw__written()}", f"returncode={self.returncode!r}"]
-        if len(self.stdout) > 0:
+        if self.ttw__held & 1:
             parts.append(f"stdout={self.stdout!r}")
-        if len(self.stderr) > 0:
+        if self.ttw__held & 2:
             parts.append(f"stderr={self.stderr!r}")
         return "CompletedProcess(" + ", ".join(parts) + ")"
 
 
 class Raw:
-    def __init__(self, argv: own[list[str]], code: int, out: bytes, err: bytes) -> None:
+    def __init__(self, argv: own[list[str]], code: int, out: bytes, err: bytes, held: int) -> None:
         self.argv: list[str] = argv
         self.code: int = code
         self.out: bytes = out
         self.err: bytes = err
+        self.held: int = held
 
 
 def words_of(args: str | list[str] | tuple[str, ...]) -> list[str]:
@@ -230,7 +246,8 @@ def execute(
         given(stdout),
         given(stderr),
     )
-    raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err())
+    held = (1 if out_mode == 1 else 0) | (2 if err_mode == 1 else 0)
+    raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err(), held)
     shown = spelled(args)
     if timeout is not None and ttw__native_fs_proc_state() == 1:
         raise TimeoutExpired(raw.argv.copy(), timeout, decoded(raw.out), decoded(raw.err), ttw__shown=shown)
@@ -570,7 +587,8 @@ def run(
     env: dict[str, str] | None = None,
 ) -> CompletedProcess[bytes]:
     raw = execute(args, stdin, input, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, ttw__tupled=isinstance(args, tuple))
+    tupled = isinstance(args, tuple)
+    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, ttw__tupled=tupled, ttw__held=raw.held)
 
 
 def run_text(
@@ -593,7 +611,8 @@ def run_text(
     data = None if input is None else input.encode("utf-8")
     raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
     out, err = as_text(raw.out, errors), as_text(raw.err, errors)
-    return CompletedProcess(raw.argv, raw.code, out, err, ttw__tupled=isinstance(args, tuple))
+    tupled = isinstance(args, tuple)
+    return CompletedProcess(raw.argv, raw.code, out, err, ttw__tupled=tupled, ttw__held=raw.held)
 
 
 def check_output(

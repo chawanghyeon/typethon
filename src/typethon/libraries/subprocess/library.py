@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Forms, Library, Picked, Variant, defined_in, internal_name
-from typethon.middle.types import ClassT, DynT, OptT, Type
+from typethon.middle.types import BYTES, ClassT, DynT, OptT, Type
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import bool_literal, int_literal, is_none, string_literal
@@ -11,6 +11,7 @@ from typethon.syntax.new_nodes import called
 
 MODULE, IO = "subprocess", "io"
 STREAM, STREAMS = internal_name(MODULE, "descriptor"), ("stdin", "stdout", "stderr")
+COMPLETED = internal_name(MODULE, "CompletedProcess")
 FILES = {"text": ("TextIO", "TextIOWrapper"), "bytes": ("BinaryIO", "BufferedReader")}
 WALKERS = ("text_lines", "byte_lines")
 STARTING = ("Popen", "run", "check_output", "call", "check_call")
@@ -111,7 +112,8 @@ LIBRARY = Library(
     variants={
         STREAM: tuple(
             Variant(f"{STREAM}__{kind}", 0, "stream", Picked.TYPE, held_as(names)) for kind, names in FILES.items()
-        )
+        ),
+        f"{COMPLETED}.$text": (Variant(f"{COMPLETED}.$text_bytes", 0, "data", Picked.TYPE, (BYTES,)),),
     },
     forms=SubprocessForms,
 )
