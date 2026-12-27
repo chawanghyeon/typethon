@@ -1,0 +1,8 @@
+error[name-conflict]: `floor` is not defined or imported in this file, but another file imports one, and the compiler joins the files into one program, where CPython would raise NameError
+ --> main.py:6:11
+  |
+6 |     print(floor(2.7))
+  |           ^^^^^
+  = help: add `from math import floor` (unsafe fix)
+
+1 error

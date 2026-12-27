@@ -38,6 +38,7 @@ from typethon.resolve.project_rename import (
     Renamer,
     Unit,
     names_loading,
+    names_of_file,
     own_name,
     replaced_builtins,
     unused,
@@ -125,6 +126,15 @@ def public(name: str) -> bool:
 
 def attached(unit: Unit, name: str, existing: Binding) -> bool:
     return existing.name is None and existing.module == f"{unit.key}.{name}"
+
+
+def handed_on(held: Imported, i: Imported) -> ast.Import | ast.ImportFrom:
+    whole = held.whole and not held.aliased
+    same = whole and i.path == held.local
+    name = held.local if whole and not same else held.name
+    alias = placed(ast.alias(name, None if same or name == i.path else i.path), i.statement)
+    made = ast.Import([alias]) if held.whole else ast.ImportFrom(held.module, [alias], 0)
+    return placed(made, i.statement)
 
 
 def future_import() -> ast.stmt:
@@ -328,7 +338,7 @@ class Loader:
         load_packages(unit.tree, self.place(unit.package))
         raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
         raised.renames |= raise_classes(unit.tree, self.executable)
-        unit.late = raised.late
+        unit.late, unit.raised = raised.late, raised.names
         self.moved.update(raised.renames)
         write_package_files(
             unit.tree, Folders(unit.package, self.executable, self.folder, self.libraries.folder_class), self.errors
@@ -432,6 +442,8 @@ class Loader:
         existing = unit.namespace.get(local)
         if existing is not None and self.clashes(unit, local, bound):
             raise already_named(node, local, "imported" if existing.module != unit.key else "definition")
+        if unit.state == "loading":
+            unit.raised.discard(local)
         runtime = existing is not None and not existing.typing_only
         unit.namespace[local] = replace(bound, typing_only=typing and not runtime)
 
@@ -525,6 +537,8 @@ class Loader:
         for i in imported_by(node):
             local, target = i.local, (i.bound,) if i.whole else (HOMES.get(i.module, i.module), i.name)
             unit.outside.add(local)
+            if unit.state == "loading" and local not in unit.raised:
+                unit.passed[local] = i
             if self.locals.setdefault(local, target) == target:
                 self.holders.setdefault(local, []).append((unit, node, i))
             elif i.whole and i.path != local:
@@ -577,9 +591,13 @@ class Loader:
             )
 
     def take(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> None:
-        bound = module.namespace.get(i.name)
+        inside = i.name in module.raised and not typing
+        bound = None if inside else module.namespace.get(i.name)
         if bound is None or bound.target() == (f"{module.key}.{i.name}", None):
             bound = self.submodule(unit, module, i, typing)
+        if bound is None and i.name in module.passed:
+            self.hoist(unit, handed_on(module.passed[i.name], i))
+            return
         if bound is None and module.broken:
             return
         if bound is None or (bound.typing_only and not typing):
@@ -611,10 +629,15 @@ class Loader:
         return wanted and name not in names_loading(unit.tree.body)
 
     def star(self, unit: Unit, module: Unit, node: ast.ImportFrom, typing: bool) -> None:
-        given = [n for n in module.namespace if public(n) and self.brings(unit, module, n)]
-        names = given if module.exports is None else module.exports
-        for name in names:
-            self.take(unit, module, Imported(node, ast.alias(name)), typing)
+        shown = [n for n in module.namespace if public(n) and self.brings(unit, module, n)]
+        given = [*shown, *(n for n in module.passed if public(n) and n not in module.namespace)]
+        used = set(WORDS.findall(unit.text)) - names_of_file(unit.tree)
+        for name in given if module.exports is None else module.exports:
+            held = None if name in module.namespace else module.passed.get(name)
+            if held is not None and not typing:
+                unit.passed.setdefault(name, held)
+            if held is None or name in used:
+                self.take(unit, module, Imported(node, ast.alias(name)), typing)
         unit.passing |= module.passing.intersection(given if module.exports is None else ())
 
     def finish_imports(self) -> None:
@@ -811,7 +834,9 @@ class Loader:
         renames.update({new: name for unit in self.order for name, new in unit.renamed_imports.items()})
         self.errors.renames = renames
         defined = {name for unit in self.order for name in unit.defs}
-        names = Names(self.units, internal, defined, BUILTINS | set(self.locals), set(self.locals), set(self.words))
+        given = {name: target for name, target in self.locals.items() if target != (name,)}
+        shared = BUILTINS | set(self.locals)
+        names = Names(self.units, internal, defined, shared, set(self.locals), set(self.words), given)
         renamers = {u.key: Renamer(u, names) for u in self.order}
         body = self.rename(renamers, self.emitted)
         for renamer in renamers.values():
@@ -901,7 +926,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     if loader is None or not (loader.joins(tree) or raised.late):
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)
-    root.late = raised.late
+    root.late, root.raised = raised.late, raised.names
     loader.moved.update(raised.renames)
     return loader.run(root)
 

@@ -880,7 +880,8 @@ script, or in the folder above the package when the entry is in one. All files a
   value it gives is read outside its block. A function may be, as `backend` after `if backend is None: from .api import run as backend`.
   Constants, tables, `Path(__file__).parent`, `re.compile(...)` and calls of quiet functions and classes of that same file are
   fine. The fix moves the import up. A relative import in a script is `invalid-import`.
-- Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
+- Two files may define the same name. A name that another file defines or imports and this one does not import is
+  `name-conflict`. A file may import a library name from another file that imports it at its top, as `from compat import json`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - `from counter import total` keeps the value of `total` at the import, as in CPython. Where a function of `counter.py`
   gives `total` another value, that import at the top of a file is `invalid-import`: import the module and read `counter.total`.

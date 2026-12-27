@@ -1,0 +1,13 @@
+error[unresolved-import]: `compat` has no name `json` to import
+ --> main.py:1:1
+  |
+1 | from compat import doubled, json, show
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: `compat` has no name `twice` to import
+ --> main.py:5:5
+  |
+5 |     from compat import twice
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

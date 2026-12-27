@@ -12,7 +12,7 @@ from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import string_literal
-from typethon.syntax.imports import imported_by
+from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.names import IDENTIFIER
 from typethon.syntax.scopes import (
     Bound,
@@ -80,6 +80,8 @@ class Unit:
     rebound: dict[str, str] = field(default_factory=dict)
     taken: list[tuple[ast.stmt, Binding]] = field(default_factory=list)
     passing: set[str] = field(default_factory=set)
+    passed: dict[str, Imported] = field(default_factory=dict)
+    raised: set[str] = field(default_factory=set)
 
     @property
     def held(self) -> set[str]:
@@ -94,6 +96,7 @@ class Names:
     shared: set[str]
     imported: set[str] = field(default_factory=set)
     taken: set[str] = field(default_factory=set)
+    given: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -115,6 +118,10 @@ def names_defined(node: ast.stmt) -> list[str]:
     if isinstance(node, DEFINITIONS):
         return [node.name]
     return assigned_names(node) if isinstance(node, ast.Assign | ast.AnnAssign) else []
+
+
+def names_of_file(tree: ast.Module) -> set[str]:
+    return {i.local for i in imports_in(tree)}.union(*bound_within(tree).values())
 
 
 def names_bound_otherwise(node: ast.stmt) -> set[str]:
@@ -248,22 +255,39 @@ class Renamer(ComprehensionScopes):
             message += "; a quoted annotation or `from __future__ import annotations` reads it as a type only"
         raise error_at(node, Code.UNRESOLVED_REFERENCE, message, fix)
 
+    @cached_property
+    def own(self) -> set[str]:
+        return names_of_file(self.unit.tree)
+
+    def is_foreign(self, name: str) -> bool:
+        if self.annotating or hasattr(builtins, name) or name in self.unit.outside:
+            return False
+        return name in self.names.given and name not in self.own
+
     def free(self, node: ast.Name) -> None:
+        if self.visible(node.id):
+            return
         taken = node.id in self.names.defined and node.id not in self.names.shared
-        if taken and not self.visible(node.id):
+        if taken or self.is_foreign(node.id):
+            does = "defines" if taken else "imports"
             raise error_at(
                 node,
                 Code.NAME_CONFLICT,
-                f"`{node.id}` is not defined or imported in this file, but another file defines one, and the"
+                f"`{node.id}` is not defined or imported in this file, but another file {does} one, and the"
                 " compiler joins the files into one program, where CPython would raise NameError",
                 self.imports(node.id),
             )
 
     def imports(self, name: str) -> Fix:
-        holders = [u.key for u in self.names.units.values() if name in u.defs and not u.root]
+        holders = [(u.key, name) for u in self.names.units.values() if name in u.defs and not u.root]
+        given = self.names.given.get(name)
+        if given is not None and name not in self.names.defined:
+            if given[1:] != (name,):
+                return help_only(f"import `{name}` in this file too")
+            holders = [(given[0], name)]
         if len(holders) != 1:
             return help_only(f"import `{name}` from the file that defines it")
-        return replace(import_fix(holders[0], name), applicability=Applicability.UNSAFE)
+        return replace(import_fix(*holders[0]), applicability=Applicability.UNSAFE)
 
     def reach(self, head: Binding, attrs: list[str], at: ast.AST) -> tuple[int, Binding]:
         module = self.names.units[head.module]
