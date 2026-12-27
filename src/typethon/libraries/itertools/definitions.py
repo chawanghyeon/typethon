@@ -234,12 +234,16 @@ def compress(data: Sequence[T], selectors: Sequence[bool]) -> Iterator[T]:
 
 
 def groupby(xs: Sequence[T], key: Callable[[T], K]) -> Iterator[tuple[K, list[T]]]:
-    keys = [key(x) for x in xs]
+    keys = [key(xs[i]) for i in range(min(1, len(xs)))]
     start = 0
     while start < len(xs):
         end = start + 1
-        while end < len(xs) and keys[end] == keys[start]:
-            end += 1
+        while end < len(xs):
+            keys.append(key(xs[end]))
+            if keys[end] == keys[start]:
+                end += 1
+            else:
+                break
         yield keys[start], [xs[i] for i in range(start, end)]
         start = end
 
