@@ -74,6 +74,7 @@ def parameter_default(item: ast.AnnAssign, info: FieldInfo) -> ast.expr | None:
 
 def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: list[FieldInfo]) -> ast.FunctionDef:
     pairs = list(zip(items, infos, strict=True))
+    receiver = "$self" if "self" in map(field_name, items) else "self"
     positional = [(item, info) for item, info in pairs if not info.kw_only]
     keyword = [(item, info) for item, info in pairs if info.kw_only]
 
@@ -86,7 +87,7 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
     defaults = [parameter_default(item, info) for item, info in positional]
     args = ast.arguments(
         posonlyargs=[],
-        args=[placed(ast.arg("self", None), cls), *(parameter(item) for item, _ in positional)],
+        args=[placed(ast.arg(receiver, None), cls), *(parameter(item) for item, _ in positional)],
         vararg=None,
         kwonlyargs=[parameter(item) for item, _ in keyword],
         kw_defaults=[parameter_default(item, info) for item, info in keyword],
@@ -96,7 +97,7 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
     stores: list[ast.stmt] = [
         placed(
             ast.Assign(
-                [placed(ast.Attribute(loaded("self", item), field_name(item), ast.Store()), item)],
+                [placed(ast.Attribute(loaded(receiver, item), field_name(item), ast.Store()), item)],
                 loaded(field_name(item), item),
             ),
             item,
