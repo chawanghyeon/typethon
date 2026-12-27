@@ -634,7 +634,8 @@ class Loader:
 
     def quiet_file(self, unit: Unit) -> QuietFile:
         if unit.key not in self.quiet_files:
-            reach = Reach(False, lambda _: True, partial(self.is_ours, unit), partial(self.gives_quietly, unit))
+            ours, gives = partial(self.is_ours, unit), partial(self.gives_quietly, unit)
+            reach = Reach(False, lambda _: True, ours, gives, lambda _: False)
             self.quiet_files[unit.key] = QuietFile(unit.tree, self.libraries, reach)
         return self.quiet_files[unit.key]
 

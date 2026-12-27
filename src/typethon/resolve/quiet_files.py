@@ -73,11 +73,13 @@ class Reach:
     imports: Callable[[Import], bool]
     in_project: Callable[[Imported], bool]
     elsewhere: Callable[[Imported, bool], bool]
+    changed: Callable[[str], bool]
 
 
 class QuietFile:
     def __init__(self, tree: ast.Module, libraries: Libraries, reach: Reach) -> None:
         self.strict, self.imports, self.elsewhere = reach.strict, reach.imports, reach.elsewhere
+        self.changed = reach.changed
         found = [i for n in walk(tree) for i in imported_by(n)]
         self.projects = {i.local: i for i in found if not i.whole and reach.in_project(i)}
         self.pure = PURE_CALLS | PURE_METHODS | libraries.pure
@@ -200,8 +202,8 @@ class QuietFile:
             return True
         if self.strict and not all(map(self.ends, walk(e))):
             return False
-        read = [self.path(n) for n in walk(e) if isinstance(n, ast.Name | ast.Attribute)]
-        return self.outside.isdisjoint(read) and all(map(self.call, calls_run(e)))
+        read = {self.path(n) or "" for n in walk(e) if isinstance(n, ast.Name | ast.Attribute)}
+        return self.outside.isdisjoint(read) and not any(map(self.changed, read)) and all(map(self.call, calls_run(e)))
 
     def stores(self, targets: list[ast.expr]) -> bool:
         own = not any(n.id in self.given for target in targets for n in names_within(target))

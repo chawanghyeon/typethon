@@ -874,9 +874,9 @@ script, or in the folder above the package when the entry is in one. All files a
 
 - Every form of import works at the top of a file and inside a function, relative ones inside a package. An import inside a
   function is `invalid-import` where moving it would change what the program does: its file, which nothing has loaded yet,
-  prints as it loads, reads `os.environ`, `sys.argv`, a file or the clock, calls what may do so, or may raise, as
-  `LEVELS["mid"]` where the table in that file has no such key, or a class or value it
-  gives is read outside its block. A function may be, as `backend` after `if backend is None: from .api import run as backend`.
+  prints as it loads, reads `os.environ`, `sys.argv`, a file, the clock or a value of another file that a function names in
+  `global`, calls what may do so, or may raise, as `LEVELS["mid"]` where the table in that file has no such key, or a class or
+  value it gives is read outside its block. A function may be, as `backend` after `if backend is None: from .api import run as backend`.
   Constants, tables, `Path(__file__).parent`, `re.compile(...)` and calls of quiet functions and classes of that same file are
   fine. The fix moves the import up. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.

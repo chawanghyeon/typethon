@@ -61,6 +61,19 @@ def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) 
     return FileTop(import_line(tree), names, modules, text, lists, path, module)
 
 
+def absolute_path(package: str, path: str) -> str:
+    rest = path.lstrip(".")
+    level = len(path) - len(rest)
+    parts = package.split(".") if package and level else []
+    return ".".join([*parts[: len(parts) - level + 1], rest])
+
+
+def paths_stated(tree: ast.Module, package: str, key: str) -> set[str]:
+    given = {i.local: absolute_path(package, i.bound) for n in walk(tree) for i in imported_by(n)}
+    names = [name for n in walk(tree) if isinstance(n, ast.Global) for name in n.names]
+    return {given.get(name, f"{key}.{name}") for name in names}
+
+
 def always_loads(i: Imported) -> None:
     return None
 
@@ -102,6 +115,8 @@ class Loads:
     before: dict[str, set[str]] = field(default_factory=dict)
     calm: dict[tuple[str, str], bool] = field(default_factory=dict)
     refused: dict[str, str | None] = field(default_factory=dict)
+    opened: set[str] = field(default_factory=set)
+    stated: set[str] = field(default_factory=set)
 
     def refusing(self, package: str, i: Imported) -> str | None:
         return next(filter(None, map(self.refused_by, self.files.read_for(package, i))), None)
@@ -128,6 +143,7 @@ class Loads:
         return tree is not None and i.name in functions_by_name(tree.body)
 
     def start(self, tree: ast.Module, package: str) -> None:
+        self.stated |= paths_stated(tree, package, "")
         self.start_with(tree, package, self.started)
 
     def start_with(self, tree: ast.Module, package: str, started: dict[str, int]) -> None:
@@ -138,8 +154,18 @@ class Loads:
             started[key] = sys.maxsize
             inner = self.files.tree(key)
             if inner is not None:
+                self.stated |= paths_stated(inner, self.files.package(key), key)
                 self.start_with(inner, self.files.package(key), started)
             started[key] = len(started)
+
+    def changes(self, package: str, path: str) -> bool:
+        full = absolute_path(package, path)
+        key = full.rpartition(".")[0]
+        if key and key not in self.opened:
+            self.opened.add(key)
+            tree = self.files.tree(key)
+            self.stated |= set() if tree is None else paths_stated(tree, self.files.package(key), key)
+        return full in self.stated
 
     def loaded_before(self, reader: str) -> set[str]:
         if reader not in self.before:
@@ -175,5 +201,6 @@ class Loads:
         def is_value(i: Imported, called: bool) -> bool:
             return not called and not self.is_function(package, i)
 
-        file = QuietFile(tree, self.libraries, Reach(True, calm, partial(self.files.finds, package), is_value))
+        finds, changes = partial(self.files.finds, package), partial(self.changes, package)
+        file = QuietFile(tree, self.libraries, Reach(True, calm, finds, is_value, changes))
         return all(is_main_guard(s) or file.is_quiet(s) for s in tree.body)

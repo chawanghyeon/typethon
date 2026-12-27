@@ -1,0 +1,15 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> main.py:12:5
+   |
+12 |     from snapshot import START
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: move it to the top of the file
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> main.py:18:5
+   |
+18 |     from listed import KNOWN
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: move it to the top of the file
+
+2 errors
