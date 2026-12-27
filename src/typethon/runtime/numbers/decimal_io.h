@@ -433,14 +433,15 @@ static void tt_dec_layout(tt_text *t, const tt_dw *w, char type, int64_t prec, c
     tt_free(dg);
 }
 
-static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign, bool alt, int line) {
+static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign, bool alt, int64_t zeros, int line) {
     tt_text t = {0};
     if (d->kind != TT_DEC_FINITE) {
         if (d->sign) tt_text_put(&t, "-", 1);
         else if (sign == '+' || sign == ' ') tt_text_put(&t, &sign, 1);
         tt_dec_name(&t, d);
         if (type == '%') tt_text_put(&t, "%", 1);
-        return tt_text_str(&t);
+        tt_str shown = tt_text_str(&t);
+        return tt_fmt_pad(shown, " ", 1, '>', zeros, line);
     }
     tt_dw w;
     tt_dw_init(&w);

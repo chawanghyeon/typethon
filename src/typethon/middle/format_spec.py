@@ -26,6 +26,7 @@ class Spec:
     group: str
     prec: int
     type: str
+    zeros: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,8 @@ def parse(text: str, kind: str) -> Spec:
     if g["group"] and fill == "0" and align == "=":
         raise ValueError("zero padding together with `,` or `_` is not supported")
     prec = int(g["prec"]) if g["prec"] is not None else -1
-    return Spec(fill, align, g["sign"] or "-", bool(g["alt"]), int(g["width"] or 0), g["group"] or "", prec, ty)
+    zeros = g["zero"] is not None and g["align"] is None
+    return Spec(fill, align, g["sign"] or "-", bool(g["alt"]), int(g["width"] or 0), g["group"] or "", prec, ty, zeros)
 
 
 def opaque_spec(t: OpaqueT, text: str) -> Spec:

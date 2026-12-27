@@ -297,7 +297,8 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     if kind == "str":
         body = f"tt_fmt_cut({convert(Intrinsic.STR, [t], [arg], line)}, {spec.prec})"
     elif isinstance(t, OpaqueT) and t.rules.shown is not None:
-        text = t.rules.shown.format(arg, type=ty, prec=spec.prec, sign=spec.sign, alt=alt, line=line)
+        zeros = spec.width if spec.zeros else 0
+        text = t.rules.shown.format(arg, type=ty, prec=spec.prec, sign=spec.sign, alt=alt, zeros=zeros, line=line)
         body = f"tt_fmt_group({text}, {sep}, 3)"
     elif kind == "int" and spec.type not in FLOAT_TYPES:
         body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
