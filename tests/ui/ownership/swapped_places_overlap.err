@@ -1,0 +1,15 @@
+error[borrow-conflict]: this swap changes two places of `n` that may overlap
+  --> swapped_places_overlap.py:14:9
+   |
+14 |         n.left, n.left.left = n.left.left, n.left
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
+
+error[borrow-conflict]: this swap changes two places of `grid` that may overlap
+  --> swapped_places_overlap.py:18:5
+   |
+18 |     grid[a][0], grid[b][1] = grid[b][1], grid[a][0]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
+
+2 errors

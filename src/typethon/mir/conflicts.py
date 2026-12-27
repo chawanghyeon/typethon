@@ -20,6 +20,7 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.function_names import KEY_LOCAL
+from typethon.middle.program import Intrinsic
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
@@ -343,6 +344,13 @@ def unnamed_conflict(body: Body, loan: Loan) -> str:
     return f"`{name}` borrows from `{root}`, which has no name and is gone after this statement"
 
 
+def passed_twice(body: Body, root: str, call: int) -> str:
+    calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call)]
+    if any(made.id == call and made.callee is Intrinsic.SWAP for made in calls):
+        return f"this swap changes two places of `{root}` that may overlap"
+    return f"`{root}` is passed as inout and also passed again in this call"
+
+
 def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str:
     root, holder = body.locals[loan.place.local].text, body.locals[loan.holder]
     verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
@@ -356,5 +364,5 @@ def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str
     if holder.kind in HELD:
         return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
     if loan.call is not None and loan.call == call:
-        return f"`{root}` is passed as inout and also passed again in this call"
+        return passed_twice(body, root, loan.call)
     return f"`{root}` is borrowed by another argument of this call"
