@@ -47,20 +47,24 @@ def digest_files(paths: Iterable[Path], root: Path) -> str:
 
 
 @functools.cache
+def packages() -> str:
+    return digest(sorted(f"{d.name} {d.version}" for d in importlib.metadata.distributions()))
+
+
+@functools.cache
 def compiler() -> str:
-    return digest(sys.version, digest_files(SOURCE.rglob("*"), SOURCE))
+    return digest(sys.version, packages(), digest_files(SOURCE.rglob("*"), SOURCE))
 
 
 @functools.cache
 def checker() -> str:
     read = (p for p in SOURCE.rglob("*") if RUNTIME not in p.parents)
-    return digest(sys.version, digest_files(read, SOURCE))
+    return digest(sys.version, packages(), digest_files(read, SOURCE))
 
 
 @functools.cache
 def host() -> str:
-    packages = sorted(f"{d.name} {d.version}" for d in importlib.metadata.distributions())
-    return digest(sys.version, platform.platform(), packages)
+    return digest(sys.version, platform.platform(), packages())
 
 
 @functools.cache

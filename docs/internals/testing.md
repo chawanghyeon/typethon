@@ -131,8 +131,8 @@ CPython and fails if their outputs differ, or if a program takes over 1.15 times
 `README.md` holds, which `--write` updates; names after it time those programs alone; the test suite also runs each benchmark at a small size against CPython,
 and the Rust version too when `cargo` is installed.
 `tests/support/cache.py` keeps what a test computed in `~/.cache/typethon/tests`, under a hash of everything it was
-computed from: the C of a program by the compiler's source and the program, the errors of a program by the same
-without `runtime/`, which a check never reads, an executable by its C, the flags and the C compiler, the output of a
+computed from: the C of a program by the compiler's source, the installed packages and the program, the errors of a program
+by the same without `runtime/`, which a check never reads, an executable by its C, the flags and the C compiler, the output of a
 run by the executable's inputs and the host, and a passed test by every file of the repository but the other cases of
 `tests/run`, `tests/ui` and `tests/web`. A failed test stores no output, so it runs again.
 Where a test runs what the C does, the C stands in that hash without the `static` functions the program never reaches,
