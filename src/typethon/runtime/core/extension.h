@@ -314,7 +314,7 @@ static PyObject *tt_py_error_given(PyObject *const *given, Py_ssize_t n) {
     }
 #if PY_VERSION_HEX >= 0x030C0000
     if (n > 1 && PyErr_WarnEx(PyExc_DeprecationWarning,
-                              "the (type, exc, tb) signature of generator.throw() is deprecated, "
+                              "the (type, exc, tb) signature of throw() is deprecated, "
                               "use the single-arg signature instead.",
                               1) < 0) {
         return NULL;
