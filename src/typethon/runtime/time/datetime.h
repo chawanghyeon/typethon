@@ -785,6 +785,9 @@ static int64_t tt_dt_local_zone(int64_t utc, int line) {
 static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {
     if (mode == 2 && a.f10 == value) return a;
     int64_t utc = tt_dt_utc_us(&a, line);
+    bool same = mode == 1 && a.f8 && !a.f10 && a.f9 == value;
+    if (!same) tt_dt_from_epoch_us(utc, 1, 0, line);
+    if (tt_unwinding) return a;
     if (mode != 0) return tt_dt_at_utc(utc, mode, value, line);
     int64_t local = tt_dt_local_zone(utc, line);
     return tt_unwinding ? a : tt_dt_in_zone(utc, local, line);
