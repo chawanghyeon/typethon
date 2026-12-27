@@ -1,0 +1,16 @@
+class Account:
+    def __init__(self, owner: str, balance: int) -> None:
+        self.owner: str = owner
+        self.balance: int = balance
+
+    def describe(self) -> str:
+        return f"{self.owner} has {self.balance}"
+
+
+def main() -> None:
+    account = Account("Ann", 10)
+    print(account.describe())
+
+
+if __name__ == "__main__":
+    main()

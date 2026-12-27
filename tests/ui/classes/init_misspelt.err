@@ -1,0 +1,20 @@
+error[invalid-class-definition]: Python calls `__init__` to fill the fields of a new object, and `Account` has only `_init_`
+ --> init_misspelt.py:2:5
+  |
+2 |     def _init_(self, owner: str, balance: int) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: name it `__init__` (unsafe fix)
+
+error[unresolved-attribute]: `Account` has no field `owner`
+ --> init_misspelt.py:7:19
+  |
+7 |         return f"{self.owner} has {self.balance}"
+  |                   ^^^^^^^^^^
+
+error[invalid-arguments]: `Account` takes 0 argument(s), got 2
+  --> init_misspelt.py:11:15
+   |
+11 |     account = Account("Ann", 10)
+   |               ^^^^^^^^^^^^^^^^^^
+
+3 errors

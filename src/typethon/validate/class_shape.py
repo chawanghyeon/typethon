@@ -7,11 +7,14 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
+    Edit,
     Fix,
+    Span,
     deleted_lines,
     error_at,
     help_only,
     replaced,
+    span_of,
     written_after,
 )
 from typethon.middle.contracts import DESCRIBE, around, missing_param, type_advice
@@ -439,6 +442,23 @@ def refuse_class_arguments(node: ast.ClassDef) -> None:
     )
 
 
+def refuse_misspelt_initializer(node: ast.ClassDef, protocol: bool) -> None:
+    if protocol or node.bases or node.decorator_list or initializer(node) is not None:
+        return
+    for name, method in members(node).items():
+        sets = set_through_receiver(method) - set(members(node))
+        if name[:1] == name[-1:] == "_" and name.strip("_") == "init" and sets and not is_coroutine(method):
+            at = span_of(method)
+            begin = at.col + len("def ")
+            edit = Edit(Span(at.line, begin, at.line, begin + len(name), at.file), "__init__")
+            raise error_at(
+                method,
+                Code.INVALID_CLASS_DEFINITION,
+                f"Python calls `__init__` to fill the fields of a new object, and `{node.name}` has only `{name}`",
+                Fix("name it `__init__`", Applicability.UNSAFE, (edit,)),
+            )
+
+
 def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
     if not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
@@ -454,6 +474,7 @@ def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
             node.decorator_list[1], Code.INVALID_CLASS_DEFINITION, "a class takes one decorator, `@dataclass`"
         )
     options = class_options(node)
+    refuse_misspelt_initializer(node, protocol)
     init = initializer(node)
     if options is not None and options.frozen and init is not None:
         raise error_at(
