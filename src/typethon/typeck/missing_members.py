@@ -35,6 +35,16 @@ from typethon.typeck.mixins import below, declared_abstract, hidden_by
 from typethon.typeck.state import FnCtxt
 
 
+def left_out(cx: FnCtxt, owner: str, name: str) -> Fix | None:
+    held = cx.classes.get(owner)
+    base = None if held is None else held.base
+    while base is not None and name not in (*cx.classes[base].fields, *cx.constructed.get(base, ())):
+        base = cx.classes[base].base
+    if base is None or f"{owner}.__init__" not in cx.funcs:
+        return None
+    return help_only(f"`{base}` sets `{name}`; call `super().__init__(...)` first in the `__init__` of `{owner}`")
+
+
 def set_below(cx: FnCtxt, owner: str, name: str) -> Fix | None:
     hidden = hidden_by(cx, owner, name)
     if hidden is not None:
@@ -43,6 +53,9 @@ def set_below(cx: FnCtxt, owner: str, name: str) -> Fix | None:
             f"list `{own}`, which defines `{name}`, before `{owner}` in the bases of `{cls}`, "
             f"and declare `{name}` in `{owner}` as an `@abstractmethod`"
         )
+    unset = left_out(cx, owner, name)
+    if unset is not None:
+        return unset
     for cls in dict.fromkeys([*extending(cx, owner), *below(cx, owner)]):
         who = f"`{cls}`, which extends `{owner}`,"
         if f"{cls}.{name}" in cx.funcs:

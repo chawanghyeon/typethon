@@ -1,0 +1,24 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> super_init_left_out.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[unresolved-attribute]: `Square` has no field `name`
+ --> super_init_left_out.py:6:16
+  |
+6 |         return self.name.upper()
+  |                ^^^^^^^^^
+9 | class Square(Shape):
+  |              ----- `Square` inherits this method from `Shape`
+  = help: `Shape` sets `name`; call `super().__init__(...)` first in the `__init__` of `Square`
+
+error[missing-annotation]: field `self.side` needs a type annotation
+  --> super_init_left_out.py:11:9
+   |
+11 |         self.side = side
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+3 errors
