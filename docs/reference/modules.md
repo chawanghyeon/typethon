@@ -194,6 +194,8 @@ them together, so `move(a, b)` beside `move(b, a)` waits too, and so does a call
 `sys.stdout`. Where waiting could last forever, because the holder is the same
 thread, a call that is inside a Python function it was given, or an iterator that nobody steps, the call raises
 `RuntimeError: Already borrowed`. Python's signal handlers run while a call waits, so Ctrl-C ends `time.sleep` with `KeyboardInterrupt`.
+A process that `os.fork` makes has only the thread that called it. What another thread was changing at that moment stays taken in
+the child, so a call there that needs it raises `RuntimeError`.
 
 `requests`, `httpx` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
 own. An error leaves it as the class of the installed package, so `except requests.HTTPError as e` catches it, and

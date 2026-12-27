@@ -471,6 +471,32 @@ static PyObject *tt_py_equal(PyObject *a, PyObject *b, bool eq) {
     return tt_unwinding ? tt_py_raise() : PyBool_FromLong(eq);
 }
 
+static PyObject *tt_py_forked(PyObject *self, PyObject *unused) {
+    (void)self, (void)unused;
+    int64_t kept = 0;
+    for (int64_t i = 0; i < tt_marks_len; i++) {
+        tt_mark m = tt_marks[i];
+        Py_ssize_t *borrows = m.what == TT_HOLDS ? (Py_ssize_t *)m.at : NULL;
+        if (m.thread == tt_me()) tt_marks[kept++] = m;
+        else if (borrows && *borrows > 0) tt_py_unclaim(borrows);
+    }
+    tt_marks_len = kept;
+    Py_RETURN_NONE;
+}
+
+static bool tt_py_after_fork(void) {
+    static PyMethodDef row = {"after_in_child", tt_py_forked, METH_NOARGS, NULL};
+    PyObject *os = PyImport_ImportModule("os"), *call = os ? PyObject_GetAttrString(os, "register_at_fork") : NULL;
+    PyObject *given = Py_BuildValue("{s:N}", "after_in_child", PyCFunction_New(&row, NULL)), *none = PyTuple_New(0);
+    PyObject *done = call && given && none ? PyObject_Call(call, none, given) : NULL;
+    Py_XDECREF(done);
+    Py_XDECREF(none);
+    Py_XDECREF(given);
+    Py_XDECREF(call);
+    Py_XDECREF(os);
+    return done != NULL;
+}
+
 static bool tt_py_only_interpreter(const char *module) {
     static int64_t home = -1;
     int64_t here = PyInterpreterState_GetID(PyInterpreterState_Get());

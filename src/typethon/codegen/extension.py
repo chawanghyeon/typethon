@@ -255,6 +255,8 @@ def first_steps(name: str, prog: Program, crossing: Crossing) -> list[str]:
         "static PyObject *made;",
         f'if (!tt_py_only_interpreter("{name}")) return NULL;',
         "if (made) return Py_NewRef(made);",
+        "static bool forks;",
+        "if (!forks && !(forks = tt_py_after_fork())) return NULL;",
         "tt_out_sink = tt_py_write; tt_out_emptied = tt_py_flush; tt_same_origin = tt_py_same_callable;",
         "tt_py_user_errors = tt_py_exceptions; tt_py_adopted = tt_py_from_library;",
         "tt_py_homes = tt_py_error_homes; tt_py_keys = tt_py_lost_keys;",

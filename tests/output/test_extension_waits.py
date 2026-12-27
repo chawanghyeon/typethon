@@ -109,9 +109,45 @@ WATCHED = """
 a = mod.Account(1)
 print(together([(mod.seen, [a], lambda: 1), (mod.add, a, 0.0), (mod.seen, [a], lambda: 2), (mod.add, a, 0.0)]), a.n)
 """
+FORKED = """
+import os
 
 
-@pytest.mark.parametrize("caller", [OVERLAPPING, SLOW_OUTPUT, WATCHED])
+def child(call):
+    sys.stdout.flush()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            got = call()
+        except RuntimeError:
+            got = "taken"
+        print(got, flush=True)
+        os._exit(0)
+    for _ in range(500):
+        ended, status = os.waitpid(pid, os.WNOHANG)
+        if ended:
+            return status
+        time.sleep(0.01)
+    os.kill(pid, 9)
+    os.waitpid(pid, 0)
+    return "hung"
+
+
+mod.book("a", 0.0)
+reads = threading.Thread(target=mod.read, args=(0.5,))
+reads.start()
+time.sleep(0.1)
+print(child(lambda: mod.book("b", 0.0)))
+reads.join()
+writes = threading.Thread(target=mod.book, args=("c", 0.5))
+writes.start()
+time.sleep(0.1)
+print(child(lambda: (mod.book("d", 0.0), "taken")[1]))
+writes.join()
+"""
+
+
+@pytest.mark.parametrize("caller", [OVERLAPPING, SLOW_OUTPUT, WATCHED, FORKED])
 def test_a_call_waits_for_what_another_thread_holds(tmp_path: Path, caller: str) -> None:
     got, want = both(tmp_path, ACCOUNTS, THREADS + caller)
     assert got == want
