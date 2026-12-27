@@ -49,6 +49,7 @@ from typethon.middle.types import (
     ParamT,
     Type,
     VarTupleT,
+    held_function,
     immutable,
     is_copy,
     may_return,
@@ -402,7 +403,8 @@ def check_contract(arg: ast.arg, ann: ast.expr | None, mode: Mode, kind: ParamKi
 def packed_type(t: Type, kind: ParamKind) -> Type:
     if t == LOST or kind not in (ParamKind.PACKED, ParamKind.KWARGS):
         return t
-    return VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t)
+    held = held_function(t)
+    return VarTupleT(held) if kind is ParamKind.PACKED else DictT(STR, held)
 
 
 def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:

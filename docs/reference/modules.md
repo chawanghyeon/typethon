@@ -72,7 +72,7 @@ sees the fields the library documents, and `copy.copy` or `pickle.dumps` of the 
 keeps others. One with a method that takes a library's object, as `format(self, record: logging.LogRecord)` of a
 `logging.Formatter`, is for the module alone: name it `_Shouting`.
 
-A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, and as `own[...]` to keep it in
+A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, as `*fs: Callable[...]`, and as `own[...]` to keep it in
 a field. Each call converts the arguments as results are converted, so a list or an object of the module arrives as a
 copy. A change of that copy would not reach the module, so it raises `RuntimeError`: at the line that sets a field of an object, as the
 module lends it while the callable runs, and for a list, dict, set or `bytearray` when the callable returns, as in `list.sort() changed what the

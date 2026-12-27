@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from support.native import both, module_output, reported
+from support.sanitized_module import sanitized_lines
 
 from typethon import driver
 
@@ -435,3 +436,60 @@ def test_the_stub_of_a_module_that_takes_callables_names_their_types() -> None:
     assert "def mapped(f: Callable[[int], int], xs: list[int]) -> list[int]: ..." in stub
     assert "def maybe(f: Callable[[str], str] | None = ...) -> str: ..." in stub
     assert "    on: Callable[[str], str]" in stub
+
+
+GATHERED = """from collections.abc import Callable, Iterator
+
+
+def chain(n: int, *fs: Callable[[int], int]) -> int:
+    for f in fs:
+        n = f(n)
+    return n
+
+
+def named(n: int, **fs: Callable[[int], int]) -> dict[str, int]:
+    return {name: f(n) for name, f in fs.items()}
+
+
+def steps(n: int, *fs: Callable[[int], int]) -> Iterator[int]:
+    for f in fs:
+        yield f(n)
+
+
+def named_steps(n: int, **fs: Callable[[int], int]) -> Iterator[int]:
+    for name in fs:
+        yield fs[name](n)
+"""
+GATHERED_CALLER = """
+import mod
+
+
+class Add:
+    def __init__(self, n):
+        self.n = n
+
+    def __call__(self, x):
+        return x + self.n
+
+
+def refused(f, *args):
+    try:
+        return f(*args)
+    except TypeError:
+        return "TypeError"
+
+
+print(mod.chain(1), mod.chain(1, Add(2)), mod.chain(0, *[Add(k) for k in range(50)]))
+print(mod.named(1), mod.named(0, **{f"k{k}": Add(k) for k in range(20)}))
+found = [mod.steps(5, Add(1), Add(2), Add(3)), mod.named_steps(5, a=Add(1), b=Add(2)), mod.steps(5, Add(1))]
+junk = [Add(k) for k in range(100, 200)]
+print(next(found[2]), list(found[0]), list(found[1]))
+found.clear()
+print(refused(mod.chain, 1, Add(1), 3), refused(mod.chain, 1, 3))
+"""
+
+
+def test_the_callables_of_star_arguments_are_kept_for_the_call(tmp_path: Path) -> None:
+    got, want = both(tmp_path, GATHERED, GATHERED_CALLER)
+    assert got == want
+    assert sanitized_lines(GATHERED, GATHERED_CALLER, tmp_path / "sanitized") == want.splitlines()
