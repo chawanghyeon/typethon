@@ -39,8 +39,6 @@ static struct dirent *tt_fs_next(DIR *d) {
     return entry;
 }
 
-static char *tt_fs_second(char *first, tt_str *to, int line) { return first ? tt_path_cstr(to, line) : NULL; }
-
 static void tt_fs_check(int r, int err, tt_str *path, int line) {
     if (r != 0) tt_raise_os(err, path, line);
 }
@@ -70,7 +68,7 @@ static int64_t tt_fs_kind(tt_str *path, bool follow, int line) {
 static TT_THREAD int64_t tt_fs_stat_parts[15];
 
 static void tt_fs_stat(tt_str *path, bool follow, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, follow ? "stat" : "lstat", line);
     if (!c) return;
     struct stat st;
     int r = tt_fs_look(c, follow, &st);
@@ -103,7 +101,7 @@ static bool tt_fs_samefile(tt_str *a, tt_str *b, int line) {
 }
 
 static int64_t tt_fs_size(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "stat", line);
     if (!c) return 0;
     struct stat st;
     int r = TT_WAITED(stat(c, &st));
@@ -117,8 +115,8 @@ static int64_t tt_fs_size(tt_str *path, int line) {
 }
 
 static bool tt_fs_same(tt_str *a, tt_str *b, int line) {
-    char *x = tt_path_cstr(a, line);
-    char *y = tt_path_cstr(b, line);
+    char *x = tt_path_of(a, "stat", line);
+    char *y = x ? tt_path_of(b, "stat", line) : NULL;
     struct stat sa, sb;
     bool same = x && y && TT_WAITED(stat(x, &sa)) == 0 && TT_WAITED(stat(y, &sb)) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
     tt_free(x);
@@ -127,7 +125,7 @@ static bool tt_fs_same(tt_str *a, tt_str *b, int line) {
 }
 
 static bool tt_fs_access(tt_str *path, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "access", line);
     if (!c) return false;
     bool ok = TT_WAITED(access(c, mode)) == 0;
     tt_free(c);
@@ -221,7 +219,7 @@ static tt_str tt_fs_expanduser(tt_str *text, int line) {
 }
 
 static tt_str tt_fs_readlink(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "readlink", line);
     if (!c) return tt_no_str();
     char buf[4096];
     ssize_t n = TT_WAITED(readlink(c, buf, sizeof buf));
@@ -235,7 +233,7 @@ static tt_str tt_fs_readlink(tt_str *path, int line) {
 }
 
 static void tt_fs_mkdir(tt_str *path, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "mkdir", line);
     if (!c) return;
     int r = TT_WAITED(mkdir(c, mode));
     int err = errno;
@@ -244,7 +242,7 @@ static void tt_fs_mkdir(tt_str *path, int mode, int line) {
 }
 
 static void tt_fs_rmdir(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "rmdir", line);
     if (!c) return;
     int r = TT_WAITED(rmdir(c));
     int err = errno;
@@ -253,7 +251,7 @@ static void tt_fs_rmdir(tt_str *path, int line) {
 }
 
 static void tt_fs_unlink(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "unlink", line);
     if (!c) return;
     int r = TT_WAITED(unlink(c));
     int err = errno;
@@ -261,17 +259,21 @@ static void tt_fs_unlink(tt_str *path, int line) {
     tt_fs_check(r, err, path, line);
 }
 
-static void tt_fs_chmod(tt_str *path, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
+static void tt_fs_mode(tt_str *path, int mode, int flags, int line) {
+    char *c = tt_path_of(path, "chmod", line);
     if (!c) return;
-    int r = TT_WAITED(chmod(c, mode));
+    int r = TT_WAITED(fchmodat(AT_FDCWD, c, mode, flags));
     int err = errno;
     tt_free(c);
     tt_fs_check(r, err, path, line);
 }
 
+static void tt_fs_chmod(tt_str *path, int mode, int line) { tt_fs_mode(path, mode, 0, line); }
+
+static void tt_fs_lchmod(tt_str *path, int mode, int line) { tt_fs_mode(path, mode, AT_SYMLINK_NOFOLLOW, line); }
+
 static void tt_fs_chown(tt_str *path, uid_t user, gid_t group, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "chown", line);
     if (!c) return;
     int failed = TT_WAITED(chown(c, user, group));
     int why = errno;
@@ -286,9 +288,9 @@ static int64_t tt_fs_terminal(int fd, int line) {
     return 0;
 }
 
-static void tt_fs_paired(int (*call)(const char *, const char *), tt_str *from, tt_str *to, int line) {
-    char *a = tt_path_cstr(from, line);
-    char *b = tt_fs_second(a, to, line);
+static void tt_fs_paired(const char *name, int (*call)(const char *, const char *), tt_str *from, tt_str *to, int line) {
+    char *a = tt_call_cstr(from, name, "src", line);
+    char *b = a ? tt_call_cstr(to, name, "dst", line) : NULL;
     if (a && b) {
         int r = TT_WAITED(call(a, b));
         int err = errno;
@@ -298,20 +300,13 @@ static void tt_fs_paired(int (*call)(const char *, const char *), tt_str *from, 
     tt_free(b);
 }
 
-static void tt_fs_rename(tt_str *from, tt_str *to, int line) { tt_fs_paired(rename, from, to, line); }
+static void tt_fs_rename(tt_str *from, tt_str *to, int line) { tt_fs_paired("rename", rename, from, to, line); }
 
-static void tt_fs_symlink(tt_str *target, tt_str *name, int line) { tt_fs_paired(symlink, target, name, line); }
+static void tt_fs_replace(tt_str *from, tt_str *to, int line) { tt_fs_paired("replace", rename, from, to, line); }
 
-static void tt_fs_link(tt_str *target, tt_str *name, int line) { tt_fs_paired(link, target, name, line); }
+static void tt_fs_symlink(tt_str *target, tt_str *name, int line) { tt_fs_paired("symlink", symlink, target, name, line); }
 
-static void tt_fs_lchmod(tt_str *path, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
-    if (!c) return;
-    int r = TT_WAITED(fchmodat(AT_FDCWD, c, mode, AT_SYMLINK_NOFOLLOW));
-    int err = errno;
-    tt_free(c);
-    tt_fs_check(r, err, path, line);
-}
+static void tt_fs_link(tt_str *target, tt_str *name, int line) { tt_fs_paired("link", link, target, name, line); }
 
 static tt_str tt_fs_account(uint32_t id, bool group, int line) {
     struct group *held = group ? getgrgid(id) : NULL;
@@ -330,7 +325,7 @@ static int64_t tt_fs_account_id(tt_str *name, bool group, int line) {
 }
 
 static void tt_fs_space(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "statvfs", line);
     if (!c) return;
     struct statvfs disk = {0};
     int r = TT_WAITED(statvfs(c, &disk));
@@ -344,7 +339,7 @@ static void tt_fs_space(tt_str *path, int line) {
 }
 
 static void tt_fs_chdir(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "chdir", line);
     if (!c) return;
     int r = TT_WAITED(chdir(c));
     int err = errno;
@@ -353,7 +348,7 @@ static void tt_fs_chdir(tt_str *path, int line) {
 }
 
 static void tt_fs_truncate(tt_str *path, int64_t length, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "truncate", line);
     if (!c) return;
     int r = TT_WAITED(truncate(c, (off_t)length));
     int err = errno;
@@ -380,7 +375,7 @@ static void tt_fs_utime(tt_str *path, bool given, double seen, double changed, i
     struct timespec first = tt_fs_instant(given ? seen : 0, line);
     if (tt_unwinding) return;
     struct timespec times[2] = {first, tt_fs_instant(given ? changed : 0, line)};
-    char *c = tt_unwinding ? NULL : tt_path_cstr(path, line);
+    char *c = tt_unwinding ? NULL : tt_path_of(path, "utime", line);
     if (!c) return;
     int r = TT_WAITED(utimensat(AT_FDCWD, c, given ? times : NULL, 0));
     int err = errno;
@@ -405,7 +400,7 @@ static int64_t tt_fs_dup2(int fd, int to, bool inheritable, int line) {
 }
 
 static int64_t tt_fs_open(tt_str *path, int flags, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, "open", line);
     if (!c) return -1;
     int fd = TT_WAITED(open(c, flags | O_CLOEXEC, mode));
     int err = errno;
@@ -440,7 +435,7 @@ static int64_t tt_fs_write(int fd, tt_bytes *data, int line) {
 }
 
 static void tt_fs_touch(tt_str *path, bool exist_ok, int mode, int line) {
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, exist_ok ? "utime" : "open", line);
     if (!c) return;
     if (exist_ok && TT_WAITED(utimensat(AT_FDCWD, c, NULL, 0)) == 0) {
         tt_free(c);
@@ -490,9 +485,9 @@ static int tt_fs_list_read(tt_fs_list *list, const char *path) {
 
 static void tt_fs_scan_free(int line) { tt_fs_list_free(&tt_fs_scanned); }
 
-static int64_t tt_fs_scan(tt_str *path, int line) {
+static int64_t tt_fs_scan_as(tt_str *path, const char *call, int line) {
     tt_fs_scan_free(line);
-    char *c = tt_path_cstr(path, line);
+    char *c = tt_path_of(path, call, line);
     if (!c) return 0;
     int err = tt_fs_list_read(&tt_fs_scanned, c);
     tt_free(c);
@@ -500,6 +495,8 @@ static int64_t tt_fs_scan(tt_str *path, int line) {
     if (err) tt_raise_os(err, path, line);
     return tt_fs_scanned.count;
 }
+
+static int64_t tt_fs_scan(tt_str *path, int line) { return tt_fs_scan_as(path, "scandir", line); }
 
 static tt_str tt_fs_scan_name(int64_t i, int line) {
     const char *name = tt_fs_scanned.names[i];
@@ -732,15 +729,15 @@ static void tt_fs_copied(char *a, char *b, int err, tt_text *bad, int line) {
 }
 
 static void tt_fs_copyfile(tt_str *from, tt_str *to, int line) {
-    char *a = tt_path_cstr(from, line), *b = tt_fs_second(a, to, line);
+    char *a = tt_path_cstr(from, line), *b = a ? tt_path_cstr(to, line) : NULL;
     tt_text bad = {0};
     int err = b ? tt_fs_copy_data(a, b, &bad, line) : 0;
     tt_fs_copied(a, b, err, &bad, line);
 }
 
 static void tt_fs_copystat(tt_str *from, tt_str *to, bool follow, bool timed, int line) {
-    char *a = tt_path_cstr(from, line);
-    char *b = tt_fs_second(a, to, line);
+    char *a = tt_path_of(from, "stat", line);
+    char *b = a ? tt_path_of(to, timed ? "utime" : "chmod", line) : NULL;
     tt_text bad = {0};
     int err = b ? tt_fs_copy_status(a, b, follow, timed, &bad) : 0;
     tt_fs_copied(a, b, err, &bad, line);
@@ -758,7 +755,7 @@ static int tt_fs_no_tree(const char *c, bool *link) {
 }
 
 static void tt_fs_rmtree(tt_str *path, bool ignore, bool whole, bool skips, bool mend, int line) {
-    char *c = ignore && !whole ? tt_known_cstr(path) : tt_path_cstr(path, line);
+    char *c = ignore && !whole ? tt_known_cstr(path) : tt_path_of(path, "lstat", line);
     if (!c) return;
     bool link = false;
     tt_fs_removal r = {.ignore = ignore, .whole = whole, .skips = skips, .mend = mend};

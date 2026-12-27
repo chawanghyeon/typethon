@@ -35,6 +35,7 @@ FILE_CALLS: Signatures = {
     "fs_terminal": ((AS_INT,), INT),
     "fs_access": ((AS_SYSTEM, AS_INT), BOOL),
     "fs_rename": ((AS_SYSTEM, AS_SYSTEM), NONE),
+    "fs_replace": ((AS_SYSTEM, AS_SYSTEM), NONE),
     "fs_symlink": ((AS_SYSTEM, AS_SYSTEM), NONE),
     "fs_link": ((AS_SYSTEM, AS_SYSTEM), NONE),
     "fs_touch": ((AS_SYSTEM, BOOL, AS_INT), Waits(NONE)),

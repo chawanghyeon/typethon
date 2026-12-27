@@ -97,7 +97,7 @@ static bool tt_path_stat(tt_str *p, int kind) {
 static bool tt_path_isabs(tt_str *p) { return p->len > 0 && p->ptr[0] == '/'; }
 
 static void tt_os_makedirs(tt_str *name, int mode, bool exist_ok, int line) {
-    char *c = tt_path_cstr(name, line);
+    char *c = tt_path_of(name, "mkdir", line);
     if (!c) return;
     int64_t end = name->len;
     int err = 0;
@@ -128,8 +128,8 @@ static void tt_os_killpg(int group, int sig, int line) {
     if (killpg(group, sig) != 0) tt_raise_os(errno, NULL, line);
 }
 
-static void tt_os_remove(tt_str *path, int line) {
-    char *c = tt_path_cstr(path, line);
+static void tt_os_remove(tt_str *path, const char *call, int line) {
+    char *c = tt_path_of(path, call, line);
     if (!c) return;
     int rc = unlink(c);
     int err = errno;

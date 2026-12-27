@@ -202,7 +202,7 @@ def _os_path_walked(base: str, rest: str, links: inout[dict[str, str]]) -> str:
 
 def _os_path_realpath(filename: str) -> str:
     if "\\x00" in filename:
-        raise ValueError("lstat: embedded null character in path")
+        ttw__native_fs_stat(filename, False)
     links: dict[str, str] = {}
     if filename.startswith("/"):
         return _os_path_walked("/", filename, links)
@@ -240,7 +240,7 @@ class _os_stat_result:
     + """
 
 def _os_stat(path: str, *, follow_symlinks: bool = True) -> _os_stat_result:
-    return _os_stat_result(path, follow_symlinks)
+    return _os_stat_result(path, follow_symlinks or "\\x00" in path)
 
 
 def _os_lstat(path: str) -> _os_stat_result:
@@ -269,6 +269,8 @@ class _os_DirEntry:
 
 
 def _os_scandir(path: str = ".") -> list[_os_DirEntry]:
+    if "\\x00" in path:
+        ttw__native_fs_scan(path)
     out: list[_os_DirEntry] = []
     for name in os.listdir(path):
         out.append(_os_DirEntry(name, os.path.join(path, name)))
@@ -278,6 +280,8 @@ def _os_scandir(path: str = ".") -> list[_os_DirEntry]:
 def _os_names(base: str) -> tuple[list[str], list[str], bool]:
     dirs: list[str] = []
     files: list[str] = []
+    if "\\x00" in base:
+        ttw__native_fs_scan(base)
     try:
         names = os.listdir(base)
     except OSError:

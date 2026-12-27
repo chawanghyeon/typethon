@@ -22,7 +22,6 @@ SIGNAL, STATUS = arg("signal", INT, limit=C_INT), arg("status", INT, limit=C_INT
 GROUP_ID, GROUP_SIGNAL = arg("pgid", INT, limit=SIGNED), arg("signal", INT, limit=SIGNED)
 UID, GID = arg("uid", INT, limit=USER), arg("gid", INT, limit=GROUP)
 TIMES = OptT(TupleT((FLOAT, FLOAT)))
-RENAME = "tt_fs_rename({0}, {1}, {line})"
 
 
 def with_files(made: Entry) -> Entry:
@@ -45,7 +44,7 @@ def getenv() -> str:
 def listdir() -> str:
     return (
         "static tt_L_str tt_os_listdir(tt_str *path, int line) {\n"
-        "    int64_t n = tt_fs_scan(path, line);\n"
+        '    int64_t n = tt_fs_scan_as(path, "listdir", line);\n'
         "    tt_L_str r = tt_new_L_str(tt_unwinding ? 0 : n);\n"
         "    for (int64_t i = 0; i < n && !tt_unwinding; i++)\n"
         "        tt_push_L_str(&r, tt_fs_scan_name(i, line));\n"
@@ -169,10 +168,10 @@ TABLE = {
     "os.rmdir": with_files(entry(NONE, "tt_fs_rmdir({0}, {line})", PATH)),
     "os.chmod": with_files(entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, MODE)),
     "os.chown": with_files(entry(NONE, "tt_fs_chown({0}, {1}, {2}, {line})", PATH, UID, GID)),
-    "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
-    "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
-    "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),
-    "os.replace": with_files(entry(NONE, RENAME, SRC, DST)),
+    "os.remove": entry(NONE, 'tt_os_remove({0}, "remove", {line})', PATH),
+    "os.unlink": entry(NONE, 'tt_os_remove({0}, "unlink", {line})', PATH),
+    "os.rename": with_files(entry(NONE, "tt_fs_rename({0}, {1}, {line})", SRC, DST)),
+    "os.replace": with_files(entry(NONE, "tt_fs_replace({0}, {1}, {line})", SRC, DST)),
     "os.link": with_files(entry(NONE, "tt_fs_link({0}, {1}, {line})", SRC, DST)),
     "os.symlink": with_files(
         entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST, arg("target_is_directory", BOOL, default="False"))

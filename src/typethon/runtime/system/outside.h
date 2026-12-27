@@ -54,6 +54,15 @@ static char *tt_path_cstr(tt_str *path, int line) {
     return tt_unbroken_cstr(path, TT_VALUE_ERROR, "embedded null byte", line);
 }
 
+static char *tt_call_cstr(tt_str *path, const char *call, const char *which, int line) {
+    if (TT_PYTHON < 312) return tt_path_cstr(path, line);
+    char *whole = tt_known_cstr(path);
+    if (whole == NULL) tt_raise_said(TT_VALUE_ERROR, line, "%s: embedded null character in %s", call, which);
+    return whole;
+}
+
+static char *tt_path_of(tt_str *path, const char *call, int line) { return tt_call_cstr(path, call, "path", line); }
+
 static char *tt_text_cstr(tt_str *text, int line) {
     return tt_unbroken_cstr(text, TT_VALUE_ERROR, "embedded null character", line);
 }

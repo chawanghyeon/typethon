@@ -359,6 +359,7 @@ def make_archive(base_name: str, format: str, root_dir: str | None = None, base_
     if format != "zip":
         raise ValueError(f"unknown archive format '{format}'")
     if root_dir is not None:
+        ttw__native_fs_stat(root_dir, True)
         entries_of(root_dir)
     inner = normal(base_dir if base_dir is not None else ".")
     folder = normal(inner if root_dir is None else joined(root_dir, inner))

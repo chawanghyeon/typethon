@@ -168,11 +168,11 @@ def Path__samefile(p: Path, other: str) -> bool:
 
 
 def Path__stat(p: Path, *, follow_symlinks: bool = True) -> _os_stat_result:
-    return _os_stat_result(str(p), follow_symlinks)
+    return _os_stat(str(p), follow_symlinks=follow_symlinks)
 
 
 def Path__lstat(p: Path) -> _os_stat_result:
-    return _os_stat_result(str(p), False)
+    return _os_stat(str(p), follow_symlinks=False) if PYTHON < 314 else _os_lstat(str(p))
 
 
 def account(path: str, follow: bool, group: bool) -> str:
@@ -324,7 +324,8 @@ def Path__rename(p: Path, target: str) -> Path:
 
 
 def Path__replace(p: Path, target: str) -> Path:
-    return Path__rename(p, target)
+    ttw__native_fs_replace(str(p), target)
+    return Path__make(target)
 
 
 def quiet_listing(base: str) -> list[str]:
@@ -337,7 +338,7 @@ def quiet_listing(base: str) -> list[str]:
 def Path__iterdir(p: Path) -> list[Path]:
     text = str(p)
     out: list[Path] = []
-    for name in entries_of(text):
+    for name in os.listdir(text) if PYTHON < 313 else entries_of(text):
         out.append(ttw__native_fs_raw(normal(join_text(text, name))))
     return out
 
@@ -408,7 +409,7 @@ def Path__glob(p: Path, pattern: str) -> list[Path]:
     base = str(p)
     found: list[str] = []
     seen: set[tuple[str, int]] = set()
-    if quiet_kind(base, True) == 2:
+    if quiet_kind(base, True) == 2 or (PYTHON >= 313 and "\x00" in base):
         glob_walk(base, segs, 0, seen, found)
     out: list[Path] = []
     dirs_only = pattern.endswith("/")
@@ -500,7 +501,7 @@ def loops(path: str) -> bool:
 def Path__resolve(p: Path, strict: bool = False) -> Path:
     text = str(p)
     if "\x00" in text:
-        raise ValueError("lstat: embedded null character in path")
+        ttw__native_fs_stat(text, False)
     links = Links()
     found = walked("/" if text.startswith("/") else ttw__native_fs_getcwd(), text, strict, links)
     if links.looped:
