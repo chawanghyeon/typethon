@@ -7,7 +7,20 @@ from typing import TypeVar
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import DictView, Intrinsic, LoopKind
 from typethon.middle.special import DELEGATES
-from typethon.middle.types import BOOL, INT, DictT, IterT, Kind, ListT, SetT, Type, dict_fields, is_copy, of_any_length
+from typethon.middle.types import (
+    BOOL,
+    INT,
+    DictT,
+    IterT,
+    Kind,
+    ListT,
+    SetT,
+    Type,
+    dict_fields,
+    immutable,
+    is_copy,
+    of_any_length,
+)
 from typethon.mir.body import (
     Assign,
     BinaryOp,
@@ -31,7 +44,19 @@ from typethon.mir.body import (
     Use,
 )
 from typethon.mir.build_checks import check_count, length_of_place, list_parts, numbered
-from typethon.mir.build_places import binds_late, condition, ends_of, into, standing, value_of, var_place, variable
+from typethon.mir.build_places import (
+    binds_late,
+    condition,
+    copy_out,
+    ends_of,
+    into,
+    is_global,
+    place_of,
+    standing,
+    value_of,
+    var_place,
+    variable,
+)
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
 from typethon.syntax.calls import method_call
@@ -328,11 +353,28 @@ def loop_owned(b: BodyBuilder, s: ast.For, make: Callable[[], R]) -> tuple[R, li
     return made, owned
 
 
+def hold_updated(b: BodyBuilder, s: ast.For) -> None:
+    updated = s.orelse[0] if s.orelse else None
+    if not isinstance(updated, ast.AugAssign) or not isinstance(updated.target, ast.Name):
+        return
+    target, local = updated.target, variable(b, updated.target)
+    t = b.prog.types[target]
+    if immutable(t) and (is_global(b, local) or b.locals[local].ref is not None):
+        old = Place(b.temp(t, target))
+        if is_copy(t):
+            b.push(Assign(old, Use(Copy(place_of(b, target))), span_of(target)))
+        else:
+            copy_out(b, place_of(b, target), t, old, span_of(target))
+        b.given[target] = old
+
+
 def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
     source = loop_source(b, s)
+    delegates = DELEGATES in vars(s)
+    if delegates:
+        hold_updated(b, s)
     (ref, held), owned = loop_owned(b, s, lambda: iterator_ref(b, source, Kind.ITER))
     header = b.current = b.jump_to_new([b.current])
-    delegates = DELEGATES in vars(s)
     b.delegated |= {s.body[0]} if delegates else set()
     item, more = advance(b, ref, source, span_of(s), Intrinsic.DELEGATED if delegates else Intrinsic.NEXT)
     targets = s.target.elts if isinstance(s.target, ast.Tuple) else [s.target]

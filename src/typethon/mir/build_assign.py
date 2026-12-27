@@ -235,14 +235,29 @@ DESTRUCTURES: dict[Destructure, Callable[[BodyBuilder, ast.Assign | ast.AnnAssig
 }
 
 
+def held_first(b: BodyBuilder, target: ast.expr, stored: Place) -> Place:
+    held = b.given.pop(target, None)
+    if held is None:
+        return stored
+    if b.locals[held.local].owns_heap:
+        b.scope.append(held.local)
+    return held
+
+
+def put_back(b: BodyBuilder, target: ast.expr, stored: Place, t: Type) -> None:
+    held = b.given.pop(target, None)
+    if held is not None:
+        b.overwrite(stored, moved(held, t), t, span_of(target))
+
+
 def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:
     t = b.prog.types[s.target]
     dest = steadied(b, place_of(b, s.target), s.target)
     where = span_of(s.target)
-    guard = guard_of(b, owner_of(s.target) if is_copy(t) else s.target, s.value)
+    guard = None if s.target in b.given else guard_of(b, owner_of(s.target) if is_copy(t) else s.target, s.value)
     if is_copy(t):
         old = b.temp(t, s.target)
-        b.push(Assign(Place(old), Use(Copy(dest)), where))
+        b.push(Assign(Place(old), Use(Copy(held_first(b, s.target, dest))), where))
         v = guarded_operand(b, s.value, guard)
         library = library_binary(s.op, t, read_type(b, s.value))
         if library is not None:
@@ -252,6 +267,7 @@ def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:
                 guard_int(b, op_name(s.op), (Copy(Place(old)), v), s, where)
             b.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
     elif changed_in_place(s.op, t):
+        put_back(b, s.target, dest, t)
         apart = detached_from(b, s.target, [s.value])
         if not apart and borrowed_beside(b, dest, s.value):
             apart = {s.value: detached(b, s.value, span_of(s.value))}
@@ -263,7 +279,7 @@ def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:
     else:
         v = guarded_operand(b, s.value, guard)
         joined = b.temp(t, s.target)
-        left = b.ref_to(dest, t, RefKind.SHARED, None, where)
+        left = b.ref_to(held_first(b, s.target, dest), t, RefKind.SHARED, None, where)
         b.emit_call(rebinding(s, t, type_of(b, s.value)), [left, v], Place(joined), None, where)
         b.push(Drop(dest, where))
         b.push(Assign(dest, Use(Move(Place(joined))), where))
