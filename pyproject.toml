@@ -811,6 +811,7 @@ layers = [
     "constant_arguments",
     "consteval",
     "project",
+    "loads",
     "file_names",
     "entry",
     "nested_definitions",

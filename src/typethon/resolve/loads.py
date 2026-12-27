@@ -1,0 +1,174 @@
+import ast
+import sys
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
+from functools import partial
+from itertools import takewhile
+from pathlib import Path
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, Diagnostics, FileTop, error_in, syntax_span
+from typethon.middle.bundle import folders_above
+from typethon.middle.library import Libraries
+from typethon.resolve.decided import Place, decide, refuses_to_load
+from typethon.resolve.file_names import SCRIPT
+from typethon.resolve.package_reads import Location, key_of, package_of
+from typethon.resolve.quiet_files import Import, QuietFile
+from typethon.syntax.astutil import keep_written
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.imports import Imported, imported_by, imports_in
+from typethon.syntax.walk import walk
+from typethon.validate.entry_guard import is_main_guard
+from typethon.validate.syntax import import_line
+
+UNREADABLE = (CompileError, OSError, UnicodeDecodeError)
+
+
+def parse(source: str) -> ast.Module:
+    try:
+        module = ast.parse(source)
+        keep_written(module, ast.parse(source))
+        return module
+    except SyntaxError as e:
+        raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None
+
+
+def read(path: Path) -> str:
+    with path.open(encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def reads_name(node: ast.AST) -> bool:
+    return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) for n in walk(node))
+
+
+def opening(tree: ast.Module) -> list[ast.stmt]:
+    return list(takewhile(lambda s: not reads_name(s), tree.body))
+
+
+def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) -> FileTop:
+    first = opening(tree)
+    found = [i for s in first for i in imported_by(s) if i.absolute]
+    names = tuple((i.module, i.name, i.local) for i in found if not i.whole)
+    modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
+    lists = tuple(
+        (s.module, end.end_lineno or end.lineno, end.end_col_offset or 0)
+        for s in first
+        if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
+    )
+    return FileTop(import_line(tree), names, modules, text, lists, path, module)
+
+
+def always_loads(i: Imported) -> None:
+    return None
+
+
+@dataclass(frozen=True)
+class Files:
+    locate: Callable[[str], Location | None]
+    finds: Callable[[str, Imported], bool]
+    label_of: Callable[[Location], str]
+
+    def path(self, key: str) -> Path | None:
+        location = self.locate(key)
+        return None if location is None else location.path
+
+    def tree(self, key: str) -> ast.Module | None:
+        path = self.path(key)
+        with suppress(*UNREADABLE):
+            return None if path is None else parse(read(path))
+        return None
+
+    def package(self, key: str) -> str:
+        location = self.locate(key)
+        return key if location is None else package_of(key, location)
+
+    def read_for(self, package: str, i: Imported) -> list[str]:
+        key = key_of(package, i)
+        member = f"{key}.{i.name}" if key else i.name
+        keys = [key, member] if not i.whole and self.locate(member) is not None else [key]
+        return [k for full in keys for k in [*folders_above(full), full] if k]
+
+
+@dataclass
+class Loads:
+    files: Files
+    libraries: Libraries
+    run_above: Callable[[str], set[str]]
+    joining: bool
+    started: dict[str, int] = field(default_factory=dict)
+    before: dict[str, set[str]] = field(default_factory=dict)
+    calm: dict[tuple[str, str], bool] = field(default_factory=dict)
+    refused: dict[str, str | None] = field(default_factory=dict)
+
+    def refusing(self, package: str, i: Imported) -> str | None:
+        return next(filter(None, map(self.refused_by, self.files.read_for(package, i))), None)
+
+    def refused_by(self, key: str) -> str | None:
+        if key not in self.refused:
+            at = self.files.locate(key)
+            self.refused[key] = self.files.label_of(at) if at is not None and self.refuses(key) else None
+        return self.refused[key]
+
+    def refuses(self, key: str) -> bool:
+        path, errors = self.files.path(key), Diagnostics()
+        finds = partial(self.files.finds, self.files.package(key))
+        with suppress(*UNREADABLE):
+            text = "" if path is None else read(path)
+            tree = parse(text)
+            errors.tops[-1] = file_top(tree, text)
+            decide(tree, Place(self.libraries, errors, finds, always_loads))
+            return refuses_to_load(tree)
+        return False
+
+    def is_function(self, package: str, i: Imported) -> bool:
+        tree = None if i.whole else self.files.tree(key_of(package, i))
+        return tree is not None and i.name in functions_by_name(tree.body)
+
+    def start(self, tree: ast.Module, package: str) -> None:
+        self.start_with(tree, package, self.started)
+
+    def start_with(self, tree: ast.Module, package: str, started: dict[str, int]) -> None:
+        found = [i for i in imports_in(tree) if self.files.finds(package, i)]
+        for key in [k for i in found for k in self.files.read_for(package, i)]:
+            if key in started:
+                continue
+            started[key] = sys.maxsize
+            inner = self.files.tree(key)
+            if inner is not None:
+                self.start_with(inner, self.files.package(key), started)
+            started[key] = len(started)
+
+    def loaded_before(self, reader: str) -> set[str]:
+        if reader not in self.before:
+            tree, started = self.files.tree(reader) if self.joining else None, dict[str, int]()
+            if tree is None:
+                limit = self.started.get(reader, sys.maxsize)
+                started = {key: at for key, at in self.started.items() if at < limit}
+            else:
+                self.start_with(tree, self.files.package(reader), started)
+            self.before[reader] = self.run_above(reader) | started.keys()
+        return self.before[reader]
+
+    def quiet(self, package: str, reader: str, i: Imported) -> bool:
+        loaded = self.loaded_before(reader)
+        return all(key in loaded or self.is_calm(key, reader) for key in self.files.read_for(package, i))
+
+    def is_calm(self, key: str, reader: str) -> bool:
+        if (key, reader) not in self.calm:
+            self.calm[key, reader] = True
+            self.calm[key, reader] = self.files.path(key) is None or self.reads_calmly(key, reader)
+        return self.calm[key, reader]
+
+    def reads_calmly(self, key: str, reader: str) -> bool:
+        tree, package = self.files.tree(key), self.files.package(key)
+
+        def calm(node: Import) -> bool:
+            found = [i for i in imported_by(node) if self.files.finds(package, i)]
+            return all(self.quiet(package, reader, i) for i in found)
+
+        if tree is None:
+            return False
+        file = QuietFile(tree, self.libraries, calm, strict=True)
+        return all(is_main_guard(s) or file.is_quiet(s) for s in tree.body)
