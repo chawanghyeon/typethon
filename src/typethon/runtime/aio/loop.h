@@ -41,9 +41,19 @@ static void tt_task_raise(tt_task *task) {
 }
 
 static void tt_task_release(tt_task *task) {
+    if (!task->failed && !task->stopped) return;
     tt_drop_exception(&task->error);
     task->error = (tt_exception){0};
-    task->failed = false;
+    task->failed = task->stopped = false;
+}
+
+static void tt_task_raise_stopped(tt_task *task, int line) {
+    if (!task || !task->stopped) {
+        tt_raise_empty(TT_CANCELLED_ERROR, line);
+        return;
+    }
+    tt_reraise(&task->error);
+    tt_task_release(task);
 }
 
 static void tt_deadlines_forget(tt_task *task) {
@@ -187,7 +197,12 @@ static void tt_task_step(tt_task *task) {
     task->context = NULL;
     tt_task_unjoin(task);
     if (task->state == TT_TASK_READY) tt_ready_discard(task, 1);
-    bool cancelled = tt_ended_cancelled() || (task->cancelling && !tt_unwinding);
+    task->stopped = task->cooperative && tt_unwinding && tt_raised.error == TT_CANCELLED_ERROR;
+    if (task->stopped) {
+        task->error = tt_take();
+        tt_unwinding = false;
+    }
+    bool cancelled = task->stopped || tt_ended_cancelled() || (task->cancelling && !tt_unwinding);
     tt_task_keep_error(task);
     tt_task_finish(task, cancelled ? TT_TASK_CANCELLED : TT_TASK_DONE);
 }

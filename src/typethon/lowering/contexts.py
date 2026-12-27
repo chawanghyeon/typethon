@@ -618,8 +618,7 @@ class WithRewriter(Transformer):
             error = f"$e{self.fresh()}"
             call = called_method(loaded(held, node), RAISED_EXIT, [loaded(error, node)], node)
             stop = self.statement(node, placed(ast.Await(call), node))
-            caught = ast.ExceptHandler(loaded("Exception", node), error, [stop, self.reraise(node)])
-            found.append(placed(caught, node))
+            found.append(self.caught(node, [stop, self.reraise(node)], error))
         return found
 
     def class_scope(

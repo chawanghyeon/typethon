@@ -354,14 +354,14 @@ class AsyncioTaskGroup:
         ttw__native_taskgroup_leave(self.ttw__h)
         return cancelled
 
-    def ttw__fail(self, last: Exception | None = None) -> None:
-        found: list[Exception] = []
+    def ttw__fail(self, last: BaseException | None = None) -> None:
+        found: list[BaseException] = []
         while ttw__native_taskgroup_errors(self.ttw__h) > 0:
             found.append(ttw__native_taskgroup_error(self.ttw__h))
         if last is not None:
             found.append(last)
         if len(found) > 0:
-            raise ExceptionGroup("unhandled errors in a TaskGroup", found) from None
+            raise BaseExceptionGroup("unhandled errors in a TaskGroup", found) from None
 
     async def __aenter__(self) -> "AsyncioTaskGroup":
         ttw__native_taskgroup_enter(self.ttw__h)
@@ -382,9 +382,11 @@ class AsyncioTaskGroup:
         await self.ttw__settle()
         self.ttw__fail()
 
-    async def __aexit_raised__(self, error: Exception) -> None:
+    async def __aexit_raised__(self, error: BaseException) -> None:
         ttw__native_taskgroup_abort(self.ttw__h)
         await self.ttw__settle()
+        if isinstance(error, (SystemExit, KeyboardInterrupt)):
+            return
         self.ttw__fail(error)
 """
 

@@ -295,3 +295,102 @@ print(right)
 
 def test_each_thread_frees_only_the_tasks_of_its_own_loop(tmp_path: Path) -> None:
     assert sanitized_lines(BESIDE, BESIDE_CALLER, tmp_path) == ["[10, 10, 10]"]
+
+
+ENDED = """__all__ = ["group", "passed", "wait"]
+
+import asyncio
+from collections.abc import Callable
+
+from typethon import own
+
+
+async def rest() -> None:
+    await asyncio.sleep(0.01)
+
+
+async def child(f: own[Callable[[], None]]) -> None:
+    await asyncio.sleep(0)
+    f()
+
+
+async def grouped(f: own[Callable[[], None]], inside: bool) -> str:
+    try:
+        async with asyncio.TaskGroup() as g:
+            g.create_task(rest())
+            if inside:
+                f()
+            else:
+                g.create_task(child(f))
+    except ExceptionGroup as e:
+        return f"group {e.message} {len(e.exceptions)}"
+    except BaseExceptionGroup as e:
+        return f"base group {e.message} {len(e.exceptions)}"
+    except BaseException as e:
+        return f"bare {type(e).__name__}"
+    return "none"
+
+
+async def awaited(f: own[Callable[[], None]]) -> str:
+    try:
+        await asyncio.create_task(child(f))
+    except asyncio.CancelledError as e:
+        return f"cancelled {e!r} {e.args}"
+    except BaseException as e:
+        return f"caught {e}"
+    return "none"
+
+
+async def through(f: own[Callable[[], None]]) -> None:
+    await child(f)
+
+
+def group(f: own[Callable[[], None]], inside: bool) -> str:
+    return asyncio.run(grouped(f, inside))
+
+
+def wait(f: own[Callable[[], None]]) -> str:
+    return asyncio.run(awaited(f))
+
+
+def passed(f: own[Callable[[], None]]) -> None:
+    asyncio.run(through(f))
+"""
+ENDED_CALLER = """import asyncio
+
+import mod
+
+
+class Stop(BaseException):
+    pass
+
+
+class Mine(ValueError):
+    pass
+
+
+def raiser(e):
+    def f():
+        raise e
+    return f
+
+
+RAISED = [Stop("s"), GeneratorExit("g"), Mine(1, 2), SystemExit(3), KeyboardInterrupt("k")]
+CALLS = {
+    "in": lambda f: mod.group(f, True),
+    "child": lambda f: mod.group(f, False),
+    "wait": mod.wait,
+    "passed": mod.passed,
+}
+for e in [*RAISED, asyncio.CancelledError("cx"), asyncio.CancelledError()]:
+    for name, call in CALLS.items():
+        try:
+            print(repr(e), name, call(raiser(e)))
+        except BaseException as x:
+            print(repr(e), name, "raised", repr(x), x is e, x.args)
+"""
+
+
+def test_a_task_group_and_a_task_give_back_any_exception_that_a_callable_raised(tmp_path: Path) -> None:
+    got, want = both(tmp_path, ENDED, ENDED_CALLER)
+    assert got == want

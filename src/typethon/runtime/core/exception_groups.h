@@ -21,7 +21,7 @@ static bool tt_is_group(const tt_exception *e) {
 
 static bool tt_only_base(tt_error error) {
     if (error == TT_CANCELLED_ERROR || error == TT_SYSTEM_EXIT || error == TT_GENERATOR_EXIT) return true;
-    if (error == TT_PYTHON_ERROR || error == TT_BASE_EXCEPTION_GROUP) return true;
+    if (error == TT_BASE_EXCEPTION || error == TT_PYTHON_ERROR || error == TT_BASE_EXCEPTION_GROUP) return true;
     return TT_USER_BASE_ONLY(error);
 }
 

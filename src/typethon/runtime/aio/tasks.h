@@ -40,6 +40,7 @@ struct tt_task {
     int32_t regs;
     bool cancelling;
     bool failed;
+    bool stopped;
     bool cooperative;
     bool started;
     bool ending;
