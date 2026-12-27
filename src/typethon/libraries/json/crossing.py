@@ -169,9 +169,13 @@ class Model:
         keys = list(info.choices) or [info.key]
         return [*keys, info.name] if self.populate_by_name and info.name not in keys else keys
 
-    def tag_values(self, key: str) -> list[str] | None:
-        tag = next((f.type for f in self.fields if f.key == key), None)
-        return [str(v) for v in tag.values] if isinstance(tag, LitT) and tag.name == "str" else None
+    def tag(self, name: str) -> ModelField | None:
+        return next((f for f in self.fields if f.name == name), None)
+
+    def tag_values(self, name: str) -> list[str] | None:
+        tag = self.tag(name)
+        read = tag.type if tag is not None else None
+        return [str(v) for v in read.values] if isinstance(read, LitT) and read.name == "str" else None
 
 
 def hook_names(m: Model) -> list[str]:

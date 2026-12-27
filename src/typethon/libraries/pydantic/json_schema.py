@@ -635,7 +635,7 @@ class SchemaBook:
             members = [self.value_schema(m, a, mode, cons) for m, a in pairs]
             if cons.discriminator is None:
                 return union_of(members)
-            return self.tagged_schema([m for m, _ in pairs], members, cons.discriminator)
+            return self.tagged_schema([m for m, _ in pairs], members, cons.discriminator, mode)
         return self.plain_schema(t, ann, mode, cons)
 
     def tag_values(self, member: Type, key: str) -> list[str]:
@@ -644,12 +644,22 @@ class SchemaBook:
             raise self.unsupported(f"`{show(member)}` has no `Literal` field `{key}` to tell it from the other members")
         return found
 
-    def tagged_schema(self, types: list[Type], members: list[Json], key: str) -> Json:
+    def tag_property(self, types: list[Type], name: str, mode: str) -> str | None:
+        found = [self.model_of(member.name).tag(name) for member in types if isinstance(member, ClassT)]
+        tags = [tag for tag in found if tag is not None]
+        if all(tag.key == name for tag in tags):
+            return name
+        shown = {tag.shown_key if mode == SERIALIZATION else tag.key for tag in tags}
+        return next((key for key in (name, tags[0].key) if shown == {key}), None)
+
+    def tagged_schema(self, types: list[Type], members: list[Json], key: str, mode: str) -> Json:
         mapping: Json = {}
         for member, schema in zip(types, members, strict=True):
             for tag in self.tag_values(member, key):
                 mapping[tag] = schema.get("$ref")
-        return {"oneOf": members, "discriminator": {"propertyName": key, "mapping": mapping}}
+        shown = self.tag_property(types, key, mode)
+        told = {} if shown is None else {"discriminator": {"propertyName": shown, "mapping": mapping}}
+        return {"oneOf": members, **told}
 
     def plain_schema(self, t: Type, ann: ast.expr | None, mode: str, cons: Constraints) -> Json:
         if isinstance(t, ListT | SetT):

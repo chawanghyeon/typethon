@@ -872,16 +872,25 @@ class Codec:
             f"*out = {member_choice(i, ctype(t))}; return true; }}"
         )
 
+    def tag_keys(self, t: UnionT, name: str) -> list[str]:
+        tags = [self.model(member).tag(name) for member in t.members if isinstance(member, ClassT)]
+        keys = {key for tag in tags if tag is not None for key in tag.choices or (tag.key,)}
+        if len(keys) > 1:
+            raise self.fail(f"each member of the union reads `{name}` under the same single alias, as pydantic asks")
+        return list(dict.fromkeys((name, *keys)))
+
     def tagged_body(self, t: UnionT, c: Constraints) -> str:
         key = c.discriminator or ""
         tags = sorted(enumerate(self.tag_names(t, key)), key=lambda pair: c.rank(t.members[pair[0]]))
-        quoted, n = c_string(key)
+        keys = self.tag_keys(t, key)
+        gets = [f"tag = tt_json_get(node, {', '.join(map(str, c_string(k)))});" for k in keys]
+        quoted = c_string(" | ".join(f"'{k}'" for k in keys))[0]
         expected = c_string(", ".join(f"'{name}'" for _, names in tags for name in names))[0]
         branches = " ".join(self.tagged_branch(t, i, name) for i, names in tags for name in names)
         return (
             "if (node->kind != TT_JSON_OBJECT) "
             "return tt_fail(e, loc, node, tt_v_from_text(e) ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
-            f"tt_json *tag = tt_json_get(node, {quoted}, {n}); "
+            f"tt_json *tag; {' if (!tag) '.join(gets)} "
             f"if (!tag) return tt_fail_tag(e, loc, node, {quoted}, NULL, {expected}); "
             f"if (tag->kind == TT_JSON_STR) {{ {branches} }} "
             f"return tt_fail_tag(e, loc, node, {quoted}, tag, {expected});"

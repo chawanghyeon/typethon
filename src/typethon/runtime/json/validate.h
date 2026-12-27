@@ -149,12 +149,9 @@ static bool tt_fail_expected(tt_errors *e, const char *type, const tt_loc *loc, 
 }
 
 static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const char *key, tt_json *tag, const char *expected) {
-    tt_text ctx = {0}, found = {0}, name = {0};
-    tt_text_put(&name, "'", 1);
-    tt_text_put(&name, key, strlen(key));
-    tt_text_put(&name, "'", 2);
+    tt_text ctx = {0}, found = {0};
     tt_json_puts(&ctx, "{\"discriminator\":");
-    tt_json_put_str(&ctx, name.ptr, (int64_t)name.len - 1);
+    tt_json_quote(&ctx, key);
     if (tag && tag->kind == TT_JSON_STR) tt_text_put(&found, tag->ptr, (size_t)tag->len);
     else if (tag) tt_json_put_node(&found, tag, true);
     tt_text_put(&found, "", 1);
@@ -169,7 +166,7 @@ static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const c
     tt_json_puts(&msg, tag ? "Input tag '" : "Unable to extract tag using discriminator ");
     if (tag) tt_text_put(&msg, found.ptr, found.len - 1);
     if (tag) tt_json_puts(&msg, "' found using ");
-    tt_text_put(&msg, name.ptr, name.len - 1);
+    tt_json_puts(&msg, key);
     if (tag) tt_json_puts(&msg, " does not match any of the expected tags: ");
     if (tag) tt_json_puts(&msg, expected);
     tt_str shown = tt_str_view(msg.ptr, (int64_t)msg.len), extra = tt_str_view(ctx.ptr, (int64_t)ctx.len - 1);
@@ -177,7 +174,6 @@ static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const c
     tt_free(msg.ptr);
     tt_free(ctx.ptr);
     tt_free(found.ptr);
-    tt_free(name.ptr);
     return false;
 }
 
