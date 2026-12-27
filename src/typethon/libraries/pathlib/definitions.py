@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import NewType
 
 from typethon import inout
