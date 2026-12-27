@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -17,7 +18,7 @@ from typethon.syntax.expressions import compares_identity, is_false, is_none, na
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
 from typethon.syntax.new_nodes import assigning, called_method, deleting, loaded, store_name
-from typethon.syntax.scopes import ScopeMap, bound_names
+from typethon.syntax.scopes import ScopeMap, bound_names, parameter_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
 from typethon.validate.annotation_names import is_callable
@@ -210,6 +211,23 @@ def yield_statement(func: ast.FunctionDef, decorator: str = "contextmanager") ->
 
 def encloses(body: list[ast.stmt], point: ast.Expr) -> bool:
     return any(point is n for s in body for n in walk(s))
+
+
+def stores(nodes: list[ast.stmt], name: str) -> int:
+    return sum(not isinstance(n.ctx, ast.Load) for n in names_of(nodes, name))
+
+
+def given_last(body: list[ast.stmt], point: ast.Expr, name: str, given: bool = False) -> bool:
+    for s in body:
+        if s is point:
+            return given
+        if isinstance(s, ast.With | ast.AsyncWith) and encloses(s.body, point):
+            target = s.items[-1].optional_vars
+            return given_last(s.body, point, name, isinstance(target, ast.Name) and target.id == name)
+        if isinstance(s, ast.Try) and encloses(s.body, point):
+            return given_last(s.body, point, name, given)
+        given = isinstance(s, ast.Assign | ast.AnnAssign) and stores([s], name) > 0
+    return False
 
 
 def completes(handler: ast.ExceptHandler) -> bool:
@@ -487,6 +505,7 @@ class WithRewriter(Transformer):
         self.fresh = fresh
         self.expanding: list[str] = []
         self.shared: frozenset[str] = frozenset()
+        self.stored = Counter[str]()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         if node.decorator_list:
@@ -679,18 +698,25 @@ class WithRewriter(Transformer):
             stable(body, target.id)
             if given is None or is_none(given):
                 raise yields_nothing(target, func.name)
-        names = self.local_names(func, given, target)
+        names = self.local_names(func, target)
         bind = self.bound_parameters(func, call, names)
         kept = replaced_in(copied(func.body), ScopeMap(names))
         marker = next(n for s in kept for n in walk(s) if yielding(n))
         arrival = self.arrival(yielded_value(marker), target, node)
         return [*bind, *self.surrounded(node, func, kept, marker, [*arrival, *body])]
 
-    def local_names(self, func: ast.FunctionDef, given: ast.expr | None, target: ast.Name | None) -> dict[str, str]:
+    def local_names(self, func: ast.FunctionDef, target: ast.Name | None) -> dict[str, str]:
+        point = yield_statement(func, "asynccontextmanager")
+        given = yielded_value(point)
         scope, shared = f"$a{self.fresh()}", declared_global(func)
         self.shared |= shared
         names = {name: f"{scope}_{name}" for name in bound_names(func) if name not in shared}
-        if target is not None and isinstance(given, ast.Name) and given.id in names:
+        params = parameter_names(func.args)
+        times = {name: stores(func.body, name) + (name in params) for name in names}
+        self.stored.update({names[name]: count for name, count in times.items()})
+        if target is None or not isinstance(given, ast.Name) or given.id not in names:
+            return names
+        if times[given.id] == 1 and (self.stored[target.id] == 1 or given_last(func.body, point, given.id)):
             names[given.id] = target.id
         return names
 
@@ -788,6 +814,8 @@ class WithRewriter(Transformer):
 def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
     rewriter, bound = WithRewriter(managers, scopes, fresh, kept_managers(func, managers)), {*bound_names(func)}
     rewriter.makers = called_parameters(func, managers)
+    rewriter.stored.update(parameter_names(func.args))
+    rewriter.stored.update(n.id for n in walk(func) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load))
     rewriter.generic_visit(func)
     hidden = sorted(rewriter.shared & bound - declared_global(func))
     if hidden:
