@@ -6,6 +6,7 @@ from typethon.codegen.containers import contained, named_types
 from typethon.codegen.error_codes import error_code
 from typethon.codegen.exports import Crossing, made_outside
 from typethon.codegen.keys import HashedT
+from typethon.codegen.python_calls import doc_text
 from typethon.codegen.raised_classes import extended
 from typethon.codegen.shelves import Shelf
 from typethon.middle.library import Libraries
@@ -33,7 +34,9 @@ def exception_types(prog: Program, crossing: Crossing, shelf: Shelf) -> str:
     for k, (e, b) in enumerate(bases.items()):
         place, source = f"tt_py_exceptions[{k}]", made_outside(prog, e)
         base = f"tt_py_exceptions[{order.index(b)}]" if b in bases else f"tt_py_error_type({error_code(b)}, true)"
-        made = f'!({place} = tt_py_add_exception({shelf.at(e)}, "{shelf.home(e)}.{e}", {base}, {int(shelf.shows(e))}))'
+        doc = doc_text(prog.docs.get(e))
+        shown = f'{shelf.at(e)}, "{shelf.home(e)}.{e}", {doc}, {base}, {int(shelf.shows(e))}'
+        made = f"!({place} = tt_py_add_exception({shown}))"
         made += extended(crossing.thrown, e, place)
         found = f'!({place} = tt_py_attribute("{source[0]}", "{source[1]}", true)) && ' if source else ""
         parts.append(f" || ({found}({made}))")

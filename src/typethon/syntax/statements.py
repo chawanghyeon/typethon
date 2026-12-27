@@ -1,4 +1,6 @@
 import ast
+import inspect
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TypeGuard
@@ -32,6 +34,22 @@ def own_statements(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast
 
 def is_docstring(node: ast.stmt) -> bool:
     return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+DOCSTRING = "docstring"
+
+
+def written_doc(node: ast.AST) -> str | None:
+    text = vars(node).get(DOCSTRING)
+    return text if isinstance(text, str) else None
+
+
+def class_docs(tree: ast.Module) -> dict[str, str | None]:
+    return {node.name: ast.get_docstring(node, clean=False) for node in tree.body if isinstance(node, ast.ClassDef)}
+
+
+def python_doc(text: str | None) -> str | None:
+    return text if text is None or sys.version_info < (3, 13) else inspect.cleandoc(text)
 
 
 def paired(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr]] | None:

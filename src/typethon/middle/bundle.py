@@ -16,6 +16,7 @@ class ModuleFile:
     exports: tuple[tuple[str, str], ...] = ()
     left: bool = False
     late: frozenset[str] = frozenset()
+    doc: str | None = None
 
     def segment(self, rank: int) -> int:
         return sum(at <= rank for at, _ in self.imports)

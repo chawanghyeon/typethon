@@ -943,6 +943,7 @@ class Program:
     stored: dict[Span, Stored] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)
     written: set[str] = field(default_factory=set)
+    docs: dict[str, str | None] = field(default_factory=dict)
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)

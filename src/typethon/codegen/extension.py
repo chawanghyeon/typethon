@@ -25,6 +25,7 @@ from typethon.codegen.python_calls import (
     binding,
     bound_by_dict,
     class_constants,
+    doc_text,
     getter_function,
     getter_row,
     method_row,
@@ -57,6 +58,7 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.statements import written_doc
 
 DESCRIBING = ("made__dataclass", "made__field", "Callable", "Literal", "NewType", "NoReturn")
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
@@ -90,12 +92,17 @@ def class_body(fields: list[str], calls: list[str]) -> list[str]:
     return [*fields, *([""] if fields and calls else []), *calls]
 
 
+def doc_lines(doc: str | None) -> list[str]:
+    return [f"    {doc!r}"] if doc else []
+
+
 def dataclass_source(
     prog: Program, t: ClassT, value: Callable[[ast.expr], str], calls: list[str], made: str = ""
 ) -> str:
     cls = prog.classes[t.name]
     fields = [f"    {n}: {show(ft)}{field_default(cls, n, value, made)}" for n, ft in shown_fields(cls).items()]
-    body = class_body(fields, calls) or ["    pass"]
+    docs = doc_lines(written_doc(cls.node)) if made else []
+    body = [*docs, *(class_body(fields, calls) or ["    pass"])]
     return "\n".join([*([f"@{made}{dataclass_decorator(cls)}"] if cls.dataclass else []), f"class {t.name}:", *body])
 
 
@@ -104,7 +111,9 @@ def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]
         return f"    {name}: {show(t)}{'' if default is None else f' = {value(plain_value(default, [t]))}'}"
 
     return [
-        "\n".join([f"class {name}(NamedTuple):", *map(field_line, t.names, t.elems, defaults)])
+        "\n".join(
+            [f"class {name}(NamedTuple):", *doc_lines(prog.docs[name]), *map(field_line, t.names, t.elems, defaults)]
+        )
         for name, (t, defaults) in prog.records.items()
     ]
 
@@ -223,13 +232,14 @@ class Given:
     uses: ModuleUses
 
 
-def module_table(name: str, rows: list[str], table: str = "tt_py_methods", module: str = "tt_py_module") -> list[str]:
+def module_table(name: str, rows: list[str], written: str | None, apart: str = "") -> list[str]:
+    table, module, doc = f"tt_py_methods{apart}", f"tt_py_module{apart}", doc_text(written)
     return [
         f"static PyMethodDef {table}[] = {{",
         *rows,
         "{NULL, NULL, 0, NULL}};",
         f"static struct PyModuleDef {module} = {{",
-        f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = 0, .m_methods = {table}}};',
+        f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_doc = {doc}, .m_size = 0, .m_methods = {table}}};',
     ]
 
 
@@ -257,7 +267,7 @@ def things_made(prog: Program, crossing: Crossing, funcs: list[Func], shelf: She
 def module_init(given: Given) -> list[str]:
     name, prog, funcs, crossing = given.name, given.prog, given.funcs, given.crossing
     return [
-        *module_table(name, [*map(method_row, funcs)]),
+        *module_table(name, [*map(method_row, funcs)], prog.docs[""]),
         *first_steps(name, prog, crossing),
         f"if (!m || {things_made(prog, crossing, funcs, Shelf(prog, name))}) {{ Py_XDECREF(m); return NULL; }}",
         *module_values_built(prog),
@@ -374,7 +384,7 @@ class PythonClass:
             "tp_new": f"tt_py_new_{m}",
             "tp_dealloc": f"tt_py_dealloc_{m}",
             "tp_free": "tt_py_memory",
-            "tp_doc": text_signature(self.type.name, [], params),
+            "tp_doc": text_signature(self.type.name, [], params, written_doc(self.described.node)),
             "tp_getset": f"tt_py_fields_{m}",
             "tp_methods": f"tt_py_methods_{m}",
             **self.slots.table,

@@ -72,6 +72,7 @@ from typethon.resolve.resolve import resolve_module
 from typethon.syntax.astutil import CoroutineNodes
 from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.declarations import definition_names
+from typethon.syntax.statements import class_docs
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.class_shape import drop_object_bases
@@ -169,6 +170,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     drop_object_bases(tree)
     expand(tree, given)
     serving = LIBRARIES.starter(given.kept) is not None
+    docs = {**class_docs(tree), "": ast.get_docstring(tree, clean=False)}
     module = validate(tree, errors, LIBRARIES, executable, serving)
     module.makers = given.makers
     module.called = given.called
@@ -186,7 +188,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
-    prog.written = written
+    prog.written, prog.docs = written, docs
     prog.kept = dict(given.kept)
     prog.serves = serving
     prog.stored = stores.found

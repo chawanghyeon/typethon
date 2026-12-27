@@ -41,6 +41,7 @@ from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.syntax.made_names import hidden
+from typethon.syntax.statements import python_doc, written_doc
 
 LEAVE = "return NULL;"
 PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k", ParamKind.KWARGS: "&"}
@@ -247,8 +248,14 @@ def getter_function(func: Func) -> str:
     )
 
 
+def doc_text(written: str | None) -> str:
+    doc = python_doc(written)
+    return "NULL" if doc is None else c_string(doc)[0]
+
+
 def getter_row(func: Func) -> str:
-    return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, NULL, NULL}},'
+    doc = doc_text(written_doc(func.node))
+    return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, {doc}, NULL}},'
 
 
 def class_constants(funcs: list[Func], type_: str) -> str:
@@ -269,16 +276,16 @@ def spelled_param(p: Param) -> str:
     return f"{p.name}={text}"
 
 
-def text_signature(name: str, bound: list[str], params: list[Param]) -> str:
+def text_signature(name: str, bound: list[str], params: list[Param], doc: str | None = None) -> str:
     spelled = [p for p in params if not hidden(p.name)]
     shown = shown_params(spelled, spelled_param)
-    return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
+    return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n{python_doc(doc) or ''}")[0]
 
 
 def method_row(func: Func, signature: str | None = None) -> str:
     name = func.name.rpartition(".")[2]
     bound = ["$self" if func.receiver else "$module", "/"]
-    signature = signature or text_signature(name, bound, func.params[int(func.receiver) :])
+    signature = signature or text_signature(name, bound, func.params[int(func.receiver) :], written_doc(func.node))
     function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
     static = func.decorator == "staticmethod" and name != "__init__"
     flags = f"METH_FASTCALL | METH_KEYWORDS{' | METH_STATIC' if static else ''}"

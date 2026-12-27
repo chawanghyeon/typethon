@@ -26,7 +26,7 @@ from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import own_parameters
-from typethon.syntax.statements import assigned_name
+from typethon.syntax.statements import assigned_name, written_doc
 from typethon.syntax.walk import walk
 from typethon.validate.dataclass_shape import class_options, field_info
 from typethon.validate.own_class import compare_own_class
@@ -192,7 +192,6 @@ ENUM_KINDS = {
     ("int", "Enum"): EnumKind("int", False),
 }
 ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
-DOCSTRING = "docstring"
 
 
 def is_enum(node: ast.ClassDef) -> bool:
@@ -237,11 +236,6 @@ def enum_numbers(
             help_only("derive from `StrEnum`, whose `auto()` is the lower case name, or write each value"),
         )
     return [name.lower() if kind.mixin == "str" else i + 1 for i, name in enumerate(names)]
-
-
-def written_doc(node: ast.ClassDef) -> str | None:
-    text = vars(node).get(DOCSTRING)
-    return text if isinstance(text, str) else None
 
 
 def validate_enum(node: ast.ClassDef) -> Enumeration:

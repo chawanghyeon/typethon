@@ -852,7 +852,10 @@ static PyTypeObject *tt_py_add_type(PyObject *m, const PyType_Spec *spec, bool e
     if (!type) return NULL;
     type->tp_name = spec->name;
     type->tp_weaklistoffset = offsetof(tt_py_object, weak);
-    if (!exported || PyModule_AddObjectRef(m, spec->name, (PyObject *)type) == 0) return type;
+    PyObject *doc = PyObject_GetAttrString((PyObject *)type, "__doc__");
+    bool ok = doc && (PyObject_IsTrue(doc) || PyObject_SetAttrString((PyObject *)type, "__doc__", Py_None) == 0);
+    Py_XDECREF(doc);
+    if (ok && (!exported || PyModule_AddObjectRef(m, spec->name, (PyObject *)type) == 0)) return type;
     Py_DECREF(type);
     return NULL;
 }

@@ -642,8 +642,8 @@ static bool tt_py_extend(PyObject *type, PyMethodDef *methods, PyGetSetDef *fiel
     return ok;
 }
 
-static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObject *base, bool exported) {
-    PyObject *type = PyErr_NewException(qualified, base, NULL);
+static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, const char *doc, PyObject *base, bool exported) {
+    PyObject *type = PyErr_NewExceptionWithDoc(qualified, doc, base, NULL);
     if (type && exported && PyModule_AddObjectRef(m, strrchr(qualified, '.') + 1, type) < 0) Py_CLEAR(type);
     return type;
 }

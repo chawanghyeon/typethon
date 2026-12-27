@@ -12,12 +12,11 @@ from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import Comprehension, global_names
-from typethon.syntax.statements import is_docstring, stores_part
+from typethon.syntax.statements import DOCSTRING, is_docstring, stores_part
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import check_context_imports, validate_annotation_order, validate_imported_names
 from typethon.validate.class_kinds import declare_class
 from typethon.validate.class_shape import (
-    DOCSTRING,
     Constant,
     constant,
     is_async_context_manager,

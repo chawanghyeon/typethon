@@ -667,7 +667,8 @@ class Loader:
             exports = tuple((local, internal[made]) for local, made in self.offered(unit))
             imports = tuple((before + at, key) for at, key in unit.imports)
             listed, late = unit.key in self.origin.listed, frozenset(unit.late_keys)
-            return ModuleFile(unit.key, unit.file, unit.label, listed, imports, exports, unit.key in self.left, late)
+            left, doc = unit.key in self.left, ast.get_docstring(unit.tree, clean=False)
+            return ModuleFile(unit.key, unit.file, unit.label, listed, imports, exports, left, late, doc)
 
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}

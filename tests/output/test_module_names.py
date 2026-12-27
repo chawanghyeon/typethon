@@ -127,3 +127,102 @@ def test_a_class_may_have_the_name_of_a_type_of_another_file(tmp_path: Path, mon
     got = run_importing(SAME_NAMES_CALLER, unpacked(tmp_path))
     want = run_importing(SAME_NAMES_CALLER, Path.cwd() / "src")
     assert (got.stdout, got.stderr) == (want.stdout, "")
+
+
+DOCS = '''"""The docs of the module.
+
+  Indented.
+"""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+
+class Thing:
+    """A thing."""
+
+    def __init__(self, n: int) -> None:
+        """Make one."""
+        self.n: int = n
+
+    def size(self) -> int:
+        """Its size.
+
+        In whole parts.
+        """
+        return self.n
+
+    @property
+    def double(self) -> int:
+        """Twice."""
+        return self.n * 2
+
+    @property
+    def bare(self) -> int:
+        return self.n
+
+
+class Plain:
+    def __init__(self) -> None:
+        self.n: int = 0
+
+
+@dataclass
+class Rec:
+    """A record."""
+
+    n: int = 1
+
+
+@dataclass
+class Row:
+    n: int
+    name: str = "a"
+
+
+class Pair(NamedTuple):
+    """A pair."""
+
+    a: int
+    b: int
+
+
+class Failure(Exception):
+    """It failed."""
+
+
+class Coded(Exception):
+    """It has a code."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(f"code {code}")
+        self.code: int = code
+
+
+class Quiet(Exception):
+    pass
+
+
+def thing(n: int) -> Thing:
+    """Give a "thing"."""
+    return Thing(n)
+
+
+def pair(n: int) -> Pair:
+    return Pair(n, 2)
+'''
+DOCS_CALLER = """
+import dataclasses
+
+import mod
+
+print([mod.__doc__, mod.thing.__doc__, mod.pair.__doc__])
+print([mod.Thing.__doc__, mod.Thing.size.__doc__, mod.Thing.double.__doc__, mod.Thing.bare.__doc__])
+print([mod.Plain.__doc__, mod.Rec.__doc__, mod.Row.__doc__, mod.Pair.__doc__])
+print([mod.Failure.__doc__, mod.Coded.__doc__, mod.Quiet.__doc__, dataclasses.replace(mod.Rec(2)).__doc__])
+"""
+
+
+def test_docstrings_are_the_ones_cpython_keeps(tmp_path: Path) -> None:
+    got, want = both(tmp_path, DOCS, DOCS_CALLER)
+    assert got == want

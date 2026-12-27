@@ -108,7 +108,7 @@ def bundle_init(given: Given) -> list[str]:
     lines += [f"static PyObject *tt_py_constants[{len(prog.constants)}];"] if prog.constants else []
     for k, file in enumerate(files):
         if file.listed:
-            lines += module_table(file.name, [], f"tt_py_methods_{k}", f"tt_py_module_{k}")
+            lines += module_table(file.name, [], file.doc, f"_{k}")
         lines.append(file_run(given, file, k, numbers))
     row = '{"module", tt_py_module, METH_O, NULL},'
     return [
@@ -118,7 +118,7 @@ def bundle_init(given: Given) -> list[str]:
         "};",
         "static PyObject *tt_py_open(PyObject *self, PyObject *name) {",
         f"return tt_py_module_of(tt_py_files, {len(files)}, name); }}",
-        *module_table(given.name, [row.replace("tt_py_module", "tt_py_open")]),
+        *module_table(given.name, [row.replace("tt_py_module", "tt_py_open")], None),
         *first_steps(given.name, prog, given.crossing),
         f"if (!m || !tt_py_modules_made(tt_py_files, {len(files)}) || "
         f"{things_made(prog, given.crossing, given.funcs, shelf)}"
