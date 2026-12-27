@@ -34,6 +34,7 @@ from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile, Reach
 from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_names
+from typethon.shipped import shipped_with
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.import_forms import module_reads
@@ -151,6 +152,7 @@ class Loader:
         self.order: list[Unit] = []
         self.found: dict[str, Location | None] = {}
         self.listings: dict[Path, set[str]] = {}
+        self.given = {*sys.stdlib_module_names, *provided_modules(reading.libraries)}
         self.words: set[str] = set()
         self.emitted: list[tuple[Unit, ast.stmt]] = []
         self.hoisted: list[ast.stmt] = []
@@ -186,7 +188,15 @@ class Loader:
         return None
 
     def search(self, key: str) -> Location | None:
-        folder: Path | None = self.origin.root
+        top = key.partition(".")[0]
+        if self.child(self.origin.root, top) is not None or top in self.given:
+            return self.below(self.origin.root, key)
+        home = shipped_with(top)
+        found = None if home is None else self.below(home.root, key)
+        return found if home is not None and found is not None and found.path in {None, *home.files} else None
+
+    def below(self, root: Path, key: str) -> Location | None:
+        folder: Path | None = root
         found: Location | None = None
         for part in key.split("."):
             found = None if folder is None else self.child(folder, part)
@@ -203,6 +213,10 @@ class Loader:
     def folder(self, key: str) -> Path | None:
         location = self.locate(key)
         return None if location is None else location.folder
+
+    def is_shipped(self, key: str) -> bool:
+        top = key.partition(".")[0]
+        return self.child(self.origin.root, top) is None and top not in self.given and shipped_with(top) is not None
 
     def is_project(self, key: str | None) -> bool:
         return key is not None and self.locate(key.partition(".")[0]) is not None
@@ -267,7 +281,9 @@ class Loader:
         shown = self.origin.prefix if self.origin.prefix is not None else self.origin.root
         path = location.path if location.path is not None else location.folder
         assert path is not None
-        return str(shown / path.relative_to(self.origin.root))
+        if path.is_relative_to(self.origin.root):
+            return str(shown / path.relative_to(self.origin.root))
+        return os.path.relpath(path) if path.is_relative_to(Path.cwd()) else str(path)
 
     def discover(self, key: str, location: Location, node: ast.AST) -> Unit:
         if location.path is not None and location.path.resolve() == self.origin.path.resolve():
@@ -278,6 +294,7 @@ class Loader:
                 help_only("move what both files need into a third file"),
             )
         unit = Unit(key, package_of(key, location), "", self.label_of(location), -(len(self.order) + 1))
+        unit.installed = self.is_shipped(key)
         if key in self.left:
             self.register(unit)
             return unit
@@ -320,6 +337,9 @@ class Loader:
         if unit is not None:
             return unit
         location = self.locate(key)
+        if location is None and self.is_shipped(key):
+            message = f"`{key}` is not a typethon module of the installed package `{key.partition('.')[0]}`"
+            raise error_at(node, Code.UNRESOLVED_IMPORT, message)
         if location is None:
             raise error_at(
                 node,
@@ -625,7 +645,7 @@ class Loader:
         shown = next((s for s in unit.tree.body if not (is_main_guard(s) or file.is_quiet(s))), None)
         if shown is not None:
             message = "this line would run twice: once as Python loads this file, and once in the compiled module"
-            raise error_at(shown, Code.INVALID_IMPORT, message, help_only(unlisted_help(unit.label)))
+            raise error_at(shown, Code.INVALID_IMPORT, message, help_only(unlisted_help(unit.label, unit.installed)))
 
     def check_units(self) -> None:
         for unit in self.order:
@@ -671,6 +691,7 @@ class Loader:
             (local, b.definition())
             for local, b in unit.namespace.items()
             if public(local) and b.name == local and b.target() in self.callables and not b.typing_only
+            if not self.units[b.module].installed
         ]
 
     def exports_statement(self, unit: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
@@ -699,7 +720,9 @@ class Loader:
             imports = tuple((before + at, key) for at, key in unit.imports)
             listed, late = unit.key in self.origin.listed, frozenset(unit.late_keys)
             left, doc = unit.key in self.left, ast.get_docstring(unit.tree, clean=False)
-            return ModuleFile(unit.key, unit.file, unit.label, listed, imports, exports, left, late, doc)
+            return ModuleFile(
+                unit.key, unit.file, unit.label, listed, imports, exports, left, late, doc, unit.installed
+            )
 
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}

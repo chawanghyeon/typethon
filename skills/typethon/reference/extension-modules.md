@@ -127,7 +127,9 @@ build-backend = "typethon.backend"
 modules = ["src/myproj/fast.py"]
 ```
 
-- `uv build` writes a wheel with the compiled module and its `.pyi` in place of `fast.py`, and an sdist with the source.
+- `uv build` writes a wheel with the compiled module and its `.pyi` beside `fast.py`, and an sdist with the source.
+- Another typethon program imports an installed package made this way, as `from myproj.fast import total`: it is compiled with that source,
+  so `inout`, `own` and `borrow` are checked. In a module such an import stays inside unless `__all__` names it.
 - `uv sync` or `pip install -e .` compiles each listed module beside its source.
 - `[project]` takes every standard key but `dynamic`: write the `version` out.
 - A listed module may import other files of its package. They are compiled into it, so two listed modules that import

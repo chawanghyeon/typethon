@@ -143,6 +143,7 @@ layers = [
     "diagnostics",
     "serve",
     "manifest",
+    "shipped",
 ]
 
 [[tool.importlinter.contracts]]

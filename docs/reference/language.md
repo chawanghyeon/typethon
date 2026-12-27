@@ -883,6 +883,8 @@ script, or in the folder above the package when the entry is in one. All files a
   refused even where it is not installed, as it may be where the wheel is used.
 - Two files may give one name to different things, as `import json as os` in one and `import os.path` in the other. One file
   gives a name to one module only.
+- An import may name a [typethon package](modules.md) that is installed beside the Python that runs the compiler. A file of the project and a
+  library that typethon has come first.
 - An error names its file, and `--fix` writes each file of the same project.
 
 ## Libraries

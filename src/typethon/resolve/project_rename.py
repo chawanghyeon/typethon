@@ -62,6 +62,7 @@ class Unit:
     tree: ast.Module = field(default_factory=lambda: ast.Module([], []))
     state: str = "new"
     broken: bool = False
+    installed: bool = False
     namespace: dict[str, Binding] = field(default_factory=dict)
     defs: list[str] = field(default_factory=list)
     nodes: dict[str, ast.stmt] = field(default_factory=dict)

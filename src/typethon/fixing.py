@@ -9,6 +9,7 @@ from typethon.diagnostics.errors import (
     fixable,
 )
 from typethon.resolve.project import script
+from typethon.shipped import is_installed
 from typethon.targets import Target
 
 FIX_ROUNDS = 50
@@ -21,6 +22,8 @@ def project_of(path: Path) -> Path | None:
 
 
 def same_project(target: Target, path: Path) -> bool:
+    if is_installed(path.resolve()) and not is_installed(target.path.resolve()):
+        return False
     home = project_of(target.path)
     within = home is not None or path.resolve().is_relative_to(script(target.path).root)
     return project_of(path) == home and within

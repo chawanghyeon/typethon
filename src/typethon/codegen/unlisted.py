@@ -44,4 +44,6 @@ def check_unlisted(prog: Program, bodies: list[Body], crossing: Crossing, errors
         home = bundle.files.get("" if node is None else bundle.tagged(node))
         if node is not None and home is not None and not home.listed and home.name not in told:
             told.add(home.name)
-            errors.record(error_at(node, Code.INVALID_IMPORT, reason, help_only(unlisted_help(home.label))))
+            errors.record(
+                error_at(node, Code.INVALID_IMPORT, reason, help_only(unlisted_help(home.label, home.installed)))
+            )

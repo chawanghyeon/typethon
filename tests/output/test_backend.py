@@ -165,11 +165,13 @@ def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_pack
             "my_proj-0.1.0.dist-info/RECORD",
             "my_proj-0.1.0.dist-info/WHEEL",
             "my_proj-0.1.0.dist-info/entry_points.txt",
+            "my_proj-0.1.0.dist-info/typethon.json",
             "myproj/__init__.py",
             "myproj/cli.py",
             "myproj/data.txt",
             f"myproj/fast{SUFFIX}",
             "myproj/fast.json",
+            "myproj/fast.py",
             "myproj/fast.pyi",
             "myproj/py.typed",
         ]
@@ -375,6 +377,7 @@ def test_build_editable_compiles_beside_the_source_and_points_python_at_it(
             "my_proj-0.1.0.dist-info/RECORD",
             "my_proj-0.1.0.dist-info/WHEEL",
             "my_proj-0.1.0.dist-info/entry_points.txt",
+            "my_proj-0.1.0.dist-info/typethon.json",
         ]
         assert wheel.read("__editable__.my_proj-0.1.0.pth").decode() == f"{project / 'src'}\n"
     package = project / "src" / "myproj"
@@ -386,7 +389,7 @@ def test_build_editable_compiles_beside_the_source_and_points_python_at_it(
     wheel_name = backend.build_wheel(str(tmp_path / "again"))
     with zipfile.ZipFile(tmp_path / "again" / wheel_name) as wheel:
         assert sorted(n for n in wheel.namelist() if n.startswith("myproj/fast")) == sorted(
-            [f"myproj/fast{SUFFIX}", "myproj/fast.json", "myproj/fast.pyi"]
+            [f"myproj/fast{SUFFIX}", "myproj/fast.json", "myproj/fast.py", "myproj/fast.pyi"]
         )
 
 

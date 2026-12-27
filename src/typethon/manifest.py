@@ -13,6 +13,8 @@ from importlib.machinery import PathFinder
 from importlib.util import find_spec
 from pathlib import Path
 
+from typethon.shipped import shipped_with
+
 SETTINGS = "pyproject.toml"
 PACKAGE = Path(__file__).parent
 EXTENSION = sysconfig.get_config_var("EXT_SUFFIX")
@@ -136,6 +138,11 @@ def packages_seen(paths: Iterable[Path], root: Path) -> list[tuple[str, bool]]:
     return sorted((key, installed(key)) for key in keys if key.partition(".")[0] not in sys.stdlib_module_names)
 
 
+def shipped_contents(packages: list[tuple[str, bool]]) -> list[tuple[str, str]]:
+    homes = filter(None, map(shipped_with, dict.fromkeys(key.partition(".")[0] for key, _ in packages)))
+    return [read for home in homes for read in contents(home.files, home.root)]
+
+
 def contents(paths: Iterable[Path], root: Path) -> list[tuple[str, str]]:
     return sorted((p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths)
 
@@ -155,5 +162,6 @@ def build_key(group: list[Module]) -> str:
     tools = (command, shutil.which(command[0]), os.environ.get("CFLAGS"))
     files, root = set[Path]().union(*map(files_read, group)), group[0].top.parent
     names, read = [m.name for m in group], contents(files, root)
-    parts = (names, read, packages_seen(files, root), compiler_contents(), target, tools)
+    packages = packages_seen(files, root)
+    parts = (names, read, packages, shipped_contents(packages), compiler_contents(), target, tools)
     return hashlib.sha256(repr(parts).encode()).hexdigest()

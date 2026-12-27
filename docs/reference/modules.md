@@ -112,8 +112,8 @@ one you have.
 
 `uv build` writes an sdist of the sources, with the files of other packages that a listed module is built from, and a wheel tagged for the running interpreter, such as
 `myproj-0.1.0-cp311-cp311-macosx_11_0_arm64.whl`, which holds each listed module compiled with its `.pyi`, a
-`py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
-module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
+`py.typed`, and the rest of its package as it is. The listed `.py` goes in beside the compiled module, as mypyc does: Python takes the compiled
+one, and another typethon program is compiled with the source. A module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
 `src/myproj/fast.py` is `myproj.fast`. On macOS the module is compiled for the oldest macOS the interpreter runs on,
 as setuptools does, raised to 10.13, whose calls the runtime uses, and to 11.0 on Apple silicon, where macOS starts, as
 maturin does, and rounded to `11.0`,
@@ -133,6 +133,13 @@ While you edit, `import typethon.importer; typethon.importer.install()` before t
 `~/.cache/typethon/modules` (`$XDG_CACHE_HOME` when set) and builds again only when a project file the module imports, the
 compiler, the interpreter, `CC` or `CFLAGS` changed; a running process keeps the module it has. A file typethon rejects
 raises `ImportError` with the errors, a module that is not listed is left to Python, and `uninstall()` removes the hook.
+
+A typethon program or module uses a package made this way as Rust uses a crate: install it beside the Python that runs `typethon`, and write
+`from shapes.area import scale`. The compiler reads the source, so the contracts `inout`, `own` and `borrow` are checked, a generic function works
+with your types, and the package is compiled into what you build, at the version installed then. The wheel names the files that may be read this way in
+`typethon.json` of its `.dist-info`: the listed modules and the files of the package they import. A listed module that needs a file the wheel does not hold is left out. An
+error inside the package is reported and never fixed by `--fix`. In an extension module, what you import from such a package is for the module itself: Python gets it only
+when `__all__` names it, and a class of the package cannot be given to Python, which would have another class of that name from the package itself.
 
 A module may import the other files of its package (`from .schemas import Item`, `from app.routers import users`):
 the compiler reads them from the folder above the package, as CPython finds them, and joins them into the module, as

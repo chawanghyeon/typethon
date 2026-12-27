@@ -15,6 +15,7 @@ from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
 from typethon.manifest import EXTENSION, Module, bundles, files_read, found, listed_paths, settings
 from typethon.metadata import Metadata, metadata
+from typethon.shipped import LISTING, listing
 from typethon.targets import group_origin
 
 EXCLUDED_DIRECTORIES = {
@@ -125,12 +126,11 @@ def compiled(proj: Project, out: Path) -> dict[str, bytes]:
 
 
 def packaged(proj: Project, out: Path) -> dict[str, bytes]:
-    compiled_sources = [m.path for m in proj.modules]
     files = {
         p.relative_to(m.top.parent).as_posix(): p.read_bytes()
         for m in proj.modules
         for p in sources(proj)
-        if p.is_relative_to(m.top) and p not in compiled_sources
+        if p.is_relative_to(m.top)
     }
     files.update(compiled(proj, out))
     for m in proj.modules:
@@ -139,9 +139,10 @@ def packaged(proj: Project, out: Path) -> dict[str, bytes]:
     return files
 
 
-def dist_info(proj: Project) -> dict[str, bytes]:
+def dist_info(proj: Project, roots: dict[Path, str]) -> dict[str, bytes]:
     info = f"{proj.stem()}.dist-info"
     files = {
+        f"{info}/{LISTING}": listing(roots, map(files_read, proj.modules), set(sources(proj))),
         f"{info}/METADATA": proj.metadata.text.encode(),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nGenerator: typethon\nRoot-Is-Purelib: false\nTag: {tag()}\n".encode(),
     }
@@ -159,8 +160,8 @@ def record_line(name: str, data: bytes) -> str:
     return f"{name},sha256={digest},{len(data)}\n"
 
 
-def write_wheel(directory: str, proj: Project, files: dict[str, bytes]) -> str:
-    files = {**files, **dist_info(proj)}
+def write_wheel(directory: str, proj: Project, files: dict[str, bytes], roots: dict[Path, str]) -> str:
+    files = {**files, **dist_info(proj, roots)}
     record = f"{proj.stem()}.dist-info/RECORD"
     name = f"{proj.stem()}-{tag()}.whl"
     Path(directory).mkdir(parents=True, exist_ok=True)
@@ -176,7 +177,8 @@ def build_wheel(
 ) -> str:
     proj = project(Path.cwd())
     with tempfile.TemporaryDirectory() as out:
-        return write_wheel(wheel_directory, proj, packaged(proj, Path(out)))
+        roots = {m.top.parent: "" for m in proj.modules}
+        return write_wheel(wheel_directory, proj, packaged(proj, Path(out)), roots)
 
 
 def add_file(sdist: tarfile.TarFile, arcname: str, data: bytes) -> None:
@@ -208,6 +210,6 @@ def build_editable(
         with tempfile.TemporaryDirectory() as out:
             for name, data in compile_group(group, Path(out)).items():
                 (group[0].top.parent / name).write_bytes(data)
-    roots = dict.fromkeys(str(m.top.parent) for m in proj.modules)
+    roots = {m.top.parent: str(m.top.parent) for m in proj.modules}
     pth = {f"__editable__.{proj.stem()}.pth": "".join(f"{root}\n" for root in roots).encode()}
-    return write_wheel(wheel_directory, proj, pth)
+    return write_wheel(wheel_directory, proj, pth, roots)

@@ -17,12 +17,15 @@ class ModuleFile:
     left: bool = False
     late: frozenset[str] = frozenset()
     doc: str | None = None
+    installed: bool = False
 
     def segment(self, rank: int) -> int:
         return sum(at <= rank for at, _ in self.imports)
 
 
-def unlisted_help(label: str) -> str:
+def unlisted_help(label: str, installed: bool) -> str:
+    if installed:
+        return "an installed package is compiled into this module: take and return a class of this file instead"
     listing = "list it in `[tool.typethon] modules`"
     if label.endswith("__init__.py"):
         return f"move this into a file of its own, and {listing}"

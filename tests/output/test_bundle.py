@@ -254,7 +254,7 @@ def test_a_stub_imports_what_another_file_defines(tmp_path: Path, monkeypatch: p
     assert (site / "pkg" / "reader.pyi").read_text() == READER_STUB
     suffix = sysconfig.get_config_var("EXT_SUFFIX")
     assert (site / f"pkg_errors__typethon{suffix}").is_file()
-    assert not (site / "pkg" / "state.py").exists()
+    assert (site / "pkg" / "state.py").read_text() == FILES["src/pkg/state.py"]
 
 
 COPIED = {
