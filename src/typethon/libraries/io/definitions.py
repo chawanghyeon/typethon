@@ -412,8 +412,10 @@ class StringIO(TextIO):
 
     def __iter__(self: inout[Self]) -> Iterator[str]:
         self.ttw__check()
-        for line in self.readlines():
+        line = self.readline()
+        while line != "":
             yield line
+            line = self.readline()
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.ttw__check()
@@ -527,9 +529,8 @@ class BytesIO(BinaryIO):
         self.ttw__flat()
         if self.ttw__pos >= self.ttw__size:
             return b""
-        rest = self.ttw__data[self.ttw__pos :]
-        found = rest.find(b"\n")
-        end = self.ttw__size if found < 0 else self.ttw__pos + found + 1
+        found = self.ttw__data.find(b"\n", self.ttw__pos)
+        end = self.ttw__size if found < 0 else found + 1
         if size is not None and size >= 0 and self.ttw__pos + size < end:
             end = self.ttw__pos + size
         out = self.ttw__data[self.ttw__pos : end]
@@ -547,8 +548,10 @@ class BytesIO(BinaryIO):
 
     def __iter__(self: inout[Self]) -> Iterator[bytes]:
         self.ttw__check()
-        for line in self.readlines():
+        line = self.readline()
+        while len(line) > 0:
             yield line
+            line = self.readline()
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.ttw__check()
