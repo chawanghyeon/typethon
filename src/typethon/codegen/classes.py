@@ -67,7 +67,8 @@ def finalizer(prog: Program, name: str) -> str:
     final = method_of(prog.funcs, name, "__del__")
     if final is None:
         return ""
-    return f"{{ tt_suspended was = tt_made_begin(); {c_function(final.name)}(p); tt_close_end(was); }} "
+    ended = f"tt_suspended was = tt_made_begin(); {c_function(final.name)}(p); tt_close_end(was);"
+    return f"if (!tt_never_made) {{ {ended} }} "
 
 
 def class_functions(prog: Program) -> list[str]:

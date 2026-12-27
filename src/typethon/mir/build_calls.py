@@ -30,6 +30,7 @@ from typethon.mir.body import (
     ClassTest,
     Constant,
     Copy,
+    Delete,
     Drop,
     Field,
     Make,
@@ -161,7 +162,7 @@ def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
         b.push(Assign(dest, Aggregate(t, (value,)) if wrapped else Use(value), where))
 
     def ended() -> None:
-        b.drop_owned(item, where)
+        b.push(Delete(Place(item), where))
         if not default:
             b.emit_call(Raise("StopIteration"), [], None, None, where)
             b.dead_end()

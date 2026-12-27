@@ -108,6 +108,7 @@ struct tt_exception {
 
 static bool tt_unwinding;
 static bool tt_copies_objects;
+static bool tt_never_made;
 static tt_exception tt_raised;
 
 static void tt_unhandle(int64_t id);

@@ -12,6 +12,7 @@ from typethon.mir.body import (
     BlockId,
     Constant,
     Copy,
+    Delete,
     Goto,
     Local,
     Operand,
@@ -47,6 +48,7 @@ class Cursor:
     step: Callable[[], Local]
     bind: Callable[[ast.Name], None]
     owned: list[Local]
+    ended: Callable[[], None] = lambda: None
 
 
 def counter(b: BodyBuilder, where: Span) -> Local:
@@ -149,7 +151,7 @@ def iterator_cursor(b: BodyBuilder, where: Span, source: ast.expr) -> Cursor:
         t = b.prog.types[target]
         b.overwrite(var_place(b, target), moved(Place(owned[-1]), t), t, span_of(target))
 
-    return Cursor(step, bind, owned)
+    return Cursor(step, bind, owned, lambda: b.push(Delete(Place(owned[-1]), where)))
 
 
 def plural(i: int) -> str:
@@ -227,7 +229,11 @@ def cursor_loop(
         for cursor, name in bound:
             cursor.bind(name)
 
-    finish = None if failed is None else partial(match_lengths, b, s, cursors, failed)
+    def finish() -> None:
+        cursors[-1].ended()
+        if failed is not None:
+            match_lengths(b, s, cursors, failed)
+
     head = LoopHead(Copy(Place(more)), header, None, missed, finish)
     run = partial(loop_body, b, s, head, enter)
     owning_loop(b, s, run, lambda: [local for cursor in cursors for local in cursor.owned])
@@ -238,6 +244,7 @@ def missed_at(b: BodyBuilder, cursor: Cursor, k: int, failed: Local | None, wher
     stepped, missed = b.new_block(), b.new_block()
     b.terminate(SwitchInt(Copy(Place(got)), stepped, missed, where))
     b.current = missed
+    cursor.ended()
     if failed is not None:
         b.push(Assign(Place(failed), Use(Constant(k, INT)), where))
     b.current = stepped
@@ -260,3 +267,4 @@ def expect_end(b: BodyBuilder, s: ast.For, cursors: list[Cursor]) -> None:
         got = cursor.step()
         message = f"zip() argument {i + 1} is longer than argument{plural(i)}{i}"
         b.assert_holds(UnaryOp("Not", Copy(Place(got))), s.iter, message, span_of(s), "ValueError")
+        cursor.ended()

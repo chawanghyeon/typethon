@@ -530,8 +530,15 @@ class FuncEmitter:
         if dest is None:
             return ""
         text, ty = self.place(dest)
-        owned = not is_copy(ty) and ty != NONE and not (not dest.projection and self.body.locals[dest.local].ref)
-        return drop(ty, "&" + text) + " " if owned else ""
+        if is_copy(ty) or ty == NONE or (not dest.projection and self.body.locals[dest.local].ref):
+            return ""
+        dropped = drop(ty, "&" + text)
+        if isinstance(ty, ListT | DictT | SetT) or not self.finalized(ty):
+            return dropped + " "
+        return f"tt_never_made = true; {dropped} tt_never_made = false; "
+
+    def finalized(self, t: Type) -> bool:
+        return runs_user_code(self.prog.funcs, self.prog.classes, t, ("__del__",))
 
     def raised(self, term: Assert) -> str:
         literal, _ = c_string(term.message)
@@ -672,7 +679,7 @@ class FuncEmitter:
 
     def deep_copy(self, term: Call, types: list[Type], args: list[str]) -> None:
         value = call_value(Intrinsic.COPY, types, args, term.span.line)
-        if not runs_user_code(self.prog.funcs, self.prog.classes, types[0], ("__del__",)):
+        if not self.finalized(types[0]):
             self.finish(term, value)
             return
         self.emit("tt_copies_objects = true;")

@@ -9,6 +9,7 @@ from typethon.mir.body import (
     Body,
     Call,
     Constant,
+    Delete,
     Drop,
     Field,
     Goto,
@@ -51,7 +52,7 @@ def path_place(path: Path) -> Place:
 
 
 def moves(body: Body, node: Statement | Terminator) -> list[Path]:
-    if isinstance(node, Drop):
+    if isinstance(node, Drop | Delete):
         return [p for p in [field_path(node.place)] if p is not None]
     return [
         p for op in node_operands(node) if isinstance(op, Move) for p in [moved_path(body, op.place)] if p is not None

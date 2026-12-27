@@ -14,6 +14,7 @@ from typethon.mir.body import (
     BlockId,
     Constant,
     Copy,
+    Delete,
     Deref,
     Drop,
     Field,
@@ -358,6 +359,7 @@ def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
 
     def finish() -> None:
         b.ended = ref
+        b.push(Delete(Place(item), span_of(s)))
 
     head = LoopHead(Copy(Place(more)), header, finish=finish)
     kept = [item, *owned, *([held] if held is not None else [])]
