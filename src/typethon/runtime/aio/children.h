@@ -8,22 +8,59 @@ struct tt_child {
     int code, ends[3];
     bool done;
     tt_child *next, *prev;
+#ifdef TT_MODULE
+    pthread_t watcher;
+    tt_waker *waker;
+    _Atomic bool *ended;
+#endif
 };
 
-static tt_child *tt_children;
-static volatile sig_atomic_t tt_child_ended;
-static struct sigaction tt_child_before;
+static TT_THREAD tt_child *tt_children;
+static TT_THREAD _Atomic bool tt_child_ended;
 
 static tt_child *tt_child_of(tt_sync *h) { return h->obj->extra; }
 
+#ifdef TT_MODULE
+static void *tt_child_watch(void *given) {
+    tt_child *c = given;
+    siginfo_t how;
+    while (waitid(P_PID, (id_t)c->pid, &how, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+    *c->ended = true;
+    tt_wake_poke(c->waker);
+    return NULL;
+}
+
+static int tt_child_follow(tt_child *c) {
+    c->waker = &tt_wake;
+    c->ended = &tt_child_ended;
+    return tt_thread_start(&c->watcher, tt_child_watch, c);
+}
+
+static void tt_child_unfollow(tt_child *c) { TT_WAITED(pthread_join(c->watcher, NULL)); }
+
+static void tt_children_signal(bool on) { (void)on; }
+#else
+static struct sigaction tt_child_before;
+
 static void tt_on_child(int sig) {
     int saved = errno;
-    tt_child_ended = 1;
-    tt_wake_poke();
+    tt_child_ended = true;
+    tt_wake_poke(&tt_wake);
     errno = saved;
 }
 
+#define tt_child_follow(c) 0
+#define tt_child_unfollow(c) (void)(c)
+
+static void tt_children_signal(bool on) {
+    struct sigaction ended = {.sa_handler = tt_on_child, .sa_flags = SA_RESTART | SA_NOCLDSTOP};
+    sigemptyset(&ended.sa_mask);
+    sigaction(SIGCHLD, on ? &ended : &tt_child_before, on ? &tt_child_before : NULL);
+}
+#endif
+
 static void tt_child_finish(tt_child *c, int status) {
+    tt_child_unfollow(c);
     c->done = true;
     c->code = tt_proc_code(status);
     if (c->prev) c->prev->next = c->next;
@@ -35,7 +72,7 @@ static void tt_child_finish(tt_child *c, int status) {
 
 static void tt_children_look(void) {
     if (!tt_child_ended) return;
-    tt_child_ended = 0;
+    tt_child_ended = false;
     for (tt_child *c = tt_children, *next = NULL; c; c = next) {
         int status = TT_LOST_STATUS;
         next = c->next;
@@ -48,18 +85,16 @@ static void tt_children_cut(void) {
     while (tt_children) {
         int status = TT_LOST_STATUS;
         kill(tt_children->pid, SIGKILL);
-        while (waitpid(tt_children->pid, &status, 0) < 0 && errno == EINTR) {}
+        while (TT_WAITED(waitpid(tt_children->pid, &status, 0)) < 0 && errno == EINTR) {}
         tt_child_finish(tt_children, status);
     }
-    sigaction(SIGCHLD, &tt_child_before, NULL);
+    tt_children_signal(false);
     tt_child_turn = tt_child_close_all = NULL;
 }
 
 static void tt_children_hear(void) {
-    struct sigaction ended = {.sa_handler = tt_on_child, .sa_flags = SA_RESTART | SA_NOCLDSTOP};
     if (tt_child_turn) return;
-    sigemptyset(&ended.sa_mask);
-    sigaction(SIGCHLD, &ended, &tt_child_before);
+    tt_children_signal(true);
     tt_child_turn = tt_children_look;
     tt_child_close_all = tt_children_cut;
 }
@@ -77,6 +112,13 @@ static void tt_child_start(tt_sync *h, tt_str *args, tt_str *env, tt_str *cwd, i
     if (child < 0) return;
     tt_child *c = tt_alloc(sizeof(tt_child));
     *c = (tt_child){.home = h->obj, .pid = child, .ends = {p.in[1], p.out[0], p.err[0]}, .next = tt_children};
+    if (tt_child_follow(c) != 0) {
+        kill(child, SIGKILL);
+        while (TT_WAITED(waitpid(child, NULL, 0)) < 0 && errno == EINTR) {}
+        tt_child_drop(c);
+        tt_raise(TT_RUNTIME_ERROR, "can't start new thread", line);
+        return;
+    }
     if (tt_children) tt_children->prev = c;
     tt_children = c;
     h->obj->refs++;

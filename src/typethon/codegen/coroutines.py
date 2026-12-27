@@ -159,8 +159,8 @@ def run_function(t: CoroT, result: Type) -> str:
     read = f"r = *({ctype(result)} *)h->result; *(int32_t *)h->frame = {TAKEN};"
     found = "" if result == NONE else f"if (!tt_unwinding && h->task.state == TT_TASK_DONE) {{ {read} }}"
     ret = "" if result == NONE else "return r;"
-    made = f"tt_handle *h = tt_new_{mangle(t)}(f);"
-    return f"{run_prototype(t, result)} {{ {made} {taken} tt_run_end(h); {found} {ret} }}"
+    made, left = f"tt_handle *h = tt_new_{mangle(t)}(f);", "tt_drop_Task(&h); tt_handles_sweep();"
+    return f"{run_prototype(t, result)} {{ {made} {taken} tt_run_end(h); {found} {left} {ret} }}"
 
 
 def declarations(t: CoroT, result: Type) -> list[str]:

@@ -44,6 +44,7 @@ struct tt_task {
     bool started;
     bool ending;
     bool alarm;
+    bool running;
     int32_t cancels;
     struct tt_gather *gathering;
     tt_task *joined;
@@ -121,30 +122,37 @@ struct tt_deadline {
     bool expired;
 };
 
-static tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
-static int64_t tt_ready_len, tt_clock_base;
-static bool tt_closing, tt_loop_active, tt_stop_soft;
-static tt_timer *tt_timers;
-static int64_t tt_timer_len, tt_timer_cap;
-static uint64_t tt_timer_seq;
-static tt_watch *tt_watches;
-static int64_t tt_watch_cap, tt_watching;
-static tt_task **tt_stops;
-static int64_t tt_stop_len, tt_stop_cap;
-static int tt_stop_count, tt_stop_signal, tt_poller = -1, tt_wake_pipe[2] = {-1, -1};
-static tt_task *tt_main;
-static volatile sig_atomic_t tt_signalled;
-static _Atomic bool tt_poked;
-static struct sigaction tt_old_int, tt_old_term;
+typedef struct {
+    int pipe[2];
+    _Atomic bool poked;
+} tt_waker;
 
-static pthread_mutex_t tt_pool_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t tt_pool_work = PTHREAD_COND_INITIALIZER, tt_pool_idle = PTHREAD_COND_INITIALIZER;
-static pthread_t tt_pool_threads[TT_POOL_SIZE];
-static int tt_pool_count, tt_pool_waiting, tt_pool_busy;
-static bool tt_pool_held;
-static bool tt_pool_quit;
-static tt_jobs tt_jobs_sent, tt_jobs_done;
-static int64_t tt_jobs_out;
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t work, idle;
+    pthread_t threads[TT_POOL_SIZE];
+    int count, waiting, busy;
+    bool held, quit;
+    tt_jobs sent, done;
+    tt_waker *waker;
+} tt_pool;
+
+static TT_THREAD tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
+static TT_THREAD int64_t tt_ready_len, tt_clock_base;
+static TT_THREAD bool tt_closing, tt_loop_active, tt_stop_soft;
+static TT_THREAD tt_timer *tt_timers;
+static TT_THREAD int64_t tt_timer_len, tt_timer_cap;
+static TT_THREAD uint64_t tt_timer_seq;
+static TT_THREAD tt_watch *tt_watches;
+static TT_THREAD int64_t tt_watch_cap, tt_watching;
+static TT_THREAD tt_task **tt_stops;
+static TT_THREAD int64_t tt_stop_len, tt_stop_cap;
+static TT_THREAD int tt_stop_count, tt_stop_signal, tt_poller = -1;
+static TT_THREAD tt_task *tt_main;
+static TT_THREAD tt_waker tt_wake = {.pipe = {-1, -1}};
+static TT_THREAD tt_pool tt_lookups = {
+    .lock = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER};
+static TT_THREAD int64_t tt_jobs_out;
 
 static void tt_loop_oserror(int code) {
     char text[160];
@@ -345,7 +353,7 @@ static void tt_timers_purge(tt_task *task) {
 }
 
 #define TT_PAUSED INT64_MIN
-static bool tt_resumed;
+static TT_THREAD bool tt_resumed;
 
 static void tt_sleep_start(tt_sleep *s, double seconds) {
     *s = (tt_sleep){0};
@@ -387,7 +395,7 @@ static void tt_watch_reserve(int fd) {
 static void tt_fd_fire(int fd, bool write);
 
 #ifdef TT_KQUEUE
-static struct kevent tt_native[TT_NATIVE_EVENTS];
+static TT_THREAD struct kevent tt_native[TT_NATIVE_EVENTS];
 
 static bool tt_kq_open(void) {
     tt_poller = kqueue();
@@ -400,7 +408,7 @@ static bool tt_kq_apply(int fd, int filter, int flags) {
     return kevent(tt_poller, &change, 1, NULL, 0, NULL) >= 0;
 }
 
-static bool tt_kq_add_wake(void) { return tt_kq_apply(tt_wake_pipe[0], EVFILT_READ, EV_ADD); }
+static bool tt_kq_add_wake(void) { return tt_kq_apply(tt_wake.pipe[0], EVFILT_READ, EV_ADD); }
 
 static bool tt_kq_watch(int fd, bool write) {
     return tt_kq_apply(fd, write ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT);
@@ -412,12 +420,12 @@ static int tt_kq_fd(int64_t i) { return (int)tt_native[i].ident; }
 
 static int64_t tt_kq_wait(int64_t ns) {
     struct timespec limit = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};
-    return kevent(tt_poller, NULL, 0, tt_native, TT_NATIVE_EVENTS, ns < 0 ? NULL : &limit);
+    return TT_WAITED(kevent(tt_poller, NULL, 0, tt_native, TT_NATIVE_EVENTS, ns < 0 ? NULL : &limit));
 }
 
 static void tt_kq_dispatch(int64_t i) {
     int fd = tt_kq_fd(i);
-    if (fd != tt_wake_pipe[0]) tt_fd_fire(fd, tt_native[i].filter == EVFILT_WRITE);
+    if (fd != tt_wake.pipe[0]) tt_fd_fire(fd, tt_native[i].filter == EVFILT_WRITE);
 }
 
 #define tt_poller_open tt_kq_open
@@ -428,7 +436,7 @@ static void tt_kq_dispatch(int64_t i) {
 #define tt_poll_wait tt_kq_wait
 #define tt_poll_dispatch tt_kq_dispatch
 #else
-static struct epoll_event tt_native[TT_NATIVE_EVENTS];
+static TT_THREAD struct epoll_event tt_native[TT_NATIVE_EVENTS];
 
 static uint32_t tt_ep_mask(int fd) {
     return (tt_watches[fd].reader ? (uint32_t)EPOLLIN : 0u) | (tt_watches[fd].writer ? (uint32_t)EPOLLOUT : 0u);
@@ -440,8 +448,8 @@ static bool tt_ep_open(void) {
 }
 
 static bool tt_ep_add_wake(void) {
-    struct epoll_event ev = {.events = EPOLLIN, .data.fd = tt_wake_pipe[0]};
-    return epoll_ctl(tt_poller, EPOLL_CTL_ADD, tt_wake_pipe[0], &ev) >= 0;
+    struct epoll_event ev = {.events = EPOLLIN, .data.fd = tt_wake.pipe[0]};
+    return epoll_ctl(tt_poller, EPOLL_CTL_ADD, tt_wake.pipe[0], &ev) >= 0;
 }
 
 static bool tt_ep_apply(int fd, int op) {
@@ -473,12 +481,12 @@ static int tt_ep_fd(int64_t i) { return tt_native[i].data.fd; }
 static int64_t tt_ep_wait(int64_t ns) {
     int64_t whole = ns / 1000000 + (ns % 1000000 > 0);
     int ms = ns < 0 ? -1 : whole > INT_MAX ? INT_MAX : (int)whole;
-    return epoll_wait(tt_poller, tt_native, TT_NATIVE_EVENTS, ms);
+    return TT_WAITED(epoll_wait(tt_poller, tt_native, TT_NATIVE_EVENTS, ms));
 }
 
 static void tt_ep_dispatch(int64_t i) {
     int fd = tt_ep_fd(i);
-    if (fd == tt_wake_pipe[0] || fd >= tt_watch_cap) return;
+    if (fd == tt_wake.pipe[0] || fd >= tt_watch_cap) return;
     uint32_t events = tt_native[i].events, broken = EPOLLERR | EPOLLHUP;
     if (events & (EPOLLIN | broken)) tt_fd_fire(fd, false);
     if (events & (EPOLLOUT | broken)) tt_fd_fire(fd, true);
@@ -621,9 +629,18 @@ static void tt_task_purge(tt_task *task) {
     task->regs = 0;
 }
 
-static void tt_wake_poke(void) {
+static void tt_wake_poke(tt_waker *w) {
     char byte = 1;
-    ssize_t written = write(tt_wake_pipe[1], &byte, 1);
+    ssize_t written = write(w->pipe[1], &byte, 1);
     (void)written;
-    tt_poked = true;
+    w->poked = true;
+}
+
+static int tt_thread_start(pthread_t *thread, void *(*run)(void *), void *given) {
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, &before);
+    int rc = pthread_create(thread, NULL, run, given);
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    return rc;
 }

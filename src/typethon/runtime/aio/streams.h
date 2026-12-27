@@ -55,7 +55,7 @@ struct tt_wire {
     tt_wire *next, *prev;
 };
 
-static tt_wire *tt_wires;
+static TT_THREAD tt_wire *tt_wires;
 
 static bool tt_would_block(int code) { return code == EAGAIN || code == EWOULDBLOCK || code == EINTR; }
 

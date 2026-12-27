@@ -1,19 +1,22 @@
-static tt_exception tt_quit_error;
-static int tt_quits;
-static void (*tt_signal_turn)(void), (*tt_signal_close)(void), (*tt_wire_close_all)(void);
-static void (*tt_child_turn)(void), (*tt_child_close_all)(void);
+static TT_THREAD tt_exception tt_quit_error;
+static TT_THREAD int tt_quits;
+static TT_THREAD void (*tt_signal_turn)(void), (*tt_signal_close)(void), (*tt_wire_close_all)(void);
+static TT_THREAD void (*tt_child_turn)(void), (*tt_child_close_all)(void);
 
 static void tt_task_swap_context(tt_task *task) { task->context = TT_CONTEXT_SWAP(task->context); }
 
 static void tt_task_drop(tt_task *task) {
     if (!task->drop) return;
     tt_task *outer = tt_current;
+    bool running = task->running;
     tt_task_swap_context(task);
     tt_current = task;
+    task->running = true;
     tt_suspended kept = tt_close_begin();
     task->drop(task->frame);
     tt_close_end(kept);
     tt_current = outer;
+    task->running = running;
     tt_task_swap_context(task);
     TT_CONTEXT_DROP(task->context);
     task->context = NULL;
@@ -29,7 +32,7 @@ static void tt_task_keep_error(tt_task *task) {
     task->error = tt_take();
     task->failed = true;
     tt_unwinding = false;
-    if (task->error.error == TT_SYSTEM_EXIT) tt_loop_quit(&task->error);
+    if (task->error.error == TT_SYSTEM_EXIT || task->error.error == TT_KEYBOARD_INTERRUPT) tt_loop_quit(&task->error);
 }
 
 static void tt_task_raise(tt_task *task) {
@@ -170,10 +173,11 @@ static void tt_task_step(tt_task *task) {
     tt_task *outer = tt_current;
     tt_task_swap_context(task);
     tt_current = task;
-    task->started = true;
+    task->started = task->running = true;
     task->state = TT_TASK_WAITING;
     bool done = task->poll(task->frame, task);
     tt_current = outer;
+    task->running = false;
     tt_task_swap_context(task);
     if (!done) {
         if (tt_cancel_taken(task)) tt_task_interrupt(task);
@@ -222,21 +226,57 @@ static void tt_gather_release(tt_gather *g, bool cancel_children) {
     g->count = 0;
 }
 
+static bool tt_loop_pipe(void) {
+    if (pipe(tt_wake.pipe) < 0) return false;
+    for (int k = 0; k < 2; k++) {
+        int flags = fcntl(tt_wake.pipe[k], F_GETFL);
+        fcntl(tt_wake.pipe[k], F_SETFL, flags | O_NONBLOCK);
+        fcntl(tt_wake.pipe[k], F_SETFD, FD_CLOEXEC);
+    }
+    return true;
+}
+
+#ifdef TT_MODULE
+static TT_THREAD long tt_wakes_before;
+static TT_THREAD bool tt_wakes_us;
+
+static bool tt_signals_wake(long fd, long *before) {
+    tt_call kept = tt_call_aside();
+    PyObject *signals = PyImport_ImportModule("signal");
+    PyObject *was = signals ? PyObject_CallMethod(signals, "set_wakeup_fd", "l", fd) : NULL;
+    if (was) *before = PyLong_AsLong(was);
+    else PyErr_Clear();
+    bool done = was != NULL;
+    Py_XDECREF(was);
+    Py_XDECREF(signals);
+    tt_call_back(kept);
+    return done;
+}
+
+static void tt_loop_signals_on(void) { tt_wakes_us = tt_signals_wake(tt_wake.pipe[1], &tt_wakes_before); }
+
+static void tt_loop_signals_off(void) {
+    long ours = -1;
+    if (tt_wakes_us) tt_signals_wake(tt_wakes_before, &ours);
+}
+
+static void tt_loop_heard(void) {
+    if (!tt_py_signalled()) return;
+    tt_unwinding = false;
+    tt_exception e = tt_take();
+    if (e.error == TT_KEYBOARD_INTERRUPT) tt_stop_received(SIGINT);
+    else tt_loop_quit(&e);
+    tt_drop_exception(&e);
+}
+#else
+static volatile sig_atomic_t tt_signalled;
+static struct sigaction tt_old_int, tt_old_term;
+
 static void tt_on_stop_signal(int sig) {
     int saved = errno;
     tt_signalled = sig;
-    tt_wake_poke();
+    tt_wake_poke(&tt_wake);
     errno = saved;
-}
-
-static bool tt_loop_pipe(void) {
-    if (pipe(tt_wake_pipe) < 0) return false;
-    for (int k = 0; k < 2; k++) {
-        int flags = fcntl(tt_wake_pipe[k], F_GETFL);
-        fcntl(tt_wake_pipe[k], F_SETFL, flags | O_NONBLOCK);
-        fcntl(tt_wake_pipe[k], F_SETFD, FD_CLOEXEC);
-    }
-    return true;
 }
 
 static bool tt_signal_kept(int sig) { return ((tt_signals_kept >> (sig - 1)) & 1) != 0; }
@@ -252,6 +292,7 @@ static void tt_loop_signal_off(int sig, struct sigaction *old) {
 }
 
 static void tt_loop_signals_on(void) {
+    tt_signalled = 0;
     tt_loop_signal_on(SIGINT, &tt_old_int);
     tt_loop_signal_on(SIGTERM, &tt_old_term);
 }
@@ -261,10 +302,18 @@ static void tt_loop_signals_off(void) {
     tt_loop_signal_off(SIGTERM, &tt_old_term);
 }
 
+static void tt_loop_heard(void) {
+    int sig = tt_signalled;
+    if (!sig) return;
+    tt_signalled = 0;
+    tt_stop_received(sig);
+}
+#endif
+
 static void tt_loop_close_fds(void) {
     for (int k = 0; k < 2; k++) {
-        if (tt_wake_pipe[k] >= 0) close(tt_wake_pipe[k]);
-        tt_wake_pipe[k] = -1;
+        if (tt_wake.pipe[k] >= 0) close(tt_wake.pipe[k]);
+        tt_wake.pipe[k] = -1;
     }
     if (tt_poller >= 0) close(tt_poller);
     tt_poller = -1;
@@ -273,7 +322,7 @@ static void tt_loop_close_fds(void) {
 static bool tt_loop_open(void) {
     tt_stop_count = tt_stop_signal = 0;
     tt_closing = false;
-    tt_signalled = tt_quits = 0;
+    tt_quits = 0;
     if (!tt_poller_open() || !tt_loop_pipe() || !tt_poller_add_wake()) {
         tt_loop_oserror(errno);
         tt_loop_close_fds();
@@ -320,15 +369,15 @@ static int64_t tt_loop_timeout(void) {
 static void tt_wake_drain(void) {
     char buf[64];
     ssize_t n;
-    do n = read(tt_wake_pipe[0], buf, sizeof buf);
+    do n = read(tt_wake.pipe[0], buf, sizeof buf);
     while (n > 0);
 }
 
 static int64_t tt_loop_wait(void) {
     int64_t wait = tt_loop_timeout();
-    bool nothing = wait == 0 && tt_watching == 0 && !tt_poked;
-    tt_poked = false;
-    int64_t n = nothing ? 0 : tt_poll_wait(wait);
+    bool nothing = wait == 0 && tt_watching == 0 && !tt_wake.poked;
+    tt_wake.poked = false;
+    int64_t n = nothing ? TT_WAITED(0) : tt_poll_wait(wait);
     if (n < 0) {
         if (errno != EINTR) {
             tt_loop_oserror(errno);
@@ -337,17 +386,13 @@ static int64_t tt_loop_wait(void) {
         n = 0;
     }
     for (int64_t i = 0; i < n; i++) {
-        if (tt_native_fd(i) != tt_wake_pipe[0]) continue;
+        if (tt_native_fd(i) != tt_wake.pipe[0]) continue;
         tt_wake_drain();
         break;
     }
     if (tt_signal_turn) tt_signal_turn();
     if (tt_child_turn) tt_child_turn();
-    if (tt_signalled) {
-        int sig = tt_signalled;
-        tt_signalled = 0;
-        tt_stop_received(sig);
-    }
+    tt_loop_heard();
     return n;
 }
 

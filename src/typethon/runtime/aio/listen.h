@@ -36,7 +36,7 @@ struct tt_server {
     tt_server *next, *prev;
 };
 
-static tt_server *tt_servers;
+static TT_THREAD tt_server *tt_servers;
 
 static tt_server *tt_server_of(tt_sync *h) { return h->obj->extra; }
 

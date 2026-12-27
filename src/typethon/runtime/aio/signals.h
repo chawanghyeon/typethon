@@ -5,7 +5,7 @@ static struct sigaction tt_heard_before[TT_LAST_SIGNAL + 1];
 static void tt_on_heard(int sig) {
     int saved = errno;
     __atomic_fetch_add(&tt_heard_hits[sig], 1, __ATOMIC_RELAXED);
-    tt_wake_poke();
+    tt_wake_poke(&tt_wake);
     errno = saved;
 }
 

@@ -35,48 +35,52 @@ static void tt_job_look(tt_job *job) {
     if (job->code != 0) job->found = NULL;
 }
 
-static void *tt_pool_worker(void *unused) {
-    pthread_mutex_lock(&tt_pool_lock);
+static void *tt_pool_worker(void *given) {
+    tt_pool *p = given;
+    pthread_mutex_lock(&p->lock);
     for (;;) {
-        while (tt_pool_held || (!tt_jobs_sent.head && !tt_pool_quit)) {
-            tt_pool_waiting++;
-            pthread_cond_wait(&tt_pool_work, &tt_pool_lock);
-            tt_pool_waiting--;
+        while (p->held || (!p->sent.head && !p->quit)) {
+            p->waiting++;
+            pthread_cond_wait(&p->work, &p->lock);
+            p->waiting--;
         }
-        tt_job *job = tt_job_get(&tt_jobs_sent);
+        tt_job *job = tt_job_get(&p->sent);
         if (!job) break;
-        tt_pool_busy++;
-        pthread_mutex_unlock(&tt_pool_lock);
+        p->busy++;
+        pthread_mutex_unlock(&p->lock);
         tt_job_look(job);
-        pthread_mutex_lock(&tt_pool_lock);
-        tt_pool_busy--;
+        pthread_mutex_lock(&p->lock);
+        p->busy--;
         if (job->left) tt_job_free(job);
-        else tt_job_put(&tt_jobs_done, job);
-        pthread_cond_broadcast(&tt_pool_idle);
-        tt_wake_poke();
+        else tt_job_put(&p->done, job);
+        pthread_cond_broadcast(&p->idle);
+        tt_wake_poke(p->waker);
     }
-    pthread_mutex_unlock(&tt_pool_lock);
+    pthread_mutex_unlock(&p->lock);
     return NULL;
 }
 
 static void tt_pool_still(bool still) {
-    if (still) pthread_mutex_lock(&tt_pool_lock);
-    tt_pool_held = still;
-    while (still && tt_pool_busy) pthread_cond_wait(&tt_pool_idle, &tt_pool_lock);
+    tt_pool *p = &tt_lookups;
+    if (still) pthread_mutex_lock(&p->lock);
+    p->held = still;
+    while (still && p->busy) TT_WAITED(pthread_cond_wait(&p->idle, &p->lock));
     if (still) return;
-    pthread_cond_broadcast(&tt_pool_work);
-    pthread_mutex_unlock(&tt_pool_lock);
+    pthread_cond_broadcast(&p->work);
+    pthread_mutex_unlock(&p->lock);
 }
 
 static bool tt_pool_grown(void) {
-    pthread_mutex_lock(&tt_pool_lock);
-    bool grow = tt_pool_waiting == 0 && tt_pool_count < TT_POOL_SIZE;
-    pthread_mutex_unlock(&tt_pool_lock);
-    int rc = grow ? pthread_create(&tt_pool_threads[tt_pool_count], NULL, tt_pool_worker, NULL) : 0;
-    if (rc == 0 && grow) tt_pool_count++;
-    if (rc != 0 && tt_pool_count == 0) tt_loop_oserror(rc);
+    tt_pool *p = &tt_lookups;
+    pthread_mutex_lock(&p->lock);
+    bool grow = p->waiting == 0 && p->count < TT_POOL_SIZE;
+    pthread_mutex_unlock(&p->lock);
+    p->waker = &tt_wake;
+    int rc = grow ? tt_thread_start(&p->threads[p->count], tt_pool_worker, p) : 0;
+    if (rc == 0 && grow) p->count++;
+    if (rc != 0 && p->count == 0) tt_loop_oserror(rc);
     tt_outside_still = tt_pool_still;
-    return tt_pool_count > 0;
+    return p->count > 0;
 }
 
 static tt_job *tt_job_new(const char *host, int64_t port, int flags) {
@@ -89,31 +93,34 @@ static tt_job *tt_job_new(const char *host, int64_t port, int flags) {
 }
 
 static bool tt_job_send(tt_job *job, tt_task *task) {
+    tt_pool *p = &tt_lookups;
     if (!tt_pool_grown()) return false;
     job->task = task;
     tt_jobs_out++;
-    pthread_mutex_lock(&tt_pool_lock);
-    tt_job_put(&tt_jobs_sent, job);
-    pthread_cond_signal(&tt_pool_work);
-    pthread_mutex_unlock(&tt_pool_lock);
+    pthread_mutex_lock(&p->lock);
+    tt_job_put(&p->sent, job);
+    pthread_cond_signal(&p->work);
+    pthread_mutex_unlock(&p->lock);
     return true;
 }
 
 static void tt_job_leave(tt_job *job) {
+    tt_pool *p = &tt_lookups;
     if (!job) return;
-    pthread_mutex_lock(&tt_pool_lock);
-    bool running = job->task && !tt_job_cut(&tt_jobs_sent, job) && !tt_job_cut(&tt_jobs_done, job);
+    pthread_mutex_lock(&p->lock);
+    bool running = job->task && !tt_job_cut(&p->sent, job) && !tt_job_cut(&p->done, job);
     job->left = true;
     if (job->task) tt_jobs_out--;
     if (!running) tt_job_free(job);
-    pthread_mutex_unlock(&tt_pool_lock);
+    pthread_mutex_unlock(&p->lock);
 }
 
 static void tt_jobs_reap(void) {
+    tt_pool *p = &tt_lookups;
     for (;;) {
-        pthread_mutex_lock(&tt_pool_lock);
-        tt_job *job = tt_job_get(&tt_jobs_done);
-        pthread_mutex_unlock(&tt_pool_lock);
+        pthread_mutex_lock(&p->lock);
+        tt_job *job = tt_job_get(&p->done);
+        pthread_mutex_unlock(&p->lock);
         if (!job) return;
         tt_task *task = job->task;
         job->task = NULL;
@@ -123,12 +130,13 @@ static void tt_jobs_reap(void) {
 }
 
 static void tt_pool_stop(void) {
-    pthread_mutex_lock(&tt_pool_lock);
-    tt_pool_quit = true;
-    pthread_cond_broadcast(&tt_pool_work);
-    pthread_mutex_unlock(&tt_pool_lock);
-    for (int i = 0; i < tt_pool_count; i++) pthread_join(tt_pool_threads[i], NULL);
-    tt_pool_count = tt_pool_waiting = 0;
-    tt_pool_quit = false;
+    tt_pool *p = &tt_lookups;
+    pthread_mutex_lock(&p->lock);
+    p->quit = true;
+    pthread_cond_broadcast(&p->work);
+    pthread_mutex_unlock(&p->lock);
+    for (int i = 0; i < p->count; i++) TT_WAITED(pthread_join(p->threads[i], NULL));
+    p->count = p->waiting = 0;
+    p->quit = false;
     tt_outside_still = NULL;
 }

@@ -1,4 +1,4 @@
-static void (*tt_outside_still)(bool still);
+static TT_THREAD void (*tt_outside_still)(bool still);
 
 static void tt_outside_hold(bool still) {
     if (tt_outside_still) tt_outside_still(still);

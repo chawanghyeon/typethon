@@ -63,7 +63,7 @@ static void tt_handle_free(tt_handle *h) {
 }
 
 static void tt_handle_settle(tt_handle *h) {
-    if (h->refs == 0 && tt_task_finished(&h->task) && &h->task != tt_current) tt_handle_free(h);
+    if (h->refs == 0 && tt_task_finished(&h->task) && !h->task.running) tt_handle_free(h);
 }
 
 static void tt_handles_sweep(void) {
@@ -365,14 +365,75 @@ static void tt_closer_spawn(void *g, tt_frame_step step, void (*dispose)(void *)
     tt_task_spawn(&h->task);
 }
 
+#ifdef TT_MODULE
+static const char tt_loop_source[] =
+    "class EventLoop:\n"
+    "    def __getattr__(self, name):\n"
+    "        raise RuntimeError('the event loop of a compiled module runs the coroutines of that module only')\n"
+    "\n"
+    "loop = EventLoop()\n";
+
+static PyObject *tt_loop_shown(void) {
+    PyObject *names = PyDict_New(), *done = NULL, *loop = NULL;
+    if (names && PyDict_SetItemString(names, "__builtins__", PyEval_GetBuiltins()) == 0)
+        done = PyRun_String(tt_loop_source, Py_file_input, names, names);
+    if (done) loop = Py_XNewRef(PyDict_GetItemString(names, "loop"));
+    Py_XDECREF(done);
+    Py_XDECREF(names);
+    return loop;
+}
+
+static bool tt_loop_tells(PyObject *asyncio, PyObject *loop) {
+    PyObject *done = loop ? PyObject_CallMethod(asyncio, "_set_running_loop", "O", loop) : NULL;
+    Py_XDECREF(done);
+    return done != NULL;
+}
+
+static bool tt_loop_free_here(PyObject *asyncio) {
+    PyObject *running = asyncio ? PyObject_CallMethod(asyncio, "_get_running_loop", NULL) : NULL;
+    bool none = running == Py_None;
+    if (running && !none)
+        PyErr_SetString(PyExc_RuntimeError, "asyncio.run() cannot be called from a running event loop");
+    Py_XDECREF(running);
+    return none;
+}
+
+static void *tt_loop_claim(void) {
+    tt_call kept = tt_call_aside();
+    PyObject *asyncio = PyImport_ImportModule("asyncio");
+    PyObject *loop = tt_loop_free_here(asyncio) ? tt_loop_shown() : NULL;
+    if (!tt_loop_tells(asyncio, loop)) Py_CLEAR(asyncio);
+    Py_XDECREF(loop);
+    tt_call_back(kept);
+    if (!asyncio) tt_py_pass();
+    return asyncio;
+}
+
+static void tt_loop_unclaim(void *asyncio) {
+    tt_call kept = tt_call_aside();
+    if (!tt_loop_tells(asyncio, Py_None)) PyErr_WriteUnraisable(asyncio);
+    Py_DECREF((PyObject *)asyncio);
+    tt_call_back(kept);
+}
+#else
+static void *tt_loop_claim(void) {
+    if (!tt_loop_active) return &tt_loop_active;
+    tt_raise(TT_RUNTIME_ERROR, "asyncio.run() cannot be called from a running event loop", 0);
+    return NULL;
+}
+
+static void tt_loop_unclaim(void *claim) { (void)claim; }
+#endif
+
 static void tt_run_end(tt_handle *h) {
-    if (tt_loop_active) {
+    void *claim = tt_loop_claim();
+    if (!claim) {
         h->task.state = TT_TASK_CANCELLED;
         tt_task_drop(&h->task);
-        tt_raise(TT_RUNTIME_ERROR, "asyncio.run() cannot be called from a running event loop", 0);
         return;
     }
     tt_loop_run(&h->task);
+    tt_loop_unclaim(claim);
     if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) {
         tt_raise_empty(tt_stop_signal == SIGINT ? TT_KEYBOARD_INTERRUPT : TT_CANCELLED_ERROR, 0);
     }
