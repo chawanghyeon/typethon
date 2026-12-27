@@ -1,0 +1,8 @@
+error[invalid-generic]: `Box` is generic, so it is a class for each type and cannot bound `B`
+  --> generic_class_as_bound.py:16:24
+   |
+16 | B = TypeVar("B", bound=Box)
+   |                        ^^^
+   = help: take `Box[T]` as the type of the parameter, in place of `B`
+
+1 error

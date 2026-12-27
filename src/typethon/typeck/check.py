@@ -303,12 +303,21 @@ def stand_in_class(cx: FnCtxt, name: str, node: ast.Assign) -> None:
     bound = type_var_bound(node)
     if bound is None:
         return
+    assert isinstance(node.value, ast.Call)
+    written = node.value.keywords[0].value
     if bound not in cx.classes or bound in cx.type_vars:
-        assert isinstance(node.value, ast.Call)
         raise error_at(
-            node.value.keywords[0].value,
+            written,
             Code.INVALID_GENERIC,
             f"`{bound}` is not a class of this module, so it cannot bound `{name}`",
+        )
+    if bound in cx.generic_classes:
+        params = ", ".join(cx.generic_classes[bound])
+        raise error_at(
+            written,
+            Code.INVALID_GENERIC,
+            f"`{bound}` is generic, so it is a class for each type and cannot bound `{name}`",
+            help_only(f"take `{bound}[{params}]` as the type of the parameter, in place of `{name}`"),
         )
     cx.bounds[name] = bound
 

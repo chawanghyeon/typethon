@@ -760,7 +760,7 @@ if __name__ == "__main__":
   passed, and so is a method that nothing calls.
 - Each set of types gets its own copy of the function or class. A function of a library is checked for the types of the call,
   and reported there.
-- A `TypeVar` takes no constraints. Its `bound` is a class of the program.
+- A `TypeVar` takes no constraints. Its `bound` is a class of the program that is not generic.
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
   over or passed on. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.
 - A function passed for a `Callable[[T], R]`, or a `Callable` parameter handed on, says what `T` and `R` are, as any
