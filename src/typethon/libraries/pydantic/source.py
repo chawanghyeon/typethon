@@ -1,5 +1,4 @@
 import ast
-import re
 from collections.abc import Container, Iterable
 from dataclasses import replace
 from decimal import Decimal
@@ -41,11 +40,12 @@ from typethon.syntax.annotation_parts import generic_name, immutable, parameter_
 from typethon.syntax.astutil import placed, relocated, tree_text
 from typethon.syntax.calls import empty_set
 from typethon.syntax.contracts import OWN, mode_of
+from typethon.syntax.expressions import named
 from typethon.syntax.made_names import parsed as parsed_module
 from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.scopes import hide_locals
-from typethon.syntax.statements import is_docstring
-from typethon.syntax.walk import copied, walk
+from typethon.syntax.statements import is_docstring, replaced_in
+from typethon.syntax.walk import Transformer, copied, walk
 
 HELPER_ERROR = """
 def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
@@ -577,20 +577,34 @@ def shown_functions(decl: ModelDecl) -> list[str]:
     ]
 
 
-def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
+class NewValue(Transformer):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if node.attr == self.name and named(node.value, ("self",)):
+            return placed(ast.Name("_new", node.ctx), node)
+        return node
+
+
+def setter_function(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDef:
     title = decl.config.title or decl.name
     reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
     checks = [f"_ok_{name} = True" for name in reads]
-    named, raw = replace(f, alias=None, choices=()), bool(raw_validators(decl, f.name))
-    lines = raw_lines(decl, named, index, "ttw__native_model_output(value)") if raw else field_lines(decl, named, index)
-    checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in lines]
+    assigned, raw = replace(f, alias=None, choices=()), bool(raw_validators(decl, f.name))
+    source = "ttw__native_model_output(value)"
+    checks += raw_lines(decl, assigned, index, source) if raw else field_lines(decl, assigned, index)
     head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation, UNCHANGING)}) -> None:"
     body = [*([] if raw else [f"_new: {tree_text(f.annotation)} = value"]), "_errors: list[str] = []", *checks]
-    body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
-    return "\n".join([head, *indented(body)])
+    body += ["if _errors:", f"    _model_failed({title!r}, _errors)"]
+    function = parsed("\n".join([head, *indented(body)]), decl.node, ast.FunctionDef)
+    function.body = replaced_in(function.body, NewValue(f.name))
+    function.body += statements([f"self.{f.name} = _new"], decl.node)
+    return function
 
 
-def setter_functions(decl: ModelDecl) -> list[str]:
+def setter_functions(decl: ModelDecl) -> list[ast.FunctionDef]:
     if not decl.config.validate_assignment:
         return []
     rechecked = [*decl.before_models, *decl.model_validators]
@@ -600,7 +614,7 @@ def setter_functions(decl: ModelDecl) -> list[str]:
         )
         fix = help_only("check one field in a `field_validator`, or build a new model in place of the assignment")
         raise error_at(rechecked[0], Code.INVALID_CLASS_DEFINITION, message, fix)
-    return [setter_text(decl, f, i) for i, f in enumerate(decl.fields)]
+    return [setter_function(decl, f, i) for i, f in enumerate(decl.fields)]
 
 
 def default_functions(decl: ModelDecl) -> list[str]:
@@ -688,7 +702,6 @@ def method_functions(
         *shown_functions(decl),
         *default_functions(decl),
         *serializer_functions(decl),
-        *setter_functions(decl),
         *json_functions(decl, used, diverges),
     ]
     if "model_fields_set" in used and decl.tracked:
@@ -707,7 +720,7 @@ def method_functions(
         texts.append(DUMP_JSON)
     if "model_validate_json" in used:
         texts.append(VALIDATE_JSON)
-    return [parsed(text, decl.node, ast.FunctionDef) for text in texts]
+    return [*(parsed(text, decl.node, ast.FunctionDef) for text in texts), *setter_functions(decl)]
 
 
 def parsed(text: str, at: ast.AST, kind: type[S]) -> S:

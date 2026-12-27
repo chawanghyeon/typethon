@@ -25,7 +25,7 @@ def parse_raw(b: str) -> Self:
 
 
 def v1_texts(decl: ModelDecl) -> dict[str, str]:
-    raw = PARSE_RAW.replace("TITLE", repr(decl.name)).replace("CONTEXT", ', ""' if decl.detailed else "")
+    raw = PARSE_RAW.replace("CONTEXT", ', ""' if decl.detailed else "").replace("TITLE", repr(decl.name))
     return {"dict": DICT, "json": JSON, "copy": COPY, "parse_raw": raw}
 
 
