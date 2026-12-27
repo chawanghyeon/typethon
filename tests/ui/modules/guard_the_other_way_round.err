@@ -1,0 +1,8 @@
+error[invalid-entry-point]: a module tests `__name__` only in the `if __name__ == "__main__"` guard, without an `else`
+ --> guard_the_other_way_round.py:5:1
+  |
+5 | if "__main__" == __name__:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the `if __name__ == "__main__"` guard (unsafe fix)
+
+1 error

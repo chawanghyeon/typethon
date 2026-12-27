@@ -13,6 +13,7 @@ from typethon.diagnostics.errors import (
     error_in,
     help_only,
     inserted,
+    replaced,
     source_lines,
     span_of,
 )
@@ -30,7 +31,7 @@ def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bo
             other,
             Code.INVALID_ENTRY_POINT,
             f"a module tests `__name__` only in the {GUARD}, without an `else`",
-            help_only("run what an import should do as a statement of the module"),
+            guard_written(other) or help_only("run what an import should do as a statement of the module"),
         )
     guards = [node for node in tree.body if is_main_guard(node)]
     if not guards and not required:
@@ -77,6 +78,17 @@ def twice(first: ast.If, second: ast.If, text: str) -> CompileError:
     return error_at(second, Code.INVALID_ENTRY_POINT, f"{message}CPython would run `main` twice", fix)
 
 
+def guard_written(node: ast.If) -> Fix | None:
+    test = node.test
+    if node.orelse or not isinstance(test, ast.Compare) or not isinstance(test.ops[0], ast.Eq | ast.Is):
+        return None
+    sides = [test.left, *test.comparators]
+    texts = [s.value.strip("_") for s in sides if isinstance(s, ast.Constant) and isinstance(s.value, str)]
+    if len(sides) != 2 or texts != ["main"] or not any(named(s, ("__name__",)) for s in sides):
+        return None
+    return Fix(f"write the {GUARD}", Applicability.UNSAFE, (replaced(test, GUARD_TEST),))
+
+
 def tests_name(node: ast.If) -> bool:
     return any(named(part, ("__name__",)) for part in walk(node.test))
 
@@ -112,4 +124,5 @@ def calls_main(s: ast.stmt, runner: str) -> bool:
 GUARD = '`if __name__ == "__main__"` guard'
 
 
+GUARD_TEST = '__name__ == "__main__"'
 GUARD_TEXT = '\n\nif __name__ == "__main__":\n    main()\n'
