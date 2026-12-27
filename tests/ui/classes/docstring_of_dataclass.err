@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `Size` has no docstring, and CPython makes one of the fields of a dataclass and their types
+  --> docstring_of_dataclass.py:11:11
+   |
+11 |     print(Size.__doc__)
+   |           ^^^^^^^^^^^^
+   = help: write a docstring in `Size`
+
+1 error

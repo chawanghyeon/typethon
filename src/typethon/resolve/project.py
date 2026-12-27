@@ -325,7 +325,7 @@ class Loader:
             unit.tree, Folders(unit.package, self.executable, self.folder, self.libraries.folder_class), self.errors
         )
         written = str(location.path.resolve()) if self.executable and location.path is not None else None
-        write_file_names(unit.tree, written, key if self.executable else None)
+        write_file_names(unit.tree, written, key if self.executable else None, self.errors)
         write_versions(unit.tree, Facts(self.libraries.versioned, unit.package, self.executable), self.errors)
         return unit
 
@@ -859,7 +859,8 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     folders = Folders(package, reading.executable, folder, reading.libraries.folder_class)
     write_package_files(tree, folders, reading.errors)
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
-    write_file_names(tree, written, entry_name(tree, module, reading.is_app(tree)) if reading.executable else None)
+    shown = entry_name(tree, module, reading.is_app(tree)) if reading.executable else None
+    write_file_names(tree, written, shown, reading.errors)
     write_versions(tree, Facts(reading.libraries.versioned, package, reading.executable), reading.errors)
     if loader is None or not (loader.joins(tree) or raised.late):
         return by_itself(tree, source, reading, raised.renames)

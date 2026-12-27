@@ -432,7 +432,8 @@ if __name__ == "__main__":
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
 - `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from
-  and `__name__` the name CPython gives that file.
+  and `__name__` the name CPython gives that file. A named tuple without a docstring gives `Point(x, y)`, as in CPython; that of a dataclass
+  without one is `unresolved-attribute`, as CPython makes a text of its signature.
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
