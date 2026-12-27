@@ -1,19 +1,16 @@
 import ast
 from collections.abc import Callable
 
-from typethon.lowering.generator_loops import is_plain, walked_by
+from typethon.lowering.generator_loops import WalkerMaker, is_plain
 from typethon.lowering.iter_calls import IterRewriter
-from typethon.lowering.iterables import YieldedLoops
 from typethon.lowering.lowered import Lowered, Scope
 from typethon.syntax.statements import assigned_name
-from typethon.syntax.walk import Transformer
 
 
-class GeneratorValues(Transformer):
+class GeneratorValues(WalkerMaker):
     def __init__(self, fresh: Callable[[], str], lowered: Lowered, scope: Scope) -> None:
-        self.fresh = fresh
+        super().__init__(fresh, lowered.taken)
         self.iterators = IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads)
-        self.loops = YieldedLoops(fresh, lowered.taken)
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
@@ -22,7 +19,7 @@ class GeneratorValues(Transformer):
             return node
         out: list[ast.stmt] = []
         source.generators[0].iter = self.walked(source.generators[0].iter, out)
-        walker, node.value = walked_by(self.fresh(), [self.loops.nested(source)], source)
+        walker, node.value = self.walked_by(source)
         return [*out, walker, node]
 
     def walked(self, e: ast.expr, out: list[ast.stmt]) -> ast.expr:
