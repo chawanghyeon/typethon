@@ -659,3 +659,58 @@ def counted(n: int) -> Iterator[int]:
 def test_a_module_reads_what_a_generator_returned(tmp_path: Path) -> None:
     got, want = both(tmp_path, RESULTED, "import mod\nprint(mod.words(3))\n")
     assert got == want
+
+
+BY_NAME = """from collections.abc import Iterator
+from dataclasses import dataclass
+
+
+class Track:
+    def __init__(self, stops: list[str]) -> None:
+        self.stops: list[str] = stops.copy()
+
+    def __iter__(self) -> Iterator[str]:
+        for stop in self.stops:
+            yield stop
+
+    def __reversed__(self) -> Iterator[str]:
+        for i in range(len(self.stops) - 1, -1, -1):
+            yield self.stops[i] + "'"
+
+    def __call__(self, times: int) -> Iterator[str]:
+        for stop in self.stops:
+            yield stop * times
+
+
+class Version:
+    def __init__(self, major: int, minor: int) -> None:
+        self.major: int = major
+        self.minor: int = minor
+
+    def __repr__(self) -> str:
+        return f"v{self.major}.{self.minor}"
+
+    def __replace__(self, *, major: int | None = None, minor: int | None = None) -> "Version":
+        return Version(self.major if major is None else major, self.minor if minor is None else minor)
+
+
+@dataclass
+class Page:
+    number: int
+
+    def __replace__(self, *, number: int) -> "Page":
+        return Page(number + 100)
+"""
+BY_NAME_CALLER = """import mod
+
+t = mod.Track(["x", "y", "z"])
+print(list(t), list(reversed(t)), next(t.__reversed__()), list(t(2)))
+v = mod.Version(3, 4)
+print(v.__replace__(major=9), v.__replace__(minor=1), v)
+print(mod.Page(1).__replace__(number=2))
+"""
+
+
+def test_reversed_replace_and_a_call_that_yields_reach_python(tmp_path: Path) -> None:
+    got, want = both(tmp_path, BY_NAME, BY_NAME_CALLER)
+    assert got == want

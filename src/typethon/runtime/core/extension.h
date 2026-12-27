@@ -545,7 +545,9 @@ static const char *const tt_py_described[] = {"__dataclass_fields__", "__datacla
                                               "__annotations__",      "__doc__",              "__replace__"};
 
 static bool tt_py_copy_description(PyObject *from, PyObject *type) {
-    for (size_t k = 0; k < sizeof tt_py_described / sizeof *tt_py_described; k++) {
+    bool written = PyDict_GetItemString(((PyTypeObject *)type)->tp_dict, "__replace__") != NULL;
+    size_t n = sizeof tt_py_described / sizeof *tt_py_described - written;
+    for (size_t k = 0; k < n; k++) {
         PyObject *v = PyObject_GetAttrString(from, tt_py_described[k]);
         if (!v && !PyErr_ExceptionMatches(PyExc_AttributeError)) return false;
         PyErr_Clear();

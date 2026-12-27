@@ -6,6 +6,7 @@ from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
 from typethon.codegen.emit_program import Glue, generate
 from typethon.codegen.exports import (
     Crossing,
+    called_by,
     copied_fields,
     exported,
     field_types,
@@ -205,7 +206,7 @@ def types_added(prog: Program, crossing: Crossing, funcs: list[Func], shelf: She
         type_added(shelf.at(t.name), f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", shelf.shows(t.name))
         for t in classes
     ]
-    called = [*funcs, *(f for t in classes for f in methods(prog, t))]
+    called = [*funcs, *(f for t in classes for f in called_by(prog, t))]
     called += [f for c in crossing.thrown.values() for f in c.methods]
     walked = [(t.name, mangle(t)) for t in classes if iterates(prog, t)]
     walked += [(f.owner or f.name, c_function(f.name)) for f in called if isinstance(f.ret, IterT)]

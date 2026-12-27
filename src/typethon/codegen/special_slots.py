@@ -16,7 +16,7 @@ from typethon.codegen.python_iterators import generator_steps, resting, walker_s
 from typethon.codegen.python_values import to_python, value_of
 from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program
-from typethon.middle.special import BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
+from typethon.middle.special import BACKWARD, BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
 from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type
 from typethon.mir.body import Body
 
@@ -53,6 +53,8 @@ LOOKED_UP = {
     "__floor__",
     "__ceil__",
     "__trunc__",
+    BACKWARD,
+    "__replace__",
 }
 ORDERS = {"__ne__": "Py_NE", "__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
 UPDATING_SLOTS = {

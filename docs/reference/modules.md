@@ -232,7 +232,7 @@ whose name starts with `_`. Threads that share a session send side by side, but 
 `session.auth = HTTPDigestAuth(...)`, one request at a time.
 
 A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
-`b[k] = v`, `del b[k]`, `for x in b`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
+`b[k] = v`, `del b[k]`, `for x in b`, `reversed(b)`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so
 `b + 1` raises CPython's `TypeError` and `b == 1` is `False`. A class with `__eq__` is unhashable. The iterator `__iter__`
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
