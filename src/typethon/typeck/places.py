@@ -63,7 +63,7 @@ from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.late_fields import late_field
 from typethon.typeck.lineage import PENDING, getter_of, method_named, of_library_class, typed_decl, unbuilt
-from typethon.typeck.missing_members import missing_field
+from typethon.typeck.missing_members import missing_field, other_spelling
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import partial_kind
@@ -260,11 +260,15 @@ def attribute_table(cx: FnCtxt, e: ast.Attribute, base: Type) -> CompileError:
     return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, written if known else help_only("read the fields by name"))
 
 
+def unheld(cx: FnCtxt, e: ast.Attribute, base: Type) -> Fix | None:
+    return called_in_place(cx, e) or other_spelling(e, base, cx.errors.text_at(e))
+
+
 def unknown_field(cx: FnCtxt, e: ast.Attribute, base: ClassT | DynT) -> Fix | None:
     limit = cx.bounds.get(base.name)
     if limit:
         return bounded_help(show(base), limit)
-    return called_in_place(cx, e) or missing_field(cx, e, base.name)
+    return unheld(cx, e, base) or missing_field(cx, e, base.name)
 
 
 def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
@@ -275,7 +279,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if isinstance(base, EnumT):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
     if not isinstance(base, ClassT | DynT):
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields", called_in_place(cx, e))
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields", unheld(cx, e, base))
     fields = cx.classes[base.name].fields
     if getter_of(cx, e, base) is not None:
         constant = e.attr in cx.module.attributes

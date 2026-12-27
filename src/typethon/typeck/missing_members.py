@@ -1,7 +1,34 @@
 import ast
+import re
 
-from typethon.diagnostics.errors import Fix, help_only
-from typethon.middle.types import LOST, ClassT, DynT, Type
+from typethon.diagnostics.errors import (
+    Applicability,
+    Fix,
+    help_only,
+    replaced,
+    source_lines,
+    span_of,
+    written_after,
+)
+from typethon.middle.types import (
+    BOOL,
+    BYTES,
+    FLOAT,
+    INT,
+    JSONV,
+    LOST,
+    STR,
+    ClassT,
+    DictT,
+    DynT,
+    FrozenSetT,
+    ListT,
+    SetT,
+    TupleT,
+    Type,
+    VarTupleT,
+)
+from typethon.syntax.astutil import source_text, stands_for, tree_text
 from typethon.typeck.lineage import extending, of_library_class, unresolved
 from typethon.typeck.mixins import below, declared_abstract, hidden_by
 from typethon.typeck.state import FnCtxt
@@ -48,3 +75,40 @@ def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
     if cx.classes[owner].dataclass or of_library_class(cx, owner):
         return None
     return help_only(f"give `{owner}` an `__init__` that assigns `self.{e.attr}` first")
+
+
+def other_spelling(e: ast.Attribute, base: Type, source: str) -> Fix | None:
+    method = isinstance(e.ctx, ast.Load) and callable(getattr(kind_of(base), e.attr, None))
+    if method and base in (STR, BYTES) and (e.attr in WITHOUT_ARGUMENTS or e.attr.startswith("is")):
+        written = f"{source_text(e)}()"
+        return Fix(f"call the method: `{written}`", Applicability.UNSAFE, (written_after(e, "()"),))
+    if method:
+        return help_only(f"`{e.attr}` is a method: call it, as `{source_text(e)}(...)`")
+    if base != JSONV and not (isinstance(base, DictT) and base.key == STR):
+        return None
+    whole = stands_for(e)
+    held = whole.value if isinstance(whole, ast.Attribute) else e.value
+    text = tree_text(ast.Subscript(held, ast.Constant(e.attr), ast.Load()))
+    if base == JSONV:
+        return help_only(f"a JSON object is read by its keys, as `{text}`; a model needs a variable of its own type")
+    message, line = f"it is a key: `{text}`", source_lines(source)[span_of(e).line - 1 : span_of(e).line]
+    if any(map(SINGLE_QUOTED.search, line)):
+        return help_only(message)
+    return Fix(message, Applicability.UNSAFE, (replaced(e, text),))
+
+
+def kind_of(t: Type) -> type | None:
+    return next((kind for held, kind in HELD if isinstance(t, held)), PLAIN.get(t))
+
+
+HELD: tuple[tuple[type, type], ...] = (
+    (VarTupleT, tuple),
+    (ListT, list),
+    (DictT, dict),
+    (FrozenSetT, frozenset),
+    (SetT, set),
+    (TupleT, tuple),
+)
+PLAIN: dict[Type, type] = {STR: str, BYTES: bytes, INT: int, FLOAT: float, BOOL: bool, JSONV: dict}
+WITHOUT_ARGUMENTS = {"lower", "upper", "title", "capitalize", "casefold", "swapcase", "strip", "lstrip", "rstrip"}
+SINGLE_QUOTED = re.compile(r"\b(?:f|rf|fr)'(?!'')", re.IGNORECASE)

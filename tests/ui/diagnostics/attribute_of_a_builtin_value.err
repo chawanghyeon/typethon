@@ -1,0 +1,15 @@
+error[unresolved-attribute]: str has no fields
+ --> attribute_of_a_builtin_value.py:5:12
+  |
+5 |         if cleaned.isdigit:
+  |            ^^^^^^^^^^^^^^^
+  = help: call the method: `cleaned.isdigit()` (unsafe fix)
+
+error[unresolved-attribute]: dict[str, str] has no fields
+  --> attribute_of_a_builtin_value.py:11:24
+   |
+11 |     return "Hello, " + user.name
+   |                        ^^^^^^^^^
+   = help: it is a key: `user['name']` (unsafe fix)
+
+2 errors

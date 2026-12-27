@@ -3,5 +3,6 @@ error[unresolved-attribute]: `Any` has no field `name`
    |
 14 |     print(results["item"].name)
    |           ^^^^^^^^^^^^^^^^^^^^
+   = help: a JSON object is read by its keys, as `results['item']['name']`; a model needs a variable of its own type
 
 1 error
