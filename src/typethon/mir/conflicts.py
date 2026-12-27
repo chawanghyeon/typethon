@@ -35,6 +35,9 @@ from typethon.mir.body import (
     Statement,
     Terminator,
     Yield,
+    node_places,
+    nodes,
+    span_of_node,
 )
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import source_text, stands_for
@@ -127,12 +130,12 @@ def made_at(body: Body, holder: Local) -> list[Span]:
 
 
 def ended_with_call(body: Body, loan: Loan, name: str) -> CompileError:
-    given = [s for block in body.blocks for s in block.statements if isinstance(s, Assign) and s.place == Place(0)]
-    direct = [s for s in given if isinstance(s.rvalue, Ref) and s.rvalue.place.local == loan.place.local]
+    given = [node for node in nodes(body) if node.written == Place(0)]
+    lending = [n for n in given if {loan.place.local, loan.holder} & {place.local for place in node_places(n)[0]}]
     text = body.locals[loan.place.local].text
     message = f"`{name}` lends a part of its own `{text}`, which ends with the call"
     fix = help_only("return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`")
-    return error_in([*direct, *given][0].span, Code.BORROW_CONFLICT, message, (), fix)
+    return error_in(span_of_node([*lending, *given][0]), Code.BORROW_CONFLICT, message, (), fix)
 
 
 def unused_names(func: ast.AST, count: int, base: str = "key") -> list[str]:
