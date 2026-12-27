@@ -338,22 +338,27 @@ class Expander:
 
     def registered(self, decorators: list[ast.expr], stmt: Function) -> list[ast.stmt] | None:
         out: list[ast.stmt] = []
-        for deco in reversed(decorators):
-            made = self.register(deco, stmt)
+        given = [(deco, self.registering(deco)) for deco in decorators]
+        for deco, env in reversed(given):
+            made = self.register(deco, stmt, env)
             if made is None:
                 return None
             out += made
         return out
 
-    def register(self, deco: ast.expr, stmt: Function) -> list[ast.stmt] | None:
-        found = self.registration(deco)
-        name = self.decorator_name(deco)
+    def registering(self, deco: ast.expr) -> dict[str, ast.expr]:
+        found, name = self.registration(deco), self.decorator_name(deco)
         assert found is not None and name is not None
         self.used.add(name)
         env: dict[str, ast.expr] = {}
         if isinstance(deco, ast.Call):
             self.settings(self.defs[name], deco, env, set())
             self.states(self.defs[name], found, env, set())
+        return env
+
+    def register(self, deco: ast.expr, stmt: Function, env: dict[str, ast.expr]) -> list[ast.stmt] | None:
+        found = self.registration(deco)
+        assert found is not None
         env[found.args.args[0].arg] = placed(ast.Name(stmt.name, ast.Load()), stmt)
         done = Registered(env, found.args.args[0].arg, stmt.name)
         out: list[ast.stmt] = []
@@ -386,10 +391,12 @@ class Expander:
         )
         callee = hidden
         target = owner.name if owner is not None and static else ""
-        for i, deco in enumerate(reversed(ours)):
+        levels = [self.level(deco) for deco in ours]
+        for i, level in enumerate(reversed(levels)):
             last = i == len(ours) - 1
             name = stmt.name if last else self.fresh(stmt.name)
-            result = self.layer(deco, stmt, shape, (callee, owner is not None and not static, target))
+            aimed = (callee, owner is not None and not static, target)
+            result = None if level is None else self.layer(level, stmt, shape, aimed)
             if result is None:
                 return []
             made, wrapped = result
@@ -403,12 +410,9 @@ class Expander:
         return out
 
     def layer(
-        self, deco: ast.expr, stmt: Function, shape: Shape, target: tuple[str, bool, str]
+        self, level: Level, stmt: Function, shape: Shape, target: tuple[str, bool, str]
     ) -> tuple[Function, bool] | None:
-        level = self.level(deco, stmt)
-        if level is None:
-            return None
-        self.used.add(self.decorator_name(deco) or "")
+        self.states(level.decorator, level.wrapper, level.env, nonlocal_names(level.wrapper))
         plan = self.plan(level, shape, target)
         level.env = without_names(level.env, scope_names(level.wrapper))
         made = copied(level.wrapper)
@@ -498,7 +502,7 @@ class Expander:
                     found[item.id] = annotated_parts(arg.annotation)[0]
         return found
 
-    def level(self, deco: ast.expr, stmt: Function) -> Level | None:
+    def level(self, deco: ast.expr) -> Level | None:
         name = self.decorator_name(deco)
         assert name is not None
         factory = self.defs[name] if isinstance(deco, ast.Call) else None
@@ -521,7 +525,7 @@ class Expander:
         if factory is not None and isinstance(deco, ast.Call):
             self.settings(factory, deco, env, kept)
             self.states(factory, decorator, env, kept)
-        self.states(decorator, wrapper, env, kept)
+        self.used.add(name)
         return Level(decorator, wrapper, env)
 
     def settings(self, factory: Function, call: ast.Call, env: dict[str, ast.expr], kept: set[str]) -> None:
@@ -534,12 +538,14 @@ class Expander:
                 return
             given[keyword.arg] = keyword.value
         defaults = {p.arg: d for p, d in [*positional_defaults(a), *keyword_defaults(a)] if d is not None}
+        values = given | without_names(defaults, given)
         for p in params:
-            value = given.get(p.arg, defaults.get(p.arg))
-            if value is None or isinstance(value, ast.Starred):
+            if values.get(p.arg) is None or isinstance(values[p.arg], ast.Starred):
                 self.refuse(call, f"`{factory.name}` needs a value for `{p.arg}`")
                 return
-            self.enter(p.arg, value, p.annotation, (env, kept))
+        annotations = {p.arg: p.annotation for p in params}
+        for name, value in values.items():
+            self.enter(name, value, annotations[name], (env, kept))
 
     def states(self, owner: Function, inner: Function, env: dict[str, ast.expr], kept: set[str]) -> None:
         for stmt in owner.body[:-1]:
