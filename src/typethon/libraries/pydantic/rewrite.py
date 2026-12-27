@@ -720,9 +720,28 @@ class Sites(Transformer):
         self.current: ModelDecl | None = None
         self.specs: dict[DumpSpec, int] = {}
         self.own = own
+        self.settled: set[str] = set()
+        self.kept: dict[int, tuple[ast.expr, ast.expr]] = {}
+
+    def settle(self, decl: ModelDecl) -> None:
+        if decl.name in self.settled:
+            return
+        self.settled.add(decl.name)
+        for f in [*decl.fields, *decl.privates]:
+            f.default, f.default_factory = self.kept_as(f.default), self.kept_as(f.default_factory)
+
+    def kept_as(self, e: ast.expr | None) -> ast.expr | None:
+        if e is None:
+            return None
+        if id(e) not in self.kept:
+            made = self.visit(e)
+            self.kept[id(e)] = self.kept[id(made)] = (e, made)
+        return self.kept[id(e)][1]
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         outer, self.current = self.current, self.decls.get(node.name)
+        if self.current is not None:
+            self.settle(self.current)
         self.generic_visit(node)
         self.current = outer
         return node
@@ -748,6 +767,8 @@ class Sites(Transformer):
     def rewritten(self, node: ast.Call) -> ast.expr:
         name = node.func.id if isinstance(node.func, ast.Name) else generic_name(node.func)
         decl = self.current if name == "cls" and self.current is not None else self.decls.get(name or "")
+        if decl is not None:
+            self.settle(decl)
         if decl is not None and decl.kind is not None:
             return decl.kind.call(node, decl, partial(keyed_field, decl), widened)
         if decl is not None and any(kw.arg is None for kw in node.keywords):
