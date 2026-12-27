@@ -1,0 +1,26 @@
+error[borrow-conflict]: `self` is borrowed across this `await`, where another task can change it
+  --> shared_set_loop_across_await.py:20:13
+   |
+20 |             await asyncio.sleep(0)
+   |             ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `self` into a local first
+
+error[borrow-conflict]: `SEEN` is borrowed across this `await`, where another task can change it
+  --> shared_set_loop_across_await.py:37:9
+   |
+37 |         await asyncio.sleep(0)
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+48 |     for x in list(SEEN):
+   |                   ---- `copied` reads `SEEN` here
+   = help: copy what it needs of `SEEN` into a local first
+
+error[borrow-conflict]: `SEEN` is borrowed across this `await`, where another task can change it
+  --> shared_set_loop_across_await.py:43:9
+   |
+43 |         await asyncio.sleep(0)
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+48 |     for x in list(SEEN):
+   |                   ---- `copied` reads `SEEN` here
+   = help: copy what it needs of `SEEN` into a local first
+
+3 errors

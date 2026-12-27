@@ -27,6 +27,7 @@ from typethon.middle.types import (
     IterT,
     Kind,
     Mode,
+    SetT,
     copy_call,
     holds_loans,
     immutable,
@@ -385,8 +386,10 @@ class BorrowChecker:
         )
 
     def points_at_whole(self, keeper: Local) -> bool:
-        waiting = isinstance(self.body.locals[keeper].ty, CoroT)
-        return waiting or (keeper in self.shared and keeper not in self.lent_by)
+        decl = self.body.locals[keeper]
+        refilled = decl.kind is Kind.ITER and type(decl.ty) is SetT
+        whole = keeper in self.shared and keeper not in self.lent_by and not refilled
+        return whole or isinstance(decl.ty, CoroT)
 
     def apart(self, stmt: Statement | Terminator, loans: list[Loan]) -> list[Loan]:
         named = [loan for loan in loans if self.body.locals[loan.holder].kind is Kind.NAMED]

@@ -300,6 +300,8 @@ if __name__ == "__main__":
 - Locks, events, queues, streams and `WebSocket`s are handles. Every holder uses the same one.
 - An item of a shared value or of a module value is not kept across an `await`, because another task can change it there
   (`borrow-conflict`). Copy what is needed into a local first.
+- A loop over a shared set or dict does not wait at an `await`, because CPython stops it when another task adds a key. Loop
+  over `list(SEEN)` instead. A loop over a shared list goes on, as it does in CPython.
 - The result of a task that is a list, a text or an object is taken by one `await`. A second one raises `RuntimeError`.
 
 An `async def` is a value of `Callable[[A], Awaitable[T]]`, also written `Callable[[A], Coroutine[Any, Any, T]]`:
