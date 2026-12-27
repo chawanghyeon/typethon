@@ -216,14 +216,20 @@ def value_params(layout: Layout) -> str:
     return ", ".join(f"a{k}: {KINDS[f.kind]}" for k, f in enumerate(layout.fields))
 
 
+def started(size: int, short: str) -> list[str]:
+    return [
+        f"    if offset < 0 and offset + {size} > 0:",
+        f'        raise _struct_error(f"{short} {size} bytes at offset {{offset}}")',
+        *STARTED,
+    ]
+
+
 def into_source(name: str, layout: Layout) -> str:
     size = layout.size
     needed = f"pack_into requires a buffer of at least {{start + {size}}} bytes for packing {size} bytes"
     lines = [
         f"def {name}(data: inout[bytearray], offset: int, {value_params(layout)}) -> None:",
-        f"    if offset < 0 and offset + {size} > 0:",
-        f'        raise _struct_error(f"no space to pack {size} bytes at offset {{offset}}")',
-        *STARTED,
+        *started(size, "no space to pack"),
         f"    if len(data) - start < {size}:",
         f'        raise _struct_error(f"{needed} {ACTUAL}")',
         f"    data[start : start + {size}] = bytes({size})",
@@ -281,7 +287,7 @@ def from_source(name: str, layout: Layout) -> str:
     head = f"unpack_from requires a buffer of at least {{start + {size}}} bytes for unpacking {size} bytes"
     lines = [
         f"def {name}(data: bytes, offset: int) -> {tuple_type(layout)}:",
-        *STARTED,
+        *started(size, "not enough data to unpack"),
         f"    if len(data) - start < {size}:",
         f'        raise _struct_error(f"{head} {ACTUAL}")',
         f"    return {values(layout, 'start')}",
