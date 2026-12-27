@@ -2,6 +2,7 @@ import ast
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
@@ -610,6 +611,13 @@ class WithRewriter(Transformer):
         call = called_method(loaded(held, node), method, [placed(ast.Constant(a), node) for a in args], node)
         return placed(ast.Await(call), node) if asynchronous else call
 
+    def failing(self, node: ast.stmt, message: str, cause: ast.expr | None) -> ast.stmt:
+        error = placed(ast.Call(loaded("RuntimeError", node), [placed(ast.Constant(message), node)], []), node)
+        return placed(ast.Raise(error, cause), node)
+
+    def never_yielded(self, node: ast.stmt) -> ast.stmt:
+        return self.failing(node, "generator didn't yield", placed(ast.Constant(None), node))
+
     def reraise(self, node: ast.stmt) -> ast.stmt:
         return placed(ast.Raise(exc=None, cause=None), node)
 
@@ -704,7 +712,26 @@ class WithRewriter(Transformer):
         kept = replaced_in(copied(func.body), ScopeMap(names))
         marker = next(n for s in kept for n in walk(s) if yielding(n))
         arrival = self.arrival(yielded_value(marker), target, node)
-        return [*bind, *self.surrounded(node, func, kept, marker, [*arrival, *body])]
+        if self.arrives(kept, marker):
+            return [*bind, *self.surrounded(node, func, kept, marker, [*arrival, *body])]
+        arrived = self.hidden()
+        waiting, reached = (assigning(arrived, placed(ast.Constant(x), node), node) for x in (False, True))
+        missing = placed(ast.UnaryOp(ast.Not(), loaded(arrived, node)), node)
+        checked = placed(ast.If(missing, [self.never_yielded(node)], []), node)
+        run = self.surrounded(node, func, kept, marker, [*arrival, reached, *body])
+        return [*bind, waiting, *run, checked]
+
+    def arrives(self, body: list[ast.stmt], point: ast.Expr) -> bool:
+        return any(s is point or (self.passes(s) and self.arrives(s.body, point)) for s in body)
+
+    def passes(self, s: ast.stmt) -> TypeGuard[ast.Try | ast.With | ast.AsyncWith]:
+        if isinstance(s, ast.Try):
+            return not any(map(completes, s.handlers))
+        known = self.managers
+        swallowing = {*known.inlined, *(name for name, manager in known.generators.items() if manager.swallows)}
+        return isinstance(s, ast.With | ast.AsyncWith) and not any(
+            called_name(item.context_expr) in swallowing for item in s.items
+        )
 
     def local_names(self, func: ast.FunctionDef, target: ast.Name | None) -> dict[str, str]:
         point = yield_statement(func, "asynccontextmanager")
@@ -784,16 +811,16 @@ class WithRewriter(Transformer):
         held, error_name = self.hidden(), f"$e{self.fresh()}"
         step = placed(ast.Call(func=loaded("next", node), args=[loaded(held, node)], keywords=[]), node)
         entered = self.statement(node, step) if target is None else assigning(target.id, step, node)
-        message = placed(ast.Constant("generator didn't stop"), node)
-        error = placed(ast.Call(func=loaded("RuntimeError", node), args=[message], keywords=[]), node)
-        stop = placed(ast.Raise(exc=error, cause=None), node)
+        empty = placed(ast.ExceptHandler(loaded("StopIteration", node), None, [self.never_yielded(node)]), node)
+        started = placed(ast.Try([entered], [empty], [], []), node)
+        stop = self.failing(node, "generator didn't stop", None)
         step_var = store_name(f"$u{self.fresh()}", node)
         done = placed(ast.For(target=step_var, iter=loaded(held, node), body=[stop], orelse=[]), node)
         args: list[ast.expr] = [loaded(held, node), loaded(error_name, node)]
         thrown = placed(ast.Call(func=loaded("$throw", node), args=args, keywords=[]), node)
         after = [] if info.swallows else [self.reraise(node)]
         handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
-        setup = [*self.kept_arguments(call), assigning(held, call, call), entered]
+        setup = [*self.kept_arguments(call), assigning(held, call, call), started]
         return self.scope(node, setup, body, [handler], [done])
 
     def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
