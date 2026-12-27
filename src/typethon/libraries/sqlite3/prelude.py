@@ -172,7 +172,11 @@ class SqliteScope:
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         if exc_type is None:
-            ttw__native_sqlite_commit(self.h)
+            try:
+                ttw__native_sqlite_commit(self.h)
+            except Exception:
+                ttw__native_sqlite_rollback(self.h)
+                raise
         else:
             ttw__native_sqlite_rollback(self.h)
 
