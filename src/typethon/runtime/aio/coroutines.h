@@ -413,21 +413,21 @@ static bool tt_loop_free_here(PyObject *asyncio) {
 }
 
 static void *tt_loop_claim(void) {
-    tt_call kept = tt_call_aside();
+    tt_call kept = tt_leave_begin();
     PyObject *asyncio = PyImport_ImportModule("asyncio");
     PyObject *loop = tt_loop_free_here(asyncio) ? tt_loop_shown() : NULL;
     if (!tt_loop_tells(asyncio, loop)) Py_CLEAR(asyncio);
     Py_XDECREF(loop);
-    tt_call_back(kept);
+    tt_leave_end(kept);
     if (!asyncio) tt_py_pass();
     return asyncio;
 }
 
 static void tt_loop_unclaim(void *asyncio) {
-    tt_call kept = tt_call_aside();
+    tt_call kept = tt_leave_begin();
     if (!tt_loop_tells(asyncio, Py_None)) PyErr_WriteUnraisable(asyncio);
     Py_DECREF((PyObject *)asyncio);
-    tt_call_back(kept);
+    tt_leave_end(kept);
 }
 #else
 static void *tt_loop_claim(void) {

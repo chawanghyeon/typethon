@@ -516,7 +516,7 @@ static bool tt_py_same_callable(void *a, void *b) {
 
 static size_t tt_py_write(const char *p, size_t n) {
     if (tt_unwinding) return n;
-    tt_call kept = tt_call_aside();
+    tt_call kept = tt_leave_begin();
     Py_ssize_t used = 0;
     PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
     PyObject *out = text ? Py_XNewRef(PySys_GetObject("stdout")) : NULL;
@@ -525,7 +525,7 @@ static size_t tt_py_write(const char *p, size_t n) {
     Py_XDECREF(out);
     Py_XDECREF(text);
     Py_XDECREF(r);
-    tt_call_back(kept);
+    tt_leave_end(kept);
     if (r) return (size_t)used;
     tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
     return n;
@@ -533,12 +533,12 @@ static size_t tt_py_write(const char *p, size_t n) {
 
 static void tt_py_flush(void) {
     if (tt_unwinding) return;
-    tt_call kept = tt_call_aside();
+    tt_call kept = tt_leave_begin();
     PyObject *out = Py_XNewRef(PySys_GetObject("stdout"));
     PyObject *r = !out || out == Py_None ? Py_NewRef(Py_None) : PyObject_CallMethod(out, "flush", NULL);
     Py_XDECREF(out);
     Py_XDECREF(r);
-    tt_call_back(kept);
+    tt_leave_end(kept);
     if (!r) tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
 }
 

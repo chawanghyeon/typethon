@@ -189,7 +189,9 @@ def add(self: inout["Counter"], by: int) -> None:
     self.n = before + by
 ```
 
-Two threads that call `c.add(1)` at once take 0.2 seconds and add 2. Where waiting could last forever, because the holder is the same
+Two threads that call `c.add(1)` at once take 0.2 seconds and add 2. A call that needs several objects, as `move(a, b)`, takes
+them together, so `move(a, b)` beside `move(b, a)` waits too, and so does a call beside one whose `print` waits in a slow
+`sys.stdout`. Where waiting could last forever, because the holder is the same
 thread, a call that is inside a Python function it was given, or an iterator that nobody steps, the call raises
 `RuntimeError: Already borrowed`. Python's signal handlers run while a call waits, so Ctrl-C ends `time.sleep` with `KeyboardInterrupt`.
 

@@ -211,6 +211,7 @@ class Walker:
             f"w->g = {m}({', '.join(k.passed() for k in self.given)});",
             f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
             *(f"tt_py_rested({k.place});" for k in self.given if k.held),
+            *(f"tt_py_loosen(w->w{k.number}, tt_py_rested);" for k in self.given if k.watched),
             resting(returned),
             "return tt_py_made(&w->head);",
         ]

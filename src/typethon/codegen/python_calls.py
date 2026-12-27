@@ -158,6 +158,15 @@ def arguments(
     return lines, [undo[k] for k in range(len(params))]
 
 
+def awaited_first(params: list[Param], held: list[bool], taken: str, fail: str) -> list[str]:
+    needs = "".join("-" if not h else "x" if p.mode == Mode.INOUT else "s" for p, h in zip(params, held, strict=True))
+    if sum(held) + bool(taken) < 2:
+        return []
+    uses = taken.removeprefix("tt_py_take(")[:-1] if taken else "NULL, 0"
+    failed = " ".join([*cleared(params, ()), fail])
+    return [f'if (!tt_py_ready(given, "{needs}", {uses})) {{ {failed} }}']
+
+
 def each_given(p: Param) -> Type:
     if p.kind not in GATHERED:
         return p.type
@@ -328,6 +337,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     watched = watching(func, held, uses)
     converted, undo = arguments(func.name, func.params, held, entry.fail, watched)
     taken, given = uses.around([func.name])
+    waiting = awaited_first(func.params, held, taken, entry.fail)
     args = ", ".join(
         passed_argument(p, k, ref and not borrowed)
         for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
@@ -349,6 +359,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         *binding(func.name, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
+        *waiting,
         *converted,
         f"if (!{taken}) {{ {' '.join([*undo, LEAVE])} }}" if taken else "",
         *(iterator.begun(undo, given) if iterator else called),

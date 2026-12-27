@@ -475,6 +475,32 @@ static bool tt_py_take(const tt_py_use *uses, int n) {
     return true;
 }
 
+static void tt_py_memory(void *o) {
+    if (PyObject_IS_GC((PyObject *)o)) PyObject_GC_Del(o);
+    else PyObject_Free(o);
+}
+
+static bool tt_py_ours(PyObject *o) { return Py_TYPE(o)->tp_free == tt_py_memory; }
+
+static bool tt_py_ready(PyObject *const *given, const char *needs, const tt_py_use *uses, int n) {
+    for (;;) {
+        const Py_ssize_t *busy = NULL;
+        bool exclusive = false;
+        for (int k = 0; !busy && needs[k]; k++) {
+            if (needs[k] == '-' || !given[k] || !tt_py_ours(given[k])) continue;
+            const Py_ssize_t *borrows = &((tt_py_object *)given[k])->borrows;
+            exclusive = needs[k] == 'x';
+            if (!tt_py_claimable(borrows, exclusive)) busy = borrows;
+        }
+        for (int k = 0; !busy && k < n; k++) {
+            exclusive = uses[k].exclusive;
+            if (!tt_py_claimable(uses[k].borrows, exclusive)) busy = uses[k].borrows;
+        }
+        if (!busy || !tt_py_comes(busy, 0)) return true;
+        if (!tt_py_soon(busy, exclusive)) return false;
+    }
+}
+
 static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *type, const char *name, bool exclusive) {
     if (!Py_IS_TYPE(o, type)) {
         tt_py_wrong(at, name, o);
@@ -483,21 +509,14 @@ static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *t
     return tt_py_apart(at, o) && tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
 }
 
-static void tt_py_memory(void *o) {
-    if (PyObject_IS_GC((PyObject *)o)) PyObject_GC_Del(o);
-    else PyObject_Free(o);
-}
-
-static bool tt_py_ours(PyObject *o) { return Py_TYPE(o)->tp_free == tt_py_memory; }
-
 static bool tt_py_watch(PyObject *held, PyObject *o, bool deep) {
     bool ours = tt_py_ours(o), holds = PyList_Check(o) || PyTuple_Check(o) || PyDict_Check(o);
     if (!ours && !holds && !PyAnySet_Check(o) && !PyByteArray_Check(o)) return true;
-    if (ours && !tt_py_claim(&((tt_py_object *)o)->borrows, false)) return false;
+    if (ours && !tt_py_borrow((tt_py_object *)o, false)) return false;
     PyObject *items = ours ? Py_NewRef(Py_None) : tt_py_items_of(o), *pair = items ? PyTuple_Pack(2, o, items) : NULL;
     bool ok = pair && PyList_Append(held, pair) == 0;
     Py_XDECREF(pair);
-    if (ours && !ok) tt_py_unclaim(&((tt_py_object *)o)->borrows);
+    if (ours && !ok) tt_py_release((tt_py_object *)o);
     if (ok && deep && holds) {
         ok = Py_EnterRecursiveCall(" while reading an argument") == 0;
         for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(items); i++)
@@ -508,12 +527,16 @@ static bool tt_py_watch(PyObject *held, PyObject *o, bool deep) {
     return ok;
 }
 
-static void tt_py_unwatch(PyObject *held) {
+static void tt_py_loosen(PyObject *held, void (*loosen)(tt_py_object *o)) {
     tt_py_walk w = held ? tt_py_walk_of(held) : (tt_py_walk){.failed = true};
     while (tt_py_next_item(&w)) {
         PyObject *o = PyTuple_GET_ITEM(w.item, 0);
-        if (tt_py_ours(o)) tt_py_unclaim(&((tt_py_object *)o)->borrows);
+        if (tt_py_ours(o)) loosen((tt_py_object *)o);
     }
+}
+
+static void tt_py_unwatch(PyObject *held) {
+    tt_py_loosen(held, tt_py_release);
     Py_XDECREF(held);
 }
 

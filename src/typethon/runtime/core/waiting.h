@@ -110,6 +110,16 @@ static void tt_mark_end(int what, const void *at) {
     }
 }
 
+static tt_call tt_leave_begin(void) {
+    tt_mark_add(TT_AWAY, NULL);
+    return tt_call_aside();
+}
+
+static void tt_leave_end(tt_call kept) {
+    tt_call_back(kept);
+    tt_mark_end(TT_AWAY, NULL);
+}
+
 typedef struct {
     tt_call call;
     PyThreadState *state;
