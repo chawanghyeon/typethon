@@ -28,6 +28,7 @@ from typethon.mir.body import (
     Place,
     Projection,
     Ref,
+    RefKind,
     Rvalue,
     SwitchInt,
     Terminator,
@@ -131,6 +132,11 @@ def touched(node: Node) -> tuple[Place, ...]:
     return reads if target is None else (*reads, target)
 
 
+def lent_to_change(node: Node) -> set[Local]:
+    lent = node.rvalue if isinstance(node, Assign) else None
+    return {lent.place.local} if isinstance(lent, Ref) and lent.kind is RefKind.MUT else set()
+
+
 class Tests:
     def __init__(self, body: Body, summaries: Summaries) -> None:
         self.body = body
@@ -163,7 +169,8 @@ class Tests:
 
     def presence(self, known: Known, place: Place) -> Answer:
         inner = Place(place.local, (*bare(place), Field("val")))
-        return self.without(known.doubts, place, OptT), outside(known.doubts, inner)
+        when, otherwise = (known.doubts, known.doubts) if bare(place) else known.answer(place.local)
+        return self.without(when, place, OptT), outside(otherwise, inner)
 
     def asks(self, place: Place, step: Field, kind: type[OptT] | type[UnionT]) -> Place | None:
         base = place.outer
@@ -256,7 +263,8 @@ class ChangedVariants:
         if left is None or target is None:
             return left
         after = left.each(partial(outside, place=target))
-        answers = {local: answer for local, answer in after.answers.items() if local != target.local}
+        stale = {target.local, *lent_to_change(node)}
+        answers = {local: answer for local, answer in after.answers.items() if local not in stale}
         answer = None if target.projection else self.answered(left, node)
         return after.with_answers(answers if answer is None else {**answers, target.local: answer})
 

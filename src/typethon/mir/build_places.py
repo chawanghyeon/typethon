@@ -363,6 +363,8 @@ def convert_into(b: BodyBuilder, e: ast.expr, dest: Place, steps: list[OptT | Un
 
 
 def rewritten(b: BodyBuilder, rewrite: Rewrite, dest: Place) -> None:
+    for part in rewrite.before:
+        b.enter.assign_value(b, part.target, part.value)
     call, where = rewrite.call, span_of(rewrite.call)
     result = dest
     if rewrite.negate or rewrite.nonzero:

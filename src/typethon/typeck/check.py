@@ -200,7 +200,8 @@ def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
         fresh = [n for n in walk(waiting.pop()) if n not in found]
         found |= dict.fromkeys(fresh)
         nodes = [n for n in fresh if isinstance(n, ast.expr)]
-        waiting += [r[n].call for n in nodes for r in (cx.rewrites, cx.truths) if n in r]
+        made = [r[n] for n in nodes for r in (cx.rewrites, cx.truths) if n in r]
+        waiting += [part for rewrite in made for part in (*rewrite.before, rewrite.call)]
         waiting += [iterator_of(n) for n in nodes if iterator_of(n) is not n]
     return [n for n in found if isinstance(n, ast.Call)]
 

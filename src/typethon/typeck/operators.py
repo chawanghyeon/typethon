@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -44,7 +45,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, starred
 from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none, named
-from typethon.syntax.new_nodes import called, constants_at, loaded
+from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
@@ -528,10 +529,10 @@ def json_key(cx: FnCtxt, e: ast.Compare) -> ast.Call | None:
     return None if method is None else operator_call(cx, e, method, [e.left], JSONV)[0]
 
 
-def tested_as(cx: FnCtxt, e: ast.Compare, test: ast.expr) -> Type:
+def tested_as(cx: FnCtxt, e: ast.Compare, test: ast.expr, before: Sequence[ast.NamedExpr] = ()) -> Type:
     write_as(test, e)
     cx.enter.expr(cx, test, None, Mode.READ)
-    return rewrite_as(cx, e, Rewrite(test))
+    return rewrite_as(cx, e, Rewrite(test, before=before))
 
 
 def item_by_item(cx: FnCtxt, e: ast.Compare) -> bool:
@@ -556,13 +557,30 @@ def each_compared(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     return tested_as(cx, e, call)
 
 
+KEPT_AS = "kept_as"
+
+
+def worked_out(cx: FnCtxt, parts: list[ast.expr]) -> list[ast.NamedExpr]:
+    names = [vars(part).setdefault(KEPT_AS, f"$t{cx.fresh()}") for part in parts]
+    kept = [placed(ast.NamedExpr(store_name(name, part), part), part) for name, part in zip(names, parts, strict=True)]
+    for part in kept:
+        cx.enter.expr(cx, part, None, Mode.READ)
+    return kept
+
+
 def tested_first(cx: FnCtxt, e: ast.Compare, sought_for: ast.expr, negate: bool) -> Type:
+    held, before = e.comparators[0], list[ast.NamedExpr]()
+    bounds = held.args if calls_builtin(held, "range") else None
+    if any(map(impure, [held] if bounds is None else bounds)):
+        before = worked_out(cx, [sought_for, *([held] if bounds is None else bounds)])
+        sought_for, *parts = [loaded(part.target.id, part.value) for part in before]
+        held = parts[0] if bounds is None else called("range", [*parts], held)
     first, again = reads_of(cx, sought_for, 2)
     absent, none = ast.Is() if negate else ast.IsNot(), placed(ast.Constant(None), e.left)
     test = placed(ast.Compare(first, [absent], [none]), e)
-    found = placed(ast.Compare(again, e.ops, e.comparators), e)
+    found = placed(ast.Compare(again, e.ops, [held]), e)
     call = placed(ast.BoolOp(ast.Or() if negate else ast.And(), [test, found]), e)
-    return tested_as(cx, e, call)
+    return tested_as(cx, e, call, before)
 
 
 def any_equal(cx: FnCtxt, e: ast.Compare, source: ast.expr, held: Type) -> ast.Call:

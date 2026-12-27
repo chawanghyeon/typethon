@@ -529,6 +529,7 @@ class Rewrite:
     negate: bool = False
     nonzero: bool = False
     length: bool = False
+    before: Sequence[ast.NamedExpr] = ()
 
 
 class Collect(ast.stmt):
