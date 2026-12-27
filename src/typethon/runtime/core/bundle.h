@@ -3,7 +3,7 @@ typedef struct {
     bool (*run)(void);
     struct PyModuleDef *made_from;
     const int *reached;
-    int count, shown;
+    uint16_t count, shown;
     PyObject *module;
     enum { TT_FILE_NEW, TT_FILE_RUNNING, TT_FILE_DONE } state;
     bool announced, package;

@@ -710,7 +710,7 @@ static void tt_fs_unlock(int dir, const char *name) {
     struct attrlist flags = {.bitmapcount = ATTR_BIT_MAP_COUNT, .commonattr = ATTR_CMN_FLAGS};
     TT_WAITED(setattrlistat(dir, name, &flags, &none, sizeof none, FSOPT_NOFOLLOW));
 #endif
-    TT_WAITED(fchmodat(dir, name, S_IRWXU, AT_SYMLINK_NOFOLLOW));
+    if (TT_WAITED(fchmodat(dir, name, S_IRWXU, AT_SYMLINK_NOFOLLOW)) != 0) return;
 }
 
 static int tt_fs_remove_at(int dir, const tt_fs_spot *at, tt_fs_removal *r) {
