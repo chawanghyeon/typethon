@@ -37,9 +37,11 @@ def base_initializer(e: ast.AST) -> bool:
     )
 
 
-def text_of_arguments(args: list[ast.expr], at: ast.AST) -> ast.expr:
+def text_of_arguments(args: list[ast.expr], at: ast.AST, keyed: bool) -> ast.expr:
     if not args:
         return placed(ast.Constant(""), at)
+    if len(args) == 1 and keyed:
+        return placed(ast.JoinedStr([placed(ast.FormattedValue(copied(args[0]), ord("r"), None), at)]), at)
     if len(args) == 1:
         single = args[0]
         if string_literal(single) is not None:
@@ -52,22 +54,25 @@ def text_of_arguments(args: list[ast.expr], at: ast.AST) -> ast.expr:
     return placed(ast.JoinedStr([*parts, placed(ast.Constant(")"), at)]), at)
 
 
-def form_of_arguments(args: list[ast.expr], at: ast.AST, texts: Container[str]) -> ast.expr:
+def form_of_arguments(args: list[ast.expr], at: ast.AST, keyed: bool, texts: Container[str]) -> ast.expr:
     if len(args) > 1:
         return placed(ast.Constant("*"), at)
     if not args:
         return placed(ast.Constant("()"), at)
-    if string_literal(args[0]) is not None or isinstance(args[0], ast.JoinedStr) or named(args[0], texts):
+    text = string_literal(args[0]) is not None or isinstance(args[0], ast.JoinedStr) or named(args[0], texts)
+    if text and not keyed:
         return placed(ast.Constant(""), at)
     shown = placed(ast.FormattedValue(copied(args[0]), ord("r"), None), at)
     return placed(ast.JoinedStr([placed(ast.Constant("("), at), shown, placed(ast.Constant(",)"), at)]), at)
 
 
-def said(args: list[ast.expr], at: ast.AST, hidden: tuple[str, ...], texts: Container[str] = ()) -> dict[str, ast.expr]:
-    found = {ARGS_TEXT: text_of_arguments(args, at)}
-    if ARGS_FORM in hidden:
-        found[ARGS_FORM] = form_of_arguments(list(map(read_again, args)), at, texts)
-    return found
+def read_twice(arg: ast.expr, keyed: bool) -> bool:
+    return keyed or not isinstance(arg, ast.JoinedStr)
+
+
+def said(args: list[ast.expr], at: ast.AST, keyed: bool, texts: Container[str] = ()) -> dict[str, ast.expr]:
+    form = form_of_arguments(list(map(read_again, args)), at, keyed, texts)
+    return {ARGS_TEXT: text_of_arguments(args, at, keyed), ARGS_FORM: form}
 
 
 def read_again(arg: ast.expr) -> ast.expr:
@@ -87,7 +92,7 @@ class Constructed(Transformer):
         self.thrown = thrown.bases
         self.texted = thrown.texted
         self.bare = thrown.bare
-        self.hidden = thrown.hidden
+        self.keyed = thrown.keyed
         self.reading = reading
         self.count = 0
 
@@ -108,11 +113,11 @@ class Constructed(Transformer):
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
         if name not in self.bare:
             node.args = [self.kept(arg) for arg in node.args]
-            give(node, said(list(map(read_again, node.args)), node, self.hidden))
+            give(node, said(list(map(read_again, node.args)), node, name in self.keyed))
             return
         args, node.args = node.args, []
-        twice = len(args) == 1 and ARGS_FORM in self.hidden and not isinstance(args[0], ast.JoinedStr)
-        give(node, said([self.kept(arg) for arg in args] if twice else args, node, self.hidden))
+        twice = len(args) == 1 and read_twice(args[0], name in self.keyed)
+        give(node, said([self.kept(arg) for arg in args] if twice else args, node, name in self.keyed))
 
     def kept(self, arg: ast.expr) -> ast.expr:
         if not impure(arg) and not any(map(self.runs_code, walk(arg))):
@@ -132,10 +137,6 @@ def reading_methods(tree: ast.Module) -> set[str]:
     return getters | ({"__getitem__"} & {m.name for m in methods})
 
 
-def reads_args(tree: ast.Module) -> bool:
-    return any(isinstance(n, ast.Attribute) and n.attr == "args" and isinstance(n.value, ast.Name) for n in walk(tree))
-
-
 def annotated_names(tree: ast.Module) -> set[str]:
     return {n.id for a in type_annotations(tree) for n in walk(a) if isinstance(n, ast.Name)}
 
@@ -153,20 +154,20 @@ class Thrown:
     bases: dict[str, str] = field(default_factory=dict)
     texted: set[str] = field(default_factory=set)
     bare: set[str] = field(default_factory=set)
+    keyed: set[str] = field(default_factory=lambda: {"KeyError"})
     methods: dict[str, set[str]] = field(default_factory=dict)
     overrides: dict[str, str] = field(default_factory=dict)
-    hidden: tuple[str, ...] = ARGS_HIDDEN
 
     def takes_text(self, init: ast.FunctionDef) -> None:
-        init.args.args += [placed(ast.arg(name, text_name(init)), init) for name in self.hidden]
-        init.args.defaults += [placed(ast.Constant(""), init) for _ in self.hidden]
+        init.args.args += [placed(ast.arg(name, text_name(init)), init) for name in ARGS_HIDDEN]
+        init.args.defaults += [placed(ast.Constant(""), init) for _ in ARGS_HIDDEN]
 
-    def passed(self, init: ast.FunctionDef, call: ast.Call) -> dict[str, ast.expr]:
+    def passed(self, init: ast.FunctionDef, call: ast.Call, keyed: bool) -> dict[str, ast.expr]:
         texts = {a.arg for a in init.args.args if a.annotation is not None and named(a.annotation, ("str",))}
         args = call.args
-        if len(args) == 1 and ARGS_FORM in self.hidden and impure(args[0]) and not isinstance(args[0], ast.JoinedStr):
+        if len(args) == 1 and impure(args[0]) and read_twice(args[0], keyed):
             args = [kept_as(GIVEN, args[0])]
-        return said(args, call, self.hidden, texts)
+        return said(args, call, keyed, texts)
 
     def initialize(self, node: ast.ClassDef, init: ast.FunctionDef, base: str) -> None:
         receiver = init.args.args[0].arg if init.args.args else "self"
@@ -178,10 +179,10 @@ class Thrown:
             if call.keywords:
                 raise error_at(call, Code.INVALID_ARGUMENTS, "the `__init__` of a builtin exception takes no keywords")
             at = init.body.index(found[0])
-            init.body[at : at + 1] = stored(receiver, self.passed(init, call), call)
+            init.body[at : at + 1] = stored(receiver, self.passed(init, call, base in self.keyed), call)
         else:
             self.takes_text(init)
-            init.body[:0] = stored(receiver, {name: loaded(name, init) for name in self.hidden}, init)
+            init.body[:0] = stored(receiver, {name: loaded(name, init) for name in ARGS_HIDDEN}, init)
             self.texted.add(node.name)
 
     def initialize_base(self, node: ast.ClassDef, init: ast.FunctionDef, call: ast.expr | None, base: str) -> None:
@@ -193,16 +194,17 @@ class Thrown:
                 help_only("call `super().__init__(...)` first"),
             )
         if base in self.bare:
-            texts = self.passed(init, call)
+            texts = self.passed(init, call, base in self.keyed)
             call.args = []
             give(call, texts)
         elif base in self.texted:
             self.takes_text(init)
-            give(call, {name: loaded(name, call) for name in self.hidden})
+            give(call, {name: loaded(name, call) for name in ARGS_HIDDEN})
             self.texted.add(node.name)
 
     def declare(self, node: ast.ClassDef, base: str) -> None:
         self.bases[node.name] = base
+        self.keyed |= {node.name} if base in self.keyed else set()
         own = {i.name for i in node.body if isinstance(i, ast.FunctionDef)} - {"__init__", "__str__", "__repr__"}
         inherited = self.methods.get(base, set())
         self.methods[node.name] = own | inherited
@@ -214,7 +216,7 @@ class Thrown:
             self.initialize(node, init, base)
             return
         if base not in self.bases:
-            node.body = [*(i for i in node.body if not isinstance(i, ast.Pass)), bare_initializer(node, self.hidden)]
+            node.body = [*(i for i in node.body if not isinstance(i, ast.Pass)), bare_initializer(node)]
         if base not in self.bases or base in self.bare:
             self.bare.add(node.name)
         if base not in self.bases or base in self.texted:
@@ -226,9 +228,9 @@ def stored(receiver: str, texts: dict[str, ast.expr], at: ast.AST) -> list[ast.s
     return [placed(ast.AnnAssign(targets[name], loaded("str", at), texts[name], 0), at) for name in texts]
 
 
-def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.FunctionDef:
-    params = ", ".join(f"{name}: str = ''" for name in hidden)
-    lines = [f"def __init__(self, {params}) -> None:", *(f"    self.{name}: str = {name}" for name in hidden)]
+def bare_initializer(node: ast.ClassDef) -> ast.FunctionDef:
+    params = ", ".join(f"{name}: str = ''" for name in ARGS_HIDDEN)
+    lines = [f"def __init__(self, {params}) -> None:", *(f"    self.{name}: str = {name}" for name in ARGS_HIDDEN)]
     [made] = parsed("\n".join(lines)).body
     assert isinstance(made, ast.FunctionDef)
     vars(made)[ANY_ARGUMENTS] = True
@@ -258,7 +260,7 @@ def shows_arguments(node: ast.ClassDef, found: dict[str, ast.ClassDef]) -> bool:
     if base.id in found:
         return "__str__" not in functions_by_name(found[base.id].body) and shows_arguments(found[base.id], found)
     known = getattr(builtins, base.id, None)
-    return isinstance(known, type) and known.__str__ is BaseException.__str__
+    return isinstance(known, type) and known.__str__ in (BaseException.__str__, KeyError.__str__)
 
 
 def write_kept_texts(found: dict[str, ast.ClassDef]) -> None:
@@ -268,9 +270,8 @@ def write_kept_texts(found: dict[str, ast.ClassDef]) -> None:
                 KeptText(method.args.args[0].arg).visit(method)
 
 
-def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool, errors: Diagnostics) -> Thrown:
-    kept = (ARGS_TEXT,) if executable and not reads_args(tree) else ARGS_HIDDEN
-    spelled, thrown = annotated_names(tree), Thrown(hidden=kept)
+def lower_exception_classes(tree: ast.Module, known: Iterable[str], errors: Diagnostics) -> Thrown:
+    spelled, thrown = annotated_names(tree), Thrown()
     found = exception_bases(tree, known)
     write_kept_texts(found)
     write_exception_dataclasses(found)

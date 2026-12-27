@@ -102,7 +102,7 @@ def validate(
     drop_docstrings(tree)
     separate_targets(tree)
     known = [name for name in libraries.exceptions if name not in GROUPS]
-    module.thrown = lower_exception_classes(tree, known, executable, errors)
+    module.thrown = lower_exception_classes(tree, known, errors)
     names, left = register(tree, tree.body, module, errors)
     for used in reads:
         unknown = [(path, node) for path, node in used if path.partition(".")[0] not in module.imported]

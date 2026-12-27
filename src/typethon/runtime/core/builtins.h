@@ -44,6 +44,17 @@ static double tt_min_float(double a, double b) { return tt_lt_float(&b, &a) ? b 
 static double tt_max_float(double a, double b) { return tt_lt_float(&a, &b) ? b : a; }
 
 static void tt_repr_str(tt_str *s);
+
+static void tt_repr_args(tt_str *text, tt_str *form) {
+    bool whole = form->len == 1, one = form->len > 2;
+    if (whole) tt_out_put(text->ptr, (size_t)text->len);
+    if (whole) return;
+    if (one) tt_out_put(form->ptr, (size_t)form->len - 2);
+    else tt_out_char('(');
+    if (!form->len) tt_repr_str(text);
+    tt_out_char(')');
+}
+
 static void tt_key_error_str(tt_str *k, int line);
 
 #define TT_INLINE inline __attribute__((always_inline))

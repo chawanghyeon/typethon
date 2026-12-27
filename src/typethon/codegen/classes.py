@@ -4,7 +4,7 @@ from typethon.codegen.error_codes import exception_code
 from typethon.codegen.shown import shown_fields
 from typethon.codegen.values import drop, owner_functions
 from typethon.middle.program import Func, Program
-from typethon.middle.special import method_of, reaches_itself, runs_user_code
+from typethon.middle.special import ARGS_FORM, ARGS_TEXT, method_of, reaches_itself, runs_user_code
 from typethon.middle.types import ClassT, is_copy
 
 
@@ -49,7 +49,7 @@ def class_shown(prog: Program, name: str) -> list[str]:
     fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown]
     written = prog.class_names.get(name, name.partition("[")[0])
     if c.thrown:
-        shown = f'tt_out_text("{written}("); tt_repr_str(&p->f_$args_text); tt_out_text(")");'
+        shown = f'tt_out_text("{written}"); tt_repr_args(&p->f_{ARGS_TEXT}, &p->f_{ARGS_FORM});'
         text = "tt_print_str(&p->f_$args_text);"
     else:
         shown, text = shown_fields(written, fields), f"tt_repr_{mangle(t)}(p);"
