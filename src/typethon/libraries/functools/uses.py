@@ -8,7 +8,7 @@ from typethon.syntax.declarations import annotated_fields, functions_by_name
 from typethon.syntax.expressions import dotted_name, is_literal, named, plain_items
 from typethon.syntax.imports import imports_in
 from typethon.syntax.names import names_within, read_as, stored_attributes
-from typethon.syntax.scopes import Comprehension, Scope, holder, names_held_in, names_module, scope_table
+from typethon.syntax.scopes import Comprehension, Scope, holder, names_held_in, names_module, scope_table, scopes_in
 from typethon.syntax.statements import is_block
 from typethon.syntax.walk import parents_in, walk
 
@@ -17,10 +17,6 @@ Loop = ast.For | ast.AsyncFor | ast.While
 Definition = Function | ast.ClassDef
 BLOCKS = ("body", "orelse", "finalbody")
 CALLABLE, REDUCE, KEY = "Callable", "reduce", "key"
-
-
-def scopes_in(scope: Scope) -> list[Scope]:
-    return [scope, *(s for child in scope.children for s in scopes_in(child))]
 
 
 def fields_in(tree: ast.Module) -> set[str]:

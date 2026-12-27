@@ -7,16 +7,12 @@ from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_literal
 from typethon.syntax.imports import imports_in
-from typethon.syntax.scopes import Scope, binder_name, bound_names, holder, names_inside, scope_table
+from typethon.syntax.scopes import Scope, binder_name, bound_names, holder, names_inside, scope_table, scopes_in
 from typethon.syntax.statements import assigned_value, is_docstring
 from typethon.syntax.walk import Transformer, own_nodes, walk
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 KEPT = "kept_in_function"
-
-
-def scopes_in(scope: Scope) -> list[Scope]:
-    return [scope, *(s for c in scope.children for s in scopes_in(c))]
 
 
 def made_early(cls: ast.ClassDef) -> set[str]:

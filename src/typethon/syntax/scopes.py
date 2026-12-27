@@ -231,6 +231,19 @@ def within(scope: Scope) -> list[Scope]:
     return [scope, *(s for c in scope.children if not isinstance(c.node, Function) for s in within(c))]
 
 
+def scopes_in(scope: Scope) -> list[Scope]:
+    return [scope, *(s for child in scope.children for s in scopes_in(child))]
+
+
+def assignments_of(nodes: Iterable[ast.AST], name: str) -> list[ast.AST]:
+    root = Scope(ast.Module([], []))
+    for node in nodes:
+        ScopeBuilder(root).visit(node)
+    bound = [n for n in root.sites.get(name, []) if isinstance(n, ast.Name | ast.pattern)]
+    inner = [part for part in scopes_in(root) if isinstance(part.outer.get(name), ast.Nonlocal)]
+    return [*bound, *(n for part in inner if around(part, name) is None for n in part.rebinds if n.id == name)]
+
+
 def inner_functions(scope: Scope) -> list[Scope]:
     return [f for c in scope.children for f in ([c] if isinstance(c.node, Function) else inner_functions(c))]
 

@@ -14,9 +14,9 @@ from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none, named
-from typethon.syntax.names import is_store, names_of, read_names
+from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import assigning, loaded, store_name, whole, yielding_item
-from typethon.syntax.scopes import own_parameters
+from typethon.syntax.scopes import assignments_of, own_parameters
 
 READERS = (*READS_ITEMS, "enumerate", "zip")
 
@@ -32,7 +32,7 @@ def unwrapped(e: ast.expr) -> ast.expr:
 
 def stays_same(function: ast.expr, node: ast.For) -> None:
     for name in sorted(read_names(function)):
-        stored = [n for n in names_of([node.target, *node.body], name) if is_store(n)]
+        stored = assignments_of([node.target, *node.body], name)
         if stored:
             raise error_at(
                 stored[0],

@@ -18,7 +18,7 @@ from typethon.syntax.expressions import compares_identity, is_false, is_none, na
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
 from typethon.syntax.new_nodes import assigning, called_method, deleting, loaded, store_name
-from typethon.syntax.scopes import ScopeMap, bound_names, parameter_names
+from typethon.syntax.scopes import ScopeMap, assignments_of, bound_names, parameter_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
 from typethon.validate.annotation_names import is_callable
@@ -368,14 +368,14 @@ class Spliced(Transformer):
 
 
 def stable(body: list[ast.stmt], name: str) -> None:
-    for n in names_of(body, name):
-        if not isinstance(n.ctx, ast.Load):
-            raise error_at(
-                n,
-                Code.INVALID_ASSIGNMENT,
-                f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
-                help_only("assign the value to another name"),
-            )
+    found = assignments_of(body, name)
+    if found:
+        raise error_at(
+            found[0],
+            Code.INVALID_ASSIGNMENT,
+            f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
+            help_only("assign the value to another name"),
+        )
 
 
 def leaving(node: ast.AST, looped: bool) -> ast.stmt | None:
@@ -492,7 +492,7 @@ def binder_names(s: ast.AST) -> list[str]:
 
 
 def stays_bound(body: list[ast.stmt], name: str) -> bool:
-    return not any(name in binder_names(n) for s in body for n in walk(s))
+    return not assignments_of(body, name)
 
 
 class WithRewriter(Transformer):
