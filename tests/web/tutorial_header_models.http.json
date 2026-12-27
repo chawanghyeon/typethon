@@ -7,6 +7,8 @@
   {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true"}},
   {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true", "Tool": "plumbus", "X-Other": "1"}},
   {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true", "User-Agent": "tester"}},
+  {"method": "GET", "path": "/items/", "headers": {"Host": "example.com", "Save-Data": "true", "X": "1"}},
+  {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "Save-Data": "true", "X": "1"}},
   {"method": "GET", "path": "/strict/", "headers": {"Host": "example.com", "save_data": "true"}},
   {"method": "GET", "path": "/lenient/", "headers": {"Host": "example.com", "User-Agent": "tester"}},
   {"method": "GET", "path": "/lenient/", "headers": {"Host": "example.com"}},

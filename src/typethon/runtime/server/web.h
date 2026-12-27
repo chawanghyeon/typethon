@@ -690,13 +690,6 @@ static bool tt_web_named(const tt_web_name *names, int64_t n, const tt_json *key
     return false;
 }
 
-static tt_json tt_web_lower_name(tt_web_ctx *c, tt_str *name) {
-    tt_str lower = tt_str_new(name->ptr, name->len);
-    for (int64_t i = 0; i < lower.len; i++) lower.ptr[i] = (char)tt_tolower((unsigned char)lower.ptr[i]);
-    *tt_pairs_add(&c->decoded) = (tt_pair){tt_no_str(), lower};
-    return tt_v_text_node(&lower);
-}
-
 static void tt_web_relabel(tt_errors *e, size_t from, const char *group, const char *was, const char *now) {
     char needle[256];
     int n = snprintf(needle, sizeof needle, "\"loc\":[\"%s\",\"%s\"", group, was);
@@ -711,7 +704,7 @@ static int64_t tt_web_texts(tt_web_ctx *c, int in, const char *key, tt_json *fou
 static tt_pairs *tt_web_in(tt_web_ctx *c, int in) { return in == TT_IN_QUERY ? &c->query : &c->cookies; }
 
 static tt_json tt_web_extra_name(tt_web_ctx *c, int in, int64_t i) {
-    if (in == TT_IN_HEADER) return tt_web_lower_name(c, &c->request->headers[i].name);
+    if (in == TT_IN_HEADER) return tt_v_text_node(&c->request->headers[i].name);
     tt_pairs *pairs = tt_web_in(c, in);
     return tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].name : &pairs->items[i].name);
 }
