@@ -1,0 +1,15 @@
+error[invalid-class-definition]: `Widget.__init__` also runs for the `Widget` part of a `Button`, where CPython gives `Button`
+ --> base_init_runs_override.py:8:29
+  |
+8 |         self.name: str = f"{type(self).__name__} {name}"
+  |                             ^^^^^^^^^^^^^^^^^^^
+  = help: give the name to `Widget.__init__` as an argument
+
+error[invalid-class-definition]: `Button` overrides `kind`, but `Widget.__init__` also runs for the `Widget` part of a `Button`, where CPython runs the override
+  --> base_init_runs_override.py:13:25
+   |
+13 |         self.log.append(self.kind())
+   |                         ^^^^^^^^^
+   = help: call `kind` in a method other than `__init__`
+
+2 errors

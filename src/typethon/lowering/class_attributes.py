@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.lowering.base_parts import reject_overridden_reads
 from typethon.lowering.inherit import built_fields
 from typethon.middle.special import CLASS_CONSTANT
 from typethon.resolve.consteval import fold
@@ -151,33 +152,6 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             inline_defaults(item, dict(found for i, found in folded.items() if i < k))
 
 
-def descendants(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
-    found = [c for c in classes if cls.name in class_bases(c)]
-    return found + [d for c in found for d in descendants(c, classes)]
-
-
-def init_reads(cls: ast.ClassDef, module: Module) -> None:
-    init = initializer(cls)
-    subs = descendants(cls, module.classes)
-    if init is None or not any(initializer(d) is not None for d in subs):
-        return
-    receiver = init.args.args[0].arg
-    for node in walk(init):
-        if not (isinstance(node, ast.Attribute) and node.attr in module.attributes and named(node.value, (receiver,))):
-            continue
-        sub = next(
-            (d for d in subs if any(isinstance(i, ast.FunctionDef) and i.name == node.attr for i in d.body)), None
-        )
-        if sub is not None:
-            raise error_at(
-                node,
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{sub.name}` overrides `{node.attr}`, but `{cls.name}.__init__` also runs for the `{cls.name}` "
-                f"part of a `{sub.name}`, where CPython reads the override",
-                help_only(f"read `{node.attr}` in a method other than `__init__`"),
-            )
-
-
 def forget_changed_constants(module: Module) -> None:
     changed = {name for func, _, _ in functions_of(module) for name in declared_global(func)}
     for item in [item for cls in module.classes for item in cls.body]:
@@ -193,9 +167,7 @@ def lower_class_attributes(module: Module, errors: Diagnostics) -> None:
     forget_changed_constants(module)
     module.settle(errors)
     module.attributes = {name for cls in module.classes for name in known[cls.name].types}
-    for cls in module.classes:
-        with errors.within():
-            init_reads(cls, module)
+    reject_overridden_reads(module, errors)
     module.settle(errors)
 
 

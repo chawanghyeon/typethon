@@ -755,6 +755,7 @@ layers = [
     "builtin_lowering",
     "choices",
     "class_attributes",
+    "base_parts",
     "closures",
     "except_groups",
     "contexts",

@@ -458,6 +458,9 @@ if __name__ == "__main__":
 ### Classes and subclasses
 
 - The fields of a class come from `@dataclass` or from its `__init__`. No other method adds a field.
+- `super().__init__(...)` makes the part of the base first, as an object of the base. So a method, a property, a constant or
+  `type(self).__name__` that the `__init__` of the base reads, also through a method it calls, is refused where the subclass has
+  another one. A subclass without an `__init__` of its own has no such limit.
 - `==` and `print` of an object need `@dataclass`, or `__eq__` and `__repr__` or `__str__`. An object is not a dict key
   or a set item.
 - A `list[Shape]` holds objects of any subclass, and a call reaches the subclass's method. The subclass has every field
