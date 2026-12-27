@@ -836,6 +836,7 @@ if __name__ == "__main__":
   needs a `seek` first: `f.seek(f.tell())`. A file has `closed` and `name`, and no `mode`, `encoding` or `buffering=`.
   After a part was read, `tell` raises `OSError` for a file that is utf-16 without `-le` or `-be`, holds `\r`
   or is read with `errors=`.
+  A loop over `f` that goes on does not give `f` another file (`borrow-conflict`): give the other file a name of its own.
 - `*args: T` and `**kwargs: T` hold one type.
 - `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
   `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.

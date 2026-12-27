@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -15,6 +15,8 @@ PRINT_KEYWORDS = ("sep", "end", "file", "flush")
 READ_AGAIN = (ast.Name, ast.Attribute, ast.Constant, ast.UnaryOp, ast.BoolOp, ast.Compare)
 READ_PARTS = (*READ_AGAIN, ast.expr_context, ast.boolop, ast.cmpop, ast.unaryop)
 PRINT_SHAPE = f"`print` takes the keywords {', '.join(f'`{k}`' for k in PRINT_KEYWORDS)}, once each"
+LOOPED = "while a loop reads the one it holds"
+RENAMED = help_only("give the other file a name of its own")
 LITERAL = "`sep` and `end` of `print(..., file=...)` are string literals"
 
 
@@ -36,9 +38,32 @@ def opens_file(e: ast.expr) -> bool:
     return isinstance(e, ast.Call) and named(e.func, ("open",))
 
 
-def file_names(func: ast.FunctionDef) -> set[str]:
-    assigns = [n for n in own_nodes(func) if isinstance(n, ast.Assign) and len(n.targets) == 1]
-    return {n.targets[0].id for n in assigns if isinstance(n.targets[0], ast.Name) and opens_file(n.value)}
+def files_opened(nodes: Iterable[ast.AST]) -> list[ast.Name]:
+    assigns = [n for n in nodes if isinstance(n, ast.Assign) and len(n.targets) == 1 and opens_file(n.value)]
+    return [n.targets[0] for n in assigns if isinstance(n.targets[0], ast.Name)]
+
+
+def leaves_loop(block: list[ast.stmt]) -> bool:
+    left = bool(block) and isinstance(block[-1], ast.Break | ast.Return)
+    return left and not any(isinstance(n, ast.Continue) for s in block for n in walk(s))
+
+
+def inner_blocks(s: ast.stmt) -> list[list[ast.stmt]]:
+    if isinstance(s, ast.If):
+        return [s.body, s.orelse]
+    if isinstance(s, ast.Try) and all(isinstance(h.body[-1], ast.Break | ast.Return | ast.Raise) for h in s.handlers):
+        return [s.body, *(h.body for h in s.handlers), s.orelse, s.finalbody]
+    return []
+
+
+def opened_again(block: list[ast.stmt]) -> list[ast.Name]:
+    if leaves_loop(block):
+        return []
+    found: list[ast.Name] = []
+    for s in block:
+        inner = inner_blocks(s)
+        found += [n for part in inner for n in opened_again(part)] if inner else files_opened([s, *own_nodes(s)])
+    return found
 
 
 def text_literal(e: ast.expr | None, default: str) -> str:
@@ -79,7 +104,7 @@ class FileLowering(Transformer):
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         self.used.append(set())
-        self.files.append(file_names(node))
+        self.files.append({n.id for n in files_opened(own_nodes(node))})
         self.generic_visit(node)
         used = self.used.pop()
         self.files.pop()
@@ -188,6 +213,9 @@ class FileLowering(Transformer):
             return node
         if node.orelse or not isinstance(node.target, ast.Name):
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a loop over a file takes one name and no `else`")
+        for name in opened_again(node.body):
+            if named(node.iter, (name.id,)):
+                raise error_at(name, Code.BORROW_CONFLICT, f"cannot give `{name.id}` another file {LOOPED}", RENAMED)
         line = f"$l{self.fresh()}"
         method = placed(ast.Attribute(node.iter, "$nextline", ast.Load()), node)
         read = placed(ast.Assign([store_name(line, node)], placed(ast.Call(method, [], []), node)), node)

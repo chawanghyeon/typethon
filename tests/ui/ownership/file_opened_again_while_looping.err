@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot give `f` another file while a loop reads the one it holds
+ --> file_opened_again_while_looping.py:7:13
+  |
+7 |             f = open(word[4:])
+  |             ^
+  = help: give the other file a name of its own
+
+error[borrow-conflict]: cannot give `f` another file while a loop reads the one it holds
+  --> file_opened_again_while_looping.py:18:9
+   |
+18 |         with open(line.strip()) as f:
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the other file a name of its own
+
+2 errors
