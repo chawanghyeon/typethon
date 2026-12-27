@@ -884,7 +884,9 @@ class Program:
 
     @cached_property
     def interruptible(self) -> bool:
-        return any({"KeyboardInterrupt", "BaseException"} & {*names} for names in self.catches.values())
+        return self.imported or any(
+            {"KeyboardInterrupt", "BaseException"} & {*names} for names in self.catches.values()
+        )
 
     def coroutine_cycles(self) -> set[str]:
         graph = {
@@ -913,6 +915,7 @@ class Program:
     hooks: tuple[str, ...] = ()
     shown_as: dict[str, str] = field(default_factory=dict)
     serves: bool = False
+    imported: bool = False
     stored: dict[Span, Stored] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)
     written: set[str] = field(default_factory=set)

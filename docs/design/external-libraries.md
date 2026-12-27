@@ -367,7 +367,7 @@ Run and different, in E unless named:
 | a package that prints while loading | first | at the first call | load where the `import` stands |
 | `random.seed(1)`, then a package draws a number | always the same number | another one | refuse or forward, module by module |
 | B: `print("café")` | café | `UnicodeEncodeError` | start Python with its normal settings |
-| B: Ctrl-C in a loop | stops | still running after 3 s | ask Python for signals in loops |
+| B: Ctrl-C in a loop | stops | still running after 3 s | done for a module: a loop asks Python for signals |
 | C: `crc32` and `sqrtf` declared with `int` and `float` | -390611389 and 0.0 | 3904355907 and 1.414, the right ones | one compiled wrapper for both sides |
 | C: `write(1, "hi", 5000)` | prints 5,000 bytes, nearly all of them other memory | hands C the same text and length; printed nothing | none in the declaration: it is right and the call is wrong |
 

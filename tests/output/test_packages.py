@@ -114,3 +114,21 @@ def test_calls_leave_no_object_behind(tmp_path: Path) -> None:
         "mod.kept(500); gc.collect(); print(sys.getallocatedblocks() - before < 50)\n"
     )
     assert sanitized_lines(STRICT, caller, tmp_path)[-1] == "True"
+
+
+SPIN = """def spin() -> int:
+    n = 0
+    while True:
+        n = (n + 1) % 1000
+"""
+
+
+def test_ctrl_c_ends_a_loop_of_a_module(tmp_path: Path) -> None:
+    calls = (
+        "import signal\n"
+        "signal.setitimer(signal.ITIMER_REAL, 0.2)\n"
+        "signal.signal(signal.SIGALRM, signal.default_int_handler)\n"
+        "try:\n    mod.spin()\nexcept KeyboardInterrupt:\n    print('stopped')\n"
+    )
+    lines = sanitized_lines(SPIN, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
+    assert lines == ["tinypkg loads", "stopped"]

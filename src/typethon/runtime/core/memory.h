@@ -103,9 +103,13 @@ static bool tt_interrupted(int line) {
 #endif
 }
 
-static inline void tt_poll_interrupt(int line) {
-    if (__builtin_expect(tt_interrupts != 0, 0)) tt_interrupted(line);
-}
+#ifdef TT_MODULE
+#define TT_COUNTS_TURNS unsigned tt_turns = 0;
+#define tt_poll_interrupt(line) (__builtin_expect((++tt_turns & 255) == 0, 0) && tt_interrupted(line))
+#else
+#define TT_COUNTS_TURNS
+#define tt_poll_interrupt(line) (__builtin_expect(tt_interrupts != 0, 0) && tt_interrupted(line))
+#endif
 
 static bool tt_no_memory(int line) {
     tt_raise(TT_MEMORY_ERROR, "out of memory", line);

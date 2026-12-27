@@ -103,6 +103,7 @@ from typethon.mir.body import (
     Unreachable,
     Use,
     is_reference,
+    nodes,
     project_type,
 )
 
@@ -240,6 +241,11 @@ class Literals:
         return f'static const char tt_literals[] = {pool} "{WORDS_AFTER}";'
 
 
+def turns(body: Body) -> list[str]:
+    polls = any(isinstance(node, Call) and node.callee is Intrinsic.INTERRUPT for node in nodes(body))
+    return ["    TT_COUNTS_TURNS"] if polls else []
+
+
 class FuncEmitter:
     def __init__(self, prog: Program, body: Body, literals: Literals, libraries: Libraries) -> None:
         self.prog = prog
@@ -296,7 +302,7 @@ class FuncEmitter:
         return self.lines
 
     def run(self) -> str:
-        head = [self.prototype(self.inside) + " {"]
+        head = [self.prototype(self.inside) + " {", *turns(self.body)]
         for i, decl in enumerate(self.body.locals):
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count or decl.kind is Kind.GLOBAL:
                 continue
@@ -512,10 +518,13 @@ class FuncEmitter:
             self.emit(f"if (!{self.operand(term.cond)}) {{ {self.raised(term)} }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Call):
-            self.call(term)
+            polls = term.callee is Intrinsic.INTERRUPT
+            if not polls:
+                self.call(term)
             if term.unwind is not None:
+                failed = f"tt_poll_interrupt({term.span.line})" if polls else "tt_unwinding"
                 kept = None if isinstance(term.callee, Catch) else term.destination
-                self.emit(f"if (tt_unwinding) {{ {self.blamed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
+                self.emit(f"if ({failed}) {{ {self.blamed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
             nothing = "NULL" if self.body.locals[0].ref is not None else zero(self.body.ret)

@@ -218,6 +218,10 @@ the child, so a call there that needs it raises `RuntimeError`.
 What a library keeps for the whole module, such as the handlers of `logging`, is held only while a function of the library runs, so
 a callback may log during a call that logs.
 
+A long loop of the module asks Python for signals every 256 turns, so Ctrl-C ends it with `KeyboardInterrupt`, as it ends a loop of CPython.
+A loop that does almost nothing, as one that only adds numbers, takes up to a third more time for it; a loop that does more shows no
+difference. One call that takes long by itself, such as a sort, ends first.
+
 `requests`, `httpx` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
 own. An error leaves it as the class of the installed package, so `except requests.HTTPError as e` catches it, and
 `e.response` is a real `requests.Response` or `httpx.Response` with the status, the headers, the body and the cookies of the answer. Its

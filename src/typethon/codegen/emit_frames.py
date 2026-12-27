@@ -2,7 +2,7 @@ from dataclasses import replace
 
 from typethon.codegen import async_generators, coroutines, generators
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.emit_func import FuncEmitter, Literals
+from typethon.codegen.emit_func import FuncEmitter, Literals, turns
 from typethon.codegen.error_codes import raised_test
 from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_function, resume_prototype
 from typethon.codegen.values import zero
@@ -81,7 +81,7 @@ class FrameEmitter(FuncEmitter):
         ]
 
     def passing(self) -> list[str]:
-        return [f"    {declared};" for declared in self.held(framed=False)]
+        return [*turns(self.body), *(f"    {declared};" for declared in self.held(framed=False))]
 
     def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits) -> str:
         return f"!{self.closing}" if isinstance(rv, Fits) and rv.op == "Open" else super().rvalue(rv)
