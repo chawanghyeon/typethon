@@ -281,12 +281,17 @@ static void tt_package_lost(void) {
     tt_raise(TT_RUNTIME_ERROR, "the `with` of a Python package hid an exception, and this function then has no value to return", 0);
 }
 
+static PyObject *tt_package_made(PyObject *o) {
+    PyObject *made = PyExceptionClass_Check(o) ? PyObject_CallNoArgs(o) : Py_NewRef(o);
+    if (!made || PyExceptionInstance_Check(made)) return made;
+    PyErr_SetString(PyExc_TypeError, "exceptions must derive from BaseException");
+    Py_DECREF(made);
+    return NULL;
+}
+
 static void tt_package_thrown(tt_package *v) {
     tt_call kept = tt_call_aside();
-    PyObject *made = PyExceptionClass_Check(v->o) ? PyObject_CallNoArgs(v->o) : Py_NewRef(v->o);
-    if (made && PyExceptionInstance_Check(made)) PyErr_SetObject((PyObject *)Py_TYPE(made), made);
-    if (made && !PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "exceptions must derive from BaseException");
-    Py_XDECREF(made);
+    PyErr_SetObject((PyObject *)Py_TYPE(v->o), v->o);
     tt_package_checked(kept);
 }
 

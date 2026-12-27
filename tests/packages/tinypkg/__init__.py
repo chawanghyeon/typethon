@@ -260,6 +260,13 @@ def caught(f):
     return "nothing"
 
 
+def linked(f):
+    try:
+        f()
+    except Exception as e:
+        return f"{type(e).__name__} {e.__cause__!r} {e.__context__!r} {e.__suppress_context__}"
+
+
 def name_of(kind):
     return f"{kind.__module__}.{kind.__name__}"
 

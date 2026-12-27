@@ -52,6 +52,7 @@ OPERATIONS: dict[str, tuple[int, Operation]] = {
     "In": fixed("tt_package_holds(given[1], given[0])"),
     "Is": fixed("PyBool_FromLong(given[0] == given[1])"),
     "awaited": fixed("Py_NewRef(given[0])"),
+    "made": fixed("tt_package_made(given[0])"),
     "entered": fixed("tt_package_entered(given[0])"),
     "entering": fixed("tt_package_enter(given[0], &tt_package_async_with)"),
     "ending": fixed("tt_package_leave(given[0], &tt_package_async_with, Py_None, Py_None, Py_None)"),

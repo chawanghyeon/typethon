@@ -139,14 +139,16 @@ class Forms(Transformer):
         self.generic_visit(node)
         if node.exc is None or not self.opened(node.exc):
             return node
-        thrown: ast.stmt = placed(ast.Expr(step("thrown", [node.exc], node.exc)), node)
+        made = step("made", [node.exc], node.exc)
         ended = placed(ast.Raise(called("RuntimeError", [], node), None), node)
         if node.cause is None:
-            return [thrown, ended]
-        name = f"$thrown{next(self.fresh)}"
+            return [placed(ast.Expr(step("thrown", [made], node.exc)), node), ended]
+        number = next(self.fresh)
+        error, name = f"$made{number}", f"$thrown{number}"
+        thrown: ast.stmt = placed(ast.Expr(step("thrown", [loaded(error, node)], node.exc)), node)
         again = placed(ast.Raise(loaded(name, node), node.cause), node)
         handler = placed(ast.ExceptHandler(loaded(CATCH_ALL, node), name, [again]), node)
-        return placed(ast.Try([thrown, ended], [handler], [], []), node)
+        return [assigning(error, made, node), placed(ast.Try([thrown, ended], [handler], [], []), node)]
 
     def visit_With(self, node: ast.With | ast.AsyncWith) -> ast.AST | list[ast.stmt]:
         first, *rest = node.items
