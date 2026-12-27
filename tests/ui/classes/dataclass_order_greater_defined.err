@@ -1,0 +1,7 @@
+error[invalid-class-definition]: `@dataclass(order=True)` writes `__ge__`, and CPython raises TypeError if the class defines it
+ --> dataclass_order_greater_defined.py:8:5
+  |
+8 |     def __ge__(self, other: "P") -> bool:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

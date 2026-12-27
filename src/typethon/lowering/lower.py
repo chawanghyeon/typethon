@@ -226,13 +226,13 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lower_updates(module, errors)
     lower_class_attributes(module, errors)
     prepare_dataclasses(module.classes)
+    add_orderings(module.classes, errors)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     written = [m for m in methods_of(module.classes) if m not in lowered.copies]
     lowered.copies |= {m: note for m in written if (note := completion(m)) is not None}
     for cls in module.classes:
         with errors.within():
             add_initializer(cls)
-            add_orderings(cls)
     module.settle(errors)
     lower_methods(module, errors)
     managers = Managers()

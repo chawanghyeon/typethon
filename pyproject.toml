@@ -124,6 +124,10 @@ rules = { missing-attribute = "ignore" }
 include = ["tests/packages/awaited/*.py"]
 rules = { invalid-await = "ignore", invalid-context-manager = "ignore" }
 
+[[tool.ty.overrides]]
+include = ["tests/run/classes/dataclass_order_of_a_base.py"]
+rules = { subclass-of-dataclass-with-order = "ignore" }
+
 [tool.importlinter]
 root_package = "typethon"
 

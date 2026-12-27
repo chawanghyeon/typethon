@@ -1,13 +1,13 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import LOST_TYPE, error_at
+from typethon.diagnostics.errors import LOST_TYPE, Diagnostics, error_at
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.declarations import field_name
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied
-from typethon.validate.class_shape import changes_self, initializer, is_field, members
+from typethon.validate.class_shape import changes_self, initializer, is_field, linear_order, members
 from typethon.validate.dataclass_shape import (
     Factory,
     FieldInfo,
@@ -18,7 +18,7 @@ from typethon.validate.dataclass_shape import (
 )
 
 POST_INIT = "__post_init__"
-ORDERINGS = (("__lt__", "False"), ("__le__", "True"))
+ORDERINGS = (("__lt__", "<", False), ("__le__", "<", True), ("__gt__", ">", False), ("__ge__", ">", True))
 
 
 def prepare_dataclasses(classes: list[ast.ClassDef]) -> None:
@@ -114,25 +114,37 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
 
 def ordering_source(cls: str, names: list[str]) -> str:
     lines: list[str] = []
-    for method, last in ORDERINGS:
+    for method, sign, last in ORDERINGS:
         lines.append(f'def {method}(self, other: "{cls}") -> bool:')
         for n in names:
-            lines += [f"    if self.{n} != other.{n}:", f"        return self.{n} < other.{n}"]
+            lines += [f"    if self.{n} != other.{n}:", f"        return self.{n} {sign} other.{n}"]
         lines.append(f"    return {last}")
     return "\n".join(lines)
 
 
-def add_orderings(cls: ast.ClassDef) -> None:
+def compared_fields(cls: ast.ClassDef, known: dict[str, ast.ClassDef]) -> list[str]:
+    built = [c for c in reversed([cls, *linear_order(cls, known)]) if c.decorator_list]
+    items = {field_name(item): item for c in built for item in c.body if is_field(item)}
+    return [name for name, item in items.items() if field_info(item).compare]
+
+
+def order_dataclass(cls: ast.ClassDef, known: dict[str, ast.ClassDef]) -> None:
     options = class_options(cls)
     if options is None or not options.order:
         return
     defined = members(cls)
-    clash = next((defined[name] for name, _ in ORDERINGS if name in defined), None)
+    clash = next((defined[name] for name, _, _ in ORDERINGS if name in defined), None)
     if clash is not None:
         raise error_at(
             clash,
             Code.INVALID_CLASS_DEFINITION,
             f"`@dataclass(order=True)` writes `{clash.name}`, and CPython raises TypeError if the class defines it",
         )
-    names = [field_name(item) for item in cls.body if is_field(item)]
-    cls.body += source_at(ordering_source(cls.name, names), cls)
+    cls.body += source_at(ordering_source(cls.name, compared_fields(cls, known)), cls)
+
+
+def add_orderings(classes: list[ast.ClassDef], errors: Diagnostics) -> None:
+    known = {cls.name: cls for cls in classes}
+    for cls in classes:
+        with errors.within():
+            order_dataclass(cls, known)

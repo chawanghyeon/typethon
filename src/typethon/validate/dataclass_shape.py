@@ -144,13 +144,13 @@ def named_factory(factory: ast.Name) -> ast.expr:
 
 
 def keyword_only_field(item: ast.AnnAssign) -> None:
-    info = field_info(item)
-    keywords = [ast.keyword("kw_only", placed(ast.Constant(True), item))]
-    if info.default is not None:
-        keywords.insert(0, ast.keyword("default", info.default))
-    if info.factory is not None:
-        keywords.insert(0, ast.keyword("default_factory", info.factory))
-    item.value = placed(ast.Call(placed(ast.Name("field", ast.Load()), item), [], keywords), item)
+    value = item.value
+    only = placed(ast.keyword("kw_only", placed(ast.Constant(True), item)), item)
+    if is_field_call(value):
+        value.keywords = [*value.keywords, only]
+        return
+    given = [] if value is None else [ast.keyword("default", value)]
+    item.value = placed(ast.Call(placed(ast.Name("field", ast.Load()), item), [], [*given, only]), item)
 
 
 def is_keyword_only(item: ast.AnnAssign) -> bool:
