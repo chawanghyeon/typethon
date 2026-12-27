@@ -31,7 +31,7 @@ from typethon.codegen.python_calls import (
 )
 from typethon.codegen.python_errors import adopted, error_homes, exception_types, key_makers, lost_keys
 from typethon.codegen.python_functions import python_functions
-from typethon.codegen.python_iterators import COLLECTED, walker_added
+from typethon.codegen.python_iterators import COLLECTED, deallocator, walker_added
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.python_visits import reach_function
 from typethon.codegen.raised_classes import raised_class, raisers
@@ -401,8 +401,7 @@ class PythonClass:
                 *reduced,
                 f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(self.rows())} {{NULL, NULL, 0, NULL}}}};",
                 f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
-                f"static void tt_py_dealloc_{m}(PyObject *self) {{ "
-                f"tt_py_unseen(self); {drop(self.type, '&' + value_of(self.type, 'self'))} tt_py_free(self); }}",
+                deallocator(f"tt_py_dealloc_{m}", drop(self.type, f"&{value_of(self.type, 'self')}"), self.collected),
                 *self.visited(),
                 self.table(),
                 f'static PyType_Spec tt_py_spec_{m} = {{"{self.type.name}", sizeof(tt_py_{m}), 0, '

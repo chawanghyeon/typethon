@@ -87,6 +87,12 @@ def left(made: IterT) -> str:
     )
 
 
+def deallocator(name: str, dropped: str, collected: bool) -> str:
+    body = f"{dropped} tt_py_free(self);"
+    freed = f"Py_TRASHCAN_BEGIN(self, {name}) {body} Py_TRASHCAN_END" if collected else body
+    return f"static void {name}(PyObject *self) {{ tt_py_unseen(self); {freed} }}"
+
+
 def walked_object(m: str) -> str:
     return f"tt_py_walk_{m} *w = (tt_py_walk_{m} *)self;"
 
@@ -99,8 +105,7 @@ def walker_steps(m: str, step: str, leave: str, seen: str, methods: str = "") ->
         f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
         f"static void tt_py_finish_{m}(PyObject *self) {{ {own} tt_py_aside kept = tt_py_put_aside(); "
         f"{leave}tt_py_walked_{m}(w); tt_py_take_back(kept); }}",
-        f"static void tt_py_leave_{m}(PyObject *self) {{ tt_py_unseen(self); tt_py_finish_{m}(self); "
-        "tt_py_free(self); }",
+        deallocator(f"tt_py_leave_{m}", f"tt_py_finish_{m}(self);", bool(seen)),
         f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, {methods}"
         f"{collected if seen else ''}"
         f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",

@@ -214,3 +214,45 @@ def test_a_cycle_through_a_callable_is_collected(tmp_path: Path) -> None:
 
 def test_collecting_leaves_memory_clean(tmp_path: Path) -> None:
     assert sanitized_lines(MODULE, CALLER, tmp_path)[-1] == "False [1, 2]"
+
+
+CHAIN = """from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+
+@dataclass
+class Slot:
+    f: Callable[[int], int]
+
+    def __call__(self, n: int) -> int:
+        return self.f(n)
+
+
+def steps(f: Callable[[int], int]) -> Iterator[int]:
+    yield f(1)
+"""
+CHAIN_CALLER = """
+import mod
+
+
+class Held:
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __call__(self, n):
+        return n
+
+
+for make in (mod.Slot, lambda f: Held(mod.steps(f))):
+    s = abs
+    for _ in range(100_000):
+        s = make(s)
+    del s
+    print("freed")
+print(mod.Slot(mod.Slot(abs))(-3))
+"""
+
+
+def test_a_long_chain_of_objects_is_freed_without_deep_recursion(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CHAIN, CHAIN_CALLER)
+    assert got == want
