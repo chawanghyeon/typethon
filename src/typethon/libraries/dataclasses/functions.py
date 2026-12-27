@@ -82,8 +82,7 @@ def field_items(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> list[as
     inherited = None if base is None else field_items(base, classes)
     if inherited is None:
         return None
-    names = {tree_text(i.target) for i in own}
-    return [*(i for i in inherited if tree_text(i.target) not in names), *own]
+    return list({tree_text(i.target): i for i in [*inherited, *own]}.values())
 
 
 def simple(annotation: ast.expr, enums: set[str]) -> bool:
