@@ -269,7 +269,7 @@ class Summaries:
             (body, node)
             for body in bodies
             for node in nodes(body)
-            if isinstance(node, Call) and node.callee is Intrinsic.SPAWN
+            if isinstance(node, Call) and node.callee in (Intrinsic.SPAWN, Intrinsic.PREPARE)
         ]
         given = [body.locals[local].ty for body, node in spawns for local in places_in(node.args)]
         closed_later = {name for name, func in self.prog.funcs.items() if isinstance(func.ret, AsyncIterT)}

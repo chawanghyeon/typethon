@@ -60,12 +60,20 @@ def sleep(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return SLEEP
 
 
-def create_task(site: Site, e: ast.Call, expected: Type | None) -> Type:
+def task_of(site: Site, e: ast.Call, what: str, intrinsic: str) -> Type:
     no_keywords(e)
-    site.arity(e, site.arguments.get(e, e.args), 1, "`asyncio.create_task`")
-    (result,) = site.spawned(e, "`asyncio.create_task`")
-    site.intrinsic(e, "spawn")
+    site.arity(e, site.arguments.get(e, e.args), 1, what)
+    (result,) = site.spawned(e, what)
+    site.intrinsic(e, intrinsic)
     return TaskT(NONE if result == NONE else result)
+
+
+def create_task(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    return task_of(site, e, "`asyncio.create_task`", "spawn")
+
+
+def prepared(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    return task_of(site, e, "`asyncio.gather`", "prepare")
 
 
 def gather(site: Site, e: ast.Call, expected: Type | None) -> Type:
@@ -124,6 +132,7 @@ CALLS = {
     "asyncio.run": run,
     "asyncio.sleep": sleep,
     "asyncio.create_task": create_task,
+    "asyncio.$prepared": prepared,
     "asyncio.gather": gather,
     "asyncio.wait_for": wait_for,
 }

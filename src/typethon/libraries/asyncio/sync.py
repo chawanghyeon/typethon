@@ -35,6 +35,7 @@ RENAMED = {
     "AbstractEventLoop": LOOP,
 }
 BUILTIN_ERRORS = ("CancelledError", "TimeoutError")
+PREPARED = "$prepared"
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
 FOREVER, CHECKED = "$forever", "$bounded"
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
@@ -63,7 +64,7 @@ class Rewriter(StreamForms):
         if isinstance(star, ast.Starred) and isinstance(star.value, ast.ListComp):
             made = star.value
             if isinstance(made.elt, ast.Call):
-                create = part_of(module_named(MODULE, made.elt), "create_task", made.elt)
+                create = part_of(module_named(MODULE, made.elt), PREPARED, made.elt)
                 made.elt = placed(ast.Call(create, [made.elt], []), made.elt)
         return node
 

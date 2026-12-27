@@ -18,7 +18,7 @@ typedef struct tt_handle tt_handle;
 struct tt_handle {
     tt_task task;
     int32_t refs;
-    bool claimed, listed;
+    bool claimed, listed, prepared;
     void *result;
     void (*drop)(void *);
     tt_handle *prev, *next;
@@ -69,7 +69,8 @@ static void tt_handle_free(tt_handle *h) {
 }
 
 static void tt_handle_settle(tt_handle *h) {
-    if (h->refs == 0 && tt_task_finished(&h->task) && !h->task.running) tt_handle_free(h);
+    if (h->refs > 0 || (!h->prepared && (!tt_task_finished(&h->task) || h->task.running))) return;
+    tt_handle_free(h);
 }
 
 static void tt_handles_sweep(void) {
@@ -102,7 +103,7 @@ static tt_handle *tt_handle_new(size_t size, bool (*poll)(void *, tt_task *), vo
     if (tt_handle_count >= tt_handle_limit) tt_handles_sweep();
     tt_handle *h = tt_alloc((size_t)tt_size(sizeof(tt_handle), 1, (int64_t)size));
     h->refs = 1;
-    h->claimed = false;
+    h->claimed = h->prepared = false;
     h->listed = true;
     h->result = NULL;
     h->drop = drop;
@@ -187,6 +188,17 @@ static tt_Task tt_spawn_Acall(tt_Acall h) {
     return h;
 }
 
+static tt_Task tt_prepare_Acall(tt_Acall h) {
+    h->prepared = true;
+    return h;
+}
+
+static void tt_handle_start(tt_handle *h) {
+    if (!h->prepared) return;
+    h->prepared = false;
+    tt_task_spawn(&h->task);
+}
+
 static tt_Asleep tt_sleep_new(double seconds, int line) {
     tt_Asleep s;
     if (TT_PYTHON >= 313 && isnan(seconds)) tt_raise(TT_VALUE_ERROR, "Invalid delay: NaN (not a number)", line);
@@ -235,6 +247,7 @@ static tt_Agather tt_gather_new(tt_Task *handles, int64_t n) {
     a.tasks = tt_alloc((size_t)tt_size(0, n, sizeof(tt_task *)));
     a.n = n;
     for (int64_t i = 0; i < n; i++) {
+        tt_handle_start(handles[i]);
         a.jobs[i] = handles[i];
         a.tasks[i] = &handles[i]->task;
     }

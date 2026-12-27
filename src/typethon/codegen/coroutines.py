@@ -48,7 +48,8 @@ def box_prototypes(t: CoroT) -> list[str]:
 
 def spawn_prototypes(t: CoroT) -> list[str]:
     m = mangle(t)
-    return [f"static tt_handle *tt_new_{m}({ctype(t)} f)", f"static tt_Task tt_spawn_{m}({ctype(t)} f)"]
+    makers = ("tt_handle *tt_new", "tt_Task tt_spawn", "tt_Task tt_prepare")
+    return [f"static {made}_{m}({ctype(t)} f)" for made in makers]
 
 
 def struct_def(name: str, fields: list[str]) -> str:
@@ -141,12 +142,13 @@ def box_functions(t: CoroT) -> list[str]:
 
 def spawn_functions(t: CoroT, result: Type) -> list[str]:
     m, c = mangle(t), ctype(t)
-    made, spawned = spawn_prototypes(t)
+    made, spawned, prepared = spawn_prototypes(t)
     target = "" if result == NONE else f" h->result = &(({c} *)h->frame)->_0;"
     return [
         f"{made} {{ tt_handle *h = tt_handle_new(sizeof({c}), {ASYNC_MARK}{m}, tt_drop_{m}); "
         f"memcpy(h->frame, &f, sizeof({c}));{target} return h; }}",
         f"{spawned} {{ tt_handle *h = tt_new_{m}(f); tt_task_spawn(&h->task); return h; }}",
+        f"{prepared} {{ return tt_prepare_Acall(tt_new_{m}(f)); }}",
     ]
 
 
@@ -227,6 +229,7 @@ def gather_of(types: list[Type], args: list[str], line: int) -> str:
 ASYNC_INTRINSICS: dict[Intrinsic, str | Callable[[list[Type], list[str], int], str]] = {
     Intrinsic.SLEEP_OF: sleep_of,
     Intrinsic.SPAWN: "tt_spawn_{m}({0})",
+    Intrinsic.PREPARE: "tt_prepare_{m}({0})",
     Intrinsic.RUN_LOOP: "tt_run_{m}({0})",
     Intrinsic.GATHER_OF: gather_of,
     Intrinsic.GATHER_LIST: "tt_gather_copy(({0})->data, ({0})->len)",

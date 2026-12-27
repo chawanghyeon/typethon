@@ -71,7 +71,7 @@ def gather_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
         t = b.prog.types[a]
         assert isinstance(t, CoroT)
         handle = b.temp(TaskT(t.result), a)
-        b.emit_call(Intrinsic.SPAWN, [value_of(b, a)], Place(handle), None, span_of(a))
+        b.emit_call(Intrinsic.PREPARE, [value_of(b, a)], Place(handle), None, span_of(a))
         b.scope.append(handle)
         handles.append(moved(Place(handle), TaskT(t.result)))
     b.emit_call(Intrinsic.GATHER_OF, handles, dest, None, span_of(e))

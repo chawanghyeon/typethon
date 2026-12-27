@@ -398,6 +398,7 @@ class Intrinsic(Enum):
     FILE_TRUNCATE_TO = "file_truncate_to"
     SLEEP_OF = "sleep_of"
     SPAWN = "spawn"
+    PREPARE = "prepare"
     RUN_LOOP = "run_loop"
     GATHER_OF = "gather_of"
     GATHER_LIST = "gather_list"
@@ -901,8 +902,7 @@ class Program:
         }
         cyclic: set[str] = set()
         for name in graph:
-            seen: set[str] = set()
-            todo = list(graph[name])
+            seen, todo = set[str](), list(graph[name])
             while todo:
                 at = todo.pop()
                 if at not in seen:
