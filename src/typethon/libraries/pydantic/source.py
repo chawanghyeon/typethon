@@ -696,7 +696,7 @@ def method_functions(
     if used & {"model_copy", "copy"}:
         decl.shares = tuple(f.name for f in decl.fields if shares(f, mutated))
     if "model_copy" in used:
-        texts.append("def model_copy(self, *, deep: bool = False) -> Self:\n    return copy.deepcopy(self)")
+        texts.append(MODEL_COPY)
     for i, f in enumerate(decl.fields):
         if f.name in updates:
             value = parameter_type(f.annotation, UNCHANGING)
@@ -737,6 +737,10 @@ EXTRA_PARAMS = "    round_trip: bool = False,\n    exclude_computed_fields: bool
 PYTHON_FLAG = """    if mode == "python":
         flags += 16
 """
+MODEL_COPY = """def model_copy(self, *, deep: bool = False) -> Self:
+    if deep:
+        return copy.deepcopy(self)
+    return ttw__native_copy(self)"""
 DUMP_JSON = (
     """def model_dump_json(
     self,

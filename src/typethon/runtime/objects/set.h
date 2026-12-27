@@ -154,7 +154,15 @@ static $ct tt_clone_$m($ct *o) {
     }
     return s;
 }
-static $ct tt_copy_$m($ct *o) { return $copied; }
+static $ct tt_rebuilt_$m($ct *o) {
+    $ct s = {0};
+    TT_EACH_LIVE(o, j) {
+        $e *k = &o->keys.data[j];
+        tt_add_$m(&s, $own);
+    }
+    return s;
+}
+static $ct tt_copy_$m($ct *o) { return tt_rebuilds_sets ? tt_rebuilt_$m(o) : $copied; }
 static void tt_pour_$m($ct *s, $lt *o, const bool *gone, int64_t used) {
     if (used) tt_sroom_$m(s, used);
     for (int64_t j = 0; j < o->len; j++) {
@@ -188,16 +196,9 @@ static void tt_sprune_$m($ct *s) {
 }
 
 //// frozen rebuilt
-static $ct tt_looped_$m($ct *o) {
-    $ct r = {0};
-    TT_EACH_LIVE(o, j) {
-        $e *k = &o->keys.data[j];
-        tt_add_$m(&r, $own);
-    }
-    return r;
-}
+static $ct tt_looped_$m($ct *o) { return tt_rebuilt_$m(o); }
 static $ct tt_frozen_$m($ct *o) {
-    $ct r = tt_looped_$m(o);
+    $ct r = tt_rebuilt_$m(o);
     $ct s = tt_merged_$m(&r);
     tt_drop_$m(&r);
     return s;

@@ -690,7 +690,7 @@ class FuncEmitter:
             value = f"tt_box_{mangle(ty)}({value})"
         self.emit(f"{text} = {value};")
 
-    def deep_copy(self, term: Call, types: list[Type], args: list[str]) -> None:
+    def object_copy(self, term: Call, types: list[Type], args: list[str]) -> None:
         value = call_value(Intrinsic.COPY, types, args, term.span.line)
         if not self.finalized(types[0]):
             self.finish(term, value)
@@ -698,6 +698,11 @@ class FuncEmitter:
         self.emit("tt_copies_objects = true;")
         self.finish(term, value)
         self.emit("tt_copies_objects = false;")
+
+    def deep_copy(self, term: Call, types: list[Type], args: list[str]) -> None:
+        self.emit("tt_rebuilds_sets = true;")
+        self.object_copy(term, types, args)
+        self.emit("tt_rebuilds_sets = false;")
 
     def shown_by_user(self, t: Type) -> bool:
         return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
@@ -733,6 +738,7 @@ STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,
     Intrinsic.SWAP: FuncEmitter.swap,
     Intrinsic.DEEPCOPY: FuncEmitter.deep_copy,
+    Intrinsic.SHALLOW_COPY: FuncEmitter.object_copy,
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
 }

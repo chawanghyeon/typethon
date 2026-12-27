@@ -282,7 +282,7 @@ def loop_element(cx: FnCtxt, s: ast.For) -> tuple[Kind, Type]:
 def fresh_list(cx: FnCtxt, it: ast.expr) -> bool:
     if type(cx.types.get(it)) not in (ListT, VarTupleT):
         return False
-    if it in cx.opened_reads or cx.calls.get(it) is Intrinsic.DEEPCOPY:
+    if it in cx.opened_reads or cx.calls.get(it) in (Intrinsic.DEEPCOPY, Intrinsic.SHALLOW_COPY):
         return True
     if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
         return it not in cx.comprehensions or cx.comprehensions[it][0] not in cx.lent_gathers

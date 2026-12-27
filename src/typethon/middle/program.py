@@ -236,6 +236,7 @@ class Intrinsic(Enum):
     VALUE_EQ = "value_eq"
     COPY = "copy"
     DEEPCOPY = "deepcopy"
+    SHALLOW_COPY = "shallow_copy"
     GET = "get"
     DICT_GET = "dict_get"
     DICT_POP = "dict_pop"

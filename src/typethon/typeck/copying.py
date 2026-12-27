@@ -53,7 +53,7 @@ def copied(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         require_unshared(e, t, shallow_items(cx, t))
     if t == JSONV:
         return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "$own_copy", [e.args[0]], t)[0]))
-    cx.calls[e] = Intrinsic.DEEPCOPY
+    cx.calls[e] = Intrinsic.DEEPCOPY if f.attr == "deepcopy" and f.lineno > 0 else Intrinsic.SHALLOW_COPY
     return t
 
 
