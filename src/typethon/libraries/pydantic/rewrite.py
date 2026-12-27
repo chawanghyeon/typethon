@@ -77,6 +77,7 @@ from typethon.libraries.pydantic.source import (
     method_functions,
     needs_given,
     number_patterns,
+    order_keywords,
     validated,
 )
 from typethon.libraries.pydantic.specs import takes_spec, with_spec
@@ -662,6 +663,7 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
         message = "`**` cannot unpack into a model, whose fields have their own types"
         raise error_at(next(kw.value for kw in node.keywords if kw.arg is None), Code.UNSUPPORTED_SYNTAX, message)
     check_tagged(node, decl)
+    order = order_keywords(decl, node)
     split_extras(node, decl)
     for kw in [kw for kw in node.keywords if kw.arg != RAW]:
         if kw.arg == EXTRA_FIELD and allows(decl):
@@ -669,6 +671,7 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
         target = keyed_field(decl, kw)
         node.keywords += key_keywords(decl, target, kw)
         kw.arg, kw.value = target.name, field_argument(kw.value, decl, target) or fitted(kw.value, target)
+    node.keywords += order
     fill_defaults(node, decl)
 
 

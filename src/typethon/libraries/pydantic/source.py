@@ -10,7 +10,7 @@ from typethon.libraries.json.crossing import HANDLERS, flag_of, flag_words, pyda
 from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.details import NATIVES as DETAILS
 from typethon.libraries.pydantic.details import caught_context, error_context, item_loc, reason_context
-from typethon.libraries.pydantic.extra import allows, extra_parameter, extra_store
+from typethon.libraries.pydantic.extra import EXTRA_FIELD, allows, extra_parameter, extra_store
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
     DATACLASS_MODEL,
@@ -85,6 +85,7 @@ CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
 GIVEN = "$model_given"
 KEY = "$model_key_"
+ORDER = "$model_order"
 FILL_FIELD, FILL_GIVEN = "$model_with_", "$model_updated"
 NATIVES = {
     "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
@@ -368,6 +369,13 @@ def key_keywords(decl: ModelDecl, f: FieldDecl, kw: ast.keyword) -> list[ast.key
     return [placed(ast.keyword(KEY + f.name, placed(ast.Constant(kw.arg), kw)), kw)]
 
 
+def order_keywords(decl: ModelDecl, node: ast.Call) -> list[ast.keyword]:
+    if not decl.model_validators:
+        return []
+    names = ",".join(kw.arg for kw in node.keywords if kw.arg is not None and not kw.arg.startswith("$"))
+    return [placed(ast.keyword(ORDER, placed(ast.Constant(names), node)), node)]
+
+
 def key_parameters(decl: ModelDecl) -> list[str]:
     return [f"{KEY}{f.name}: str = {f.alias or f.name!r}" for f in decl.fields if f.keyed]
 
@@ -465,12 +473,15 @@ def noted_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
 
 
 def given_lines(decl: ModelDecl) -> list[str]:
-    lines = ["_shown: list[str] = []"]
+    lines = ["_shown: dict[str, str] = {}"]
     for i, f in enumerate(decl.fields):
         value = f"_given{i}" if changes(decl, f) else f"repr(self.{f.name})"
-        key = f"repr({KEY}{f.name}) + ': '" if f.keyed else repr(f"{f.alias or f.name!r}: ")
-        lines += [f"if {was_marked(GIVEN, i)}:", f"    _shown.append({key} + {value})"]
-    return lines
+        key = KEY + f.name if f.keyed else repr(f.alias or f.name)
+        lines += [f"if {was_marked(GIVEN, i)}:", f"    _shown[{key}] = repr({key}) + ': ' + {value}"]
+    if allows(decl):
+        lines.append(f"for _extra, _held in self.{EXTRA_FIELD}.items():")
+        lines.append("    _shown[_extra] = repr(_extra) + ': ' + repr(_held)")
+    return [*lines, f"_order: list[str] = [_key for _key in {ORDER}.split(',') if _key in _shown] or list(_shown)"]
 
 
 def was_marked(base: str, index: int) -> str:
@@ -494,7 +505,7 @@ def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
     handlers = []
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
-        shown = "'{' + ', '.join(_shown) + '}'"
+        shown = "'{' + ', '.join([_shown[_key] for _key in _order]) + '}'"
         context = caught_context(decl.detailed)
         call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict'{context})])"
         handlers.append("\n".join([f"except {exception} as _caught:", *indented([*given_lines(decl), call])]))
@@ -534,6 +545,7 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     listed += [extra_parameter()] if allows(decl) else []
     words = flag_words(GIVEN, len(decl.fields)) if needs_given(decl) else []
     given = [*(f"{word}: int = -1" for word in words), *key_parameters(decl)]
+    given += [f'{ORDER}: str = ""'] if decl.model_validators else []
     params = ", ".join([*listed, *given, *(["$model_raw: bool = False"] if raw else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
@@ -564,14 +576,22 @@ def unchecked(checks: list[ast.stmt], at: ast.AST) -> list[ast.stmt]:
 
 
 def shown_functions(decl: ModelDecl) -> list[str]:
-    names = [*(f.name for f in decl.fields if f.shown), *(c.name for c in decl.computed if c.shown)]
+    fields, computed = [f.name for f in decl.fields if f.shown], [c.name for c in decl.computed if c.shown]
+    dataclass = bool(vars(decl.node).get(DATACLASS_MODEL))
+
+    def with_extras(separator: str) -> str:
+        first, last = (", ".join(f"'{name}=' + repr(self.{name})" for name in names) for names in (fields, computed))
+        extras = f"*[_extra + '=' + repr(_held) for _extra, _held in self.{EXTRA_FIELD}.items()]"
+        return f"{separator!r}.join([{', '.join(part for part in (first, extras, last) if part)}])"
 
     def joined(separator: str) -> str:
-        parts = [f"{f'{separator if i else str()}{name}='!r} + repr(self.{name})" for i, name in enumerate(names)]
-        return " + ".join(parts) or "''"
+        if allows(decl) and not dataclass:
+            return with_extras(separator)
+        names = enumerate([*fields, *computed])
+        return " + ".join(f"{f'{separator if i else str()}{name}='!r} + repr(self.{name})" for i, name in names) or "''"
 
     title = "type(self).__name__" if decl.type_vars else repr(decl.name)
-    shown = "repr(self)" if vars(decl.node).get(DATACLASS_MODEL) else joined(" ")
+    shown = "repr(self)" if dataclass else joined(" ")
     return [
         f"def __str__(self) -> str:\n    return {shown}",
         f"def __repr__(self) -> str:\n    return {title} + '(' + {joined(', ')} + ')'",
