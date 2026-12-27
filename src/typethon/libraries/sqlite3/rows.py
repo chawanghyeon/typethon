@@ -1,12 +1,13 @@
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.values import live_entry, passed, variants
-from typethon.libraries.sqlite3.prelude import SQLITE
+from typethon.libraries.sqlite3.prelude import SQLITE, SQLITE_ANY
 from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (
     BOOL,
     BYTES,
     FLOAT,
     INT,
+    JSONV,
     STR,
     DictT,
     ListT,
@@ -14,6 +15,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    components,
     listed_item,
     parted,
     parts_of,
@@ -37,7 +39,16 @@ ITEMS: dict[Type, str] = {
     FLOAT: "tt_sq_put_float(&t, *({p}));",
     STR: "tt_sq_put_text(&t, {p}, TT_SQ_TEXT);",
     BYTES: "tt_sq_put_text(&t, {p}, TT_SQ_BLOB);",
+    JSONV: "tt_sq_put_any(&t, &({p})->f_$tree, line);",
 }
+
+
+def holds_any(t: Type) -> bool:
+    return t == JSONV or any(map(holds_any, components(t)))
+
+
+def headers_for(t: Type) -> tuple[str, ...]:
+    return (SQLITE, SQLITE_ANY) if holds_any(t) else (SQLITE,)
 
 
 def error_numbers(number: ErrorNumber) -> list[str]:
@@ -141,12 +152,12 @@ def pack_function(t: Type, many: bool) -> str:
 
 def pack(call: DerivedCall) -> CText:
     (t,) = call.types
-    return CText(f"tt_sq_pack_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, False),), (SQLITE,))
+    return CText(f"tt_sq_pack_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, False),), headers_for(t))
 
 
 def packs(call: DerivedCall) -> CText:
     (t,) = call.types
-    return CText(f"tt_sq_packs_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, True),), (SQLITE,))
+    return CText(f"tt_sq_packs_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, True),), headers_for(t))
 
 
 def one(call: DerivedCall) -> CText:

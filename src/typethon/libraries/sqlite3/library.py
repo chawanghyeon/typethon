@@ -1,8 +1,9 @@
 import ast
 
+from typethon.libraries.json.support import TREE
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
-from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NAMES, NATIVES, SQLITE, H
+from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NAMES, NATIVES, SQLITE, SQLITE_ANY, H
 from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.types import COPY_RAISES, ClassRules
 
@@ -27,7 +28,10 @@ SQLITE3 = Library(
     methods=calls.ROWS,
     prepare={method: calls.prepared(name) for method, name in calls.PREPARED.items()},
     type_headers={H: (SQLITE,)},
-    headers=(Header(SQLITE, link=("-lsqlite3",), before=rows.error_numbers),),
+    headers=(
+        Header(SQLITE, link=("-lsqlite3",), before=rows.error_numbers),
+        Header(SQLITE_ANY, needs=(SQLITE, TREE), late=True),
+    ),
     class_rules={
         CURSOR: ClassRules(lends=True, uncopied=COPY_RAISES),
         CONNECTION: ClassRules(uncopied=COPY_RAISES),

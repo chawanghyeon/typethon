@@ -10,6 +10,7 @@ from typethon.middle.types import (
     BYTES,
     FLOAT,
     INT,
+    JSONV,
     STR,
     DictT,
     ListT,
@@ -44,7 +45,7 @@ EXAMPLES = {
     ALL: "rows: list[tuple[int, str]] = cur.fetchall()",
     MANY: "rows: list[tuple[int, str]] = cur.fetchmany(10)",
 }
-BOUND = (INT, FLOAT, BOOL, STR, BYTES)
+BOUND = (INT, FLOAT, BOOL, STR, BYTES, JSONV)
 COLUMNS = (INT, FLOAT, STR, BYTES)
 
 

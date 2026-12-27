@@ -176,7 +176,7 @@ if __name__ == "__main__":
 ```
 
 No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come from a typed variable:
-`row: tuple[str, float | None] = ("ann", None)`.
+`row: tuple[str, float | None] = ("ann", None)`. Values of several types are a `list[Any]`, `tuple[Any, ...]` or `dict[str, Any]`.
 
 ## Programs
 

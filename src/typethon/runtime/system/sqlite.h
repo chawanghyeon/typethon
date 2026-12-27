@@ -1,7 +1,7 @@
 #include <limits.h>
 #include <sqlite3.h>
 
-enum { TT_SQ_INT = 1, TT_SQ_FLOAT, TT_SQ_TEXT, TT_SQ_BLOB, TT_SQ_NULL };
+enum { TT_SQ_INT = 1, TT_SQ_FLOAT, TT_SQ_TEXT, TT_SQ_BLOB, TT_SQ_NULL, TT_SQ_OTHER, TT_SQ_FAR };
 
 typedef struct {
     int64_t refs;
@@ -308,7 +308,7 @@ static tt_sq_arg *tt_sq_row(tt_sq_in *in, int64_t *count) {
         a->kind = (unsigned char)tt_sq_span(in, 1)[0];
         if (a->kind == TT_SQ_INT) a->n = tt_sq_int(in);
         if (a->kind == TT_SQ_FLOAT) memcpy(&a->f, tt_sq_span(in, (int64_t)sizeof a->f), sizeof a->f);
-        if (a->kind == TT_SQ_TEXT || a->kind == TT_SQ_BLOB) {
+        if (a->kind == TT_SQ_TEXT || a->kind == TT_SQ_BLOB || a->kind == TT_SQ_OTHER) {
             a->n = tt_sq_int(in);
             a->p = tt_sq_span(in, a->n);
         }
@@ -339,6 +339,13 @@ static tt_sq_arg *tt_sq_named(sqlite3_stmt *st, int i, tt_sq_arg *args, int64_t 
     return NULL;
 }
 
+static bool tt_sq_bindable(tt_sq_arg *a, int i, int line) {
+    const char *format = "Error binding parameter %d: type '%.*s' is not supported";
+    if (a->kind == TT_SQ_OTHER) tt_raise_said(TT_SQ_PROGRAMMINGERROR, line, format, i, (int)a->n, a->p);
+    if (a->kind == TT_SQ_FAR) tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to SQLite INTEGER", line);
+    return a->kind != TT_SQ_OTHER && a->kind != TT_SQ_FAR;
+}
+
 static bool tt_sq_bind_all(sqlite3 *db, sqlite3_stmt *st, tt_sq_arg *args, int64_t count, bool named, int line) {
     int need = sqlite3_bind_parameter_count(st);
     if (!named && count != need) {
@@ -347,7 +354,7 @@ static bool tt_sq_bind_all(sqlite3 *db, sqlite3_stmt *st, tt_sq_arg *args, int64
     }
     for (int i = 1; i <= need; i++) {
         tt_sq_arg *a = named ? tt_sq_named(st, i, args, count, line) : &args[i - 1];
-        if (!a) return false;
+        if (!a || !tt_sq_bindable(a, i, line)) return false;
         if (tt_sq_bind_one(st, i, a) == SQLITE_OK) continue;
         tt_sq_fail(db, line);
         return false;
@@ -522,7 +529,7 @@ static void tt_sq_put_text(tt_text *t, tt_str *s, int kind) {
 static void tt_sq_put_null(tt_text *t) { tt_sq_put_kind(t, TT_SQ_NULL); }
 
 static tt_bytes tt_sq_packed(tt_text *t) {
-    tt_bytes r = tt_bytes_new(t->ptr, (int64_t)t->len);
+    tt_bytes r = tt_bytes_new(t->ptr, tt_unwinding ? 0 : (int64_t)t->len);
     tt_free(t->ptr);
     return r;
 }

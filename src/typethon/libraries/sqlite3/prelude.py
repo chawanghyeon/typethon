@@ -2,7 +2,7 @@ from typethon.middle.limits import AS_SYSTEM, Waits
 from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Prim
 
-SQLITE = "system/sqlite.h"
+SQLITE, SQLITE_ANY = "system/sqlite.h", "system/sqlite_any.h"
 H = Prim("sqlite")
 SIGNATURES: Signatures = {
     "open": ((AS_SYSTEM, FLOAT, STR, BOOL, BOOL), Waits(H)),

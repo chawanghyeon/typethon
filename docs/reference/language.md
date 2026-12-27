@@ -1120,6 +1120,8 @@ if __name__ == "__main__":
 
 - A read without that type is `missing-annotation`. A column is an `int`, `float`, `str` or `bytes`, with `| None` where
   it may be NULL.
+- A parameter is an `int`, `float`, `bool`, `str`, `bytes` or `None`, or an `Any` that holds one: `params: list[Any] = [name, 3]`.
+  An `Any` that holds a list or a dict raises `sqlite3.ProgrammingError`, as in CPython.
 - Refused: `Row` and `row_factory`, `for row in cur` (write `fetchall()`), `description`, `create_function`, and a
   parameter that is a `Decimal` or an enum (pass its text or `.value`).
 - Read a cursor before `conn.close()`. An extension module cannot import `sqlite3`.
