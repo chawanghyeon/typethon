@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.dataclasses.functions import decorated
+from typethon.syntax.annotation_parts import named_base
 from typethon.syntax.astutil import source_at
 from typethon.syntax.expressions import named
 from typethon.syntax.import_forms import unfold_imports
@@ -24,11 +25,28 @@ def orders(d: ast.expr) -> bool:
     return isinstance(d, ast.Attribute) and d.attr == NAME and named(d.value, (MODULE,))
 
 
-def complete(node: ast.stmt) -> None:
-    if not isinstance(node, ast.ClassDef) or not any(map(orders, node.decorator_list)):
+def ordered(d: ast.expr) -> bool:
+    given = d.keywords if isinstance(d, ast.Call) else []
+    return any(kw.arg == "order" and isinstance(kw.value, ast.Constant) and kw.value.value is True for kw in given)
+
+
+def compared(node: ast.ClassDef) -> set[str]:
+    made = {"__eq__"} if decorated(node) else set[str]()
+    return made | set(members(node)) | ({"__lt__", *WRITTEN} if any(map(ordered, node.decorator_list)) else set())
+
+
+def complete_class(node: ast.stmt, known: dict[str, set[str]]) -> None:
+    if isinstance(node, ast.ClassDef):
+        above = set[str]().union(*(known.get(named_base(base) or "", set()) for base in node.bases))
+        complete(node, above)
+        known[node.name] = above | compared(node)
+
+
+def complete(node: ast.ClassDef, above: set[str]) -> None:
+    if not any(map(orders, node.decorator_list)):
         return
     node.decorator_list = [d for d in node.decorator_list if not orders(d)]
-    defined = members(node)
+    defined = above | set(members(node))
     if "__lt__" not in defined:
         raise error_at(
             node,
@@ -50,4 +68,5 @@ def complete(node: ast.stmt) -> None:
 
 def lower_total_ordering(tree: ast.Module, errors: Diagnostics) -> None:
     unfold_imports(tree, MODULE, (NAME,), errors)
-    check_items(tree, complete, errors)
+    known: dict[str, set[str]] = {}
+    check_items(tree, lambda node: complete_class(node, known), errors)
