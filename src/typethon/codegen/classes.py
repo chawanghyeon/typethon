@@ -6,7 +6,7 @@ from typethon.codegen.values import drop, owner_functions
 from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Func, Program
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, method_of, reaches_itself, runs_user_code
-from typethon.middle.types import BOOL, INT, ClassT, is_copy
+from typethon.middle.types import BOOL, INT, ClassRules, ClassT, is_copy
 
 
 def user_text(func: str) -> str:
@@ -89,6 +89,9 @@ def class_functions(prog: Program) -> list[str]:
         owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
+        number = prog.class_rules.get(name, ClassRules()).renumbered
+        if number:
+            copies = f"static int64_t made; r.f_{number} = -++made; {copies}"
         drops = f"(void)p; {finalizer(prog, name)}{drops}"
         if reaches_itself(prog.classes, name):
             m = mangle(t)

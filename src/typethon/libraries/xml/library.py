@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 from typethon.libraries.xml.forms import XmlForms, lower_elements, name_modules, wants_text
 from typethon.libraries.xml.holders import MODULE
 from typethon.middle.library import Library, Phase, Picked, Refusal, Stage, Variant, internal_name
-from typethon.middle.types import BYTES, ClassT, Type
+from typethon.middle.types import BYTES, ClassRules, ClassT, Type
 
 SHARED = "xml/definitions.py"
 SAX = "xml.sax.saxutils"
@@ -84,6 +84,7 @@ ELEMENT_TREE = Library(
         f"{ELEMENT}.findtext": (Variant(f"{ELEMENT}.$findtext_or", 1, "default"),),
         f"{TREE}.findtext": (Variant(f"{TREE}.$findtext_or", 1, "default"),),
     },
+    class_rules={ELEMENT: ClassRules(renumbered="$number")},
     forms=XmlForms,
     stages=(
         Stage(Phase.WRITTEN, lambda tree, given: name_modules(tree)),

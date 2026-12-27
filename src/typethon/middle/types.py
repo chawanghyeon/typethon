@@ -171,6 +171,7 @@ class ClassRules:
     reads_as: str = ""
     listed: str = ""
     outside: str = ""
+    renumbered: str = ""
 
 
 @dataclass(frozen=True)
