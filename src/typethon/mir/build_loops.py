@@ -119,11 +119,16 @@ def loop_source(b: BodyBuilder, s: ast.For) -> ast.expr:
     return b.prog.for_loops[s].source
 
 
-def position(b: BodyBuilder, s: ast.For, counter: Local, length: Callable[[], Operand]) -> Local:
+def one_less(b: BodyBuilder, s: ast.For, value: Operand) -> Local:
+    index = b.temp(INT, s.iter)
+    b.push(Assign(Place(index), BinaryOp("Sub", value, Constant(1, INT), s.lineno), span_of(s)))
+    return index
+
+
+def position(b: BodyBuilder, s: ast.For, counter: Local, length: Operand) -> Local:
     if not b.prog.for_loops[s].backward:
         return counter
-    index = b.temp(INT, s.iter)
-    b.push(Assign(Place(index), BinaryOp("Sub", length(), Constant(1, INT), s.lineno), span_of(s)))
+    index = one_less(b, s, length)
     b.push(Assign(Place(index), BinaryOp("Sub", Copy(Place(index)), Copy(Place(counter)), s.lineno), span_of(s)))
     return index
 
@@ -181,6 +186,24 @@ def counted_loop(
     loop_body(b, s, LoopHead(Copy(Place(below)), header, step), lambda: enter(counter))
 
 
+def entered_if(b: BodyBuilder, s: ast.For, flag: Local) -> BlockId:
+    inside, outside = b.new_block(), b.new_block()
+    b.terminate(SwitchInt(Copy(Place(flag)), inside, outside, span_of(s)))
+    b.current = inside
+    return outside
+
+
+def backward_loop(b: BodyBuilder, s: ast.For, length: Callable[[], Operand], enter: Callable[[Local], None]) -> None:
+    left, some, held = b.temp(INT, s.iter), b.temp(BOOL, s.iter), b.temp(BOOL, s.iter)
+    b.push(Assign(Place(left), Use(length()), span_of(s)))
+    header = b.enter_new_block()
+    b.push(Assign(Place(some), BinaryOp("Gt", Copy(Place(left)), Constant(0, INT), s.lineno), span_of(s)))
+    ended = entered_if(b, s, some)
+    b.push(Assign(Place(held), BinaryOp("LtE", Copy(Place(left)), length(), s.lineno), span_of(s)))
+    head = LoopHead(Copy(Place(held)), header, (left, Constant(-1, INT)), (ended,))
+    loop_body(b, s, head, lambda: enter(left))
+
+
 def stepped_range(b: BodyBuilder, s: ast.For, start: Operand, stop: Operand, step: Operand) -> None:
     assert isinstance(s.target, ast.Name)
     count = b.temp(INT, s.iter)
@@ -188,7 +211,7 @@ def stepped_range(b: BodyBuilder, s: ast.For, start: Operand, stop: Operand, ste
     target = var_place(b, s.target)
 
     def enter(k: Local) -> None:
-        at = position(b, s, k, lambda: Copy(Place(count)))
+        at = position(b, s, k, Copy(Place(count)))
         b.emit_call(Intrinsic.RANGE_AT, [start, step, Copy(Place(at))], target, None, span_of(s.target))
 
     counted_loop(b, s, Constant(0, INT), lambda: Copy(Place(count)), enter)
@@ -208,7 +231,7 @@ def item_at(b: BodyBuilder, s: ast.For, items: Local, counter: Local) -> Place:
         return loop_slot(b, items, counter, s.lineno)
     if items in b.gone:
         skip_unless(b, s, Intrinsic.DICT_LIVE, b.gone[items], counter)
-    index = position(b, s, counter, lambda: length_of(b, items, span_of(s)))
+    index = one_less(b, s, Copy(Place(counter))) if b.prog.for_loops[s].backward else counter
     return loop_slot(b, items, index, s.lineno)
 
 
@@ -233,10 +256,7 @@ def owning_loop(b: BodyBuilder, s: ast.For, run: Callable[[], None], owned: Call
 def skip_unless(b: BodyBuilder, s: ast.For, live: Intrinsic, entries: Local, counter: Local) -> None:
     flag = b.temp(BOOL, s.iter)
     b.emit_call(live, [Copy(Place(entries)), Copy(Place(counter))], Place(flag), None, span_of(s))
-    body, skip = b.new_block(), b.new_block()
-    b.terminate(SwitchInt(Copy(Place(flag)), body, skip, span_of(s)))
-    b.loops[-1].continues.append(skip)
-    b.current = body
+    b.loops[-1].continues.append(entered_if(b, s, flag))
 
 
 def next_char(b: BodyBuilder, target: ast.Name, text: Local, offset: Local, backward: bool = False) -> None:
@@ -463,7 +483,13 @@ def iterate(b: BodyBuilder, s: ast.For, sources: Sources, enter: Callable[[list[
             length = Copy(Place(shorter))
         return length
 
-    run = partial(counted_loop, b, s, Constant(0, INT), bound, lambda counter: enter(items, counter))
+    def step(counter: Local) -> None:
+        enter(items, counter)
+
+    if b.prog.for_loops[s].backward and b.prog.for_loops[s].kind is not LoopKind.STR:
+        run = partial(backward_loop, b, s, bound, step)
+    else:
+        run = partial(counted_loop, b, s, Constant(0, INT), bound, step)
     owning_loop(b, s, run, lambda: sources.owned)
 
 
