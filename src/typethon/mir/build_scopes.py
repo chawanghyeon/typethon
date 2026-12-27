@@ -50,6 +50,9 @@ def made_since(b: BodyBuilder, depth: int, made: Local, where: Span) -> Place:
 
 
 def end_statement(b: BodyBuilder, node: ast.AST) -> None:
+    after_source = b.sourced.pop(node, None)
+    if after_source is not None:
+        after_source()
     for local in released(b, b.scope):
         b.push(Drop(Place(local), span_of(node)))
     b.scope = []

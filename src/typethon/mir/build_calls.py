@@ -22,6 +22,7 @@ from typethon.middle.types import (
     NamedT,
     OptT,
     SetT,
+    is_copy,
 )
 from typethon.mir.body import (
     Aggregate,
@@ -33,7 +34,9 @@ from typethon.mir.body import (
     Delete,
     Drop,
     Field,
+    Local,
     Make,
+    Move,
     Operand,
     Place,
     Raise,
@@ -51,6 +54,8 @@ from typethon.mir.build_places import (
     hold_twins,
     holding_of,
     into,
+    is_global,
+    local_named,
     operand_of,
     read_type,
     shown_operand,
@@ -60,7 +65,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.calls import call_args
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import impure, named
 
 
 def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:
@@ -149,20 +154,59 @@ def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | N
     return True
 
 
-def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+def read_late(b: BodyBuilder, e: ast.expr) -> bool:
+    if isinstance(e, ast.Name):
+        return not is_copy(type_of(b, e)) and not is_global(b, local_named(b, e))
+    return isinstance(e, ast.Constant)
+
+
+def default_first(b: BodyBuilder, e: ast.Call) -> Operand | None:
+    return None if len(e.args) == 1 or read_late(b, e.args[1]) else value_of(b, e.args[1])
+
+
+def drop_unused(b: BodyBuilder, given: Operand | None, where: Span) -> None:
+    if isinstance(given, Move):
+        b.drop_owned(given.place.local, where)
+
+
+def default_into(b: BodyBuilder, e: ast.Call, given: Operand | None, dest: Place | None) -> None:
     where = span_of(e)
-    take: Callable[[], None] | None = None
-    if isinstance(e.args[0], ast.GeneratorExp):
-        item, more, take = first_found(b, e.args[0])
+    if dest is None:
+        drop_unused(b, given, where)
+    elif type_of(b, e.args[1]) == NONE:
+        b.push(Assign(dest, Aggregate(type_of(b, e), ()), where))
     else:
-        ref, held = iterator_ref(b, e.args[0], Kind.TEMP)
+        b.push(Assign(dest, Use(value_of(b, e.args[1]) if given is None else given), where))
+
+
+def first_or(
+    b: BodyBuilder, e: ast.Call, source: ast.GeneratorExp
+) -> tuple[Operand | None, Local, Local, Callable[[], None]]:
+    given: list[Operand | None] = []
+    if impure(source.generators[0].iter):
+        b.sourced[b.prog.comprehensions[source][1]] = lambda: given.append(default_first(b, e))
+    else:
+        given.append(default_first(b, e))
+    item, more, take = first_found(b, source)
+    return given[0], item, more, take
+
+
+def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    where, source = span_of(e), e.args[0]
+    take: Callable[[], None] | None = None
+    if isinstance(source, ast.GeneratorExp):
+        given, item, more, take = first_or(b, e, source)
+    else:
+        given = default_first(b, e) if isinstance(source, ast.Name) else None
+        ref, held = iterator_ref(b, source, Kind.TEMP)
         if held is not None:
             b.scope.append(held)
+            given = default_first(b, e)
         item, more = advance(b, ref, e, where)
     t, item_type = type_of(b, e), b.locals[item].ty
-    default = e.args[1:]
 
     def taken() -> None:
+        drop_unused(b, given, where)
         if take is not None:
             take()
         if dest is None:
@@ -174,13 +218,11 @@ def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
 
     def ended() -> None:
         b.push(Delete(Place(item), where))
-        if not default:
+        if len(e.args) == 1:
             b.emit_call(Raise("StopIteration"), [], None, None, where)
             b.dead_end()
-        elif dest is not None and type_of(b, default[0]) == NONE:
-            b.push(Assign(dest, Aggregate(t, ()), where))
-        elif dest is not None:
-            b.push(Assign(dest, Use(value_of(b, default[0])), where))
+        else:
+            default_into(b, e, given, dest)
 
     b.diamond(Copy(Place(more)), taken, ended, where)
 

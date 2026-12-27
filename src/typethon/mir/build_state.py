@@ -96,6 +96,7 @@ class BodyBuilder:
     gathered: list[Local] = field(default_factory=list)
     ended: Local | None = None
     delegated: set[ast.stmt] = field(default_factory=set)
+    sourced: dict[ast.AST, Callable[[], None]] = field(default_factory=dict)
 
     def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)
