@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
@@ -16,6 +17,7 @@ from typethon.syntax.names import plain_names
 from typethon.syntax.scopes import Shadowing
 from typethon.syntax.statements import assigned_names
 from typethon.syntax.walk import Transformer, walk
+from typethon.validate.class_shape import based_on, is_enum, is_record
 
 Nested = dict[tuple[str, str], str]
 
@@ -94,14 +96,24 @@ def read_through_objects(tree: ast.Module, found: Nested) -> None:
                 method.body = [reads.visit(s) for s in method.body]
 
 
-def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
+def holds_lifted(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.ClassDef):
+        return False
+    return is_enum(node) or is_record(node) or based_on(node, "Flag") or any(map(holds_lifted, node.body))
+
+
+def is_class(node: ast.stmt) -> bool:
+    return isinstance(node, ast.ClassDef)
+
+
+def hoist_nested_classes(tree: ast.Module, errors: Diagnostics, chosen: Callable[[ast.stmt], bool] = is_class) -> None:
     while True:
         found: Nested = {}
         taken = top_names(tree)
         body: list[ast.stmt] = []
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
-                nested = [item for item in node.body if isinstance(item, ast.ClassDef)]
+                nested = [item for item in node.body if isinstance(item, ast.ClassDef) and chosen(item)]
                 hoisted: list[ast.stmt] = []
                 for inner in nested:
                     with errors.within():
@@ -113,7 +125,7 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
                     continue
                 found |= {(node.name, inner.name): inner.name for inner in nested}
                 body += nested
-                node.body = [item for item in node.body if not isinstance(item, ast.ClassDef)]
+                node.body = [item for item in node.body if item not in nested]
                 node.body = node.body or [placed(ast.Pass(), node)]
             body.append(node)
         if not found:

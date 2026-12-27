@@ -1237,7 +1237,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | `validate/own_class.py` | `__eq__(self, other: object)` and `__ne__`: each `isinstance(other, C)` worked out as true, because typethon compares objects of one class, and the branches that never run taken out; and a `__ne__` that only negates `==`, which is left out | CPython `Objects/typeobject.c` |
 | `validate/special_methods.py` | what to write in place of each special method typethon does not have, and the three parameters of `__exit__`, also written `*args` | CPython data model |
 | `validate/spellings.py` | first of the package: forms with the same meaning written one way, so the later stages know one of them: `x.__class__` as `type(x)`, `super(C, self)` and, in a program without multiple inheritance, `Base.m(self)` as `super().m()`, `-1` as one constant, the keywords of a builtin such as `int(t, base=2)` by position, `str(b, encoding)` as `b.decode(encoding)`, `IOError` as `OSError`, and a target `[a, b]` as `(a, b)` | `rustc_ast_lowering` |
-| `validate/nested_classes.py` | before `validate/syntax.py`: each class or enum written in a class body moved before its outer class under its own name, and `Outer.Inner`, or `self.Inner` in a method of `Outer` or a subclass, read as `Inner` | CPython class namespaces |
+| `validate/nested_classes.py` | before `validate/syntax.py`: each class or enum written in a class body moved before its outer class under its own name, and `Outer.Inner`, or `self.Inner` in a method of `Outer` or a subclass, read as `Inner`; an enum, a `Flag` and a `NamedTuple`, with the classes around them, before `expand/flag_lower.py`, which reads only the classes of the top level | CPython class namespaces |
 
 ### `middle/`
 

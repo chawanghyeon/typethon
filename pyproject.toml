@@ -1571,11 +1571,11 @@ layers = [
     "method_aliases",
     "exports",
     "spellings",
+    "nested_classes",
     "class_shape",
     "dataclass_shape",
     "own_class",
     "special_methods",
-    "nested_classes",
 ]
 
 [[tool.importlinter.contracts]]

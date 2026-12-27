@@ -80,6 +80,7 @@ from typethon.typeck.check import check_types
 from typethon.validate.class_shape import drop_object_bases
 from typethon.validate.exports import declares_exports
 from typethon.validate.function_rules import check_function_rules, check_global_order
+from typethon.validate.nested_classes import hoist_nested_classes, holds_lifted
 from typethon.validate.syntax import validate
 
 STACK_BYTES = 1 << 30
@@ -146,6 +147,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     LIBRARIES.run(Phase.DECORATED, tree, given)
     include_library(tree, errors, LIBRARIES, given.executable)
     LIBRARIES.run(Phase.INCLUDED, tree, given)
+    hoist_nested_classes(tree, errors, holds_lifted)
     lower_flags(tree, errors)
     LIBRARIES.run(Phase.FLAGS, tree, given)
     lower_enums(tree, errors)
