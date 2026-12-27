@@ -255,18 +255,9 @@ static int64_t tt_v_unscore(const char *t, int64_t m, char *buf) {
     return w;
 }
 
-static int64_t tt_v_trim(const char **s, int64_t n) {
-    while (n > 0 && tt_v_space(**s)) {
-        (*s)++;
-        n--;
-    }
-    while (n > 0 && tt_v_space((*s)[n - 1])) n--;
-    return n;
-}
-
 static int tt_v_int_clean(const char *s, int64_t n, int64_t *out) {
     const char *u = s;
-    int64_t k = tt_v_trim(&u, n);
+    int64_t k = tt_trim_white(&u, n);
     bool neg = k > 0 && u[0] == '-';
     int64_t a = k > 0 && (u[0] == '+' || u[0] == '-');
     if (k > a && (u[a] == '-' || u[a] == '+')) return TT_PI_SYNTAX;
@@ -357,7 +348,7 @@ static bool tt_v_rust_float(const char *s, int64_t n, double *out) {
 
 static bool tt_v_text_float(const char *s, int64_t n, double *out) {
     const char *u = s;
-    int64_t k = tt_v_trim(&u, n);
+    int64_t k = tt_trim_white(&u, n);
     if (tt_v_rust_float(u, k, out)) return true;
     char *buf = tt_alloc((size_t)tt_size(1, n, 1));
     int64_t w = tt_v_unscore(s, n, buf);
@@ -593,7 +584,7 @@ static bool tt_v_chosen(const tt_json *node, tt_errors *e) {
 }
 
 static bool tt_v_strip(tt_str *v) {
-    tt_str kept = tt_str_strip(v, NULL, TT_BOTH);
+    tt_str kept = tt_trimmed(v, 0);
     tt_drop_str(v);
     *v = kept;
     return true;

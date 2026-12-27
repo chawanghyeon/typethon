@@ -89,6 +89,7 @@ FILL_FIELD, FILL_GIVEN = "$model_with_", "$model_updated"
 NATIVES = {
     "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
     "model_notes": (Native((), STR, "tt_model_notes", (MODELS,)),),
+    "model_trim": (Native((STR,), STR, "tt_trimmed"),),
     **DETAILS,
 }
 NOTES_APART = r"\x1d\x1e"
@@ -314,7 +315,7 @@ def strip_lines(f: FieldDecl) -> list[str]:
     core, optional = core_of(f.annotation)
     if kind_of(core) != "str":
         return []
-    line = f"self.{f.name} = self.{f.name}.strip()"
+    line = f"self.{f.name} = ttw__native_model_trim(self.{f.name})"
     return [f"if self.{f.name} is not None:", f"    {line}"] if optional else [line]
 
 

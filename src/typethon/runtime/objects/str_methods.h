@@ -52,6 +52,32 @@ static tt_str tt_str_strip(tt_str *s, tt_str *chars, tt_sides sides) {
     return tt_str_new(s->ptr + b, e - b);
 }
 
+static bool tt_white_space(uint32_t c) {
+    if (c < 0x80) return c == ' ' || (c >= '\t' && c <= '\r');
+    if (c >= 0x2000 && c <= 0x200A) return true;
+    return c == 0x85 || c == 0xA0 || c == 0x1680 || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+}
+
+static int64_t tt_trim_white(const char **s, int64_t n) {
+    tt_str held = tt_str_view(*s, n);
+    int64_t b = 0, w;
+    while (b < n && tt_white_space(tt_char_at(&held, b, &w))) b += w;
+    while (n > b) {
+        int64_t k = tt_char_before(&held, n, b);
+        if (!tt_white_space(tt_utf8_decode(held.ptr + k, n - k))) break;
+        n = k;
+    }
+    *s += b;
+    return n - b;
+}
+
+static tt_str tt_trimmed(tt_str *s, int line) {
+    (void)line;
+    const char *kept = s->ptr;
+    int64_t n = tt_trim_white(&kept, s->len);
+    return tt_str_new(kept, n);
+}
+
 static bool tt_str_isascii(tt_str *s) { return s->len == s->chars; }
 
 static int64_t tt_str_tabs(tt_str *s, int64_t tabsize, char *out, int64_t *chars) {
