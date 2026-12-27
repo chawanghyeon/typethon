@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only, span_of
-from typethon.lowering.async_loops import lower_async_loops
+from typethon.lowering.async_loops import lower_async_loops, rebound_in
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
 from typethon.lowering.class_attributes import AttributeReads, lower_class_attributes
@@ -159,7 +159,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     JoinedLoops(fresh, lowered.taken, scope.reads).rewrite(func)
     NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
-    lower_async_loops(func, fresh)
+    lower_async_loops(func, scope.rebound, fresh)
     lower_files(func, scope.sys_imported, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.reads).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
@@ -269,6 +269,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
         managers,
         "sys" in module.imported,
         rewrites,
+        rebound_in([*functions, *managers.inlined.values()], reads.getters),
     )
     for name, func in named_functions(module):
         with errors.within(func):

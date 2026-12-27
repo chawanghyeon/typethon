@@ -1,14 +1,17 @@
 import ast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.function_names import ASYNC_SOURCE
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import called_name
+from typethon.syntax.names import is_store, stored_attributes
 from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded
 from typethon.syntax.statements import is_block, replaced_in
 from typethon.syntax.walk import Transformer, children, walk
+from typethon.validate.function_rules import declared_global
 
 Comp = ast.ListComp | ast.SetComp | ast.DictComp
 IN_ORDER = (ast.Call, ast.keyword, ast.Attribute, ast.Subscript, ast.BinOp, ast.List, ast.Tuple, ast.Await)
@@ -69,14 +72,17 @@ def plain(e: ast.AST) -> bool:
     return isinstance(e, ast.Name | ast.Constant) or (isinstance(e, ast.Attribute) and plain(e.value))
 
 
-def first_evaluated(e: ast.AST) -> Comp | None:
+def first_evaluated(e: ast.AST, before: list[ast.expr]) -> Comp | None:
     if isinstance(e, Comp) and is_async_comprehension(e):
         return e
     if not isinstance(e, IN_ORDER):
         return None
-    parts = [part for part in children(e) if isinstance(part, ast.expr | ast.keyword)]
-    first = next((part for part in parts if not plain(part)), None)
-    return None if first is None else first_evaluated(first)
+    for part in children(e):
+        if isinstance(part, ast.keyword) or (isinstance(part, ast.expr) and not plain(part)):
+            return first_evaluated(part, before)
+        if isinstance(part, ast.expr) and not (isinstance(e, ast.Call) and part is e.func):
+            before.append(part)
+    return None
 
 
 def leaves(block: list[ast.stmt], ends: Exits) -> bool:
@@ -112,8 +118,29 @@ def keeps_source(body: list[ast.stmt], name: str) -> None:
             raise error_at(n, Code.INVALID_ASSIGNMENT, message, fix)
 
 
+@dataclass(frozen=True)
+class Rebound:
+    names: set[str]
+    fields: set[str]
+    getters: Container[str]
+
+    def holds(self, n: ast.AST) -> bool:
+        if isinstance(n, ast.Attribute):
+            return n.attr in self.fields or n.attr in self.getters
+        return isinstance(n, ast.Name) and n.id in self.names
+
+    def reads(self, e: ast.expr) -> bool:
+        return any(map(self.holds, walk(e)))
+
+
+def rebound_in(functions: list[ast.FunctionDef], getters: Container[str]) -> Rebound:
+    stored = {n.id for f in functions for n in walk(f) if is_store(n) and n.id in declared_global(f)}
+    return Rebound(stored, {a.attr for f in functions for a in stored_attributes(f)}, getters)
+
+
 class AsyncLoops(Transformer):
-    def __init__(self, fresh: Callable[[], str]) -> None:
+    def __init__(self, rebound: Rebound, fresh: Callable[[], str]) -> None:
+        self.rebound = rebound
         self.fresh = fresh
 
     def visit_AsyncFor(self, node: ast.AsyncFor) -> list[ast.stmt]:
@@ -142,7 +169,13 @@ class AsyncLoops(Transformer):
     def hoisted(self, node: ast.Assign | ast.AnnAssign | ast.Return | ast.Expr) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
         out: list[ast.stmt] = []
-        while (comp := None if node.value is None else first_evaluated(node.value)) is not None:
+        before: list[ast.expr] = []
+        while node.value is not None and (comp := first_evaluated(node.value, before)) is not None:
+            for e in filter(self.rebound.reads, before):
+                kept = f"$ab{self.fresh()}"
+                out.append(assigning(kept, e, e))
+                node.value = swapped(node.value, e, loaded(kept, e))
+            before.clear()
             name = f"$ac{self.fresh()}"
             steps = replaced_in([comprehension_steps(comp, name)], self)
             out += [assigning(name, empty_value(comp), comp), *steps]
@@ -155,8 +188,8 @@ class AsyncLoops(Transformer):
     visit_Expr = hoisted
 
 
-def lower_async_loops(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
-    AsyncLoops(fresh).generic_visit(func)
+def lower_async_loops(func: ast.FunctionDef, rebound: Rebound, fresh: Callable[[], str]) -> None:
+    AsyncLoops(rebound, fresh).generic_visit(func)
     for n in walk(func):
         if is_async_comprehension(n):
             raise error_at(

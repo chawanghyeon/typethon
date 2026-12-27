@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from typethon.lowering.async_loops import Rebound
 from typethon.lowering.closures import Lifted
 from typethon.lowering.contexts import Managers
 from typethon.lowering.inherit import Copies
@@ -22,6 +23,7 @@ class Scope:
     managers: Managers
     sys_imported: bool
     rewrites: list[FunctionRewrite]
+    rebound: Rebound
 
 
 @dataclass(frozen=True)
