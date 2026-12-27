@@ -316,7 +316,7 @@ static bool tt_dt_iso_to_ord(int64_t year, int64_t week, int64_t day, int64_t *o
     if (year < 1 || year > 9999 || week < 1 || week > 53 || day < 1 || day > 7) return false;
     if (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53) return false;
     *ord = tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1);
-    return *ord >= 1 && *ord <= TT_DT_MAXORD;
+    return true;
 }
 
 static bool tt_dt_parse_date(const char *s, int n, int64_t *y, int64_t *m, int64_t *d) {

@@ -455,7 +455,11 @@ static tt_N_date tt_dt_date_fromisocalendar(int64_t year, int64_t week, int64_t 
     else if (week < 1 || week > 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
     else if (day < 1 || day > 7) tt_dt_fail(TT_VALUE_ERROR, TT_PYTHON >= 314 ? "Invalid weekday: " : "Invalid day: ", day, " (range is [1, 7])", line);
     else if (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
-    else if (tt_dt_ord_ok(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1), line)) return tt_dt_date_of_ord(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1));
+    else {
+        int64_t y, m, d;
+        tt_dt_ord2ymd(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1), &y, &m, &d);
+        return tt_dt_date(y, m, d, line);
+    }
     return (tt_N_date){1, 1, 1};
 }
 
