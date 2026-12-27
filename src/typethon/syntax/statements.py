@@ -3,7 +3,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TypeGuard
 
-from typethon.syntax.astutil import relocated
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.calls import empty_table
 from typethon.syntax.names import plain_names
 from typethon.syntax.walk import Transformer
 
@@ -74,6 +75,18 @@ def paired(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr]]
     if any(isinstance(e, ast.Starred) for e in [*target.elts, *value.elts]):
         return None
     return list(zip(target.elts, value.elts, strict=True))
+
+
+def late_value(target: ast.Tuple | ast.List, value: ast.expr | None, part: ast.expr) -> ast.expr | None:
+    if not isinstance(value, ast.Tuple) or len(value.elts) != len(target.elts):
+        return None
+    at = target.elts.index(part)
+    given = value.elts[at]
+    starred = any(isinstance(e, ast.Starred) for e in [*target.elts, *value.elts])
+    if starred or not (isinstance(given, ast.Constant | ast.Lambda) or empty_table(given)):
+        return None
+    value.elts[at] = placed(ast.Constant(0), given)
+    return given
 
 
 def after_imports(body: list[ast.stmt]) -> int:

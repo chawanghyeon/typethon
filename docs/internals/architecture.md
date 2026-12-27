@@ -1211,7 +1211,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | module | stage | modeled on |
 |---|---|---|
 | `validate/function_rules.py` | after `syntax.validate`: which functions may leave out the return annotation (`main` and `__init__` are given `-> None`, an extension module, a generator, a decorated, abstract or generic function keep the demand), and the `global NAME` statements of a function: checked, taken out and recorded for `resolve/resolve.py` | TypeScript return type inference, CPython `symtable` |
-| `validate/global_targets.py` | in `validate/function_rules.py`: a `global` name that a tuple, a `for` or a `with` assigns, given its value by a statement of its own after it | CPython `STORE_GLOBAL` |
+| `validate/global_targets.py` | in `validate/function_rules.py`: a `global` name that a tuple, a `for` or a `with` assigns, given its value by a statement of its own after it, as is each part behind it, so the parts are stored from left to right | CPython `STORE_GLOBAL` |
 | `validate/syntax.py` | the order a module is validated in, which statements may stand at the top level and what each declares | CPython `Python/ast.c` |
 | `validate/class_kinds.py` | what a top-level class is: an enum, an exception, a named tuple, a plain or a generic class, and the base it may have | CPython `Python/ast.c` |
 | `validate/type_names.py` | the names a module gives to types: aliases, `NewType` and `TypeVar`, which functions are generic, and the protocols bound to type variables | `rustc_hir_analysis::collect` |

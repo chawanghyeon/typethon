@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable, Container, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
@@ -13,10 +14,10 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import call_args, calls_builtin, empty_table, method_call, starred
 from typethon.syntax.comprehensions import items_written, stored_pair
 from typethon.syntax.expressions import bool_literal, impure, int_literal, named, string_literal
-from typethon.syntax.names import free_attribute, read_names, without_names
+from typethon.syntax.names import free_attribute, loaded_names, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, called_method, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension, parameter_names
-from typethon.syntax.statements import paired, unpack_iterator
+from typethon.syntax.statements import late_value, paired, unpack_iterator
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 from typethon.validate.class_shape import method_decorator, methods_of
@@ -200,26 +201,59 @@ def keyed_targets(target: ast.Tuple, value: ast.expr) -> list[tuple[ast.expr, as
 
 
 class NestedTargets(Transformer):
-    def __init__(self, fresh: Callable[[], str]) -> None:
+    def __init__(self, fresh: Callable[[], str], function: ast.AST) -> None:
         self.fresh = fresh
+        self.function = function
+        self.read = loaded_names(function)
+        self.guards = 0
 
-    def flat(self, target: ast.Tuple) -> tuple[ast.Tuple, list[tuple[str, ast.Tuple]]]:
+    def guarded(self, node: ast.stmt) -> ast.stmt:
+        self.guards += 1
+        self.generic_visit(node)
+        self.guards -= 1
+        return node
+
+    visit_Try = guarded
+    visit_TryStar = guarded
+    visit_With = guarded
+    visit_AsyncWith = guarded
+
+    @cached_property
+    def read_later(self) -> set[str]:
+        return {name for name in self.read if read_past_loops(name, self.function)}
+
+    def waits(self, part: ast.expr, before: set[str]) -> bool:
+        if isinstance(part, ast.Name):
+            return (part.id in before and part.id in self.read) or (self.guards > 0 and part.id in self.read_later)
+        return isinstance(part, ast.Attribute | ast.Subscript)
+
+    def flat(
+        self, target: ast.Tuple, kinds: tuple[type[ast.expr], ...] = ()
+    ) -> tuple[ast.Tuple, list[tuple[str, ast.expr]]]:
         parts: list[ast.expr] = []
-        inner: list[tuple[str, ast.Tuple]] = []
+        later: list[tuple[str, ast.expr]] = []
+        before: set[str] = set()
         for part in target.elts:
-            if isinstance(part, ast.Tuple):
+            if isinstance(part, ast.Tuple) or (later and isinstance(part, kinds) and self.waits(part, before)):
                 name = f"$n{self.fresh()}"
                 parts.append(store_name(name, part))
-                inner.append((name, part))
+                later.append((name, part))
             else:
                 parts.append(part)
-        return placed(ast.Tuple(parts, ast.Store()), target), inner
+            before |= read_names(part)
+        return placed(ast.Tuple(parts, ast.Store()), target), later
+
+    def store(self, name: str, part: ast.expr, given: ast.expr | None, node: ast.AST) -> list[ast.stmt]:
+        if isinstance(part, ast.Tuple):
+            return self.steps(part, loaded(name, part), node)
+        return [placed(ast.Assign([part], given or loaded(name, part)), part)]
 
     def steps(self, target: ast.Tuple, value: ast.expr, node: ast.AST) -> list[ast.stmt]:
-        flat, inner = self.flat(target)
+        flat, later = self.flat(target, (ast.Name, ast.Attribute, ast.Subscript))
+        given = {part: late_value(target, value, part) for _, part in later if not isinstance(part, ast.Tuple)}
         out: list[ast.stmt] = [placed(ast.Assign([flat], value), node)]
-        for name, part in inner:
-            out += self.steps(part, loaded(name, part), node)
+        for name, part in later:
+            out += self.store(name, part, given.get(part), node)
         return out
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
@@ -250,8 +284,8 @@ class NestedTargets(Transformer):
         self.generic_visit(node)
         if not isinstance(node.target, ast.Tuple) or not has_nested(node.target):
             return node
-        flat, inner = self.flat(node.target)
-        unpacked = [step for name, part in inner for step in self.steps(part, loaded(name, part), node)]
+        flat, later = self.flat(node.target, (ast.Name,))
+        unpacked = [step for name, part in later for step in self.store(name, part, None, node)]
         node.target, node.body = flat, [*unpacked, *node.body]
         return node
 
@@ -265,6 +299,7 @@ class NestedTargets(Transformer):
             if isinstance(g.target, ast.Tuple) and has_nested(g.target):
                 g.target, inner = self.flat(g.target)
                 for name, part in inner:
+                    assert isinstance(part, ast.Tuple)
                     names |= item_names(part, loaded(name, part))
                     g.ifs = [*part_counts(part, loaded(name, part)), *g.ifs]
             g.ifs = [Replaced(names).visit(c) for c in g.ifs]
@@ -319,6 +354,11 @@ def bound_apart(name: str, function: ast.AST) -> set[ast.AST]:
     held = [n for n in makers if any(mentions(name, [g.target]) for g in n.generators)]
     before = [*(n.iter for n in loops), *(n.generators[0].iter for n in held)]
     return mentions(name, [*loops, *lambdas, *held]) - mentions(name, before)
+
+
+def read_past_loops(name: str, function: ast.AST) -> bool:
+    reads = mentions(name, [function]) - bound_apart(name, function)
+    return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) for n in reads)
 
 
 class ItemReads(Transformer):
