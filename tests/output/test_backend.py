@@ -359,6 +359,7 @@ def test_a_module_typethon_rejects_prints_each_error_with_its_file_and_source_li
         "   |\n"
         "13 |         t += item.count\n"
         "   |         ^^^^^^^^^^^^^^^\n"
+        "   = help: `+` joins two texts; write the number as one: `str(item.count)`\n"
         "\n"
         "1 error\n"
     )

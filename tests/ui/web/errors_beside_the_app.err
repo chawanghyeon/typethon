@@ -10,6 +10,7 @@ error[unsupported-operator]: unsupported operand types int and str
    |
 31 |     return {name: n + "1"}
    |                   ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(n)`
 
 error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
   --> errors_beside_the_app.py:39:11
@@ -30,6 +31,7 @@ error[unsupported-operator]: unsupported operand types int and str
    |
 50 |         return n + "1"
    |                ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(n)`
 
 error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
   --> errors_beside_the_app.py:56:5

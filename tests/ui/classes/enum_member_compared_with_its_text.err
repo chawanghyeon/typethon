@@ -1,0 +1,8 @@
+error[unsupported-operator]: cannot compare Status with str
+  --> enum_member_compared_with_its_text.py:10:8
+   |
+10 |     if status == "open":
+   |        ^^^^^^^^^^^^^^^^
+   = help: compare the value of the member: `status.value` (unsafe fix)
+
+1 error

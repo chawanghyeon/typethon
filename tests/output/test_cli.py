@@ -41,7 +41,11 @@ def test_json_lists_each_error_with_columns_counted_in_characters(
             "start": {"line": 2, "column": 16},
             "end": {"line": 2, "column": 23},
             "notes": [],
-            "fix": None,
+            "fix": {
+                "message": "`+` joins two texts; write the number as one: `str(1)`",
+                "applicability": "display",
+                "edits": [],
+            },
         }
     ]
 

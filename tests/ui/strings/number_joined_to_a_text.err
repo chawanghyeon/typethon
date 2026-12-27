@@ -1,0 +1,22 @@
+error[unsupported-operator]: unsupported operand types str and int
+ --> number_joined_to_a_text.py:2:12
+  |
+2 |     return name + " won " + wins + " of " + str(wins + losses)
+  |            ^^^^^^^^^^^^^^^^^^^^^
+  = help: `+` joins two texts; write the number as one: `str(wins)`
+
+error[unsupported-operator]: unsupported operand types int and str
+ --> number_joined_to_a_text.py:6:12
+  |
+6 |     text = wins + " wins"
+  |            ^^^^^^^^^^^^^^
+  = help: `+` joins two texts; write the number as one: `str(wins)`
+
+error[unsupported-operator]: unsupported operand types str and float
+  --> number_joined_to_a_text.py:12:5
+   |
+12 |     text += share
+   |     ^^^^^^^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(share)`
+
+3 errors

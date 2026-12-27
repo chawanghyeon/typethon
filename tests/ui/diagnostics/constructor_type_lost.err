@@ -9,5 +9,6 @@ error[unsupported-operator]: unsupported operand types int and str
    |
 18 |     print(1 + "a")
    |           ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(1)`
 
 2 errors

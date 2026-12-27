@@ -17,6 +17,7 @@ error[unsupported-operator]: unsupported operand types int and str
    |
 26 |     return sum(sizes) + "a"
    |            ^^^^^^^^^^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(sum(sizes))`
 
 error[unresolved-attribute]: int has no fields
   --> unknown_annotations.py:33:11

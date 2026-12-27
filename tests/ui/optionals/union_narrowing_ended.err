@@ -3,5 +3,6 @@ error[unsupported-operator]: unsupported operand types str and int
   |
 4 |         return v + 1
   |                ^^^^^
+  = help: `+` joins two texts; write the number as one: `str(1)`
 
 1 error

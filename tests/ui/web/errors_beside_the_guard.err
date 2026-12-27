@@ -10,6 +10,7 @@ error[unsupported-operator]: unsupported operand types int and str
   |
 9 |     return {"n": n + "1"}
   |                  ^^^^^^^
+  = help: `+` joins two texts; write the number as one: `str(n)`
 
 error[invalid-entry-point]: the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served
   --> errors_beside_the_guard.py:17:5

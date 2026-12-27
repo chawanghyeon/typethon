@@ -21,6 +21,7 @@ error[unsupported-operator]: unsupported operand types int and str
    |
 39 |     print(apply(lambda n: n + "a", 1))
    |                           ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(n)`
 
 error[invalid-generic]: no argument says what `T` is
   --> generic_calls.py:47:17

@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Sequence
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -51,7 +52,7 @@ from typethon.syntax.calls import calls_builtin, empty_set, starred
 from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none, named
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import signed_literal
+from typethon.typeck.annotations import narrowed_fix, signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
@@ -157,8 +158,38 @@ def repeated(seq: Type, node: ast.AST) -> Type:
 def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
     t = joined(left, right, numbers)
     if t is None:
-        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, counted_fix(node, left, right))
+        fix = counted_fix(node, left, right) or number_as_text(node, left, right)
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, fix)
     return t
+
+
+def number_as_text(node: ast.AST, left: Type, right: Type) -> Fix | None:
+    if STR not in (left, right) or not {left, right} <= {STR, INT, FLOAT}:
+        return None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        number = node.right if left == STR else node.left
+    elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) and left == STR:
+        number = node.value
+    else:
+        return None
+    return help_only(f"`+` joins two texts; write the number as one: `str({source_text(number)})`")
+
+
+def compared_type(cx: FnCtxt, left: Type, right: Type, e: ast.Compare) -> Type:
+    t = joined(left, right, COMPARED)
+    if t is None:
+        message = f"cannot compare {show(left)} with {show(right)}"
+        raise error_at(e, Code.UNSUPPORTED_OPERATOR, message, member_value(cx, left, right, e))
+    return t
+
+
+def member_value(cx: FnCtxt, left: Type, right: Type, e: ast.Compare) -> Fix | None:
+    for side, t, other in ((e.left, left, right), (e.comparators[0], right, left)):
+        enum = cx.enums.get(t.name) if isinstance(t, EnumT) and len(e.ops) == 1 else None
+        if enum is not None and not enum.data and enum.value_type() == other:
+            fix = narrowed_fix(side, "{}.value")
+            return replace(fix, message=f"compare the value of the member: `{fix.edits[0].content}`")
+    return None
 
 
 def counted_fix(node: ast.AST, left: Type, right: Type) -> Fix | None:
@@ -766,7 +797,7 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
     if mixed is not None:
         return mixed
     distinct_comparison(cx, left, right, e)
-    left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
+    left = compared_type(cx, left, right, e)
     reject_exception_compare(cx, e, left)
     user = user_order(cx, op, left, e)
     if user is not None:

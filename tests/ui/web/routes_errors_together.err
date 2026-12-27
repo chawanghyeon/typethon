@@ -15,5 +15,6 @@ error[unsupported-operator]: unsupported operand types str and int
    |
 20 |     return {"n": "a" + 1}
    |                  ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(1)`
 
 3 errors

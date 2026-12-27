@@ -88,6 +88,7 @@ def test_a_module_typethon_rejects_raises_import_error_with_its_diagnostics(proj
         "  |\n"
         '2 |     return sum(xs) + "a"\n'
         "  |            ^^^^^^^^^^^^^\n"
+        "  = help: `+` joins two texts; write the number as one: `str(sum(xs))`\n"
         "\n"
         "1 error\n"
         "\n"
