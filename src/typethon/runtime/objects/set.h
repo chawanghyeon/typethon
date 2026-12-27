@@ -188,18 +188,23 @@ static void tt_sprune_$m($ct *s) {
 }
 
 //// frozen rebuilt
-static $ct tt_frozen_$m($ct *o) {
+static $ct tt_looped_$m($ct *o) {
     $ct r = {0};
     TT_EACH_LIVE(o, j) {
         $e *k = &o->keys.data[j];
         tt_add_$m(&r, $own);
     }
+    return r;
+}
+static $ct tt_frozen_$m($ct *o) {
+    $ct r = tt_looped_$m(o);
     $ct s = tt_merged_$m(&r);
     tt_drop_$m(&r);
     return s;
 }
 
 //// frozen
+static $ct tt_looped_$m($ct *o) { return tt_clone_$m(o); }
 static $ct tt_frozen_$m($ct *o) { return tt_merged_$m(o); }
 
 //// key views

@@ -54,6 +54,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_scopes import build_block, end_statement, release_since
 from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.astutil import is_looped
 from typethon.syntax.expressions import dict_entries
 from typethon.syntax.walk import walk
 
@@ -302,7 +303,8 @@ def into_Set(b: BodyBuilder, e: ast.Set, dest: Place) -> None:
     items = b.temp(t, e)
     into_List(b, e, Place(items))
     frozen = b.ref_to(Place(items), t, RefKind.SHARED, None, span_of(e))
-    b.emit_call(Intrinsic.FROZEN_SET, [frozen], dest, None, span_of(e))
+    made = Intrinsic.LOOPED_SET if is_looped(e) else Intrinsic.FROZEN_SET
+    b.emit_call(made, [frozen], dest, None, span_of(e))
     b.scope.append(items)
 
 

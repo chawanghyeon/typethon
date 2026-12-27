@@ -7,7 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, import_fix, inside_library
 from typethon.middle.library import Expansion, Libraries
 from typethon.middle.types import GROUPS
-from typethon.syntax.astutil import placed, stands_for
+from typethon.syntax.astutil import is_looped, placed, stands_for
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path
 from typethon.syntax.imports import imported_by
@@ -334,8 +334,14 @@ def collected(e: Comprehension) -> ast.expr:
     return e.elt
 
 
+def written_constants(e: ast.Set) -> bool:
+    written = stands_for(e)
+    least = 1 if is_looped(e) else 3
+    return isinstance(written, ast.Set) and len(written.elts) >= least and all(map(folded, written.elts))
+
+
 def frozen_displays(root: ast.AST) -> set[ast.Set]:
-    return {n for n in walk(root) if isinstance(n, ast.Set) and len(n.elts) >= 3 and all(map(folded, n.elts))}
+    return {n for n in walk(root) if isinstance(n, ast.Set) and written_constants(n)}
 
 
 def validate_async_entry(tree: ast.Module, module: Module) -> None:

@@ -15,7 +15,7 @@ from typethon.resolve.decided import Place, decide, refuses_to_load
 from typethon.resolve.file_names import SCRIPT
 from typethon.resolve.package_reads import Location, key_of, package_of
 from typethon.resolve.quiet_files import Import, QuietFile, Reach
-from typethon.syntax.astutil import keep_written
+from typethon.syntax.astutil import keep_written, mark_looped
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.walk import walk
@@ -27,8 +27,9 @@ UNREADABLE = (CompileError, OSError, UnicodeDecodeError)
 
 def parse(source: str) -> ast.Module:
     try:
-        module = ast.parse(source)
-        keep_written(module, ast.parse(source))
+        module, written = ast.parse(source), ast.parse(source)
+        mark_looped(written)
+        keep_written(module, written)
         return module
     except SyntaxError as e:
         raise error_in(syntax_span(source, e), Code.INVALID_SYNTAX, e.msg) from None

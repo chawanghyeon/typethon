@@ -116,6 +116,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
     Intrinsic.DICT_LIVE: live_entry("{0}", "{1}"),
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
+    Intrinsic.LOOPED_SET: "tt_looped_{m}({0})",
     Intrinsic.MIN_STEP: "tt_min_step_{m}({0}, {1})",
     Intrinsic.MAX_STEP: "tt_max_step_{m}({0}, {1})",
     Intrinsic.MIN_END: "tt_min_end_{m}({0}, {line})",

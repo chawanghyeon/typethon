@@ -255,6 +255,7 @@ class Intrinsic(Enum):
     SET_LIVE = "set_live"
     DICT_LIVE = "dict_live"
     FROZEN_SET = "frozen_set"
+    LOOPED_SET = "looped_set"
     SET_OF = "set_of"
     KEY_SET = "key_set"
     KEYS_OR = "keys_or"

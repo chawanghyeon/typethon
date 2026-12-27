@@ -23,6 +23,19 @@ def keep_written(tree: ast.AST, source: ast.AST) -> None:
             write_as(node, written)
 
 
+LOOPED = "looped"
+
+
+def mark_looped(source: ast.AST) -> None:
+    for node in walk(source):
+        if isinstance(node, ast.For | ast.comprehension):
+            vars(node.iter)[LOOPED] = True
+
+
+def is_looped(node: ast.AST) -> bool:
+    return bool(vars(stands_for(node)).get(LOOPED))
+
+
 COROUTINE = "coroutine"
 SHARED = "shared"
 WHOLE = "whole"
