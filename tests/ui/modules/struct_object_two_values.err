@@ -1,0 +1,15 @@
+error[invalid-arguments]: `head` is a `struct.Struct`, and another statement gives it a value too
+ --> struct_object_two_values.py:6:9
+  |
+6 |         head = struct.Struct("<I")
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give each value a name of its own
+
+error[invalid-arguments]: `head` is a `struct.Struct`, and another statement gives it a value too
+ --> struct_object_two_values.py:8:9
+  |
+8 |         head = struct.Struct(">I")
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give each value a name of its own
+
+2 errors

@@ -1,0 +1,8 @@
+error[invalid-arguments]: `struct.calcsize` takes a format written out as a text
+ --> struct_format_parameter.py:7:12
+  |
+7 |     return struct.calcsize(fmt)
+  |            ^^^^^^^^^^^^^^^^^^^^
+  = help: write the format as a string literal
+
+1 error

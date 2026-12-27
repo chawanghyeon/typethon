@@ -116,6 +116,7 @@ PROGRAM_ONLY = (
     "library_contextvars",
     "library_functools_operator",
     "library_locale",
+    "locale_form_elsewhere",
     "library_warnings",
     "lookup_key_calls",
     "module_alias_asyncio",

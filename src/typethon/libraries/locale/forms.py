@@ -1,13 +1,14 @@
 import ast
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 
 from typethon.middle.library import Expansion
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.import_forms import reads_member, rewrites_module
 from typethon.syntax.statements import assignments
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.substitution import Replaced
+from typethon.syntax.walk import Transformer, copied, walk
 
 MODULE = "locale"
 SETLOCALE = "setlocale"
@@ -38,21 +39,18 @@ def dates_in(tree: ast.Module) -> Iterator[ast.expr]:
             yield from (k.value for k in node.keywords if k.arg == "datefmt")
 
 
-def is_local(e: ast.expr, constants: Mapping[str, ast.expr | None]) -> bool:
-    given = constants.get(e.id) if isinstance(e, ast.Name) else e
-    if given is None or is_none(given):
-        return given is None
-    if isinstance(given, ast.JoinedStr):
-        return any(LOCAL_PARTS.search(text) for part in given.values if (text := string_literal(part)) is not None)
-    text = string_literal(given)
-    return text is None or LOCAL_PARTS.search(text) is not None
+def is_local(e: ast.expr) -> bool:
+    if isinstance(e, ast.JoinedStr):
+        return any(LOCAL_PARTS.search(text) for part in e.values if (text := string_literal(part)) is not None)
+    text = string_literal(e)
+    return not is_none(e) and (text is None or LOCAL_PARTS.search(text) is not None)
 
 
 def writes_names(tree: ast.Module) -> bool:
-    constants = {name: s.value for name, s in assignments(tree.body).items()}
     if any(last_name(n) in CALENDAR for n in walk(tree) if isinstance(n, ast.Name | ast.Attribute)):
         return True
-    return any(is_local(e, constants) for e in dates_in(tree))
+    constants = {name: s.value for name, s in assignments(tree.body).items() if s.value is not None}
+    return any(is_local(e) for e in dates_in(Replaced(constants).visit(copied(tree))))
 
 
 class LocaleCalls(Transformer):

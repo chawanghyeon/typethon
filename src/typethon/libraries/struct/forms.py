@@ -3,14 +3,16 @@ import re
 import struct
 import sys
 from dataclasses import dataclass
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, InternalError, error_at, help_only
 from typethon.middle.natives import built
+from typethon.resolve.constant_arguments import assigned_once
 from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_argument, starred
-from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.expressions import string_literal
 from typethon.syntax.import_forms import (
     imports_module,
     imports_name,
@@ -22,8 +24,10 @@ from typethon.syntax.import_forms import (
 )
 from typethon.syntax.made_names import made_name
 from typethon.syntax.new_nodes import called, loaded, name_import
-from typethon.syntax.statements import after_imports, assigned_name
-from typethon.syntax.walk import Transformer, check_items, visit_items, walk
+from typethon.syntax.scopes import global_names, scope_table
+from typethon.syntax.statements import after_imports, assigned_name, replaced_in
+from typethon.syntax.substitution import Replaced
+from typethon.syntax.walk import Transformer, check_items, own_nodes, visit_items, walk
 
 MODULE = "struct"
 BUFFER = "bytearray"
@@ -50,6 +54,8 @@ OBJECT_PARAMETERS = {
     "unpack_from": ("buffer", "offset"),
     "iter_unpack": ("buffer",),
 }
+KEPT = "a `struct.Struct` is kept in a variable of the module or of a function, and used where it stands"
+KEPT_ADVICE = 'write `head = struct.Struct("<I")`, and read it by `head.pack(...)`, `head.unpack(...)` or `head.size`'
 PLACES = {"pack": 0, "pack_into": 2}
 DEPENDS = {"int": ("bytes",), "float": ("bytes",), "real": ("read",)}
 ACTUAL = "at offset {start} (actual buffer size is {len(data)})"
@@ -306,10 +312,6 @@ SOURCES = {
 }
 
 
-def format_text(e: ast.expr, constants: dict[str, str]) -> str | None:
-    return constants.get(e.id) if isinstance(e, ast.Name) else string_literal(e)
-
-
 def values_of(node: ast.Call, method: str, params: tuple[str, ...]) -> list[ast.expr]:
     given = given_arguments(node, params, f"struct.{method}")
     return [given[k] for k in params if k in given]
@@ -339,10 +341,34 @@ def counted(node: ast.Call, method: str, layout: Layout, args: list[ast.expr]) -
     return [*args, placed(ast.Constant(0), node)] if method == "unpack_from" and len(args) == 1 else args
 
 
+def makes_object(e: ast.AST) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and reads_member(e.func, MODULE, "Struct")
+
+
+def object_format(e: ast.expr) -> str | None:
+    given = sole_argument(e) if makes_object(e) else None
+    return None if given is None else string_literal(given)
+
+
+class Formats(Replaced):
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return node
+
+    def written(self, e: ast.expr) -> ast.expr:
+        return super().visit_Name(e) if isinstance(e, ast.Name) else e
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Attribute) and reads_module(node.func.value, MODULE):
+            node.args[:1] = [self.written(e) for e in node.args[:1]]
+            for kw in node.keywords:
+                kw.value = self.written(kw.value) if kw.arg == "format" else kw.value
+        return node
+
+
 class Structs(Transformer):
-    def __init__(self, constants: dict[str, str], objects: dict[str, str]) -> None:
-        self.constants = constants
-        self.objects = objects
+    def __init__(self, kept: set[ast.AST]) -> None:
+        self.kept = kept
         self.made: dict[tuple[str, str], str] = {}
         self.sources: list[str] = []
 
@@ -355,7 +381,7 @@ class Structs(Transformer):
         return loaded(made_name(self.made[key]), node)
 
     def module_call(self, node: ast.Call, method: str) -> tuple[str, str, list[ast.expr]]:
-        text = format_text(node.args[0], self.constants) if node.args else None
+        text = string_literal(node.args[0]) if node.args else None
         if text is None:
             message = f"`struct.{method}` takes a format written out as a text"
             raise error_at(node, Code.INVALID_ARGUMENTS, message, help_only("write the format as a string literal"))
@@ -365,15 +391,15 @@ class Structs(Transformer):
 
     def swept(self, node: ast.Call) -> tuple[str, str, list[ast.expr]] | None:
         f = node.func
-        holder = f.value if isinstance(f, ast.Attribute) else None
-        if not isinstance(f, ast.Attribute) or not isinstance(holder, ast.Name):
+        if not isinstance(f, ast.Attribute):
             return None
-        if reads_module(holder, MODULE) and f.attr in PARAMETERS:
+        if reads_module(f.value, MODULE) and f.attr in PARAMETERS:
             return self.module_call(node, f.attr)
-        if holder.id not in self.objects or f.attr not in OBJECT_PARAMETERS:
+        text = object_format(f.value)
+        if text is None or f.attr not in OBJECT_PARAMETERS:
             return None
         args = node.args if f.attr in PLACES else values_of(node, f.attr, OBJECT_PARAMETERS[f.attr])
-        return f.attr, self.objects[holder.id], args
+        return f.attr, text, args
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
@@ -388,52 +414,49 @@ class Structs(Transformer):
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        if not isinstance(node.value, ast.Name):
-            return node
-        if reads_module(node.value, MODULE) and node.attr == "error":
+        if reads_member(node, MODULE, "error"):
             return loaded(ERROR, node)
-        if node.value.id in self.objects and node.attr in ("size", "format"):
-            text = self.objects[node.value.id]
+        text = object_format(node.value)
+        if text is not None and node.attr in ("size", "format"):
             return placed(ast.Constant(layout_of(text, node).size if node.attr == "size" else text), node)
         return node
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | None:
-        if struct_object(node) is not None:
+        if node in self.kept:
             return None
         self.generic_visit(node)
         return node
 
 
-def struct_object(node: ast.AST) -> tuple[str, ast.expr] | None:
-    call = node.value if isinstance(node, ast.Assign) else None
-    if not isinstance(call, ast.Call) or not reads_member(call.func, MODULE, "Struct"):
-        return None
-    name, given = assigned_name(node), sole_argument(call)
-    return None if name is None or given is None else (name, given)
+def module_constants(tree: ast.Module) -> dict[str, ast.expr]:
+    once = assigned_once(tree)
+    found = {assigned_name(s) or "": s.value for s in tree.body if isinstance(s, ast.Assign)}
+    return {name: value for name, value in found.items() if name in once and string_literal(value) is not None}
 
 
-def module_constants(tree: ast.Module) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for stmt in tree.body:
-        name = assigned_name(stmt)
-        text = string_literal(stmt.value) if isinstance(stmt, ast.Assign) else None
-        if name is not None and text is not None:
-            found[name] = text
-    return found
+def struct_object(node: ast.Assign, name: str, fixed: bool) -> ast.expr:
+    if object_format(node.value) is None:
+        raise error_at(node, Code.INVALID_ARGUMENTS, "`struct.Struct` takes a format written out as a text")
+    if not fixed:
+        message = f"`{name}` is a `struct.Struct`, and another statement gives it a value too"
+        raise error_at(node, Code.INVALID_ARGUMENTS, message, help_only("give each value a name of its own"))
+    return node.value
 
 
-def collect_objects(stmt: ast.stmt, constants: dict[str, str], objects: dict[str, str]) -> None:
-    for node in walk(stmt):
-        found = struct_object(node)
-        if found is None:
-            continue
-        name, written = found
-        text = format_text(written, constants)
-        if text is None:
-            raise error_at(node, Code.INVALID_ARGUMENTS, "`struct.Struct` takes a format written out as a text")
-        if objects.get(name, text) != text:
-            raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` is a `struct.Struct` of two formats")
-        objects[name] = text
+def inline_objects(tree: ast.Module, errors: Diagnostics) -> set[ast.AST]:
+    nodes, kept = list(walk(tree)), set[ast.AST]()
+    outer = global_names(nodes) | global_names(nodes, ast.Nonlocal)
+    for block in [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module)]:
+        sites, objects = scope_table(block).sites, dict[str, ast.expr]()
+        for node in own_nodes(block):
+            name = assigned_name(node)
+            if name is None or not isinstance(node, ast.Assign) or not makes_object(node.value):
+                continue
+            with errors.within():
+                objects[name] = struct_object(node, name, name not in outer and len(sites[name]) == 1)
+                kept.add(node)
+        block.body = replaced_in(block.body, Replaced(objects)) if objects else block.body
+    return kept
 
 
 def prelude(sources: list[str]) -> str:
@@ -449,14 +472,13 @@ def prelude(sources: list[str]) -> str:
     return head + "\n".join(HELPERS[name] for name in HELPERS if name in wanted) + "\n" + text
 
 
-def leftovers(stmt: ast.stmt, objects: dict[str, str]) -> None:
+def leftovers(stmt: ast.stmt) -> None:
+    for node in walk(stmt):
+        if makes_object(node):
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, KEPT, help_only(KEPT_ADVICE))
     for node in module_reads(stmt, MODULE):
         message = f"`struct.{node.attr}` is not supported"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(f"typethon has {', '.join(NAMES)}"))
-    for node in walk(stmt):
-        if named(node, objects):
-            message = f"`{node.id}` is a `struct.Struct`, used through its `pack`, `unpack`, `size` and the like"
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
 
 
 def needed_imports(tree: ast.Module, structs: Structs, at: ast.stmt) -> list[ast.stmt]:
@@ -469,15 +491,16 @@ def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
     unfold_imports(tree, MODULE, NAMES, errors)
-    constants, objects = module_constants(tree), dict[str, str]()
-    check_items(tree, lambda stmt: collect_objects(stmt, constants, objects), errors)
-    structs = Structs(constants, objects)
+    tree.body = replaced_in(tree.body, Formats(module_constants(tree)))
+    known = len(errors.found)
+    structs = Structs(inline_objects(tree, errors))
+    errors.settle_after(known, tree)
     anchor = next((s for s in tree.body if plain_import(s, MODULE)), None)
     if anchor is None:
         return
     tree.body = [stmt for stmt in tree.body if not plain_import(stmt, MODULE)]
     visit_items(tree, structs.visit, errors)
-    check_items(tree, lambda stmt: leftovers(stmt, objects), errors)
+    check_items(tree, leftovers, errors)
     start = after_imports(tree.body)
     made = built(prelude(structs.sources), anchor_of([anchor]))
     tree.body[start:start] = [*needed_imports(tree, structs, anchor), *made]
