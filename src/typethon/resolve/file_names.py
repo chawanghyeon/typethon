@@ -6,7 +6,7 @@ from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import named
 from typethon.syntax.names import attributes_in, names_within
 from typethon.syntax.scopes import binding
-from typethon.syntax.statements import is_docstring
+from typethon.syntax.statements import docstring_of, python_doc
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.entry_guard import is_main_guard, tests_name
 
@@ -15,11 +15,7 @@ SCRIPT = "__main__"
 
 
 def text_of(body: list[ast.stmt]) -> str | None:
-    if not body or not is_docstring(body[0]):
-        return None
-    values: dict[str, str | None] = {}
-    exec(compile(ast.Module(body[:1], []), "<typethon>", "exec"), values)
-    return values.get(DOC)
+    return python_doc(docstring_of(body[0])) if body else None
 
 
 class Docstrings(Transformer):
