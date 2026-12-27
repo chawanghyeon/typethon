@@ -13,7 +13,7 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.new_nodes import assigning, called, called_method, loaded
-from typethon.syntax.walk import Transformer, check_items, visit_items
+from typethon.syntax.walk import Transformer, check_items, children, visit_items
 
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
@@ -95,7 +95,8 @@ class Forms(Transformer):
             raise error_at(call, Code.INVALID_ARGUMENTS, "`nullcontext` takes at most one argument")
         value = call.args[0] if call.args else None
         if target is None:
-            return [*([placed(ast.Expr(value), call)] if isinstance(value, ast.Call) else []), *inner]
+            first = [placed(ast.Expr(value), call)] if value is not None and children(value) else []
+            return [*first, *inner]
         if value is None or not isinstance(target, ast.Name):
             raise error_at(call, Code.INVALID_ARGUMENTS, "`nullcontext() as name` gives None, which has no type here")
         return [placed(ast.Assign([target], value), call), *inner]
