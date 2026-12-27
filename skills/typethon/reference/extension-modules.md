@@ -89,6 +89,8 @@ function that calls it.
 - Reading a field from Python gives a copy: `shelf.items.append(x)` in Python changes nothing in `shelf`. Give the class a
   method that changes it.
 - The copy of a large list costs time. Pass it once and do the whole loop inside the module.
+- An `own` argument is copied when Python passes it: Python keeps its object, and the docstring in the `.pyi` names each argument
+  copied this way.
 - Python cannot subclass a class of the module or add attributes to it.
 
 ```text

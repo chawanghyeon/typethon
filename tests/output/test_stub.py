@@ -126,7 +126,9 @@ class _Inner:
 
 
 def total(items: list[Item], start: int = ...) -> int: ...
-def taken(xs: list[str], at: tuple[int, str] | None = ...) -> dict[str, int]: ...
+def taken(xs: list[str], at: tuple[int, str] | None = ...) -> dict[str, int]:
+    \"\"\"Takes a copy of `xs`: later changes to one do not show in the other.\"\"\"
+
 def inner(x: float) -> _Inner: ...
 def tags(words: set[str]) -> set[int]: ...
 def joined(first: str, *rest: str, sep: str = ...) -> str: ...
@@ -209,6 +211,84 @@ def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -
     assert (tmp_path / "mod.pyi").read_text() == (
         "class ParseError(ValueError): ...\n\n\ndef parse(s: str) -> int: ...\n"
     )
+
+
+OWN_MODULE = """from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Item:
+    tags: list[str]
+
+    def __iadd__(self: inout[Self], more: own[list[str]]) -> Self:
+        self.tags += more
+        return self
+
+    def into(self: own[Self]) -> list[str]:
+        return self.tags
+
+    def count(self) -> int:
+        return len(self.tags)
+
+
+class Box:
+    def __init__(self, items: own[list[Item]], f: own[Callable[[int], int]], n: own[int]) -> None:
+        self.items: list[Item] = items
+        self.f: Callable[[int], int] = f
+        self.n: int = n
+
+
+def many(a: own[Any], b: own[dict[str, int]], c: own[Item | None], d: own[tuple[int, str]], *e: list[int]) -> int:
+    return len(b)
+
+
+def plain(xs: list[int]) -> int:
+    return len(xs)
+"""
+
+OWN_STUB = '''from collections.abc import Callable
+from typing import Any
+from dataclasses import dataclass
+
+
+@dataclass
+class Item:
+    tags: list[str]
+
+    def __iadd__(self, more: list[str]) -> Item:
+        """Takes a copy of `more`: later changes to one do not show in the other."""
+
+    def into(self) -> list[str]:
+        """Takes a copy of `self`: later changes to one do not show in the other."""
+
+    def count(self) -> int: ...
+
+
+class Box:
+    items: list[Item]
+    f: Callable[[int], int]
+    n: int
+
+    def __init__(self, items: list[Item], f: Callable[[int], int], n: int) -> None:
+        """Takes a copy of `items`: later changes to one do not show in the other."""
+
+
+def many(a: Any, b: dict[str, int], c: Item | None, d: tuple[int, str], *e: list[int]) -> int:
+    """Takes a copy of `a`, `b` and `c`: later changes to one do not show in the other."""
+
+def plain(xs: list[int]) -> int: ...
+'''
+
+
+def test_the_stub_says_which_arguments_the_module_takes_a_copy_of(tmp_path: Path) -> None:
+    build_extension(OWN_MODULE, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == OWN_STUB
+    caller = "import mod\n\ni = mod.Item(['x'])\nb = mod.Box([i], abs, 1)\ni.tags = ['y']\nprint(b.items, i)\n"
+    assert run_importing(caller, tmp_path).stdout == "[Item(tags=['x'])] Item(tags=['y'])\n"
 
 
 INIT_MODULE = """from dataclasses import dataclass

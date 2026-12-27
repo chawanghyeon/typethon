@@ -42,6 +42,7 @@ from typethon.middle.types import (
     TaskT,
     TupleT,
     Type,
+    UnionT,
     components,
     held_function,
     immutable,
@@ -92,6 +93,12 @@ def function_given(t: Type) -> Type | None:
 
 def changing(t: Type) -> bool:
     return t == JSONV or (not immutable(t) and not isinstance(t, FnT | BoxFnT))
+
+
+def told_apart(t: Type) -> bool:
+    if isinstance(t, OptT | TupleT | UnionT):
+        return any(map(told_apart, components(t)))
+    return changing(t)
 
 
 def holds_changing(t: Type) -> bool:

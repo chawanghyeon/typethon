@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 from typethon.codegen.exports import (
@@ -11,6 +12,7 @@ from typethon.codegen.exports import (
     methods,
     named_outside,
     special_methods,
+    told_apart,
     written_params,
 )
 from typethon.codegen.extension import (
@@ -23,7 +25,7 @@ from typethon.codegen.extension import (
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
 from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF
-from typethon.middle.types import ClassT, DictT, IterT, ListT, Type, diverges, show
+from typethon.middle.types import ClassT, DictT, IterT, ListT, Mode, Type, diverges, show
 
 EXIT = "self, exc_type: object, exc_value: object, traceback: object"
 
@@ -42,6 +44,18 @@ def parameters(params: list[Param]) -> list[str]:
     return shown_params(params, parameter)
 
 
+def copied(p: Param) -> bool:
+    return p.mode is Mode.OWN and p.kind not in (ParamKind.PACKED, ParamKind.KWARGS) and told_apart(p.type)
+
+
+def declared(head: str, params: list[Param], indent: str) -> str:
+    names = [f"`{p.name}`" for p in params if copied(p)]
+    if not names:
+        return f"{indent}{head}: ..."
+    told = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+    return f'{indent}{head}:\n{indent}    """Takes a copy of {told}: later changes to one do not show in the other."""'
+
+
 def signature(func: Func, indent: str) -> str:
     if CLASS_CONSTANT in vars(func.node):
         return f"{indent}{func.name.rpartition('.')[2]}: ClassVar[{show(func.ret)}]"
@@ -49,7 +63,8 @@ def signature(func: Func, indent: str) -> str:
     params += parameters(func.params[len(params) :])
     ret = show(func.ret)
     decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
-    return f"{decorator}{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
+    head = f"def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}"
+    return decorator + declared(head, func.params, indent)
 
 
 def special_signature(func: Func) -> str:
@@ -59,12 +74,14 @@ def special_signature(func: Func) -> str:
     if name == "__exit__":
         return f"    def __exit__({EXIT}) -> None: ..."
     if RETURNS_SELF in vars(func.node):
-        return f"    def {name}({', '.join(['self', *parameters(func.params[1:])])}) -> {owner}: ..."
+        head = f"def {name}({', '.join(['self', *parameters(func.params[1:])])}) -> {owner}"
+        return declared(head, func.params, "    ")
     return signature(func, "    ")
 
 
 def init_signature(func: Func) -> str:
-    return f"    def __init__({', '.join(['self', *parameters(written_params(func))])}) -> None: ..."
+    params = written_params(func)
+    return declared(f"def __init__({', '.join(['self', *parameters(params)])}) -> None", params, "    ")
 
 
 def calls(init: Func | None, special: list[Func], plain: list[Func]) -> list[str]:
@@ -180,4 +197,5 @@ def stub_source(prog: Program, away: frozenset[str] = frozenset(), listed: list[
     blocks += [class_stub(prog, t) for t in shown.classes]
     if shown.funcs:
         blocks.append("\n".join(signature(f, "") for f in shown.funcs))
-    return named_outside("\n\n\n".join(blocks) + "\n", crossing.types)
+    text = re.sub(r'(?<="""\n)(?= *(?:def|@))', "\n", "\n\n\n".join(blocks) + "\n")
+    return named_outside(text, crossing.types)

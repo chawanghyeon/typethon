@@ -997,7 +997,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `codegen/stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
+| `codegen/stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own`, and a docstring that names each `own` argument the module takes a copy of | mypy `stubgen` |
 | `codegen/bundle_stubs.py` | the stub of each module of a bundle: what its own file defines, and an import of what it takes from the others | mypy `stubgen` |
 | `codegen/extension.py` | an extension module: the Python type of each class, the constructors, the module's tables and its `PyInit`, with `core/extension.h` and, for exceptions, `core/extension_errors.h` | mypyc, PyO3 |
 | `codegen/bundle_extension.py` | listed modules that import one another as one extension: a Python module object per file, the C function that runs a file, with the files it imports where their `import` stands, and the small extension of each module that asks the bundle for its part; `runtime/core/bundle.h` runs each file once and lets one thread load at a time | mypyc `emitmodule.py` groups and shims |
