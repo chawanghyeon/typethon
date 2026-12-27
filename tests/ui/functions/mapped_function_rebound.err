@@ -1,0 +1,43 @@
+error[invalid-assignment]: `step` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:31:9
+   |
+31 |         step = down
+   |         ^^^^
+   = help: assign the new value to another name
+
+error[invalid-assignment]: `test` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:38:9
+   |
+38 |         test = lambda n: n > 2
+   |         ^^^^
+   = help: assign the new value to another name
+
+error[invalid-assignment]: `scale` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:45:9
+   |
+45 |         scale = Scale(3)
+   |         ^^^^^
+   = help: assign the new value to another name
+
+error[invalid-assignment]: `self.scale` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:55:13
+   |
+55 |             self.scale = Scale(3)
+   |             ^^^^^^^^^^
+   = help: assign the new value after the loop
+
+error[invalid-assignment]: `self.source` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:78:17
+   |
+78 |                 self.source = Source(["inner"])
+   |                 ^^^^^^^^^^^
+   = help: assign the new value after the loop
+
+error[invalid-assignment]: `self.scales[at]` is read again for each item of this loop, so it is not assigned inside
+  --> mapped_function_rebound.py:82:13
+   |
+82 |             self.scales[at] = Scale(x)
+   |             ^^^^^^^^^^^^^^^
+   = help: assign the new value after the loop
+
+6 errors

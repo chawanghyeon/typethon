@@ -3,7 +3,7 @@ from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.lowering.iterables import CONSUMERS, is_fromkeys
+from typethon.lowering.iterables import CONSUMERS, is_fromkeys, stays_same
 from typethon.lowering.key_arguments import key_function
 from typethon.lowering.unpacking import Reads, mapped_call
 from typethon.middle.program import SET_METHODS
@@ -86,6 +86,8 @@ class MapRewriter(Transformer):
             self.generic_visit(node)
             return node
         param, body, source = self.applied(call)
+        if not isinstance(call.args[0], ast.Lambda):
+            stays_same(call.args[0], node)
         loop = f"$m{self.fresh()}"
         body = renamed(param, loop).visit(body)
         value = body if self.is_map(call) else loaded(loop, call)

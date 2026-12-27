@@ -506,7 +506,8 @@ if __name__ == "__main__":
   takes an `Iterable[T]` is given `[f(x) for x in xs]`. A generator given to `xs.extend` or `counts.update` does not read `xs` or `counts` itself.
 - `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`
   does not change while `it` is still used. Items that are objects are not handed out. `for x in iter(f, last)` calls `f()`
-  until it gives `last`.
+  until it gives `last`. A function or an object that a loop over `iter(f, last)`, `iter(x.take, last)`, `map(f, xs)` or
+  `filter(x.fits, xs)` calls for each item is not given another value inside that loop (`invalid-assignment`).
 - A class with `__next__(self: inout[Self]) -> T` and an `__iter__` that ends in `return self` is an iterator: a loop,
   `list` and `next` call `__next__` until it raises `StopIteration`. The object is changed by the loop, so a function that
   loops over one it is given takes `inout[C]`, and the loop's body does not use the object.

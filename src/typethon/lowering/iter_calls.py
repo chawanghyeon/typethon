@@ -6,7 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.async_loops import false
 from typethon.lowering.closures import template
-from typethon.lowering.iterables import bound_names, loop_only, width
+from typethon.lowering.iterables import bound_names, loop_only, stays_same, width
 from typethon.lowering.map_calls import READS_ITEMS
 from typethon.lowering.unpacking import MAPPED, ItemRewriter, Reads
 from typethon.middle.function_names import LAMBDA
@@ -14,9 +14,8 @@ from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none, named
-from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import assigning, loaded, store_name, whole, yielding_item
-from typethon.syntax.scopes import assignments_of, own_parameters
+from typethon.syntax.scopes import own_parameters
 
 READERS = (*READS_ITEMS, "enumerate", "zip")
 
@@ -28,18 +27,6 @@ def is_iter(e: ast.expr, count: int) -> TypeGuard[ast.Call]:
 
 def unwrapped(e: ast.expr) -> ast.expr:
     return e.args[0] if is_iter(e, 1) else e
-
-
-def stays_same(function: ast.expr, node: ast.For) -> None:
-    for name in sorted(read_names(function)):
-        stored = assignments_of([node.target, *node.body], name)
-        if stored:
-            raise error_at(
-                stored[0],
-                Code.INVALID_ASSIGNMENT,
-                f"`{name}` is read again for each item of this loop, so it is not assigned inside",
-                help_only("assign the new value to another name"),
-            )
 
 
 class IterRewriter(ItemRewriter):

@@ -11,7 +11,8 @@ from typethon.middle.special import DELEGATES
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
-from typethon.syntax.expressions import named, same_expression
+from typethon.syntax.expressions import access_path, named, same_expression
+from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import (
     as_list,
     assigning,
@@ -22,9 +23,10 @@ from typethon.syntax.new_nodes import (
     whole,
     yielding_item,
 )
+from typethon.syntax.scopes import assignments_of
 from typethon.syntax.statements import caught_classes
 from typethon.syntax.substitution import own_targets
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
@@ -49,6 +51,32 @@ def is_fromkeys(e: ast.expr) -> TypeGuard[ast.Call]:
         and named(e.func.value, ("dict",))
         and not e.keywords
     )
+
+
+def replaces(place: ast.AST, read: ast.expr) -> bool:
+    if isinstance(place, ast.Subscript) and isinstance(read, ast.Subscript):
+        return same_expression(place.value, read.value)
+    return same_expression(place, read)
+
+
+def places_stored(function: ast.expr, block: list[ast.AST]) -> list[ast.AST]:
+    held = access_path(function)[1:]
+    places = [n for n in nodes_in(block) if isinstance(n, ast.Attribute | ast.Subscript)]
+    return [n for n in places if not isinstance(n.ctx, ast.Load) and any(replaces(n, part) for part in held)]
+
+
+def stays_same(function: ast.expr, node: ast.For) -> None:
+    block: list[ast.AST] = [node.target, *node.body]
+    named_again = [(n, name) for name in sorted(read_names(function)) for n in assignments_of(block, name)]
+    stored = [*named_again, *((n, source_text(n)) for n in places_stored(function, block))]
+    if stored:
+        at, what = stored[0]
+        raise error_at(
+            at,
+            Code.INVALID_ASSIGNMENT,
+            f"`{what}` is read again for each item of this loop, so it is not assigned inside",
+            help_only(f"assign the new value {'to another name' if named_again else 'after the loop'}"),
+        )
 
 
 def one_for_all(value: ast.AST) -> CompileError:
