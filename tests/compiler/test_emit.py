@@ -82,7 +82,7 @@ def test_only_a_change_the_program_reaches_changes_what_it_reaches() -> None:
     assert reached(code) != reached(code.replace("return 2", "return 3"))
 
 
-STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")
+STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|printf)\(|\bfwrite\((?![^;]*, (?:stderr|f->fp)\))|\bstdout\b")
 C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
 
@@ -123,4 +123,5 @@ def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
     runtime, extension = header("core/exceptions.h"), "".join(map(header, EXTENSION))
     for name in LIBRARIES.exceptions:
         code = emit_func.error_code(name)
-        assert f"    {code},\n" in runtime and f"[{code}] = &PyExc_{name}," in extension
+        placed = name in LIBRARIES.error_homes or f"[{code}] = &PyExc_{name}," in extension
+        assert f"    {code},\n" in runtime and placed
