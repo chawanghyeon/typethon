@@ -129,11 +129,34 @@ raises `ImportError` with the errors, a module that is not listed is left to Pyt
 
 A module may import the other files of its package (`from .schemas import Item`, `from app.routers import users`):
 the compiler reads them from the folder above the package, as CPython finds them, and joins them into the module, as
-the language reference describes for several files, so `import myproj.fast` needs no other compiled file. The module
+the language reference describes for several files. The module
 exports the public functions and classes its own file defines or imports without an alias, unless the file sets
-`__all__`; a class defined in an imported file keeps its written name in `repr`, its stub and its errors. Two listed
-modules that import the same file each compile their own copy of it, so a class of that file in one module is not the
-class of the other, and a diagnostic of either names the file it is in.
+`__all__`; a class defined in an imported file keeps its written name in `repr`, its stub and its errors, and a diagnostic names the file it is in.
+
+Listed modules that import one another are compiled together, as mypyc compiles a group, so a class, an exception and a
+module value of a file exist once. With `modules = ["src/pkg/errors.py", "src/pkg/state.py", "src/pkg/fast.py"]`, where `fast.py` raises
+`ParseError` of `errors.py` and calls `bump()` of `state.py`:
+
+```text
+import pkg.errors, pkg.fast, pkg.state
+
+try:
+    pkg.fast.parse("")
+except pkg.errors.ParseError:       # the class that `fast` raised
+    print(pkg.state.total())        # counts the calls that `fast` made
+```
+
+The wheel then holds one extension beside the packages, `pkg_errors__typethon` after the first of them, with the code of
+all, and a small one for each module, `pkg/fast.cpython-311-darwin.so`, which hands out its part. Each file runs once, when
+the first import reaches it, in the order CPython runs them. If one raises, the import raises, and the next import runs the files that did not end;
+the others keep what they built. A module whose files are still loading cannot be imported by Python code that runs meanwhile, such as the `write` of a replaced `sys.stdout`:
+that raises `ImportError`, where CPython gives the half-made module.
+
+A project file that a listed module imports and that is not listed itself stays a Python file, and the compiled module holds a
+copy of it. That is fine for functions and constants. Where the two copies would differ, the build stops and asks to list the file:
+a class or named tuple that Python can meet, an exception, a value that a function changes, and a top-level statement that shows something or reads the clock, the
+environment or a file. `__init__.py` cannot be listed.
+`typethon build --module` knows no list, so it checks none of this: the files it joins are copies.
 
 Python runs the `__init__.py` files above a module before the module itself, so the compiled module leaves them out, and reads one only when it takes a
 name from it, as in `from pkg import VERSION`.

@@ -6,6 +6,7 @@ from functools import cached_property
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
+from typethon.middle.bundle import Bundle
 from typethon.middle.format_spec import FormatField
 from typethon.middle.limits import Limit
 from typethon.middle.types import (
@@ -104,7 +105,7 @@ class Bindings:
     def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
         return [n for root in roots for n in walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
 
-    def targets(self, target: ast.expr) -> set[str]:
+    def targets(self, target: ast.AST) -> set[str]:
         return {self.key(n) for n in walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
@@ -598,6 +599,10 @@ def nested(parent: str, name: str) -> str:
     return parent + LOCALS + name
 
 
+def starts(name: str) -> bool:
+    return name.startswith(INIT)
+
+
 def shown_name(name: str) -> str:
     last = name.rpartition(LOCALS)[2] or name
     return last[:1] + last[1:].partition("$")[0]
@@ -941,6 +946,7 @@ class Program:
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
+    bundle: Bundle = field(default_factory=Bundle)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

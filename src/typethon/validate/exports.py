@@ -66,23 +66,27 @@ def unlisted(node: ast.stmt, name: str, message: str) -> CompileError:
     return error_at(items[at], Code.INVALID_TOP_LEVEL, message, fix)
 
 
+def names_in(node: ast.stmt) -> list[str]:
+    found = constant(node)
+    listed = [] if found is None else map(string_literal, listed_items(found[1].value))
+    return [name for name in listed if name is not None]
+
+
 def undefined_exports(tree: ast.Module, taken: Container[str] = ()) -> list[CompileError]:
     bound, problems = {name for stmt in tree.body for name in bound_by(stmt)}, []
     for node in [n for n in tree.body if declares_exports(n)]:
-        found = constant(node)
-        listed = [] if found is None else map(string_literal, listed_items(found[1].value))
-        for name in [name for name in listed if name is not None and name not in bound and name not in taken]:
+        for name in [name for name in names_in(node) if name not in bound and name not in taken]:
             message = f"`{name}` in `__all__` is not defined at the top level of the module"
             problems.append(unlisted(node, name, message))
     return problems
 
 
 def validate_exports(tree: ast.Module, names: list[str], defined: Container[str]) -> None:
-    declared = next((n for n in tree.body if declares_exports(n)), None)
+    declared = {name: n for n in tree.body if declares_exports(n) for name in names_in(n)}
     for name in names:
-        if name not in defined and declared is not None:
+        if name not in defined and name in declared:
             raise unlisted(
-                declared,
+                declared[name],
                 name,
                 f"`{name}` in `__all__` is not a top-level function, class, exception or constant, "
                 "which are what Python can take from a compiled module",

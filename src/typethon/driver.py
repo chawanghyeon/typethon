@@ -10,15 +10,19 @@ import sysconfig
 import threading
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
+from typethon.codegen.bundle_extension import bundle_source, loader_source
+from typethon.codegen.bundle_stubs import bundle_stubs
 from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import Crossing, exported
 from typethon.codegen.extension import extension_source
 from typethon.codegen.headers import CProgram
 from typethon.codegen.stub import stub_source
+from typethon.codegen.unlisted import check_unlisted
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     FILE_START,
@@ -52,7 +56,8 @@ from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
 from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
-from typethon.manifest import c_compiler
+from typethon.manifest import EXTENSION, c_compiler
+from typethon.middle.bundle import ModuleFile
 from typethon.middle.library import Expansion, Phase
 from typethon.middle.program import Fresh, Program
 from typethon.mir.body import Body, show_body
@@ -188,7 +193,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
-    prog.renames = joined.renames
+    prog.renames, prog.bundle = joined.renames, joined.bundle
     given_names = {name: text for name, text in errors.shown.items() if "." in text} | errors.sources
     given_names |= {name: f"{module}.{name}" for name, module in LIBRARIES.error_homes.items()}
     known = {*prog.exceptions, *prog.exceptions.values()}
@@ -234,7 +239,7 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
         implicit_copies(bodies, prog.fields())
         check_borrows(bodies, prog, errors)
         if not project.executable and not errors.found:
-            Crossing(prog, exported(prog), errors)
+            check_unlisted(prog, bodies, Crossing(prog, exported(prog), errors), errors)
         errors.finish()
     return prog, bodies
 
@@ -348,6 +353,21 @@ def extension_code(source: str, name: str, origin: Origin | None = None) -> tupl
     return code, restore(stub_source(prog), prog.renames)
 
 
+def check_alone(file: ModuleFile, origin: Origin) -> None:
+    path = origin.root.joinpath(*file.name.split(".")).with_suffix(".py")
+    check_module(path.read_text(), replace(origin, path=path, name=file.name, label=file.label, listed=()))
+
+
+def bundle_code(name: str, origin: Origin) -> tuple[CProgram, dict[str, str]]:
+    source = "".join(f"import {listed}\n" for listed in origin.listed)
+    prog, bodies = deep(lambda: lower(source, executable=False, origin=origin))
+    if prog.bundle.cyclic:
+        for file in prog.bundle.listed:
+            check_alone(file, origin)
+    code = named_as_written(deep(lambda: bundle_source(prog, bodies, name, LIBRARIES)), prog.renames)
+    return code, bundle_stubs(prog)
+
+
 def extension_flags() -> list[str]:
     darwin = sys.platform == "darwin"
     link = ["-undefined", "dynamic_lookup", "-mmacosx-version-min={}.{}".format(*macos_target())] if darwin else []
@@ -360,3 +380,21 @@ def build_extension(source: str, out: Path, name: str | None = None, origin: Ori
     code, stub_text = extension_code(source, name, origin)
     stub.write_text(stub_text)
     return compile_c(code, c_path, extension_flags(), out)
+
+
+def target_of(folder: Path, name: str) -> Path:
+    target = folder.joinpath(*name.split("."))
+    target = target.with_name(target.name + EXTENSION)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def build_bundle(folder: Path, name: str, origin: Origin) -> Path:
+    code, stubs = bundle_code(name, origin)
+    for module, stub in stubs.items():
+        target = target_of(folder, module)
+        c_path, stub_path, _ = extension_paths(target)
+        stub_path.write_text(stub)
+        compile_c(loader_source(name, module), c_path, extension_flags(), target)
+    target = target_of(folder, name)
+    return compile_c(code, extension_paths(target)[0], extension_flags(), target)

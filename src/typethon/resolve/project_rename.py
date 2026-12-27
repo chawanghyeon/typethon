@@ -64,12 +64,18 @@ class Unit:
     broken: bool = False
     namespace: dict[str, Binding] = field(default_factory=dict)
     defs: list[str] = field(default_factory=list)
+    nodes: dict[str, ast.stmt] = field(default_factory=dict)
     imported: set[str] = field(default_factory=set)
     exports: list[str] | None = None
     for_types: set[ast.stmt] = field(default_factory=set)
     outside: set[str] = field(default_factory=set)
     late: list[ast.Import | ast.ImportFrom] = field(default_factory=list)
     renamed_imports: dict[str, str] = field(default_factory=dict)
+    imports: list[tuple[int, str]] = field(default_factory=list)
+
+    @property
+    def held(self) -> set[str]:
+        return {name for name, bound in self.namespace.items() if not bound.typing_only}
 
 
 @dataclass

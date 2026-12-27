@@ -38,6 +38,8 @@ def found(root: Path, relative: str) -> Module:
     path = root / relative
     if path.suffix != ".py" or not path.is_file():
         raise ValueError(f"`{relative}` in `[tool.typethon] modules` is not a Python file in the project")
+    if path.name == "__init__.py":
+        raise ValueError(f"`{relative}` in `[tool.typethon] modules` is left to Python: list the files it imports")
     top = path
     while (top.parent / "__init__.py").exists():
         top = top.parent
@@ -54,11 +56,17 @@ def modules_near(folder: Path) -> dict[Path, Module]:
     return {path: found(root, relative) for path, relative in paths.items() if path.is_file()}
 
 
-def imported_keys(path: Path, root: Path) -> set[str]:
+def imported_keys(path: Path, root: Path) -> frozenset[str]:
+    seen = path.stat()
+    return keys_in(path, root, (seen.st_mtime_ns, seen.st_size))
+
+
+@functools.cache
+def keys_in(path: Path, root: Path, state: tuple[int, int]) -> frozenset[str]:
     try:
         tree = ast.parse(path.read_bytes())
     except (SyntaxError, ValueError):
-        return set()
+        return frozenset()
     package = path.relative_to(root).parent.parts
     keys: set[str] = set()
     for node in ast.walk(tree):
@@ -67,13 +75,34 @@ def imported_keys(path: Path, root: Path) -> set[str]:
         elif isinstance(node, ast.ImportFrom):
             above = package[: len(package) - node.level + 1] if node.level else ()
             keys.update(".".join(filter(None, (*above, node.module, alias.name))) for alias in node.names)
-    return keys
+    return frozenset(keys)
 
 
 def files_of(key: str, root: Path) -> set[Path]:
     parts = key.split(".")
     stems = [root.joinpath(*parts[:k]) for k in range(1, len(parts) + 1)]
     return {p for stem in stems for p in (stem / "__init__.py", stem.parent / f"{stem.name}.py") if p.is_file()}
+
+
+def bundles(modules: Iterable[Module]) -> list[list[Module]]:
+    listed = list(modules)
+    read = {m: files_read(m) for m in listed}
+    found: list[list[Module]] = []
+    for m in listed:
+        near = [other for other in listed if other.top.parent == m.top.parent]
+        linked = {m, *(other for other in near if other.path in read[m] or m.path in read[other])}
+        joined = [group for group in found if not linked.isdisjoint(group)]
+        found = [group for group in found if group not in joined]
+        found.append([*(other for group in joined for other in group), m])
+    return [sorted(group, key=listed.index) for group in found]
+
+
+def bundle_with(m: Module) -> list[Module]:
+    return next(group for group in bundles(modules_near(m.path.parent).values()) if m in group)
+
+
+def bundle_name(group: list[Module]) -> str:
+    return f"{group[0].name.replace('.', '_')}__typethon"
 
 
 def files_read(m: Module) -> set[Path]:
@@ -120,10 +149,11 @@ def c_compiler() -> list[str]:
     return shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
 
 
-def build_key(m: Module) -> str:
+def build_key(group: list[Module]) -> str:
     command = c_compiler()
     target = (sys.version, EXTENSION, sysconfig.get_platform(), sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"))
     tools = (command, shutil.which(command[0]), os.environ.get("CFLAGS"))
-    files, root = files_read(m), m.top.parent
-    parts = (m.name, contents(files, root), packages_seen(files, root), compiler_contents(), target, tools)
+    files, root = set[Path]().union(*map(files_read, group)), group[0].top.parent
+    names, read = [m.name for m in group], contents(files, root)
+    parts = (names, read, packages_seen(files, root), compiler_contents(), target, tools)
     return hashlib.sha256(repr(parts).encode()).hexdigest()

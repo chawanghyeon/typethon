@@ -147,8 +147,12 @@ name = "typethon.codegen has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.codegen"]
-layers = [    "stub",
+layers = [
+    "bundle_stubs",
+    "stub",
+    "bundle_extension",
     "extension",
+    "unlisted",
     "python_errors",
     "raised_classes",
     "shelves",
@@ -739,6 +743,7 @@ layers = [
     "callables",
     "library",
     "program",
+    "bundle",
     "natives",
     "limits",
     "encoding_names",
@@ -765,6 +770,7 @@ layers = [
     "variants",
     "late_reads",
     "build",
+    "module_starts",
     "build_exprs",
     "build_assign",
     "build_calls",

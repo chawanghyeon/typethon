@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from typethon.diagnostics.errors import CompileError
+from typethon.middle.bundle import folders_above
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.walk import walk
@@ -15,11 +16,6 @@ from typethon.validate.exports import bound_by
 class Location:
     path: Path | None
     folder: Path | None
-
-
-def ancestors(key: str) -> list[str]:
-    parts = key.split(".")
-    return [".".join(parts[:k]) for k in range(1, len(parts))]
 
 
 def key_of(package: str, i: Imported) -> str:
@@ -56,7 +52,7 @@ class PackageReads:
     def imported(self, package: str, i: Imported, given: dict[str, str]) -> None:
         key = key_of(package, i)
         member = f"{key}.{i.name}" if key else i.name
-        reached = [*ancestors(key), key]
+        reached = [*folders_above(key), key]
         if i.whole:
             given[i.local] = key if i.aliased else i.local
         else:

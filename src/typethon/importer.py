@@ -2,12 +2,13 @@ import os
 import sys
 import tempfile
 from collections.abc import Sequence
+from contextlib import suppress
 from importlib.machinery import ExtensionFileLoader, ModuleSpec, PathFinder
-from importlib.util import spec_from_file_location
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 
-from typethon.manifest import EXTENSION, Module, build_key, modules_near
+from typethon.manifest import EXTENSION, Module, build_key, bundle_name, bundle_with, modules_near
 
 
 def cache_folder() -> Path:
@@ -20,30 +21,46 @@ def listed_module(name: str, origin: Path) -> Module | None:
     return m if m is not None and m.name == name else None
 
 
-def compiled(m: Module, folder: Path) -> Path:
+def compile_into(folder: Path, group: list[Module], m: Module) -> None:
     from typethon import backend
     from typethon.diagnostics.errors import CompileError
 
     try:
-        return backend.build_module(m, folder)
+        backend.build_group(group, folder)
     except CompileError as e:
         message = f"typethon cannot compile `{m.listed}`:\n{backend.rejection(m, e)}"
         raise ImportError(message, name=m.name, path=str(m.path)) from None
 
 
-def built(m: Module) -> Path:
-    key, folder = build_key(m), cache_folder()
-    out = folder / key / f"{m.path.stem}{EXTENSION}"
-    if out.is_file():
+def built(group: list[Module], m: Module) -> Path:
+    key, folder = build_key(group), cache_folder()
+    out = folder / key
+    if out.is_dir():
         return out
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as made:
-        fresh = compiled(m, Path(made))
-        if build_key(m) != key:
-            return built(m)
-        out.parent.mkdir(exist_ok=True)
-        fresh.replace(out)
+        fresh = Path(made) / "built"
+        compile_into(fresh, group, m)
+        if build_key(group) != key:
+            return built(group, m)
+        for written in [*fresh.rglob("*.c"), *fresh.rglob("*.pyi")]:
+            written.unlink()
+        with suppress(OSError):
+            fresh.rename(out)
     return out
+
+
+def place_of(m: Module) -> Path:
+    group = bundle_with(m)
+    if len(group) == 1:
+        return built(group, m)
+    name = bundle_name(group)
+    if name not in sys.modules:
+        spec = spec_from_file_location(name, built(group, m) / f"{name}{EXTENSION}")
+        assert spec is not None and spec.loader is not None
+        bundle = module_from_spec(spec)
+        spec.loader.exec_module(sys.modules.setdefault(name, bundle))
+    return Path(sys.modules[name].__file__ or "").parent
 
 
 class Loader(ExtensionFileLoader):
@@ -52,7 +69,8 @@ class Loader(ExtensionFileLoader):
         self.module = module
 
     def create_module(self, spec: ModuleSpec) -> ModuleType:
-        self.path = spec.origin = str(built(self.module))
+        built_as = place_of(self.module).joinpath(*self.module.name.split("."))
+        self.path = spec.origin = str(built_as.with_name(built_as.name + EXTENSION))
         return super().create_module(spec)
 
 

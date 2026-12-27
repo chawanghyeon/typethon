@@ -259,7 +259,7 @@ def top_level(node: ast.stmt, module: Module, position: int, source: str) -> Non
     if isinstance(node, ast.Assign) and named is not None and calls_type_var(named[1].value):
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
-        module.exports = export_names(node, named[1].value, module.exports)
+        declare_exports(node, named[1].value, module)
     elif named is not None and (builds_value(named[1].value, module) or named[0] in module.rebound):
         declare_value(node, named[0], named[1], module.constants, module.values)
         module.setup.append((position, module.values[named[0]]))
@@ -275,6 +275,12 @@ def top_level(node: ast.stmt, module: Module, position: int, source: str) -> Non
         module.module_names |= {i.local for i in imported_by(stands_for(node))}
     else:
         top_level_statement(node, module, position)
+
+
+def declare_exports(node: ast.stmt, value: ast.expr, module: Module) -> None:
+    file = vars(node).get("file")
+    module.listings[file] = export_names(node, value, module.listings.get(file))
+    module.exports = list(dict.fromkeys(name for names in module.listings.values() for name in names))
 
 
 def declare_several(node: ast.Assign, module: Module) -> None:

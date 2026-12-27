@@ -50,7 +50,8 @@ def builds(project: Path) -> int:
 
 
 def cached(project: Path) -> list[str]:
-    return [p.name for p in (project.parent / "cache" / "typethon" / "modules").glob("*/*")]
+    folder = project.parent / "cache" / "typethon" / "modules"
+    return [p.relative_to(folder).as_posix().partition("/")[2] for p in folder.rglob("*") if p.is_file()]
 
 
 def imported(project: Path) -> tuple[list[str], int]:
@@ -74,7 +75,7 @@ def test_processes_that_import_a_module_at_once_each_get_it_whole(project: Path)
     running = [subprocess.Popen(command, stdout=subprocess.PIPE, text=True) for _ in range(2)]
     outs = [process.communicate(timeout=TIMEOUT)[0].splitlines()[0] for process in running]
     assert outs == ["6 myproj.fast True"] * 2
-    assert cached(project) == [f"fast{manifest.EXTENSION}"]
+    assert cached(project) == [f"myproj/fast{manifest.EXTENSION}"]
 
 
 def test_a_module_typethon_rejects_raises_import_error_with_its_diagnostics(project: Path) -> None:
@@ -101,10 +102,10 @@ def test_a_module_is_built_again_once_a_package_it_tries_to_import_is_installed(
     fast = "try:\n    import quick_sums\nexcept ImportError:\n    pass\n\n\ndef one() -> int:\n    return 1\n"
     (project / "src/myproj/fast.py").write_text(fast)
     m = manifest.modules_near(project / "src" / "myproj")[(project / "src/myproj/fast.py").resolve()]
-    before = manifest.build_key(m)
+    before = manifest.build_key([m])
     write_files(project.parent / "site", {"quick_sums.py": ""})
     monkeypatch.syspath_prepend(project.parent / "site")
-    assert manifest.build_key(m) != before
+    assert manifest.build_key([m]) != before
 
 
 def test_the_files_of_a_module_are_its_packages_and_those_its_imports_reach(tmp_path: Path) -> None:
@@ -125,3 +126,27 @@ def test_the_files_of_a_module_are_its_packages_and_those_its_imports_reach(tmp_
     for name, others in {"app/main.py": reached, "app/unused.py": ["app/unused.py"]}.items():
         read = manifest.files_read(manifest.found(tmp_path, name))
         assert {p.relative_to(tmp_path).as_posix() for p in read} == {*packages, *others}
+
+
+def test_modules_that_read_one_another_are_built_once_and_share_what_they_hold(project: Path) -> None:
+    held = (
+        "class Late(ValueError):\n    pass\n\n\nn = 0\n\n\ndef up() -> int:\n    global n\n    n += 1\n    return n\n"
+    )
+    fast = "from .scale import Late, up\n\n\ndef late() -> None:\n    raise Late(str(up()))\n"
+    listed = '[tool.typethon]\nmodules = ["src/myproj/fast.py", "src/myproj/scale.py"]\n'
+    write_files(project, {"pyproject.toml": listed, "src/myproj/fast.py": fast, "src/myproj/scale.py": held})
+    caller = f"""{INSTALL}
+from myproj import fast, scale
+
+try:
+    fast.late()
+except scale.Late as e:
+    print(e, scale.up(), scale.Late.__module__, fast.__name__, "typethon.driver" in sys.modules)
+print([m.__file__.endswith(".py") for m in (fast, scale)], fast.up is scale.up)
+"""
+    for building in (True, False):
+        out = clean_output(run_script(caller, str(project / "src")))
+        assert out == f"1 2 myproj.scale myproj.fast {building}\n[False, False] True\n"
+    assert builds(project) == 3
+    names = ("myproj/fast", "myproj/scale", "myproj_fast__typethon")
+    assert sorted(cached(project)) == [f"{name}{manifest.EXTENSION}" for name in names]

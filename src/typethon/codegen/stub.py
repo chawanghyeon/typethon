@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from typethon.codegen.exports import (
     Crossing,
     ThrownClass,
@@ -94,66 +96,85 @@ def shown_base(prog: Program, name: str) -> str:
     return prog.exceptions[name] if source is None else ".".join(source)
 
 
-def base_imports(prog: Program) -> list[str]:
-    found = [made_outside(prog, prog.exceptions[name]) for name in shown_exceptions(prog)]
+def base_imports(prog: Program, shown: list[str]) -> list[str]:
+    found = [made_outside(prog, prog.exceptions[name]) for name in shown]
     return sorted({f"import {source[0]}" for source in found if source is not None})
 
 
-def exception_stubs(prog: Program, thrown: dict[str, ThrownClass]) -> list[str]:
-    bodies = {name: exception_body(thrown[name]) if name in thrown else [] for name in shown_exceptions(prog)}
+def exception_stubs(prog: Program, thrown: dict[str, ThrownClass], shown: list[str]) -> list[str]:
+    bodies = {name: exception_body(thrown[name]) if name in thrown else [] for name in shown}
     return [
         "\n".join([f"class {name}({shown_base(prog, name)}):{'' if body else ' ...'}", *body])
         for name, body in bodies.items()
     ]
 
 
-def shown_thrown(prog: Program, crossing: Crossing) -> list[ThrownClass]:
-    return [crossing.thrown[name] for name in shown_exceptions(prog) if name in crossing.thrown]
+@dataclass(frozen=True)
+class Shown:
+    funcs: list[Func]
+    classes: list[ClassT]
+    records: list[str]
+    exceptions: list[str]
+
+    def thrown(self, crossing: Crossing) -> list[ThrownClass]:
+        return [crossing.thrown[name] for name in self.exceptions if name in crossing.thrown]
 
 
-def imports(prog: Program, crossing: Crossing, called: list[Func], records: list[str]) -> list[str]:
-    fields = [t for thrown in shown_thrown(prog, crossing) for t in thrown.fields.values()]
+def shown_in(prog: Program, crossing: Crossing, away: frozenset[str]) -> Shown:
+    public = set(exported_names(prog, list(prog.records)))
+    return Shown(
+        exported(prog),
+        [ClassT(name) for name in prog.class_order if ClassT(name) in crossing.classes and name not in away],
+        [n for n, (t, _) in prog.records.items() if (n in public or t in crossing.types) and n not in away],
+        [name for name in shown_exceptions(prog) if name not in away],
+    )
+
+
+def imports(prog: Program, crossing: Crossing, shown: Shown) -> list[str]:
+    called = [*shown.funcs, *reached_functions(prog, crossing, shown)]
+    fields = [t for thrown in shown.thrown(crossing) for t in thrown.fields.values()]
     iterators = [f.ret for f in called if isinstance(f.ret, IterT)]
     items = [part for t in iterators for part in (t.item, t.result)]
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
     held = [t for t, _ in prog.constants.values()]
     lines = [
-        *base_imports(prog),
+        *base_imports(prog, shown.exceptions),
         *outside_imports(crossing.types, crossing.twins, iterators),
-        *dataclass_import(prog, crossing.classes),
-        *(["from typing import NamedTuple"] if records else []),
+        *dataclass_import(prog, shown.classes),
+        *(["from typing import NamedTuple"] if shown.records else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
-        *refined_header([*crossing.types, *taken, *field_types(prog, crossing.classes), *fields, *held]),
+        *refined_header([*crossing.types, *taken, *field_types(prog, shown.classes), *fields, *held]),
     ]
     return list(dict.fromkeys(lines))
 
 
-def reached_functions(prog: Program, crossing: Crossing, classes: list[ClassT]) -> list[Func]:
-    of_classes = [f for t in classes for f in [*methods(prog, t), *special_methods(prog, t).values()]]
-    thrown = shown_thrown(prog, crossing)
+def reached_functions(prog: Program, crossing: Crossing, shown: Shown) -> list[Func]:
+    of_classes = [f for t in shown.classes for f in [*methods(prog, t), *special_methods(prog, t).values()]]
+    thrown = shown.thrown(crossing)
     built = [t.init for t in thrown if t.init is not None]
     return [*of_classes, *built, *(f for t in thrown for f in t.methods)]
 
 
-def stub_source(prog: Program) -> str:
-    funcs = exported(prog)
-    crossing = Crossing(prog, funcs)
-    classes = [ClassT(name) for name in prog.class_order if ClassT(name) in crossing.classes]
-    public = set(exported_names(prog, list(prog.records)))
-    records = [n for n, (t, _) in prog.records.items() if n in public or t in crossing.types]
-    header = imports(prog, crossing, [*funcs, *reached_functions(prog, crossing, classes)], records)
+def listing(names: list[str]) -> str:
+    return "__all__ = [" + ", ".join(f'"{name}"' for name in names) + "]"
+
+
+def stub_source(prog: Program, away: frozenset[str] = frozenset(), listed: list[str] | None = None) -> str:
+    crossing = Crossing(prog, exported(prog))
+    shown = shown_in(prog, crossing, away)
+    header = imports(prog, crossing, shown)
     blocks = ["\n".join(header)] if header else []
     if prog.exports is not None:
-        blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
+        blocks.append(listing(prog.exports if listed is None else listed))
     if prog.constants:
         blocks.append("\n".join(f"{name}: {show(t)}" for name, (t, _) in prog.constants.items()))
-    blocks += exception_stubs(prog, crossing.thrown)
+    blocks += exception_stubs(prog, crossing.thrown, shown.exceptions)
     blocks += [
         source
         for name, source in zip(prog.records, record_sources(prog, lambda _: "..."), strict=True)
-        if name in records
+        if name in shown.records
     ]
-    blocks += [class_stub(prog, t) for t in classes]
-    if funcs:
-        blocks.append("\n".join(signature(f, "") for f in funcs))
+    blocks += [class_stub(prog, t) for t in shown.classes]
+    if shown.funcs:
+        blocks.append("\n".join(signature(f, "") for f in shown.funcs))
     return named_outside("\n\n\n".join(blocks) + "\n", crossing.types)

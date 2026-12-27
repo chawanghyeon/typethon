@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import INIT, Collect, Func, FunctionValue, InstanceOf, NestedDef, Program, Steps, Var
+from typethon.middle.program import Collect, Func, FunctionValue, InstanceOf, NestedDef, Program, Steps, Var, starts
 from typethon.middle.types import NONE, Kind, Mode, NeverT, diverges, immutable, is_copy, lent_empty
 from typethon.mir.body import (
     Assign,
@@ -65,6 +65,7 @@ from typethon.mir.build_places import (
 from typethon.mir.build_raises import stmt_Raise, stmt_Try
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Entries
+from typethon.mir.module_starts import split_start
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import true_constant
 from typethon.syntax.walk import own_nodes
@@ -83,7 +84,7 @@ def declared(func: Func, name: str, var: Var) -> LocalDecl:
 
 
 def reads_only(func: Func, kind: Kind) -> bool:
-    return kind in (Kind.READ, Kind.CAPTURE) or (kind is Kind.GLOBAL and func.name != INIT)
+    return kind in (Kind.READ, Kind.CAPTURE) or (kind is Kind.GLOBAL and not starts(func.name))
 
 
 def rebound(b: BodyBuilder) -> list[str]:
@@ -306,4 +307,5 @@ ENTRIES = Entries(statement, expression, assign_value, give_none)
 
 
 def build(prog: Program, broken: set[ast.AST]) -> list[Body]:
+    split_start(prog, broken)
     return [build_body(prog, func) for func in prog.funcs.values() if func.node not in broken]

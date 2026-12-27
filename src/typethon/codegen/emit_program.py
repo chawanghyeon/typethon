@@ -30,7 +30,7 @@ from typethon.codegen.values import drop
 from typethon.codegen.vtables import vtable_functions, vtable_types
 from typethon.middle.callables import called_future
 from typethon.middle.library import Emitted, Header, Libraries, Support
-from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program
+from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program, starts
 from typethon.middle.special import method_of
 from typethon.middle.types import (
     BYTES,
@@ -95,10 +95,13 @@ def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> li
     return [main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries)]))]
 
 
-def module_values(init: Body | None) -> list[str]:
-    if init is None:
+def module_values(prog: Program, bodies: list[Body]) -> list[str]:
+    built = [body for body in bodies if starts(body.name)]
+    if not built:
         return []
-    held = [d for d in init.locals if d.kind is Kind.GLOBAL]
+    given = prog.bundle.given
+    every = [(body.name, d) for body in built for d in body.locals if d.kind is Kind.GLOBAL]
+    held = [d for name, d in every if name not in given or d.name in given[name]]
     statics = [f"static {ctype(d.ty)} {value_name(d.name)};" for d in held]
     released = " ".join(drop(d.ty, "&" + value_name(d.name)) for d in reversed(held) if d.owns_heap)
     return [*statics, f"static void tt_drop_values(void) {{ {released} }}"]
@@ -249,7 +252,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else glue
-    statics = module_values(named.get(INIT))
+    statics = module_values(prog, bodies)
     closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],

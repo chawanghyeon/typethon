@@ -25,6 +25,7 @@ from typethon.diagnostics.errors import (
     reworded,
     syntax_span,
 )
+from typethon.middle.bundle import Bundle, ModuleFile, folders_above, unlisted_help
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
@@ -32,7 +33,7 @@ from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
-from typethon.resolve.package_reads import Location, PackageReads, ancestors, key_of, package_of
+from typethon.resolve.package_reads import Location, PackageReads, key_of, package_of
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile
@@ -84,6 +85,7 @@ class Origin:
     label: str | None = None
     prefix: Path | None = None
     packed: bool = False
+    listed: tuple[str, ...] = ()
 
 
 def script(path: Path) -> Origin:
@@ -109,6 +111,7 @@ class Joined:
     tree: ast.Module
     renames: dict[str, str] = field(default_factory=dict)
     unlisted: list[CompileError] = field(default_factory=list)
+    bundle: Bundle = field(default_factory=Bundle)
 
 
 def reads_name(node: ast.AST) -> bool:
@@ -200,6 +203,7 @@ class Loader:
         self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.callables: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
+        self.joining = len(origin.listed) > 1
         self.left = set[str]()
 
     def listing(self, folder: Path) -> set[str]:
@@ -266,12 +270,14 @@ class Loader:
         key = key_of(package, i)
         member = f"{key}.{i.name}" if key else i.name
         keys = [key, member] if not i.whole and self.locate(member) is not None else [key]
-        return [k for full in keys for k in [*ancestors(full), full] if k]
+        return [k for full in keys for k in [*folders_above(full), full] if k]
 
     def leave_packages(self, tree: ast.Module, package: str) -> None:
         if self.executable:
             return
-        reads = PackageReads(self.locate, lambda path: parse(read(path)), {*ancestors(self.origin.name)})
+        given = self.origin.listed or (self.origin.name,)
+        above = {folder for name in given for folder in folders_above(name)} - set(given)
+        reads = PackageReads(self.locate, lambda path: parse(read(path)), above)
         reads.scan(tree, package)
         self.left = reads.left
 
@@ -338,7 +344,7 @@ class Loader:
     def register(self, unit: Unit) -> None:
         self.units[unit.key] = unit
         self.order.append(unit)
-        self.words.update(WORDS.findall(unit.text))
+        self.words.update(WORDS.findall(f"{unit.text} {unit.key}"))
         self.errors.files = self.table()
 
     def label_of(self, location: Location) -> str:
@@ -406,6 +412,13 @@ class Loader:
             )
         return self.discover(key, location, node)
 
+    def imported_module(self, unit: Unit, key: str, node: ast.AST, typing: bool) -> Unit:
+        above = [folder for folder in folders_above(key) if not f"{unit.key}.".startswith(f"{folder}.")]
+        known = {name for _, name in unit.imports}
+        if not typing:
+            unit.imports += [(len(self.emitted), name) for name in (*above, key) if name not in known]
+        return self.import_module(key, node)
+
     def import_module(self, key: str, node: ast.AST) -> Unit:
         parts = key.split(".")
         for k in range(1, len(parts)):
@@ -465,6 +478,7 @@ class Loader:
         unit.namespace[name] = own
         if name not in unit.defs:
             unit.defs.append(name)
+            unit.nodes[name] = node
         if callable_:
             self.callables.add(own.target())
 
@@ -490,7 +504,7 @@ class Loader:
         assert found is not None
         listed = found[1].value
         unit.exports = export_names(node, listed, unit.exports)
-        if unit.root:
+        if unit.root or (self.joining and unit.key in self.origin.listed):
             self.emit(unit, node)
 
     def stmt_If(self, unit: Unit, node: ast.If) -> None:
@@ -527,7 +541,7 @@ class Loader:
             self.hoist(unit, node if len(outside) == len(node.names) else placed(ast.Import(outside), node))
         for i in imported_by(node):
             if self.is_project(i.module):
-                module = self.import_module(i.module, node)
+                module = self.imported_module(unit, i.module, node, typing)
                 self.bind(unit, i.local, Binding(module.key if i.aliased else i.local), node, typing)
 
     def hoist(self, unit: Unit, node: ast.Import | ast.ImportFrom) -> None:
@@ -565,7 +579,7 @@ class Loader:
         if node.level == 0 and not self.is_project(node.module):
             self.hoist_from(unit, node)
             return
-        module = self.import_module(self.absolute(unit, node), node)
+        module = self.imported_module(unit, self.absolute(unit, node), node, typing)
         for i in imported_by(node):
             if i.name == "*":
                 self.star(unit, module, node, typing)
@@ -584,16 +598,18 @@ class Loader:
     def take(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> None:
         bound = module.namespace.get(i.name)
         if bound is None:
-            bound = self.submodule(module, i.name, i.statement)
+            bound = self.submodule(unit, module, i, typing)
         if bound is None and module.broken:
             return
         if bound is None or (bound.typing_only and not typing):
             raise self.missing(module, i.name, i.statement)
         self.bind(unit, i.path, bound, i.statement, typing)
 
-    def submodule(self, module: Unit, name: str, node: ast.AST) -> Binding | None:
-        key = f"{module.key}.{name}"
-        return Binding(self.import_module(key, node).key) if self.locate(key) is not None else None
+    def submodule(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> Binding | None:
+        key = f"{module.key}.{i.name}"
+        if self.locate(key) is None:
+            return None
+        return Binding(self.imported_module(unit, key, i.statement, typing).key)
 
     def missing(self, module: Unit, name: str, node: ast.AST) -> CompileError:
         if module.state == "loading":
@@ -640,6 +656,7 @@ class Loader:
             lambda: check_context_imports(tops, unit.imported),
             lambda: self.module_uses(unit),
             lambda: self.generators(unit),
+            lambda: self.runs_once(unit),
         ]
         if unit.root:
             required = self.executable and not self.serves
@@ -647,6 +664,15 @@ class Loader:
         if "annotations" not in unit.imported:
             found.append(lambda: validate_annotation_order(unit.tree, self.errors, unit.file))
         return found
+
+    def runs_once(self, unit: Unit) -> None:
+        if not self.origin.listed or unit.root or unit.key in self.origin.listed:
+            return
+        file = QuietFile(unit.tree, self.libraries, lambda _: True)
+        shown = next((s for s in unit.tree.body if not (is_main_guard(s) or file.is_quiet(s))), None)
+        if shown is not None:
+            message = "this line would run twice: once as Python loads this file, and once in the compiled module"
+            raise error_at(shown, Code.INVALID_IMPORT, message, help_only(unlisted_help(unit.label)))
 
     def check_units(self) -> None:
         for unit in self.order:
@@ -684,20 +710,46 @@ class Loader:
                 names[(unit.key, name)] = name if kept else self.fresh(unit, name, taken)
         return names
 
-    def exports_statement(self, root: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
-        if self.executable or root.exports is not None:
-            return []
-        names = [
-            internal[b.definition()]
-            for local, b in root.namespace.items()
+    def offered(self, unit: Unit) -> list[tuple[str, tuple[str, str]]]:
+        if unit.exports is not None:
+            held = [(name, unit.namespace[name]) for name in unit.exports if name in unit.namespace]
+            return [(name, b.definition()) for name, b in held if b.name is not None and not b.typing_only]
+        return [
+            (local, b.definition())
+            for local, b in unit.namespace.items()
             if public(local) and b.name == local and b.target() in self.callables and not b.typing_only
         ]
-        if not names:
+
+    def exports_statement(self, unit: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
+        if self.executable or unit.exports is not None:
+            return []
+        names = [internal[made] for _, made in self.offered(unit)]
+        if not (names or self.joining):
             return []
         value = ast.List([ast.Constant(n) for n in names], ast.Load())
         target = ast.Name("__all__", ast.Store())
         made = ast.Assign([target], value, lineno=0, col_offset=0, end_lineno=0, end_col_offset=0)
+        vars(made).update({"file": unit.file} if self.joining else {})
         return [ast.fix_missing_locations(made)]
+
+    def shown(self, root: Unit) -> list[Unit]:
+        return [self.units[key] for key in self.origin.listed] if self.joining else [root]
+
+    def exported(self, root: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
+        return [made for unit in self.shown(root) for made in self.exports_statement(unit, internal)]
+
+    def bundle(self, internal: dict[tuple[str, str], str]) -> Bundle:
+        before = 1 + len(self.hoisted)
+
+        def file(unit: Unit) -> ModuleFile:
+            exports = tuple((local, internal[made]) for local, made in self.offered(unit))
+            imports = tuple((before + at, key) for at, key in unit.imports)
+            return ModuleFile(unit.key, unit.file, unit.label, unit.key in self.origin.listed, imports, exports)
+
+        files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
+        homes = {new: key for (key, _), new in internal.items()}
+        nodes = {new: self.units[key].nodes[name] for (key, name), new in internal.items()}
+        return Bundle(files, homes, nodes, bool(self.origin.listed))
 
     def rename(self, renamers: dict[str, Renamer], items: list[tuple[Unit, ast.stmt]]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -710,7 +762,7 @@ class Loader:
         return out
 
     def assemble(self, root: Unit) -> Joined:
-        unlisted = undefined_exports(root.tree, {n for n, bound in root.namespace.items() if not bound.typing_only})
+        unlisted = [e for unit in self.shown(root) for e in undefined_exports(unit.tree, unit.held)]
         internal = self.internal_names()
         renames = {new: key[1] for key, new in internal.items() if new != key[1]}
         renames.update(self.moved)
@@ -723,18 +775,18 @@ class Loader:
         for renamer in renamers.values():
             renames.update(renamer.moved)
         guard = self.rename(renamers, [] if self.guard is None else [self.guard])
-        statements = [future_import(), *self.hoisted, *body, *self.exports_statement(root, internal), *guard]
+        statements = [future_import(), *self.hoisted, *body, *self.exported(root, internal), *guard]
         statements = with_entry(statements) if self.enters else statements
         for rank, node in enumerate(statements):
             for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
-        return Joined(ast.Module(statements, []), renames, unlisted)
+        return Joined(ast.Module(statements, []), renames, unlisted, self.bundle(internal))
 
     def run(self, root: Unit) -> Joined:
         self.track(root)
         with self.errors.within(file=root.file):
-            for prefix in ancestors(root.key):
+            for prefix in folders_above(root.key):
                 self.load(self.unit_of(prefix, root.tree))
         self.load(root)
         self.finish_imports()

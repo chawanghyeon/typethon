@@ -1,7 +1,7 @@
 from collections.abc import Set as AbstractSet
 from dataclasses import replace
 
-from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL
+from typethon.middle.program import FIELD_LOCAL, KEY_LOCAL, starts
 from typethon.middle.types import Kind, immutable, is_copy
 from typethon.mir.body import (
     Assign,
@@ -42,7 +42,7 @@ def copied_place(body: Body, statements: list[Statement], k: int) -> Place | Non
 
 
 def copied_locals(body: Body) -> set[Local]:
-    if body.name == INIT:
+    if starts(body.name):
         return set()
     named = {i for i, decl in enumerate(body.locals) if i > body.arg_count and holds_copies(decl)}
     if not named:

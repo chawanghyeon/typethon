@@ -31,6 +31,7 @@ RUNTIME = (
 )
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")
 EXTENSION = ("core/python_walk.h", "core/extension_errors.h", "core/python_sets.h", "core/extension.h")
+BUNDLE = "core/bundle.h"
 UNICODE = "objects/unicode.h"
 CODECS, CODED = "objects/codecs.h", "objects/coded_text.h"
 TEMPLATES = ("objects/list.h", "objects/set.h", "objects/sort.h")

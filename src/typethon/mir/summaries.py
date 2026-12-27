@@ -5,7 +5,6 @@ from functools import partial
 from typethon.diagnostics.errors import Span
 from typethon.middle.callables import called_future
 from typethon.middle.program import (
-    INIT,
     ONCE,
     DerivedFn,
     Extern,
@@ -16,6 +15,7 @@ from typethon.middle.program import (
     NewException,
     Param,
     Program,
+    starts,
 )
 from typethon.middle.special import MOVING, SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
 from typethon.middle.types import (
@@ -228,7 +228,7 @@ class Summaries:
             self.of[body.name].writes |= {name for change in self.lent_changes(body) for name in change.lent}
         self.calls = {body.name: self.called(body) for body in bodies}
         self.settle(self.calls)
-        self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
+        self.changed = {written for name, e in self.of.items() if not starts(name) for written in e.writes}
         self.anywhere = self.union(name for name in self.of if name not in prog.runs_first)
         self.started = self.tasks(bodies)
         self.spawned = self.reached_calls(self.started)
@@ -596,7 +596,7 @@ class Summaries:
         return {name for node in nodes(body) for name in self.callees(body, node)}
 
     def settle(self, calls: dict[str, set[str]]) -> None:
-        growing = any(e.writes or e.stores for name, e in self.of.items() if name != INIT)
+        growing = any(e.writes or e.stores for name, e in self.of.items() if not starts(name))
         while growing:
             pairs = [(name, callee) for name, called in calls.items() for callee in called if callee in self.of]
             growing = any([self.of[name].include(self.of[callee]) for name, callee in pairs])

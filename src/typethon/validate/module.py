@@ -40,6 +40,7 @@ class Module:
     module_names: set[str] = field(default_factory=set)
     brought: frozenset[str] = frozenset()
     exports: list[str] | None = None
+    listings: dict[int | None, list[str]] = field(default_factory=dict)
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     thrown: Thrown = field(default_factory=Thrown)
     postponed: bool = False

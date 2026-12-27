@@ -5,7 +5,7 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Span, error_in, top_of
 from typethon.middle.contracts import declared_change
-from typethon.middle.program import INIT, Program
+from typethon.middle.program import Program, starts
 from typethon.middle.types import Kind
 from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node
 from typethon.mir.summaries import Summaries
@@ -60,7 +60,7 @@ class ModuleChanges:
         return function if reads_module(scope_table(function), name) else None
 
     def found(self, bodies: list[Body], summaries: Summaries) -> Iterator[Undeclared]:
-        for body in [body for body in bodies if body.name != INIT]:
+        for body in [body for body in bodies if not starts(body.name)]:
             for text, span in module_changes(body):
                 name = self.prog.renames.get(text, text)
                 function = self.undeclared(name, span)

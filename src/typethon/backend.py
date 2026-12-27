@@ -14,7 +14,7 @@ from platform import machine
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
-from typethon.manifest import EXTENSION, Module, found, listed_paths, settings
+from typethon.manifest import EXTENSION, Module, bundle_name, bundles, found, listed_paths, settings
 from typethon.resolve.project import Origin
 
 READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
@@ -117,24 +117,36 @@ def rejection(m: Module, error: CompileError) -> str:
 def build_module(m: Module, out: Path, packed: bool = False) -> Path:
     target = out / Path(*m.name.split(".")).with_name(m.path.stem + EXTENSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), packed)
+    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), packed, (m.name,))
     driver.build_extension(m.path.read_text(), target, name=m.name, origin=origin)
     return target
 
 
-def compile_module(proj: Project, m: Module, out: Path) -> dict[str, bytes]:
+def build_group(group: list[Module], out: Path, packed: bool = False) -> None:
+    if len(group) == 1:
+        build_module(group[0], out, packed)
+        return
+    root, name = group[0].top.parent, bundle_name(group)
+    listed = tuple(m.name for m in group)
+    prefix = Path(os.path.relpath(root))
+    driver.build_bundle(out, name, Origin(root / name, root, name, name, prefix, packed, listed))
+
+
+def compile_group(group: list[Module], out: Path) -> dict[str, bytes]:
     try:
-        target = build_module(m, out, packed=True)
+        build_group(group, out, packed=True)
     except CompileError as e:
-        print(rejection(m, e), end="", file=sys.stderr)
+        print(rejection(group[0], e), end="", file=sys.stderr)
         raise
-    return {
-        path.relative_to(out).as_posix(): path.read_bytes() for path in (target, target.with_name(m.path.stem + ".pyi"))
-    }
+    made = sorted(p for p in out.rglob("*") if p.name.endswith((EXTENSION, ".pyi")))
+    return {path.relative_to(out).as_posix(): path.read_bytes() for path in made}
 
 
 def compiled(proj: Project, out: Path) -> dict[str, bytes]:
-    return {name: data for m in proj.modules for name, data in compile_module(proj, m, out).items()}
+    files: dict[str, bytes] = {}
+    for number, group in enumerate(bundles(proj.modules)):
+        files |= compile_group(group, out / str(number))
+    return files
 
 
 def packaged(proj: Project, out: Path) -> dict[str, bytes]:
@@ -211,10 +223,10 @@ def build_editable(
     wheel_directory: str, config_settings: dict | None = None, metadata_directory: str | None = None
 ) -> str:
     proj = project(Path.cwd())
-    for m in proj.modules:
+    for group in bundles(proj.modules):
         with tempfile.TemporaryDirectory() as out:
-            for name, data in compile_module(proj, m, Path(out)).items():
-                (m.top.parent / name).write_bytes(data)
+            for name, data in compile_group(group, Path(out)).items():
+                (group[0].top.parent / name).write_bytes(data)
     roots = dict.fromkeys(str(m.top.parent) for m in proj.modules)
     pth = {f"__editable__.{proj.stem()}.pth": "".join(f"{root}\n" for root in roots).encode()}
     return write_wheel(wheel_directory, proj, pth)

@@ -1,0 +1,72 @@
+import ast
+from dataclasses import dataclass, field
+
+Start = tuple[str, int]
+LOADED: Start = ("", 0)
+
+
+@dataclass(frozen=True)
+class ModuleFile:
+    name: str
+    tag: int
+    label: str
+    listed: bool
+    imports: tuple[tuple[int, str], ...] = ()
+    exports: tuple[tuple[str, str], ...] = ()
+
+    def segment(self, rank: int) -> int:
+        return sum(at <= rank for at, _ in self.imports)
+
+
+def unlisted_help(label: str) -> str:
+    listing = "list it in `[tool.typethon] modules`"
+    if label.endswith("__init__.py"):
+        return f"move this into a file of its own, and {listing}"
+    return f"`{label}` is read by a listed module: {listing} too, so both share it"
+
+
+def folders_above(name: str) -> list[str]:
+    parts = name.split(".")
+    return [".".join(parts[:k]) for k in range(1, len(parts))]
+
+
+@dataclass
+class Bundle:
+    files: dict[str, ModuleFile] = field(default_factory=dict)
+    homes: dict[str, str] = field(default_factory=dict)
+    nodes: dict[str, ast.stmt] = field(default_factory=dict)
+    strict: bool = False
+    starts: dict[str, Start] = field(default_factory=dict)
+    given: dict[str, set[str]] = field(default_factory=dict)
+
+    @property
+    def listed(self) -> list[ModuleFile]:
+        return [file for file in self.files.values() if file.listed]
+
+    @property
+    def several(self) -> bool:
+        return len(self.listed) > 1
+
+    def tagged(self, node: ast.AST) -> str:
+        tag = vars(node).get("file")
+        return next((file.name for file in self.files.values() if file.tag == tag), "")
+
+    def home(self, name: str, node: ast.AST | None = None) -> str:
+        return self.homes.get(name) or ("" if node is None else self.tagged(node))
+
+    def run_before(self, name: str) -> list[str]:
+        return [folder for folder in folders_above(name) if folder in self.files]
+
+    def reached(self, start: list[str]) -> list[str]:
+        found: list[str] = []
+        waiting = list(start)
+        while waiting:
+            at = waiting.pop(0)
+            if at not in found:
+                found.append(at)
+                waiting += [key for _, key in self.files[at].imports]
+        return found
+
+    @property
+    def cyclic(self) -> bool:
+        return any(file.name in self.reached([key]) for file in self.files.values() for _, key in file.imports)
