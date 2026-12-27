@@ -18,7 +18,7 @@ typedef struct tt_handle tt_handle;
 struct tt_handle {
     tt_task task;
     int32_t refs;
-    bool claimed;
+    bool claimed, listed;
     void *result;
     void (*drop)(void *);
     tt_handle *prev, *next;
@@ -41,8 +41,17 @@ typedef struct {
     int state;
 } tt_Agather;
 
-static tt_handle *tt_handles;
-static int64_t tt_handle_count, tt_handle_limit = 64;
+static TT_THREAD tt_handle *tt_handles;
+static TT_THREAD int64_t tt_handle_count, tt_handle_limit = 64;
+
+static void tt_handle_apart(tt_handle *h) {
+    if (!h->listed) return;
+    if (h->prev) h->prev->next = h->next;
+    else tt_handles = h->next;
+    if (h->next) h->next->prev = h->prev;
+    h->listed = false;
+    tt_handle_count--;
+}
 
 static void tt_handle_end(tt_handle *h) {
     h->drop(h->frame);
@@ -52,10 +61,7 @@ static void tt_handle_end(tt_handle *h) {
 }
 
 static void tt_handle_free(tt_handle *h) {
-    if (h->prev) h->prev->next = h->next;
-    else tt_handles = h->next;
-    if (h->next) h->next->prev = h->prev;
-    tt_handle_count--;
+    tt_handle_apart(h);
     if (h->task.failed) tt_task_release(&h->task);
     tt_handle_end(h);
     TT_CONTEXT_DROP(h->task.context);
@@ -78,6 +84,13 @@ static void tt_handles_sweep(void) {
     tt_handle_limit = 2 * tt_handle_count + 64;
 }
 
+static void tt_handles_leave(void) {
+    tt_handles_sweep();
+#ifdef TT_MODULE
+    while (tt_handles) tt_handle_apart(tt_handles);
+#endif
+}
+
 static void tt_handles_free_all(void) {
     for (tt_handle *h = tt_handles; h; h = h->next) h->refs++;
     for (tt_handle *h = tt_handles; h; h = h->next) tt_handle_end(h);
@@ -90,6 +103,7 @@ static tt_handle *tt_handle_new(size_t size, bool (*poll)(void *, tt_task *), vo
     tt_handle *h = tt_alloc((size_t)tt_size(sizeof(tt_handle), 1, (int64_t)size));
     h->refs = 1;
     h->claimed = false;
+    h->listed = true;
     h->result = NULL;
     h->drop = drop;
     h->prev = NULL;

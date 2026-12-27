@@ -208,3 +208,90 @@ def test_a_module_runs_an_event_loop_as_cpython_does(tmp_path: Path) -> None:
 def test_the_event_loops_of_a_module_are_memory_safe(tmp_path: Path) -> None:
     lines = sanitized_lines(MODULE, CALLER + SHARED, tmp_path)
     assert lines[-2:] == ["['last']", "[10, 10, 10, 10]"]
+
+
+BESIDE = """
+import asyncio
+
+
+async def _opened(port: int) -> asyncio.StreamWriter:
+    _, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(b"open")
+    return writer
+
+
+async def _asked(port: int, i: int) -> str:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"ask {i}\\n".encode())
+    line = await reader.readline()
+    writer.close()
+    return line.decode().strip()
+
+
+async def _held(port: int, rounds: int) -> int:
+    right = 0
+    for i in range(rounds):
+        for _ in range(3):
+            asyncio.create_task(_opened(port))
+        await asyncio.sleep(0.003)
+        right += int(await asyncio.wait_for(_asked(port, i), 5.0) == f"got ask {i}")
+    return right
+
+
+def hold(port: int, rounds: int) -> int:
+    return asyncio.run(_held(port, rounds))
+
+
+async def _nothing() -> int:
+    await asyncio.sleep(0)
+    return 1
+
+
+def nothing() -> int:
+    return asyncio.run(_nothing())
+"""
+BESIDE_CALLER = """
+import socketserver
+import sys
+import threading
+
+import mod
+
+
+class Echo(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            for line in self.rfile:
+                self.wfile.write(b"got " + line)
+        except OSError:
+            pass
+
+
+socketserver.ThreadingTCPServer.daemon_threads = True
+socketserver.ThreadingTCPServer.request_queue_size = 128
+server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Echo)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+sys.setswitchinterval(0.0001)
+done, right = [], []
+
+
+def spin():
+    while not done:
+        mod.nothing()
+
+
+beside = [threading.Thread(target=spin) for _ in range(2)]
+holders = [threading.Thread(target=lambda: right.append(mod.hold(server.server_address[1], 10))) for _ in range(3)]
+for t in [*beside, *holders]:
+    t.start()
+for t in holders:
+    t.join()
+done.append(1)
+for t in beside:
+    t.join()
+print(right)
+"""
+
+
+def test_each_thread_frees_only_the_tasks_of_its_own_loop(tmp_path: Path) -> None:
+    assert sanitized_lines(BESIDE, BESIDE_CALLER, tmp_path) == ["[10, 10, 10]"]
