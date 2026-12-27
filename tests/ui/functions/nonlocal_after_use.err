@@ -1,0 +1,8 @@
+error[invalid-syntax]: name 'found' is used prior to nonlocal declaration
+ --> nonlocal_after_use.py:7:13
+  |
+7 |             nonlocal found
+  |             ^^^^^^^^^^^^^^
+  = help: move it to the top of its function
+
+1 error

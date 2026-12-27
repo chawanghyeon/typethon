@@ -70,6 +70,7 @@ from typethon.mir.module_starts import split_start
 from typethon.mir.ranges import remove_proved_checks
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
+from typethon.resolve.refused import check_with_python
 from typethon.resolve.resolve import resolve_module
 from typethon.syntax.astutil import CoroutineNodes
 from typethon.syntax.contracts import take_result_contracts
@@ -250,6 +251,8 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
         if not project.executable and not errors.found:
             crossing = Crossing(prog, exported(prog), errors, boxed_closures(bodies))
             check_unlisted(prog, bodies, crossing, errors)
+        if not errors.found:
+            check_with_python(errors)
         errors.finish()
     return prog, bodies
 

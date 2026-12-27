@@ -1,6 +1,6 @@
 # invalid-syntax
 
-CPython's parser rejects the program, or the program holds text CPython parses but typethon cannot store: a string with a lone surrogate, which has no UTF-8 encoding.
+CPython's parser or compiler rejects the program, or the program holds text CPython parses but typethon cannot store: a string with a lone surrogate, which has no UTF-8 encoding.
 
 ## Rejected
 

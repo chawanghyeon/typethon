@@ -65,7 +65,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 
 | code | do |
 |---|---|
-| `invalid-syntax` | fix what CPython's parser rejects |
+| `invalid-syntax` | fix what CPython's parser or compiler rejects |
 | `unsupported-syntax` | write the construct the message names; the feature does not exist in typethon |
 | `limit-exceeded` | build the large constant at run time in a function |
 | `invalid-entry-point` | end the file with one guard, `if __name__ == "__main__":`, that runs the program |
