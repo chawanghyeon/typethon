@@ -1,7 +1,6 @@
 import ast
 import builtins
-from collections.abc import Container, Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import Container, Iterator, Set
 from itertools import count
 
 from typethon.diagnostics.codes import Code
@@ -15,11 +14,16 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.import_forms import reads_module
-from typethon.syntax.names import rebound_name
 from typethon.syntax.new_nodes import assigning, called, constants_at, loaded
-from typethon.syntax.scopes import bound_names, names_held_in
+from typethon.syntax.scopes import (
+    Comprehension,
+    ComprehensionScopes,
+    Function,
+    assignments_of,
+    comprehension_targets,
+    scope_table,
+)
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
-from typethon.syntax.walk import Transformer, walk
 
 COUNTED = {"len"}
 TESTS = {"isinstance", "issubclass", "hasattr", "callable", "any", "all"}
@@ -62,37 +66,43 @@ def gives_nothing(returns: ast.expr | None) -> bool:
     return returns is None or is_none(returns)
 
 
-class Forms(Transformer):
+class Forms(ComprehensionScopes):
     def __init__(self, tree: ast.Module, given: Expansion) -> None:
         self.names = {name for s in tree.body if loads_package(assigned_value(s)) and (name := assigned_name(s))}
-        self.builtins = {name for name in GIVEN if hasattr(builtins, name)} - bound_names(tree)
-        self.given, self.fresh, self.tails, self.raised = given, count(), set[int](), frozenset[str]()
+        self.builtins = {name for name in GIVEN if hasattr(builtins, name)} - scope_table(tree).sites.keys()
+        self.given, self.fresh, self.tails, self.raised = given, count(), set[int](), set[str]()
+        self.around: list[tuple[set[str], set[str], set[str]]] = []
 
-    @contextmanager
-    def hiding(self, names: set[str]) -> Generator[None]:
-        held = self.names, self.builtins
-        self.names, self.builtins = self.names - names, self.builtins - names
-        yield
-        self.names, self.builtins = held
+    def hide(self, names: Set[str]) -> None:
+        self.around.append((self.names, self.builtins, self.raised))
+        self.names, self.builtins, self.raised = self.names - names, self.builtins - names, self.raised - names
+
+    def enter(self, node: Comprehension) -> None:
+        self.hide(comprehension_targets(node))
+
+    def leave(self) -> None:
+        self.names, self.builtins, self.raised = self.around.pop()
+
+    def scoped(self, node: Function) -> ast.AST:
+        self.hide(scope_table(node).sites.keys())
+        self.generic_visit(node)
+        self.leave()
+        return node
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         if not gives_nothing(node.returns):
             self.tails |= {id(block[-1]) for block in tail_blocks(node.body) if block}
-        with self.hiding(names_held_in(node)):
-            return self.generic_visit(node)
+        return self.scoped(node)
 
     visit_AsyncFunctionDef = visit_FunctionDef
-
-    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
-        with self.hiding(names_held_in(node)):
-            return self.generic_visit(node)
+    visit_Lambda = scoped
 
     def opened(self, e: ast.expr) -> bool:
         return opened_by(e, self.names)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
         outer, names = self.raised, {node.name} if node.name is not None else set[str]()
-        kept = names & {n.id for s in node.body for n in walk(s) if rebound_name(n)}
+        kept = any(assignments_of(node.body, name) for name in names)
         outside = any(map(self.opened, caught_classes(node)))
         self.raised = outer | names if outside and not kept else outer - names
         self.generic_visit(node)
