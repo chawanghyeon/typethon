@@ -16,6 +16,7 @@ from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import assigning, loaded, store_name, whole, yielding_item
 from typethon.syntax.scopes import own_parameters
+from typethon.syntax.walk import copied
 
 READERS = (*READS_ITEMS, "enumerate", "zip")
 
@@ -138,7 +139,10 @@ class IterRewriter(ItemRewriter):
         last = self.once(sentinel, out)
         same = ast.Is() if is_none(last) else ast.Eq()
         test = placed(ast.Compare(loaded(item, function), [same], [last]), call)
-        stop = placed(ast.If(test, [assigning(more, false(call), call), placed(ast.Continue(), call)], []), call)
+        ended: list[ast.stmt] = [assigning(more, false(call), call), placed(ast.Continue(), call)]
+        stop = placed(ast.If(test, ended, []), call)
+        empty = placed(ast.ExceptHandler(loaded("StopIteration", call), None, copied(ended)), call)
+        guarded = placed(ast.Try([fetched], [empty], [], []), call)
         given = placed(ast.Assign([node.target], loaded(item, node.target)), node)
-        loop = placed(ast.While(loaded(more, node), [fetched, stop, given, *node.body], node.orelse), node)
+        loop = placed(ast.While(loaded(more, node), [guarded, stop, given, *node.body], node.orelse), node)
         return [*out, assigning(more, placed(ast.Constant(True), node), node), loop]
