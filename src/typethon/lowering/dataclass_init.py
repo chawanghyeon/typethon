@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import LOST_TYPE, Diagnostics, error_at
+from typethon.middle.special import MADE_IN_ORDER
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.declarations import field_name
 from typethon.syntax.loose_types import loose_annotation
@@ -109,6 +110,7 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
         decorator_list=[],
         returns=placed(ast.Constant(None), cls),
     )
+    vars(init)[MADE_IN_ORDER] = [field_name(item) for item in items]
     return placed(init, cls)
 
 
