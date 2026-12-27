@@ -12,6 +12,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imported_by
+from typethon.syntax.names import IDENTIFIER
 from typethon.syntax.scopes import (
     Bound,
     Comprehension,
@@ -30,7 +31,7 @@ from typethon.validate.class_shape import constant
 from typethon.validate.exports import declares_exports
 from typethon.validate.type_names import calls_type_var
 
-DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+DOTTED = re.compile(rf"{IDENTIFIER.pattern}(?:\.{IDENTIFIER.pattern})*")
 N = TypeVar("N", bound=ast.AST)
 DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 WRITTEN_TYPES = (int, float, complex, bool, str, bytes, bytearray, list, dict, set, frozenset, tuple, object, type)

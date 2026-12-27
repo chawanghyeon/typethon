@@ -1,5 +1,4 @@
 import ast
-import re
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
@@ -58,7 +57,7 @@ from typethon.syntax.calls import called_name, calls_within, method_call
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import keep_names
 from typethon.syntax.made_names import made_name
-from typethon.syntax.names import loaded_names, plain_names, rebound_name
+from typethon.syntax.names import IDENTIFIER, loaded_names, plain_names, rebound_name
 from typethon.syntax.new_nodes import loaded, with_return
 from typethon.syntax.scopes import ScopeMap
 from typethon.syntax.statements import after_imports, replaced_in
@@ -754,7 +753,7 @@ def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
 def used_words(body: list[ast.stmt]) -> set[str]:
     nodes = [n for s in body if not isinstance(s, ast.ImportFrom) for n in walk(s)]
     texts = [string_literal(n) for n in nodes if isinstance(n, ast.expr)]
-    return set(plain_names(nodes)) | {word for text in texts if text for word in re.findall(r"[A-Za-z_]\w*", text)}
+    return set(plain_names(nodes)) | {word for text in texts if text for word in IDENTIFIER.findall(text)}
 
 
 def without_unused(body: list[ast.stmt], generated: list[ast.stmt]) -> list[ast.stmt]:

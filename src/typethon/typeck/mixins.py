@@ -23,6 +23,7 @@ from typethon.syntax.contracts import BORROW
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import named
 from typethon.syntax.imports import Imported, imports_in, loads_from
+from typethon.syntax.names import IDENTIFIER
 from typethon.syntax.rebinding import module_names
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import own_nodes, walk
@@ -30,7 +31,6 @@ from typethon.typeck.state import FnCtxt
 
 MARK = "@abstractmethod"
 CLASS_NAME = re.compile(rb"class\s+(\w+\s*(?:\(\s*\))?)\s*:")
-WORD = re.compile(r"[A-Za-z_]\w*")
 STUB = f"write its body; a method that only the subclasses define is an `{MARK}` of a class that extends `ABC`"
 Needs = tuple[tuple[str, str], ...]
 
@@ -133,7 +133,7 @@ def declared_by(cx: FnCtxt, func: Func, name: str) -> Declared | None:
     if func.decorator != "property" or func.lends or func.ret == NONE or not immutable(func.ret):
         return None
     held = cx.errors.show(show(func.ret))
-    return Declared(("@property", MARK, f"def {name}(self) -> {held}: ..."), frozenset(WORD.findall(held)), home)
+    return Declared(("@property", MARK, f"def {name}(self) -> {held}: ..."), frozenset(IDENTIFIER.findall(held)), home)
 
 
 def visible(home: Home, name: str) -> bool:
