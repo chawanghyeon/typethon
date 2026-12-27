@@ -1,0 +1,22 @@
+error[unresolved-attribute]: `seen` starts as `{}`, which has no method `add`
+ --> empty_table_of_another_kind.py:6:9
+  |
+6 |         seen.add(word)
+  |         ^^^^^^^^
+  = help: start it as `set()` (unsafe fix)
+
+error[unresolved-attribute]: `found` starts as `[]`, which has no method `add`
+  --> empty_table_of_another_kind.py:13:9
+   |
+13 |         found.add(len(word))
+   |         ^^^^^^^^^
+   = help: start it as `set()` (unsafe fix)
+
+error[unresolved-attribute]: `kept` starts as `set()`, which has no method `append`
+  --> empty_table_of_another_kind.py:20:9
+   |
+20 |         kept.append(value * 2)
+   |         ^^^^^^^^^^^
+   = help: start it as `[]` (unsafe fix)
+
+3 errors

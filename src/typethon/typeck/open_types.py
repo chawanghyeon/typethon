@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, span_of
 from typethon.middle.contracts import missing_type, nameable, typed_target
 from typethon.middle.function_names import INIT
 from typethon.middle.program import Func, Var
@@ -54,6 +54,11 @@ PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
     ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
     ast.Call: (SetT, "add to it", "set[int] = set()"),
 }
+STARTS: dict[type[ast.expr], tuple[str, frozenset[str]]] = {
+    ast.List: ("[]", frozenset(("append", "extend", "insert", "reverse", "sort"))),
+    ast.Dict: ("{}", frozenset(("get", "items", "keys", "popitem", "setdefault", "values"))),
+    ast.Call: ("set()", frozenset(("add", "discard"))),
+}
 
 
 def loosened(cx: FnCtxt, e: ast.expr) -> bool:
@@ -74,6 +79,24 @@ def partial_hint(cx: FnCtxt, target: ast.Name, literal: ast.expr, first: bool) -
     owner, _, attribute = cx.errors.shown.get(target.id, "").rpartition(".")
     written = f"{attribute}: ClassVar[{declared}]{equals}{value}" if owner else f"{target.id}: {example}"
     return f"{how}{' first' if first else ''} or annotate it like `{written}`"
+
+
+def methods_called(cx: FnCtxt, func: Func, name: str) -> dict[str, ast.Attribute]:
+    called = [n.func for n in own_nodes(func.node) if isinstance(n, ast.Call)]
+    held = [f for f in called if isinstance(f, ast.Attribute)]
+    return {f.attr: f for f in held if isinstance(f.value, ast.Name) and cx.bindings.key(f.value) == name}
+
+
+def started_apart(cx: FnCtxt, func: Func, target: ast.Name, literal: ast.expr) -> CompileError | None:
+    asked, written = methods_called(cx, func, cx.bindings.key(target)), STARTS[type(literal)][0]
+    shown = {start: names for start, methods in STARTS.values() if (names := sorted(asked.keys() & methods))}
+    if len(shown) != 1 or written in shown:
+        return None
+    ((start, names),) = shown.items()
+    message = f"`{target.id}` starts as `{written}`, which has no method `{names[0]}`"
+    edits = (replaced(literal, start),) if loose_annotation(target) is None else ()
+    fix = Fix(f"start it as `{start}`", Applicability.UNSAFE if edits else Applicability.DISPLAY, edits)
+    return error_at(asked[names[0]], Code.UNRESOLVED_ATTRIBUTE, message, fix)
 
 
 def needs_optional(literal: ast.expr, fix: Fix | None = None) -> CompileError:
@@ -125,7 +148,7 @@ def unfilled(cx: FnCtxt) -> None:
         raise needs_optional(literal)
     for name, (target, literal) in cx.partial.items():
         if cx.current().name != INIT or name not in cx.module.values:
-            raise uninferred(cx, target, literal)
+            raise uninferred(cx, cx.current(), target, literal)
         cx.current().waiting[name] = (target, literal)
 
 
@@ -185,9 +208,12 @@ def untyped_none(cx: FnCtxt, target: ast.Name) -> CompileError:
     return error_at(target, Code.MISSING_ANNOTATION, message, fix)
 
 
-def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
+def uninferred(cx: FnCtxt, func: Func, target: ast.Name, literal: ast.expr) -> CompileError:
     if is_none(literal):
         return untyped_none(cx, target)
+    apart = started_apart(cx, func, target, literal)
+    if apart is not None:
+        return apart
     message = f"cannot infer the type of `{target.id}`; {partial_hint(cx, target, literal, False)}"
     return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
 
@@ -283,7 +309,8 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     else:
         fix = typed_target(cx.errors, target, t)
     with cx.errors.within(cx.current().node):
-        raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
+        apart = started_apart(cx, cx.current(), target, literal) if t is None else None
+        raise apart or error_at(e, Code.MISSING_ANNOTATION, message, fix)
 
 
 def fill(cx: FnCtxt, name: str, t: Type) -> None:

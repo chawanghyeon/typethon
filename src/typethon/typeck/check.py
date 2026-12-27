@@ -579,9 +579,9 @@ def library_specials(cx: FnCtxt) -> None:
 
 def report_unsettled(cx: FnCtxt) -> None:
     init = cx.funcs.get(INIT)
-    for target, literal in [] if init is None else init.waiting.values():
-        with cx.errors.within(init.node if init else None):
-            raise uninferred(cx, target, literal)
+    for func, (target, literal) in [] if init is None else [(init, held) for held in init.waiting.values()]:
+        with cx.errors.within(func.node):
+            raise uninferred(cx, func, target, literal)
     report_pending(cx)
     report_bare(cx)
     report_results(cx)
