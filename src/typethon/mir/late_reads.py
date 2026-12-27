@@ -63,9 +63,12 @@ class LateReads:
 
     def source(self, op: Operand) -> Local | None:
         place = op.place if isinstance(op, Copy | Move) else None
-        if place is not None and self.body.locals[place.local].name is None and place.local in self.copied:
+        if place is None:
+            return None
+        unnamed = self.body.locals[place.local].name is None
+        if unnamed and place.local in self.copied:
             return self.source(self.copied[place.local])
-        return None if place is None or place.projection else place.local
+        return None if unnamed and place.projection else place.local
 
     def keeps(self, node: Call) -> Late:
         func = self.prog.funcs.get(node.callee.name) if isinstance(node.callee, FnDef) else None

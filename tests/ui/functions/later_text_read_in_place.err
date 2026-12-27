@@ -1,0 +1,19 @@
+error[shared-reference]: `name` is given another value while what `letters` made is still used, and CPython would read the new value there, where typethon keeps the one `name` had
+  --> later_text_read_in_place.py:19:5
+   |
+18 |     it = letters()
+   |          --------- it keeps the value of `name` from here
+19 |     name = second.name
+   |     ^^^^
+   = help: assign the new value to another name, or give `letters` the value as a parameter
+
+error[shared-reference]: `name` is given another value while what `show` made is still used, and CPython would read the new value there, where typethon keeps the one `name` had
+  --> later_text_read_in_place.py:31:5
+   |
+30 |     task = asyncio.create_task(show())
+   |                                ------ it keeps the value of `name` from here
+31 |     name = names[1]
+   |     ^^^^
+   = help: assign the new value to another name, or give `show` the value as a parameter
+
+2 errors
