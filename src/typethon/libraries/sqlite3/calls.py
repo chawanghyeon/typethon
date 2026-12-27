@@ -23,6 +23,7 @@ from typethon.middle.types import (
     VarTupleT,
     parted,
     parts_of,
+    present,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -46,7 +47,7 @@ EXAMPLES = {
     MANY: "rows: list[tuple[int, str]] = cur.fetchmany(10)",
 }
 BOUND = (INT, FLOAT, BOOL, STR, BYTES, JSONV)
-COLUMNS = (INT, FLOAT, STR, BYTES)
+COLUMNS = (INT, FLOAT, STR, BYTES, JSONV)
 
 
 def bindable(t: Type) -> bool:
@@ -74,6 +75,8 @@ def column(t: Type) -> bool:
 
 
 def row_type(t: Type) -> bool:
+    if isinstance(t, VarTupleT):
+        return column(t.elem)
     return isinstance(t, TupleT) and not isinstance(t, NamedT) and bool(t.elems) and all(map(column, t.elems))
 
 
@@ -81,6 +84,13 @@ def shaped(name: str, wanted: Type | None) -> bool:
     if name == ONE:
         return isinstance(wanted, OptT) and row_type(wanted.inner)
     return isinstance(wanted, ListT) and not isinstance(wanted, VarTupleT) and row_type(wanted.elem)
+
+
+def read_as(name: str, wanted: Type | None) -> Type | None:
+    loose = JSONV if name == ONE else ListT(JSONV)
+    if wanted in (None, loose) or present(wanted) == JSONV:
+        return loose
+    return wanted if shaped(name, wanted) else None
 
 
 def packing(name: str) -> CallCheck:
@@ -116,7 +126,8 @@ def prepared(name: str) -> Callable[[ast.Call], None]:
 
 def fetching(method: str, name: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
-        if expected is None or not shaped(name, expected):
+        found = read_as(name, expected)
+        if expected is not None and found is None:
             raise rows_error(e, method, name, expected)
         if name == MANY:
             site.arguments[e] = [fetch_size(e)]
@@ -125,7 +136,8 @@ def fetching(method: str, name: str) -> CallCheck:
             site.arity(e, e.args, 0, f"`{method}`")
         site.lend_receiver(e)
         site.derive(e, name)
-        return expected
+        assert found is not None
+        return found
 
     return check
 
@@ -137,11 +149,8 @@ def fetch_size(e: ast.Call) -> ast.expr:
     return named[0] if named else placed(ast.Constant(1), e)
 
 
-def rows_error(e: ast.Call, method: str, name: str, wanted: Type | None) -> CompileError:
+def rows_error(e: ast.Call, method: str, name: str, wanted: Type) -> CompileError:
     example = help_only(f"say what a row is where you read it, as `{EXAMPLES[name]}`")
-    if wanted is None:
-        message = f"`{method}` does not know the type of a row: the columns of a query have no type until you name it"
-        return error_at(e, Code.MISSING_ANNOTATION, message, example)
     message = f"`{method}` cannot read rows as {show(wanted)}: a row is a tuple of int, float, str or bytes columns"
     return error_at(e, Code.INVALID_ASSIGNMENT, message, example)
 

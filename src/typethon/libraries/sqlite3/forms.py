@@ -25,6 +25,7 @@ from typethon.syntax.statements import after_imports, assigned_target
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
+FETCHES = ("fetchone", "fetchall", "fetchmany")
 RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **CLASSES}
 SUPPORTED = "connect, Connection, Cursor, " + ", ".join(CLASSES)
 ROW = "`sqlite3.Row` is not supported: columns have no type until a row is read as a typed tuple"
@@ -134,19 +135,26 @@ def without_sqlite(tree: ast.Module) -> None:
     tree.body = kept
 
 
-def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
+def reads_untyped(tree: ast.Module) -> bool:
+    typed = {n.value for n in walk(tree) if isinstance(n, ast.AnnAssign)}
+    return any(isinstance(n, ast.Call) and n not in typed and last_name(n.func) in FETCHES for n in walk(tree))
+
+
+def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
     unfold_imports(tree, MODULE, RENAMED, errors)
     found = sqlite_imports(tree)
     if not found:
-        return
+        return False
     check_imports(found, errors, executable)
     found = errors.settled(tree, found)
     if not found:
-        return
+        return False
     without_sqlite(tree)
     errors.shown |= {made: f"{MODULE}.{name}" for name, made in RENAMED.items() if name != made}
     Rewriter(errors).visit(tree)
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
+    untyped = reads_untyped(tree)
     tree.body[at:at] = built(IMPORTS + PRELUDE, anchor_of([found[0]]))
+    return untyped

@@ -624,7 +624,7 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/sqlite3/library.py` | what `sqlite3` gives the compiler | |
 | `libraries/sqlite3/forms.py` | `import sqlite3` before the web stages: removes the import, writes each `sqlite3.NAME` as the class, function or exception the prelude holds, `with conn:` as `with SqliteScope(conn):`, and puts the prelude after the imports | PyO3's module registration |
-| `libraries/sqlite3/calls.py` | the packing of SQL parameters into one `bytes` and a row read as the type it is assigned to: which types each takes and the error for the rest | `rustc_hir_typeck` expectation |
+| `libraries/sqlite3/calls.py` | the packing of SQL parameters into one `bytes` and a row read as the type it is assigned to, or as an `Any` without one: which types each takes and the error for the rest | `rustc_hir_typeck` expectation |
 | `libraries/sqlite3/rows.py` | the C of a program that imports `sqlite3`: the `#define`s of its exception codes, the packing of each parameter type and the check and building of each row type | |
 | `libraries/sqlite3/prelude.py` | `Connection`, `Cursor`, the exception hierarchy and `connect`, written in typethon over a few native handle calls | CPython `Modules/_sqlite` |
 

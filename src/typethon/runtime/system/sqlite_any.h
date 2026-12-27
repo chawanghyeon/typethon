@@ -16,3 +16,16 @@ static void tt_sq_put_any(tt_text *t, tt_JsonTree *v, int line) {
     default: tt_sq_put_text(t, &text, n.kind == TT_JSON_STR ? TT_SQ_TEXT : TT_SQ_OTHER);
     }
 }
+
+static tt_JsonTree tt_sq_any_cell(const tt_sq_cell *cell) {
+    if (cell->kind == TT_SQ_INT) return tt_any_int(cell->n);
+    if (cell->kind == TT_SQ_FLOAT) return tt_any_float(cell->f);
+    if (cell->kind == TT_SQ_TEXT) return tt_any_string(TT_JSON_STR, cell->p, cell->n);
+    return (tt_JsonTree){.head = TT_JSON_NULL};
+}
+
+static tt_JsonTree tt_sq_any_row(const tt_sq_cursor *c, int64_t row) {
+    tt_JsonTree made = tt_any_room(TT_JSON_LIST, c->ncols);
+    for (int64_t i = 0; i < c->ncols; i++) tt_any_push(made.block, tt_sq_any_cell(&c->cells[row * c->ncols + i]));
+    return tt_any_tupled(made);
+}

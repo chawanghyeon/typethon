@@ -1,5 +1,5 @@
 from typethon.codegen.c_names import ctype, mangle
-from typethon.codegen.values import live_entry, passed, variants
+from typethon.codegen.values import live_entry, passed, variants, zero
 from typethon.libraries.sqlite3.prelude import SQLITE, SQLITE_ANY
 from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (
@@ -15,6 +15,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     components,
     listed_item,
     parted,
@@ -31,8 +32,8 @@ NATIVE_ERRORS = (
     "InternalError",
     "ProgrammingError",
 )
-KINDS: dict[Type, int] = {INT: 1 << 1, FLOAT: 1 << 2, STR: 1 << 3, BYTES: 1 << 4}
 NULL_KIND = 1 << 5
+KINDS: dict[Type, int] = {INT: 1 << 1, FLOAT: 1 << 2, STR: 1 << 3, BYTES: 1 << 4, JSONV: 0b1110 | NULL_KIND}
 ITEMS: dict[Type, str] = {
     INT: "tt_sq_put_int(&t, *({p}));",
     BOOL: "tt_sq_put_int(&t, (int64_t)*({p}));",
@@ -67,29 +68,43 @@ def made(t: Type, cell: str) -> str:
         return f"(tt_sq_null({cell}) ? {none} : tt_some_{mangle(t)}({made(t.inner, cell)}))"
     if t in (INT, FLOAT):
         return f"{cell}->{'n' if t == INT else 'f'}"
+    if t == JSONV:
+        return f"({ctype(t)}){{.f_$tree = tt_sq_any_cell({cell})}}"
     return f"tt_{'str' if t == STR else 'bytes'}_new({cell}->p, {cell}->n)"
 
 
-def row_functions(t: TupleT) -> list[str]:
-    m, ct = mangle(t), ctype(t)
-    cells = [f"(&c->cells[row * c->ncols + {i}])" for i in range(len(t.elems))]
-    checks = " ".join(
-        f'if (!tt_sq_expect(c, row, {i}, {kinds(e)}, "{show(e)}", line)) return false;' for i, e in enumerate(t.elems)
-    )
-    items = ", ".join(made(e, cell) for e, cell in zip(t.elems, cells, strict=True))
-    columns = f"if (!tt_sq_columns(c, {len(t.elems)}, line)) return false;"
+def expected(t: Type, at: str) -> str:
+    return f'if (!tt_sq_expect(c, row, {at}, {kinds(t)}, "{show(t)}", line)) return false;'
+
+
+def row_functions(t: Type) -> list[str]:
+    m, ct, each = mangle(t), ctype(t), "for (int64_t i = 0; i < c->ncols; i++)"
+    if isinstance(t, TupleT):
+        cells = [f"(&c->cells[row * c->ncols + {i}])" for i in range(len(t.elems))]
+        items = ", ".join(made(e, cell) for e, cell in zip(t.elems, cells, strict=True))
+        columns = f"if (!tt_sq_columns(c, {len(t.elems)}, line)) return false;"
+        checks = " ".join([columns, *(expected(e, str(i)) for i, e in enumerate(t.elems))])
+        body = f"return ({ct}){{{items}}};"
+    elif isinstance(t, VarTupleT):
+        pushed = f"tt_push_{m}(&r, {made(t.elem, '(&c->cells[row * c->ncols + i])')});"
+        checks = f"{each} {expected(t.elem, 'i')}"
+        body = f"{ct} r = tt_new_{m}(c->ncols); {each} {pushed} return r;"
+    else:
+        checks = f"{each} {expected(t, 'i')}"
+        body = f"return ({ct}){{.f_$tree = tt_sq_any_row(c, row)}};"
     return [
-        f"static bool tt_sq_fits_{m}(tt_sq_cursor *c, int64_t row, int line) {{ {columns} {checks} return true; }}",
-        f"static {ct} tt_sq_make_{m}(tt_sq_cursor *c, int64_t row) {{ return ({ct}){{{items}}}; }}",
+        f"static bool tt_sq_fits_{m}(tt_sq_cursor *c, int64_t row, int line) {{ {checks} return true; }}",
+        f"static {ct} tt_sq_make_{m}(tt_sq_cursor *c, int64_t row) {{ {body} }}",
     ]
 
 
-def one_function(t: OptT) -> str:
-    m, ct, tm = mangle(t), ctype(t), mangle(t.inner)
+def one_function(t: Type) -> str:
+    m, ct, tm = mangle(t), ctype(t), mangle(row_of(t))
+    row = f"tt_sq_make_{tm}(c, c->pos++)"
     return (
-        f"static {ct} tt_sq_one_{m}(tt_sqlite *h, int line) {{ tt_sq_cursor *c = tt_sq_cursor_of(h); {ct} r = {{0}}; "
-        f"if (!tt_sq_usable(c, line) || c->pos >= c->nrows || !tt_sq_fits_{tm}(c, c->pos, line)) return r; "
-        f"return tt_some_{m}(tt_sq_make_{tm}(c, c->pos++)); }}"
+        f"static {ct} tt_sq_one_{m}(tt_sqlite *h, int line) {{ tt_sq_cursor *c = tt_sq_cursor_of(h); "
+        f"if (!tt_sq_usable(c, line) || c->pos >= c->nrows || !tt_sq_fits_{tm}(c, c->pos, line)) return {zero(t)}; "
+        f"return {f'tt_some_{m}({row})' if isinstance(t, OptT) else row}; }}"
     )
 
 
@@ -104,12 +119,12 @@ def many_function(t: ListT) -> str:
     )
 
 
+def row_of(t: Type) -> Type:
+    return t.inner if isinstance(t, OptT) else t.elem if isinstance(t, ListT) else t
+
+
 def fetch_functions(t: Type) -> list[str]:
-    if isinstance(t, OptT):
-        assert isinstance(t.inner, TupleT)
-        return [*row_functions(t.inner), one_function(t)]
-    assert isinstance(t, ListT) and isinstance(t.elem, TupleT)
-    return [*row_functions(t.elem), many_function(t)]
+    return [*row_functions(row_of(t)), many_function(t) if isinstance(t, ListT) else one_function(t)]
 
 
 def put_item(t: Type, ptr: str) -> str:
@@ -162,10 +177,10 @@ def packs(call: DerivedCall) -> CText:
 
 def one(call: DerivedCall) -> CText:
     text = f"tt_sq_one_{mangle(call.result)}(&({call.args[0]})->f_$h, {call.line})"
-    return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))
+    return CText(text, tuple(fetch_functions(call.result)), headers_for(call.result))
 
 
 def many(call: DerivedCall) -> CText:
     size = call.args[1] if len(call.args) > 1 else "0"
     text = f"tt_sq_many_{mangle(call.result)}(&({call.args[0]})->f_$h, {size}, {call.line})"
-    return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))
+    return CText(text, tuple(fetch_functions(call.result)), headers_for(call.result))

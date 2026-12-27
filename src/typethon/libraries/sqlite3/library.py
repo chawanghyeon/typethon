@@ -1,5 +1,6 @@
 import ast
 
+from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import TREE
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
@@ -9,7 +10,8 @@ from typethon.middle.types import COPY_RAISES, ClassRules
 
 
 def add_connections(tree: ast.Module, given: Expansion) -> None:
-    collect_sqlite(tree, given.errors, given.executable)
+    if collect_sqlite(tree, given.errors, given.executable):
+        given.needs.add(ANY)
     given.called.update(rows.NATIVE_ERRORS)
 
 

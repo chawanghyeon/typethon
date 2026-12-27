@@ -1097,7 +1097,7 @@ destination, and a field without a default that is not required is `T | None`.
 
 ### sqlite3
 
-A column has no type in the program, so the variable that reads a row names it.
+A column has no type in the program, so the variable that reads a row names it. A row read without one is an `Any`.
 
 ```python
 import sqlite3
@@ -1118,8 +1118,11 @@ if __name__ == "__main__":
     main()
 ```
 
-- A read without that type is `missing-annotation`. A column is an `int`, `float`, `str` or `bytes`, with `| None` where
-  it may be NULL.
+- `rows = cur.fetchall()` without a type is a `list[Any]`, and `cur.fetchone()` an `Any` that is `None` after the last row. Each
+  row holds what `sqlite3` gives, `row[0]` or `name, score = row`, and a typed variable checks a column. A `bytes` column
+  raises `sqlite3.DataError` there, as no JSON value is one: name the row, as `tuple[int, bytes]`.
+- A written row is a `tuple[int, str]`, a `tuple[str, ...]` or a `tuple[Any, ...]`. A column is an `int`, `float`, `str`,
+  `bytes` or `Any`, with `| None` where it may be NULL.
 - A parameter is an `int`, `float`, `bool`, `str`, `bytes` or `None`, or an `Any` that holds one: `params: list[Any] = [name, 3]`.
   An `Any` that holds a list or a dict raises `sqlite3.ProgrammingError`, as in CPython.
 - Refused: `Row` and `row_factory`, `for row in cur` (write `fetchall()`), `description`, `create_function`, and a
