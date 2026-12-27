@@ -31,6 +31,7 @@ from typethon.syntax.new_nodes import called, called_method, part_of, tuple_of
 from typethon.typeck.arguments import arity, no_keywords, typed_arguments
 from typethon.typeck.method_calls import receive, rewrite_as
 from typethon.typeck.narrowing import RAISED, path_key
+from typethon.typeck.open_objects import names_outside
 from typethon.typeck.places import reads_of
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing
@@ -87,7 +88,20 @@ def indexes_of(cx: FnCtxt, names: list[ast.Name]) -> tuple[int, ...]:
     return tuple(every.index(name.id) for name in names)
 
 
+def refuse_outside(cx: FnCtxt, classes: list[ast.expr]) -> None:
+    for e in classes:
+        if names_outside(cx, e):
+            text = source_text(e)
+            raise error_at(
+                e,
+                Code.INVALID_EXCEPT,
+                f"`except*` cannot take `{text}`, a class of a Python package",
+                help_only(f"catch it with `except {text}:`, or do this in a Python file"),
+            )
+
+
 def clause_errors(cx: FnCtxt, e: ast.expr) -> tuple[int, ...]:
+    refuse_outside(cx, e.elts if isinstance(e, ast.Tuple) else [e])
     names = named_errors(cx, e)
     if not names:
         raise error_at(

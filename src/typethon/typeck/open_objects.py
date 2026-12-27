@@ -20,10 +20,14 @@ def holds_open(t: Type) -> bool:
     return is_open(t) or any(map(holds_open, components(t)))
 
 
-def package_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
+def names_outside(cx: FnCtxt, node: ast.expr) -> bool:
     root = access_path(node)[0]
     made = cx.module.values.get(root.id) if isinstance(root, ast.Name) else None
-    if made is None or not cx.libraries.leads_outside(assigned_value(made)):
+    return made is not None and cx.libraries.leads_outside(assigned_value(made))
+
+
+def package_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
+    if not names_outside(cx, node):
         return None
     message = f"`{source_text(node)}` is a class of a Python package, whose objects have no place in a signature"
     return error_at(node, Code.PACKAGE_OBJECT, message, help_only(APART))

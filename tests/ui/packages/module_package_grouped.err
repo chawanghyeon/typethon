@@ -1,0 +1,15 @@
+error[invalid-except]: `except*` cannot take `tinypkg.TinyError`, a class of a Python package
+ --> module_package_grouped.py:9:13
+  |
+9 |     except* tinypkg.TinyError:
+  |             ^^^^^^^^^^^^^^^^^
+  = help: catch it with `except tinypkg.TinyError:`, or do this in a Python file
+
+error[invalid-except]: `except*` cannot take `CodedError`, a class of a Python package
+  --> module_package_grouped.py:18:24
+   |
+18 |     except* (KeyError, CodedError):
+   |                        ^^^^^^^^^^
+   = help: catch it with `except CodedError:`, or do this in a Python file
+
+2 errors
