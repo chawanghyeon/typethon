@@ -146,7 +146,7 @@ def name_lines(flags: Flags) -> list[str]:
     for name, value in exact_names(flags):
         lines += [f"        if v == {value}:", f"            return {name!r}"]
     lines += ["        if v == 0:", "            return None", "        parts: list[str] = []"]
-    for name, value in sorted(flags.singles, key=lambda pair: pair[1]):
+    for name, value in flags.singles:
         lines += [f"        if (v & {value}) != 0:", f"            parts.append({name!r})"]
     return [*lines, '        return "|".join(parts)']
 
@@ -211,7 +211,7 @@ def shown_lines(name: str) -> list[str]:
 
 def iter_lines(flags: Flags) -> list[str]:
     lines = [f'    def __iter__(self) -> "Iterator[{flags.name}]":']
-    for _, value in sorted(flags.singles, key=lambda pair: pair[1]):
+    for _, value in flags.singles:
         lines += [f"        if (self.value & {value}) != 0:", f"            yield {flags.name}({value})"]
     return lines
 
