@@ -714,3 +714,37 @@ print(mod.Page(1).__replace__(number=2))
 def test_reversed_replace_and_a_call_that_yields_reach_python(tmp_path: Path) -> None:
     got, want = both(tmp_path, BY_NAME, BY_NAME_CALLER)
     assert got == want
+
+
+ORDERED = """from dataclasses import dataclass
+
+
+@dataclass(order=True)
+class Version:
+    major: int
+    minor: int = 0
+
+
+@dataclass(order=True, frozen=True)
+class Tag:
+    name: str
+    at: tuple[int, float]
+"""
+
+ORDERED_CALLS = """import mod
+
+a, b, t = mod.Version(1, 2), mod.Version(1, 3), mod.Tag("a", (1, 0.5))
+for name in ("__lt__", "__le__", "__gt__", "__ge__"):
+    print(name, [getattr(x, name)(y) for x, y in ((a, b), (b, a), (a, a), (a, 3), (a, t), (t, t))])
+print(a < b, a > b, a <= b, a >= b, max(a, b), sorted([b, a], reverse=True))
+for test in (lambda: a > 3, lambda: 3 >= a, lambda: a >= t):
+    try:
+        print(test())
+    except TypeError as e:
+        print(e)
+"""
+
+
+def test_each_order_of_a_dataclass_answers_when_called_by_its_name(tmp_path: Path) -> None:
+    got, want = both(tmp_path, ORDERED, ORDERED_CALLS)
+    assert got == want

@@ -57,6 +57,7 @@ LOOKED_UP = {
     "__replace__",
 }
 ORDERS = {"__ne__": "Py_NE", "__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
+MIRRORED = {"__gt__": "__lt__", "__ge__": "__le__"}
 UPDATING_SLOTS = {
     "__iadd__": "nb_inplace_add",
     "__isub__": "nb_inplace_subtract",
@@ -134,6 +135,9 @@ class Slots:
 
     def asked(self, name: str, args: str = "NULL", count: int = 0) -> str:
         return f"{self.wrapped(name)}(self, {args}, {count}, NULL)"
+
+    def mirrored(self, name: str) -> str:
+        return f"Py_TYPE(other) == Py_TYPE(self) ? {self.wrapped(name)}(other, &self, 1, NULL) : {UNKNOWN}"
 
     def slot(self, slots: str | list[str], result: str, params: str, body: str) -> None:
         names = [slots] if isinstance(slots, str) else slots
@@ -267,6 +271,9 @@ class Slots:
         cases += [
             f"case {op}: return {self.asked(name, '&other', 1)};" for name, op in ORDERS.items() if name in self.funcs
         ]
+        if self.prog.classes[self.type.name].order:
+            other = {name: twin for name, twin in MIRRORED.items() if name not in self.funcs}
+            cases += [f"case {ORDERS[name]}: return {self.mirrored(twin)};" for name, twin in other.items()]
         if not cases:
             return
         body = f"switch (op) {{ {' '.join(cases)} default: return {UNKNOWN}; }}"
