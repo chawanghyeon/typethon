@@ -48,15 +48,16 @@ def leave_out_utf8(node: ast.Call, at: int) -> None:
 
 
 class OpenedPaths(Transformer):
-    def __init__(self, modules: set[str], openers: bool) -> None:
+    def __init__(self, modules: set[str], openers: bool, encoded: dict[str, int]) -> None:
         self.modules = modules
         self.openers = openers
+        self.encoded = encoded
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
         f = node.func
-        if isinstance(f, ast.Attribute) and f.attr in ENCODED:
-            leave_out_utf8(node, ENCODED[f.attr])
+        if isinstance(f, ast.Attribute) and f.attr in self.encoded:
+            leave_out_utf8(node, self.encoded[f.attr])
         if not isinstance(f, ast.Attribute) or f.attr != OPEN or named(f.value, self.modules):
             return node
         requested = self.openers and bool(node.args) and string_literal(node.args[0]) is None
@@ -178,6 +179,7 @@ def lower_paths(tree: ast.Module, errors: Diagnostics) -> None:
     name_the_system(tree)
     modules = {i.local for i in imports_in(tree) if i.whole}
     if not defines_function(tree, OPEN):
-        OpenedPaths(modules, imports_module(tree, OPENERS)).visit(tree)
+        encoded = {name: at for name, at in ENCODED.items() if not defines_function(tree, name)}
+        OpenedPaths(modules, imports_module(tree, OPENERS), encoded).visit(tree)
     if PYTHON >= 312 and not defines_function(tree, WALK):
         walk_paths(tree, modules, errors)
