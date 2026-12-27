@@ -69,7 +69,7 @@ def test_fix_applies_only_safe_fixes_and_reports_what_is_left(
     assert main(["check", "--fix", str(source)]) == 1
     assert source.read_bytes().decode() == FIXED + GUARD
     err = capsys.readouterr().err
-    assert err.startswith("fixed 2 errors\nerror[moved-value]: `xs` is used after it was moved\n")
+    assert err.startswith(f"fixed 2 errors in {source}\nerror[moved-value]: `xs` is used after it was moved\n")
     assert f"--> {source}:6:14\n  |\n" in err
     assert "= help: keep a copy: `xs.copy()` (unsafe fix)\n" in err
 
@@ -79,7 +79,7 @@ def test_unsafe_fixes_apply_the_rest(tmp_path: Path, capsys: pytest.CaptureFixtu
     source.write_bytes(UNFIXED.encode())
     assert main(["check", "--fix", "--unsafe-fixes", str(source)]) == 0
     assert source.read_bytes().decode() == FIXED.replace("n = [xs]", "n = [xs.copy()]") + GUARD
-    assert capsys.readouterr().err == "fixed 3 errors\n"
+    assert capsys.readouterr().err == f"fixed 3 errors in {source}\n"
 
 
 CHAINED = """class Stack:

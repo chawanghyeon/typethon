@@ -125,7 +125,8 @@ if __name__ == "__main__":
 
 1. Write the whole file with every type and contract. One check reports the errors of all functions.
 2. `typethon check --format json app.py` prints a list, `[]` when the program is accepted.
-3. `typethon check --fix app.py` rewrites the file in place with the safe fixes and prints what is left. Read the diff
+3. `typethon check --fix app.py` rewrites the file, and the files of its project that it imports, with the safe fixes, names
+   each one it changed and prints what is left. A file of another project is not changed. Read the diff
    (`git diff`) before you edit again.
 4. Fix the rest by hand from `code`, `message`, `notes` and `fix`. `typethon explain CODE` shows the rule with a rejected
    and an accepted program.

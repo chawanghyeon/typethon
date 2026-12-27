@@ -21,8 +21,12 @@ mark under the span, as rustc does; `--format json` prints the same errors to st
 ruff's JSON output and LSP ranges count them), `notes` and `fix`. Each fix is `safe` when the fixed program
 behaves under CPython as the original was meant to and there is one way to write it, `unsafe` when it may change
 what CPython does or guesses one of several intents, and `display` when only a person can choose, as ruff
-classifies its fixes; the help line names the kind. `check --fix` applies the safe fixes to the file and reports
-what is left, and `--unsafe-fixes` applies the unsafe ones too. `check --module` checks an extension module
+classifies its fixes; the help line names the kind. `check --fix` applies the safe fixes to the file and to the files of its project that it imports, names each file it changed, as in
+`fixed 3 errors in app/main.py, app/util.py`, and reports
+what is left, and `--unsafe-fixes` applies the unsafe ones too. The project of a file is the nearest folder above it with a `pyproject.toml` or a `.git`,
+and a link counts as the file it leads to. A file of another project, as one in a git submodule or a linked folder, keeps its errors and is
+not changed, as `cargo fix` changes only the package it runs on: `not fixed: app/lib/tools.py belongs to another project`. Uncommitted changes do not stop
+a fix, as with `ruff check --fix`. `check --module` checks an extension module
 without building it. `typethon explain CODE` prints what a code means, with a rejected program and the accepted one,
 as `rustc --explain` does, and `typethon explain` lists every code. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one, and so is an error that names a variable the compiler made rather than one in the program.

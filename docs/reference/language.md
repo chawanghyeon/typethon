@@ -882,7 +882,7 @@ script, or in the folder above the package when the entry is in one. All files a
   `invalid-import` in such a `try`: test its condition in an `if`. In a wheel, a package that is not in the standard library is
   refused even where it is not installed, as it may be where the wheel is used.
 - One local name cannot stand for things of two different modules in two files.
-- An error names its file, and `--fix` writes each file.
+- An error names its file, and `--fix` writes each file of the same project.
 
 ## Libraries
 

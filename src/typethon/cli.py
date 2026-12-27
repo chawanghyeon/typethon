@@ -9,16 +9,20 @@ from typethon import driver, serve
 from typethon.diagnostics.codes import Code, explanation, summary
 from typethon.diagnostics.errors import (
     CompileError,
+    Diagnostic,
     InternalError,
     SourceFile,
     UsageError,
     apply_fixes_to,
+    file_slot,
+    fixable,
     render_json,
     render_text,
 )
 from typethon.resolve.project import script
 
 FIX_ROUNDS = 50
+PROJECT_MARKS = ("pyproject.toml", ".git")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         return command(args, source)
     except CompileError as e:
         report(args, source, e)
+        print(left_alone(args, e) if getattr(args, "fix", False) else "", end="", file=sys.stderr)
         return 1
     except UsageError as e:
         print(f"typethon: {e}", file=sys.stderr)
@@ -98,37 +103,68 @@ def checked(args: argparse.Namespace, source: str) -> None:
     driver.check_module(source, origin) if args.module else driver.check(source, origin)
 
 
-def fixed_files(error: CompileError, source: str, unsafe: bool) -> tuple[str, int]:
-    files = error.files or [SourceFile("", source)]
-    texts, count = apply_fixes_to([f.text for f in files], error.diagnostics, unsafe)
-    for file, text in zip(files[:-1], texts[:-1], strict=True):
-        if text != file.text:
-            with Path(file.path).open("w", encoding="utf-8", newline="") as f:
-                f.write(text)
-    return texts[-1], count
+def project_of(path: Path) -> Path | None:
+    marked = (folder for folder in path.resolve().parents if any((folder / name).exists() for name in PROJECT_MARKS))
+    return next(marked, None)
 
 
-def fixes_applied(args: argparse.Namespace, source: str) -> tuple[str, int]:
-    total = 0
-    for _ in range(FIX_ROUNDS):
-        try:
-            checked(args, source)
-        except CompileError as e:
-            source, count = fixed_files(e, source, args.unsafe_fixes)
-            total += count
-            if count:
-                continue
-        break
-    return source, total
+def same_project(args: argparse.Namespace, path: Path) -> bool:
+    home = project_of(args.file)
+    within = home is not None or path.resolve().is_relative_to(script(args.file).root)
+    return project_of(path) == home and within
+
+
+def outside_files(args: argparse.Namespace, error: CompileError) -> dict[int, str]:
+    paths = [f.path for f in error.files[:-1]]
+    return {slot: path for slot, path in enumerate(paths) if not same_project(args, Path(path))}
+
+
+def reached_files(d: Diagnostic, error: CompileError) -> set[int]:
+    edits = d.fix.edits if d.fix is not None else ()
+    return {file_slot(e.span) % max(len(error.files), 1) for e in edits}
+
+
+def left_alone(args: argparse.Namespace, error: CompileError) -> str:
+    outside = outside_files(args, error)
+    wanted = [d for d in error.diagnostics if fixable(d, args.unsafe_fixes)]
+    slots = sorted({slot for d in wanted for slot in reached_files(d, error) if slot in outside})
+    if not slots:
+        return ""
+    verb, them = ("belongs", "it") if len(slots) == 1 else ("belong", "them")
+    names = ", ".join(outside[slot] for slot in slots)
+    return f"not fixed: {names} {verb} to another project; run `typethon check --fix` on {them} there\n"
+
+
+def fixed_files(args: argparse.Namespace, error: CompileError, source: str) -> tuple[list[SourceFile], int]:
+    files = error.files or [SourceFile(str(args.file), source)]
+    outside = outside_files(args, error)
+    ours = [d for d in error.diagnostics if reached_files(d, error).isdisjoint(outside)]
+    texts, count = apply_fixes_to([f.text for f in files], ours, args.unsafe_fixes)
+    paths = [*(f.path for f in files[:-1]), str(args.file)]
+    changed = [SourceFile(path, text) for path, f, text in zip(paths, files, texts, strict=True) if text != f.text]
+    return changed, count
 
 
 def fix_file(args: argparse.Namespace) -> str:
+    total, names = 0, dict[str, None]()
     with args.file.open(encoding="utf-8", newline="") as f:
-        source, total = fixes_applied(args, f.read())
+        source = f.read()
+    for _ in range(FIX_ROUNDS):
+        try:
+            checked(args, source)
+            break
+        except CompileError as e:
+            changed, count = fixed_files(args, e, source)
+        for file in changed:
+            with Path(file.path).open("w", encoding="utf-8", newline="") as f:
+                f.write(file.text)
+        source = next((f.text for f in changed if f.path == str(args.file)), source)
+        names |= dict.fromkeys(f.path for f in changed)
+        total += count
+        if not count:
+            break
     if total:
-        with args.file.open("w", encoding="utf-8", newline="") as f:
-            f.write(source)
-        print(f"fixed {total} error{'s' * (total != 1)}", file=sys.stderr)
+        print(f"fixed {total} error{'s' * (total != 1)} in {', '.join(names)}", file=sys.stderr)
     return source
 
 

@@ -672,13 +672,17 @@ def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[i
     return slot, begin, position(texts[slot], starts[slot], span.end_line, span.end_col), edit.content
 
 
-def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool) -> tuple[list[str], int]:
+def fixable(d: Diagnostic, unsafe: bool) -> bool:
     allowed = {Applicability.SAFE, Applicability.UNSAFE} if unsafe else {Applicability.SAFE}
+    return d.fix is not None and d.fix.applicability in allowed and bool(d.fix.edits)
+
+
+def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool) -> tuple[list[str], int]:
     starts = [[0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))] for text in texts]
     taken: list[tuple[int, int, int, str]] = []
     count = 0
     for d in diagnostics:
-        if d.fix is None or d.fix.applicability not in allowed or not d.fix.edits:
+        if d.fix is None or not fixable(d, unsafe):
             continue
         ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
         if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):

@@ -77,7 +77,46 @@ def test_a_fix_in_another_file_is_written_to_that_file(tmp_path: Path, capsys: p
     (tmp_path / "util.py").write_text("def one() -> int:\n    return math.floor(1.5)\n")
     assert main(["check", "--fix", str(tmp_path / "main.py")]) == 0
     assert (tmp_path / "util.py").read_text() == "import math\ndef one() -> int:\n    return math.floor(1.5)\n"
-    assert capsys.readouterr().err == "fixed 1 error\n"
+    assert capsys.readouterr().err == f"fixed 1 error in {tmp_path / 'util.py'}\n"
+
+
+@pytest.mark.parametrize("mark", ["pyproject.toml", ".git"])
+@pytest.mark.parametrize("linked", [True, False])
+def test_a_file_of_another_project_is_not_fixed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], mark: str, linked: bool
+) -> None:
+    app = tmp_path / "app"
+    lib = tmp_path / "vendor" / "lib" if linked else app / "lib"
+    lib.mkdir(parents=True)
+    app.mkdir(exist_ok=True)
+    (app / "pyproject.toml").touch()
+    (lib / mark).touch()
+    if linked:
+        (app / "lib").symlink_to(lib)
+    broken = "def one() -> int:\n    return math.floor(1.5)\n"
+    (lib / "util.py").write_text(broken)
+    (app / "near.py").write_text(broken)
+    calls = "    print(util.one(), near.one(), math.pi)\n"
+    (app / "main.py").write_text(f"import near\nfrom lib import util\n\n\ndef main() -> None:\n{calls}{GUARD}")
+    assert main(["check", "--fix", str(app / "main.py")]) == 1
+    assert (lib / "util.py").read_text() == broken
+    assert (app / "near.py").read_text() == f"import math\n{broken}"
+    err = capsys.readouterr().err
+    assert err.startswith(f"fixed 2 errors in {app / 'near.py'}, {app / 'main.py'}\nerror[missing-import]: ")
+    told = f"not fixed: {app / 'lib' / 'util.py'} belongs to another project; run `typethon check --fix` on it there"
+    assert err.endswith(f"\n1 error\n{told}\n")
+
+
+def test_a_linked_folder_without_a_project_is_not_fixed(tmp_path: Path) -> None:
+    (tmp_path / "app").mkdir()
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "app" / "lib").symlink_to(tmp_path / "vendor")
+    broken = "def one() -> int:\n    return math.floor(1.5)\n"
+    (tmp_path / "vendor" / "util.py").write_text(broken)
+    path = tmp_path / "app" / "main.py"
+    path.write_text("from lib import util\n\n\ndef main() -> None:\n    print(util.one())\n" + GUARD)
+    assert main(["check", "--fix", str(path)]) == 1
+    assert (tmp_path / "vendor" / "util.py").read_text() == broken
 
 
 def test_a_helper_that_never_returns_is_annotated_in_its_own_file(
@@ -90,7 +129,7 @@ def test_a_helper_that_never_returns_is_annotated_in_its_own_file(
     fixed = (folder / "util.py").read_text().replace("-> None", "-> NoReturn")
     assert (tmp_path / "util.py").read_text() == "from typing import NoReturn\n" + fixed
     assert (tmp_path / "main.py").read_text() == (folder / "main.py").read_text()
-    assert capsys.readouterr().err == "fixed 1 error\n"
+    assert capsys.readouterr().err == f"fixed 1 error in {tmp_path / 'util.py'}\n"
 
 
 def test_a_package_folder_is_built_into_an_extension_in_the_project(tmp_path: Path) -> None:
@@ -173,4 +212,4 @@ def test_an_import_inside_a_function_moves_to_the_top_of_its_file(
     (tmp_path / "main.py").write_text(f"from pkg import cli\n\n\ndef main() -> None:\n{calls}\n{GUARD}")
     assert main(["check", "--fix", "--unsafe-fixes", str(tmp_path / "main.py")]) == 0
     assert (tmp_path / "pkg" / "cli.py").read_text() == MOVED
-    assert capsys.readouterr().err == "fixed 1 error\n"
+    assert capsys.readouterr().err == f"fixed 1 error in {tmp_path / 'pkg' / 'cli.py'}\n"
