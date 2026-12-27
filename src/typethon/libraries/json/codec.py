@@ -406,7 +406,9 @@ class Codec:
         if text:
             return f"{writer(key)}(out, {item});"
         if key in (INT, BOOL) or isinstance(key, EnumT):
-            return f"{QUOTE} {writer(key)}(out, {item}); {QUOTE}"
+            opened = f"if (tt_dump_flags & TT_DUMP_PYTHON) tt_text_byte(out, '@'); else {QUOTE}"
+            closed = f"if (!(tt_dump_flags & TT_DUMP_PYTHON)) {QUOTE}"
+            return f"{opened} {writer(key)}(out, {item}); {closed}"
         raise self.fail(f"a dict with {show(key)} keys cannot be written as JSON")
 
     def each_entry(self, key: Type, entry: str) -> str:
