@@ -97,6 +97,7 @@ from typethon.mir.summaries import (
     Effect,
     Running,
     Summaries,
+    spread,
 )
 from typethon.syntax.astutil import source_text
 
@@ -166,13 +167,18 @@ class BorrowChecker:
                 {i for i, d in enumerate(body.locals) if d.kind is Kind.UPDATE},
                 summaries.roots | summaries.lending,
                 self.views,
-                {loan.id for loan in self.loans if loan.place.local in self.views},
+                self.taken_apart(),
                 self.closing | refs,
                 self.through_references(),
                 self.counted_calls(),
             ),
         )
         self.reach = solve(body, self.loan_analysis)
+
+    def taken_apart(self) -> set[tuple[int, Local]]:
+        types = {view: self.body.locals[view].ty for view in self.views}
+        lent = [(loan.id, types[loan.place.local]) for loan in self.loans if loan.place.local in types]
+        return {(loan, view) for view, t in types.items() for loan, whole in lent if whole not in spread(t)[1:]}
 
     def through_references(self) -> dict[Local | None, set[int]]:
         found: dict[Local | None, set[int]] = {}

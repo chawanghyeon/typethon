@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `chosen` while the list `groups` still holds items borrowed from it
+  --> view_of_lent_view_rebound.py:20:5
+   |
+20 |     chosen = [p for p in people if p.age < 35]
+   |     ^^^^^^
+   = help: finish with the list `groups` first, or fill it with copies
+
+error[move-out-of-borrow]: cannot move out of `held`; it borrows a field or a list element
+  --> view_of_lent_view_rebound.py:27:22
+   |
+27 |     groups = {"old": held}
+   |                      ^^^^
+   = help: copy it: `copy.deepcopy(held)` (unsafe fix)
+
+error[borrow-conflict]: cannot change `chosen` while the list `again` still holds items borrowed from it
+  --> view_of_lent_view_rebound.py:37:5
+   |
+37 |     chosen = [p for p in people if p.age < 35]
+   |     ^^^^^^
+   = help: finish with the list `again` first, or fill it with copies
+
+3 errors

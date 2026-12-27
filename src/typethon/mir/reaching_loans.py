@@ -35,7 +35,7 @@ class Keeping:
     waiting: set[Local]
     roots: dict[str, Roots]
     views: set[Local]
-    buffers: set[int]
+    taken_apart: set[tuple[int, Local]]
     closing: set[Local]
     through: dict[Local | None, set[int]]
     counted: set[int]
@@ -64,7 +64,7 @@ class ReachingLoans:
     ) -> None:
         self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
         self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
-        self.buffers, self.closing = keeping.buffers, keeping.closing
+        self.taken_apart, self.closing = keeping.taken_apart, keeping.closing
         self.resting, self.waiting = keeping.resting, keeping.waiting
         self.through, self.counted = keeping.through, keeping.counted
         self.loans = loans
@@ -107,7 +107,7 @@ class ReachingLoans:
         }
 
     def copies(self, held: int, holder: Local) -> bool:
-        return holder in self.views and held in self.buffers
+        return (held, holder) in self.taken_apart
 
     def bottom(self) -> Kept:
         return frozenset()
