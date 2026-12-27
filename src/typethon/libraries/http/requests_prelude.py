@@ -304,13 +304,28 @@ def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
     ttw__http_fits(headers, cookies)
 
 
+def ttw__requests_pool(url: str) -> str:
+    scheme, _, rest = url.partition("://")
+    place = rest.partition("/")[0]
+    host, _, port = place.rpartition(":")
+    if host == "" or not port.isdigit():
+        host, port = place, "443" if scheme == "https" else "80"
+    return f"{scheme.upper()}ConnectionPool(host={host.strip('[]')!r}, port={port})"
+
+
+def ttw__requests_seconds(wait: float) -> str:
+    return str(int(wait)) if wait == int(wait) else str(wait)
+
+
 def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> None:
     if raw.error == 0:
         return
     if raw.error == 2:
-        raise RequestsConnectTimeout(f"Connection to {url} timed out. (connect timeout={waits[0]})")
+        patience = ttw__requests_seconds(waits[0])
+        raise RequestsConnectTimeout(f"Connection to {url} timed out. (connect timeout={patience})")
     if raw.error in (3, 4):
-        raise RequestsReadTimeout(f"Read timed out. (read timeout={waits[1]})")
+        late = f"Read timed out. (read timeout={ttw__requests_seconds(waits[1])})"
+        raise RequestsReadTimeout(f"{ttw__requests_pool(raw.url)}: {late}")
     if raw.error == 8:
         raise RequestsTooManyRedirects(raw.text)
     if raw.error == 9 and raw.text.startswith("Request URL is missing") and ":" not in url:

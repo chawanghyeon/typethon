@@ -388,7 +388,10 @@ async def ttw__http_asend(
     ttw__native_net_connect_within(request, patience)
     try:
         await ttw__native_net_wait(request)
-        return ttw__http_raw(request)
+        raw = ttw__http_raw(request)
+        if raw.error in (2, 3, 4):
+            raw.text = ""
+        return raw
     finally:
         ttw__native_net_release(request)
 """
