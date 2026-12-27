@@ -91,23 +91,41 @@ static bool tt_py_same_items(PyObject *a, PyObject *b) {
     return same;
 }
 
-static bool tt_py_same_int(PyObject *a, PyObject *b) {
-    PyObject *same = PyLong_Type.tp_richcompare(a, b, Py_EQ);
+static bool tt_py_same_number(PyTypeObject *kind, PyObject *a, PyObject *b) {
+    PyObject *same = kind->tp_richcompare(a, b, Py_EQ);
     Py_XDECREF(same);
     return same == Py_True;
+}
+
+static bool tt_py_is_value(PyObject *o) {
+    hashfunc hash = Py_TYPE(o)->tp_hash;
+    return hash && hash != PyObject_HashNotImplemented && hash != PyBaseObject_Type.tp_hash;
+}
+
+static bool tt_py_same_value(PyObject *a, PyObject *b) {
+    bool same = PyObject_RichCompareBool(a, b, Py_EQ) == 1;
+    PyObject *x = same ? PyObject_Repr(a) : NULL, *y = x ? PyObject_Repr(b) : NULL;
+    same = y && PyUnicode_Compare(x, y) == 0;
+    Py_XDECREF(x);
+    Py_XDECREF(y);
+    PyErr_Clear();
+    return same;
 }
 
 static bool tt_py_alike(PyObject *was, PyObject *now) {
     if (was == now) return true;
     if (PyUnicode_Check(was) && PyUnicode_Check(now)) return PyUnicode_Compare(was, now) == 0;
-    if (PyLong_Check(was) && PyLong_CheckExact(now) && !PyBool_Check(was)) return tt_py_same_int(was, now);
+    if (PyLong_Check(was) && PyLong_CheckExact(now) && !PyBool_Check(was)) return tt_py_same_number(&PyLong_Type, was, now);
+    if (PyLong_Check(was) && PyFloat_CheckExact(now) && !PyBool_Check(was))
+        return tt_py_same_number(&PyFloat_Type, now, was);
     if (PyFloat_Check(was) && PyFloat_Check(now)) {
         double a = PyFloat_AS_DOUBLE(was), b = PyFloat_AS_DOUBLE(now);
         return memcmp(&a, &b, sizeof a) == 0;
     }
     if (PyBytes_Check(was) && PyBytes_Check(now)) return tt_py_same_items(was, now);
     bool tuples = PyTuple_CheckExact(was) && PyTuple_CheckExact(now);
-    if (!tuples && !(PyList_CheckExact(was) && PyList_CheckExact(now))) return false;
+    if (!tuples && !(PyList_CheckExact(was) && PyList_CheckExact(now)))
+        return Py_IS_TYPE(was, Py_TYPE(now)) && tt_py_is_value(now) && tt_py_same_value(was, now);
     bool alike = PySequence_Fast_GET_SIZE(was) == PySequence_Fast_GET_SIZE(now);
     for (Py_ssize_t i = 0; alike && i < PySequence_Fast_GET_SIZE(was); i++)
         alike = tt_py_alike(PySequence_Fast_GET_ITEM(was, i), PySequence_Fast_GET_ITEM(now, i));
@@ -125,13 +143,18 @@ static bool tt_py_refill_list(PyObject *o, PyObject *made, PyObject *was) {
     return ok;
 }
 
+static int tt_py_same_key(PyObject *was, PyObject *now) {
+    if (tt_py_alike(was, now)) return 1;
+    return PyUnicode_Check(was) ? 0 : PyObject_RichCompareBool(was, now, Py_EQ);
+}
+
 static bool tt_py_refill_dict(PyObject *o, PyObject *made, PyObject *was) {
     if (!made) return false;
     tt_py_walk w = tt_py_walk_of(made);
     bool more = tt_py_next_pair(&w), ok = true;
     for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(was); i += 2) {
         PyObject *key = PyTuple_GET_ITEM(was, i), *item = PyTuple_GET_ITEM(was, i + 1);
-        int stays = more ? PyObject_RichCompareBool(key, w.key, Py_EQ) : 0;
+        int stays = more ? tt_py_same_key(key, w.key) : 0;
         if (stays == 1) {
             ok = tt_py_alike(item, w.item) || PyDict_SetItem(o, key, w.item) == 0;
             more = tt_py_next_pair(&w);
@@ -145,15 +168,26 @@ static bool tt_py_refill_dict(PyObject *o, PyObject *made, PyObject *was) {
     return ok;
 }
 
+static PyObject *tt_py_plain_of(PyObject *item) {
+    if (PyUnicode_Check(item)) return PyUnicode_FromObject(item);
+    if (PyLong_Check(item) && !PyLong_CheckExact(item) && !PyBool_Check(item)) return PyNumber_Long(item);
+    return Py_NewRef(item);
+}
+
 static bool tt_py_change_set(PyObject *o, PyObject *made, PyObject *was) {
     PyObject *added = made ? tt_py_items_of(made) : NULL;
     bool ok = added != NULL;
     for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(was); i++) {
-        PyObject *item = PyTuple_GET_ITEM(was, i);
-        int stays = PySet_Contains(made, item);
+        PyObject *item = PyTuple_GET_ITEM(was, i), *plain = tt_py_plain_of(item);
+        int stays = plain ? PySet_Discard(made, plain) : -1;
+        Py_XDECREF(plain);
         ok = stays == 1 || (stays == 0 && PySet_Discard(o, item) >= 0);
     }
-    for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(added); i++) ok = PySet_Add(o, PyTuple_GET_ITEM(added, i)) == 0;
+    for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(added); i++) {
+        PyObject *item = PyTuple_GET_ITEM(added, i);
+        int fresh = PySet_Contains(made, item);
+        ok = fresh == 0 || (fresh == 1 && PySet_Add(o, item) == 0);
+    }
     Py_XDECREF(added);
     Py_XDECREF(made);
     return ok;

@@ -46,7 +46,7 @@ copies it, and a `bytes` result is a new `bytes`.
 An `inout` parameter may be a class or a `list`, `dict` or `set` whose items never change: numbers, texts, `bytes`, and tuples
 and optionals of them. The module works on its copy and, when the function returns or raises, writes what changed into the
 same Python object, so the caller sees each change made before a `raise`, a dict keeps the place of each key as CPython does, and a
-loop of the caller over it goes on or raises `dictionary changed size during iteration`. An item that did not change stays the same object. One
+loop of the caller over it goes on or raises `dictionary changed size during iteration`. An item that did not change stays the same object, also one of a subclass, as a `str` with its own `__eq__`; the module itself reads it as its plain value. One
 that did is a new object of the declared type, so `True` in a `list[int]` comes back as `1`. Code that runs during the call, such as
 `sys.stdout.write`, still sees the old items, which are released once every argument is written back. Where such code changes the object too, neither change can be kept for the other,
 so the call writes nothing and raises `RuntimeError`, as in `Python code changed grow() argument 'xs' during the call, which changes it too; change

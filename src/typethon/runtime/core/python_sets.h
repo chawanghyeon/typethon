@@ -92,6 +92,10 @@ static bool tt_py_set_put(PyObject *o, int64_t i, PyObject *key, int64_t hash) {
 static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject *was_items) {
 #if TT_PY_SET_LAYOUT
     if (!made) return false;
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(was_items); i++) {
+        PyObject *item = PyTuple_GET_ITEM(was_items, i);
+        if (!tt_py_plain(item) && !PyTuple_CheckExact(item)) return tt_py_change_set(o, made, was_items);
+    }
     PySetObject *a = (PySetObject *)o, *b = (PySetObject *)made, was = *a;
     a->fill = b->fill;
     a->used = b->used;
@@ -105,6 +109,14 @@ static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject *was_items) {
     b->finger = was.finger;
     b->table = was.table == a->smalltable ? b->smalltable : was.table;
     memcpy(b->smalltable, was.smalltable, sizeof was.smalltable);
+    for (Py_ssize_t i = 0; a->mask == b->mask && i <= a->mask; i++) {
+        setentry *now = &a->table[i], *old = &b->table[i];
+        if (!now->key || !old->key || now->hash == -1 || now->hash != old->hash) continue;
+        if (!tt_py_alike(old->key, now->key)) continue;
+        PyObject *key = now->key;
+        now->key = old->key;
+        old->key = key;
+    }
     Py_DECREF(made);
     return true;
 #else
