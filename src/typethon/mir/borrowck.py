@@ -131,7 +131,7 @@ class BorrowChecker:
                 by_stmt[id(block.terminator)] = lent
             for stmt in block.statements:
                 rv = borrow_of(stmt)
-                if rv is not None and isinstance(stmt, Assign):
+                if rv is not None and isinstance(stmt, Assign) and body.locals[rv.place.local].kind is not Kind.ABSENT:
                     loan = Loan(len(self.loans), rv.place, rv.kind, stmt.place.local, rv.call)
                     self.loans.append(loan)
                     by_stmt[id(stmt)] = [loan]
