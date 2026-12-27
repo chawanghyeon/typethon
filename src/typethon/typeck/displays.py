@@ -12,16 +12,20 @@ from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
     FLOAT,
+    INFERRED,
     INT,
     JSONV,
+    LOST,
     STR,
     ClassT,
     DictT,
+    DynT,
     FrozenSetT,
     Kind,
     ListT,
     Mode,
     OptT,
+    Prim,
     SetT,
     TupleT,
     Type,
@@ -61,7 +65,7 @@ from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
 from typethon.typeck.joins import optional_of, sides, value_joined
 from typethon.typeck.library_objects import held_by_library
-from typethon.typeck.lineage import method_named
+from typethon.typeck.lineage import PENDING, method_named
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.narrowing import is_opened
@@ -83,6 +87,8 @@ SPREAD_WHOLE: dict[type | None, Gather] = {
     **dict.fromkeys((SetT, FrozenSetT, DictT), Gather.UNITE),
 }
 SPREAD_INTO = {Gather.LIST: (Gather.POUR,), Gather.SET: (Gather.UNITE,)}
+KNOWN = Prim | ListT | DictT | SetT | TupleT | VarTupleT | ClassT | DynT
+UNKNOWN = (INFERRED, JSONV, LOST, PENDING)
 
 
 def held_any(t: Type) -> Type:
@@ -489,6 +495,17 @@ def infer_Tuple(cx: FnCtxt, e: ast.Tuple, expected: Type | None, use: Mode) -> T
     return TupleT(tuple(item_value(cx, el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
 
+def untyped_empty(cx: FnCtxt, e: ast.expr, expected: Type | None, shown: tuple[str, str, str]) -> CompileError:
+    kind, literal, example = shown
+    fix = as_any(cx, e)
+    if fix is None and isinstance(expected, KNOWN) and expected not in UNKNOWN:
+        advice = help_only(f"write {show(expected)} here, or give the place it goes to the type of the {kind}")
+        message = f"`{literal}` is a {kind}, where {show(expected)} is wanted"
+        return error_at(e, Code.MISMATCHED_TYPES, message, advice)
+    annotated = help_only(f"annotate it like `{example}`")
+    return error_at(e, Code.MISSING_ANNOTATION, f"cannot infer the type of `{literal}`", fix or annotated)
+
+
 def infer_List(cx: FnCtxt, e: ast.List, expected: Type | None, use: Mode) -> Type:
     elem = expected.elem if isinstance(expected, ListT) else None
     if starred(e.elts):
@@ -508,12 +525,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         return typed
     if not e.keys:
         if not isinstance(expected, DictT):
-            raise error_at(
-                e,
-                Code.MISSING_ANNOTATION,
-                "cannot infer the type of `{}`",
-                as_any(cx, e) or help_only("annotate it like `d: dict[str, int] = {}`"),
-            )
+            raise untyped_empty(cx, e, expected, ("dict", "{}", "d: dict[str, int] = {}"))
         return expected
     if None in e.keys:
         return spread_entries(cx, e, expected if isinstance(expected, DictT) else None)
@@ -613,12 +625,7 @@ def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
 def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> ListT:
     if not e.elts:
         if not isinstance(expected, ListT):
-            raise error_at(
-                e,
-                Code.MISSING_ANNOTATION,
-                "cannot infer the type of `[]`",
-                as_any(cx, e) or help_only("annotate it like `xs: list[int] = []`"),
-            )
+            raise untyped_empty(cx, e, expected, ("list", "[]", "xs: list[int] = []"))
         return expected
     elem = expected.elem if isinstance(expected, ListT) else of_differing_lengths(cx, e.elts)
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"

@@ -1,0 +1,55 @@
+error[missing-annotation]: field `self.names` needs a type annotation
+ --> empty_where_another_type.py:3:9
+  |
+3 |         self.names = names
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.title` needs a type annotation
+ --> empty_where_another_type.py:8:9
+  |
+8 |         self.title = title
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `options`
+  --> empty_where_another_type.py:12:5
+   |
+12 |     options.names = options.names.split(",") if options.names else []
+   |     ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-assignment]: cannot assign list[str] to a place of type str
+  --> empty_where_another_type.py:12:21
+   |
+12 |     options.names = options.names.split(",") if options.names else []
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-assignment]: cannot assign list[str] to a place of type str
+  --> empty_where_another_type.py:19:23
+   |
+19 |         fields[key] = [part.strip() for part in inner.split(",")] if inner else []
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[mismatched-types]: `{}` is a dict, where str is wanted
+  --> empty_where_another_type.py:26:35
+   |
+26 |         found.setdefault("style", {})
+   |                                   ^^
+   = help: write str here, or give the place it goes to the type of the dict
+
+error[mismatched-types]: `{}` is a dict, where Page is wanted
+  --> empty_where_another_type.py:32:32
+   |
+32 |     shown = page if known else {}
+   |                                ^^
+   = help: write Page here, or give the place it goes to the type of the dict
+
+error[mismatched-types]: `[]` is a list, where str is wanted
+  --> empty_where_another_type.py:39:20
+   |
+39 |     skipped: str = []
+   |                    ^^
+   = help: write str here, or give the place it goes to the type of the list
+
+8 errors

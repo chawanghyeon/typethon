@@ -93,7 +93,7 @@ from typethon.typeck.narrowing import kill_assigned, kill_paths, narrow, path_ke
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import leads_open, refuse_kept, refuse_one_open
-from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
+from typethon.typeck.open_types import PARTIALS, asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
     gives_place,
@@ -411,11 +411,17 @@ def type_of_branches(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode)
         return optional
     body = branch_type(cx, e.body, expected, use, narrowed[0])
     apart = isinstance(body, NeverT) or (e in cx.mixed and isinstance(e.orelse, ast.IfExp))
-    wanted = expected or (None if apart else body)
+    wanted = body if unfit_beside(cx, e.orelse, body, expected) else expected or (None if apart else body)
     orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
     if expected is None and any_beside(cx, e.orelse, body):
         return infer_IfExp(cx, e, JSONV, use)
     return joined_branches(cx, e, (body, orelse), expected, use)
+
+
+def unfit_beside(cx: FnCtxt, e: ast.expr, beside: Type, expected: Type | None) -> bool:
+    if expected is None or not empty_table(e) or not isinstance(beside, PARTIALS[type(e)][0]):
+        return False
+    return not isinstance(displayed(e, json_hint(cx, e, expected)), type(beside))
 
 
 def joined_branches(cx: FnCtxt, e: ast.IfExp, types: tuple[Type, Type], expected: Type | None, use: Mode) -> Type:
