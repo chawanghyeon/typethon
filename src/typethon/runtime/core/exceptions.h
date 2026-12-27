@@ -351,6 +351,15 @@ static void tt_forget_raised(void) {
     tt_release_chain(&tt_raised);
 }
 
+static void tt_keep_note(tt_exception *e, tt_str *note) {
+    tt_str *grown = realloc(e->notes, (size_t)(e->notes_len + 1) * sizeof *grown);
+    if (!grown) tt_out_of_memory();
+    e->notes = grown;
+    e->notes[e->notes_len] = (tt_str){0};
+    tt_keep(&e->notes[e->notes_len], *note, e->line);
+    e->notes_len++;
+}
+
 #ifdef TT_TRACK_CONTEXT
 typedef struct {
     tt_exception *item;
@@ -417,6 +426,18 @@ static void tt_attach_context(void) {
     TT_LINKED(tt_raised.context, false);
 }
 
+static void tt_note_handled(const tt_exception *e, tt_str *note) {
+    void *told = e->outside;
+    for (int64_t i = 0; i < tt_handled_len; i++) {
+        for (tt_exception *copy = tt_handled[i].item; copy; copy = copy->context) {
+            if (copy->serial != e->serial || copy->notes_len >= e->notes_len) continue;
+            tt_keep_note(copy, note);
+            if (copy->outside && copy->outside != told) TT_NOTING(copy, note);
+            told = copy->outside ? copy->outside : told;
+        }
+    }
+}
+
 typedef struct {
     tt_handled_entry *entries;
     int64_t len;
@@ -448,6 +469,7 @@ static void tt_unpark(tt_parked *parked) {
 static void tt_identify(tt_exception *e) { (void)e; }
 static void tt_unhandle(int64_t id) { (void)id; }
 static void tt_attach_context(void) {}
+static void tt_note_handled(const tt_exception *e, tt_str *note) { (void)e, (void)note; }
 #define tt_caught(held) ((void)(held))
 #define TT_PARKED
 #define TT_ENTER
@@ -522,18 +544,10 @@ static void tt_chain_from(const tt_exception *cause) {
     TT_LINKED(tt_raised.cause, true);
 }
 
-static void tt_keep_note(tt_exception *e, tt_str *note) {
-    tt_str *grown = realloc(e->notes, (size_t)(e->notes_len + 1) * sizeof *grown);
-    if (!grown) tt_out_of_memory();
-    e->notes = grown;
-    e->notes[e->notes_len] = (tt_str){0};
-    tt_keep(&e->notes[e->notes_len], *note, e->line);
-    e->notes_len++;
-}
-
 static void tt_exception_add_note(tt_exception *e, tt_str *note) {
     tt_keep_note(e, note);
     TT_NOTING(e, note);
+    tt_note_handled(e, note);
 }
 
 static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
