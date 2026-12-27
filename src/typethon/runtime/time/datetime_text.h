@@ -350,7 +350,10 @@ static int tt_dt_hms(const char *p, const char *end, int64_t *v) {
         if (i == 0) sep = c == ':';
         if (p >= end) return c != '\0';
         if (sep && c == ':') continue;
-        if (c == '.' || c == ',') break;
+        if (c == '.' || c == ',') {
+            if (i < 2 && TT_PYTHON >= 314) return -4;
+            break;
+        }
         if (!sep) p--;
         else return -4;
     }
