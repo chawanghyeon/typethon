@@ -36,8 +36,11 @@ static void tt_task_keep_error(tt_task *task) {
     if (tt_exits(error) || error == TT_KEYBOARD_INTERRUPT || TT_USER_QUIT(error)) tt_loop_quit(&task->error);
 }
 
+static void tt_task_seen(tt_task *task);
+
 static void tt_task_raise(tt_task *task) {
     if (!task->failed || tt_unwinding) return;
+    tt_task_seen(task);
     tt_reraise(&task->error);
 }
 
@@ -48,9 +51,11 @@ static void tt_task_release(tt_task *task) {
     task->failed = task->stopped = false;
 }
 
+static void tt_raise_cancelled(int line) { tt_raise_empty(TT_CANCELLED_ERROR, line); }
+
 static void tt_task_raise_stopped(tt_task *task, int line) {
     if (!task || !task->stopped) {
-        tt_raise_empty(TT_CANCELLED_ERROR, line);
+        tt_raise_cancelled(line);
         return;
     }
     tt_reraise(&task->error);
@@ -103,12 +108,8 @@ static void tt_task_interrupt(tt_task *task) {
     if (task != tt_current) tt_task_wake(task);
 }
 
-static bool tt_task_cancel(tt_task *task) {
-    if (tt_task_finished(task)) return false;
-    task->cancels++;
-    tt_task_interrupt(task);
-    return true;
-}
+static int32_t tt_task_cancels(tt_task *task);
+static int32_t tt_task_uncancel(tt_task *task);
 
 static bool tt_cancel_taken(tt_task *task) {
     bool taken = task && task->cancelling;
@@ -123,25 +124,24 @@ static bool tt_ended_cancelled(void) {
 }
 
 static bool tt_uncancel(tt_task *task, int32_t before) {
-    if (task->cancels > 0) task->cancels--;
-    return task->cancels <= before;
+    return tt_task_uncancel(task) <= before;
 }
 
 static bool tt_limit_poll(tt_sleep *limit, tt_task *task) {
     bool resumed = limit->entered;
     if (!resumed) {
         limit->entered = true;
-        limit->cancels = task->cancels;
+        limit->cancels = tt_task_cancels(task);
     }
     if (!limit->expired && tt_sleep_poll(limit, task)) {
         limit->expired = true;
-        tt_task_cancel(task);
+        tt_task_interrupt(task);
     }
     return resumed;
 }
 
 static void tt_limit_raise(tt_sleep *limit, tt_task *task, int line) {
-    if (!limit->expired || !tt_uncancel(task, limit->cancels)) return;
+    if (!limit->expired || tt_task_cancels(task) > limit->cancels) return;
     if (tt_ended_cancelled()) tt_raise_empty(TT_TIMEOUT_ERROR, line);
 }
 
@@ -155,7 +155,7 @@ static bool tt_deadline_fire(void *frame, tt_task *self) {
 
 static tt_deadline *tt_deadline_start(tt_sleep timer, tt_task *owner) {
     tt_deadline *d = tt_alloc(sizeof(tt_deadline));
-    *d = (tt_deadline){.timer = timer, .owner = owner, .outer = owner->deadlines, .cancels = owner->cancels};
+    *d = (tt_deadline){.timer = timer, .owner = owner, .outer = owner->deadlines, .cancels = tt_task_cancels(owner)};
     d->alarm = (tt_task){.poll = tt_deadline_fire, .frame = d, .state = TT_TASK_WAITING, .alarm = true};
     owner->deadlines = d;
     if (d->timer.due != TT_PAUSED) tt_sleep_poll(&d->timer, &d->alarm);
@@ -213,6 +213,7 @@ static bool tt_gather_done(void *frame, tt_task *self) {
     tt_task *child = g->tasks[self - g->callbacks];
     g->pending--;
     bool bad = child->failed || child->state == TT_TASK_CANCELLED;
+    if (child->failed) tt_task_seen(child);
     if (bad && !g->exceptions && !g->failed) g->failed = child;
     if (g->pending == 0 || g->failed == child) tt_task_wake(g->waiter);
     return true;
@@ -359,16 +360,20 @@ static void tt_loop_free(void) {
     tt_timer_len = tt_timer_cap = tt_watching = tt_watch_cap = tt_stop_len = tt_stop_cap = 0;
 }
 
-static void tt_loop_close(void) {
-    tt_closing = true;
-    tt_ready_head = tt_ready_tail = NULL;
-    tt_ready_len = 0;
-    while (tt_live_head) tt_task_cancel_now(tt_live_head);
+static void tt_loop_shut(void) {
     if (tt_child_close_all) tt_child_close_all();
     if (tt_wire_close_all) tt_wire_close_all();
     if (tt_signal_close) tt_signal_close();
     tt_pool_stop();
     tt_loop_free();
+}
+
+static void tt_loop_close(void) {
+    tt_closing = true;
+    tt_ready_head = tt_ready_tail = NULL;
+    tt_ready_len = 0;
+    while (tt_live_head) tt_task_cancel_now(tt_live_head);
+    tt_loop_shut();
     tt_loop_signals_off();
     tt_loop_close_fds();
     tt_loop_active = false;
@@ -389,6 +394,16 @@ static void tt_wake_drain(void) {
     while (n > 0);
 }
 
+static void tt_loop_turned(int64_t n) {
+    for (int64_t i = 0; i < n; i++) {
+        if (tt_native_fd(i) != tt_wake.pipe[0]) continue;
+        tt_wake_drain();
+        break;
+    }
+    if (tt_signal_turn) tt_signal_turn();
+    if (tt_child_turn) tt_child_turn();
+}
+
 static int64_t tt_loop_wait(void) {
     int64_t wait = tt_loop_timeout();
     bool nothing = wait == 0 && tt_watching == 0 && !tt_wake.poked;
@@ -401,13 +416,7 @@ static int64_t tt_loop_wait(void) {
         }
         n = 0;
     }
-    for (int64_t i = 0; i < n; i++) {
-        if (tt_native_fd(i) != tt_wake.pipe[0]) continue;
-        tt_wake_drain();
-        break;
-    }
-    if (tt_signal_turn) tt_signal_turn();
-    if (tt_child_turn) tt_child_turn();
+    tt_loop_turned(n);
     tt_loop_heard();
     return n;
 }
@@ -424,7 +433,7 @@ static void tt_loop_iteration(void) {
     }
     if (tt_jobs_out) tt_jobs_reap();
     for (int64_t i = 0; i < events; i++) tt_poll_dispatch(i);
-    while (tt_timer_len > 0 && tt_timers[0].due < end) tt_timer_fire();
+    tt_timers_run(end);
 }
 
 static bool tt_loop_goes(int quits) { return !tt_unwinding && !tt_stop_hard() && tt_quits == quits; }

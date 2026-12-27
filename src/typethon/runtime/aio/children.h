@@ -31,6 +31,7 @@ static void *tt_child_watch(void *given) {
 }
 
 static int tt_child_follow(tt_child *c) {
+    if (!tt_loop_ready()) return EMFILE;
     c->waker = &tt_wake;
     c->ended = &tt_child_ended;
     return tt_thread_start(&c->watcher, tt_child_watch, c);

@@ -94,7 +94,7 @@ static tt_job *tt_job_new(const char *host, int64_t port, int flags) {
 
 static bool tt_job_send(tt_job *job, tt_task *task) {
     tt_pool *p = &tt_lookups;
-    if (!tt_pool_grown()) return false;
+    if (!tt_loop_ready() || !tt_pool_grown()) return false;
     job->task = task;
     tt_jobs_out++;
     pthread_mutex_lock(&p->lock);

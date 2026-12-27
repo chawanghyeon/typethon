@@ -86,6 +86,7 @@ static bool tt_taskgroup_done(void *frame, tt_task *self) {
     tt_member *m = frame;
     tt_taskgroup *g = m->group;
     bool failed = m->job->task.failed;
+    if (failed) tt_task_seen(&m->job->task);
     tt_members_take(&g->live, m);
     tt_members_add(failed ? &g->failed : &g->ended, m);
     g->count--;

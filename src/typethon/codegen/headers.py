@@ -29,7 +29,7 @@ RUNTIME = (
     "system/outside.h",
     "system/file.h",
 )
-ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")
+ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/own_loop.h")
 EXTENSION = (
     "core/python_walk.h",
     "core/extension_errors.h",

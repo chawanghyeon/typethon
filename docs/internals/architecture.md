@@ -1453,7 +1453,7 @@ A new module goes into the package of its stage, at its place in that package's 
    `aio/coroutines.h`, the coroutines that run on it, are emitted only for a program with an `async def`: tasks, a first-in first-out ready queue, timers in a binary heap, `kqueue` or `epoll`
    readiness, SIGINT and SIGTERM through a self-pipe and a small pool of threads that look up host names, each on a copy that the job owns, so a task that is cancelled leaves its lookup behind, as asyncio's
    `_run_once` orders them. In an extension module the loop belongs to the thread that called `asyncio.run`: its state is thread-local, it lets the
-   GIL go while it waits, takes no signal of its own but asks Python after each wait, and marks itself as asyncio's running loop. `aio/streams.h`, `aio/listen.h`, `aio/signals.h` and `aio/children.h` follow only where the generated C calls them. `objects/list.h`, `objects/set.h` and `objects/sort.h` hold the per-type list, set and sorting functions as C
+   GIL go while it waits, takes no signal of its own but asks Python after each wait, and marks itself as asyncio's running loop. What a module does otherwise than a program there, and who may run a loop, stands in `aio/own_loop.h`. `aio/streams.h`, `aio/listen.h`, `aio/signals.h` and `aio/children.h` follow only where the generated C calls them. `objects/list.h`, `objects/set.h` and `objects/sort.h` hold the per-type list, set and sorting functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.
    `core/core.h` turns off gcc's `-fipa-bit-cp`, because gcc 15 computes a wrong value with it: a function called with

@@ -57,6 +57,8 @@ struct tt_task {
     tt_exception error;
 };
 
+static bool tt_loop_ready(void);
+
 struct tt_wnode {
     tt_wnode *prev, *next;
     struct tt_syncobj *owner;
@@ -342,6 +344,10 @@ static void tt_timer_fire(void) {
     tt_task_notify(task);
 }
 
+static void tt_timers_run(int64_t end) {
+    while (tt_timer_len > 0 && tt_timers[0].due < end) tt_timer_fire();
+}
+
 static void tt_timers_purge(tt_task *task) {
     int64_t kept = 0;
     for (int64_t i = 0; i < tt_timer_len; i++) {
@@ -538,6 +544,7 @@ static bool tt_fd_wait(int fd, bool write, tt_task *task, bool probe) {
         if (found < 0) tt_loop_oserror(errno);
         return true;
     }
+    if (!tt_loop_ready()) return true;
     tt_watch_reserve(fd);
     tt_task **slot = tt_fd_slot(fd, write);
     *slot = task;
