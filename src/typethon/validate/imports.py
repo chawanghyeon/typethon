@@ -187,7 +187,8 @@ def written_import(node: ast.stmt, tree: ast.Module) -> ast.ImportFrom | None:
 
 def without_name(statement: ast.ImportFrom, name: str) -> Edit:
     kept = [tree_text(a) for a in statement.names if a.name != name]
-    return replaced(statement, f"from typing import {', '.join(kept)}") if kept else deleted_lines(statement)
+    left = f"from {statement.module} import {', '.join(kept)}"
+    return replaced(statement, left) if kept else deleted_lines(statement)
 
 
 def renamed_uses(tree: ast.Module, name: str, wanted: str) -> list[Edit]:
@@ -255,6 +256,15 @@ def refusal(root: str) -> str:
     return f"typethon has no `{root}`: {REJECTED[root]}"
 
 
+def misplaced_name(node: ast.stmt, i: Imported, text: str) -> CompileError | None:
+    home = IMPORTED_NAMES.get(i.name)
+    explained = i.whole or (i.module, i.name) in UNSUPPORTED_IMPORTS
+    if home is None or home == i.module or i.module not in IMPORTED_NAMES.values() or explained:
+        return None
+    message = f"`{i.name}` is a name of `{home}`, not of `{i.module}`"
+    return error_at(node, Code.UNRESOLVED_IMPORT, message, moved_import(node, i.name, (home, i.name), ast.parse(text)))
+
+
 def reason_for(module: str, name: str, libraries: Libraries) -> str | None:
     root, found = (module or name).partition(".")[0], f"{module}.{name}"
     if (module, name) in UNSUPPORTED_IMPORTS:
@@ -309,7 +319,8 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, l
     refused = next((i for i in left if i.module not in listed), left[0])
     if refused.aliased and refused.module in listed:
         return renamed_import(node, refused.alias)
-    moved = moved_name(node, refused, errors.text_at(node), libraries)
+    text = errors.text_at(node)
+    moved = moved_name(node, refused, text, libraries) or misplaced_name(node, refused, text)
     if moved is not None:
         return moved
     module, name = "" if refused.whole else refused.module, refused.name

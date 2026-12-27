@@ -1,0 +1,15 @@
+error[unresolved-import]: `Enum` is a name of `enum`, not of `dataclasses`
+ --> names_of_another_module.py:1:1
+  |
+1 | from dataclasses import Enum, dataclass
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from enum import Enum` (safe fix)
+
+error[unresolved-import]: `inout` is a name of `typethon`, not of `typing`
+ --> names_of_another_module.py:2:1
+  |
+2 | from typing import inout
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from typethon import inout` (safe fix)
+
+2 errors
