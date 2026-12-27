@@ -33,6 +33,7 @@ from typethon.validate.class_shape import (
 
 NO_INIT = "\n{indent}def __init__(self) -> None:\n{body}"
 UNBOUND = ("staticmethod", "classmethod")
+MADE_OBJECTS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp, ast.Call)
 Defaults = dict[str, ast.Assign | ast.AnnAssign]
 
 
@@ -110,12 +111,16 @@ def written_init(source: str, node: ast.ClassDef, moved: Defaults, tree: ast.Mod
     return inserted(before.lineno, "".join(lines), before.col_offset)
 
 
+def makes_object(item: ast.Assign | ast.AnnAssign) -> bool:
+    return item.value is not None and any(isinstance(n, MADE_OBJECTS) for n in walk(item.value))
+
+
 def moved_fix(source: str, node: ast.ClassDef, fields: Defaults, tree: ast.Module) -> Fix | None:
     init = initializer(node)
     kept = set_first(init) if init is not None else set()
     moved = {name: item for name, item in fields.items() if name not in kept}
     once = any(item.value is not None and runs_code(item.value) for item in fields.values())
-    if once or reads(tree, node.name) & set(fields):
+    if once or any(map(makes_object, moved.values())) or reads(tree, node.name) & set(fields):
         return None
     made = written_init(source, node, moved, tree) if moved else None
     if moved and made is None:
