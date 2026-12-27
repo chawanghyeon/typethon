@@ -140,6 +140,10 @@ def mean_of_squares(xs: list[float]) -> float:
   as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`.
 - Give a package a function by its name, as `signal.connect(on_save)`: it sees the signature and docstring of the source, may keep the
   function and may call it from another thread. Write a `def`, not a lambda with parameters; a `Callable` parameter that is handed on needs `own[...]`.
+- `@click.command()`, `@app.command()` of typer and `@mcp.tool()` stand on a `def` at the top level of the module; `app = typer.Typer()`
+  and `LEVELS = click.Choice([...])` may be named there when a decorator uses them. Write `name: Annotated[str, typer.Option("--name")] = "x"`,
+  not `name: str = typer.Option("x", "--name")` (`check --fix --unsafe-fixes` does it). A `ctx: click.Context` parameter, a method and an
+  `async def` under such a decorator are refused.
 - `with pkg.manager():` and builtins such as `len` and `list` work. `*xs` and `**d` as arguments do not.
 
 ## Packaging

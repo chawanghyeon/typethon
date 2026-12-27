@@ -23,6 +23,7 @@ dev = [
     "import-linter>=2.17",
     "itsdangerous>=2.2.0",
     "jinja2>=3.1.6",
+    "mcp>=1.30,<2",
     "numpy>=2.4.6",
     "orjson>=3.13.0",
     "pwdlib[argon2,bcrypt]>=0.4.2",
@@ -701,9 +702,11 @@ exhaustive = true
 containers = ["typethon.libraries.python_packages"]
 layers = [
     "library",
+    "decorators",
     "forms",
     "emit",
     "calls",
+    "marked_defaults",
     "told",
     "stubs",
     "objects",

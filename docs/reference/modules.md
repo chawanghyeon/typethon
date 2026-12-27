@@ -375,4 +375,17 @@ def ports(text: str) -> dict[str, int]:
   that the caller only lends, as a parameter `f: Callable[[int], int]`, needs `own[...]`, because the package may keep it. A lambda with
   parameters, a generator function and a bound method are refused: write a `def`, or give the method a name with its type,
   `add: Callable[[int], int] = box.add`.
+- **A decorator of a package is taken by a function at the top level of a module**, as `@click.command()`, `@app.command()` of
+  typer and `@mcp.tool()`. The package gets a Python function with the signature, defaults, annotations and docstring of the
+  source, so its help text and schema are those under CPython, and the name stands for what the decorator returns.
+- **An object that a decorator starts from, or that one is given, may have a name at the top level**: `app = typer.Typer()`,
+  `LEVELS = click.Choice(["low", "high"])`, and what a statement then calls it with, as `app.add_typer(other)`. Python finds it as
+  an attribute of the module, so an entry point `tool.cli:app` works, unless the name starts with `_` or the file has an `__all__`
+  without it. A function uses it inside one expression, as `app()`. In modules that import one another each file that keeps such an
+  object is listed, so all share the one object.
+- A parameter whose default is an object of a package, as `name: str = typer.Option("x", "--name")`, is refused with the edit
+  `name: Annotated[str, typer.Option("--name")] = "x"`, which `check --fix --unsafe-fixes` writes: the type of the parameter is then
+  true for a plain call as well.
+- Refused under a decorator of a package: a method, a function inside another one, an `async def`, a decorator of the program
+  above it, and a parameter that holds an object of a package, as `ctx: click.Context`.
 - An argument `*xs` or `**d` is refused.

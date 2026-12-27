@@ -338,6 +338,8 @@ class Reader:
         kind = (called_name(e) or "").removeprefix(f"{PREFIX}{NAME}_")
         if kind == "member":
             return valued(within(words[0], words[1]), 0)
+        if kind == "held":
+            return self.value(e.args[0])
         return (Module(words[0].partition(".")[0] if kind == "root" else words[0]),)
 
     def called(self, part: Part, call: ast.Call) -> Answer:

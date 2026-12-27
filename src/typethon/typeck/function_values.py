@@ -162,7 +162,9 @@ def check_lambda(cx: FnCtxt, func: Func) -> None:
 def without_parameters(cx: FnCtxt, e: FunctionValue) -> Type | None:
     if len(cx.lifted[e.func].node.args.args) > len(e.captures):
         return None
-    return BoxFnT(may_return(FnT((), lambda_return(cx, e, FnT((), INFERRED)))))
+    known = cx.funcs.get(e.func) if e.func in cx.checked else None
+    given = lambda_return(cx, e, FnT((), INFERRED)) if known is None else value_result(known.ret)
+    return BoxFnT(may_return(FnT((), given)))
 
 
 def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use: Mode) -> Type:

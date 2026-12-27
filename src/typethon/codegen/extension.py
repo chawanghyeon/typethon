@@ -194,7 +194,8 @@ def makers_made(prog: Program, crossing: Crossing) -> str:
 def module_values_built(prog: Program) -> list[str]:
     if INIT not in prog.funcs:
         return []
-    return [f"{c_function(INIT)}();", "if (tt_unwinding) { Py_DECREF(m); return tt_py_raise(); }"]
+    begun = f"tt_py_loading = m; {c_function(INIT)}(); tt_py_loading = NULL;"
+    return [begun, "if (tt_unwinding) { Py_DECREF(m); return tt_py_raise(); }"]
 
 
 def type_added(at: str, place: str, spec: str, public: bool) -> str:

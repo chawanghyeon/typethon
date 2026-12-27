@@ -174,6 +174,7 @@ def imports(prog: Program, crossing: Crossing, shown: Shown) -> list[str]:
         *outside_imports(crossing.types, crossing.twins, iterators),
         *dataclass_import(prog, shown.classes),
         *(["from typing import NamedTuple"] if shown.records else []),
+        *(["from typing import Any"] if prog.held_by_python else []),
         *(["from typing import ClassVar"] if any(CLASS_CONSTANT in vars(f.node) for f in called) else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
         *refined_header([*crossing.types, *taken, *field_types(prog, shown.classes), *fields, *held]),
@@ -201,6 +202,8 @@ def stub_source(prog: Program, away: frozenset[str] = frozenset(), listed: list[
         blocks.append(listing(prog.exports if listed is None else listed))
     if prog.constants:
         blocks.append("\n".join(f"{name}: {show(t)}" for name, (t, _) in prog.constants.items()))
+    if prog.held_by_python:
+        blocks.append("\n".join(f"{name}: Any" for name in prog.held_by_python))
     blocks += exception_stubs(prog, crossing.thrown, shown.exceptions)
     blocks += [
         source

@@ -9,7 +9,7 @@ from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named
 from typethon.syntax.names import attributes_in, is_dunder, names_within, plain_names
 from typethon.syntax.scopes import bound_in, names_module
-from typethon.syntax.statements import assigned_value, paired, stored_places
+from typethon.syntax.statements import assigned_value, lent, paired, stored_places
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 
@@ -185,7 +185,7 @@ def callees(node: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
         classes = [c for c in classes if c.bases or in_library(c)]
     methods = methods_of(classes)
     named = {n.id for part in run_by(node, shown) for n in set(names_within(part)) - names_held(node)}
-    run = named & reads_of(node, shown)
+    run = (named & reads_of(node, shown)) - {lent(node)}
     kept = [n for n in tree.body if run.intersection(built_names(n))]
     run |= {name.id for n in kept for name in names_held(n)}
     called = [m for m in methods if m.name in attributes and not is_special(m)]
@@ -220,12 +220,17 @@ def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -
     return next((n for n in names if values.get(n.id, -1) >= position), None)
 
 
+def names_defined_later(start: ast.AST, tree: ast.Module, position: int) -> list[tuple[int, str]]:
+    defined = top_positions(tree)
+    return sorted((defined[n], n) for n in reached_names(start, tree) if defined.get(n, -1) >= position)
+
+
 def validate_order(
     tree: ast.Module, values: dict[str, ast.stmt], setup: list[tuple[int, ast.stmt]], errors: Diagnostics
 ) -> None:
     defined = top_positions(tree)
     for position, node in setup:
-        later = sorted(n for n in reached_names(node, tree) if defined.get(n, -1) >= position)
+        later = sorted(name for _, name in names_defined_later(node, tree, position))
         built = constant(node)
         if later and built is None:
             message = f"`{later[0]}` is defined below this statement, but CPython runs it when the module loads"

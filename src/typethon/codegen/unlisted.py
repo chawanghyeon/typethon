@@ -11,6 +11,7 @@ from typethon.mir.body import Body
 from typethon.mir.summaries import Summaries
 
 CLASS = "this class would be two classes: Python has one from this file, and the compiled module another"
+OBJECT = "this object would be two objects: Python has one from this file, and the compiled module makes another"
 VALUE = "this value would be two values: Python has one from this file, and the compiled module changes another"
 
 
@@ -18,6 +19,8 @@ def written_apart(prog: Program, bodies: list[Body], crossing: Crossing) -> Iter
     records = [name for name, (t, _) in prog.records.items() if t in crossing.types or name in (prog.exports or ())]
     for name in [*prog.exceptions, *(t.name for t in crossing.classes), *records]:
         yield name, CLASS
+    for name in prog.held_by_python:
+        yield name, OBJECT
     if any(map(starts, prog.funcs)):
         for name in sorted(changed_apart(prog, bodies)):
             yield name, VALUE

@@ -56,8 +56,8 @@ OPERATIONS: dict[str, tuple[int, Operation]] = {
     "module": (1, lambda n, words: "PyImport_Import(word[0])"),
     "member": (2, lambda n, words: "tt_package_member(word[0], word[1])"),
     "attribute": (1, lambda n, words: "PyObject_GetAttr(given[0], word[0])"),
-    "call": (0, lambda n, words: f"PyObject_Vectorcall(given[0], given + 1, {n - 1 - words}, {named(words)})"),
-    "method": (1, lambda n, words: f"PyObject_VectorcallMethod(word[0], given, {n - words}, {named(words)})"),
+    "call": (0, lambda n, words: f"tt_package_called(given, {n - words}, {named(words)})"),
+    "method": (1, lambda n, words: f"tt_package_method(word[0], given, {n - words}, {named(words)})"),
     "list": (0, lambda n, words: f"tt_package_list(given, {n})"),
     "tuple": (0, lambda n, words: f"tt_package_tuple(given, {n})"),
     "set": (0, lambda n, words: f"tt_package_set(given, {n})"),
@@ -121,6 +121,25 @@ def class_object(call: DerivedCall) -> CText:
     name = f"tt_py_{'record' if record else 'type'}_{mangle(held)}"
     declared = f"static {'PyObject' if record else 'PyTypeObject'} *{name};"
     return CText(f"({ctype(OBJECT)}){{Py_NewRef((PyObject *){name})}}", (declared,), (HEADER,))
+
+
+def shown(call: DerivedCall) -> CText:
+    return CText(f"tt_package_shown({c_string(call.words[0])[0]}, {call.args[0]})", includes=(HEADER,))
+
+
+def passed_flag(mark: str) -> str:
+    return f"tt_package_passed_{mark}"
+
+
+def passed(call: DerivedCall) -> CText:
+    flag = passed_flag(call.words[0])
+    return CText(f"{flag} = true", (f"static bool {flag};",))
+
+
+def defined(call: DerivedCall) -> CText:
+    mark, name = call.words
+    flag, message = passed_flag(mark), c_string(f"name '{name}' is not defined")[0]
+    return CText(f"tt_package_defined({flag}, {message})", (f"static bool {flag};",), (HEADER,))
 
 
 def called_as(function: str) -> Emitter:

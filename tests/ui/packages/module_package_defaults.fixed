@@ -1,0 +1,21 @@
+from typing import Annotated
+import typer
+from typer import Option
+
+app = typer.Typer()
+
+
+@app.command()
+def defaulted(
+    first: str,
+    name: Annotated[str, typer.Option('--name', '-n', help='h')] = 'x',
+    where: str = typer.Argument(..., help="place"),
+    rate: Annotated[float | None, Option(min=1.5)] = None,
+    many: Annotated[list[str], Option()] = [],
+) -> None:
+    print(first, name, where, rate, many)
+
+
+@app.command()
+def other(where: Annotated[str, typer.Argument()], n: Annotated[int, typer.Option()] = 3) -> None:
+    print(where, n)

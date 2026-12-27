@@ -19,7 +19,7 @@ from typethon.codegen.python_calls import BY_NAME, called_by_name, passed_as, py
 from typethon.codegen.shelves import Shelf
 from typethon.codegen.values import drop
 from typethon.diagnostics.errors import top_of
-from typethon.middle.function_names import LAMBDA, LOCALS, shown_name
+from typethon.middle.function_names import LAMBDA, LOCALS, shown_name, starts
 from typethon.middle.program import Func, Param, ParamKind, Program
 from typethon.middle.types import BoxFnT, ClosureT
 from typethon.mir.body import Body
@@ -97,7 +97,7 @@ def shell_source(prog: Program, shown: Shown) -> str:
     name = shown_name(func.name)
     local = "made__lambda" if name == LAMBDA else name
     doc = ast.get_docstring(shown.written, clean=False) if isinstance(shown.written, ast.FunctionDef) else None
-    named = LOCALS.join(shown_name(part) for part in func.name.split(LOCALS))
+    named = LOCALS.join(shown_name(part) for part in func.name.split(LOCALS) if not starts(part))
     lines = [
         "def made__shell(made__call):",
         f"    def {local}({signature_text(shown)}){result_text(shown.written)}:",

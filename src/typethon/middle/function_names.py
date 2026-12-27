@@ -34,6 +34,10 @@ def inherited(name: str, base: str) -> str:
     return f"{name}{SUPER}{base}"
 
 
+def given_name(name: str) -> str:
+    return f"{name}{SUPER}given"
+
+
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
     plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")

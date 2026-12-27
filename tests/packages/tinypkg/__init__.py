@@ -262,3 +262,52 @@ def caught(f):
 
 def name_of(kind):
     return f"{kind.__module__}.{kind.__name__}"
+
+
+class Command:
+    def __init__(self, label, f, options):
+        self.label = label
+        self.f = f
+        self.options = options
+
+    def __call__(self, *args):
+        print("run", self.label, args)
+        return self.f(*args)
+
+    def __repr__(self):
+        options = [(k, f"{v.__qualname__} {v()}" if callable(v) else v) for k, v in self.options]
+        return f"Command({self.label}, {options}, {told(self.f)})"
+
+
+class App:
+    def __init__(self, name):
+        self.name = name
+        self.commands = {}
+
+    def command(self, label=None, **options):
+        def take(f):
+            f = f.f if isinstance(f, Command) else f
+            made = self.commands[label or f.__name__] = Command(label or f.__name__, f, sorted(options.items()))
+            return made
+
+        return take
+
+    def note(self, f):
+        self.commands[f.__name__] = f
+        return f
+
+    def join(self, other):
+        self.commands.update(other.commands)
+
+    def run(self, label, *args):
+        return self.commands[label](*args)
+
+    def shown(self):
+        return [repr(c) if isinstance(c, Command) else c.__name__ for c in self.commands.values()]
+
+    def tried(self, label):
+        print(label, caught(self.commands[label]))
+
+    def homed(self):
+        home = sys._getframe(1).f_globals["__name__"]
+        return lambda f: self.commands.setdefault(home, f)

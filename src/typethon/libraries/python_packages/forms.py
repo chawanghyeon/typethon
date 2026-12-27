@@ -1,6 +1,6 @@
 import ast
 import builtins
-from collections.abc import Generator, Iterator
+from collections.abc import Container, Generator, Iterator
 from contextlib import contextmanager
 from itertools import count
 
@@ -37,6 +37,16 @@ def step(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return called(f"{PREFIX}{NAME}_{name}", args, at)
 
 
+def opened_by(e: ast.expr, names: Container[str]) -> bool:
+    if isinstance(e, ast.BinOp):
+        return opened_by(e.left, names) or opened_by(e.right, names)
+    if isinstance(e, ast.Attribute | ast.Subscript):
+        return opened_by(e.value, names)
+    if isinstance(e, ast.Call):
+        return opened_by(e.func, names)
+    return isinstance(e, ast.Name) and (e.id in names or e.id.startswith(f"{PREFIX}{NAME}_"))
+
+
 def tail_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
     yield body
     last = body[-1] if body else None
@@ -70,13 +80,7 @@ class Forms(Transformer):
             return self.generic_visit(node)
 
     def opened(self, e: ast.expr) -> bool:
-        if isinstance(e, ast.BinOp):
-            return self.opened(e.left) or self.opened(e.right)
-        if isinstance(e, ast.Attribute | ast.Subscript):
-            return self.opened(e.value)
-        if isinstance(e, ast.Call):
-            return self.opened(e.func)
-        return isinstance(e, ast.Name) and (e.id in self.names or e.id.startswith(f"{PREFIX}{NAME}_"))
+        return opened_by(e, self.names)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
         outer, names = self.raised, {node.name} if node.name is not None else set[str]()
@@ -113,6 +117,19 @@ class Forms(Transformer):
         if names[-1] in COUNTED:
             return called("int", [made], node)
         return called("bool", [made], node) if names[-1] in TESTS else made
+
+    def visit_Raise(self, node: ast.Raise) -> ast.AST | list[ast.stmt]:
+        self.generic_visit(node)
+        if node.exc is None or not self.opened(node.exc):
+            return node
+        thrown: ast.stmt = placed(ast.Expr(step("thrown", [node.exc], node.exc)), node)
+        ended = placed(ast.Raise(called("RuntimeError", [], node), None), node)
+        if node.cause is None:
+            return [thrown, ended]
+        name = f"$thrown{next(self.fresh)}"
+        again = placed(ast.Raise(loaded(name, node), node.cause), node)
+        handler = placed(ast.ExceptHandler(loaded(CATCH_ALL, node), name, [again]), node)
+        return placed(ast.Try([thrown, ended], [handler], [], []), node)
 
     def visit_With(self, node: ast.With) -> ast.AST | list[ast.stmt]:
         first, *rest = node.items

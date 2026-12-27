@@ -1,0 +1,43 @@
+error[package-object]: the default of `name` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:10:17
+   |
+10 |     name: str = typer.Option("x", "--name", "-n", help="h"),
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `name: Annotated[str, typer.Option('--name', '-n', help='h')] = 'x'` (unsafe fix)
+
+error[package-object]: the default of `where` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:11:18
+   |
+11 |     where: str = typer.Argument(..., help="place"),
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the object into the type, as `Annotated[TYPE, OBJECT]`, and the plain default after it
+
+error[package-object]: the default of `rate` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:12:26
+   |
+12 |     rate: float | None = Option(default=None, min=1.5),
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `rate: Annotated[float | None, Option(min=1.5)] = None` (unsafe fix)
+
+error[package-object]: the default of `many` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:13:23
+   |
+13 |     many: list[str] = Option([]),
+   |                       ^^^^^^^^^^
+   = help: write `many: Annotated[list[str], Option()] = []` (unsafe fix)
+
+error[package-object]: the default of `where` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:19:24
+   |
+19 | def other(where: str = typer.Argument(...), n: int = typer.Option(3)) -> None:
+   |                        ^^^^^^^^^^^^^^^^^^^
+   = help: write `where: Annotated[str, typer.Argument()]` (unsafe fix)
+
+error[package-object]: the default of `n` is an object of a Python package, not a value of its type
+  --> module_package_defaults.py:19:54
+   |
+19 | def other(where: str = typer.Argument(...), n: int = typer.Option(3)) -> None:
+   |                                                      ^^^^^^^^^^^^^^^
+   = help: write `n: Annotated[int, typer.Option()] = 3` (unsafe fix)
+
+6 errors

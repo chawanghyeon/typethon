@@ -34,8 +34,11 @@ def file_stub(shelf: BundleShelf, file: ModuleFile, things: list[str]) -> str:
     held |= {name: shelf.holder(name) for name in [f.name for f in exported(prog)] + list(prog.constants)}
     own = [name for name, home in held.items() if home == file.name]
     constants = {name: given for name, given in prog.constants.items() if name in own}
-    away = {name: home for name, home in held.items() if home != file.name}
-    text = stub_source(replace(prog, exports=own, constants=constants), frozenset(away), [x for x, _ in file.exports])
+    objects = {name: prog.bundle.home(name, node) for name, node in prog.held_by_python.items()}
+    away = {name: home for name, home in (held | objects).items() if home != file.name}
+    kept = {name: node for name, node in prog.held_by_python.items() if objects[name] == file.name}
+    mine = replace(prog, exports=own, constants=constants, held_by_python=kept)
+    text = stub_source(mine, frozenset(away), [x for x, _ in file.exports])
     handed = [(local, name) for local, name in file.exports if name in away]
     read = [name for name in reads(ast.parse(text)) if name in away]
     clear = clear_names(prog, [*own, *read])

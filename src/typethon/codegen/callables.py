@@ -68,7 +68,7 @@ def captured_arguments(prog: Program, t: ClosureT, held: bool) -> list[str]:
 
 def left_out(p: Param) -> str:
     by_place = argument_type(p.type, p.mode).endswith("*") and not is_copy(p.type)
-    return f"&{zero(p.type)}" if by_place else zero(p.type)
+    return f"({ctype(p.type)}[]){{{zero(p.type)}}}" if by_place else zero(p.type)
 
 
 def thunk_arguments(prog: Program, t: ClosureT, held: bool) -> str:

@@ -1,16 +1,20 @@
 import subprocess
 import sys
 from pathlib import Path
+from sysconfig import get_path
 
 import pytest
 from support.sanitized_module import sanitized_lines
+from support.wheels import entered, unpacked
+
+from typethon.diagnostics.errors import CompileError
 
 PACKAGES = Path(__file__).parents[1] / "packages"
 MODULES = sorted(PACKAGES.glob("*.py"))
 PACKAGE = "".join(p.read_text() for p in sorted(PACKAGES.glob("*/*.py")))
 CALLER = f"""{PACKAGE!r}
 import sys
-sys.path.insert(0, {str(PACKAGES)!r})
+sys.path[:0] = [{str(PACKAGES)!r}, {get_path("purelib")!r}]
 import mod, tinypkg
 
 def told(f):
@@ -29,6 +33,12 @@ def in_python(source: str, caller: str, folder: Path) -> list[str]:
     done = subprocess.run([sys.executable, "-c", caller], cwd=folder, capture_output=True, text=True, check=False)
     assert not done.returncode, done.stderr
     return done.stdout.splitlines()
+
+
+def in_folder(folder: Path) -> str:
+    done = subprocess.run([sys.executable, "-c", RUNS], cwd=folder, capture_output=True, text=True, check=False)
+    assert not done.returncode, done.stderr
+    return done.stdout
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)
@@ -220,3 +230,139 @@ def test_ctrl_c_ends_a_loop_of_a_module(tmp_path: Path) -> None:
     )
     lines = sanitized_lines(BACK, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
     assert lines == ["tinypkg loads", "stopped", "3"]
+
+
+EARLY = """from tinypkg import App
+
+app = App("early")
+
+
+@app.command()
+def shown() -> int:
+    return later()
+
+
+app.tried("shown")
+
+
+def later() -> int:
+    return 3
+
+
+app.tried("shown")
+"""
+
+
+def test_a_decorated_function_called_before_a_later_one_raises_a_name_error(tmp_path: Path) -> None:
+    caller = CALLER.replace("told(mod.main)", "")
+    lines = sanitized_lines(EARLY, caller, tmp_path / "built")
+    assert lines == in_python(EARLY, caller, tmp_path / "source")
+    assert lines[2] == "shown NameError: name 'later' is not defined"
+
+
+TOOL = {
+    "names.py": 'KINDS = ["a", "b"]\n\n\ndef kind_text(k: str) -> str:\n    return f"<{k}>"\n',
+    "one.py": """import click
+
+from .names import KINDS, kind_text
+
+
+@click.command("one")
+@click.option("--kind", type=click.Choice(KINDS.copy()), default="a")
+def one(kind: str) -> None:
+    click.echo(kind_text(kind))
+""",
+    "cli.py": """import click
+
+from .names import kind_text
+from .one import one
+
+
+@click.group()
+@click.version_option("3.1")
+def cli() -> None:
+    print("begins")
+
+
+@cli.command()
+@click.argument("n", type=int)
+def two(n: int) -> None:
+    print(kind_text(str(n)))
+
+
+cli.add_command(one)
+""",
+}
+RUNS = """
+import tool.cli, tool.one
+from click.testing import CliRunner
+for line in ("--help", "--version", "one", "one --kind b", "one --kind c", "two 5", "two --help"):
+    ended = CliRunner().invoke(tool.cli.cli, line)
+    print(ended.exit_code, ended.output)
+print(tool.cli.one is tool.one.one, tool.cli.two.callback.__module__, tool.one.one.callback.__module__)
+"""
+
+
+def listed(names: list[str]) -> dict[str, str]:
+    files = {f"tool/{name}": text for name, text in {**TOOL, "__init__.py": ""}.items()}
+    modules = ", ".join(f'"tool/{name}.py"' for name in names)
+    build = '[build-system]\nrequires = ["typethon"]\nbuild-backend = "typethon.backend"\n'
+    project = '[project]\nname = "tool"\nversion = "1"\n'
+    return {**files, "pyproject.toml": f"{project}{build}[tool.typethon]\nmodules = [{modules}]\n"}
+
+
+def test_a_command_line_of_several_files_is_the_one_cpython_gives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = entered(tmp_path, monkeypatch, listed(["names", "one", "cli"]))
+    assert in_folder(unpacked(tmp_path)) == in_folder(folder)
+
+
+def test_an_object_that_python_would_have_twice_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entered(tmp_path, monkeypatch, listed(["names", "cli"]))
+    with pytest.raises(CompileError, match="this line would run twice"):
+        unpacked(tmp_path)
+
+
+SERVED = """
+import asyncio, gc
+def call(name, given):
+    try:
+        print(asyncio.run(mod.mcp.call_tool(name, given)))
+    except Exception as e:
+        print(type(e), e)
+call("count_items", {"name": "apple", "extra": 4})
+call("describe", {"names": ["apple", "pear"]})
+call("lookup", {"table": ""})
+call("lookup", {"table": 3})
+print(asyncio.run(mod.mcp.read_resource("schema://tables/x")))
+print(asyncio.run(mod.mcp.get_prompt("explain", {"table": "t"})))
+"""
+
+
+def test_a_server_calls_the_functions_it_was_given(tmp_path: Path) -> None:
+    source = (PACKAGES / "mcp_tools.py").read_text()
+    caller = CALLER.replace("told(mod.main)", SERVED)
+    assert sanitized_lines(source, caller, tmp_path / "built") == in_python(source, caller, tmp_path / "source")
+
+
+DECORATED = """from tinypkg import App
+
+app = App("kept")
+
+
+@app.command()
+def twice(names: list[str]) -> list[str]:
+    return [*names, *names]
+"""
+
+
+def test_calls_through_a_decorator_leave_no_object_behind(tmp_path: Path) -> None:
+    caller = CALLER.replace("told(mod.main)", "") + (
+        "import gc\n"
+        "def run(n):\n"
+        "    for _ in range(n): mod.app.commands['twice'].f(['a' * n])\n"
+        "run(10); gc.collect(); before = sys.getallocatedblocks()\n"
+        "run(500); gc.collect(); print(sys.getallocatedblocks() - before < 50)\n"
+    )
+    assert sanitized_lines(DECORATED, caller, tmp_path)[-1] == "True"

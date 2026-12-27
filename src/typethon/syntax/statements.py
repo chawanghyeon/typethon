@@ -10,6 +10,17 @@ from typethon.syntax.walk import Transformer
 FROM_ITERATOR = "from_iterator"
 
 
+LENT = "lent"
+
+
+def lend(node: ast.stmt, name: str) -> None:
+    vars(node)[LENT] = name
+
+
+def lent(node: ast.AST) -> str | None:
+    return vars(node).get(LENT)
+
+
 def called_statement(node: ast.stmt) -> ast.Call | None:
     return node.value if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
 

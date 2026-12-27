@@ -251,12 +251,16 @@ def moved_name(node: ast.stmt, i: Imported, text: str, libraries: Libraries) -> 
     return None
 
 
+def refusal(root: str) -> str:
+    return f"typethon has no `{root}`: {REJECTED[root]}"
+
+
 def reason_for(module: str, name: str, libraries: Libraries) -> str | None:
     root, found = (module or name).partition(".")[0], f"{module}.{name}"
     if (module, name) in UNSUPPORTED_IMPORTS:
         return f"typethon has no `{found}`: {UNSUPPORTED_IMPORTS[module, name]}"
     if root in REJECTED:
-        return f"typethon has no `{root}`: {REJECTED[root]}"
+        return refusal(root)
     given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS | lowered_imports(libraries)
     names = {n for m, n in given if m == module} | members_provided(module, libraries)
     if name in names:
@@ -282,11 +286,14 @@ def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
 
 
 def package_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics) -> CompileError:
-    name = errors.entry()
+    name, module = errors.entry(), imported_by(node)[0].module
+    root = module.partition(".")[0]
+    if root in REJECTED:
+        return error_at(node, Code.UNRESOLVED_IMPORT, refusal(root))
     return error_at(
         node,
         Code.UNRESOLVED_IMPORT,
-        f"`{imported_by(node)[0].module}` is a Python package, which a native executable cannot call",
+        f"`{module}` is a Python package, which a native executable cannot call",
         help_only(
             f"build this file as a module with `typethon build --module {name}.py` and start it from Python with "
             f"`python -c 'import {name}; {name}.main()'`"

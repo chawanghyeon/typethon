@@ -415,6 +415,7 @@ class Expansion:
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)
     called: set[str] = field(default_factory=set)
+    held_by_python: dict[str, ast.stmt] = field(default_factory=dict)
 
     def program_only(
         self, tree: ast.Module, module: str, outside: tuple[str, str], served: tuple[str, str] | None = None

@@ -67,6 +67,23 @@ static PyObject *tt_package_dict(PyObject **given, Py_ssize_t n) {
     return made;
 }
 
+static PyObject *tt_package_called(PyObject **given, size_t n, PyObject *words) {
+    if (!tt_py_loading) return PyObject_Vectorcall(given[0], given + 1, n - 1, words);
+    PyObject *globals = PyModule_GetDict(tt_py_loading);
+    PyObject *framed = PyRun_String("lambda f, /, *a, **k: f(*a, **k)", Py_eval_input, globals, globals);
+    PyObject *o = framed ? PyObject_Vectorcall(framed, given, n, words) : NULL;
+    Py_XDECREF(framed);
+    return o;
+}
+
+static PyObject *tt_package_method(PyObject *name, PyObject **given, size_t n, PyObject *words) {
+    if (!tt_py_loading) return PyObject_VectorcallMethod(name, given, n, words);
+    PyObject *method = PyObject_GetAttr(given[0], name);
+    if (!method) return NULL;
+    Py_SETREF(given[0], method);
+    return tt_package_called(given, n, words);
+}
+
 static void tt_package_checked(tt_call kept) {
     bool failed = PyErr_Occurred() != NULL;
     tt_call_back(kept);
@@ -199,4 +216,26 @@ static void tt_package_closed(tt_package *manager) {
 
 static void tt_package_lost(void) {
     tt_raise(TT_RUNTIME_ERROR, "the `with` of a Python package hid an exception, and this function then has no value to return", 0);
+}
+
+static void tt_package_thrown(tt_package *v) {
+    tt_call kept = tt_call_aside();
+    PyObject *made = PyExceptionClass_Check(v->o) ? PyObject_CallNoArgs(v->o) : Py_NewRef(v->o);
+    if (made && PyExceptionInstance_Check(made)) PyErr_SetObject((PyObject *)Py_TYPE(made), made);
+    if (made && !PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "exceptions must derive from BaseException");
+    Py_XDECREF(made);
+    tt_package_checked(kept);
+}
+
+static void tt_package_defined(bool passed, const char *message) {
+    if (passed) return;
+    tt_call kept = tt_call_aside();
+    PyErr_SetString(PyExc_NameError, message);
+    tt_package_checked(kept);
+}
+
+static void tt_package_shown(const char *name, tt_package *v) {
+    tt_call kept = tt_call_aside();
+    if (tt_py_loading) PyModule_AddObjectRef(tt_py_loading, name, v->o);
+    tt_package_checked(kept);
 }

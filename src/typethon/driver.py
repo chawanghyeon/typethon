@@ -173,9 +173,8 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     expand(tree, given)
     serving = LIBRARIES.starter(given.kept) is not None
     docs = {**class_docs(tree), "": ast.get_docstring(tree, clean=False)}
-    module = validate(tree, errors, LIBRARIES, executable, serving)
-    module.makers = given.makers
-    module.called = given.called
+    module = validate(tree, given, serving)
+    module.makers, module.called = given.makers, given.called
     module.typed_dicts = given.typed_dicts
     check_function_rules(module, errors)
     fresh = Fresh()
@@ -193,7 +192,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     prog.written, prog.docs, prog.files = written, docs, errors.tops
     prog.kept = dict(given.kept)
     prog.serves, prog.imported = serving, not executable
-    prog.stored = stores.found
+    prog.stored, prog.held_by_python = stores.found, given.held_by_python
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown

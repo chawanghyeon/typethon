@@ -39,6 +39,17 @@ def steps(given: Given, file: ModuleFile, numbers: dict[str, int]) -> list[str]:
             found.append(part_run(given, starts[file.name, segment]))
         if segment < len(file.imports):
             found.append(f"tt_py_run_file(tt_py_files, &tt_py_files[{numbers[file.imports[segment][1]]}])")
+    return [*found, *handed_on(given.prog, file, numbers)]
+
+
+def handed_on(prog: Program, file: ModuleFile, numbers: dict[str, int]) -> list[str]:
+    found: list[str] = []
+    for local, name in file.exports if file.listed else ():
+        home = prog.bundle.home(name, prog.held_by_python[name]) if name in prog.held_by_python else file.name
+        if home != file.name and prog.bundle.files[home].listed:
+            given, taker = prog.renames.get(name, name), numbers[file.name]
+            ends = f'&tt_py_files[{numbers[home]}], "{given}", &tt_py_files[{taker}], "{local}"'
+            found.append(f"tt_py_handed_on({ends})")
     return found
 
 

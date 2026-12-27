@@ -160,6 +160,7 @@ static void tt_wait_end(tt_wait w) {
     })
 
 static void tt_py_pass(void);
+static PyObject *tt_py_loading;
 
 static bool tt_py_signalled(void) {
     int why = errno;

@@ -854,6 +854,7 @@ class Program:
     runs_first: tuple[str, ...] = (INIT,)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)
     postponed: bool = False
+    held_by_python: dict[str, ast.stmt] = field(default_factory=dict)
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
     lookups: set[ast.expr] = field(default_factory=set)

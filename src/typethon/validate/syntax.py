@@ -5,7 +5,7 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, import_fix, inside_library
-from typethon.middle.library import Libraries
+from typethon.middle.library import Expansion, Libraries
 from typethon.middle.types import GROUPS
 from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.declarations import defines
@@ -77,9 +77,8 @@ def drop_docstrings(tree: ast.Module) -> None:
             node.body = [item for item in node.body if not is_docstring(item)] or node.body
 
 
-def validate(
-    tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True, serves: bool = False
-) -> Module:
+def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
+    errors, libraries, executable = given.errors, given.libraries, given.executable
     constants = ModuleConstants(tree, libraries)
     reads = [constants.read_in(node) for node in tree.body]
     fold_float_texts(tree)
@@ -122,7 +121,7 @@ def validate(
     checks: list[Callable[[], object]] = [
         partial(validate_exception_names, module, errors),
         partial(validate_async_entry, tree, module),
-        partial(settle_exports, tree, module, errors.gone),
+        partial(settle_exports, tree, module, errors.gone | given.held_by_python.keys()),
         partial(validate_nested_imports, tree, libraries, errors),
         partial(validate_type_names, module, errors),
     ]

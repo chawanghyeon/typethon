@@ -153,6 +153,34 @@ def caught(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return BOOL
 
 
+def kept(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.typed_argument(e.args[0], OBJECT, Mode.READ, 0, "a name of the module")
+    site.derive(e, f"{NAME}_held")
+    return OBJECT
+
+
+def thrown(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.typed_argument(e.args[0], OBJECT, Mode.READ, 0, "an exception")
+    site.derive(e, f"{NAME}_thrown")
+    return NONE
+
+
+def shown(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.arguments[e] = e.args[1:]
+    site.typed_argument(e.args[1], OBJECT, Mode.READ, 0, "a name of the module")
+    site.derive(e, f"{NAME}_shown", words=(word(e.args[0]),))
+    return NONE
+
+
+def marking(kind: str) -> CallCheck:
+    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
+        site.arguments[e] = []
+        site.derive(e, f"{NAME}_{kind}", words=tuple(map(word, e.args)))
+        return NONE
+
+    return check
+
+
 def leaving(kind: str, types: tuple[Type, ...], result: Type) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         for i, (a, t) in enumerate(zip(e.args, types, strict=True)):

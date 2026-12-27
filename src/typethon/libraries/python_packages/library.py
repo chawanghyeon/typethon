@@ -1,6 +1,16 @@
 from typethon.libraries.python_packages.calls import caught as taken_as
-from typethon.libraries.python_packages.calls import class_given, leaving, loading, step
-from typethon.libraries.python_packages.emit import OPERATIONS, called_as, caught, class_object, emitter
+from typethon.libraries.python_packages.calls import class_given, kept, leaving, loading, marking, shown, step, thrown
+from typethon.libraries.python_packages.decorators import write_decorated
+from typethon.libraries.python_packages.emit import (
+    OPERATIONS,
+    called_as,
+    caught,
+    class_object,
+    defined,
+    emitter,
+    passed,
+)
+from typethon.libraries.python_packages.emit import shown as shown_as
 from typethon.libraries.python_packages.forms import write_forms
 from typethon.libraries.python_packages.objects import HEADER, NAME, OBJECT
 from typethon.libraries.python_packages.told import told
@@ -18,6 +28,11 @@ LIBRARY = Library(
     derived={
         f"{NAME}_caught": Derived(caught, taken_as),
         f"{NAME}_class": Derived(class_object, class_given),
+        f"{NAME}_held": Derived(called_as("tt_copy_package"), kept),
+        f"{NAME}_thrown": Derived(called_as("tt_package_thrown"), thrown),
+        f"{NAME}_shown": Derived(shown_as, shown),
+        f"{NAME}_passed": Derived(passed, marking("passed")),
+        f"{NAME}_defined": Derived(defined, marking("defined")),
         **{
             f"{NAME}_{kind}": Derived(emitter(kind), step(kind, first), leaves=True)
             for kind, (first, _) in OPERATIONS.items()
@@ -30,6 +45,6 @@ LIBRARY = Library(
     types=(OBJECT,),
     type_headers={OBJECT: (HEADER,)},
     headers=(Header(HEADER),),
-    stages=(Stage(Phase.WRITTEN, write_forms),),
+    stages=(Stage(Phase.WRITTEN, write_decorated), Stage(Phase.WRITTEN, write_forms)),
     installed=Packages(loading, told),
 )

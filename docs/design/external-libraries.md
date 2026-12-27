@@ -430,7 +430,7 @@ with psycopg were not run, as they need a server.
 | 12 | done: threads of packages, Ctrl-C, calls back into the module | the thread, borrow and signal rows; the cost of signals in loops with `bench/run.py`. **From here E is documented** |
 | 13 | done: `asyncio.run` in a module | |
 | 14 | done: functions handed over as callbacks, through the written shell | a call from a second thread; an exception that passes through the package |
-| 15 | decorators of a package | click, typer and mcp give the same help text and schema as under CPython |
+| 15 | done: decorators of a package | click, typer and mcp give the same help text and schema as under CPython |
 | 16 | `await` on a package, on Python's own event loop | the same order of output as CPython with an async package; cancellation |
 | 17 | classes that extend a class of a package | designed after step 15; it needs another object layout |
 | 18 | B, a folder that holds Python, made by an existing packer first | macOS and an Ubuntu container without Python; `café`, Ctrl-C, a child process |

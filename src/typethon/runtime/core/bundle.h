@@ -25,7 +25,10 @@ static bool tt_py_run_file(tt_py_file *files, tt_py_file *f) {
         return true;
     }
     f->state = TT_FILE_RUNNING;
+    PyObject *outer = tt_py_loading;
+    tt_py_loading = f->module;
     bool ok = f->run();
+    tt_py_loading = outer;
     f->state = ok ? TT_FILE_DONE : TT_FILE_NEW;
     tt_py_a_file_failed |= !ok;
     return ok;
@@ -36,6 +39,15 @@ static bool tt_py_run_package(const char *name) {
     if (!package) tt_py_pass();
     Py_XDECREF(package);
     return package != NULL;
+}
+
+static bool tt_py_handed_on(const tt_py_file *home, const char *name, const tt_py_file *to, const char *local) {
+    PyObject *o = PyObject_GetAttrString(home->module, name);
+    if (!o) PyErr_Clear();
+    bool ok = !o || PyModule_AddObjectRef(to->module, local, o) == 0;
+    Py_XDECREF(o);
+    if (!ok) tt_py_pass();
+    return ok;
 }
 
 static bool tt_py_run_part(void (*part)(void), const tt_py_use *uses, int n) {

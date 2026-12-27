@@ -818,6 +818,8 @@ def alone(i: Imported) -> bool:
 
 
 def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
+    if not reading.executable and runs_more(tree, reading.libraries.runner):
+        tree.body.pop()
     path, module = ("", SCRIPT) if origin is None else (os.path.abspath(origin.path), origin.name)
     reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)

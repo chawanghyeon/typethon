@@ -1,0 +1,36 @@
+error[package-object]: a decorator of this program cannot take what a decorator of a Python package gives
+  --> module_package_decorators.py:25:2
+   |
+25 | @loud
+   |  ^^^^
+   = help: write the decorator of the package above the others, as the last one to run
+
+error[package-object]: a function that a Python package decorates cannot be `async def` yet
+  --> module_package_decorators.py:31:2
+   |
+31 | @app.command()
+   |  ^^^^^^^^^^^^^
+   = help: do this in a Python file
+
+error[package-object]: a decorator of a Python package is taken by a function at the top level of a module
+  --> module_package_decorators.py:37:6
+   |
+37 |     @click.command()
+   |      ^^^^^^^^^^^^^^^
+   = help: write the function at the top level of the module, or do this in a Python file
+
+error[package-object]: a decorator of a Python package is taken by a function at the top level of a module
+  --> module_package_decorators.py:43:6
+   |
+43 |     @click.command()
+   |      ^^^^^^^^^^^^^^^
+   = help: write the function at the top level of the module, or do this in a Python file
+
+error[package-object]: `click.Context` is a class of a Python package, whose objects have no place in a signature
+  --> module_package_decorators.py:52:16
+   |
+52 | def needs(ctx: click.Context) -> None:
+   |                ^^^^^^^^^^^^^
+   = help: do this in a Python file, and take the numbers, texts, lists and dicts that it gives
+
+5 errors
