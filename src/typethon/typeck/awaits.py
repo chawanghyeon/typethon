@@ -101,9 +101,16 @@ def infer_Await(cx: FnCtxt, e: ast.Await, expected: Type | None, use: Mode) -> T
     t = awaited(cx, operand)
     if lending_coroutine(cx, operand) is not None:
         cx.lookups.add(e)
+    call = operand
+    if isinstance(t, CoroT) and t.func == "$future_wait_for" and isinstance(operand, ast.Call):
+        call = cx.arguments[operand][0]
+        t = cx.types[call]
     if isinstance(t, CoroT) and t.func == "$future_gather_list":
         return NONE if e in cx.discarded or t.parts[0] == NONE else ListT(t.parts[0])
-    return gather_type(cx, e, t) if isinstance(t, CoroT) and t.func == "$future_gather" else t.result
+    if isinstance(t, CoroT) and t.func == "$future_gather":
+        return gather_type(cx, e, call, t)
+    assert isinstance(t, CoroT | TaskT)
+    return t.result
 
 
 def awaited(cx: FnCtxt, operand: ast.expr) -> CoroT | TaskT:
@@ -147,7 +154,7 @@ def awaitable(cx: FnCtxt, operand: ast.expr) -> CoroT | TaskT:
     return t
 
 
-def gather_type(cx: FnCtxt, e: ast.Await, t: CoroT) -> Type:
+def gather_type(cx: FnCtxt, e: ast.Await, call: ast.expr, t: CoroT) -> Type:
     if e in cx.discarded:
         return NONE
     if e in cx.unpackable and NONE not in t.parts:
@@ -156,12 +163,15 @@ def gather_type(cx: FnCtxt, e: ast.Await, t: CoroT) -> Type:
         return ListT(t.parts[0])
     if set(t.parts) == {NONE}:
         return NONE
-    name = source_text(e.value.func if isinstance(e.value, ast.Call) else e.value)
+    name = source_text(call.func if isinstance(call, ast.Call) else call)
+    written = f"{name}(f(), g())"
+    if call is not e.value and isinstance(e.value, ast.Call):
+        written = f"{source_text(e.value.func)}({written}, seconds)"
     raise error_at(
         e,
         Code.INVALID_ASYNC,
         f"`{name}` of {', '.join(show(p) for p in t.parts)} gives a list of mixed types in CPython",
-        help_only(f"unpack the results, as in `a, b = await {name}(f(), g())`"),
+        help_only(f"unpack the results, as in `a, b = await {written}`"),
     )
 
 
