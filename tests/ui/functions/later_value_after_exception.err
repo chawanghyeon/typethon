@@ -1,0 +1,37 @@
+error[shared-reference]: `n` is given another value while what `counted` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+  --> later_value_after_exception.py:23:9
+   |
+18 |     it = counted()
+   |          --------- it keeps the value of `n` from here
+23 |         n = 10
+   |         ^
+   = help: assign the new value to another name, or give `counted` the value as a parameter
+
+error[shared-reference]: `n` is given another value while what `work` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+  --> later_value_after_exception.py:38:9
+   |
+34 |     task = asyncio.create_task(work())
+   |                                ------ it keeps the value of `n` from here
+38 |         n = 10
+   |         ^
+   = help: assign the new value to another name, or give `work` the value as a parameter
+
+error[shared-reference]: `n` is given another value while what `slow` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+  --> later_value_after_exception.py:56:9
+   |
+54 |         await asyncio.gather(slow(), fails())
+   |                              ------ it keeps the value of `n` from here
+56 |         n = 10
+   |         ^
+   = help: assign the new value to another name, or give `slow` the value as a parameter
+
+error[shared-reference]: `n` is given another value while what `show` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+  --> later_value_after_exception.py:76:5
+   |
+72 |     shown = asyncio.create_task(show())
+   |                                 ------ it keeps the value of `n` from here
+76 |     n = 10
+   |     ^
+   = help: assign the new value to another name, or give `show` the value as a parameter
+
+4 errors
