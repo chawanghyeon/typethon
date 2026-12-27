@@ -3,9 +3,10 @@ from typethon.codegen.comparisons import class_less
 from typethon.codegen.error_codes import exception_code
 from typethon.codegen.shown import shown_fields
 from typethon.codegen.values import drop, owner_functions
+from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Func, Program
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, method_of, reaches_itself, runs_user_code
-from typethon.middle.types import ClassT, is_copy
+from typethon.middle.types import BOOL, INT, ClassT, is_copy
 
 
 def user_text(func: str) -> str:
@@ -13,6 +14,14 @@ def user_text(func: str) -> str:
         f"if (tt_unwinding) return; tt_text *was = tt_capture(NULL); tt_str s = {c_function(func)}(p); "
         "tt_capture(was); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s);"
     )
+
+
+def exit_code(prog: Program, name: str, raised: str) -> str:
+    if "SystemExit" not in ancestors(name, prog.exceptions):
+        return ""
+    if prog.classes[name].fields.get("code") in (INT, BOOL):
+        return f"tt_exit_number(&{raised}, v.f_code); "
+    return f"tt_exit_given(&{raised}, v.f_{ARGS_FORM}); "
 
 
 def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[str]:
@@ -31,10 +40,11 @@ def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[st
         f"static void tt_forget_{m}(void *p) {{ if (tt_let_go(p)) {{ tt_drop_{m}(p); tt_free_held(p); }} }}",
         f"static void *tt_clone_{m}(void *p) {{ {shared}{ct} v = tt_copy_{m}(p); return tt_hold(&v, sizeof v); }}",
         f"static void tt_throw_{m}({ct} v, int line) {{ if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} "
-        f"tt_raise_str({code}, v.f_$args_text, line); tt_raised.data = tt_hold(&v, sizeof v); "
+        f"tt_raise_str({code}, v.f_$args_text, line); {exit_code(prog, name, 'tt_raised')}"
+        "tt_raised.data = tt_hold(&v, sizeof v); "
         f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; tt_raised.shown = {shown}; }}",
         f"static tt_exception tt_exception_made_{m}({ct} v, int line) {{ tt_exception e = {{0}}; "
-        f"tt_keep(&e.text, v.f_$args_text, line); e.error = {code}; e.line = line; "
+        f"tt_keep(&e.text, v.f_$args_text, line); e.error = {code}; e.line = line; {exit_code(prog, name, 'e')}"
         f"e.data = tt_hold(&v, sizeof v); e.drop = tt_forget_{m}; e.clone = tt_clone_{m}; e.shown = {shown}; "
         "tt_identify(&e); return e; }",
         f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ "

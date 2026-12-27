@@ -32,7 +32,8 @@ static void tt_task_keep_error(tt_task *task) {
     task->error = tt_take();
     task->failed = true;
     tt_unwinding = false;
-    if (task->error.error == TT_SYSTEM_EXIT || task->error.error == TT_KEYBOARD_INTERRUPT) tt_loop_quit(&task->error);
+    tt_error error = task->error.error;
+    if (tt_exits(error) || error == TT_KEYBOARD_INTERRUPT || TT_USER_QUIT(error)) tt_loop_quit(&task->error);
 }
 
 static void tt_task_raise(tt_task *task) {

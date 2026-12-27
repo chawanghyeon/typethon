@@ -153,10 +153,15 @@ def tracking(bodies: list[Body], module: bool) -> list[str]:
     return ["#define TT_TRACK_CONTEXT 1"] if tracked else []
 
 
-def base_only(prog: Program) -> list[str]:
-    outside = [n for n in prog.exceptions if "Exception" not in ancestors(n, prog.exceptions)]
-    tests = " || ".join(f"(error) == {exception_code(prog, n)}" for n in outside)
-    return [f"#define TT_USER_BASE_ONLY(error) ({tests})"] if outside else []
+def user_families(prog: Program) -> list[str]:
+    lines = {n: ancestors(n, prog.exceptions) for n in prog.exceptions}
+    families = {
+        "TT_USER_BASE_ONLY": [n for n, line in lines.items() if "Exception" not in line],
+        "TT_USER_EXIT": [n for n, line in lines.items() if "SystemExit" in line],
+        "TT_USER_QUIT": [n for n, line in lines.items() if "KeyboardInterrupt" in line],
+    }
+    tests = {macro: [f"(error) == {exception_code(prog, n)}" for n in names] for macro, names in families.items()}
+    return [f"#define {macro}(error) ({' || '.join(test)})" for macro, test in tests.items() if test]
 
 
 def library_support(
@@ -262,7 +267,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     included = Included(partial(exception_code, prog))
     top = [
         *tracking(bodies, glue is not None),
-        *base_only(prog),
+        *user_families(prog),
         *runtime(),
         *included.texts(early_headers(prog, support, bodies)),
     ]

@@ -485,6 +485,67 @@ def test_an_exit_in_a_task_gives_its_code(tmp_path: Path) -> None:
     assert (got.returncode, got.stdout) == (3, "stopping\nmain cleans up\n")
 
 
+EXIT_CLASSES = """
+class Plain(SystemExit):
+    pass
+
+
+class Quit(SystemExit):
+    def __init__(self, given: {given}) -> None:
+        super().__init__(given)
+        self.given: {given} = given
+
+
+class Coded(SystemExit):
+    def __init__(self, code: int) -> None:
+        super().__init__("kept")
+        self.code: int = code
+
+
+class Shown(SystemExit):
+    def __init__(self, n: int) -> None:
+        super().__init__(f"told {n}")
+        self.n: int = n
+
+    def __str__(self) -> str:
+        return "shown"
+
+
+def main() -> None:
+    raise {raised}
+
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("given", "raised"),
+    [
+        ("int", "Quit(4)"),
+        ("int", "Quit(-1)"),
+        ("bool", "Quit(True)"),
+        ("bool", "Quit(False)"),
+        ("float", "Quit(4.5)"),
+        ("str", "Quit('bye')"),
+        ("int", "Coded(5)"),
+        ("int", "Shown(3)"),
+        ("int", "Plain"),
+    ],
+)
+def test_a_subclass_of_system_exit_gives_its_code(given: str, raised: str, tmp_path: Path) -> None:
+    source = EXIT_CLASSES.replace("{given}", given).replace("{raised}", raised) + GUARD
+    got, wanted = run_native(source, tmp_path), run_cpython(source)
+    assert (got.returncode, got.stdout, got.stderr) == (wanted.returncode, wanted.stdout, wanted.stderr)
+
+
+def test_a_subclass_of_system_exit_ends_the_loop_of_its_task(tmp_path: Path) -> None:
+    source = Path(__file__).parents[1] / "run" / "functions" / "async_exit_in_task.py"
+    text = source.read_text().replace("sys.exit(0)", "raise Quit('late')")
+    text = text.replace("async def watchdog", "class Quit(SystemExit):\n    pass\n\n\nasync def watchdog")
+    got = run_native(text, tmp_path)
+    assert (got.returncode, got.stdout) == (1, "stopping\nmain cleans up\n")
+
+
 def test_the_text_of_an_exit_reaches_stderr_whole(tmp_path: Path) -> None:
     source = 'import sys\n\n\ndef main() -> None:\n    sys.exit("a\\0b\\u00e9")\n\n\n'
     source += 'if __name__ == "__main__":\n    main()\n'

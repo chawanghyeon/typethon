@@ -1,3 +1,10 @@
+#ifndef TT_USER_EXIT
+#define TT_USER_EXIT(error) false
+#endif
+#ifndef TT_USER_QUIT
+#define TT_USER_QUIT(error) false
+#endif
+
 typedef enum {
     TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
@@ -335,8 +342,14 @@ static void tt_settle_text(tt_exception *e) {
     tt_drop_str(&text);
 }
 
+static bool tt_exits(tt_error error) { return error == TT_SYSTEM_EXIT || TT_USER_EXIT(error); }
+
 static void tt_settle_raised(void) {
     if (!tt_unwinding || !tt_raised.shown) return;
+    if (tt_exits(tt_raised.error)) {
+        tt_raised.shown = NULL;
+        return;
+    }
     tt_exception e = tt_take();
     tt_unwinding = false;
     tt_settle_text(&e);
@@ -702,6 +715,25 @@ static void tt_close_given(tt_suspended kept) {
     tt_raised = kept.raised;
 }
 
+static void tt_exit_number(tt_exception *e, int64_t code) {
+    e->key = TT_INT_KEY;
+    e->key_int = code;
+}
+
+static bool tt_form_is(tt_str form, const char *text) {
+    return form.len == (int64_t)strlen(text) && !memcmp(form.ptr, text, (size_t)form.len);
+}
+
+static void tt_exit_given(tt_exception *e, tt_str form) {
+    if (form.len < 2) return;
+    char *end = NULL;
+    long long code = strtoll(form.ptr + 1, &end, 10);
+    if (end != form.ptr + 1 && *end == ',') tt_exit_number(e, (int64_t)code);
+    else if (tt_form_is(form, "(True,)")) tt_exit_number(e, 1);
+    else if (tt_form_is(form, "()") || tt_form_is(form, "(None,)")) tt_exit_number(e, 0);
+    else if (tt_form_is(form, "(False,)")) tt_exit_number(e, 0);
+}
+
 static _Noreturn void tt_system_exit(void) {
     tt_out_flush();
     int code = 0;
@@ -725,7 +757,7 @@ static _Noreturn void tt_interrupt_exit(void) {
 static void tt_report(void) {
     tt_settle_raised();
     tt_unwinding = false;
-    if (tt_raised.error == TT_SYSTEM_EXIT) tt_system_exit();
+    if (tt_exits(tt_raised.error)) tt_system_exit();
     if (tt_raised.error == TT_KEYBOARD_INTERRUPT) tt_interrupt_exit();
     tt_panic_str(tt_raised.text, tt_raised.line);
 }
