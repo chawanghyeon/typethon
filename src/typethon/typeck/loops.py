@@ -21,6 +21,7 @@ from typethon.middle.types import (
     SetT,
     Type,
     VarTupleT,
+    fits,
     immutable,
     of_any_length,
     parted,
@@ -144,7 +145,7 @@ def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
     kind = Kind.LOCAL if immutable(elem) else kind
     if var is None:
         declare(cx, func, target, kind, elem)
-    elif var.kind != kind or var.type != elem:
+    elif var.kind != kind or var.type != elem or not fits(elem, var.type):
         known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
         fix = named_by_type(cx, target, elem, help_only("give this loop another variable name"))
         raise error_at(target, Code.NAME_CONFLICT, f"{known}", fix)

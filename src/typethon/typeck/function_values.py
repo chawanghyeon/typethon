@@ -2,7 +2,16 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, error_at, help_only, span_of
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Edit,
+    Fix,
+    error_at,
+    help_only,
+    inside_library,
+    span_of,
+)
 from typethon.lowering.closures import Lifted, template
 from typethon.middle.callables import callable_of, called_future, gives_future, value_result
 from typethon.middle.contracts import KEEPS, contract_fix
@@ -21,6 +30,7 @@ from typethon.middle.types import (
     Mode,
     Type,
     copy_call,
+    fits,
     immutable,
     may_return,
     present,
@@ -333,7 +343,7 @@ def function_type(cx: FnCtxt, e: FunctionValue, func: Func, params: list[Param])
 
 
 def lent_function(cx: FnCtxt, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) -> FnT:
-    if t.sig != expected:
+    if t.sig != expected or not (inside_library(e) or fits(t.sig, expected)):
         raise error_at(
             e,
             Code.INVALID_ARGUMENT_TYPE,

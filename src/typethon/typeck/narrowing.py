@@ -17,6 +17,7 @@ from typethon.middle.types import (
     OptT,
     Type,
     UnionT,
+    fits,
     runtime_class,
 )
 from typethon.syntax.expressions import access_path, compares_identity, leaves
@@ -237,7 +238,7 @@ def stable_keys(cx: FnCtxt, body: Sequence[ast.AST]) -> Narrowed:
 
 def verify_stable(cx: FnCtxt, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
     held = [end for end in ends if end is not None]
-    if any(end.get(key) != t for key, t in stable.items() for end in held):
+    if any(end.get(key) != t or not fits(end[key], t) for key, t in stable.items() for end in held):
         doubt_stable(cx, body)
 
 

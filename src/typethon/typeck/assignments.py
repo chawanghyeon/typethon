@@ -26,6 +26,7 @@ from typethon.middle.types import (
     is_copy,
     lendable_type,
     lent_empty,
+    misfit,
     parted,
     present,
     shared_items,
@@ -525,7 +526,7 @@ def borrow_slot(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type | 
     found = borrowed_types(cx, target, value, declared)
     inner = held_among(found)
     t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
-    if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
+    if t is None or immutable(t) or any(got not in (t, present(t), NONE) or misfit(value, got, t) for got in found):
         own_slot(cx, target)
     if isinstance(value, ast.IfExp):
         read_as(cx, value, t)
@@ -586,7 +587,7 @@ def note_alias(cx: FnCtxt, target: ast.Name, source: ast.Name) -> None:
 def borrow_name(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None) -> None:
     declared = None if var is None else var.type
     t = borrowed_or_made(cx, target, value, declared)
-    if declared is not None and t not in (declared, present(declared)):
+    if declared is not None and (t not in (declared, present(declared)) or misfit(value, t, declared)):
         raise rebinding(cx, target, value, t, declared)
     bind_borrow(cx, target, value, declared or t)
 

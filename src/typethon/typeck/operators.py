@@ -31,6 +31,7 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     combined_by,
+    fits,
     hashable,
     opaque_rules,
     ordered,
@@ -38,6 +39,7 @@ from typethon.middle.types import (
     parts_of,
     plain,
     present,
+    refinements,
     required_type,
     shared_items,
     show,
@@ -47,13 +49,14 @@ from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, starred
 from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none, named
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
+from typethon.syntax.walk import walk
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
 from typethon.typeck.conditions import narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
-from typethon.typeck.distinct import distinct_comparison, distinct_operator, read_as_base
+from typethon.typeck.distinct import distinct_comparison, distinct_of, distinct_operator, read_as_base, read_beside
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.instance_tests import type_test
 from typethon.typeck.item_evidence import item_type_shown
@@ -101,6 +104,7 @@ MIRRORED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__", ast
 Side = tuple[ast.expr, Type]
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
+MADE_HERE = (ast.List, ast.Set, ast.Dict, ast.Tuple, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
 def joined(left: Type, right: Type, numbers: frozenset[Type]) -> Type | None:
@@ -226,6 +230,22 @@ def holds_any_items(t: Type) -> bool:
     return type(t) is ListT and (holds_any(t) or holds_any(t.elem))
 
 
+def widens(cx: FnCtxt, left: Type, right: ast.expr) -> bool:
+    held = refinements(left)
+    fixed = any(distinct_of(cx, t) is not None for t in held) or any(isinstance(n, MADE_HERE) for n in walk(right))
+    return bool(held) and not fixed
+
+
+def right_operand(cx: FnCtxt, e: ast.BinOp, left: Type, expected: Type | None) -> Type:
+    hint = left if isinstance(left, ListT | SetT | DictT) else display_hint(e.right, expected)
+    if isinstance(e.op, ast.BitAnd | ast.Sub):
+        read_beside(cx, left, e.right)
+    elif hint is left and widens(cx, left, e.right):
+        right = cx.enter.expr(cx, e.right, None, Mode.READ)
+        hint = left if right != left or fits(right, left) else None
+    return cx.enter.expr(cx, e.right, hint, Mode.READ)
+
+
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
     refuse_views(cx, e)
     left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
@@ -238,8 +258,7 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
     called = by_method(cx, e, method, [e.left, e.right], left)
     if called is not None:
         return called
-    hint = left if isinstance(left, ListT | SetT | DictT) else display_hint(e.right, expected)
-    right = cx.enter.expr(cx, e.right, hint, Mode.READ)
+    right = right_operand(cx, e, left, expected)
     if isinstance(e.op, ast.Add) and isinstance(e.left, ast.List) and left != right and holds_any_items(right):
         left = cx.enter.expr(cx, e.left, right, Mode.READ)
     left, right = held_value(cx, e.left, left), held_value(cx, e.right, right)
@@ -327,6 +346,14 @@ def operand_first(cx: FnCtxt, op: ast.operator, node: ast.AST, left: Type, right
     return typed_or_converted(cx, unknown, item_type_shown(cx, unknown) or wanted)
 
 
+def widest(op: ast.operator, left: Type, right: Type, node: ast.AST, message: str) -> Type:
+    if not isinstance(left, ListT | SetT | DictT) or isinstance(op, ast.BitAnd | ast.Sub) or fits(right, left):
+        return left
+    if not fits(left, right):
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, help_only("give both sides one type of item"))
+    return right
+
+
 def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
     if (
         isinstance(op, ast.Mult)
@@ -339,7 +366,7 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
     message = f"unsupported operand types {show(left)} and {show(right)}"
     if JSONV in (left, right):
         raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, operand_first(cx, op, node, left, right))
-    left = same_type(left, right, COMBINED, node, message)
+    left = same_type(widest(op, left, right, node, message), right, COMBINED, node, message)
     if isinstance(left, ListT) and isinstance(op, ast.Add):
         return joined_lists(cx, left, node)
     if isinstance(left, SetT | DictT) and type(op) in (SET_OPERATORS if isinstance(left, SetT) else (ast.BitOr,)):

@@ -1,8 +1,17 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import SET_CHANGES, SET_MANY, SET_METHODS, SET_RESULTS, Gather, Intrinsic
+from typethon.middle.program import (
+    SET_CHANGES,
+    SET_MANY,
+    SET_METHODS,
+    SET_OPERATORS,
+    SET_RESULTS,
+    Gather,
+    Intrinsic,
+)
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
@@ -21,12 +30,14 @@ from typethon.middle.types import (
     TupleT,
     Type,
     VarTupleT,
+    fits,
     hashable,
     immutable,
     item_type,
     lendable_type,
     member_for,
     or_none,
+    refinements,
     set_type,
     shared_items,
     show,
@@ -39,6 +50,7 @@ from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.any_lending import read_as_lent
 from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_argument, typed_arguments
+from typethon.typeck.distinct import distinct_of, read_beside
 from typethon.typeck.iteration import (
     DICT_VIEWS,
     iterated,
@@ -81,6 +93,8 @@ POURS = {
 }
 SET_CHANGING = {"add", "discard", "remove", "pop", "clear", *(i.value for i in SET_CHANGES)}
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
+ADDING = {*SET_OPERATORS[ast.BitOr], *SET_OPERATORS[ast.BitXor]}
+GROWING = ADDING & SET_CHANGES
 STOPPING: dict[Intrinsic, tuple[type[ast.cmpop], str]] = {
     Intrinsic.ISSUPERSET: (ast.In, "in"),
     Intrinsic.ISDISJOINT: (ast.NotIn, "not in"),
@@ -335,6 +349,8 @@ def set_items(cx: FnCtxt, arg: ast.expr, wanted: Type | None) -> Type:
         cx.generators[arg] = Gather.SET
         return cx.enter.expr(cx, arg, None if wanted is None else SetT(wanted), Mode.OWN)
     hint = ListT(wanted) if wanted is not None and isinstance(arg, ast.List | ast.ListComp) else None
+    if wanted is not None and refinements(wanted) and isinstance(arg, ast.Set | ast.SetComp):
+        return cx.enter.expr(cx, arg, SetT(wanted), Mode.READ)
     return cx.enter.expr(cx, arg, hint, Mode.READ)
 
 
@@ -392,17 +408,35 @@ def stopping_search(cx: FnCtxt, e: ast.Call, f: ast.Attribute, op: Intrinsic) ->
     return rewritten_call(cx, e, called("all", [placed(ast.GeneratorExp(found, items.generators), items)], e))
 
 
+def held_beside(cx: FnCtxt, op: Intrinsic, given: Type, held: Type) -> bool:
+    apart = any(distinct_of(cx, part) is not None for t in (given, held) for part in refinements(t))
+    return fits(given, held) or (op not in GROWING and fits(held, given) and not apart)
+
+
+def united(op: Intrinsic, held: SetT, given: Type) -> SetT:
+    elem = item_type(given)
+    kept = op not in ADDING or op in GROWING or elem is None or elem != held.elem or fits(elem, held.elem)
+    return held if kept else replace(held, elem=elem)
+
+
 def set_operand(cx: FnCtxt, a: ast.expr, op: Intrinsic, recv: SetT) -> ast.expr:
     listed = ListT(recv.elem)
     hint = recv if isinstance(a, ast.Call) else listed if isinstance(a, ast.List | ast.ListComp) else None
     cx.pinned.add(a)
+    if op not in GROWING:
+        read_beside(cx, recv, a)
     t = cx.enter.expr(cx, a, hint, Mode.READ)
+    if op in ADDING and isinstance(t, ListT | SetT) and not held_beside(cx, op, t.elem, recv.elem):
+        cx.hinted.discard(a)
+        t = cx.enter.expr(cx, a, replace(t, elem=recv.elem), Mode.READ)
     if t == listed or (isinstance(t, SetT) and t.elem == recv.elem):
         return a
     if op in STOPPING and isinstance(t, IterT):
         raise reads_on(a, op)
     if loopable(cx, t):
-        wraps = wrapped_by(item_type(t) or t, recv.elem)
+        item = item_type(t) or t
+        strict = op in ADDING and item == recv.elem and not held_beside(cx, op, item, recv.elem)
+        wraps = strict or wrapped_by(item, recv.elem)
         made = listed_over(cx, a, t, op.value)
         if cx.enter.expr(cx, made, listed if wraps else None, Mode.READ) == listed:
             return made
@@ -423,6 +457,11 @@ def set_operation(cx: FnCtxt, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv
     searched = stopping_search(cx, e, f, op)
     if searched is not None:
         return searched
-    e.args = [set_operand(cx, listed_argument(cx, a, op.value), op, recv) for a in e.args]
+    held = recv
+    given: list[ast.expr] = []
+    for a in e.args:
+        given.append(set_operand(cx, listed_argument(cx, a, op.value), op, held))
+        held = united(op, held, cx.types[given[-1]])
+    e.args = given
     cx.calls[e] = op
-    return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv
+    return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else held

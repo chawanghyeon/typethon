@@ -27,6 +27,7 @@ from typethon.middle.types import (
     Type,
     VarTupleT,
     dict_type,
+    fits,
     item_type,
     set_type,
     shared_items,
@@ -320,8 +321,8 @@ def spread_kind(cx: FnCtxt, value: ast.expr) -> type | None:
 def unite(cx: FnCtxt, s: Collect) -> None:
     prior, t = cx.collected[s.target], iterated(cx, s.value)
     elem = item_type(t)
-    if prior in (None, elem):
-        cx.collected[s.target] = elem
+    if prior is None or (elem == prior and fits(elem, prior)):
+        cx.collected[s.target] = prior or elem
         cx.uses[s.value] = Mode.READ
         return
     s.value = item_by_item(cx, s)
@@ -356,14 +357,14 @@ def pour(cx: FnCtxt, s: Collect) -> None:
     else:
         what = "`**` takes a dict" if merge else "`*` takes a list"
         raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}")
-    if prior is not None and elem != prior:
+    if prior is not None and (elem != prior or not fits(elem, prior)):
         if not fits_by_entry(prior, elem):
             message = f"items must share one type, got {show(prior)} and {show(elem)}"
             raise error_at(s, Code.MISMATCHED_TYPES, message, any_entries(cx, s.value, prior, elem) if merge else None)
         s.value = entry_by_entry(cx, s) if merge else item_by_item(cx, s)
         cx.enter.expr(cx, s.value, prior if merge else ListT(prior), Mode.OWN)
         return
-    cx.collected[s.target] = elem
+    cx.collected[s.target] = prior or elem
     s.value = read_as_lent(cx, s.value, t)
     if shared_items(t) and any(lent_value(cx, part) for part in leaves(s.value)):
         s.value = cx.bindings.copied(s.value)

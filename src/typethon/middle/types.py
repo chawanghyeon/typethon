@@ -9,6 +9,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import LOST_TYPE, Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import Exceptions, ancestors
 from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import leaves
 
 
 @dataclass(frozen=True)
@@ -765,6 +766,33 @@ def refined_slot(e: ast.expr, t: Type, expected: Type | None) -> Type:
     members = [] if slot is None else members_of(slot)
     want = next((m for m in members if isinstance(m, RefinedT) and isinstance(t, Prim) and m.name == t.name), None)
     return t if want is None else admitted(e, t, want)
+
+
+def proven(got: Type, want: Type) -> bool:
+    if isinstance(want, LitT):
+        return isinstance(got, LitT) and set(got.values) <= set(want.values)
+    return type(want) is not NewT or (isinstance(got, NewT) and got.label == want.label)
+
+
+def fits(got: Type, want: Type, *, exact: bool = False) -> bool:
+    given, taken = (t.sig if isinstance(t, BoxFnT) else t for t in (got, want))
+    if isinstance(given, FnT) and isinstance(taken, FnT):
+        pairs = zip(taken.taken, given.params, strict=False)
+        params = all(fits(t, own, exact=exact or mode is Mode.INOUT) for (t, mode), own in pairs)
+        return params and fits(given.ret, taken.ret, exact=exact)
+    if got != want:
+        return True
+    if not proven(got, want) or (exact and not proven(want, got)):
+        return False
+    return all(fits(g, w, exact=exact) for g, w in zip(components(got), components(want), strict=False))
+
+
+def misfit(e: ast.expr, t: Type, expected: Type | None, use: Mode = Mode.READ) -> Type | None:
+    slots = [] if expected is None else [w for w in (expected, *members_of(required_type(expected))) if w == t]
+    values = [leaf.value if isinstance(leaf, ast.Constant) else leaf for leaf in leaves(e)]
+    if any(fits(t, w, exact=use is Mode.INOUT) or (isinstance(w, LitT) and {*values} <= {*w.values}) for w in slots):
+        return None
+    return slots[0] if slots else None
 
 
 def show(t: Type) -> str:

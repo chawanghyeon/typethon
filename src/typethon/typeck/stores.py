@@ -24,12 +24,16 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    fits,
     immutable,
     is_copy,
     lendable_type,
+    misfit,
     of_any_length,
     parted,
     parts_of,
+    plain,
+    required_type,
     shared_items,
     show,
     wrapped_by,
@@ -41,7 +45,7 @@ from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method
 from typethon.syntax.statements import unpacks_iterator
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import mismatch, wrong_count
+from typethon.typeck.annotations import mismatch, unassignable, wrong_count
 from typethon.typeck.any_paths import any_parts, item_change_within
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
@@ -63,7 +67,7 @@ from typethon.typeck.assignments import (
     starts_as_none,
     writable_place,
 )
-from typethon.typeck.distinct import kept_apart
+from typethon.typeck.distinct import kept_apart, read_beside
 from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
@@ -237,7 +241,7 @@ def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     require_assignable(new, expr(cx, new, t, Mode.OWN), t)
     note_change(cx, name)
     var = variable(cx, name)[1]
-    if var is not None and (var.type != t or var.kind not in (Kind.LOCAL, Kind.OWN)):
+    if var is not None and (var.type != t or not fits(t, var.type) or var.kind not in (Kind.LOCAL, Kind.OWN)):
         raise mismatch(name, t, name.id, var.type)
     bind_local(cx, name, var, t)
     cx.destructures[s] = Destructure.TAKE
@@ -329,17 +333,18 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
     if len(elems) != len(target.elts):
         raise wrong_count(s, t, len(target.elts))
-    bind_parts(cx, target, elems)
+    values = s.value.elts if isinstance(s.value, ast.Tuple) and len(s.value.elts) == len(elems) else target.elts
+    bind_parts(cx, target, values, elems)
     cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
 
 
-def bind_parts(cx: FnCtxt, target: ast.Tuple, elems: tuple[Type, ...]) -> None:
+def bind_parts(cx: FnCtxt, target: ast.Tuple, values: list[ast.expr], elems: tuple[Type, ...]) -> None:
     for part, elem in zip(target.elts, elems, strict=True):
         if isinstance(part, ast.Name) and starts_as_none(cx, part):
             note_given(cx, part, elem)
-    for part, elem in zip(target.elts, elems, strict=True):
+    for part, value, elem in zip(target.elts, values, elems, strict=True):
         if not isinstance(part, ast.Name):
-            store_part(cx, part, elem)
+            store_part(cx, part, value, elem)
             continue
         note_change(cx, part)
         optional = learned_type(cx, part, variable(cx, part)[1])
@@ -347,12 +352,12 @@ def bind_parts(cx: FnCtxt, target: ast.Tuple, elems: tuple[Type, ...]) -> None:
             bind_local(cx, part, None, optional)
         var = variable(cx, part)[1]
         if var is not None:
-            unpack_over(cx, part, var, elem)
+            unpack_over(cx, part, value, var, elem)
         bind_local(cx, part, var, elem)
 
 
-def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:
-    if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN):
+def unpack_over(cx: FnCtxt, part: ast.Name, value: ast.expr, var: Var, elem: Type) -> None:
+    if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN) or misfit(value, elem, var.type):
         raise rebinding(cx, part, None, elem, var.type)
     if var.type == elem:
         try:
@@ -387,8 +392,11 @@ def target_type(cx: FnCtxt, target: ast.expr) -> Type | None:
     return place_type(cx, target)
 
 
-def store_part(cx: FnCtxt, target: ast.expr, t: Type) -> None:
-    require_assignable(target, t, writable_place(cx, target))
+def store_part(cx: FnCtxt, target: ast.expr, value: ast.expr, t: Type) -> None:
+    place = writable_place(cx, target)
+    if misfit(value, t, place):
+        raise unassignable(target, t, place, f"`{source_text(target)}`")
+    require_assignable(target, t, place)
     cx.types[target] = t
 
 
@@ -403,7 +411,8 @@ def swap(cx: FnCtxt, s: ast.Assign) -> None:
     lt, rt = place_type(cx, left), place_type(cx, right)
     check_writable(cx, left)
     check_writable(cx, right)
-    if lt != rt:
+    kept = [required_type(cx.unwrapped.get(e, t)) for e, t in ((left, lt), (right, rt))]
+    if lt != rt or not (fits(lt, kept[1]) and fits(rt, kept[0])):
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
     cx.destructures[s] = Destructure.SWAP
 
@@ -570,6 +579,15 @@ def update_in_place(cx: FnCtxt, s: ast.AugAssign, name: str) -> None:
     expr(cx, call, None, Mode.OWN)
 
 
+def regrown(cx: FnCtxt, s: ast.AugAssign, place: Type, result: Type) -> CompileError:
+    kept = f"annotate it `{show(plain(place))}` where it gets its first value"
+    fix = help_only(kept) if result == place else None
+    if (place, result) == (INT, FLOAT):
+        fix = turned_float(cx, s.target)
+    message = f"this would change the type from {show(place)} to {show(result)}"
+    return error_at(s, Code.INVALID_ASSIGNMENT, message, fix)
+
+
 def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     keep_root(cx, s)
     typed_augmented(cx, s.target)
@@ -582,7 +600,8 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
         return
     cx.grown.add(s.target)
     note_change(cx, s.target)
-    target = place_type(cx, s.target)
+    place = place_type(cx, s.target)
+    target = plain(place)
     check_writable(cx, s.target)
     require_same_target(cx, s.target, s.value)
     joined = (isinstance(target, ListT) and isinstance(s.op, ast.Add)) or (
@@ -590,6 +609,8 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     )
     poured = joined and shared_items(target)
     taken = poured and not is_variable_place(cx, s.value)
+    if isinstance(s.op, ast.BitAnd | ast.Sub):
+        read_beside(cx, target, s.value)
     value = held_value(cx, s.value, expr(cx, s.value, target, Mode.OWN if taken else Mode.READ))
     listed = joined and type(target) is ListT and type(value) is not ListT
     if listed and loopable(cx, value):
@@ -599,10 +620,8 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
         augmented_assignment(cx, s)
         return
     result = target if taken and value == target else binop_type(cx, s.op, target, value, s)
-    if result != target:
-        fix = turned_float(cx, s.target) if (target, result) == (INT, FLOAT) else None
-        message = f"this would change the type from {show(target)} to {show(result)}"
-        raise error_at(s, Code.INVALID_ASSIGNMENT, message, fix)
+    if result != target or not fits(plain(result), place):
+        raise regrown(cx, s, place, plain(result))
 
 
 def stmt_Delete(cx: FnCtxt, s: ast.Delete) -> None:

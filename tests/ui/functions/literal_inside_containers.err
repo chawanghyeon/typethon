@@ -1,0 +1,55 @@
+error[invalid-assignment]: this would change the type from Literal['fast', 'slow'] to str
+  --> literal_inside_containers.py:31:5
+   |
+31 |     kept += "er"
+   |     ^^^^^^^^^^^^
+   = help: annotate it `str` where it gets its first value
+
+error[invalid-assignment]: cannot assign str to `kept` of type Literal['fast', 'slow']
+  --> literal_inside_containers.py:37:5
+   |
+37 |     kept, count = pair
+   |     ^^^^
+   = help: a variable keeps one type; name the new value `kept_str` (safe fix)
+
+error[invalid-assignment]: cannot assign str to `made.mode` of type Literal['fast', 'slow']
+  --> literal_inside_containers.py:43:5
+   |
+43 |     made.mode, count = pair
+   |     ^^^^^^^^^
+
+error[invalid-assignment]: this is list[str], which does not fit list[Literal['fast', 'slow']]
+  --> literal_inside_containers.py:50:15
+   |
+50 |     print(run(words))
+   |               ^^^^^
+   = help: take list[str] there, or give it a value made as list[Literal['fast', 'slow']], whose parts are checked
+
+error[invalid-assignment]: this is list[str], which does not fit list[Literal['fast', 'slow']]
+  --> literal_inside_containers.py:51:23
+   |
+51 |     print(maybe({"a": words}))
+   |                       ^^^^^
+   = help: take list[str] there, or give it a value made as list[Literal['fast', 'slow']], whose parts are checked
+
+error[invalid-argument-type]: `show` is Callable[[Literal['fast', 'slow']], None], but this parameter takes Callable[[str], None]
+  --> literal_inside_containers.py:52:10
+   |
+52 |     each(show)
+   |          ^^^^
+   = help: write the parameter `Callable[[Literal['fast', 'slow']], None]`
+
+error[invalid-assignment]: this is list[str], which does not fit list[Literal['fast', 'slow']]
+  --> literal_inside_containers.py:54:18
+   |
+54 |     modes.update(words)
+   |                  ^^^^^
+   = help: take list[str] there, or give it a value made as list[Literal['fast', 'slow']], whose parts are checked
+
+error[mismatched-types]: items must share one type, got Literal['fast', 'slow'] and str
+  --> literal_inside_containers.py:55:35
+   |
+55 |     listed: list[Mode] = ["fast", *words]
+   |                                   ^^^^^^
+
+8 errors

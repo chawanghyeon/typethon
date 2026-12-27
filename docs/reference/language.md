@@ -662,7 +662,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]`, and `{"id": 1, "name": "x"}` `dict[str, Any]`, which the fix writes |
 | `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `enumerate` and `list` read it, each item as a union when the items are values of several types that never change, and `sum`, `max` and `in` when they have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
-| `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
+| `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it, nor a `list[str]` for a `list[Literal["a", "b"]]` |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |
 | `class P(NamedTuple)` | fields, methods, `@property`, `@staticmethod`, `@classmethod` and `__str__`; for another special method write a `@dataclass`. One with methods is not exported by an extension module. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types. The error writes that type |
 | `class M(TypedDict)` | keys are written in the code |
