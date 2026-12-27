@@ -17,7 +17,7 @@ from typethon.typeck.displays import stmt_Collect, stmt_Steps
 from typethon.typeck.expressions import condition, expr
 from typethon.typeck.function_values import stmt_NestedDef
 from typethon.typeck.loops import stmt_For
-from typethon.typeck.narrowing import doubt_stable, kill_assigned, stable_keys
+from typethon.typeck.narrowing import doubt_stable, kill_assigned, narrow, stable_keys
 from typethon.typeck.never_returns import note_unended
 from typethon.typeck.patterns import check_match
 from typethon.typeck.raising import stmt_Raise, stmt_Try
@@ -106,8 +106,10 @@ def stmt_Assert(cx: FnCtxt, s: ast.Assert) -> None:
 
 
 def stmt_While(cx: FnCtxt, s: ast.While) -> None:
-    assumed = stable_keys(cx, s.body)
+    assumed = stable_keys(cx, [*s.body, s.test])
     kill_assigned(cx, s.body, lent=True)
+    kill_assigned(cx, [s.test])
+    narrow(cx, assumed)
     known = cx.errors.mark().found
     when_true, when_false = decided(cx, s)
     if assumed and cx.errors.mark().found > known:

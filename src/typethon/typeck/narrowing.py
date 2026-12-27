@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import NoReturn
 
 from typethon.diagnostics.errors import CompileError, span_of
@@ -228,7 +228,7 @@ def kill_paths(cx: FnCtxt, changed: set[str | None], lent: set[str | None]) -> N
         cx.killed[-1] |= keys
 
 
-def stable_keys(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed:
+def stable_keys(cx: FnCtxt, body: Sequence[ast.AST]) -> Narrowed:
     if span_of(body[0]) in cx.choices.unstable:
         return {}
     stored = {stored_key(cx, n) for n in stores_among(nodes_in(body))}
@@ -246,7 +246,7 @@ def doubt_stable(cx: FnCtxt, body: list[ast.stmt]) -> NoReturn:
     raise Again()
 
 
-def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:
+def kill_assigned(cx: FnCtxt, body: Sequence[ast.AST], lent: bool = False) -> None:
     stable = stable_keys(cx, body) if lent else {}
     nodes = nodes_in(body)
     updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
@@ -257,6 +257,11 @@ def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:
     given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
     kill_paths(cx, changed, {path_key(cx, a) for a in given})
     narrow(cx, stable)
+
+
+def outlasting(cx: FnCtxt, known: Narrowed, e: ast.expr) -> Narrowed:
+    stored = {stored_key(cx, n) for n in stores_among(nodes_in([e]))}
+    return {key: t for key, t in known.items() if not within(key, stored, False)}
 
 
 def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute) -> str | None:

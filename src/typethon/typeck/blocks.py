@@ -197,7 +197,7 @@ def narrowed_block(cx: FnCtxt, body: list[ast.stmt], names: Narrowed) -> Narrowe
     saved = dict(cx.narrowed)
     narrow(cx, names)
     end = block(cx, body)
-    cx.narrowed = {k: v for k, v in saved.items() if k in cx.narrowed or k in names}
+    cx.narrowed = {k: v for k, v in saved.items() if k in cx.narrowed}
     return end
 
 

@@ -88,7 +88,7 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.mixins import stub_fix
-from typethon.typeck.narrowing import kill_paths, narrow, path_key
+from typethon.typeck.narrowing import kill_assigned, kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import leads_open, refuse_kept, refuse_one_open
@@ -363,6 +363,7 @@ def infer_BoolOp(cx: FnCtxt, e: ast.BoolOp, expected: Type | None, use: Mode) ->
         when_true, when_false = narrowing(cx, v)
         narrow(cx, when_true if isinstance(e.op, ast.And) else when_false)
     cx.narrowed = saved
+    kill_assigned(cx, [e])
     return BOOL
 
 
@@ -390,6 +391,12 @@ def bool_operand(cx: FnCtxt, e: ast.BoolOp, v: ast.expr) -> None:
 
 
 def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
+    t = type_of_branches(cx, e, expected, use)
+    kill_assigned(cx, [e])
+    return t
+
+
+def type_of_branches(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
     if isinstance(e.test, ast.NamedExpr) and expected is not None and leads_open(cx, e.test.value) is not None:
         cx.hints[e.test] = expected if isinstance(expected, OptT) else OptT(expected)
     condition(cx, e.test)

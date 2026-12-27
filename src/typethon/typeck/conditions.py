@@ -29,17 +29,13 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
-from typethon.typeck.narrowing import MEMBERS, narrow, path_key, possible
+from typethon.typeck.narrowing import MEMBERS, kill_assigned, narrow, outlasting, path_key, possible
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.typed_dict_calls import typed_narrowing
 
 ASSIGNED = ".="
 DISPLAYS = ast.Tuple | ast.List | ast.Set
 R = TypeVar("R")
-
-
-def merged(parts: list[Narrowed]) -> Narrowed:
-    return {name: t for part in parts for name, t in part.items()}
 
 
 def either(a: Type | None, b: Type | None) -> Type | None:
@@ -92,18 +88,28 @@ def narrowing(cx: FnCtxt, tested: ast.expr) -> tuple[Narrowed, Narrowed]:
         when_true, when_false = narrowing(cx, test.operand)
         return when_false, when_true
     if isinstance(test, ast.BoolOp):
-        parts = [narrowing(cx, v) for v in test.values]
-        trues = [p[0] for p in parts]
-        falses = [p[1] for p in parts]
-        if isinstance(test.op, ast.And):
-            return merged(trues), common(falses)
-        return common(trues), merged(falses)
+        return operands_narrowing(cx, test)
     if test in cx.instance_tests:
         return cx.instance_tests[test]
     if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
         return truth_narrowing(cx, test)
     none = none_narrowing(cx, test)
     return none if any(none) else member_narrowing(cx, test) or equal_narrowing(cx, test)
+
+
+def operands_narrowing(cx: FnCtxt, test: ast.BoolOp) -> tuple[Narrowed, Narrowed]:
+    saved, every = dict(cx.narrowed), isinstance(test.op, ast.And)
+    held: Narrowed = {}
+    left: list[Narrowed] = []
+    for value in test.values:
+        kill_assigned(cx, [value])
+        when_true, when_false = narrowing(cx, value)
+        onward, leaving = (when_true, when_false) if every else (when_false, when_true)
+        held = {**outlasting(cx, held, value), **onward}
+        left.append(leaving)
+        narrow(cx, onward)
+    cx.narrowed = saved
+    return (held, common(left)) if every else (common(left), held)
 
 
 def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
@@ -204,10 +210,11 @@ def absent_path(cx: FnCtxt, e: ast.expr) -> Narrowed:
 def unnarrowed(cx: FnCtxt, e: ast.expr) -> Type:
     saved = dict(cx.narrowed)
     key = path_key(cx, e)
-    if key is not None:
+    if key is not None and not isinstance(e, ast.NamedExpr):
         cx.narrowed.pop(key, None)
     t = cx.enter.expr(cx, e, None, Mode.READ)
     cx.narrowed = saved
+    kill_assigned(cx, [e])
     return t
 
 
