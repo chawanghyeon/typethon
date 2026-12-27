@@ -37,7 +37,8 @@ Python exception type of that module built on its base, as PyO3's `create_except
 `except ValueError` catches a `ParseError` and `mod.ParseError` names it. Its `__cause__`, `__context__`,
 `__suppress_context__` and notes arrive with it, so a traceback in Python shows the whole chain. An exception class with fields arrives with
 its fields, properties, public methods, text and `args`, and Python builds one with `mod.ParseError(...)` and subclasses it; a
-method reads the fields from the Python object at each call. What the module adds to an exception that came from Python, a note, a
+method reads the fields from the Python object at each call. The module itself shows an object of such a Python subclass as its own class would, without the
+`__str__` and `__repr__` of the subclass. What the module adds to an exception that came from Python, a note, a
 cause or a context, stands on that object, and an `ExceptionGroup` is split by its own `derive`. An exception class whose name Python cannot reach brings
 the fields that cross. An exception with a field that stays inside the module is caught again with that field when it comes back through a
 callable; one that Python made itself, which has no such field, raises `TypeError` there. A `bytes` argument takes a `bytes` and
@@ -83,7 +84,7 @@ exactly the type written in the `Callable`, as its class is of code the module d
 an object of a subclass raise `result of double() must be int, not bool; write int(...) around it, or change the type in the Callable`. An exception the callable raises unwinds the module and
 reaches the caller as the same object with its traceback. `except ValueError` in the module catches it when its class is a
 `ValueError`, also beside other classes, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that
-are not an `Exception` are caught by `except BaseException`. `{e!r}` shows what `repr` of the object shows, and `e.filename` is a text. While the callable runs, the module values and objects the call uses keep their borrows, so
+are not an `Exception` are caught by `except BaseException`. `{e!r}` shows what `repr` of the object shows, and `e.filename` is a text. A list, dict or object that comes back is copied, as an argument is, so a later change of it in Python does not reach the module. While the callable runs, the module values and objects the call uses keep their borrows, so
 a callable that calls the module and changes one of them gets `RuntimeError`. The module holds one reference to a callable it keeps
 and releases it with the field. An object or a generator that keeps a callable takes part in Python's cycle collector, so one
 whose callable leads back to it is freed when nothing else refers to it: a generator is closed first and runs its `finally`, and
@@ -221,7 +222,8 @@ that it reads with `yield from`, and gives the next item when the function catch
 gives no value in typethon, so `send(x)` steps the function as `next` does. What the function borrowed stays borrowed until the
 iterator ends, is closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes
 to `sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
-Python code that makes the item, raises `ValueError: generator already executing`.
+Python code that makes the item, raises `ValueError: generator already executing`. The iterator has no `gi_frame`, `gi_code`, `gi_running` or `__name__`, and
+`inspect.isgenerator` gives `False` for it.
 
 A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with
 the same fields, annotations and defaults, which the module exports when the name is public, and a result is that
