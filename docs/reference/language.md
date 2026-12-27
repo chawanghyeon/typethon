@@ -996,8 +996,7 @@ destination, and a field without a default that is not required is `T | None`.
 
 - `gather` gives a `list[T]`, or a tuple to unpack when the results have different types.
 - A `Queue` names its item type: `q: asyncio.Queue[int] = asyncio.Queue()`. An item is not `None`.
-- `asyncio.run(f(...))` may stand in any function of a program, and gives what `f` returns. An extension module has no event loop
-  of its own, so it is refused there.
+- `asyncio.run(f(...))` may stand in any function, and gives what `f` returns.
 - Standard input is read as a stream with `reader = asyncio.StreamReader()` and
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. A file in its place raises
   `ValueError`, as in CPython. `connect_write_pipe` is refused: write to `sys.stdout` and flush it.

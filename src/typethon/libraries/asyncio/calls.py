@@ -35,13 +35,6 @@ REFUSED = {
 
 
 def run(site: Site, e: ast.Call, expected: Type | None) -> Type:
-    if not site.executable:
-        raise error_at(
-            e,
-            Code.INVALID_ASYNC,
-            "`asyncio.run` starts an event loop, which only a program has, not an extension module",
-            help_only("call it in the program that imports this module, or keep this function out of the module"),
-        )
     no_keywords(e)
     site.arity(e, e.args, 1, "`asyncio.run`")
     if not isinstance(e.args[0], ast.Call):

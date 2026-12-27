@@ -52,7 +52,7 @@ ASYNCIO = Library(
     generics={"asyncio.Task": TaskT},
     runner="asyncio.run",
     stages=(
-        Stage(Phase.ENUMS, lambda tree, given: collect_sync(tree, given.errors)),
+        Stage(Phase.ENUMS, lambda tree, given: collect_sync(tree, given.errors, given.executable)),
         Stage(Phase.PROGRAMS, lambda tree, given: BuiltinErrors().visit(tree)),
     ),
     writes=("Asyncio*",),

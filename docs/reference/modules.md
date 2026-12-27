@@ -224,6 +224,33 @@ Python configured. `decimal.getcontext()` in a module is the module's own contex
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
 
+A function of a module may call `asyncio.run(f(...))`. The event loop is typethon's own and lives as long as that call, on
+the thread that made it. Other Python threads run while it waits, and each may run a loop of its own:
+
+```python
+import asyncio
+
+
+async def _name(n: int) -> str:
+    await asyncio.sleep(0.1)
+    return f"n{n}"
+
+
+async def _names(count: int) -> list[str]:
+    return await asyncio.gather(*[_name(n) for n in range(count)])
+
+
+def names(count: int) -> list[str]:
+    return asyncio.run(_names(count))
+```
+
+Python cannot await an `async def` of the module, so the module exports a plain function such as `names`. As in CPython,
+`asyncio.run` raises `RuntimeError` where the thread already runs an event loop, Python's or the module's: call `names`
+there through `asyncio.to_thread(mod.names, 3)`. Signals stay with Python: Ctrl-C raises `KeyboardInterrupt` out of
+`asyncio.run` after the tasks were cancelled, and `loop.add_signal_handler` is refused. A module value that holds a lock, a
+queue, a task or another object of a loop is used by one call at a time, so a second thread that needs it waits for the
+first call to end. To stop a loop from another thread, pass a `Callable[[], bool]` that the coroutine asks.
+
 A module that imports `atexit`, `contextvars` or `warnings` is refused, because Python keeps the end of the program, the
 context of each task and the warning filters: register, set or warn in the Python code that calls the module.
 

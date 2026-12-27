@@ -26,6 +26,8 @@ CHILD_NAMES = "`PIPE`, `STDOUT`, `DEVNULL` and `Process`"
 STREAMS = {"stdin": None, "stdout": None, "stderr": None, "limit": LIMIT}
 SPAWNED = {**STREAMS, "cwd": None, "env": None, "start_new_session": False}
 SIGNAL_FIX = help_only("write `loop.add_signal_handler(signal.SIGTERM, stop.set)`, its arguments after the function")
+IN_MODULE = "a module leaves the signals of the process to the Python program that imports it"
+IN_MODULE_FIX = help_only("handle the signal in that program: Ctrl-C cancels the coroutine that `asyncio.run` runs")
 Form = Callable[[ast.Call, ast.Attribute], ast.expr]
 
 
@@ -38,8 +40,9 @@ def loop_names(tree: ast.Module) -> set[str | None]:
 
 
 class LoopForms(Transformer):
-    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+    def __init__(self, tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
         self.errors = errors
+        self.executable = executable
         self.used: set[str] = set()
         self.added: list[ast.stmt] = []
         self.entered: set[ast.expr] = set()
@@ -116,6 +119,9 @@ class LoopForms(Transformer):
 
     def method_add_signal_handler(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         label = "add_signal_handler"
+        if not self.executable:
+            self.refuse(node, IN_MODULE, IN_MODULE_FIX)
+            return node
         if len(node.args) < 2 or node.keywords or starred(node.args):
             self.refuse(node, f"`{label}` takes a signal, a function and the arguments of its call", SIGNAL_FIX)
             return node

@@ -386,7 +386,7 @@ class PythonClass:
 
 def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Libraries) -> CProgram:
     funcs = exported(prog)
-    by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies)
+    by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies, libraries)
     crossing = Crossing(prog, funcs)
     lost = lost_keys(prog, bodies, crossing)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)

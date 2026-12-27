@@ -10,7 +10,7 @@ error[invalid-export]: `Held.two` is a coroutine, and Python cannot call one in 
    |
 10 |     async def two(self) -> int:
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+   = help: give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`
 
 error[invalid-export]: `total` cannot be called from Python: `xs` is positional-only, and the module binds each argument by name as well
   --> main.py:14:1
@@ -30,7 +30,7 @@ error[invalid-export]: `three` is a coroutine, and Python cannot call one in an 
    |
 24 | async def three() -> int:
    | ^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+   = help: give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`
 
 error[invalid-export]: `clean` cannot be called from Python: `rows` is inout list[list[int]], and writing it back would leave a copy in place of each list[int] the caller holds
  --> util.py:4:1
@@ -44,6 +44,6 @@ error[invalid-export]: `wait` is a coroutine, and Python cannot call one in an e
   |
 8 | async def wait(n: int) -> int:
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: give Python a plain function that returns the result, or leave this one out of `__all__`
+  = help: give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`
 
 7 errors

@@ -32,6 +32,8 @@ CONNECTED = {"protocol_factory": None, "pipe": None}
 INPUTS = ("sys.stdin", "sys.stdin.buffer")
 PIPED = "`connect_read_pipe` takes a lambda that gives the `StreamReaderProtocol` of a reader, and `sys.stdin`"
 PIPED_FIX = help_only("write `loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`")
+INPUT_OUT = "an extension module does not own the stdin of the process, Python does"
+INPUT_OUT_FIX = help_only("read `sys.stdin` in the Python program that imports the module, and pass what it holds")
 EXTRA_FIX = help_only('write `writer.get_extra_info("peername")` or `writer.get_extra_info("sockname")`')
 
 
@@ -90,6 +92,9 @@ class StreamForms(LoopForms):
             return node
         self.used.add(PROTOCOL)
         factory, pipe = given["protocol_factory"], given["pipe"]
+        if not self.executable:
+            self.refuse(node, INPUT_OUT, INPUT_OUT_FIX)
+            return node
         read = self.takes_input and dotted_name(pipe) in INPUTS
         if not read or not isinstance(factory, ast.Lambda) or positional_defaults(factory.args):
             self.refuse(node, PIPED, PIPED_FIX)

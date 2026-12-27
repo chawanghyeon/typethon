@@ -113,9 +113,9 @@ def sources(used: set[str]) -> str:
     return "".join(imports) + "\n\n".join(parts)
 
 
-def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
+def collect_sync(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
     unfold_imports(tree, MODULE, (*RENAMED, *CALLS), errors)
-    rewriter = Rewriter(tree, errors)
+    rewriter = Rewriter(tree, errors, executable)
     rewriter.visit(tree)
     if not rewriter.used:
         return False

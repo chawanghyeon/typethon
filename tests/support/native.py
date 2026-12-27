@@ -94,7 +94,10 @@ PROGRAM_ONLY = (
     "temporary_ends_before_store",
     "timeouts_out_of_range",
     "typed_dict_update_once",
+    "async_graceful_shutdown",
     "beyond_c_int",
+    "borrow_written",
+    "null_characters",
     "branch_borrow_or_own",
     "nested_loops_change_items",
     "params_from_calls",
@@ -107,7 +110,7 @@ PROGRAM_ONLY = (
     "getpass_prompt",
     "guard_",
     "lending_",
-    "index_checks_alias",
+    "index_checks_",
     "library_atexit",
     "library_contextvars",
     "library_functools_operator",
@@ -130,7 +133,7 @@ PROGRAM_ONLY = (
     "stdout_encoding",
     "stdout_reconfigured",
 )
-CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]
+CALLABLE = [p for p in PROGRAMS if not p.stem.startswith(PROGRAM_ONLY)]
 
 
 def long_function(steps: int) -> str:
@@ -141,9 +144,15 @@ def long_function(steps: int) -> str:
     return "\n".join(lines) + GUARD
 
 
+def starter(source: str) -> str:
+    return "run_main" if "\nasync def main(" in source else "main"
+
+
 def exported(path: Path) -> str:
-    guard = '\nif __name__ == "__main__":'
-    return path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}')
+    guard, source = '\nif __name__ == "__main__":', path.read_text()
+    name = starter(source)
+    runs = "" if name == "main" else f"\ndef {name}() -> None:\n    asyncio.run(main())\n\n"
+    return source.replace(guard, f'{runs}\n__all__ = ["{name}"]\n{guard}')
 
 
 def build_modules_beside(path: Path, others: list[Path]) -> None:
@@ -155,7 +164,7 @@ def build_modules_beside(path: Path, others: list[Path]) -> None:
 
 def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
     build_extension(exported(path), workdir, origin=origin)
-    return run_importing("import mod\n\nmod.main()\n", workdir)
+    return run_importing(f"import mod\n\nmod.{starter(path.read_text())}()\n", workdir)
 
 
 def run_binary(exe: Path, *args: str) -> subprocess.CompletedProcess[str]:

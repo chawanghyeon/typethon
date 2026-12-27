@@ -52,6 +52,7 @@ from typethon.syntax.calls import empty_table
 from typethon.syntax.made_names import hidden
 
 MIRRORED = (INT, BOOL)
+RUNS = "give Python a plain function that returns `asyncio.run(...)` of it, or leave this one out of `__all__`"
 
 
 def mirrored(t: Type) -> bool:
@@ -287,7 +288,7 @@ def signature_types(f: Func) -> list[Type]:
             f.node,
             Code.INVALID_EXPORT,
             f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
-            help_only("give Python a plain function that returns the result, or leave this one out of `__all__`"),
+            help_only(RUNS if not f.generator else "give Python a plain function, or leave this one out of `__all__`"),
         )
     return [*(p.type for p in f.params), *(t for t in returned_types(f) if t != NONE)]
 

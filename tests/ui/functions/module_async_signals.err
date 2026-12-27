@@ -1,0 +1,15 @@
+error[unsupported-syntax]: a module leaves the signals of the process to the Python program that imports it
+ --> module_async_signals.py:7:5
+  |
+7 |     loop.add_signal_handler(2, print, "stopped")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: handle the signal in that program: Ctrl-C cancels the coroutine that `asyncio.run` runs
+
+error[unsupported-syntax]: an extension module does not own the stdin of the process, Python does
+  --> module_async_signals.py:15:11
+   |
+15 |     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read `sys.stdin` in the Python program that imports the module, and pass what it holds
+
+2 errors

@@ -24,6 +24,7 @@ from typethon.middle.types import (
     OpaqueT,
     Prim,
     PythonTwin,
+    TaskT,
     Type,
     show,
 )
@@ -593,6 +594,9 @@ class Libraries:
     @cached_property
     def type_headers(self) -> Mapping[Type, tuple[str, ...]]:
         return {t: files for library in self.known for t, files in library.type_headers.items()}
+
+    def runs_on_loop(self, t: Type) -> bool:
+        return isinstance(t, TaskT) or any(self.headers[file].on_loop for file in self.type_headers.get(t, ()))
 
     def with_needs(self, files: Iterable[str]) -> set[str]:
         found, pending = set[str](), list(files)
