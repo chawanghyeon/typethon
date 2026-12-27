@@ -16,6 +16,7 @@ AS_BITS = Limit("int64_t", -(2**63), 2**61 - 1, TOO_LARGE, "Python int too large
 COUNT = arg("n", INT, limit=AS_C_INT if PYTHON < 313 else AS_SIZE if PYTHON < 314 else AS_BITS)
 MU = arg("mu", *NUMBER, default="0.0")
 SIGMA = arg("sigma", *NUMBER, default="1.0")
+WEIGHTS = arg("weights", ListT(INT), ListT(FLOAT))
 LOW = arg("low", *NUMBER)
 HIGH = arg("high", *NUMBER)
 MODE = arg("mode", *NUMBER)
@@ -52,12 +53,15 @@ TABLE = {
     "random.triangular/2": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, NAN)", LOW, HIGH),
     "random.triangular/3": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, {2})", LOW, HIGH, MODE),
     "random.$choose": entry(INT, "tt_rng_choose(tt_rng_global(), {0}, {line})", arg("n", INT)),
-    "random.$weighted": entry(
+    "random.$draws": entry(
         INT,
-        "tt_weighted_{m}(tt_rng_global(), {0}, {1}, {line})",
-        arg("weights", ListT(INT), ListT(FLOAT)),
+        "tt_draws_{m}({1}, {0}, {2}, {line})",
         arg("n", INT),
+        WEIGHTS,
+        arg("k", INT),
+        label="`random.choices`",
     ),
+    "random.$weighted": entry(INT, "tt_weighted_{m}(tt_rng_global(), {0})", WEIGHTS),
     "random.choice": replace(
         entry("item", "tt_choice_{m}(tt_rng_global(), {0}, {line})", arg("seq", LISTED)), unshared=True
     ),

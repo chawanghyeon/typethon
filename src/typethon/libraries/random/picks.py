@@ -73,19 +73,21 @@ def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
         weights = None
     if weights is not None and not repeatable(weights):
         return None
-    counted, weighed = length_of(seq, node), copied(weights)
-    if weighed is None:
+    counted, count = length_of(seq, node), found.get("k", placed(ast.Constant(1), node))
+    same: list[tuple[ast.expr, ...]] = []
+    if weights is None:
         scaled = ast.BinOp(random_call("random", [], node), ast.Mult(), counted)
         index: ast.expr = placed(ast.Call(loaded("int", node), [placed(scaled, node)], []), node)
     else:
-        index = random_call("$weighted", [weighed, counted], node)
-    count = found.get("k", placed(ast.Constant(1), node))
+        index = random_call("$weighted", [copied(weights)], node)
+        count = random_call("$draws", [counted, copied(weights), count], node)
+        same = [(index.args[0], count.args[1])]
     span = called("range", [count], node)
     item = indexed(seq, index, node)
     once = placed(ast.List([listed(given, node)], ast.Load()), node)
     whole = [] if seq is given else [each_of("$whole", once, node)]
     picked = placed(ast.ListComp(item, [*whole, each_of("$draw", span, node)]), node)
-    twins[picked] = [(item.value, *counted.args), *([] if weighed is None else [(weighed,)])]
+    twins[picked] = [(item.value, *counted.args), *same]
     return picked
 
 

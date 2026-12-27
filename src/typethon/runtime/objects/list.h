@@ -420,29 +420,24 @@ static $ct tt_sample_$m(int64_t *st, $ct *l, int64_t k, int line) {
 }
 
 //// weights
-static int64_t tt_weighted_$m(int64_t *st, $ct *w, int64_t n, int line) {
-    if (w->len != n) {
-        tt_raise(TT_VALUE_ERROR, "The number of weights does not match the population", line);
-        return 0;
-    }
-    if (n == 0) {
-        tt_raise(TT_INDEX_ERROR, "list index out of range", line);
-        return 0;
-    }
-    double *cum = tt_alloc((size_t)tt_size(0, n, sizeof(double)));
-    double sum = 0.0;
-    for (int64_t i = 0; i < n; i++) {
-        sum += (double)w->data[i];
-        cum[i] = sum;
-    }
-    double total = cum[n - 1] + 0.0;
-    if (total <= 0.0 || !isfinite(total)) {
-        tt_free(cum);
-        tt_raise(TT_VALUE_ERROR, total <= 0.0 ? "Total of weights must be greater than zero" : "Total of weights must be finite", line);
-        return 0;
+static int64_t tt_draws_$m($ct *w, int64_t n, int64_t k, int line) {
+    double total = 0.0;
+    for (int64_t i = 0; i < w->len; i++) total += (double)w->data[i];
+    if (w->len != n) tt_raise(TT_VALUE_ERROR, "The number of weights does not match the population", line);
+    else if (n == 0) tt_raise(TT_INDEX_ERROR, "list index out of range", line);
+    else if (total <= 0.0) tt_raise(TT_VALUE_ERROR, "Total of weights must be greater than zero", line);
+    else if (!isfinite(total)) tt_raise(TT_VALUE_ERROR, "Total of weights must be finite", line);
+    return k;
+}
+static int64_t tt_weighted_$m(int64_t *st, $ct *w) {
+    double *cum = tt_alloc((size_t)tt_size(0, w->len, sizeof(double)));
+    double total = 0.0;
+    for (int64_t i = 0; i < w->len; i++) {
+        total += (double)w->data[i];
+        cum[i] = total;
     }
     double x = tt_rng_random(st) * total;
-    int64_t lo = 0, hi = n - 1;
+    int64_t lo = 0, hi = w->len - 1;
     while (lo < hi) {
         int64_t mid = (lo + hi) / 2;
         if (x < cum[mid]) hi = mid;
