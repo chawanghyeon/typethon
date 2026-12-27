@@ -688,6 +688,10 @@ static bool tt_file_terminal(tt_file *f, int line) {
     return fd >= 0 && isatty((int)fd);
 }
 
+static void tt_file_enter(tt_file *f, int line) {
+    (void)tt_file_usable(f, "I/O operation on closed file.", line);
+}
+
 static bool tt_file_reads(tt_file *f, int line) {
     return tt_file_usable(f, "I/O operation on closed file", line) && f->readable;
 }

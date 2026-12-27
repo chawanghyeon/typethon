@@ -48,7 +48,7 @@ NEWLINE_SHIFTS = {"\n": 32, "": 96}
 BUFFERS = (3, 4, 5)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
-ASKED = ("fileno", "isatty", "readable", "writable", "seekable", "$name")
+ASKED = ("fileno", "isatty", "readable", "writable", "seekable", "$name", "$enter")
 Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
 MOVES: Methods = {
     "seek": ([INT], INT, Intrinsic.FILE_SEEK),
@@ -60,6 +60,7 @@ MOVES: Methods = {
     "writable": ([], BOOL, Intrinsic.FILE_WRITABLE),
     "seekable": ([], BOOL, Intrinsic.FILE_SEEKABLE),
     "$name": ([], STR, Intrinsic.FILE_NAME),
+    "$enter": ([], NONE, Intrinsic.FILE_ENTER),
 }
 MOVES_WITH_ARGUMENT: Methods = {
     "seek": ([INT, INT], INT, Intrinsic.FILE_SEEK_FROM),

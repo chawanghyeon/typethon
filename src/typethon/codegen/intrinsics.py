@@ -225,6 +225,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_WRITE: "tt_file_write({0}, {1}, {line})",
     Intrinsic.FILE_CLOSE: "tt_file_close({0}, {line})",
     Intrinsic.FILE_FLUSH: "tt_file_flush({0}, {line})",
+    Intrinsic.FILE_ENTER: "tt_file_enter({0}, {line})",
     Intrinsic.FILE_NEXTLINE: "tt_file_nextline({0}, {line})",
     Intrinsic.FILE_TELL: "tt_file_tell({0}, {line})",
     Intrinsic.FILE_SEEK: "tt_file_seek({0}, {1}, 0, {line})",

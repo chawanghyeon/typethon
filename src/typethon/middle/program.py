@@ -398,6 +398,7 @@ class Intrinsic(Enum):
     FILE_WRITE = "file_write"
     FILE_CLOSE = "file_close"
     FILE_FLUSH = "file_flush"
+    FILE_ENTER = "file_enter"
     FILE_NEXTLINE = "file_nextline"
     FILE_TELL = "file_tell"
     FILE_SEEK = "file_seek"

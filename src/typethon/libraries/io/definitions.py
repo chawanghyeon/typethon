@@ -23,7 +23,12 @@ class TextIO:
     def close(self: inout[Self]) -> None:
         self.ttw__shut = True
 
+    def ttw__check(self) -> None:
+        if self.ttw__shut:
+            raise ValueError("I/O operation on closed file.")
+
     def __enter__(self) -> Self:
+        self.ttw__check()
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
@@ -60,6 +65,7 @@ class TextIO:
         raise UnsupportedOperation(UNSUPPORTED)
 
     def writelines(self: inout[Self], lines: list[str]) -> None:
+        self.ttw__check()
         for line in lines:
             self.write(line)
 
@@ -95,7 +101,12 @@ class BinaryIO:
     def close(self: inout[Self]) -> None:
         self.ttw__shut = True
 
+    def ttw__check(self) -> None:
+        if self.ttw__shut:
+            raise ValueError("I/O operation on closed file.")
+
     def __enter__(self) -> Self:
+        self.ttw__check()
         return self
 
     def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
@@ -132,6 +143,7 @@ class BinaryIO:
         raise UnsupportedOperation(UNSUPPORTED)
 
     def writelines(self: inout[Self], lines: list[bytes]) -> None:
+        self.ttw__check()
         for line in lines:
             self.write(line)
 
@@ -305,10 +317,6 @@ class StringIO(TextIO):
             self.ttw__text = self.ttw__text + "".join(self.ttw__tail)
             self.ttw__tail = []
 
-    def __enter__(self) -> Self:
-        self.ttw__check()
-        return self
-
     def readable(self) -> bool:
         self.ttw__check()
         return True
@@ -366,11 +374,6 @@ class StringIO(TextIO):
             self.ttw__size = len(self.ttw__text)
         self.ttw__pos += n
         return n
-
-    def writelines(self: inout[Self], lines: list[str]) -> None:
-        self.ttw__check()
-        for line in lines:
-            self.write(line)
 
     def getvalue(self) -> str:
         self.ttw__check()
@@ -437,18 +440,10 @@ class BytesIO(BinaryIO):
         self.ttw__pos: int = 0
         self.ttw__shut: bool = False
 
-    def ttw__check(self) -> None:
-        if self.ttw__shut:
-            raise ValueError("I/O operation on closed file.")
-
     def ttw__flat(self: inout[Self]) -> None:
         if len(self.ttw__tail) > 0:
             self.ttw__data = self.ttw__data + b"".join(self.ttw__tail)
             self.ttw__tail = []
-
-    def __enter__(self) -> Self:
-        self.ttw__check()
-        return self
 
     def readable(self) -> bool:
         self.ttw__check()
@@ -502,11 +497,6 @@ class BytesIO(BinaryIO):
             self.ttw__size = len(self.ttw__data)
         self.ttw__pos += n
         return n
-
-    def writelines(self: inout[Self], lines: list[bytes]) -> None:
-        self.ttw__check()
-        for line in lines:
-            self.write(line)
 
     def getvalue(self) -> bytes:
         self.ttw__check()

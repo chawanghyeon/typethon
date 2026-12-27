@@ -193,13 +193,14 @@ class FileLowering(Transformer):
         text = joined_text([*parts, end], node)
         return write_call(given["file"], text, node)
 
-    def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> ast.stmt:
+    def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> list[ast.stmt]:
         if len(call.args) != 1 or call.keywords:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`writelines` takes one list of lines")
         source = items_written(call.args[0])
         line = f"$l{self.fresh()}"
         body = [write_call(receiver, loaded(line, node), node)]
-        return placed(ast.For(target=store_name(line, node), iter=source, body=body, orelse=[]), node)
+        entered = method_call(copied(receiver), "$enter", [], node)
+        return [entered, placed(ast.For(target=store_name(line, node), iter=source, body=body, orelse=[]), node)]
 
     def yielded_lines(self, node: ast.Expr, call: ast.YieldFrom) -> ast.stmt:
         line = f"$l{self.fresh()}"

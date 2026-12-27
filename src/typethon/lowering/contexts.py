@@ -793,6 +793,8 @@ class WithRewriter(Transformer):
         if kept is not None or target is not None:
             stable(body, held)
         setup: list[ast.stmt] = [assigning(held, source, node)] if kept is None else []
+        if kept is not None and not asynchronous:
+            setup.append(self.statement(node, self.method_call(node, held, "$enter", [])))
 
         def close() -> ast.stmt:
             return self.statement(node, self.method_call(node, held, CLOSES[asynchronous], [], asynchronous))
