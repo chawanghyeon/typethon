@@ -600,6 +600,9 @@ if __name__ == "__main__":
 - A JSON value is never `bytes`, `bytearray`, `memoryview`, `set` or `frozenset`: beside other classes, as in
   `isinstance(x, (str, bytes))`, these are left out of the test, and alone they are an error, because the answer is always
   False. A parameter that does get one, or an object of a class, names it: `x: Node | str | int`.
+- `isinstance(x, datetime)`, `date`, `time`, `timedelta`, `Decimal`, `UUID`, `Path` or an enum of the program is true for a value that
+  `asdict` kept, and false for every JSON value, a text of a date too. Where it is true, `x` is read as that type; a `Path` stays an
+  `Any`, whose text is `str(x)`. A kept `datetime` is a `date` too, but is not read as one: test `datetime` first.
 - `x["k"] = v`, `del x["k"]` and the methods `append`, `extend`, `insert`, `remove`, `reverse`, `pop`, `clear`, `update` and
   `setdefault` change it, at any depth: `x["a"]["b"].append(v)`. `sort` needs a typed list, which is stored back.
 - `part = x["a"]` is a copy, which CPython shares. Changing `part["b"]`, or `x["a"]` while `part` is read later, is

@@ -707,14 +707,31 @@ static tt_str tt_tree_kind(tt_JsonTree *v, int line) {
     return tt_no_str();
 }
 
+static bool tt_tree_listed(const tt_str *kinds, const char *name, int64_t n) {
+    const char *at = kinds->ptr, *end = at + kinds->len;
+    while (at < end) {
+        const char *next = memchr(at, '|', (size_t)(end - at));
+        const char *stop = next ? next : end;
+        if (stop - at == n && memcmp(at, name, (size_t)n) == 0) return true;
+        at = stop + 1;
+    }
+    return false;
+}
+
 static bool tt_tree_is(tt_JsonTree *v, tt_str *kinds, int line) {
     tt_json n = tt_any_seen(v);
     bool exact = kinds->len > 5 && memcmp(kinds->ptr, "type ", 5) == 0;
     bool typed = tt_json_typed(&n);
     int64_t traits = tt_json_traits(&n);
-    if (typed && (exact || !(traits & TT_KEPT_WRITES))) return false;
+    if (typed && exact) return false;
+    if (typed) {
+        tt_json owner = tt_json_at(&n, TT_KEPT_CLASS);
+        if (tt_tree_listed(kinds, owner.ptr, owner.len)) return true;
+        if (!(traits & TT_KEPT_WRITES)) return false;
+    }
     tt_str name = tt_tree_class(typed ? &v->block->items[TT_KEPT_JSON] : v, line);
-    bool found = tt_str_find_from(kinds, &name, 0) >= 0;
+    tt_str listed = tt_str_view(kinds->ptr + (exact ? 5 : 0), kinds->len - (exact ? 5 : 0));
+    bool found = tt_tree_listed(&listed, name.ptr, name.len);
     tt_drop_str(&name);
     if (found && typed && !(traits & TT_KEPT_STANDS)) tt_jv_closed(&n, line);
     return found;

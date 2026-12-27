@@ -38,6 +38,7 @@ PATH = Distinct(
     },
     unequal=UNEQUAL,
     twin=PythonTwin(MODULE, "Path", text_class="PosixPath"),
+    above=(PURE,),
 )
 PURE_PATH = Distinct(
     qualified=f"{MODULE}.{PURE}",

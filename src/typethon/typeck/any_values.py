@@ -12,6 +12,7 @@ from typethon.middle.types import (
     NONE,
     OPEN_ANY,
     DictT,
+    EnumT,
     ListT,
     Mode,
     NewT,
@@ -51,10 +52,6 @@ def in_union(name: str) -> Fix:
 
 def holds_type(cx: FnCtxt, name: str) -> bool:
     return name in cx.classes or name in cx.enums or isinstance(declared_type(cx, name), NewT | OpaqueT)
-
-
-def instances_of(name: str) -> str:
-    return "int|bool" if name == "int" else name
 
 
 def opening(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> tuple[str, Type] | None:
@@ -117,8 +114,9 @@ def kind_test(cx: FnCtxt, e: ast.expr, value: ast.expr, names: list[str], asked:
         return BOOL
     others: Narrowed = {f"{key}{EXCLUDED}{name}": NONE for name in TABLES if name in names}
     held: Narrowed = {} if set(names) & set(TABLES) else {f"{key}{EXCLUDED}{name}": NONE for name in TABLES}
-    if len(names) == 1:
-        held = {f"{key}{HELD}": KIND_TYPES[names[0]]}
+    only = tested_kind(cx, names[0]) if len(names) == 1 else None
+    if only is not None:
+        held = {f"{key}{HELD}": only[0]}
     elif held:
         held[f"{key}{HELD}"] = JSONV
     if len(names) > 1 and set(names) <= {*NUMERIC}:
@@ -127,15 +125,38 @@ def kind_test(cx: FnCtxt, e: ast.expr, value: ast.expr, names: list[str], asked:
     return BOOL
 
 
+def kept_types(cx: FnCtxt, name: str) -> tuple[Type, tuple[str, ...]] | None:
+    kind = cx.libraries.distinct_named(name)
+    if kind is not None:
+        covered = [k for k in cx.libraries.distinct.values() if k is kind or kind.name in k.above]
+        return JSONV, tuple(k.twin.text_class for k in covered if k.twin is not None)
+    if name in cx.enums:
+        return None if cx.enums[name].data else (EnumT(name), (name,))
+    t = declared_type(cx, name)
+    if not isinstance(t, OpaqueT) or t.rules.json is None:
+        return None
+    every = {**cx.libraries.types, **cx.libraries.scoped_types}
+    return t, (t.name, *(other for other, held in every.items() if t.name in held.rules.above))
+
+
+def tested_kind(cx: FnCtxt, name: str) -> tuple[Type, tuple[str, ...]] | None:
+    if name in KIND_TYPES:
+        return KIND_TYPES[name], (name, "bool") if name == "int" else (name,)
+    return kept_types(cx, name)
+
+
 def any_test(cx: FnCtxt, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -> Type:
     names = [name.id for name in tested]
     others = " | ".join(name for name in names if name not in KIND_TYPES and holds_type(cx, name))
+    kinds: list[str] = []
     for name in names:
-        if name not in KIND_TYPES:
+        found = tested_kind(cx, name)
+        if found is None:
             raise error_at(
                 value,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `{name}`",
                 in_union(others) if others else help_only(TESTED),
             )
-    return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(map(instances_of, names)))))
+        kinds += found[1]
+    return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(kinds))))

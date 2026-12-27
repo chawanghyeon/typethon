@@ -286,6 +286,7 @@ class Distinct:
     refused: Mapping[str, str] = field(default_factory=dict)
     unequal: str = ""
     twin: PythonTwin | None = None
+    above: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
