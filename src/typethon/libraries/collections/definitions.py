@@ -212,8 +212,6 @@ class Counter(Generic[T]):
         return self.ttw__counts.pop(key) if key in self.ttw__counts else default
 
     def popitem(self: inout[Self]) -> tuple[T, int]:
-        if len(self.ttw__counts) == 0:
-            raise KeyError("dictionary is empty")
         return self.ttw__counts.popitem()
 
     def setdefault(self: inout[Self], key: T, default: int) -> int:
@@ -714,8 +712,6 @@ class defaultdict(Generic[K, V]):
             self.ttw__data[key] = value
 
     def popitem(self: inout[Self]) -> tuple[K, V]:
-        if len(self.ttw__data) == 0:
-            raise KeyError("dictionary is empty")
         return self.ttw__data.popitem()
 
     def __eq__(self, other: Self) -> bool:
