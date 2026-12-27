@@ -234,7 +234,8 @@ def leaf_blocks(s: ast.If, name: str, bindings: Bindings) -> list[list[ast.stmt]
     for block in (s.body, s.orelse):
         if not mentions(block, name, bindings):
             continue
-        nested = block[0] if len(block) == 1 and isinstance(block[0], ast.If) else None
+        at = [s for s in block if mentions([s], name, bindings)]
+        nested = at[0] if len(at) == 1 and isinstance(at[0], ast.If) else None
         inner = leaf_blocks(nested, name, bindings) if nested is not None else None
         if nested is None and starts_fresh(block, name, bindings):
             inner = [block]

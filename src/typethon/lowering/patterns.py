@@ -11,11 +11,20 @@ from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import assigning, called, conjunction, loaded, store_name
-from typethon.syntax.scopes import Bound, bound_in, bound_within
+from typethon.syntax.scopes import (
+    Bound,
+    Comprehension,
+    bound_in,
+    bound_within,
+    comprehension_targets,
+    inner_parts,
+    parameter_names,
+)
 from typethon.syntax.substitution import Replaced
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import MATCHED, is_field, methods_of
 from typethon.validate.dataclass_shape import is_keyword_only
+from typethon.validate.function_rules import declared_global
 
 UNSUPPORTED_PATTERNS = {
     "MatchMapping": "a mapping pattern is not supported yet; look the keys up with `in` and `get`",
@@ -163,6 +172,12 @@ class MatchRewriter(Transformer):
         self.reads = reads
         self.matches = matches
         self.classes = classes
+        self.apart = set[str]()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        if any(isinstance(n, ast.Match) for n in walk(node)):
+            self.apart |= read_apart(node) | declared_global(node)
+        return self.generic_visit(node)
 
     def visit_Match(self, node: ast.Match) -> list[ast.stmt]:
         self.generic_visit(node)
@@ -170,8 +185,8 @@ class MatchRewriter(Transformer):
         guards = [case.guard for case in node.cases if case.guard is not None]
         inner = set[str]().union(*(names for g in guards for names in bound_in(g)))
         read = read_names(node.subject)
-        given_twice = any(len(read & bound_within(case.pattern)[Bound.CAPTURED]) > 1 for case in node.cases)
-        apart = given_twice or any(impure(g) for g in guards) or not inner.isdisjoint(read)
+        changed = any(changes_subject(case, read) for case in node.cases)
+        apart = changed or any(impure(g) for g in guards) or not inner.isdisjoint(read)
         if apart or not self.reads.repeatable(node.subject):
             temp = f"$m{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
@@ -182,14 +197,48 @@ class MatchRewriter(Transformer):
         if len(arms) > 1 and node.cases[-1].guard is None:
             orelse = arms.pop()[1]
         ifs = [placed(ast.If(test, body, []), test) for test, body in arms]
-        for outer, inner in zip(ifs, [*ifs[1:], None], strict=True):
-            outer.orelse = [inner] if inner is not None else orelse
+        after = [*([test] for test in ifs[1:]), orelse]
+        for outer, case, rest in zip(ifs, node.cases, after, strict=False):
+            outer.orelse = [*missed(lowering, case, self.apart), *rest]
         chain = ifs[0]
         ast.fix_missing_locations(chain)
         kept = {id(n) for n in walk(chain)}
         subject = next((c for c in lowering.copies if id(c) in kept), None)
         self.matches[chain] = Matched(node, subject, ifs[-1] if orelse else None)
         return [*before, chain]
+
+
+def changes_subject(case: ast.match_case, read: set[str]) -> bool:
+    captured = read & bound_within(case.pattern)[Bound.CAPTURED]
+    return len(captured) > (1 if case.guard is None else 0)
+
+
+def scope_start(node: Comprehension | ast.Lambda) -> tuple[ast.AST, set[str]]:
+    if isinstance(node, ast.Lambda):
+        return node.args, parameter_names(node.args)
+    return node.generators[0].iter, comprehension_targets(node)
+
+
+def read_apart(node: ast.AST, captured: frozenset[str] = frozenset()) -> set[str]:
+    if isinstance(node, ast.Name):
+        return {node.id} - captured if isinstance(node.ctx, ast.Load) else set()
+    if isinstance(node, ast.AugAssign):
+        return read_apart(node.value, captured) | (read_names(node.target) - captured)
+    if isinstance(node, Comprehension | ast.Lambda):
+        outside, bound = scope_start(node)
+        inside = (read_apart(part, captured | bound) for part in inner_parts(node))
+        return read_apart(outside, captured).union(*inside)
+    if isinstance(node, ast.match_case):
+        captured |= bound_within(node.pattern)[Bound.CAPTURED]
+    return set[str]().union(*(read_apart(child, captured) for child in children(node)))
+
+
+def missed(lowering: PatternLowering, case: ast.match_case, apart: set[str]) -> list[ast.stmt]:
+    if case.guard is None or apart.isdisjoint(bound_within(case.pattern)[Bound.CAPTURED]):
+        return []
+    tests, binds = lowering.lower(copied(case.pattern), lowering.access)
+    stores: list[ast.stmt] = [assigning(name, value, node) for name, value, node in binds if name in apart]
+    return [placed(ast.If(conjunction(tests, case.pattern), stores, []), case.pattern)] if tests else stores
 
 
 def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list[ast.stmt]]:
