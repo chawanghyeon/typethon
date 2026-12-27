@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import Diagnostics, Note, error_at, help_only, 
 from typethon.lowering.dataclass_init import POST_INIT
 from typethon.middle.function_names import inherited
 from typethon.middle.special import GENERATED, SPECIAL
-from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.annotation_parts import subscripts, type_names, unquoted
 from typethon.syntax.astutil import in_order, placed, side_by_side
 from typethon.syntax.declarations import field_name
 from typethon.syntax.new_nodes import loaded
@@ -61,6 +61,19 @@ def type_arguments(cls: ast.ClassDef, base: ast.ClassDef, generic_classes: dict[
     if not isinstance(given, ast.Subscript):
         return {}
     return dict(zip(generic_classes[base.name], subscripts(given), strict=True))
+
+
+def apart_variables(
+    cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs, module: Module, errors: Diagnostics
+) -> TypeArgs:
+    named = {name for given in types.values() for name in type_names(given) if name in module.type_vars}
+    made: TypeArgs = {}
+    for name in sorted(named - set(module.generic_classes.get(base.name, ()))):
+        fresh = f"{name}${cls.name}"
+        module.type_vars[fresh] = module.type_vars[name]
+        errors.shown[fresh] = name
+        made[name] = loaded(fresh, cls)
+    return made
 
 
 def declared_fields(cls: ast.ClassDef) -> list[str]:
@@ -401,6 +414,8 @@ def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, e
                 if len(cls.bases) > 1:
                     inherit_several(cls, base, pristine, unpacked, copies)
                 else:
-                    inherit_class(cls, base, unpacked, copies, type_arguments(cls, base, module.generic_classes))
+                    types = type_arguments(cls, base, module.generic_classes)
+                    apart = apart_variables(cls, base, types, module, errors)
+                    inherit_class(cls, base, unpacked, copies, types | apart)
         classes[cls.name] = cls
     module.settle(errors)
