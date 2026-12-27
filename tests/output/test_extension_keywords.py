@@ -93,3 +93,28 @@ pass a copy for one of them
 def test_a_keyword_of_another_type_is_refused_by_name(tmp_path: Path) -> None:
     got, _ = both(tmp_path, MODULE, reported(WRONG_TYPES))
     assert got == REFUSED
+
+
+KEYWORD_ONLY = """class Box:
+    def __init__(self, n: int, *, label: str = "b", loud: bool = False) -> None:
+        self.text: str = f"{label}{n}{loud}"
+
+    def shown(self, by: int = 1, *, mark: str = "") -> str:
+        return self.text * by + mark
+
+
+def made(*, upper: bool = False, times: int = 1) -> str:
+    return ("A" if upper else "a") * times
+"""
+TOO_MANY = [
+    "mod.made(True)",
+    "mod.made(True, times=2)",
+    "mod.made(True, 2, upper=True, times=2)",
+    "mod.Box(1, 'c', label='d')",
+    "mod.Box(1).shown(1, '!', mark='?')",
+]
+
+
+def test_too_many_positional_arguments_are_counted_beside_the_keyword_only_ones(tmp_path: Path) -> None:
+    got, want = both(tmp_path, KEYWORD_ONLY, reported(TOO_MANY))
+    assert got == want

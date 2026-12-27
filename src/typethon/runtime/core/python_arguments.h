@@ -18,16 +18,21 @@ static Py_ssize_t tt_py_index(const tt_py_sig *sig, PyObject *key) {
     return -1;
 }
 
-static void tt_py_too_many(const tt_py_sig *sig, Py_ssize_t nargs) {
-    Py_ssize_t n = sig->positional + sig->self, required = sig->required + sig->self;
+static void tt_py_too_many(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given) {
+    Py_ssize_t n = sig->positional + sig->self, required = sig->required + sig->self, named = 0;
+    for (Py_ssize_t i = 0; i < sig->n; i++) named += given[i] && (sig->kinds[i] == 'K' || sig->kinds[i] == 'k');
     nargs += sig->self;
-    const char *was = nargs == 1 ? "was" : "were";
+    char beside[96] = "";
+    if (named)
+        snprintf(beside, sizeof beside, " positional argument%s (and %zd keyword-only argument%s)",
+                 nargs == 1 ? "" : "s", named, named == 1 ? "" : "s");
+    const char *was = nargs == 1 && !named ? "was" : "were";
     if (required < n)
-        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional arguments but %zd %s given", sig->fn,
-                     required, n, nargs, was);
+        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional arguments but %zd%s %s given", sig->fn,
+                     required, n, nargs, beside, was);
     else
-        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd %s given", sig->fn, n,
-                     n == 1 ? "" : "s", nargs, was);
+        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd%s %s given", sig->fn, n,
+                     n == 1 ? "" : "s", nargs, beside, was);
 }
 
 static int tt_py_missing(const tt_py_sig *sig, char kind, PyObject **given) {
@@ -112,7 +117,7 @@ static int tt_py_positional(const tt_py_sig *sig, PyObject *const *args, Py_ssiz
 
 static int tt_py_bound(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given) {
     if (nargs > sig->positional && tt_py_packed(sig, '*') < 0) {
-        tt_py_too_many(sig, nargs);
+        tt_py_too_many(sig, nargs, given);
         return 0;
     }
     return tt_py_missing(sig, 'P', given) && tt_py_missing(sig, 'K', given);
