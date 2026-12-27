@@ -307,14 +307,10 @@ static bool tt_update_turn(tt_file *f, int line) {
     return true;
 }
 
-static bool tt_file_load(tt_file *f, int line) {
-    if (f->both && !tt_update_send(f, line)) return false;
-    if (f->loaded && f->pos < f->len) return true;
-    if (f->loaded) tt_file_forget(f, lseek(fileno(f->fp), 0, SEEK_CUR));
+static char *tt_file_rest(tt_file *f, int64_t *read_to, int line) {
     int64_t cap = 0, len = 0;
     char *buf = NULL;
     ssize_t got = 1;
-    tt_file_look(f);
     while (got > 0 || (got < 0 && errno == EINTR && !tt_interrupted(line))) {
         if (len == cap) {
             cap = tt_grown(cap, len + 1, 4096);
@@ -326,15 +322,36 @@ static bool tt_file_load(tt_file *f, int line) {
     if (got < 0) {
         if (!tt_unwinding) tt_raise_os(errno, NULL, line);
         tt_free(buf);
-        return false;
+        return NULL;
     }
-    f->plain = !f->decode && (f->binary || (f->errors == TT_STRICT_ERRORS && !memchr(buf, '\r', (size_t)len)));
+    f->plain = f->plain && (f->binary || !memchr(buf, '\r', (size_t)len));
     buf = tt_file_decoded(f, buf, &len, line);
-    if (!buf) return false;
-    f->len = f->raw || f->plain ? len : tt_universal_newlines(buf, len);
-    f->data = buf;
-    f->loaded = true;
-    return true;
+    if (buf) *read_to = f->raw || f->plain ? len : tt_universal_newlines(buf, len);
+    return buf;
+}
+
+static bool tt_file_load(tt_file *f, int line) {
+    if (f->both && !tt_update_send(f, line)) return false;
+    if (f->loaded && f->pos < f->len) return true;
+    if (f->loaded) tt_file_forget(f, lseek(fileno(f->fp), 0, SEEK_CUR));
+    tt_file_look(f);
+    f->plain = !f->decode && (f->binary || f->errors == TT_STRICT_ERRORS);
+    f->data = tt_file_rest(f, &f->len, line);
+    f->loaded = f->data != NULL;
+    return f->loaded;
+}
+
+static bool tt_file_grown(tt_file *f, int line) {
+    int64_t more = 0;
+    char *rest = tt_file_rest(f, &more, line);
+    bool known = rest != NULL;
+    if (known && more) {
+        f->data = tt_realloc(f->data, (size_t)tt_size(f->len, more, 1));
+        memcpy(f->data + f->len, rest, (size_t)more);
+        f->len += more;
+    }
+    tt_free(rest);
+    return known;
 }
 
 static int tt_stdin_byte(int line) {
@@ -485,12 +502,26 @@ static int64_t tt_file_span(tt_file *f, int64_t n, int64_t most) {
     return i;
 }
 
+static int64_t tt_file_reach(tt_file *f, bool whole, int64_t most) {
+    char *at = f->data + f->pos, *end = whole ? NULL : tt_file_line_end(f, f->len - f->pos);
+    return tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
+}
+
+static bool tt_file_ends(const tt_file *f, bool whole, int64_t n) {
+    return f->pos + n == f->len && (whole || f->data[f->len - 1] != '\n');
+}
+
 static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
+    bool held = f->loaded && f->pos < f->len;
     if (most < 0) most = -1;
     if (!tt_file_ready(f, whole, most, line)) return tt_no_str();
     if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most, line) : tt_stdin_text(whole, most, line);
-    char *at = f->data + f->pos, *end = whole ? NULL : tt_file_line_end(f, f->len - f->pos);
-    int64_t n = tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
+    int64_t n = tt_file_reach(f, whole, most);
+    if (held && tt_file_ends(f, whole, n)) {
+        if (!tt_file_grown(f, line)) return tt_no_str();
+        n = tt_file_reach(f, whole, most);
+    }
+    char *at = f->data + f->pos;
     f->pos += n;
     return f->binary ? tt_bytes_new(at, n) : tt_str_new(at, n);
 }
