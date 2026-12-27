@@ -55,6 +55,10 @@ def key_copy(t: DictT, km: str) -> str:
     return "k" if is_copy(t.key) else f"tt_copy_{km}(k)"
 
 
+def dropped_key(t: DictT) -> str:
+    return "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
+
+
 def dropped_value(t: DictT) -> str:
     return "" if is_copy(t.value) else drop(t.value, "&d->vals.data[e]")
 
@@ -80,7 +84,7 @@ def entry_functions(t: DictT) -> list[str]:
     live = live_entry("&o->gone", "e")
     owned_key = key_copy(t, km)
     drop_value = dropped_value(t)
-    drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
+    drop_key = dropped_key(t)
     opt, pair = ctype(or_none(t.value)), ctype(TupleT((t.key, t.value)))
     pairs = ctype(ListT(TupleT((t.key, t.value))))
     lp, live_last = mangle(ListT(TupleT((t.key, t.value)))), live_entry("&d->gone", "e")
@@ -132,9 +136,10 @@ def whole_functions(t: DictT) -> list[str]:
     m, ct, lk, lv, lb = n.m, n.ct, n.lk, n.lv, n.lb
     live = live_entry("&d->gone", "e")
     return [
-        f"static void tt_{name}_{m}({ct} *d) {{ tt_compact_{m}(d); tt_drop_{lk}(&d->keys); {values} "
-        f"tt_drop_{lb}(&d->gone); tt_free(d->slots); }}"
-        for name, values in (("drop", f"tt_drop_{lv}(&d->vals);"), ("drop_lent", "tt_free(d->vals.data);"))
+        f"static void tt_{name}_{m}({ct} *d) {{ tt_compact_{m}(d); "
+        f"for (int64_t e = 0; e < d->keys.len; e++) {{ {dropped_key(t)} {value} }} "
+        f"tt_free(d->keys.data); tt_free(d->vals.data); tt_drop_{lb}(&d->gone); tt_free(d->slots); }}"
+        for name, value in (("drop", dropped_value(t)), ("drop_lent", ""))
     ] + [
         f"static {ct} tt_copy_{m}({ct} *d) {{ {ct} r = ({ct}){{0}}; r.keys = tt_new_{lk}(d->used); "
         f"r.vals = tt_new_{lv}(d->used); for (int64_t e = 0; e < d->keys.len; e++) if ({live}) {{ "
