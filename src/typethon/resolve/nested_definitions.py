@@ -1,6 +1,7 @@
 import ast
 import re
 
+from typethon.middle.special import QUALIFIED
 from typethon.resolve.nested_imports import Renaming
 from typethon.resolve.project_rename import unused
 from typethon.syntax.annotation_parts import generic_name
@@ -106,6 +107,15 @@ def next_class(tree: ast.Module) -> tuple[Scope, int] | None:
     return None
 
 
+def qualified(scope: Scope) -> str:
+    node, around = scope.node, scope.parent
+    assert isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+    known = vars(node).get(QUALIFIED)
+    if known is not None or around is None or isinstance(around.node, ast.Module):
+        return known or node.name
+    return f"{qualified(around)}.{'' if isinstance(around.node, ast.ClassDef) else '<locals>.'}{node.name}"
+
+
 def raise_classes(tree: ast.Module, executable: bool) -> dict[str, str]:
     renames: dict[str, str] = {}
     if not any(isinstance(n, ast.ClassDef) for f in walk(tree) if isinstance(f, FUNCTIONS) for n in f.body):
@@ -115,6 +125,7 @@ def raise_classes(tree: ast.Module, executable: bool) -> dict[str, str]:
         cls, around = scope.node, scope.parent
         assert isinstance(cls, ast.ClassDef) and around is not None and isinstance(around.node, FUNCTIONS)
         name = cls.name
+        vars(cls)[QUALIFIED] = qualified(scope)
         imported = {i.local for i in imports_in(tree)}
         shared = sum(binder_name(n) == name for n in walk(tree)) > 1 or name in bound_names(tree) | imported
         elsewhere = names_inside(tree) | imported | {n.id for n in walk(tree) if isinstance(n, ast.Name)}

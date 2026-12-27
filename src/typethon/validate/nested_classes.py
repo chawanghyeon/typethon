@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.middle.special import QUALIFIED
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import (
     classes_by_name,
@@ -118,6 +119,10 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
         if not found:
             return
         tree.body = body
+        made = classes_by_name(body)
         errors.shown |= {inner: f"{errors.show(outer)}.{inner}" for outer, inner in found}
+        for outer, inner in found:
+            above = vars(made[outer]).get(QUALIFIED, errors.show(outer))
+            vars(made[inner])[QUALIFIED] = f"{above}.{inner}"
         Hoisted(found).visit(tree)
         read_through_objects(tree, found)

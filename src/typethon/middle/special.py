@@ -164,6 +164,7 @@ ENTERING = ("__enter__", "__exit__")
 RETURNS_SELF = "returns_self"
 DELEGATES = "delegates"
 MADE_IN_ORDER = "made_in_order"
+QUALIFIED = "qualified"
 ITEMS = "__items__"
 ARGS_TEXT, ARGS_FORM = "$args_text", "$args_form"
 ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)

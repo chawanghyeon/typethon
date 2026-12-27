@@ -2,6 +2,7 @@ from typethon.codegen.intrinsics import c_string, constant
 from typethon.codegen.keys import key_shown
 from typethon.codegen.shown import raise_shown
 from typethon.middle.program import Enumeration
+from typethon.middle.special import QUALIFIED
 
 
 def text_arrays(texts: list[str]) -> tuple[str, str]:
@@ -59,7 +60,7 @@ def enum_functions(e: Enumeration, name: str) -> list[str]:
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
         value_function(e, m),
-        lookup(e, m, name),
+        lookup(e, m, vars(e.node).get(QUALIFIED, name)),
         f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
         f"static int64_t tt_pyhash_{m}(int64_t *k) {{ return tt_pyhash_int({hashed}); }}",
