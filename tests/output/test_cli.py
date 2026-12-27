@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -244,3 +245,10 @@ def test_usage_wraps_for_the_name_of_the_executable(tmp_path: Path) -> None:
             shown = subprocess.check_output([*start, str(named), "--help"], text=True, env={"COLUMNS": "80"})
             texts.append(shown)
         assert texts[0] == texts[1] != ""
+
+
+def test_the_version_is_the_one_of_the_package(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["--version"])
+    assert stopped.value.code == 0
+    assert capsys.readouterr().out == f"typethon {version('typethon')}\n"

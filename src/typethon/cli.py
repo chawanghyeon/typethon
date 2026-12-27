@@ -3,6 +3,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+from importlib.metadata import version
 from pathlib import Path
 
 from typethon import driver, serve
@@ -25,6 +26,7 @@ from typethon.targets import file_target, folder_targets, text_in
 
 def command_line() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="typethon")
+    parser.add_argument("--version", action="version", version=f"typethon {version('typethon')}")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("file", type=Path)
     common.add_argument(

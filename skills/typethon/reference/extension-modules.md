@@ -120,7 +120,7 @@ error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[i
 
 ```text
 [build-system]
-requires = ["typethon"]
+requires = ["typethon>=0.1"]
 build-backend = "typethon.backend"
 
 [tool.typethon]

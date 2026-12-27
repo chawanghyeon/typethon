@@ -99,12 +99,16 @@ through maturin:
 
 ```toml
 [build-system]
-requires = ["typethon"]
+requires = ["typethon>=0.1"]
 build-backend = "typethon.backend"
 
 [tool.typethon]
 modules = ["src/myproj/fast.py"]
 ```
+
+`requires` also says which version of the compiler the package needs, as `rust-version` does in Cargo: with `typethon>=0.2`, `uv build` and
+`pip install` get that version or stop with `Because only typethon==0.1.0 is available and you require typethon>=0.2`. `typethon --version` prints the
+one you have.
 
 `uv build` writes an sdist of the sources, with the files of other packages that a listed module is built from, and a wheel tagged for the running interpreter, such as
 `myproj-0.1.0-cp311-cp311-macosx_11_0_arm64.whl`, which holds each listed module compiled with its `.pyi`, a
