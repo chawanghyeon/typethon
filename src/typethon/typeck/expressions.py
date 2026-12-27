@@ -83,7 +83,7 @@ from typethon.typeck.distinct import kept_apart, require_fit
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
-from typethon.typeck.joins import any_beside, branches_joined, either_type, item_joined
+from typethon.typeck.joins import any_beside, branches_joined, compared_too, either_type, item_joined, sides
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
@@ -382,7 +382,7 @@ def bool_operand(cx: FnCtxt, e: ast.BoolOp, v: ast.expr) -> None:
             v,
             Code.IMPLICIT_TRUTHINESS,
             "`or` gives back one of its operands in CPython",
-            help_only(f"write `{first} if {first} else ...`"),
+            compared_too(e) or help_only(f"write `{first} if {first} else ...`"),
         )
     raise error_at(
         v,
@@ -431,8 +431,8 @@ def joined_branches(cx: FnCtxt, e: ast.IfExp, types: tuple[Type, Type], expected
     joined = one_of_both(cx, e, body, orelse) if expected is None else None
     if joined is not None:
         return infer_IfExp(cx, e, joined, use)
-    message = f"both branches must have one type, got {show(body)} and {show(orelse)}"
-    fix = converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
+    message = f"{sides(e)} must have one type, got {show(body)} and {show(orelse)}"
+    fix = compared_too(e) or converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
     raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
 
 

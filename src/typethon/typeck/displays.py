@@ -59,7 +59,7 @@ from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
-from typethon.typeck.joins import optional_of, value_joined
+from typethon.typeck.joins import optional_of, sides, value_joined
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
@@ -455,7 +455,7 @@ def lent_type(cx: FnCtxt, value: ast.expr) -> Type:
         return cx.enter.expr(cx, value, None, Mode.READ)
     found = set(each_branch(cx, value, partial(lent_type, cx)))
     if len(found) != 1:
-        raise error_at(value, Code.MISMATCHED_TYPES, "both branches must have one type")
+        raise error_at(value, Code.MISMATCHED_TYPES, f"{sides(value)} must have one type")
     cx.types[value], cx.uses[value] = next(iter(found)), Mode.READ
     return cx.types[value]
 

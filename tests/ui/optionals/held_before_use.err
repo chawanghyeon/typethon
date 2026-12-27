@@ -1,4 +1,4 @@
-error[mismatched-types]: both branches must have one type, got int and float
+error[mismatched-types]: both sides of `or` must have one type, got int and float
   --> held_before_use.py:13:11
    |
 13 |     top = max(xs) or 1.5

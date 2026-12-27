@@ -1,5 +1,6 @@
 import ast
 
+from typethon.diagnostics.errors import Applicability, Fix, replaced
 from typethon.middle.callables import callable_of
 from typethon.middle.types import (
     JSONV,
@@ -15,6 +16,8 @@ from typethon.middle.types import (
     members_of,
     present,
 )
+from typethon.syntax.astutil import stands_for, tree_text
+from typethon.syntax.expressions import impure
 from typethon.typeck.annotations import converted_fix, union_type
 from typethon.typeck.lineage import common_base
 from typethon.typeck.state import FnCtxt
@@ -77,3 +80,26 @@ def branches_joined(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type 
     if numbers or JSONV in inner or converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse):
         return None
     return item_joined(cx, body, orelse) or either_type(cx, e, body, orelse)
+
+
+def sides(e: ast.expr) -> str:
+    whole = stands_for(e)
+    if not isinstance(whole, ast.BoolOp):
+        return "both branches"
+    return f"both sides of `{'or' if isinstance(whole.op, ast.Or) else 'and'}`"
+
+
+def compared_too(e: ast.expr) -> Fix | None:
+    whole = stands_for(e)
+    if not isinstance(whole, ast.BoolOp) or not isinstance(whole.op, ast.Or):
+        return None
+    first, *others = whole.values
+    if not isinstance(first, ast.Compare) or [type(op) for op in first.ops] != [ast.Eq]:
+        return None
+    wanted, alone = first.comparators[0], [v for v in others if isinstance(v, ast.Constant)]
+    if not isinstance(wanted, ast.Constant) or len(alone) != len(others) or impure(first.left):
+        return None
+    if any(type(v.value) is not type(wanted.value) for v in alone):
+        return None
+    tests = [tree_text(ast.Compare(first.left, [ast.Eq()], [v])) for v in (wanted, *alone)]
+    return Fix(f"compare each: `{' or '.join(tests)}`", Applicability.UNSAFE, (replaced(e, " or ".join(tests)),))
