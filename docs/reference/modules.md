@@ -117,9 +117,11 @@ maturin does, and rounded to `11.0`,
 architecture the module is built for, as `wheel` tags a wheel by its binaries, so a `macosx-10.9-universal2`
 interpreter on Apple silicon makes a `macosx_11_0_arm64` wheel that an Intel Mac does not install. `uv sync` or `pip install -e .` compiles each module beside its source
 and installs a `.pth` naming the source folder, as PEP 660 and `maturin develop` do; build again after changing a
-module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads `name`, `version`,
-`description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
-`dynamic` included, so a wheel never leaves out metadata the project declares.
+module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads every key of `[project]`
+that PEP 621 and PEP 639 define, `license`, `authors`, `urls` and `optional-dependencies` among them, but `dynamic`, and rejects
+any other key, so a wheel never leaves out metadata the project declares. `license` is an SPDX expression, as `license = "MIT"`, or the older table with `file` or `text`.
+The files that `license-files` names, or without it `LICENSE*`, `COPYING*`, `NOTICE*` and `AUTHORS*` beside the `pyproject.toml`, go into the wheel and
+the sdist, as setuptools and hatchling do.
 
 While you edit, `import typethon.importer; typethon.importer.install()` before the first import of the project, in a
 `conftest.py` for example, builds each listed module when Python imports it, as `pyximport` does. It reads

@@ -122,6 +122,7 @@ containers = ["typethon"]
 layers = [
     "importer",
     "backend",
+    "metadata",
     "start",
     "cli",
     "driver",

@@ -15,10 +15,9 @@ from platform import machine
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
 from typethon.manifest import EXTENSION, Module, bundle_name, bundles, found, listed_paths, settings
+from typethon.metadata import Metadata, metadata
 from typethon.resolve.project import Origin
 
-READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
-README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst"}
 EXCLUDED_DIRECTORIES = {
     "__pycache__",
     ".venv",
@@ -41,38 +40,18 @@ class Project:
     root: Path
     name: str
     version: str
-    metadata: str
-    scripts: dict[str, str]
+    metadata: Metadata
     modules: list[Module]
-    readme: Path | None
 
     def stem(self) -> str:
         return f"{re.sub(r'[-_.]+', '_', self.name).lower()}-{self.version}"
 
 
-def metadata(root: Path, table: dict) -> tuple[str, Path | None]:
-    lines = ["Metadata-Version: 2.1", f"Name: {table['name']}", f"Version: {table['version']}"]
-    if "description" in table:
-        lines.append(f"Summary: {table['description']}")
-    if "requires-python" in table:
-        lines.append(f"Requires-Python: {table['requires-python']}")
-    lines += [f"Requires-Dist: {d}" for d in table.get("dependencies", [])]
-    readme = root / table["readme"] if "readme" in table else None
-    if readme is None:
-        return "\n".join(lines) + "\n", None
-    lines.append(f"Description-Content-Type: {README_TYPES.get(readme.suffix, 'text/plain')}")
-    return "\n".join(lines) + "\n\n" + readme.read_text(), readme
-
-
 def project(root: Path) -> Project:
     config = settings(root)
     table = config["project"]
-    for key in table:
-        if key not in READ:
-            raise ValueError(f"typethon.backend does not read `{key}` in `[project]` yet; remove it")
-    text, readme = metadata(root, table)
-    modules = [found(root, m) for m in listed_paths(config)]
-    return Project(root, table["name"], table["version"], text, table.get("scripts", {}), modules, readme)
+    about = metadata(root, table)
+    return Project(root, table["name"], table["version"], about, [found(root, m) for m in listed_paths(config)])
 
 
 def tag() -> str:
@@ -167,13 +146,16 @@ def packaged(proj: Project, out: Path) -> dict[str, bytes]:
 def dist_info(proj: Project) -> dict[str, bytes]:
     info = f"{proj.stem()}.dist-info"
     files = {
-        f"{info}/METADATA": proj.metadata.encode(),
+        f"{info}/METADATA": proj.metadata.text.encode(),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nGenerator: typethon\nRoot-Is-Purelib: false\nTag: {tag()}\n".encode(),
     }
-    if proj.scripts:
-        scripts = "".join(f"{name} = {target}\n" for name, target in proj.scripts.items())
-        files[f"{info}/entry_points.txt"] = f"[console_scripts]\n{scripts}".encode()
-    return files
+    for path in proj.metadata.licenses:
+        files[f"{info}/licenses/{path.relative_to(proj.root).as_posix()}"] = path.read_bytes()
+    groups = [
+        f"[{group}]\n" + "".join(f"{name} = {target}\n" for name, target in points.items())
+        for group, points in proj.metadata.entry_points.items()
+    ]
+    return files | ({f"{info}/entry_points.txt": "\n".join(groups).encode()} if groups else {})
 
 
 def record_line(name: str, data: bytes) -> str:
@@ -210,10 +192,12 @@ def add_file(sdist: tarfile.TarFile, arcname: str, data: bytes) -> None:
 def build_sdist(sdist_directory: str, config_settings: dict | None = None) -> str:
     proj = project(Path.cwd())
     name = f"{proj.stem()}.tar.gz"
-    files = [proj.root / "pyproject.toml", *([proj.readme] if proj.readme else []), *sources(proj)]
+    about = proj.metadata
+    named = [proj.root / "pyproject.toml", *([about.readme] if about.readme else []), *about.licenses]
+    files = dict.fromkeys([*named, *sources(proj)])
     Path(sdist_directory).mkdir(parents=True, exist_ok=True)
     with tarfile.open(Path(sdist_directory) / name, "w:gz") as sdist:
-        add_file(sdist, f"{proj.stem()}/PKG-INFO", proj.metadata.encode())
+        add_file(sdist, f"{proj.stem()}/PKG-INFO", proj.metadata.text.encode())
         for path in files:
             add_file(sdist, f"{proj.stem()}/{path.relative_to(proj.root).as_posix()}", path.read_bytes())
     return name

@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from packaging.metadata import Metadata, parse_email
 from support.native import macos_minimum, run_importing
 from support.wheels import entered, unpacked
 
@@ -66,7 +67,7 @@ FILES = {
     "tests/test_fast.py": "",
 }
 
-METADATA = """Metadata-Version: 2.1
+METADATA = """Metadata-Version: 2.4
 Name: My-Proj
 Version: 0.1.0
 Summary: A demo
@@ -188,6 +189,88 @@ def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_pack
     assert want.stdout == "3 Item(name='c', count=1)\n"
 
 
+PUBLISHED = """[project]
+name = "My-Proj"
+version = "0.1.0"
+readme = {file = "README.md", content-type = "text/plain"}
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE*", "vendored/**/COPYING"]
+authors = [{name = "Kim, A", email = "a@example.com"}, {name = "B"}, {name = "C"}]
+maintainers = [{email = "m@example.com"}]
+keywords = ["fast", "typed"]
+classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed"]
+dependencies = ["rich"]
+
+[project.urls]
+Homepage = "https://example.com/a,b"
+
+[project.optional-dependencies]
+Web_App = ["fastapi>=0.100", "tomli; python_version < '3.11' or os_name == 'nt'"]
+local = ["thing @ https://example.com/a;b.whl", "other @ https://example.com/c.whl ; os_name == 'nt'"]
+
+[project.scripts]
+hello = "myproj.cli:main"
+
+[project.gui-scripts]
+window = "myproj.cli:main"
+
+[project.entry-points."my.plugins"]
+one = "myproj.cli"
+
+[tool.typethon]
+modules = ["src/myproj/fast.py"]
+"""
+LICENSED = {"LICENSE": "MIT\n", "LICENSE.APACHE": "Apache\n", "vendored/a/COPYING": "BSD\n"}
+
+
+def test_a_wheel_and_an_sdist_hold_everything_the_project_says_about_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered(tmp_path, monkeypatch, {**FILES, **LICENSED, "pyproject.toml": PUBLISHED})
+    info = unpacked(tmp_path) / "my_proj-0.1.0.dist-info"
+    raw, unknown = parse_email((info / "METADATA").read_bytes())
+    assert unknown == {}
+    given = Metadata.from_raw(raw)
+    assert given.license_expression == "MIT OR Apache-2.0"
+    assert given.license_files == ["LICENSE", "LICENSE.APACHE", "vendored/a/COPYING"]
+    assert (given.author, given.author_email) == ("B, C", '"Kim, A" <a@example.com>')
+    assert (given.maintainer, given.maintainer_email) == (None, "m@example.com")
+    assert given.keywords == ["fast", "typed"]
+    assert given.classifiers == ["Programming Language :: Python :: 3", "Typing :: Typed"]
+    assert given.project_urls == {"Homepage": "https://example.com/a,b"}
+    assert given.provides_extra == ["web-app", "local"]
+    assert given.description_content_type == "text/plain"
+    assert [str(r) for r in given.requires_dist or []] == [
+        "rich",
+        'fastapi>=0.100; extra == "web-app"',
+        'tomli; (python_version < "3.11" or os_name == "nt") and extra == "web-app"',
+        'thing @ https://example.com/a;b.whl ; extra == "local"',
+        'other @ https://example.com/c.whl ; os_name == "nt" and extra == "local"',
+    ]
+    assert (info / "entry_points.txt").read_text() == (
+        "[my.plugins]\none = myproj.cli\n\n[console_scripts]\nhello = myproj.cli:main\n\n"
+        "[gui_scripts]\nwindow = myproj.cli:main\n"
+    )
+    assert {name: (info / "licenses" / name).read_text() for name in LICENSED} == LICENSED
+    name = backend.build_sdist(str(tmp_path / "dist"))
+    with tarfile.open(tmp_path / "dist" / name) as sdist:
+        assert {f"my_proj-0.1.0/{path}" for path in LICENSED} <= set(sdist.getnames())
+        packed = sdist.extractfile("my_proj-0.1.0/PKG-INFO")
+        assert packed is not None
+        assert packed.read() == (info / "METADATA").read_bytes()
+
+
+@pytest.mark.parametrize("given", ['license = {text = "A\\nB"}', 'license = {file = "LICENSE"}'])
+def test_a_license_written_as_a_table_is_the_text_of_the_license(
+    given: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = PYPROJECT.replace('description = "A demo"', given)
+    entered(tmp_path, monkeypatch, {**FILES, "LICENSE": "A\nB\n", "pyproject.toml": text})
+    about = backend.project(Path.cwd()).metadata
+    assert "\nLicense: A\n        B\nLicense-File: LICENSE\n" in about.text
+    assert about.licenses == [Path.cwd() / "LICENSE"]
+
+
 def test_build_sdist_holds_the_sources_and_pkg_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entered(tmp_path, monkeypatch, FILES)
     name = backend.build_sdist(str(tmp_path / "dist"))
@@ -212,7 +295,24 @@ def test_build_sdist_holds_the_sources_and_pkg_info(tmp_path: Path, monkeypatch:
     ("old", "new", "message"),
     [
         ('version = "0.1.0"', 'dynamic = ["version"]', "`dynamic` in `[project]`"),
-        ('description = "A demo"', 'authors = [{name = "A"}]', "`authors` in `[project]`"),
+        ('description = "A demo"', 'import-names = ["a"]', "`import-names` in `[project]`"),
+        ('version = "0.1.0"', "", "`version` in `[project]` is missing"),
+        ('"A demo"', '''"A\\nLicense: x"''', "`description` in `[project]` is a text of one line"),
+        ('readme = "README.md"', 'readme = "NONE.md"', "`readme` in `[project]` names `NONE.md`"),
+        ('"A demo"', '"A"\nauthors = ["A"]', "`authors` in `[project]` is a list of tables"),
+        ('"A demo"', '"A"\nlicense = {name = "MIT"}', "`license` in `[project]` is an SPDX expression"),
+        ('"A demo"', '"A"\nlicense-files = ["../x"]', "has `../x`, which leads out of the project"),
+        ('"A demo"', '"A"\nlicense-files = ["x*"]', "has `x*`, which no file of the project matches"),
+        (
+            '"A demo"',
+            '"A"\nlicense = "MIT"\nclassifiers = ["License :: OSI Approved :: MIT License"]',
+            "leave the `License ::` lines out of `classifiers`",
+        ),
+        (
+            "[build-system]",
+            '[project.entry-points.console_scripts]\na = "b:c"\n\n[build-system]',
+            "`[project.scripts]`",
+        ),
         ('modules = ["src/myproj/fast.py"]', 'modules = ["src/myproj/slow.py"]', "src/myproj/slow.py"),
     ],
 )

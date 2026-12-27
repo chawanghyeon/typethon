@@ -129,8 +129,7 @@ modules = ["src/myproj/fast.py"]
 
 - `uv build` writes a wheel with the compiled module and its `.pyi` in place of `fast.py`, and an sdist with the source.
 - `uv sync` or `pip install -e .` compiles each listed module beside its source.
-- `[project]` holds only `name`, `version`, `description`, `readme`, `requires-python`, `dependencies` and `scripts`. Any other key
-  is rejected.
+- `[project]` takes every standard key but `dynamic`: write the `version` out.
 - A listed module may import other files of its package. They are compiled into it, so two listed modules that import
   one file each have their own classes from it.
 - Keep the `.so` and `.pyi` files out of version control.
