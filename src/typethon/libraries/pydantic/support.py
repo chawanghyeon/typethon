@@ -44,14 +44,16 @@ class SecretStr:
 VALIDATION_ERROR = "class ValidationError(ValueError):\n    pass"
 
 
-def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter]) -> ast.stmt | None:
-    models = classes_in(tree.body, decls)
-    return models[0] if models else next((a.node for a in adapters.values()), None)
+def support_anchor(
+    tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter], named: bool
+) -> ast.stmt | None:
+    held = [*classes_in(tree.body, decls), *(a.node for a in adapters.values())]
+    return next(iter(held or (tree.body[insert_at(tree) :] if named else [])), None)
 
 
 def add_support(tree: ast.Module, first: ast.stmt, used: set[str], kinds: list[ModelKind]) -> None:
     at, anchor = tree.body.index(first), shared_at(first)
-    made = ast.parse(VALIDATION_ERROR).body
+    made = [] if classes_in(tree.body, ("ValidationError",)) else ast.parse(VALIDATION_ERROR).body
     tree.body[at:at] = [relocated(n, anchor) for n in [*made, *helper_functions(anchor)]]
     imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
     if "model_copy" in used:

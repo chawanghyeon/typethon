@@ -898,7 +898,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
         Unconstrained().visit(tree)
     if "SecretStr" in imported:
         add_secret(tree)
-    first = support_anchor(tree, decls, adapters)
+    first = support_anchor(tree, decls, adapters, "ValidationError" in imported)
     if first is not None:
         add_support(tree, first, scan.used, used)
     replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))

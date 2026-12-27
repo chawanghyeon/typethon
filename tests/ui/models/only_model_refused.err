@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `parts` holds `str` inside another type, where pydantic applies the text settings too
+ --> only_model_refused.py:7:5
+  |
+7 |     parts: list[str] = []
+  |     ^^^^^^^^^^^^^^^^^^^^^
+
+1 error
