@@ -1,4 +1,5 @@
 import ast
+import signal
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
@@ -102,7 +103,7 @@ TOO_LATE = "timestamp too large to convert to C _PyTime_t" if PYTHON < 313 else 
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
-    host={"TOO_LATE": TOO_LATE},
+    host={"TOO_LATE": TOO_LATE, "SIGNALS": "\n".join(f"{s.value} {s.name}" for s in signal.Signals)},
     overloads={
         "run": (("run_text", is_text_mode),),
         "check_output": (("check_output_text", is_text_mode),),

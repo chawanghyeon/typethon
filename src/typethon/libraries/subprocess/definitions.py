@@ -12,20 +12,15 @@ TOO_LATE: Final = ""
 PIPE = -1
 STDOUT = -2
 DEVNULL = -3
-SIGNALS = {
-    1: "SIGHUP",
-    2: "SIGINT",
-    3: "SIGQUIT",
-    4: "SIGILL",
-    5: "SIGTRAP",
-    6: "SIGABRT",
-    8: "SIGFPE",
-    9: "SIGKILL",
-    11: "SIGSEGV",
-    13: "SIGPIPE",
-    14: "SIGALRM",
-    15: "SIGTERM",
-}
+SIGNALS: Final = ""
+
+
+def signal_name(number: int) -> str:
+    for row in SIGNALS.split("\n"):
+        code, _, name = row.partition(" ")
+        if code == str(number):
+            return name
+    return ""
 
 
 def shown_command(cmd: list[str], shown: str) -> str:
@@ -34,7 +29,7 @@ def shown_command(cmd: list[str], shown: str) -> str:
 
 def failure_text(returncode: int, text: str) -> str:
     if returncode < 0:
-        name = SIGNALS.get(-returncode, "")
+        name = signal_name(-returncode)
         if name != "":
             return f"Command '{text}' died with <Signals.{name}: {-returncode}>."
         return f"Command '{text}' died with unknown signal {-returncode}."
