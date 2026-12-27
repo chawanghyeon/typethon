@@ -143,13 +143,20 @@ static bool tt_model_custom(const tt_json *error) {
     return type->len >= 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
 }
 
+static void tt_model_put_step(tt_text *out, const tt_json *step) {
+    bool text = step->kind == TT_JSON_STR, dotted = text && step->len && memchr(step->ptr, '.', (size_t)step->len);
+    if (dotted) tt_text_byte(out, '`');
+    if (text) tt_text_put(out, step->ptr, (size_t)step->len);
+    else tt_json_put_node(out, step, true);
+    if (dotted) tt_text_byte(out, '`');
+}
+
 static void tt_model_error(tt_text *out, const tt_json *error) {
     const tt_json *loc = tt_json_get(error, "loc", 3), *input = tt_json_get(error, "input", 5);
     const tt_json *type = tt_json_get(error, "type", 4), *msg = tt_json_get(error, "msg", 3);
     for (int64_t i = 0; i < loc->len; i++) {
         tt_text_put(out, i ? "." : "\n", 1);
-        if (loc->items[i].kind == TT_JSON_STR) tt_text_put(out, loc->items[i].ptr, (size_t)loc->items[i].len);
-        else tt_json_put_node(out, &loc->items[i], true);
+        tt_model_put_step(out, &loc->items[i]);
     }
     tt_json_puts(out, "\n  ");
     tt_model_put(out, msg);
