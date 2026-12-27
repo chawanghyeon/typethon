@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, import_fix
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
@@ -72,6 +72,8 @@ class Unit:
     late: list[ast.Import | ast.ImportFrom] = field(default_factory=list)
     renamed_imports: dict[str, str] = field(default_factory=dict)
     imports: list[tuple[int, str]] = field(default_factory=list)
+    rebound: dict[str, str] = field(default_factory=dict)
+    taken: list[tuple[ast.stmt, Binding]] = field(default_factory=list)
 
     @property
     def held(self) -> set[str]:
@@ -170,6 +172,12 @@ def dotted(node: ast.Attribute) -> tuple[ast.Name, list[ast.Attribute]] | None:
         attrs.append(inner)
         inner = inner.value
     return (inner, attrs[::-1]) if isinstance(inner, ast.Name) else None
+
+
+def given_elsewhere(at: ast.AST, name: str, home: Unit) -> CompileError:
+    message = f"only a function of `{home.label}` can give `{name}` another value"
+    advice = help_only(f"write one there that declares `global {name}`, and call it here")
+    return error_at(at, Code.UNSUPPORTED_SYNTAX, message, advice)
 
 
 class Renamer(ComprehensionScopes):
@@ -281,6 +289,8 @@ class Renamer(ComprehensionScopes):
             k, bound = self.reach(head, [a.attr for a in attrs], node)
             made = placed(ast.Name(self.names.internal[bound.definition()], attrs[k].ctx), attrs[k])
             if k == len(attrs) - 1:
+                if not isinstance(node.ctx, ast.Load) and bound.module != self.unit.key:
+                    raise given_elsewhere(node, attrs[k].attr, self.names.units[bound.module])
                 return made
             attrs[k + 1].value = made
             return node

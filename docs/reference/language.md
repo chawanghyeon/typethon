@@ -442,6 +442,7 @@ if __name__ == "__main__":
 - A class defined in a function is read as one of the file. It is refused where it reads a local of that function, where
   it is a dataclass, whose printed name would change, and where its body makes a list, dict or object.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
+- A default is worked out once, where the `def` stands: `def step(n: int = level)` keeps the `level` of that moment.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
   `NUMBERS = (int, float)` names several, for `isinstance(x, NUMBERS)` and `except`; a tuple inside a tuple is for `isinstance` only.
 - A class in a class body is read as `Outer.Inner`, and in the methods of `Outer` and its subclasses as `self.Inner`.
@@ -847,7 +848,11 @@ script, or in the folder above the package when the entry is in one. All files a
   fine. The fix moves the import up. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
-- `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
+- `from counter import total` keeps the value of `total` at the import, as in CPython. Where a function of `counter.py`
+  gives `total` another value, that import is `invalid-import`: import the module and read `counter.total`. Only a function
+  of its own file gives a module value another one, so `counter.total = 0` in another file is refused.
+- `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names. A
+  file that is imported only there is read for its types, and its top level does not run.
 - An `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name`, `hasattr(MODULE, "NAME")` of an
   imported standard module or a constant set from the first four keeps the branch that runs, and the other is not
   checked.

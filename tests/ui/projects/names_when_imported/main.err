@@ -1,0 +1,22 @@
+error[invalid-import]: `bump` in `counter.py` gives `total` another value, and CPython keeps the one of this import here
+ --> main.py:2:1
+  |
+2 | from counter import bump, label, total
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: import the module, and read `counter.total` where it is used
+
+error[unsupported-syntax]: `label` is imported, and CPython would give this file a `label` of its own here
+ --> main.py:4:1
+  |
+4 | label += "!"
+  | ^^^^^^^^^^^^
+  = help: assign the result to a name of this file
+
+error[unsupported-syntax]: only a function of `counter.py` can give `total` another value
+ --> main.py:8:5
+  |
+8 |     counter.total = 0
+  |     ^^^^^^^^^^^^^
+  = help: write one there that declares `global total`, and call it here
+
+3 errors

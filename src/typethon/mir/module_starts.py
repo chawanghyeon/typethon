@@ -19,7 +19,11 @@ def grouped(bundle: Bundle, body: list[ast.stmt]) -> dict[Start, list[ast.stmt]]
 
 def split_start(prog: Program, broken: set[ast.AST]) -> None:
     whole, bundle = prog.funcs.get(INIT), prog.bundle
-    if whole is None or whole.node in broken or not bundle.several:
+    if whole is None or whole.node in broken:
+        return
+    if bundle.idle:
+        whole.node.body = [node for node in whole.node.body if bundle.tagged(node) not in bundle.idle]
+    if not bundle.several:
         return
     shared = {name for name, var in whole.vars.items() if var.kind is Kind.GLOBAL}
     made: dict[str, Func] = {}

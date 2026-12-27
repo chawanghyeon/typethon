@@ -66,6 +66,7 @@ class Defaults:
         self.protocols = {node.name for node in classes if based_on(node, PROTOCOL)}
         self.new_types = named_by("NewType", tree)
         self.type_vars = named_by("TypeVar", tree)
+        self.rebound = {name for n in walk(tree) if isinstance(n, ast.Global) for name in n.names}
 
     def note(self, node: ast.stmt) -> None:
         value = assigned_value(node)
@@ -80,6 +81,8 @@ class Defaults:
         return isinstance(e, WORKED_OUT) or named(e, self.values) or any(map(self.works_out, children(e)))
 
     def stays(self, default: ast.expr, annotation: ast.expr | None) -> bool:
+        if not self.rebound.isdisjoint(read_names(default)):
+            return False
         untyped = isinstance(default, ast.Lambda) and annotation is None
         as_written = isinstance(default, ast.Name) or empty_table(default) or gives_stream(default) or untyped
         return as_written or not self.works_out(default) or not self.scoped.isdisjoint(read_names(default))

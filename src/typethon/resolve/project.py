@@ -25,7 +25,7 @@ from typethon.diagnostics.errors import (
     reworded,
     syntax_span,
 )
-from typethon.middle.bundle import Bundle, ModuleFile, folders_above, unlisted_help
+from typethon.middle.bundle import Bundle, ModuleFile, folders_above, reached, unlisted_help
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
@@ -37,6 +37,7 @@ from typethon.resolve.package_reads import Location, PackageReads, key_of, packa
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile
+from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_names
 from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.declarations import definition_names, functions_by_name
 from typethon.syntax.import_forms import module_reads
@@ -205,6 +206,7 @@ class Loader:
         self.guard: tuple[Unit, ast.stmt] | None = None
         self.joining = len(origin.listed) > 1
         self.left = set[str]()
+        self.calling = False
 
     def listing(self, folder: Path) -> set[str]:
         if folder not in self.listings:
@@ -395,6 +397,7 @@ class Loader:
         self.track(unit)
 
     def track(self, unit: Unit) -> None:
+        unit.rebound = rebound_names(unit.tree)
         tagged(unit.tree, unit.file)
         self.errors.tops[unit.file] = file_top(unit.tree, unit.text, os.path.abspath(unit.label), unit.key)
 
@@ -603,6 +606,8 @@ class Loader:
             return
         if bound is None or (bound.typing_only and not typing):
             raise self.missing(module, i.name, i.statement)
+        if not (typing or self.calling):
+            unit.taken.append((i.statement, bound))
         self.bind(unit, i.path, bound, i.statement, typing)
 
     def submodule(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> Binding | None:
@@ -627,6 +632,7 @@ class Loader:
             self.take(unit, module, Imported(node, ast.alias(name)), typing)
 
     def finish_imports(self) -> None:
+        self.calling = True
         while self.late_imports or self.typing_imports:
             typing = not self.late_imports
             unit, node = (self.typing_imports if typing else self.late_imports).pop(0)
@@ -657,6 +663,8 @@ class Loader:
             lambda: self.module_uses(unit),
             lambda: self.generators(unit),
             lambda: self.runs_once(unit),
+            *(partial(keep_import, unit, node, bound, self.units) for node, bound in unit.taken),
+            *(partial(keep_as_imported, unit, node, self.units) for node in unit.tree.body),
         ]
         if unit.root:
             required = self.executable and not self.serves
@@ -738,7 +746,7 @@ class Loader:
     def exported(self, root: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
         return [made for unit in self.shown(root) for made in self.exports_statement(unit, internal)]
 
-    def bundle(self, internal: dict[tuple[str, str], str]) -> Bundle:
+    def bundle(self, root: Unit, internal: dict[tuple[str, str], str]) -> Bundle:
         before = 1 + len(self.hoisted)
 
         def file(unit: Unit) -> ModuleFile:
@@ -749,7 +757,11 @@ class Loader:
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}
         nodes = {new: self.units[key].nodes[name] for (key, name), new in internal.items()}
-        return Bundle(files, homes, nodes, bool(self.origin.listed))
+        run = set(reached([unit.key for unit in self.shown(root)], self.edges))
+        return Bundle(files, homes, nodes, bool(self.origin.listed), idle=frozenset(self.units.keys() - run))
+
+    def edges(self, key: str) -> list[str]:
+        return [*(k for k in folders_above(key) if k in self.units), *(name for _, name in self.units[key].imports)]
 
     def rename(self, renamers: dict[str, Renamer], items: list[tuple[Unit, ast.stmt]]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
@@ -781,7 +793,7 @@ class Loader:
             for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
-        return Joined(ast.Module(statements, []), renames, unlisted, self.bundle(internal))
+        return Joined(ast.Module(statements, []), renames, unlisted, self.bundle(root, internal))
 
     def run(self, root: Unit) -> Joined:
         self.track(root)

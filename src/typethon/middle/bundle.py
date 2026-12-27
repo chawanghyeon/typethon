@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 Start = tuple[str, int]
@@ -30,12 +31,23 @@ def folders_above(name: str) -> list[str]:
     return [".".join(parts[:k]) for k in range(1, len(parts))]
 
 
+def reached(start: list[str], edges: Callable[[str], Iterable[str]]) -> list[str]:
+    found, waiting = list[str](), list(start)
+    while waiting:
+        at = waiting.pop(0)
+        if at not in found:
+            found.append(at)
+            waiting += edges(at)
+    return found
+
+
 @dataclass
 class Bundle:
     files: dict[str, ModuleFile] = field(default_factory=dict)
     homes: dict[str, str] = field(default_factory=dict)
     nodes: dict[str, ast.stmt] = field(default_factory=dict)
     strict: bool = False
+    idle: frozenset[str] = frozenset()
     starts: dict[str, Start] = field(default_factory=dict)
     given: dict[str, set[str]] = field(default_factory=dict)
 
@@ -58,14 +70,7 @@ class Bundle:
         return [folder for folder in folders_above(name) if folder in self.files]
 
     def reached(self, start: list[str]) -> list[str]:
-        found: list[str] = []
-        waiting = list(start)
-        while waiting:
-            at = waiting.pop(0)
-            if at not in found:
-                found.append(at)
-                waiting += [key for _, key in self.files[at].imports]
-        return found
+        return reached(start, lambda name: [key for _, key in self.files[name].imports])
 
     @property
     def cyclic(self) -> bool:
