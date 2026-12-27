@@ -491,7 +491,13 @@ class Loader:
         for i in imported_by(node):
             if self.is_project(i.module):
                 module = self.imported_module(unit, i.module, node, typing)
-                self.bind(unit, i.local, Binding(module.key if i.aliased else i.local), node, typing)
+                bound = self.member(module) if i.aliased else Binding(i.local)
+                self.bind(unit, i.local, bound, node, typing)
+
+    def member(self, module: Unit) -> Binding:
+        parent, _, leaf = module.key.rpartition(".")
+        held = self.units[parent].namespace.get(leaf) if parent in self.units else None
+        return Binding(module.key) if held is None or held.typing_only else held
 
     def hoist(self, unit: Unit, node: ast.Import | ast.ImportFrom) -> None:
         unit.imported.update(a.name for a in node.names)
