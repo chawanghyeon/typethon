@@ -115,7 +115,7 @@ def operands_narrowing(cx: FnCtxt, test: ast.BoolOp) -> tuple[Narrowed, Narrowed
 def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
     found = optional_path(cx, test)
     if found is not None:
-        return {found[0]: found[1].inner}, absent_path(cx, test) if always_true(cx, found[1].inner) else {}
+        return present_path(cx, test), absent_path(cx, test) if always_true(cx, found[1].inner) else {}
     rewrite = cx.truths.get(test)
     if rewrite is not None and rewrite.negate and rewrite.call in cx.instance_tests:
         is_false_member, otherwise = cx.instance_tests[rewrite.call]
@@ -173,7 +173,7 @@ def present_when_equal(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Nar
     path = optional_path(cx, left)
     if path is None or cx.types.get(right) != path[1].inner or not immutable(path[1].inner):
         return None
-    return {path[0]: path[1].inner}, {}
+    return present_path(cx, left), {}
 
 
 def literal_narrowing(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Narrowed, Narrowed]:
