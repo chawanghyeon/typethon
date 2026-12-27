@@ -1,0 +1,7 @@
+error[unbound-variable]: `found` is used before it is assigned
+ --> unassigned_or_none.py:4:12
+  |
+4 |     return found
+  |            ^^^^^
+
+1 error

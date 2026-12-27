@@ -11,6 +11,7 @@ from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, r
 from typethon.mir.sharing import SharedValues
 from typethon.mir.stoppers import stoppers_named
 from typethon.mir.summaries import Summaries
+from typethon.mir.unassigned import none_first
 from typethon.mir.variants import VariantChecker
 
 
@@ -125,7 +126,7 @@ def check_forms(forms: list[BodyForm], summaries: Summaries, prog: Program, erro
             continue
         checker = BodyChecker(form, summaries)
         ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, summaries))
-        with errors.within(None, notes.get(body.name)), ending:
+        with errors.within(None, notes.get(body.name)), none_first(body, prog, errors), ending:
             checker.run()
         if body.name in prog.generic.written and errors.mark() != mark:
             failed.add(body.span)

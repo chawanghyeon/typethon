@@ -3,5 +3,6 @@ error[unbound-variable]: `c` is used before it is assigned
   |
 6 |     print(c)
   |           ^
+  = help: start `c` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
 
 1 error

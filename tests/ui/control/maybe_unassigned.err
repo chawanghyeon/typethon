@@ -3,5 +3,6 @@ error[unbound-variable]: `y` is used before it is assigned
    |
 20 |     print(y)
    |           ^
+   = help: start `y` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
 
 1 error

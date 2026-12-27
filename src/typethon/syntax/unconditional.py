@@ -6,12 +6,25 @@ from typethon.syntax.call_effects import Effects
 from typethon.syntax.calls import steps_of
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.names import untaken
-from typethon.syntax.rebinding import Position, end, function_path, path_to, start, statement_at, taken_names
-from typethon.syntax.scopes import Comprehension
+from typethon.syntax.rebinding import (
+    Position,
+    Step,
+    blocks,
+    end,
+    function_path,
+    held_elsewhere,
+    mentions,
+    path_to,
+    start,
+    statement_at,
+    taken_names,
+)
+from typethon.syntax.scopes import Comprehension, binder_name
 from typethon.syntax.statements import assigned_targets
 from typethon.syntax.walk import children, walk
 
 STATEMENTS = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return, ast.If, ast.For, ast.Raise, ast.With)
+Placed = tuple[ast.stmt, str]
 
 
 def in_order(node: ast.AST) -> list[ast.AST]:
@@ -65,12 +78,15 @@ def changed_first(tree: ast.Module, e: ast.expr) -> bool:
     return Effects(tree, inner[0].parent if inner else tree).may_change(steps_before(path[-1].stmt, e), e)
 
 
-def held_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
+def indent_of(source: str, held: ast.stmt) -> str:
+    return source_lines(source)[held.lineno - 1].encode()[: held.col_offset].decode()
+
+
+def held_before(source: str, e: ast.expr) -> Placed | None:
     held = statement_at(source, start(e))
     if not isinstance(held, STATEMENTS) or not reads_always(held, (start(e), end(e))):
         return None
-    line = source_lines(source)[held.lineno - 1]
-    before = line.encode()[: held.col_offset].decode()
+    line, before = source_lines(source)[held.lineno - 1], indent_of(source, held)
     chained = isinstance(held, ast.If) and line[len(before) :].startswith("elif")
     return None if before.strip() or chained else (held, before)
 
@@ -81,7 +97,7 @@ def is_asserted(tree: ast.Module, e: ast.expr, line: str) -> bool:
     return isinstance(above, ast.Assert) and tree_text(above) == line
 
 
-def asserted_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
+def asserted_before(source: str, e: ast.expr) -> Placed | None:
     found = held_before(source, e) if dotted_name(e) is not None else None
     tree, line = ast.parse(source), f"assert {tree_text(e)} is not None"
     if found is None or is_asserted(tree, e, line) or changed_first(tree, e):
@@ -103,3 +119,26 @@ def named_before(source: str, e: ast.expr) -> tuple[ast.stmt, str, str] | None:
     name = untaken("found", taken_names(tree, path[0].parent if path else tree))
     given = f"{indent}{name} = {ast.get_source_segment(source, e)}\n"
     return held, name, f"{given}{indent}assert {name} is not None\n"
+
+
+def assigned_plainly(function: ast.AST, name: str, place: Position) -> bool:
+    stores = [n for n in mentions(function, name) if not isinstance(n.ctx, ast.Load)]
+    given = {s.targets[0] for s in walk(function) if isinstance(s, ast.Assign) and len(s.targets) == 1}
+    if held_elsewhere(function, [], name) or any(binder_name(n) == name for n in walk(function)):
+        return False
+    return given.issuperset(stores) and any(start(n) < place for n in stores)
+
+
+def first_mention(path: list[Step], name: str) -> ast.stmt | None:
+    first = next((s for s in path[0].block[: path[0].index + 1] if mentions(s, name)), None)
+    return None if first is None or not any(blocks(first)) else first
+
+
+def started_as_none(source: str, place: Position, name: str) -> tuple[Placed, Placed] | None:
+    path = function_path(ast.parse(source), place)
+    first = first_mention(path, name) if path else None
+    if first is None or not assigned_plainly(path[0].parent, name, place):
+        return None
+    read = next((n for n in mentions(path[-1].stmt, name) if start(n) == place), None)
+    checked = None if read is None else asserted_before(source, read)
+    return None if checked is None else ((first, indent_of(source, first)), checked)

@@ -1,0 +1,36 @@
+error[missing-annotation]: field `self.text` needs a type annotation
+ --> assigned_on_some_paths.py:3:9
+  |
+3 |         self.text = text
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[unbound-variable]: `reply` is used before it is assigned
+  --> assigned_on_some_paths.py:23:32
+   |
+23 |         print("not a number:", reply.text)
+   |                                ^^^^^^^^^^
+   = help: start `reply` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
+
+error[unbound-variable]: `reply` is used before it is assigned
+  --> assigned_on_some_paths.py:32:12
+   |
+32 |     return reply.text
+   |            ^^^^^^^^^^
+   = help: start `reply` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
+
+error[unbound-variable]: `data` is used before it is assigned
+  --> assigned_on_some_paths.py:40:5
+   |
+40 |     data.append(9)
+   |     ^^^^
+   = help: start `data` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
+
+error[unbound-variable]: `odd` is used before it is assigned
+  --> assigned_on_some_paths.py:48:18
+   |
+48 |         print(x, odd)
+   |                  ^^^
+   = help: start `odd` as None and check it here: the program stops here when no path has assigned it (unsafe fix)
+
+5 errors

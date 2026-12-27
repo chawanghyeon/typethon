@@ -1,0 +1,16 @@
+def f(s: str) -> None:
+    c: str | None = None
+    try:
+        c = s[0]
+    except IndexError:
+        print("none")
+    assert c is not None
+    print(c)
+
+
+def main() -> None:
+    f("")
+
+
+if __name__ == "__main__":
+    main()

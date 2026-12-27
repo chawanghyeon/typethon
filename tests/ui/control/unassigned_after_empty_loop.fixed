@@ -1,0 +1,11 @@
+def main() -> None:
+    xs: list[int] = []
+    y: int | None = None
+    for x in xs:
+        y = x
+    assert y is not None
+    print(y)
+
+
+if __name__ == "__main__":
+    main()

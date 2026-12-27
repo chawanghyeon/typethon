@@ -211,7 +211,7 @@ def import_edits(files: list[int | None], needs: Sequence[tuple[str, str]], tops
 
 def spelled(edit: Edit, needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> Edit:
     top = top_of(tops, edit.span.file)
-    names = {name: top.spelling(module, name) or name for module, name in needs}
+    names = {name or module: top.spelling(module, name) or name or module for module, name in needs}
     return replace(edit, content=PLAIN_WORD.sub(lambda m: names.get(m.group(), m.group()), edit.content))
 
 

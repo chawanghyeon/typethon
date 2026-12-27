@@ -809,6 +809,7 @@ layers = [
     "check_bodies",
     "held_values",
     "module_changes",
+    "unassigned",
     "borrowck",
     "reaching_loans",
     "moves",
