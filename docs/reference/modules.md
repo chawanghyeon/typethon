@@ -106,6 +106,11 @@ build-backend = "typethon.backend"
 modules = ["src/myproj/fast.py"]
 ```
 
+A wheel is for one version of CPython, so a project publishes one for each version it supports, as `cibuildwheel` builds them. There is no wheel for all versions
+(`abi3`), because the compiled module holds what differs between versions: the messages of exceptions, the Unicode tables and the order of a `set` are those of the
+CPython that built it. A free-threaded CPython turns its GIL on again when it imports the module and says so in a `RuntimeWarning`, as it does for every module that does
+not declare that it runs without one.
+
 `requires` also says which version of the compiler the package needs, as `rust-version` does in Cargo: with `typethon>=0.2`, `uv build` and
 `pip install` get that version or stop with `Because only typethon==0.1.0 is available and you require typethon>=0.2`. `typethon --version` prints the
 one you have.
