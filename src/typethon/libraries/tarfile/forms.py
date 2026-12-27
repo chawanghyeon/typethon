@@ -2,11 +2,12 @@ import ast
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.zipfile.forms import WITHOUT_WITH, ArchiveForms, gives_buffer, option
+from typethon.middle.types import CATCH_ALL
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import has_keyword
 from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.import_forms import reads_member, rewrites_module
-from typethon.syntax.new_nodes import part_of
+from typethon.syntax.new_nodes import called_method, loaded, part_of
 
 MODULE = "tarfile"
 OPEN, ARCHIVE, TESTER = "open", "TarFile", "is_tarfile"
@@ -70,8 +71,16 @@ class TarForms(ArchiveForms):
         if not isinstance(buffer, ast.Name) or not mode.startswith(WRITING) or refusal(mode) is not None:
             return
         self.check_unused(node, buffer.id)
-        node.body = [self.stored(node, owner, archive.id, buffer)]
+        kept = self.stored(node, owner, archive.id, buffer)
+        kept.handlers = [self.unfinished(node, archive.id)]
+        node.body = [kept]
         item.context_expr = self.of_buffer(call, owner, buffer)
+
+    def unfinished(self, node: ast.With, archive: str) -> ast.ExceptHandler:
+        ended = placed(ast.Constant(False), node)
+        stop = placed(ast.Expr(called_method(loaded(archive, node), "$finish", [ended], node)), node)
+        again = placed(ast.Raise(None, None), node)
+        return placed(ast.ExceptHandler(loaded(CATCH_ALL, node), None, [stop, again]), node)
 
     def of_buffer(self, call: ast.Call, owner: ast.expr, buffer: ast.expr) -> ast.Call:
         drop_buffer(call)
