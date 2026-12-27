@@ -656,6 +656,14 @@ static void tt_iteration_raised(const char *message) {
     tt_drop_exception(&raised);
 }
 
+static void tt_throw_passed(const tt_exception *thrown) {
+    const tt_exception *cause = tt_raised.cause;
+    if (!tt_unwinding || tt_raised.error != TT_RUNTIME_ERROR || thrown->error != TT_STOP_ITERATION) return;
+    if (!cause || cause->error != thrown->error || cause->serial != thrown->serial) return;
+    tt_drop_raised();
+    tt_reraise(thrown);
+}
+
 #define TT_EXIT_IGNORED "generator ignored GeneratorExit"
 
 static void tt_exit_ignored(const char *message) {

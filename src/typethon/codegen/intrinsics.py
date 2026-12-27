@@ -192,7 +192,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.DECODE_NAMED: "tt_bytes_decode_named({0}, {1}, {2}, {line})",
     Intrinsic.BYTES_HEX: "tt_bytes_hex({0})",
     Intrinsic.FROMHEX: "tt_bytes_fromhex({0}, {line})",
-    Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true), "
+    Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true), tt_throw_passed({1}), "
     'tt_exit_ignored("generator didn\'t stop after throw()"))',
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
     Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
