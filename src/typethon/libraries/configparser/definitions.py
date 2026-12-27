@@ -13,6 +13,7 @@ UNSET: Final = "\x00typethon-unset"
 UNSET_INT: Final = -9223372036854775807
 UNSET_FLOAT: Final = -1.7976931348623157e308
 SEPARATOR: Final = "\x00"
+NAME_TRIED: Final = " A-b_C d.E\xdf "
 
 
 class Error(Exception):
@@ -126,11 +127,25 @@ class MissingSectionHeaderError(ParsingError):
 
 
 class Expansion:
-    def __init__(self, option: str, section: str, rawval: str, values: own[dict[str, str]]) -> None:
+    def __init__(
+        self, option: str, section: str, rawval: str, values: own[dict[str, str]], spelled: own[dict[str, str]]
+    ) -> None:
         self.option: str = option
         self.section: str = section
         self.rawval: str = rawval
         self.values: dict[str, str] = values
+        self.spelled: dict[str, str] = spelled
+
+
+def references(text: str) -> list[str]:
+    out: list[str] = []
+    i = text.find("%(")
+    while i >= 0:
+        close = text.find(")", i + 2)
+        if close > i + 2:
+            out.append(text[i + 2 : close])
+        i = text.find("%(", i + 1)
+    return out
 
 
 def reference_end(rest: str) -> int:
@@ -150,7 +165,7 @@ def interpolate_percent(ex: Expansion, accum: inout[list[str]], rest: str, depth
     end = reference_end(rest)
     if end < 0:
         raise InterpolationSyntaxError(ex.option, ex.section, f"bad interpolation variable reference {rest!r}")
-    var = rest[2 : end - 2].lower()
+    var = ex.spelled.get(rest[2 : end - 2], "")
     if var not in ex.values:
         raise InterpolationMissingOptionError(ex.option, ex.section, ex.rawval, var)
     value = ex.values[var]
@@ -176,8 +191,10 @@ def interpolate_some(ex: Expansion, accum: inout[list[str]], text: str, depth: i
         rest = interpolate_percent(ex, accum, rest, depth)
 
 
-def expand_value(section: str, option: str, text: str, raw: str, values: dict[str, str]) -> str:
-    ex = Expansion(option, section, raw, values.copy())
+def expand_value(  # noqa: PLR0913
+    section: str, option: str, text: str, raw: str, values: dict[str, str], spelled: dict[str, str]
+) -> str:
+    ex = Expansion(option, section, raw, values.copy(), spelled.copy())
     out: list[str] = []
     interpolate_some(ex, out, text, 1)
     return "".join(out)
@@ -289,13 +306,31 @@ class Reading:
 
 
 class SectionProxy:
-    def __init__(
-        self, *, ttw__name: str, ttw__names: own[list[str]], ttw__raw: own[dict[str, str]], ttw__cooked: bool
+    def __init__(  # noqa: PLR0913
+        self,
+        *,
+        ttw__name: str,
+        ttw__names: own[list[str]],
+        ttw__raw: own[dict[str, str]],
+        ttw__cooked: bool,
+        ttw__spelled: own[dict[str, str]],
+        ttw__tried: str,
     ) -> None:
         self.name: str = ttw__name
         self.ttw__names: list[str] = ttw__names
         self.ttw__raw: dict[str, str] = ttw__raw
         self.ttw__cooked: bool = ttw__cooked
+        self.ttw__spelled: dict[str, str] = ttw__spelled
+        self.ttw__tried: str = ttw__tried
+
+    def ttw__key(self, option: str) -> str:
+        if self.ttw__tried == NAME_TRIED or option in self.ttw__raw:
+            return option
+        if self.ttw__tried == NAME_TRIED.lower():
+            return option.lower()
+        raise NotImplementedError(
+            "a section finds a name that `optionxform` keeps or lowers; write `cfg.get(section, option)`"
+        )
 
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
@@ -304,7 +339,7 @@ class SectionProxy:
         return found
 
     def __contains__(self, key: str) -> bool:
-        return key.lower() in self.ttw__raw
+        return self.ttw__key(key) in self.ttw__raw
 
     def __len__(self) -> int:
         return len(self.ttw__names)
@@ -314,13 +349,13 @@ class SectionProxy:
             yield key
 
     def get(self, option: str, fallback: str | None = None, *, raw: bool = False) -> str | None:
-        key = option.lower()
+        key = self.ttw__key(option)
         if key not in self.ttw__raw:
             return fallback
         text = self.ttw__raw[key]
         if raw or not self.ttw__cooked:
             return text
-        return expand_value(self.name, key, text, text, self.ttw__raw)
+        return expand_value(self.name, key, text, text, self.ttw__raw, self.ttw__spelled)
 
     def getint(self, option: str, fallback: int | None = None, *, raw: bool = False) -> int | None:
         text = self.get(option, None, raw=raw)
@@ -382,7 +417,7 @@ class RawConfigParser:
             self.ttw__inline = list(inline_comment_prefixes)
         if defaults is not None:
             for key in defaults:
-                self.ttw__base[key.lower()] = defaults[key]
+                self.ttw__base[self.optionxform(key)] = defaults[key]
 
     def ttw__cooked(self) -> bool:
         return False
@@ -427,6 +462,13 @@ class RawConfigParser:
                 merged[self.optionxform(key)] = vars[key]
         return merged
 
+    def ttw__spelled(self, values: dict[str, str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for key in values:
+            for name in references(values[key]):
+                out[name] = self.optionxform(name)
+        return out
+
     def ttw__raw_of(self, section: str, option: str, fallback: str) -> str:
         if section in self.ttw__data and option in self.ttw__data[section]:
             return self.ttw__data[section][option]
@@ -450,7 +492,7 @@ class RawConfigParser:
         text = values[key]
         if raw or not self.ttw__cooked():
             return text
-        return expand_value(section, key, text, self.ttw__raw_of(section, key, text), values)
+        return expand_value(section, key, text, self.ttw__raw_of(section, key, text), values, self.ttw__spelled(values))
 
     def getint(
         self,
@@ -516,11 +558,12 @@ class RawConfigParser:
         if vars is not None:
             for key in vars:
                 merged[self.optionxform(key)] = vars[key]
+        spelled = self.ttw__spelled(merged)
         out: list[tuple[str, str]] = []
         for key in keys:
             text = merged[key]
             if not raw and self.ttw__cooked():
-                text = expand_value(section, key, text, self.ttw__raw_of(section, key, text), merged)
+                text = expand_value(section, key, text, self.ttw__raw_of(section, key, text), merged, spelled)
             out.append((key, text))
         return out
 
@@ -572,8 +615,16 @@ class RawConfigParser:
         names = list(self.ttw__base)
         if name != self.default_section:
             names = self.options(name)
+        raw = self.ttw__unified(name, None)
+        spelled = self.ttw__spelled(raw)
+        tried = self.optionxform(NAME_TRIED)
         return SectionProxy(
-            ttw__name=name, ttw__names=names, ttw__raw=self.ttw__unified(name, None), ttw__cooked=self.ttw__cooked()
+            ttw__name=name,
+            ttw__names=names,
+            ttw__raw=raw,
+            ttw__cooked=self.ttw__cooked(),
+            ttw__spelled=spelled,
+            ttw__tried=tried,
         )
 
     def __getitem__(self, key: str) -> SectionProxy:
