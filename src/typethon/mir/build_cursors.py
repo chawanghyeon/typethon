@@ -5,7 +5,7 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import ForLoop, Intrinsic, LoopKind
-from typethon.middle.types import BOOL, INT, Kind, SetT
+from typethon.middle.types import BOOL, INT, IterT, Kind, SetT
 from typethon.mir.body import (
     Assign,
     BinaryOp,
@@ -38,7 +38,7 @@ from typethon.mir.build_loops import (
     single_loop,
 )
 from typethon.mir.build_places import value_of, var_place, variable
-from typethon.mir.build_scopes import end_statement
+from typethon.mir.build_scopes import end_statement, released
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.calls import call_args
 
@@ -211,6 +211,19 @@ def enumerate_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
     cursor_loop(b, s, cursors, loop.strict, count)
 
 
+def last_first(cursors: list[Cursor]) -> list[Local]:
+    return [local for cursor in reversed(cursors) for local in cursor.owned]
+
+
+def sources_ended(b: BodyBuilder, s: ast.For, cursors: list[Cursor], failed: Local | None) -> None:
+    cursors[-1].ended()
+    if failed is not None:
+        match_lengths(b, s, cursors, failed)
+    if s.orelse:
+        for local in released(b, [i for i in last_first(cursors) if isinstance(b.locals[i].ty, IterT)]):
+            b.drop_owned(local, span_of(s))
+
+
 def cursor_loop(
     b: BodyBuilder, s: ast.For, bound: list[tuple[Cursor, ast.Name]], strict: bool, before: Callable[[], None]
 ) -> None:
@@ -229,14 +242,10 @@ def cursor_loop(
         for cursor, name in bound:
             cursor.bind(name)
 
-    def finish() -> None:
-        cursors[-1].ended()
-        if failed is not None:
-            match_lengths(b, s, cursors, failed)
-
+    finish = partial(sources_ended, b, s, cursors, failed)
     head = LoopHead(Copy(Place(more)), header, None, missed, finish)
     run = partial(loop_body, b, s, head, enter)
-    owning_loop(b, s, run, lambda: [local for cursor in cursors for local in cursor.owned])
+    owning_loop(b, s, run, partial(last_first, cursors))
 
 
 def missed_at(b: BodyBuilder, cursor: Cursor, k: int, failed: Local | None, where: Span) -> BlockId:
