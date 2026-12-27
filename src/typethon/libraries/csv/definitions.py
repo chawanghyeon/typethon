@@ -11,10 +11,19 @@ QUOTE_MINIMAL = 0
 QUOTE_ALL = 1
 QUOTE_NONNUMERIC = 2
 QUOTE_NONE = 3
+UNSET = -9223372036854775807
+FIELD_LIMIT: list[int] = [131072]
 
 
 class Error(Exception):
     pass
+
+
+def field_size_limit(new_limit: int = UNSET) -> int:
+    old = FIELD_LIMIT[0]
+    if new_limit != UNSET:
+        FIELD_LIMIT[0] = new_limit
+    return old
 
 
 class Dialect:
@@ -61,7 +70,18 @@ class Rows:
         self.bad: dict[int, str] = {}
         self.count: int = 0
         self.held: list[str] = []
+        self.size: int = 0
         self.inside: bool = False
+
+    def hold(self: inout[Self], piece: str) -> None:
+        self.held.append(piece)
+        self.size += len(piece)
+
+    def over(self: inout[Self]) -> bool:
+        if self.size <= FIELD_LIMIT[0]:
+            return False
+        self.refuse(f"field larger than field limit ({FIELD_LIMIT[0]})")
+        return True
 
     def quoted(self: inout[Self], line: str, start: int) -> int:
         n = len(line)
@@ -71,31 +91,39 @@ class Rows:
             if line[i] != self.dialect.quotechar:
                 i += 1
             elif self.dialect.doublequote and i + 1 < n and line[i + 1] == self.dialect.quotechar:
-                self.held.append(line[mark : i + 1])
+                self.hold(line[mark : i + 1])
                 i += 2
                 mark = i
             else:
-                end = stop(line, i + 1, self.dialect)
-                if self.dialect.strict and self.dialect.doublequote and end > i + 1:
-                    reason = f"'{self.dialect.delimiter}' expected after '{self.dialect.quotechar}'"
-                    self.refuse(reason)
-                    return -1
-                self.held.append(line[mark:i])
-                self.held.append(line[i + 1 : end])
-                self.close()
-                return end
-        self.held.append(line[mark:n])
-        self.inside = True
+                self.hold(line[mark:i])
+                return self.after_quote(line, i + 1)
+        self.hold(line[mark:n])
+        self.inside = not self.over()
         return -1
+
+    def after_quote(self: inout[Self], line: str, start: int) -> int:
+        if self.over():
+            return -1
+        end = stop(line, start, self.dialect)
+        if self.dialect.strict and self.dialect.doublequote and end > start:
+            self.refuse(f"'{self.dialect.delimiter}' expected after '{self.dialect.quotechar}'")
+            return -1
+        self.hold(line[start:end])
+        if self.over():
+            return -1
+        self.close()
+        return end
 
     def refuse(self: inout[Self], reason: str) -> None:
         self.bad[len(self.rows) - 1] = reason
         self.held = []
+        self.size = 0
         self.inside = False
 
     def close(self: inout[Self]) -> None:
         self.rows[-1].append("".join(self.held))
         self.held = []
+        self.size = 0
         self.inside = False
 
     def field(self: inout[Self], line: str, start: int) -> int:
@@ -105,6 +133,10 @@ class Rows:
         if i < len(line) and line[i] == self.dialect.quotechar and self.dialect.quoting != QUOTE_NONE:
             return self.quoted(line, i + 1)
         end = stop(line, i, self.dialect)
+        self.size = end - i
+        if self.over():
+            return -1
+        self.size = 0
         self.rows[-1].append(line[i:end])
         return end
 
@@ -388,6 +420,7 @@ __all__ = [
     "DictReader",
     "DictWriter",
     "Error",
+    "field_size_limit",
     "reader",
     "reader__numbered",
     "writer",

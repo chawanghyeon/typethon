@@ -31,6 +31,7 @@ CSV_NAMES = {
     *READERS,
     *WRITERS,
     "Error",
+    "field_size_limit",
     "QUOTE_MINIMAL",
     "QUOTE_ALL",
     "QUOTE_NONNUMERIC",
