@@ -14,6 +14,7 @@ from typethon.middle.types import (
     INT_MAX,
     NONE,
     ClassT,
+    DictT,
     EnumT,
     IterT,
     Kind,
@@ -62,14 +63,58 @@ from typethon.mir.build_places import (
     type_of,
     value_of,
     viewing,
+    work_out_first,
 )
 from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.astutil import stands_for
 from typethon.syntax.calls import call_args
 from typethon.syntax.expressions import impure, named
 
 
 def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:
     return BinaryOp(op, Copy(tested.project(Field("tag"))), Constant(member, INT), line)
+
+
+ORDERING = (Intrinsic.SORT_BY, Intrinsic.SORTED, Intrinsic.SORTED_BY)
+STARTING = ("range", "enumerate", "zip", "reversed")
+VIEWS = ("keys", "values", "items")
+
+
+def only_starts(b: BodyBuilder, e: ast.expr) -> bool:
+    if not isinstance(e, ast.Call):
+        return not impure(e)
+    viewed = [e.func.value] if isinstance(e.func, ast.Attribute) else []
+    view = isinstance(e.func, ast.Attribute) and e.func.attr in VIEWS
+    over_dict = view and isinstance(b.prog.types.get(viewed[0]), DictT)
+    starts = named(e.func, STARTING) or isinstance(b.prog.types.get(e), IterT) or over_dict
+    return starts and all(only_starts(b, part) for part in [*viewed, *call_args(e)])
+
+
+def drawn_late(b: BodyBuilder, source: ast.expr) -> bool:
+    written = stands_for(source)
+    if not isinstance(source, ast.ListComp | ast.GeneratorExp) or isinstance(written, ast.ListComp):
+        return False
+    listed = isinstance(written, ast.Call) and named(written.func, ("list",))
+    return not listed and only_starts(b, source.generators[0].iter)
+
+
+def order_given(b: BodyBuilder, e: ast.Call) -> ast.expr | None:
+    reverse = b.prog.arguments[e][-1] if b.prog.calls[e] in ORDERING else None
+    return None if isinstance(reverse, ast.Constant) else reverse
+
+
+def before_items(b: BodyBuilder, e: ast.Call) -> None:
+    keyed, reverse = b.prog.keyed.get(e), order_given(b, e)
+    hidden = None if keyed is None else keyed.hidden
+    sources = [hidden[1]] if hidden is not None else e.args
+    late = any(drawn_late(b, source) for source in sources)
+    if reverse is not None and late:
+        work_out_first(b, reverse)
+    if hidden is not None:
+        hide(b, *hidden)
+    hold_twins(b, e)
+    if reverse is not None and keyed is not None and not late:
+        work_out_first(b, reverse)
 
 
 def into_Call(b: BodyBuilder, e: ast.Call, dest: Place) -> None:
@@ -92,10 +137,7 @@ def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     if target is Intrinsic.JOIN and isinstance(e.args[0], ast.GeneratorExp):
         join_items(b, e, dest)
         return
-    keyed = b.prog.keyed.get(e)
-    if keyed is not None and keyed.hidden is not None:
-        hide(b, *keyed.hidden)
-    hold_twins(b, e)
+    before_items(b, e)
     if target is Intrinsic.SORTED_BY and e in b.prog.lent_items:
         viewing(b, dest)
     if built_apart(b, e, target, dest):

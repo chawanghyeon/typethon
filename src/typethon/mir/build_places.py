@@ -719,6 +719,11 @@ def forget(b: BodyBuilder, same: Iterable[ast.expr]) -> None:
         b.given.pop(e, None)
 
 
+def work_out_first(b: BodyBuilder, e: ast.expr) -> None:
+    forget(b, [e])
+    b.given[e] = worked_out(b, e)
+
+
 def settle(b: BodyBuilder, target: ast.expr, value: ast.expr, once: Once) -> None:
     forget(b, [value, *(e for same in (*once.objects, *once.keys) for e in same)])
     guard = guard_of(b, owner_of(target), value)
