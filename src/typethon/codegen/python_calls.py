@@ -10,6 +10,7 @@ from typethon.codegen.exports import (
     holds_changing,
     mirrored,
     outside_name,
+    plain_value,
     twin_of,
 )
 from typethon.codegen.intrinsics import c_string, constant, number_constant
@@ -18,7 +19,7 @@ from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
-from typethon.middle.special import RETURNS_SELF
+from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF
 from typethon.middle.types import (
     JSON_TWIN,
     JSONV,
@@ -248,6 +249,12 @@ def getter_function(func: Func) -> str:
 
 def getter_row(func: Func) -> str:
     return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, NULL, NULL}},'
+
+
+def class_constants(funcs: list[Func], type_: str) -> str:
+    held = [(f, vars(f.node)[CLASS_CONSTANT][0]) for f in funcs if CLASS_CONSTANT in vars(f.node)]
+    lines = [f"{f.name.rpartition('.')[2]} = {tree_text(plain_value(value, [f.ret]))}" for f, value in held]
+    return f" || !tt_py_class_constants({type_}, {c_string(chr(10).join(lines))[0]})" if lines else ""
 
 
 def spelled_param(p: Param) -> str:

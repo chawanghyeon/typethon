@@ -167,6 +167,7 @@ ITEMS = "__items__"
 ARGS_TEXT, ARGS_FORM = "$args_text", "$args_form"
 ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)
 ANY_ARGUMENTS = "any_arguments"
+CLASS_CONSTANT = "class_constant"
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

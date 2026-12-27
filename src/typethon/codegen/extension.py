@@ -24,6 +24,7 @@ from typethon.codegen.python_calls import (
     arguments,
     binding,
     bound_by_dict,
+    class_constants,
     getter_function,
     getter_row,
     method_row,
@@ -209,6 +210,7 @@ def types_added(prog: Program, crossing: Crossing, funcs: list[Func], shelf: She
     walked += [(f.owner or f.name, c_function(f.name)) for f in called if isinstance(f.ret, IterT)]
     iterators = [type_added(shelf.at(name), *walker_added(m), False) for name, m in walked]
     made = [records_made(prog, shelf), makers_made(prog, crossing), constants_made(prog, shelf)]
+    made += [class_constants(methods(prog, t), f"(PyObject *)tt_py_type_{mangle(t)}") for t in classes]
     return "".join([*twins, *held, *iterators, described(prog, crossing, shelf), *made])
 
 

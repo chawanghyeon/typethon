@@ -38,6 +38,43 @@ from mod import Rec, Row, rec, row, shown
 print(shown(), shown(7, (1, "y"), 2), rec(), Rec(), Rec(1, other=2), row(), Row())
 print([str(p.default) for f in (shown, Rec) for p in inspect.signature(f).parameters.values()])
 """
+CONSTANTS = """from dataclasses import dataclass
+from typing import ClassVar
+
+
+@dataclass
+class Item:
+    LIMITS = (1, 2.5, "x")
+    KIND = "item"
+    TEXT: ClassVar[str | None] = None
+    BIG: ClassVar[float] = float("inf")
+    RAW = b"z"
+    n: int = 1
+
+    def limit(self) -> float:
+        return self.LIMITS[1]
+
+
+class Sub(Item):
+    EXTRA = -1
+
+
+class Failed(Exception):
+    CODE = 7
+
+    def __init__(self, n: int) -> None:
+        super().__init__(n)
+        self.n: int = n
+
+
+def fail() -> None:
+    raise Failed(3)
+"""
+CONSTANTS_CALLER = """from mod import Failed, Item, Sub
+for held in (Item, Sub, Item(), Sub(3)):
+    print(held.LIMITS, held.KIND, held.TEXT, held.BIG, held.RAW)
+print(Sub.EXTRA, Sub(2).EXTRA, Item().limit(), Sub(1).limit(), Item(), Sub(3), Failed.CODE)
+"""
 SAME_NAMES = {
     "src/v/__init__.py": "",
     "src/v/ids.py": """from typing import NewType
@@ -77,8 +114,9 @@ print(pickle.loads(pickle.dumps(rows.row(4))), typing.get_type_hints(rows.Row)["
 """
 
 
-def test_the_default_of_a_new_type_is_its_value(tmp_path: Path) -> None:
-    got, want = both(tmp_path, NEW_TYPES, NEW_TYPES_CALLER)
+@pytest.mark.parametrize("module, caller", [(NEW_TYPES, NEW_TYPES_CALLER), (CONSTANTS, CONSTANTS_CALLER)])
+def test_defaults_and_class_constants_are_the_values_cpython_has(tmp_path: Path, module: str, caller: str) -> None:
+    got, want = both(tmp_path, module, caller)
     assert got == want
 
 

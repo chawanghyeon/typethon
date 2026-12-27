@@ -6,6 +6,7 @@ from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.outside_objects import made_of
 from typethon.codegen.python_calls import (
     called_by_name,
+    class_constants,
     getter_function,
     getter_row,
     method_row,
@@ -144,4 +145,5 @@ def extended(thrown: dict[str, ThrownClass], name: str, type_: str) -> str:
     if name not in thrown:
         return ""
     m = mangle(thrown[name].type)
-    return f" || !tt_py_extend({type_}, tt_py_methods_{m}, tt_py_fields_{m})"
+    extends = f" || !tt_py_extend({type_}, tt_py_methods_{m}, tt_py_fields_{m})"
+    return extends + class_constants(thrown[name].methods, type_)

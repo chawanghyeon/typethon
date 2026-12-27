@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.inherit import built_fields
+from typethon.middle.special import CLASS_CONSTANT
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_defaults, inline_value, resolve_constants
 from typethon.syntax.astutil import placed
@@ -22,6 +23,7 @@ from typethon.validate.class_shape import (
     is_field,
     methods_of,
 )
+from typethon.validate.function_rules import declared_global, functions_of
 from typethon.validate.module import Module
 from typethon.validate.shared_attributes import computes, holds_none
 
@@ -142,7 +144,8 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             declared = constant.annotation or above or annotation_of(value, item)
             own.types[name] = declared
             returned = value if shared is None else loaded(shared, item)
-            cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
+            made = cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
+            vars(made)[CLASS_CONSTANT] = value, shared
     for k, item in enumerate(cls.body if folded else []):
         if isinstance(item, ast.FunctionDef) and k not in folded:
             inline_defaults(item, dict(found for i, found in folded.items() if i < k))
@@ -175,11 +178,19 @@ def init_reads(cls: ast.ClassDef, module: Module) -> None:
             )
 
 
+def forget_changed_constants(module: Module) -> None:
+    changed = {name for func, _, _ in functions_of(module) for name in declared_global(func)}
+    for item in [item for cls in module.classes for item in cls.body]:
+        if vars(item).get(CLASS_CONSTANT, (None, None))[1] in changed:
+            del vars(item)[CLASS_CONSTANT]
+
+
 def lower_class_attributes(module: Module, errors: Diagnostics) -> None:
     module.attributes = {name for cls in module.classes for _, _, name, _ in attributes_of(cls)}
     known: dict[str, Attributes] = {}
     for cls in module.classes:
         lower_class(cls, module, known, errors)
+    forget_changed_constants(module)
     module.settle(errors)
     module.attributes = {name for cls in module.classes for name in known[cls.name].types}
     for cls in module.classes:

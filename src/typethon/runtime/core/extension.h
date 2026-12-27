@@ -923,6 +923,20 @@ static bool tt_py_records(PyObject *m, const char *source, const char *const *na
     return ok;
 }
 
+static bool tt_py_class_constants(PyObject *type, const char *source) {
+    PyObject *values = PyDict_New(), *globals = PyDict_New();
+    bool ok = values && globals && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0;
+    PyObject *done = ok ? PyRun_String(source, Py_file_input, globals, values) : NULL;
+    tt_py_walk w = done ? tt_py_walk_of(values) : (tt_py_walk){.failed = true};
+    ok = done != NULL;
+    while (ok && tt_py_next_pair(&w)) ok = PyObject_SetAttr(type, w.key, w.item) == 0;
+    tt_py_walk_stop(&w);
+    Py_XDECREF(done);
+    Py_XDECREF(globals);
+    Py_XDECREF(values);
+    return ok;
+}
+
 static bool tt_py_describe(PyObject *m, const char *source, PyTypeObject *const *types, size_t n) {
     PyObject *globals = PyDict_New(), *locals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
     bool ok = locals && tt_py_globals(globals, name);
