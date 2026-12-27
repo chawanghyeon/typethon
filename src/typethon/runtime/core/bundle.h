@@ -88,6 +88,13 @@ static bool tt_py_load_file(tt_py_file *files, tt_py_file *f) {
     return ok;
 }
 
+static bool tt_py_shown_by_another_thread(void) {
+    PyObject *raised = PyErr_Occurred();
+    if (!raised || strcmp(((PyTypeObject *)raised)->tp_name, "_DeadlockError") != 0) return false;
+    PyErr_Clear();
+    return true;
+}
+
 static bool tt_py_announce(tt_py_file *files, tt_py_file *f) {
     if (f->announced) return true;
     f->announced = true;
@@ -95,8 +102,8 @@ static bool tt_py_announce(tt_py_file *files, tt_py_file *f) {
         tt_py_file *shown = tt_py_reached(files, f, k);
         if (!shown->module || shown->announced) continue;
         PyObject *made = PyImport_ImportModule(shown->name);
-        if (!made) return f->announced = false;
-        Py_DECREF(made);
+        if (!made && !tt_py_shown_by_another_thread()) return f->announced = false;
+        Py_XDECREF(made);
     }
     return true;
 }

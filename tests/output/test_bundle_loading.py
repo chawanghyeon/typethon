@@ -26,6 +26,34 @@ print("edges.held" in sys.modules, edges.first.get())
 import edges.second
 print(edges.second.get())
 """
+NAMES = {
+    "names/__init__.py": "from names.core import run\n",
+    "names/core.py": "def run(n: int) -> int:\n    return n + 1\n",
+    "names/run.py": "def go(n: int) -> int:\n    return n * 10\n",
+    "names/user.py": "from names import run\n\n\ndef get(n: int) -> int:\n    return run(n)\n",
+    "names/left.py": "LIMIT = 1\n\n\ndef _load(s: str) -> str:\n    return f'left {s} {LIMIT}'\n",
+    "names/right.py": "LIMIT = 2\n\n\ndef _load(s: str) -> str:\n    return f'right {s} {LIMIT}'\n",
+    "names/facade.py": """from names.left import LIMIT as left_limit, _load as load_left
+from names.right import LIMIT as right_limit, _load as load_right
+
+__all__ = ["load_left", "load_right", "left_limit", "right_limit", "load", "MADE"]
+MADE = "left" "__in_" "load"
+
+
+def load(s: str) -> str:
+    return load_left(s) + load_right(s) + MADE
+""",
+}
+NAMES_CALLER = """import pickle
+import names.user
+print(names.user.get(1))
+from names import facade
+import names.run
+print(names.user.get(2), names.run.go(2))
+print(facade.load_left("a"), facade.load_right("a"), facade.load("b"), facade.left_limit, facade.right_limit)
+print(facade.load_left.__module__, facade.load_left.__name__, facade.load.__module__, hasattr(facade, "_load"))
+print(pickle.loads(pickle.dumps(facade.load_right))("c"))
+"""
 ABOVE = {
     "above/__init__.py": "",
     "above/user.py": 'print("user starts")\nfrom above.sub.mode import mode\n\nprint("user ends", mode())\n',
@@ -71,6 +99,8 @@ import time
 
 
 def _answered() -> bool:
+    with open(os.environ["WAITS_FLAG"] + "-begun", "w") as f:
+        f.write("slow")
     for _ in range(1000):
         if os.path.exists(os.environ["WAITS_FLAG"]):
             return True
@@ -118,6 +148,27 @@ with tempfile.TemporaryDirectory() as folder:
     import waits.slow, waits.both
     for t in started:
         t.join()
+print(waits.slow.found(), waits.both.get())
+"""
+BEHIND_CALLER = """import os, tempfile, threading, time
+
+
+def flag():
+    time.sleep(0.5)
+    open(os.environ["WAITS_FLAG"], "w").close()
+
+
+with tempfile.TemporaryDirectory() as folder:
+    os.environ["WAITS_FLAG"] = os.path.join(folder, "flag")
+    started = [threading.Thread(target=lambda: __import__("waits.both")), threading.Thread(target=flag)]
+    started[0].start()
+    while not os.path.exists(os.environ["WAITS_FLAG"] + "-begun"):
+        time.sleep(0.01)
+    started[1].start()
+    import waits.slow
+    for t in started:
+        t.join()
+import waits.both
 print(waits.slow.found(), waits.both.get())
 """
 DOTTED = {
@@ -192,11 +243,13 @@ os.environ["FAILS_LIMIT"] = "3"
 import fails.first, fails.third
 print(fails.first.limit(), fails.third.seen(), set(fails.hooks.run_all(2)))
 """
-FILES = {**EDGES, **ABOVE, **WAITS, **DOTTED, **FAILS}
+FILES = {**EDGES, **NAMES, **ABOVE, **WAITS, **DOTTED, **FAILS}
 CALLERS = {
     "edges": EDGES_CALLER,
+    "names": NAMES_CALLER,
     "above": ABOVE_CALLER,
     "waits": WAITS_CALLER,
+    "behind": BEHIND_CALLER,
     "dots": DOTTED_CALLER,
     "fails": FAILS_CALLER,
 }
