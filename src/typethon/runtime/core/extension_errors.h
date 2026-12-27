@@ -266,7 +266,6 @@ static bool tt_py_find_group(void) {
 }
 
 static tt_exception tt_py_read_part(PyObject *value);
-static void tt_py_follow(PyObject *value, tt_exception *context);
 
 static void tt_py_tell_group(PyObject *value) {
     PyObject *message = PyObject_GetAttrString(value, "message");
@@ -323,20 +322,64 @@ static void tt_py_read_notes(PyObject *value) {
     Py_XDECREF(notes);
 }
 
-static bool tt_py_in_chain(PyObject *from, PyObject *o) {
-    bool found = from == o;
-    PyObject *at = Py_NewRef(from);
-    for (int k = 0; at && !found && k < 1000; k++) {
-        Py_SETREF(at, PyException_GetContext(at));
-        found = at == o;
+static PyObject *tt_py_context(PyObject *o) {
+    PyObject *context = PyException_GetContext(o);
+    Py_XDECREF(context);
+    return context;
+}
+
+static PyObject *tt_py_last(PyObject *from, PyObject *until) {
+    PyObject *at = from, *slow = from, *next;
+    for (bool odd = false; (next = tt_py_context(at)) && next != until && next != slow; odd = !odd) {
+        at = next;
+        if (odd) slow = tt_py_context(slow);
     }
-    Py_XDECREF(at);
-    return found;
+    return at;
+}
+
+typedef struct {
+    const void *from;
+    void *made;
+} tt_py_pair;
+
+typedef struct {
+    tt_py_pair *held;
+    int64_t len, cap;
+} tt_py_met;
+
+static tt_py_pair *tt_py_meet(tt_py_met *met, int64_t base, const void *from) {
+    for (int64_t k = met->len; k-- > base;)
+        if (met->held[k].from == from) return &met->held[k];
+    return NULL;
+}
+
+static int64_t tt_py_first_met(tt_py_met *met, const void *from) {
+    if (met->len == met->cap) {
+        met->cap = met->cap ? met->cap * 2 : 16;
+        met->held = realloc(met->held, (size_t)met->cap * sizeof *met->held);
+        if (!met->held) tt_out_of_memory();
+    }
+    met->held[met->len] = (tt_py_pair){from, NULL};
+    return met->len++;
+}
+
+static TT_THREAD tt_py_met tt_py_links_read;
+
+static void tt_py_forget_read(void) {
+    while (tt_py_links_read.len) {
+        tt_py_pair pair = tt_py_links_read.held[--tt_py_links_read.len];
+        Py_DECREF((PyObject *)pair.from);
+        tt_exception *made = pair.made;
+        tt_release_link(&made);
+    }
 }
 
 static tt_exception *tt_py_read_link(PyObject *value) {
     static TT_THREAD int depth;
     if (!value || depth > TT_PY_LINKS) return NULL;
+    tt_py_pair *met = tt_py_meet(&tt_py_links_read, 0, value);
+    if (met) return tt_share_link(met->made);
+    int64_t at = tt_py_first_met(&tt_py_links_read, Py_NewRef(value));
     tt_exception was = tt_raised, *made = malloc(sizeof *made);
     if (!made) tt_out_of_memory();
     tt_raised = (tt_exception){0};
@@ -344,14 +387,16 @@ static tt_exception *tt_py_read_link(PyObject *value) {
     *made = tt_py_read_part(value);
     depth--;
     tt_raised = was;
+    tt_py_links_read.held[at].made = tt_share_link(made);
+    if (!depth) tt_py_forget_read();
     return made;
 }
 
 static void tt_py_read_links(PyObject *value) {
     PyObject *cause = PyException_GetCause(value), *context = PyException_GetContext(value);
     tt_exception *given = tt_py_read_link(context);
-    if (given) tt_release_link(&tt_raised.context);
-    if (given) tt_raised.context = given;
+    tt_release_link(&tt_raised.context);
+    tt_raised.context = given;
     tt_raised.cause = tt_py_read_link(cause);
     tt_raised.suppress = ((PyBaseExceptionObject *)value)->suppress_context;
     Py_XDECREF(cause);
@@ -376,27 +421,24 @@ static tt_error tt_py_tell(PyObject *value, tt_error code) {
     return code;
 }
 
+static void tt_py_tell_whole(PyObject *value, tt_error code) {
+    code = tt_py_tell(value, code);
+    tt_release_link(&tt_raised.context);
+    if (code == TT_PYTHON_ERROR) return;
+    tt_py_read_links(tt_raised.outside);
+    tt_py_read_notes(tt_raised.outside);
+}
+
 static tt_exception tt_py_read_part(PyObject *value) {
     tt_unwinding = false;
-    tt_error code = tt_py_tell(Py_NewRef(value), tt_py_code(value, true));
-    tt_release_link(&tt_raised.context);
-    if (code != TT_PYTHON_ERROR) tt_py_read_links(tt_raised.outside);
-    if (code != TT_PYTHON_ERROR) tt_py_read_notes(tt_raised.outside);
+    tt_py_tell_whole(Py_NewRef(value), tt_py_code(value, true));
     tt_unwinding = true;
     return tt_take();
 }
 
-static void tt_py_tell_context(void) {
-    if (tt_raised.context) tt_py_follow(tt_raised.outside, tt_raised.context);
-}
-
 static void tt_py_pass_as(PyObject *value, tt_error code) {
     tt_call kept = tt_call_aside();
-    if (tt_py_tell(value, code) != TT_PYTHON_ERROR) {
-        tt_py_tell_context();
-        tt_py_read_links(tt_raised.outside);
-        tt_py_read_notes(tt_raised.outside);
-    }
+    tt_py_tell_whole(value, code);
     tt_exception told = tt_raised;
     tt_raised = (tt_exception){0};
     tt_unwinding = false;
@@ -404,11 +446,6 @@ static void tt_py_pass_as(PyObject *value, tt_error code) {
     tt_drop_raised();
     tt_raised = told;
     tt_unwinding = true;
-}
-
-static void tt_py_given_context(void) {
-    tt_attach_context();
-    tt_py_tell_context();
 }
 
 static void tt_py_pass(void) {
@@ -652,39 +689,67 @@ static bool tt_py_noted(PyObject *o, const tt_exception *e) {
     return ok;
 }
 
-static PyObject *tt_py_chained(tt_exception *e) {
+static TT_THREAD tt_py_met tt_py_given_links;
+
+static PyObject *tt_py_with_links(tt_exception *e, int64_t base);
+
+static PyObject *tt_py_given_link(tt_exception *node, int64_t base) {
+    if (!node->shares) return tt_py_with_links(node, base);
+    tt_py_pair *met = tt_py_meet(&tt_py_given_links, base, node);
+    if (met) return Py_XNewRef((PyObject *)met->made);
+    int64_t at = tt_py_first_met(&tt_py_given_links, node);
+    PyObject *o = tt_py_with_links(node, base);
+    tt_py_given_links.held[at].made = Py_XNewRef(o);
+    return o;
+}
+
+static PyObject *tt_py_with_links(tt_exception *e, int64_t base) {
     PyObject *o = tt_py_alone(e), *cause = NULL, *context = NULL;
     if (!o || o == e->outside) return o;
     bool same = e->cause && e->context && e->cause->serial == e->context->serial, ok = tt_py_noted(o, e);
-    if (ok && e->cause) ok = (cause = tt_py_chained(e->cause)) != NULL;
-    if (ok && e->context) ok = (context = same ? Py_NewRef(cause) : tt_py_chained(e->context)) != NULL;
+    if (ok && e->cause) ok = (cause = tt_py_given_link(e->cause, base)) != NULL;
+    if (ok && e->context) ok = (context = same ? Py_NewRef(cause) : tt_py_given_link(e->context, base)) != NULL;
     if (e->suppress) PyException_SetCause(o, cause);
     if (context) PyException_SetContext(o, context);
     if (!ok) Py_CLEAR(o);
     return o;
 }
 
+static PyObject *tt_py_chained(tt_exception *e) {
+    int64_t base = tt_py_given_links.len;
+    PyObject *o = tt_py_with_links(e, base);
+    while (tt_py_given_links.len > base) Py_XDECREF((PyObject *)tt_py_given_links.held[--tt_py_given_links.len].made);
+    return o;
+}
+
 static void tt_py_link(PyObject *value, PyObject *context) {
-    PyObject *at = Py_XNewRef(context);
-    while (at) {
-        PyObject *next = PyException_GetContext(at);
-        if (next == value) PyException_SetContext(at, NULL);
-        Py_SETREF(at, next == value ? NULL : Py_XNewRef(next));
-        Py_XDECREF(next);
-    }
+    PyObject *last = context ? tt_py_last(context, value) : NULL;
+    if (last && tt_py_context(last) == value) PyException_SetContext(last, NULL);
     PyException_SetContext(value, context);
 }
 
-static void tt_py_follow(PyObject *value, tt_exception *context) {
-    tt_py_aside kept = tt_py_put_aside();
-    PyObject *made = tt_py_chained(context), *last = Py_NewRef(value), *next;
-    while (made && (next = PyException_GetContext(last))) Py_SETREF(last, next);
-    if (made && !tt_py_in_chain(value, made) && !tt_py_in_chain(made, value)) PyException_SetContext(last, Py_NewRef(made));
-    PyErr_Clear();
-    Py_XDECREF(made);
-    Py_DECREF(last);
-    tt_py_take_back(kept);
+#ifdef TT_TRACK_CONTEXT
+static PyObject *tt_py_made_within(tt_exception *e) {
+    PyObject *o = tt_py_chained(e), *outer = PyErr_GetHandledException(), *last = o ? tt_py_last(o, NULL) : NULL;
+    if (last && outer && outer != last && !tt_py_context(last)) tt_py_link(last, Py_NewRef(outer));
+    Py_XDECREF(outer);
+    return o;
 }
+
+static void tt_py_show_handled(tt_call *c) {
+    tt_exception *e = c->handled[c->handled_len - 1].item;
+    tt_py_held held = tt_py_hold();
+    if (!e->outside) e->outside = tt_py_made_within(e);
+    if (e->outside) {
+        PyThreadState *state = PyThreadState_Get();
+        c->seen = malloc(sizeof *c->seen);
+        if (!c->seen) tt_out_of_memory();
+        *c->seen = (_PyErr_StackItem){Py_NewRef((PyObject *)e->outside), state->exc_info};
+        state->exc_info = c->seen;
+    }
+    tt_py_unhold(held);
+}
+#endif
 
 static void tt_py_linked(void *o, tt_exception *link, bool cause) {
     tt_py_aside kept = tt_py_put_aside();

@@ -103,6 +103,7 @@ struct tt_exception {
     int64_t parts_len;
     int64_t mark;
     int64_t origin;
+    int64_t shares;
 };
 
 static bool tt_unwinding;
@@ -165,9 +166,16 @@ static void tt_drop_exception(tt_exception *e) {
 }
 
 static void tt_release_link(tt_exception **link) {
-    if (*link) tt_drop_exception(*link);
-    free(*link);
+    tt_exception *node = *link;
     *link = NULL;
+    if (!node || node->shares-- > 0) return;
+    tt_drop_exception(node);
+    free(node);
+}
+
+static tt_exception *tt_share_link(tt_exception *node) {
+    if (node) node->shares++;
+    return node;
 }
 
 static void tt_release_chain(tt_exception *e) {
@@ -196,8 +204,8 @@ static tt_exception *tt_clone_node(const tt_exception *from) {
 }
 
 static void tt_clone_links(tt_exception *to, const tt_exception *from) {
-    to->cause = from->cause ? tt_clone_node(from->cause) : NULL;
-    to->context = from->context ? tt_clone_node(from->context) : NULL;
+    to->cause = tt_share_link(from->cause);
+    to->context = tt_share_link(from->context);
     to->suppress = from->suppress;
     to->notes = NULL;
     to->notes_len = from->notes_len;
@@ -224,7 +232,7 @@ static void tt_clone_into(tt_exception *to, const tt_exception *from) {
     tt_keep(&to->text, from->text, from->line);
     if (from->key_str.ptr) tt_keep(&to->key_str, from->key_str, from->line);
     to->data = from->data ? from->clone(from->data) : NULL;
-    to->handled = 0;
+    to->handled = to->shares = 0;
     to->outside = tt_outside_kept(from->outside);
     to->given = tt_outside_kept(from->given);
     bool whole = tt_copies_objects;
@@ -332,6 +340,21 @@ static void tt_unhandle(int64_t id) {
     }
 }
 
+static void tt_cut_context(tt_exception *at, int64_t serial) {
+    const tt_exception *cut = at->context;
+    while (cut && cut->serial != serial) cut = cut->context;
+    if (!cut || !serial) return;
+    while (at->context != cut) {
+        if (at->context->shares) {
+            tt_exception *own = tt_clone_node(at->context);
+            tt_release_link(&at->context);
+            at->context = own;
+        }
+        at = at->context;
+    }
+    tt_release_link(&at->context);
+}
+
 static void tt_attach_context(void) {
     const tt_exception *handled = tt_handled_len ? tt_handled[tt_handled_len - 1].item : tt_handled_outer;
     if (!handled) return;
@@ -339,9 +362,7 @@ static void tt_attach_context(void) {
     if (serial && handled->serial == serial) return;
     tt_release_link(&tt_raised.context);
     tt_raised.context = tt_clone_node(handled);
-    tt_exception *at = tt_raised.context;
-    while (at->context && (!serial || at->context->serial != serial)) at = at->context;
-    tt_release_link(&at->context);
+    tt_cut_context(tt_raised.context, serial);
     TT_LINKED(tt_raised.context, false);
 }
 
@@ -384,8 +405,7 @@ static void tt_attach_context(void) {}
 #endif
 
 #if defined(TT_TRACK_CONTEXT) && defined(TT_MODULE)
-#define TT_GIVEN(how) if ((how) == 2) tt_py_given_context();
-static void tt_py_given_context(void);
+#define TT_GIVEN(how) if ((how) == 2) tt_attach_context();
 #else
 #define TT_GIVEN(how)
 #endif

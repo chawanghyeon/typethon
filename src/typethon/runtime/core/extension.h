@@ -605,8 +605,9 @@ static int tt_py_empty_place(tt_py_seer *s, void **place, bool needed) {
 static int tt_py_see_exception(tt_exception *e, tt_py_seer *s) {
     if (!tt_py_deeper(s)) return 0;
     if (s->at(s, &e->outside, false) || s->at(s, &e->given, false)) return 1;
-    if (e->cause && tt_py_see_exception(e->cause, s)) return 1;
-    if (e->context && tt_py_see_exception(e->context, s)) return 1;
+    int64_t twice = e->cause == e->context;
+    if (e->cause && e->cause->shares == twice && tt_py_see_exception(e->cause, s)) return 1;
+    if (e->context && !twice && !e->context->shares && tt_py_see_exception(e->context, s)) return 1;
     for (tt_exception *part = e->parts; part < e->parts + e->parts_len; part++)
         if (tt_py_see_exception(part, s)) return 1;
     s->depth--;

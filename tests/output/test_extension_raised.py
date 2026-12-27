@@ -597,3 +597,182 @@ def test_the_objects_of_an_exception_are_freed_once(tmp_path: Path) -> None:
     programs = ((KEYS, KEY_CALLS), (LIBRARIES, LIBRARY_CALLS), (LINKS, LINK_CALLS))
     for n, (module, caller) in enumerate(programs):
         assert sanitized_lines(module, QUIET.format(caller), tmp_path / str(n)) == ["done"]
+
+
+RINGS = """from collections.abc import Callable, Iterator
+
+
+def one(n: int) -> Iterator[int]:
+    try:
+        yield n
+    except ValueError:
+        try:
+            raise OSError("second")
+        except OSError:
+            yield -1
+
+
+def in_handler(f: Callable[[], None]) -> str:
+    try:
+        raise KeyError("k")
+    except KeyError:
+        try:
+            f()
+        except ValueError as e:
+            return str(e)
+    return ""
+
+
+def twice(f: Callable[[], None]) -> None:
+    try:
+        f()
+    except Exception:
+        try:
+            f()
+        except Exception:
+            f()
+
+
+def wrapped(f: Callable[[], None]) -> None:
+    try:
+        f()
+    except Exception as e:
+        raise RuntimeError("w") from e
+"""
+
+RINGS_CALLS = """from itertools import count
+from mod import in_handler, one, twice, wrapped
+
+
+def chain(call, *given):
+    try:
+        call(*given)
+    except BaseException as e:
+        met = []
+        while e is not None and len(met) < 8:
+            met.append(e)
+            e = e.__context__
+        print([(repr(x), met.index(x)) for x in met])
+
+
+def raising(*errors):
+    left = iter(errors)
+
+    def f():
+        raise next(left)
+
+    return f
+
+
+def linked(n):
+    e = ValueError(0)
+    for i in range(n):
+        x = ValueError(i + 1)
+        x.__cause__ = x.__context__ = e
+        e = x
+    return e
+
+
+v1 = ValueError("v1")
+g = one(1)
+next(g)
+g.throw(v1)
+chain(g.throw, KeyError("v2"))
+print(in_handler(raising(v1)))
+a, b = ValueError("a"), KeyError("b")
+chain(twice, raising(a, b, a))
+chain(twice, raising(a, b, a))
+round = [ValueError(i) for i in range(3)]
+for i in range(3):
+    round[i].__context__ = round[(i + 1) % 3]
+print(in_handler(raising(round[0])))
+chain(twice, raising(round[0], KeyError("x"), round[1]))
+chain(wrapped, raising(round[1]))
+print(in_handler(raising(linked(40))))
+chain(wrapped, raising(linked(40)))
+chain(twice, raising(linked(40), linked(30), linked(20)))
+"""
+
+
+def test_a_chain_of_exceptions_that_ends_in_itself_or_shares_its_links_is_read_once(tmp_path: Path) -> None:
+    lines = sanitized_lines(RINGS, RINGS_CALLS, tmp_path)
+    got, want = both(tmp_path, RINGS, RINGS_CALLS)
+    assert "\n".join(lines) == got.strip() == want.strip()
+
+
+HANDLED = """from collections.abc import Callable, Iterator
+
+
+class Mine(Exception):
+    def __init__(self, n: int) -> None:
+        super().__init__(f"mine {n}")
+        self.n: int = n
+
+
+def handled(f: Callable[[], None]) -> None:
+    try:
+        raise Mine(3)
+    except Mine as e:
+        f()
+        f()
+        print("after", e.n)
+    f()
+
+
+def closing(f: Callable[[], None]) -> None:
+    try:
+        raise KeyError("k")
+    finally:
+        f()
+
+
+def steps(f: Callable[[], None]) -> Iterator[int]:
+    try:
+        raise OSError("o")
+    except OSError:
+        f()
+        yield 1
+        f()
+    f()
+"""
+
+HANDLED_CALLS = """import sys
+import mod
+
+
+def seen():
+    e = sys.exc_info()[1]
+    print(repr(e), getattr(e, "n", None), repr(e and e.__context__))
+
+
+def again():
+    raise
+
+
+def show(call, *given):
+    try:
+        call(*given)
+    except BaseException as e:
+        print(repr(e), repr(e.__context__), e.__cause__)
+
+
+mod.handled(seen)
+show(mod.handled, again)
+show(mod.closing, seen)
+show(mod.closing, again)
+g = mod.steps(seen)
+next(g)
+seen()
+show(next, g)
+try:
+    raise ValueError("outer")
+except ValueError:
+    mod.handled(seen)
+    seen()
+"""
+
+
+def test_python_code_that_a_module_calls_sees_the_exception_it_handles(tmp_path: Path) -> None:
+    lines = sanitized_lines(HANDLED, HANDLED_CALLS, tmp_path)
+    got, want = both(tmp_path, HANDLED, HANDLED_CALLS)
+    assert "\n".join(lines) == got.strip() == want.strip()

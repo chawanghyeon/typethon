@@ -17,10 +17,11 @@ typedef struct {
     tt_handled_entry *handled;
     int64_t handled_len, handled_cap;
     const tt_exception *outer;
+    _PyErr_StackItem *seen;
 #endif
 } tt_call;
 
-static tt_call tt_call_aside(void) {
+static tt_call tt_state_aside(void) {
     tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
     c.beside = tt_beside_call ? tt_beside_call->out() : NULL;
     c.drop_depth = tt_drop_depth;
@@ -37,11 +38,31 @@ static tt_call tt_call_aside(void) {
     if (tt_handled_len) tt_handled_outer = tt_handled[tt_handled_len - 1].item;
     tt_handled = NULL;
     tt_handled_len = tt_handled_cap = 0;
+    c.seen = NULL;
+#endif
+    return c;
+}
+
+#ifdef TT_TRACK_CONTEXT
+static void tt_py_show_handled(tt_call *c);
+#endif
+
+static tt_call tt_call_aside(void) {
+    tt_call c = tt_state_aside();
+#ifdef TT_TRACK_CONTEXT
+    if (c.handled_len) tt_py_show_handled(&c);
 #endif
     return c;
 }
 
 static void tt_call_back(tt_call c) {
+#ifdef TT_TRACK_CONTEXT
+    if (c.seen) {
+        PyThreadState_Get()->exc_info = c.seen->previous_item;
+        Py_DECREF(c.seen->exc_value);
+        free(c.seen);
+    }
+#endif
     tt_close_end(c.was);
     tt_capture(c.into);
     tt_lates = c.lates;
@@ -96,7 +117,7 @@ typedef struct {
 } tt_wait;
 
 static tt_wait tt_wait_begin(const void *wants) {
-    tt_wait w = {.call = tt_call_aside(), .wants = wants};
+    tt_wait w = {.call = tt_state_aside(), .wants = wants};
     tt_mark_add(wants ? TT_WANTS : TT_AWAY, wants);
     w.state = PyEval_SaveThread();
     return w;
