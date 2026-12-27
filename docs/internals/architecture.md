@@ -738,7 +738,7 @@ Installed Python packages that an extension module calls, over `runtime/core/pac
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/uuid/library.py` | the type `UUID`, its comparisons, conversions and `hex`, and `UUID(...)`, `uuid4` and `uuid5` | CPython `Lib/uuid.py` |
+| `libraries/uuid/library.py` | the type `UUID`, its comparisons, conversions and `hex`, `UUID(...)`, `uuid4` and `uuid5`, and each `NAMESPACE_...` read as a call that gives its value | CPython `Lib/uuid.py` |
 
 ### `libraries/anyio/`
 
