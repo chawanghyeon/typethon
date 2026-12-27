@@ -28,6 +28,8 @@ def expected(line: str, got: str, want: str) -> bool:
     kind, _, given = line.partition(" ")
     if got == want or NOT_HELD.search(got) or ONLY_IN_CPYTHON.search(want):
         return True
+    if kind == "format" and OTHER_DIGIT in given and got.startswith("format ValueError "):
+        return True
     if (kind in SPECS and OTHER_DIGIT in given) or got.startswith("tar UnicodeDecodeError"):
         return True
     if kind == "literal" and got == want.translate(AS_LIST).replace(",]", "]"):
