@@ -273,11 +273,11 @@ def called_copies(cx: FnCtxt) -> list[Func]:
 def trial(cx: FnCtxt, func: Func) -> None:
     errors, before, funcs = cx.errors, (set(cx.checked), set(cx.followed)), dict(cx.funcs)
     cx.errors = Diagnostics()
-    cx.errors.shown, cx.errors.forms = errors.shown, errors.forms
+    cx.errors.shown, cx.errors.forms, cx.errors.broken = errors.shown, errors.forms, set(errors.broken)
     outer, cx.trying = cx.trying, set()
     check_all(cx, [func])
     cx.trying = outer
-    if cx.errors.found or cx.errors.broken:
+    if cx.errors.found or cx.errors.broken - errors.broken:
         cx.unusable |= dict.fromkeys([func.name], *cx.errors.found[:1])
         (cx.checked, cx.followed), cx.funcs = before, funcs
     cx.errors = errors
@@ -448,7 +448,9 @@ def check_exports(cx: FnCtxt) -> None:
                     func.node,
                     Code.INVALID_EXPORT,
                     f"`{name}` is generic, so typethon compiles a copy only for the types the module calls it with",
-                    help_only("export a function that calls it with the types Python passes"),
+                    help_only(
+                        "export a function that calls it with the types Python passes, and leave it out of `__all__`"
+                    ),
                 )
 
 

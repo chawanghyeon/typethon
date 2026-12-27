@@ -1,0 +1,7 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> module_broken_constant_of_base.py:2:18
+  |
+2 |     LIMITS = (1, None)
+  |                  ^^^^
+
+1 error

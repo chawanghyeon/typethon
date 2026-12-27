@@ -3,6 +3,6 @@ error[invalid-export]: `first` is generic, so typethon compiles a copy only for 
   |
 8 | def first(xs: list[T]) -> T:
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: export a function that calls it with the types Python passes
+  = help: export a function that calls it with the types Python passes, and leave it out of `__all__`
 
 1 error
