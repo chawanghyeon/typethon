@@ -17,6 +17,7 @@ from typethon.codegen.exports import (
 from typethon.codegen.headers import EXTENSION, CProgram, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.module_uses import ModuleUses
+from typethon.codegen.outside_objects import makers, makers_source
 from typethon.codegen.python_calls import (
     Entry,
     arguments,
@@ -171,6 +172,14 @@ def described(prog: Program, crossing: Crossing) -> str:
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
 
 
+def makers_made(prog: Program, crossing: Crossing) -> str:
+    if not crossing.makers:
+        return ""
+    source, names, slots = makers_source(prog, crossing)
+    flags = ", ".join("0" for _ in names)
+    return records_call(source, names, f"(PyObject **[]){{{', '.join(slots)}}}", f"(const int[]){{{flags}}}")
+
+
 def module_values_built(prog: Program) -> list[str]:
     if INIT not in prog.funcs:
         return []
@@ -194,7 +203,8 @@ def types_added(prog: Program, crossing: Crossing, funcs: list[Func]) -> str:
     walked = [mangle(t) for t in classes if iterates(prog, t)]
     walked += [c_function(f.name) for f in called if isinstance(f.ret, IterT)]
     iterators = [type_added(*walker_added(m), False) for m in walked]
-    return "".join([*twins, *held, *iterators, described(prog, crossing), records_made(prog), constants_made(prog)])
+    made = [records_made(prog), makers_made(prog, crossing), constants_made(prog)]
+    return "".join([*twins, *held, *iterators, described(prog, crossing), *made])
 
 
 def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing) -> str:
@@ -391,6 +401,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     for t in crossing.classes:
         glue += iterator_class(prog, t, uses) if iterates(prog, t) else []
         glue.append(PythonClass(prog, t, by_name, uses).source())
+    glue += makers(crossing)
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
     glue[before:before] = uses.visits.definitions()
     glue += [error_homes(libraries), *key_makers(lost)]

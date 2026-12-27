@@ -166,6 +166,15 @@ Two threads that call `c.add(1)` at once take 0.2 seconds and add 2. Where waiti
 thread, a call that is inside a Python function it was given, or an iterator that nobody steps, the call raises
 `RuntimeError: Already borrowed`. Python's signal handlers run while a call waits, so Ctrl-C ends `time.sleep` with `KeyboardInterrupt`.
 
+`requests`, `httpx` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
+own. An error leaves it as the class of the installed package, so `except requests.HTTPError as e` catches it, and
+`e.response` is a real `requests.Response` or `httpx.Response` with the status, the headers, the body and the cookies of the answer. Its
+`request` holds the method and the address only, and `history` is empty. Where the package is not installed beside the Python that
+imports the module, the requests work all the same, and an error leaves as a class of the module that has no `response`. A function that Python calls does not take or return a
+`Response`, a `Session` or a `Client` yet: return the text or the numbers, and keep the session in a module value or in a class
+whose name starts with `_`. Threads that share a session send side by side, but where the session has a login object, as
+`session.auth = HTTPDigestAuth(...)`, one request at a time.
+
 A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
 `b[k] = v`, `del b[k]`, `for x in b`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so

@@ -158,6 +158,11 @@ class MimeTypes:
             for line in fp:
                 self.ttw__add_line(line, strict)
 
+    def ttw__read_known(self: inout[Self]) -> None:
+        for path in KNOWN_FILES.split("\n"):
+            if ttw__native_fs_kind(path, True) == 1:
+                self.read(path)
+
 
 SHARED: list[MimeTypes] = []
 
@@ -165,9 +170,7 @@ SHARED: list[MimeTypes] = []
 def read_known_files() -> None:
     if not SHARED:
         types = MimeTypes()
-        for path in KNOWN_FILES.split("\n"):
-            if ttw__native_fs_kind(path, True) == 1:
-                types.read(path)
+        types.ttw__read_known()
         SHARED.append(types)
 
 

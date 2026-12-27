@@ -83,8 +83,6 @@ PROGRAMS = [
     if HAS_SQLMODEL or not p.stem.startswith("sqlmodel_")
 ]
 PROGRAM_ONLY = (
-    "urllib_openers",
-    "urlopen_",
     "all_in_program",
     "argparse_",
     "arguments_change_receiver",
@@ -93,7 +91,6 @@ PROGRAM_ONLY = (
     "random_reads_once",
     "recursive_reader_of_lender",
     "replace_once",
-    "robotparser_",
     "temporary_ends_before_store",
     "timeouts_out_of_range",
     "typed_dict_update_once",
@@ -116,9 +113,6 @@ PROGRAM_ONLY = (
     "library_functools_operator",
     "library_locale",
     "library_warnings",
-    "http_error_fields",
-    "http_verify_setting",
-    "requests_malformed",
     "lookup_key_calls",
     "module_alias_asyncio",
     "named_tuple_with_methods",

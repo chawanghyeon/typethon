@@ -121,6 +121,20 @@ class $cls:
         return f"$open{merged!r}$close"
 """
 
+OUTSIDE_RESPONSE = """
+def $made(owner, given):
+    import httpx
+
+    method, url, status, reason, pairs, content = given
+    headers = [(name.encode("latin-1"), value.encode("latin-1")) for name, value in pairs]
+    request = httpx.Request(method, url)
+    shown = {"http_version": b"HTTP/1.1", "reason_phrase": reason.encode("ascii", "ignore")}
+    r = httpx.Response(status, headers=headers, stream=httpx.ByteStream(content), request=request, extensions=shown)
+    r._content = content
+    r.is_stream_consumed = r.is_closed = True
+    owner.request = request
+    return r
+"""
 RESPONSE_CLASS = r"""
 class HttpxResponse:
     def __init__(
@@ -132,6 +146,7 @@ class HttpxResponse:
         ttw__content: bytes,
         ttw__url: str,
         ttw__cookies: HttpxCookies,
+        ttw__method: str,
     ) -> None:
         self.status_code: int = ttw__status_code
         self.reason_phrase: str = ttw__reason_phrase
@@ -139,6 +154,11 @@ class HttpxResponse:
         self.content: bytes = ttw__content
         self.url: str = ttw__url
         self.cookies: HttpxCookies = ttw__cookies
+        self.ttw__method: str = ttw__method
+
+    def ttw__outside(self) -> tuple[str, str, int, str, list[tuple[str, str]], bytes]:
+        items = self.headers.multi_items()
+        return self.ttw__method, self.url, self.status_code, self.reason_phrase, items, self.content
 
     def read(self) -> bytes:
         return self.content
@@ -249,6 +269,16 @@ class HttpxHTTPStatusError(HttpxHTTPError):
         self.response: HttpxResponse = response
 """
 
+SHARED_TYPES = """
+def ttw__httpx_type(file: str) -> str | None:
+    return mimetypes.guess_type(file)[0]
+"""
+OWN_TYPES = """
+def ttw__httpx_type(file: str) -> str | None:
+    types = mimetypes.MimeTypes()
+    types.ttw__read_known()
+    return types.guess_type(file)[0]
+"""
 RAISING = r"""
 def ttw__httpx_raise(raw: HttpRaw) -> None:
     if raw.error == 0:
@@ -312,6 +342,7 @@ def ttw__httpx_response(raw: HttpRaw) -> HttpxResponse:
         ttw__content=raw.content,
         ttw__url=raw.url,
         ttw__cookies=HttpxCookies(ttw__handle=0, ttw__blob=raw.cookies),
+        ttw__method=raw.method,
     )
 
 
@@ -374,7 +405,7 @@ def ttw__httpx_form(data: Any | None, files: list[HttpPart] | None) -> tuple[byt
     for part in files:
         file, kind = part.file or "upload", part.kind
         if kind == "" and file != "\0":
-            kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
+            kind = ttw__httpx_type(file) or "application/octet-stream"
         parts.append(HttpPart(part.name.replace("\\", "\\\\"), file.replace("\\", "\\\\"), part.content, kind))
     return ttw__http_multipart(ttw__http_json_pairs(data), parts)
 
@@ -759,7 +790,7 @@ def exception_classes() -> str:
     )
 
 
-def source(asynchronous: bool, checked: bool) -> str:
+def source(asynchronous: bool, checked: bool, adds_types: bool) -> str:
     parts = [
         "import mimetypes\n",
         headers_class(),
@@ -767,6 +798,7 @@ def source(asynchronous: bool, checked: bool) -> str:
         RESPONSE_CLASS,
         exception_classes(),
         STATUS_CLASS,
+        SHARED_TYPES if adds_types else OWN_TYPES,
         RAISING,
         HTTPX_SOURCE,
         client_class(False),

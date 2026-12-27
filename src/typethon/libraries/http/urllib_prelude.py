@@ -41,6 +41,18 @@ from urllib.parse import unquote as ttw__unquote, urljoin as ttw__urljoin
 from urllib.parse import urlparse as ttw__urlparse, urlunparse as ttw__urlunparse
 """
 
+OUTSIDE_ERROR = """
+def $made(owner, given):
+    from http.client import HTTPMessage
+    from io import BytesIO
+    from urllib.error import HTTPError
+
+    url, code, msg, headers, content = given
+    hdrs = HTTPMessage()
+    for name, value in headers:
+        hdrs.add_header(name, value)
+    return HTTPError(url, code, msg, hdrs, BytesIO(content))
+"""
 ERRORS = r"""
 class UrllibURLError(OSError):
     def __init__(self, reason: str) -> None:
@@ -68,6 +80,10 @@ class UrllibHTTPError(UrllibURLError):
             ttw__sized=True,
         )
         self.ttw__answer: ttw__HTTPResponse = made if fp is None else fp
+
+    def ttw__outside(self: inout[Self]) -> tuple[str, int, str, list[tuple[str, str]], bytes]:
+        items = [(name, value) for name, value in self.headers.items()]
+        return self.url, self.code, self.msg, items, b"" if self.closed else self.read()
 
     @property
     def fp(self) -> ttw__HTTPResponse | None:

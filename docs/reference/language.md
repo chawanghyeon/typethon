@@ -945,7 +945,7 @@ annotations and never called.
 | `traceback` | refused. Write `f"{type(e).__name__}: {e}"`, or read `e.__cause__` |
 | `unicodedata` | the data of the Python that compiles the program. A default is a literal `None` or a value of the result's type, as `numeric(c, -1.0)`. An alias such as `LINE FEED` is found by `lookup` only when written as a literal. No `decomposition`, `ucd_3_2_0` or `UCD` |
 | `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked. `errors` of `unquote` and `unquote_plus` is `strict`, `ignore` or `replace`. `quote_via` of `urlencode` is `quote` or `quote_plus`, without `doseq` |
-| `urllib.robotparser` | `RobotFileParser` follows the rules of the Python that compiles the program: in newer releases, as 3.13.16 and 3.14.8, `*` and `$` in a path are patterns and the longest rule wins; in older ones, as 3.11 and 3.12, the first rule that fits wins. `mtime()` is an `int \| float`: write `float(rules.mtime())` to compute with it. In a file that is not UTF-8, a byte that cannot be read is kept as `%XX` where CPython keeps a surrogate. Refused in an extension module, as `read` sends a request |
+| `urllib.robotparser` | `RobotFileParser` follows the rules of the Python that compiles the program: in newer releases, as 3.13.16 and 3.14.8, `*` and `$` in a path are patterns and the longest rule wins; in older ones, as 3.11 and 3.12, the first rule that fits wins. `mtime()` is an `int \| float`: write `float(rules.mtime())` to compute with it. In a file that is not UTF-8, a byte that cannot be read is kept as `%XX` where CPython keeps a surrogate. |
 | `warnings` | `warn`, `simplefilter`, `filterwarnings`, `resetwarnings` and `catch_warnings` in a `with`. The category and the patterns are written out, and `stacklevel` is 1 or 2. A record has `message`, `filename` and `lineno`; its `category` is read as `w.category.__name__` or in `issubclass(w.category, C)`. Refused in an extension module |
 | `webbrowser` | `open`, `open_new` and `open_new_tab` run the commands of `BROWSER`, then `open` or `xdg-open`. No `get` or `register` |
 | `xml.etree.ElementTree` | see [below](#xmletreeelementtree) |
@@ -1134,7 +1134,8 @@ if __name__ == "__main__":
   `httpx.AsyncClient.stream`.
 - The text of a failed connection in `requests` is its cause alone, without the `HTTPSConnectionPool(host=...)` around it.
 - `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
-- An extension module cannot use them. TLS uses the OpenSSL of the system.
+- An extension module uses them too, and lets go of Python's lock while it waits, so threads send their requests side by side; see
+  [Python modules](modules.md). TLS uses the OpenSSL of the system.
 
 ### Tokens and passwords
 

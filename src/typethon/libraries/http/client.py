@@ -24,6 +24,7 @@ from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.imports import imports_in
 from typethon.syntax.names import attributes_in
 from typethon.syntax.new_nodes import called
 from typethon.syntax.statements import after_imports
@@ -56,7 +57,7 @@ SHOWN = {
 SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
 HIDDEN = ("HttpRaw", "HttpPrepared", "HttpPart", "RequestsAsk", STATE)
 ISINSTANCE_ARGUMENTS = 2
-BASIC, HISTORY = httpx_prelude.BASIC_AUTH, "history"
+BASIC, HISTORY, ADDS_TYPES = httpx_prelude.BASIC_AUTH, "history", "add_type"
 HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
 HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
 VERIFYING = (*httpx_prelude.NAMES.values(), *requests_prelude.NAMES.values())
@@ -297,7 +298,7 @@ class Rewriter(Transformer):
 def prelude(families: set[str], used: set[str]) -> str:
     asynchronous = bool(used & set(httpx_prelude.ASYNC_NAMES))
     sources = {
-        "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used),
+        "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used, ADDS_TYPES in used),
         "requests": requests_prelude.requests_source(HISTORY in used),
         "urllib": urllib_prelude.urllib_source(used),
     }
@@ -306,16 +307,12 @@ def prelude(families: set[str], used: set[str]) -> str:
     return "\n".join([IMPORTS + CORE, uploads.files_source(), *shared, *chosen])
 
 
-def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
+def usable(tree: ast.Module, errors: Diagnostics) -> Bindings:
     known, bindings = len(errors.found), collected(tree, errors)
-    first = bindings.nodes[0] if bindings.nodes else tree
-    if bindings.nodes and not executable:
-        message = "an HTTP client is not available in an extension module"
-        errors.record(error_at(first, Code.UNRESOLVED_IMPORT, message))
     if len(errors.found) == known:
         return bindings
     errors.settle(tree)
-    return usable(tree, errors, executable)
+    return usable(tree, errors)
 
 
 def reads_email(tree: ast.Module) -> bool:
@@ -339,8 +336,8 @@ def name_headers(tree: ast.Module) -> None:
         statement.module = "http.client"
 
 
-def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    bindings = usable(tree, errors, executable)
+def collect_http(tree: ast.Module, errors: Diagnostics) -> bool:
+    bindings = usable(tree, errors)
     if not bindings.nodes:
         return False
     first, families = bindings.nodes[0], families_of(bindings)
@@ -351,7 +348,7 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
         name_headers(tree)
     without_imports(tree, bindings)
     uploads.read_uploads(tree)
-    bindings.used |= {HISTORY} & attributes_in(tree)
+    bindings.used |= {HISTORY, ADDS_TYPES} & (attributes_in(tree) | {i.alias.name for i in imports_in(tree)})
     Rewriter(tree, bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)

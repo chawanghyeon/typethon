@@ -52,13 +52,23 @@ NAMES: dict[str, str] = {
     **ERROR_NAMES,
     **{verb: FUNCTION + verb for verb in VERBS},
 }
+AT_TOP = (
+    BASE,
+    "ConnectionError",
+    "ConnectTimeout",
+    "HTTPError",
+    "JSONDecodeError",
+    "ReadTimeout",
+    "Timeout",
+    "TooManyRedirects",
+)
 SHOWN = {
     RESPONSE: "requests.Response",
     SESSION: "requests.Session",
     PREPARED: "requests.PreparedRequest",
     HEADERS: "requests.structures.CaseInsensitiveDict",
     REQUESTS_COOKIES: "requests.cookies.RequestsCookieJar",
-    **{made: f"requests.{name}" for name, made in ERROR_NAMES.items()},
+    **{made: f"requests.{'' if name in AT_TOP else 'exceptions.'}{name}" for name, made in ERROR_NAMES.items()},
     **{made: f"requests.auth.{name}" for name, made in REQUESTS_AUTH.items()},
 }
 POSITIONS = {"post": 1, "put": 1, "patch": 1}
@@ -84,6 +94,23 @@ class RequestsRequestException(OSError):
         super().__init__(message)
         self.response: RequestsResponse | None = response
 """
+OUTSIDE_RESPONSE = """
+def $made(owner, given):
+    import requests
+
+    method, url, status, reason, headers, content, encoding, cookies = given
+    r = requests.Response()
+    r.status_code, r.reason, r.url, r.encoding = status, reason, url, encoding
+    r._content, r._content_consumed = content, True
+    r.headers.update(headers)
+    for name, value, domain, path, expires, secure in cookies:
+        r.cookies.set(name, value, domain=domain, path=path, expires=expires, secure=secure)
+    r.request = requests.PreparedRequest()
+    r.request.method, r.request.url = method, url
+    r.request.headers = requests.structures.CaseInsensitiveDict()
+    owner.request = r.request
+    return r
+"""
 ERROR_CLASS = """
 class $name($base):
     pass
@@ -100,6 +127,7 @@ class RequestsResponse:
         ttw__content: bytes,
         ttw__url: str,
         ttw__cookies: RequestsCookies,
+        ttw__method: str,
     ) -> None:
         self.status_code: int = ttw__status_code
         self.reason: str = ttw__reason
@@ -107,10 +135,18 @@ class RequestsResponse:
         self.content: bytes = ttw__content
         self.url: str = ttw__url
         self.cookies: RequestsCookies = ttw__cookies
+        self.ttw__method: str = ttw__method
         self.ttw__given: str | None = None
         self.ttw__asked: int = 0
         self.ttw__waits: tuple[float, float] = (-1.0, -1.0)
         $history
+
+    def ttw__outside(self) -> tuple[
+        str, str, int, str, list[tuple[str, str]], bytes, str | None, list[tuple[str, str, str, str, int | None, bool]]
+    ]:
+        cookies = [(c.name, c.value, c.domain, c.path, c.expires, c.secure) for c in self.cookies.ttw__held()]
+        items = [(name, value) for name, value in self.headers.items()]
+        return self.ttw__method, self.url, self.status_code, self.reason, items, self.content, self.encoding, cookies
 
     @property
     def encoding(self) -> str | None:
@@ -282,7 +318,8 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
     if raw.error == 9:
         raise RequestsInvalidSchema(f"No connection adapters were found for '{url}'")
     if raw.error == 10:
-        raise RequestsInvalidURL(f"Invalid URL '{url}': {raw.text}")
+        problem = "No host supplied" if raw.text == "No host given in the URL" else raw.text
+        raise RequestsInvalidURL(f"Invalid URL '{url}': {problem}")
     if raw.error == 11:
         raise RequestsContentDecodingError(raw.text)
     if raw.error == 13:
@@ -304,6 +341,7 @@ def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -
         ttw__content=raw.content,
         ttw__url=raw.url,
         ttw__cookies=RequestsCookies(ttw__handle=0, ttw__blob=raw.cookies),
+        ttw__method=raw.method,
     )
 
 

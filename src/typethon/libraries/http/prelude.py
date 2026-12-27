@@ -69,7 +69,16 @@ HttpT = TypeVar("HttpT")
 CORE = r"""
 class HttpRaw:
     def __init__(
-        self, error: int, text: str, status: int, reason: str, headers: str, content: bytes, url: str, cookies: str
+        self,
+        error: int,
+        text: str,
+        status: int,
+        reason: str,
+        headers: str,
+        content: bytes,
+        url: str,
+        cookies: str,
+        method: str,
     ) -> None:
         self.error: int = error
         self.text: str = text
@@ -79,6 +88,7 @@ class HttpRaw:
         self.content: bytes = content
         self.url: str = url
         self.cookies: str = cookies
+        self.method: str = method
 
 
 class HttpPrepared:
@@ -98,6 +108,7 @@ def ttw__http_raw(request: int) -> HttpRaw:
         ttw__native_net_body(request),
         ttw__native_net_url(request),
         ttw__native_net_cookies(request),
+        ttw__native_net_method(request),
     )
     return raw
 

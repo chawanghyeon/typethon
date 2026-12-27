@@ -21,7 +21,7 @@ GIVEN = {
 }
 SOURCES = {
     "requests.request": (requests_prelude.requests_source(False), "ttw__requests_request"),
-    "httpx.request": (httpx_prelude.source(False, False), "ttw__httpx_request"),
+    "httpx.request": (httpx_prelude.source(False, False, False), "ttw__httpx_request"),
     "urllib.request.Request": (urllib_prelude.urllib_source(set()), "UrlRequest.__init__"),
     "line.request": (Path(connections.__path__[0], "definitions.py").read_text(), "HTTPConnection.request"),
 }

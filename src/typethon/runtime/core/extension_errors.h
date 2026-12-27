@@ -496,12 +496,19 @@ static bool tt_py_set(PyObject *o, const char *name, PyObject *value) {
 }
 
 static bool tt_py_put(PyObject *o, const char *name, PyObject *value) {
+    if (!value) return false;
     PyObject *was = PyObject_GetAttrString(o, name);
     if (!was) PyErr_Clear();
-    bool alike = was && value && tt_py_alike(was, value);
+    bool alike = was && tt_py_alike(was, value);
     if (alike) Py_CLEAR(value);
     Py_XDECREF(was);
     return alike || tt_py_set(o, name, value);
+}
+
+static bool tt_py_put_installed(PyObject *o, const char *name, PyObject *value) {
+    if (value || !PyErr_ExceptionMatches(PyExc_ModuleNotFoundError)) return tt_py_put(o, name, value);
+    PyErr_Clear();
+    return true;
 }
 
 static PyObject *tt_py_fields_of(PyObject *o, const char *const *names) {

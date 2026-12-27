@@ -20,6 +20,7 @@ from typethon.middle.types import (
     INT,
     JSONV,
     NONE,
+    OUTSIDE,
     STR,
     BoxFnT,
     ClassT,
@@ -35,6 +36,7 @@ from typethon.middle.types import (
     NamedT,
     NewT,
     OpaqueT,
+    OptT,
     PythonTwin,
     SetT,
     TaskT,
@@ -431,6 +433,8 @@ class ThrownClass:
     kept_text: Func | None = None
     adopted: bool = False
     given: list[str] = field(default_factory=list)
+    made: dict[str, Type] = field(default_factory=dict)
+    maker: bool = False
 
 
 def made_outside(prog: Program, name: str) -> tuple[str, str] | None:
@@ -459,6 +463,7 @@ class Crossing:
         self.types: list[Type] = []
         self.entered: set[str] = set()
         self.thrown: dict[str, ThrownClass] = {}
+        self.makers: dict[ClassT, Func] = {}
         for func in funcs:
             with self.apart():
                 self.visit_all(signature(func), func.node)
@@ -543,6 +548,8 @@ class Crossing:
         held = {name: partial(held_type, t, ft, cls.node) for name, ft in given.items()}
         fields = {name: ft for name, ft in given.items() if self.crosses(held[name], cls.node, public)}
         found = ThrownClass(t, fields, len(fields) == len(kept))
+        found.maker = self.makes(t)
+        found.made = {name: ft for name, ft in given.items() if name not in fields and self.makes(ft)}
         source = made_outside(self.prog, t.name)
         if source is not None:
             names = constructor_names(*source)
@@ -559,6 +566,15 @@ class Crossing:
         calls = self.calls(t, public)
         found.methods = [f for f in calls if self.crosses(partial(self.called, f), f.node, public)]
         return found
+
+    def makes(self, t: Type) -> bool:
+        kind = t.inner if isinstance(t, OptT) else t
+        maker = self.prog.funcs.get(f"{kind.name}.{OUTSIDE}") if isinstance(kind, ClassT) else None
+        if not isinstance(kind, ClassT) or maker is None or not self.prog.class_rules[kind.name].outside:
+            return False
+        self.makers[kind] = maker
+        self.visit(maker.ret, maker.node)
+        return True
 
     def calls(self, t: ClassT, public: bool) -> list[Func]:
         own = {f.name.rpartition(".")[2]: f for f in methods(self.prog, t)}

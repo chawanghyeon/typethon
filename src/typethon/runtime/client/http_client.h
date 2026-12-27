@@ -75,6 +75,11 @@ static int tt_net_fail(tt_net_req *r, int kind, const char *text) {
     return TT_NET_DONE;
 }
 
+static int tt_net_unreached(const tt_net_req *r) {
+    bool through = r->way->proxies[r->url.secure].host != NULL;
+    return through && r->client->style == TT_NS_REQUESTS ? TT_NE_PROXY : TT_NE_CONNECT;
+}
+
 static int tt_net_fail_errno(tt_net_req *r, int kind, int code) {
     char note[200];
     snprintf(note, sizeof note, "[Errno %d] %s", code, strerror(code));
@@ -84,7 +89,7 @@ static int tt_net_fail_errno(tt_net_req *r, int kind, int code) {
 static int tt_net_fail_gai(tt_net_req *r) {
     char text[200];
     snprintf(text, sizeof text, "[Errno %d] %s", r->gai, gai_strerror(r->gai));
-    return tt_net_fail(r, TT_NE_CONNECT, text);
+    return tt_net_fail(r, tt_net_unreached(r), text);
 }
 
 static void tt_net_way_drop(tt_net_way *w) {
@@ -481,7 +486,7 @@ static int tt_net_do_connect(tt_net_req *r) {
         if (code == EINPROGRESS) return TT_NET_WRITE;
         tt_net_next_address(r, code);
     }
-    return tt_net_fail_errno(r, TT_NE_CONNECT, r->sys);
+    return tt_net_fail_errno(r, tt_net_unreached(r), r->sys);
 }
 
 static int tt_net_do_tls(tt_net_req *r) {
@@ -702,7 +707,9 @@ static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
     }
     if (++r->redirects > r->max_redirects) {
         tt_net_url_clear(&next);
-        return tt_net_fail(r, TT_NE_REDIRECTS, "Exceeded maximum allowed redirects.");
+        bool counts = r->client->style == TT_NS_REQUESTS;
+        snprintf(why, sizeof why, "Exceeded %lld redirects.", (long long)r->max_redirects);
+        return tt_net_fail(r, TT_NE_REDIRECTS, counts ? why : "Exceeded maximum allowed redirects.");
     }
     if (!tt_net_same_origin(&r->url, &next)) r->foreign = true;
     if (tt_net_demotes(r)) {

@@ -211,7 +211,7 @@ WAITING = {
     *("ssl_connect", "ssl_read", "ssl_write", "select", "sleep", "usleep", "flock", "readdir", "tcsetattr"),
     *("getpwnam", "getpwuid", "getgrgid", "getgrnam", "pread", "pwrite", "wait", "wait4"),
 }
-NOT_IN_MODULES = ("server/web", "server/send.h", "system/sqlite.h", "client/http")
+NOT_IN_MODULES = ("server/web", "server/send.h", "system/sqlite.h", "client/http_async.h")
 ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
 MOVING = {"read", "write", "pread", "pwrite", "recv", "recvfrom", "send", "sendto", "ssl_read", "ssl_write"}
 SAID = {
@@ -311,6 +311,7 @@ KEEPS_PYTHON_WAITING = {
     ),
     *("tt_socket_greet", "tt_proc_open_end", "tt_proc_exec", "tt_file_give", "tt_zi_slurp"),
     *("tt_sock_known_as", "tt_fs_sock_host", "tt_fs_account", "tt_fs_account_id", "tt_fs_expanduser", "tt_fs_username"),
+    *("tt_net_raw", "tt_net_io", "tt_net_conn_alive", "tt_net_do_tls", "tt_net_do_connect"),
 }
 
 

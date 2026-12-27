@@ -152,6 +152,7 @@ class PythonTwin:
     base: bool = False
 
 
+OUTSIDE = "$outside"
 COPY_RAISES = "raises TypeError in CPython"
 COPY_PARTS = "makes one with a state of its own in CPython, and typethon has no such copy"
 
@@ -166,6 +167,7 @@ class ClassRules:
     key: str = ""
     reads_as: str = ""
     listed: str = ""
+    outside: str = ""
 
 
 @dataclass(frozen=True)

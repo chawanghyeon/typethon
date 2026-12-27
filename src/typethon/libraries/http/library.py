@@ -11,19 +11,25 @@ from typethon.libraries.json.support import WRITE
 from typethon.libraries.socket.library import TLS
 from typethon.libraries.ssl.library import SSL_CONTEXT
 from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, sibling_name
-from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, STR, ClassRules, ClassT, OptT, TupleT
+from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, OUTSIDE, STR, ClassRules, ClassT, OptT, TupleT
 from typethon.validate.markers import SETTER
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
 OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
-READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
+READ = (httpx_prelude.TIMEOUT, sessions_prelude.COOKIE, *HEADERS)
 DECODE, COOKIES = "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
 URLS = "client/http_url.h"
 OPENER, ASKED = urllib_prelude.OPENER, ClassT(urllib_prelude.REQUEST)
 PAIRS = tuple(TupleT(pair) for pair in product((STR, OptT(STR), JSONV), repeat=2))
 LOGINS = (*PAIRS, *(OptT(pair) for pair in PAIRS), JSONV)
+
+MADE = {
+    requests_prelude.RESPONSE: ClassRules(handle=True, outside=requests_prelude.OUTSIDE_RESPONSE),
+    httpx_prelude.RESPONSE: ClassRules(handle=True, outside=httpx_prelude.OUTSIDE_RESPONSE),
+    urllib_prelude.HTTP_ERROR: ClassRules(outside=urllib_prelude.OUTSIDE_ERROR),
+}
 
 
 def made_by() -> dict[str, dict[str, tuple[str, ...]]]:
@@ -52,9 +58,9 @@ def raw_bodies() -> dict[str, tuple[Variant, ...]]:
 
 
 def collect(tree: ast.Module, expansion: Expansion) -> None:
-    if collect_http(tree, expansion.errors, expansion.executable):
+    if collect_http(tree, expansion.errors):
         expansion.needs.add(ANY)
-        expansion.called |= KEPT
+        expansion.called |= KEPT if expansion.executable else {*KEPT, *(f"{name}.{OUTSIDE}" for name in MADE)}
 
 
 LIBRARY = Library(
@@ -92,6 +98,7 @@ LIBRARY = Library(
         **dict.fromkeys(OPEN, ClassRules(handle=True, uncopied=COPY_RAISES)),
         requests_prelude.SESSION: ClassRules(handle=True, uncopied=COPY_PARTS),
         **dict.fromkeys((*READ, *JARS, STATE, PREPARED, HTTPX_AUTH), ClassRules(handle=True)),
+        **MADE,
     },
     stages=(Stage(Phase.DECORATED, collect),),
     packages=(

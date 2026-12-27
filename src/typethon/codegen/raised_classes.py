@@ -3,6 +3,7 @@ from dataclasses import replace
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.exports import ThrownClass, written_params
 from typethon.codegen.module_uses import ModuleUses
+from typethon.codegen.outside_objects import made_of
 from typethon.codegen.python_calls import (
     called_by_name,
     getter_function,
@@ -26,6 +27,8 @@ def said(v: str) -> str:
 def filler(c: ThrownClass) -> str:
     m = mangle(c.type)
     sets = [f'tt_py_put(self, "{name}", {to_python(ft, f"&v->f_{name}")})' for name, ft in c.fields.items()]
+    made = {name: made_of(ft, f"&v->f_{name}", "self") for name, ft in c.made.items()}
+    sets += [f'tt_py_put_installed(self, "{name}", {value})' for name, value in made.items()]
     names = "".join(f'"{name}", ' for name in c.fields)
     return (
         f"static const char *const tt_py_names_{m}[] = {{{names}NULL}}; "
@@ -69,11 +72,14 @@ def raiser(c: ThrownClass, uses: ModuleUses) -> str:
     names = "".join(f'"{name}", ' for name in c.given)
     args = f" && tt_py_told_args(o, (const char *const[]){{{names}NULL}}, e->text)" if names else ""
     kept = args if c.whole else " && (e->outside || tt_py_keep_raised(o, e))"
-    made = f"e->outside ? Py_NewRef((PyObject *)e->outside) : tt_py_instance(type, {text})"
+    fresh = made_of(c.type, "v", "type") if c.maker else f"tt_py_instance(type, {text})"
+    made = f"e->outside ? Py_NewRef((PyObject *)e->outside) : {fresh}"
+    filled = f"tt_py_fill_{m}(o, v){kept}"
+    ready = f"(!e->outside || ({filled}))" if c.maker else f"({filled})"
     return (
         f"static PyObject *tt_py_thrown_{m}(PyObject *type, tt_exception *e) {{ "
         f"{ctype(c.type)} *v = ({ctype(c.type)} *)e->data; {settle} PyObject *o = {made}; "
-        f"if (o && !(tt_py_fill_{m}(o, v){kept})) Py_CLEAR(o); return o; }}"
+        f"if (o && !{ready}) Py_CLEAR(o); return o; }}"
     )
 
 
