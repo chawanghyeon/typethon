@@ -135,6 +135,9 @@ exports the public functions and classes its own file defines or imports without
 modules that import the same file each compile their own copy of it, so a class of that file in one module is not the
 class of the other, and a diagnostic of either names the file it is in.
 
+Python runs the `__init__.py` files above a module before the module itself, so the compiled module leaves them out, and reads one only when it takes a
+name from it, as in `from pkg import VERSION`.
+
 A dataclass whose field or `__init__` default is built for each call, as `field(default_factory=list)`, is rejected from `__all__` and from what an exported function reaches, because the module cannot run it yet.
 
 Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built

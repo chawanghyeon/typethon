@@ -32,6 +32,7 @@ from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
+from typethon.resolve.package_reads import Location, PackageReads, ancestors, key_of, package_of
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile
@@ -103,12 +104,6 @@ def module_origin(origin: Origin | None, name: str) -> Origin | None:
     return replace(origin, name=name)
 
 
-@dataclass(frozen=True)
-class Location:
-    path: Path | None
-    folder: Path | None
-
-
 @dataclass
 class Joined:
     tree: ast.Module
@@ -145,16 +140,6 @@ def tagged(tree: ast.Module, file: int) -> None:
 
 def public(name: str) -> bool:
     return not name.startswith("_")
-
-
-def ancestors(key: str) -> list[str]:
-    parts = key.split(".")
-    return [".".join(parts[:k]) for k in range(1, len(parts))]
-
-
-def key_of(package: str, i: Imported) -> str:
-    parts = package.split(".") if package and i.level else []
-    return ".".join([*parts[: len(parts) - i.level + 1], *filter(None, [i.module])])
 
 
 def attached(unit: Unit, name: str, existing: Binding) -> bool:
@@ -215,6 +200,7 @@ class Loader:
         self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.callables: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
+        self.left = set[str]()
 
     def listing(self, folder: Path) -> set[str]:
         if folder not in self.listings:
@@ -282,6 +268,13 @@ class Loader:
         keys = [key, member] if not i.whole and self.locate(member) is not None else [key]
         return [k for full in keys for k in [*ancestors(full), full] if k]
 
+    def leave_packages(self, tree: ast.Module, package: str) -> None:
+        if self.executable:
+            return
+        reads = PackageReads(self.locate, lambda path: parse(read(path)), {*ancestors(self.origin.name)})
+        reads.scan(tree, package)
+        self.left = reads.left
+
     def start_with(self, tree: ast.Module, package: str) -> None:
         found = imports_in(tree)
         for key in [k for i in found if self.finds(package, i) for k in self.files_read(package, i)]:
@@ -304,7 +297,7 @@ class Loader:
             return self.calm[key]
         self.calm[key] = True
         location = self.locate(key)
-        if location is not None and location.path is not None:
+        if location is not None and location.path is not None and key not in self.left:
             self.calm[key] = self.reads_calmly(location.path, package_of(key, location))
         return self.calm[key]
 
@@ -363,6 +356,9 @@ class Loader:
                 help_only("move what both files need into a third file"),
             )
         unit = Unit(key, package_of(key, location), "", self.label_of(location), -(len(self.order) + 1))
+        if key in self.left:
+            self.register(unit)
+            return unit
         try:
             unit.text = read(location.path) if location.path is not None else ""
         except (OSError, UnicodeDecodeError) as e:
@@ -777,10 +773,6 @@ def nowhere(key: str) -> Path | None:
     return None
 
 
-def package_of(key: str, location: Location) -> str:
-    return key if location.folder is not None else key.rpartition(".")[0]
-
-
 def alone(i: Imported) -> bool:
     return False
 
@@ -791,6 +783,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     loader = None if origin is None else Loader(origin, reading)
     package = module.rpartition(".")[0]
     if loader is not None:
+        loader.leave_packages(tree, package)
         loader.start_with(tree, package)
     decide(tree, Place(reading.libraries, reading.errors, alone) if loader is None else loader.place(package))
     modules = provided_modules(reading.libraries)

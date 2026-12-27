@@ -123,6 +123,20 @@ def test_a_module_reads_the_version_of_the_project_it_is_packed_in(
     assert run_importing(caller, unpacked(tmp_path)).stdout == "0.1.0\n"
 
 
+RUN_ONCE = {
+    "src/myproj/__init__.py": "import sys\n\nsys.stdout.write('package loads\\n')\n",
+    "src/myproj/pure.py": "def twice(n: int) -> int:\n    return n * 2\n",
+    "src/myproj/fast.py": "from myproj import pure\n\n\ndef get() -> int:\n    return pure.twice(3)\n",
+}
+
+
+def test_a_package_that_python_ran_is_not_run_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = entered(tmp_path, monkeypatch, {**FILES, **RUN_ONCE})
+    caller = "from myproj import fast\n\nprint(fast.get())\n"
+    got, want = (run_importing(caller, path).stdout for path in (unpacked(tmp_path), root / "src"))
+    assert got == want == "package loads\n6\n"
+
+
 def test_a_wheel_cannot_settle_whether_a_package_is_installed_where_it_is_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -809,6 +809,7 @@ layers = [
     "entry",
     "nested_definitions",
     "nested_imports",
+    "package_reads",
     "quiet_files",
     "decided",
     "package_files",
