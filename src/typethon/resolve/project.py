@@ -37,7 +37,7 @@ from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.import_forms import module_reads
-from typethon.syntax.imports import Imported, imported_by, imports_in
+from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied
 from typethon.syntax.scopes import bound_in, bound_names, names_inside
 from typethon.syntax.statements import assigned_name, assigned_names
 from typethon.syntax.walk import walk
@@ -158,6 +158,7 @@ class Loader:
         self.apart: list[tuple[Unit, Imported]] = []
         self.moved: dict[str, str] = {}
         self.locals: dict[str, tuple[str, ...]] = {}
+        self.holders: dict[str, list[tuple[Unit, ast.Import | ast.ImportFrom, Imported]]] = {}
         self.misplaced: list[tuple[int, CompileError]] = []
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
@@ -470,7 +471,12 @@ class Loader:
         for i in imported_by(node):
             local, target = i.local, (i.bound,) if i.whole else (HOMES.get(i.module, i.module), i.name)
             unit.outside.add(local)
-            if self.locals.setdefault(local, target) != target:
+            if self.locals.setdefault(local, target) == target:
+                self.holders.setdefault(local, []).append((unit, node, i))
+            elif i.whole and i.path != local:
+                self.give_way(unit, node, i)
+                self.locals[local] = target
+            else:
                 self.set_apart(unit, node, i)
         if not node.names:
             return
@@ -479,15 +485,18 @@ class Loader:
             self.hoisted_keys.add(key)
             self.hoisted.append(node)
 
+    def give_way(self, unit: Unit, node: ast.Import | ast.ImportFrom, i: Imported) -> None:
+        holders = self.holders.pop(i.local)
+        self.holders[i.local] = [(unit, node, i)]
+        if any(holder is unit for holder, _, _ in holders):
+            message = f"`{i.local}` is imported twice in this file, and `{i.module}` is not the first one"
+            advice = help_only(f"import what this file uses, `from {i.module} import NAME`")
+            raise error_at(node, Code.NAME_CONFLICT, message, advice)
+        for held in holders:
+            self.set_apart(*held)
+        self.hoisted = [s for s in self.hoisted if not is_emptied(s)]
+
     def set_apart(self, unit: Unit, node: ast.Import | ast.ImportFrom, i: Imported) -> None:
-        if i.whole and i.path != i.local:
-            raise error_at(
-                node,
-                Code.NAME_CONFLICT,
-                f"`{i.local}` is imported here as a module, but another file imports a different"
-                f" `{i.local}`, and the compiler joins the files into one program",
-                help_only(f"import what this file uses, `from {i.module} import NAME`"),
-            )
         node.names.remove(i.alias)
         alone = ast.Import([i.alias]) if i.whole else ast.ImportFrom(i.module, [i.alias], 0)
         self.apart.append((unit, i))
@@ -561,7 +570,8 @@ class Loader:
         stored = set().union(*bound_in(unit.tree))
         for module in sorted({*CORE_MODULES, *self.errors.modules}):
             use = next(iter(module_reads(unit.tree, module)), None)
-            if use is not None and module not in unit.imported and module not in stored:
+            given = module in unit.imported or module in unit.outside or module in unit.namespace
+            if use is not None and not given and module not in stored:
                 message = f"`{module}.{use.attr}` is used without `import {module}`"
                 raise error_at(use, Code.MISSING_IMPORT, message, import_fix(module))
 

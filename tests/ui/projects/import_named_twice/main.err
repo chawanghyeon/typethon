@@ -1,0 +1,8 @@
+error[name-conflict]: `os` is imported twice in this file, and `os.path` is not the first one
+ --> main.py:2:1
+  |
+2 | import os.path
+  | ^^^^^^^^^^^^^^
+  = help: import what this file uses, `from os.path import NAME`
+
+1 error

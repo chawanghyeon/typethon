@@ -881,7 +881,8 @@ script, or in the folder above the package when the entry is in one. All files a
   writes the `except` body in place of the `try`. A project file that raises `ImportError` itself as it loads is
   `invalid-import` in such a `try`: test its condition in an `if`. In a wheel, a package that is not in the standard library is
   refused even where it is not installed, as it may be where the wheel is used.
-- One local name cannot stand for things of two different modules in two files.
+- Two files may give one name to different things, as `import json as os` in one and `import os.path` in the other. One file
+  gives a name to one module only.
 - An error names its file, and `--fix` writes each file of the same project.
 
 ## Libraries
