@@ -212,13 +212,13 @@ def chain(decl: TypedDecl, body: Callable[[TypedKey], list[str]]) -> list[str]:
     return lines
 
 
-def walked(decl: TypedDecl, body: Callable[[TypedKey], list[str]]) -> list[str]:
-    head = [f"code = self.{ORDER}", "while code > 0:", "    digit = code % 16", "    code = code // 16"]
+def walked(decl: TypedDecl, body: Callable[[TypedKey], list[str]], holder: str = "self") -> list[str]:
+    head = [f"code = {holder}.{ORDER}", "while code > 0:", "    digit = code % 16", "    code = code // 16"]
     return [*head, *indented(chain(decl, body))]
 
 
-def when_present(key: TypedKey, line: str) -> list[str]:
-    return [line] if key.required else [f"if self.{key.name} is not None:", f"    {line}"]
+def when_present(key: TypedKey, line: str, holder: str = "self") -> list[str]:
+    return [line] if key.required else [f"if {holder}.{key.name} is not None:", f"    {line}"]
 
 
 def label(name: str) -> str:
@@ -359,13 +359,13 @@ class Writer:
         return method(f"{name}({', '.join(params)}) -> None", body or ["return"])
 
     def merged(self) -> list[str]:
-        lines: list[str] = []
-        for k in self.decl.keys:
-            if k.required:
-                lines.append(f"self.{k.name} = other.{k.name}")
-            else:
-                lines += [f"if other.{k.name} is not None:", f"    self.{PUT}{k.name}(other.{k.name})"]
-        return lines
+        def stored(k: TypedKey) -> list[str]:
+            line = f"self.{k.name} = other.{k.name}" if k.required else f"self.{PUT}{k.name}(other.{k.name})"
+            return when_present(k, line, "other")
+
+        if all(k.required for k in self.decl.keys):
+            return [line for k in self.decl.keys for line in stored(k)]
+        return walked(self.decl, stored, "other")
 
 
 def methods_at(node: ast.ClassDef, texts: list[str]) -> list[ast.stmt]:
