@@ -40,12 +40,25 @@ class zlib_error(Exception):
     pass
 
 
+class struct_error(Exception):
+    pass
+
+
 def number(data: bytes, at: int, size: int) -> int:
     return int.from_bytes(data[at : at + size], "little")
 
 
 def wide_number(data: bytes, at: int) -> int:
     return number(data, at, 4) + (min(number(data, at + 4, 4), 1 << 29) << 32)
+
+
+def misfit(value: int, size: int) -> str:
+    if size <= 2:
+        name, most = ("ubyte", 255) if size == 1 else ("ushort", 65535)
+        return f"{name} format requires 0 <= number <= {most}"
+    if value < 0 and PYTHON < 312:
+        return "argument out of range"
+    return "'L' format requires 0 <= number <= 4294967295"
 
 
 def packed(values: list[tuple[int, int]]) -> bytes:
@@ -56,7 +69,7 @@ def packed(values: list[tuple[int, int]]) -> bytes:
             out.append(left & 255)
             left >>= 8
         if left != 0:
-            raise ValueError("a number of the archive does not fit in its field")
+            raise struct_error(misfit(value, size))
     return bytes(out)
 
 

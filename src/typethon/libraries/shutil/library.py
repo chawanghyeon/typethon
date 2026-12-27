@@ -73,6 +73,7 @@ LIBRARY = Library(
         "BadZipfile": (ZIPFILE, "BadZipFile"),
         "error": (ZIPFILE, "BadZipFile"),
         "zlib_error": ("zlib", "error"),
+        "struct_error": ("struct", "error"),
     },
     forms=ShutilForms,
     only_as={"copyfileobj": "as a call such as `shutil.copyfileobj(source, target)`"},

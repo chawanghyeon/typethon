@@ -25,6 +25,7 @@ LIBRARY = Library(
         "error": (MODULE, "BadZipFile"),
         "BadZipfile": (MODULE, "BadZipFile"),
         "zlib_error": ("zlib", "error"),
+        "struct_error": ("struct", "error"),
     },
     variants=VARIANTS,
     stages=(Stage(Phase.NAMED, lambda tree, given: lower_archives(tree, given.errors)),),

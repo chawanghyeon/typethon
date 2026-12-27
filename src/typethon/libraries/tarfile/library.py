@@ -24,7 +24,7 @@ LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     host={"NAMES_FILE": int(names_the_file())},
-    same_as={name: ("io", name) for name in SHARED},
+    same_as={"struct_error": ("struct", "error"), **{name: ("io", name) for name in SHARED}},
     variants={
         f"{ARCHIVE}.addfile": (Variant(f"{ARCHIVE}.$addfile_from", 1, "fileobj", Picked.GIVEN),),
         **{
