@@ -158,14 +158,15 @@ static tt_dt_wide tt_dt_td_us(tt_N_timedelta t) {
     return (tt_dt_wide)t.f0 * TT_DT_US_DAY + (tt_dt_wide)t.f1 * TT_DT_US_SEC + t.f2;
 }
 
+__attribute__((noinline, cold)) static void tt_dt_too_long(tt_dt_wide days, int line) {
+    if (days < INT32_MIN || days > INT32_MAX) tt_dt_too_big(line);
+    else tt_dt_fail(TT_OVERFLOW_ERROR, "days=", tt_dt_clamp(days), "; must have magnitude <= 999999999", line);
+}
+
 static tt_N_timedelta tt_dt_td_wide(tt_dt_wide us, int line) {
     tt_dt_wide days = tt_dt_wdiv(us, TT_DT_US_DAY), rest = us - days * TT_DT_US_DAY;
-    if (days < INT32_MIN || days > INT32_MAX) {
-        tt_dt_too_big(line);
-        return (tt_N_timedelta){0, 0, 0};
-    }
     if (days < -999999999 || days > 999999999) {
-        tt_dt_fail(TT_OVERFLOW_ERROR, "days=", tt_dt_clamp(days), "; must have magnitude <= 999999999", line);
+        tt_dt_too_long(days, line);
         return (tt_N_timedelta){0, 0, 0};
     }
     return (tt_N_timedelta){(int64_t)days, (int64_t)(rest / TT_DT_US_SEC), (int64_t)(rest % TT_DT_US_SEC)};
