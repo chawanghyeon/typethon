@@ -6,4 +6,6 @@ if ! docker info >/dev/null 2>&1; then
     trap 'colima stop >/dev/null 2>&1' EXIT
 fi
 docker build -q -t typethon-check-linux -f scripts/check-linux.Dockerfile . >/dev/null
+cpus="$(docker info --format '{{.NCPU}}')"
+export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-$((cpus < 4 ? cpus : 4))}"
 docker run --rm -e PYTEST_XDIST_AUTO_NUM_WORKERS -v "$PWD":/src:ro typethon-check-linux "$@"

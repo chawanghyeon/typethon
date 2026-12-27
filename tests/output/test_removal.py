@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from support.native import clean_output, program_c, run_binary
+from support.native import clean_output, program_c, put_before, run_binary
 
 from typethon import driver
 
@@ -47,9 +47,7 @@ if __name__ == "__main__":
 
 
 def test_a_folder_that_becomes_a_link_while_it_is_removed_keeps_what_is_outside(tmp_path: Path) -> None:
-    header = tmp_path / "swapped.h"
-    header.write_text(SWAPPED)
     exe = tmp_path / "removing"
     code = program_c(REMOVING)
-    driver.compile_c(code, exe.with_suffix(".c"), [*driver.C_FLAGS, "-include", str(header)], exe)
+    driver.compile_c(code, exe.with_suffix(".c"), [*driver.C_FLAGS, *put_before(tmp_path, SWAPPED)], exe)
     assert clean_output(run_binary(exe, str(tmp_path))).splitlines() == ["refused", "['kept'] True"]

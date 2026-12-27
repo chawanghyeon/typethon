@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from support.native import clean_output, program_c, run_binary
+from support.native import clean_output, program_c, put_before, run_binary
 
 from typethon import driver
 
@@ -59,9 +59,7 @@ if __name__ == "__main__":
 
 
 def built(source: str, kind: str, tmp_path: Path) -> Path:
-    header = tmp_path / "slow.h"
-    header.write_text(SLOW)
-    flags = [*driver.C_FLAGS, f"-fsanitize={kind}", "-O1", "-include", str(header)]
+    flags = [*driver.C_FLAGS, f"-fsanitize={kind}", "-O1", *put_before(tmp_path, SLOW)]
     exe = tmp_path / kind
     driver.compile_c(program_c(source), exe.with_suffix(".c"), flags, exe)
     return exe
@@ -69,7 +67,10 @@ def built(source: str, kind: str, tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize("kind", ["address", "thread"])
 def test_a_name_that_is_looked_up_shares_nothing_with_the_program(kind: str, tmp_path: Path) -> None:
-    assert clean_output(run_binary(built(CLIENTS, kind, tmp_path))).splitlines() == [str(["ok"] * 12), "late True"]
+    done = run_binary(built(CLIENTS, kind, tmp_path))
+    if "encountered an incompatible memory layout" in done.stderr:
+        pytest.skip("ThreadSanitizer cannot start with the addresses this kernel gives")
+    assert clean_output(done).splitlines() == [str(["ok"] * 12), "late True"]
 
 
 ASKING = """import asyncio

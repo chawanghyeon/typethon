@@ -33,6 +33,7 @@ SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", 
 SANITIZED_BUSY = [flag if flag != "-O0" else "-O1" for flag in SANITIZED]
 BUSY = frozenset(p.stem for p in BENCHES)
 SLOW_HASHES = ("tt_argon2_hash(", "tt_bcrypt_hash(")
+SYSTEM_NAMES = "#define _XOPEN_SOURCE 700\n#define _DEFAULT_SOURCE\n#define _DARWIN_C_SOURCE\n"
 MODULE = f"mod{sysconfig.get_config_var('EXT_SUFFIX')}"
 UNBUILT: dict[Path, tuple[CProgram, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
@@ -165,6 +166,12 @@ def build_modules_beside(path: Path, others: list[Path]) -> None:
 def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
     build_extension(exported(path), workdir, origin=origin)
     return run_importing(f"import mod\n\nmod.{starter(path.read_text())}()\n", workdir)
+
+
+def put_before(folder: Path, text: str) -> list[str]:
+    header_file = folder / "before.h"
+    header_file.write_text(SYSTEM_NAMES + text)
+    return ["-include", str(header_file)]
 
 
 def run_binary(exe: Path, *args: str) -> subprocess.CompletedProcess[str]:

@@ -112,6 +112,9 @@ print(together([(mod.seen, [a], lambda: 1), (mod.add, a, 0.0), (mod.seen, [a], l
 """
 FORKED = """
 import os
+import warnings
+
+warnings.filterwarnings("ignore", "This process .* is multi-threaded", DeprecationWarning)
 
 
 def child(call):

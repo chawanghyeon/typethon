@@ -1,6 +1,6 @@
 import io
-import os
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -31,16 +31,16 @@ def main() -> None:
 SIZE = 200_000_000
 DEEP = 6000
 MOST_BYTES = 60_000_000
+MEASURE = """import resource, subprocess, sys
+subprocess.run(sys.argv[1:], check=True)
+print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, file=sys.stderr)
+"""
 
 
 def most_memory(exe: Path, *args: str) -> tuple[str, int]:
-    child = subprocess.Popen([exe, *args], stdout=subprocess.PIPE, text=True)
-    assert child.stdout is not None
-    said = child.stdout.read()
-    _, status, used = os.wait4(child.pid, 0)
-    child.returncode = os.waitstatus_to_exitcode(status)
-    assert child.returncode == 0
-    return said, used.ru_maxrss * (1 if os.uname().sysname == "Darwin" else 1024)
+    command = [sys.executable, "-c", MEASURE, str(exe), *args]
+    done = subprocess.run(command, check=True, capture_output=True, text=True)
+    return done.stdout, int(done.stderr) * (1 if sys.platform == "darwin" else 1024)
 
 
 def bomb() -> bytes:

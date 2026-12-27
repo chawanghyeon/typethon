@@ -21,7 +21,12 @@ REFUSED_ALIKE = ("literal", "tree", *(("format",) if sys.version_info >= (3, 12)
 SPECS = ("template", "whole", "real", "text")
 AS_LIST = str.maketrans("()", "[]")
 OTHER_DIGIT = "٣".encode().hex()
+GROUPED_FRACTION = re.compile(r"\.[0-9]*[,_]")
 FAILED = re.compile(r"\w+ \w*(Error|Exception) ")
+
+
+def read(given: str) -> str:
+    return bytes.fromhex(given).decode("utf-8", "replace")
 
 
 def expected(line: str, got: str, want: str) -> bool:
@@ -31,6 +36,8 @@ def expected(line: str, got: str, want: str) -> bool:
     if kind == "format" and OTHER_DIGIT in given and got.startswith("format ValueError "):
         return True
     if (kind in SPECS and OTHER_DIGIT in given) or got.startswith("tar UnicodeDecodeError"):
+        return True
+    if kind in SPECS and sys.version_info >= (3, 14) and GROUPED_FRACTION.search(read(given)):
         return True
     if kind == "literal" and got == want.translate(AS_LIST).replace(",]", "]"):
         return True

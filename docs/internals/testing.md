@@ -154,6 +154,7 @@ and, when the compiler changed, the 52 of `tests/support/representatives.txt` an
 one after another by how many functions of the compiler and of `runtime/` each reaches that the ones before it do not, for the
 size of its C. `scripts/check-linux`
 runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
-cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
+cached image layers, so only a change to `uv.lock` reinstalls them. It runs as a user that is not root, whom a folder without write
+permission refuses, with one worker per CPU of the VM and at most four, because the VM has 4 GiB of memory. The suite builds with clang there as on macOS, and
 also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,
 because gcc takes over five minutes to instrument the largest generated function, where clang takes seconds.

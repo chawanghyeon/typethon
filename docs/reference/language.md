@@ -784,7 +784,8 @@ if __name__ == "__main__":
   `ValueError`; write such a template at the call. A `bytes` template is refused: format a `str`, then `.encode()`.
   A format spec may hold fields, as
   `f"{x:{width}.{places}f}"`, or be a variable, as `format(x, spec)`, for an `int`, `float`, `bool`, `str` and a class
-  with `__format__`; a `Decimal` takes a spec that is written out. An f-string takes `!s` and `!r`, and no `!a`.
+  with `__format__`; a `Decimal` takes a spec that is written out. The separators in a fraction that CPython 3.14 added, as
+  in `.6,f`, are refused. An f-string takes `!s` and `!r`, and no `!a`.
 - `str.maketrans` gives a `dict` from the numbers of characters, and `translate` takes one whose values are `int`, `str`
   or `None`. `hash` of a text is refused.
 - A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`. One of tests counts them: `sum(x > 3 for x in xs)`.

@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from support.native import program_c
+from support.native import program_c, put_before
 
 from typethon import driver
 
@@ -28,6 +28,7 @@ HEADER = """
 #if __APPLE__
 #include <sys/event.h>
 #else
+#include <malloc.h>
 #include <sys/epoll.h>
 #endif
 #include <sys/socket.h>
@@ -189,8 +190,8 @@ def faulted(exe: Path, at: int, error: int, **more: str) -> subprocess.Completed
 
 @pytest.mark.parametrize("name", PROGRAMS)
 def test_a_call_of_the_system_that_fails_ends_in_an_exception_or_a_panic(name: str, tmp_path: Path) -> None:
-    (tmp_path / "fault.h").write_text(header())
-    flags = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-include", str(tmp_path / "fault.h")]
+    flags = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
+    flags += put_before(tmp_path, header())
     exe = tmp_path / name
     driver.compile_c(program_c(PROGRAMS[name]), exe.with_suffix(".c"), flags, exe)
     broken: list[object] = []
