@@ -224,7 +224,9 @@ class Renamer(ComprehensionScopes):
         return None if self.visible(name) else self.unit.namespace.get(name)
 
     def top_name(self, name: str) -> str:
-        return self.names.internal.get((self.unit.key, name), name)
+        bound = self.unit.namespace.get(name)
+        made = (self.unit.key, name) if bound is None or bound.name is None else bound.definition()
+        return self.names.internal.get(made, name)
 
     def available(self, node: ast.Name, bound: Binding) -> None:
         if not bound.typing_only or self.for_types or (self.annotating and self.postponed):

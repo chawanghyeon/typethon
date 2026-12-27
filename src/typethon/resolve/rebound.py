@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.resolve.project_rename import Binding, Unit
+from typethon.resolve.project_rename import Binding, Unit, given_elsewhere
+from typethon.syntax.expressions import named
 from typethon.syntax.names import is_store
 from typethon.syntax.statements import assigned_name, assigned_value
 from typethon.syntax.walk import own_nodes, walk
@@ -16,8 +17,10 @@ def kept_objects(tree: ast.Module) -> set[str]:
 
 
 def stored_names(node: ast.AST, kept: set[str]) -> set[str]:
-    added = {id(n.target) for n in own_nodes(node) if isinstance(n, ast.AugAssign)}
-    return {n.id for n in own_nodes(node) if is_store(n) and not (id(n) in added and n.id in kept)}
+    inner = own_nodes(node)
+    added = {id(n.target) for n in inner if isinstance(n, ast.AugAssign) and named(n.target, kept)}
+    looped = {id(n) for loop in inner if isinstance(loop, ast.comprehension) for n in walk(loop.target)}
+    return {n.id for n in inner if is_store(n) and id(n) not in added | looped}
 
 
 def rebound_names(tree: ast.Module) -> dict[str, str]:
@@ -40,11 +43,29 @@ def keep_import(unit: Unit, node: ast.stmt, bound: Binding, units: dict[str, Uni
     raise error_at(node, Code.INVALID_IMPORT, message, advice)
 
 
+def taken_over(unit: Unit, node: ast.AST, units: dict[str, Unit]) -> dict[str, Binding]:
+    found: dict[str, Binding] = {}
+    for name in sorted(stored_names(node, set())):
+        bound = unit.namespace.get(name, Binding(unit.key))
+        if bound.name is None or bound.typing_only or bound.module == unit.key:
+            continue
+        kept = {name} if bound.name in kept_objects(units[bound.module].tree) else set[str]()
+        if name in stored_names(node, kept):
+            found[name] = bound
+    return found
+
+
 def keep_as_imported(unit: Unit, node: ast.stmt, units: dict[str, Unit]) -> None:
-    name = node.target.id if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) else ""
-    bound = unit.namespace.get(name, Binding(unit.key))
-    home = units[bound.module]
-    if home is unit or bound.name is None or bound.name in kept_objects(home.tree):
-        return
-    message = f"`{name}` is imported, and CPython would give this file a `{name}` of its own here"
-    raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("assign the result to a name of this file"))
+    top = ast.Module([node], [])
+    for name in taken_over(unit, top, units):
+        stores = [n for n in own_nodes(top) if isinstance(n, ast.Assign | ast.AugAssign)]
+        at = next((n for n in stores if name in stored_names(ast.Module([n], []), set())), node)
+        message = f"`{name}` is imported, and CPython would give this file a `{name}` of its own here"
+        raise error_at(at, Code.UNSUPPORTED_SYNTAX, message, help_only("assign the result to a name of this file"))
+
+
+def keep_stated(unit: Unit, func: ast.AST, units: dict[str, Unit]) -> None:
+    stated = {name: n for n in own_nodes(func) if isinstance(n, ast.Global) for name in n.names}
+    for name, bound in taken_over(unit, func, units).items() if stated else ():
+        if name in stated:
+            raise given_elsewhere(stated[name], bound.name or name, units[bound.module])

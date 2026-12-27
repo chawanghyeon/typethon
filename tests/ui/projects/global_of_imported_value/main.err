@@ -1,0 +1,22 @@
+error[unsupported-syntax]: `seen` is imported, and CPython would give this file a `seen` of its own here
+ --> main.py:4:5
+  |
+4 |     seen += step
+  |     ^^^^^^^^^^^^
+  = help: assign the result to a name of this file
+
+error[unsupported-syntax]: only a function of `state.py` can give `level` another value
+ --> main.py:8:5
+  |
+8 |     global level
+  |     ^^^^^^^^^^^^
+  = help: write one there that declares `global level`, and call it here
+
+error[unsupported-syntax]: only a function of `state.py` can give `names` another value
+  --> main.py:13:5
+   |
+13 |     global names
+   |     ^^^^^^^^^^^^
+   = help: write one there that declares `global names`, and call it here
+
+3 errors

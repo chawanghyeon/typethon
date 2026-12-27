@@ -34,7 +34,7 @@ from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.packages import load_packages
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile, Reach
-from typethon.resolve.rebound import keep_as_imported, keep_import, rebound_names
+from typethon.resolve.rebound import FUNCTIONS, keep_as_imported, keep_import, keep_stated, rebound_names
 from typethon.shipped import shipped_with
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import definition_names
@@ -613,6 +613,7 @@ class Loader:
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
         tops = list(members(unit.tree).values())
         taken = unit.taken if unit.taken and unit.key in self.running() else []
+        ran = [node for node in unit.tree.body if unit.root or not is_main_guard(node)]
         found: list[Callable[[], object]] = [
             lambda: check_imported_names(annotations(unit.tree), unit.imported, self.errors.homes),
             lambda: check_context_imports(tops, unit.imported),
@@ -620,7 +621,8 @@ class Loader:
             lambda: self.generators(unit),
             lambda: self.runs_once(unit),
             *(partial(keep_import, unit, node, bound, self.units) for node, bound in taken),
-            *(partial(keep_as_imported, unit, node, self.units) for node in unit.tree.body),
+            *(partial(keep_as_imported, unit, node, self.units) for node in ran),
+            *(partial(keep_stated, unit, node, self.units) for node in walk(unit.tree) if isinstance(node, FUNCTIONS)),
         ]
         if unit.root:
             required = self.executable and not self.serves
@@ -751,8 +753,8 @@ class Loader:
         files = {unit.key: file(unit) for unit in self.order if not (unit.root and self.joining)}
         homes = {new: key for (key, _), new in internal.items()}
         nodes = {new: self.units[key].nodes[name] for (key, name), new in internal.items()}
-        stated = [(unit.key, n) for unit in self.order for n in walk(unit.tree) if isinstance(n, ast.Global)]
-        changed = {internal[key, name] for key, n in stated for name in n.names if (key, name) in internal}
+        stated = [n for unit in self.order for n in walk(unit.tree) if isinstance(n, ast.Global)]
+        changed = {name for n in stated for name in n.names if name in homes}
         run = set(reached([unit.key for unit in self.shown(root)], self.edges))
         return Bundle(files, homes, nodes, bool(self.origin.listed), changed, idle=frozenset(self.units.keys() - run))
 
