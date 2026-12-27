@@ -1,6 +1,6 @@
 import ast
 
-from typethon.middle.types import Type
+from typethon.middle.types import FnT, Type
 from typethon.syntax.expressions import named
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import walk
@@ -16,7 +16,8 @@ def shown_in(evidence: Evidence, field: str) -> list[Type]:
     uses = [n for n in reads if named(n.value, (receiver,)) and isinstance(n.ctx, ast.Load)]
     given = [pair for call in evidence.calls for pair in handed(cx, func, call, evidence.local, guess=True)]
     taken = [t for a, t in given if any(a is use for use in uses)]
-    return [t for t in [*taken, *(t for use in uses for t in evidence.shown_by(use))] if t is not None and usable(t)]
+    shown = [*taken, *(t for use in uses for t in evidence.shown_by(use))]
+    return [t for t in shown if t is not None and (usable(t) or isinstance(t, FnT))]
 
 
 def field_from_uses(evidence: Evidence, owner: str, field: str) -> Type | None:

@@ -1,4 +1,5 @@
 from typethon import inout
+from typethon import own
 from typing import TextIO
 from collections.abc import Callable
 import sys
@@ -14,9 +15,9 @@ def logged(text: str, log: Callable[[str], None] = print) -> None:
 
 
 class Client:
-    def __init__(self, name: str, sleep=time.sleep) -> None:
+    def __init__(self, name: str, sleep: own[Callable[[float], None]] = time.sleep) -> None:
         self.name: str = name
-        self._sleep = sleep
+        self._sleep: Callable[[float], None] = sleep
 
     def wait(self) -> str:
         self._sleep(0.0)

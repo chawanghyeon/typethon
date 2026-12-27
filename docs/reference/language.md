@@ -785,6 +785,8 @@ if __name__ == "__main__":
 
 - A function value takes its arguments by position. It is a function, a lambda, a class, a method such as `obj.save` or
   `str.upper`, or a builtin such as `len`. A generator is not a value.
+- A callback with the default `None` is `done: Callable[[int], None] | None = None`, which is also kept in a field without
+  `own`; `check --fix` writes it for a parameter that has no type yet.
 - A `Callable` parameter may default to a function or a builtin defined above it, as `log: Callable[[str], None] = print`. A
   function that an extension module exports has no such default.
 - A function that only reads a parameter fits a `Callable` that has `inout` or `own` there. A dict or list of functions that

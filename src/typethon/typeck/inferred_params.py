@@ -404,7 +404,7 @@ def guess_with(
 
 
 def keep_guess(cx: FnCtxt, place: Span, t: Type | None) -> None:
-    if t is not None and (nameable(present(t) or t) or isinstance(t, FnT)):
+    if t is not None and (nameable(present(t) or t) or isinstance(present(t), FnT)):
         cx.guessed[place] = t
 
 
@@ -541,7 +541,7 @@ def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     guess = plain(cx.guessed.get(span_of(arg)))
     t = None if guess is None else described(loose_annotation(arg), guess)
-    if t is None or awaits_type(t) or not (nameable(t) or (isinstance(t, FnT) and not optional)):
+    if t is None or awaits_type(t) or not (nameable(t) or isinstance(present(t), FnT)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")
@@ -579,7 +579,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         return from_operations(cx, func, arg, NONE in passed)
     apart = t == FLOAT and INT in passed and number_tested(func, arg.arg)
     t = UnionT((INT, FLOAT)) if apart else described(loose_annotation(arg), t)
-    if t is None or (NONE in passed and isinstance(t, FnT)):
+    if t is None:
         return written_by_hand(cx, func, arg, NONE in passed)
     text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)
     each = (

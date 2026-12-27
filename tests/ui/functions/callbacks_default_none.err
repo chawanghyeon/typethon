@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `on_change` needs a type annotation
+ --> callbacks_default_none.py:2:24
+  |
+2 |     def __init__(self, on_change=None) -> None:
+  |                        ^^^^^^^^^
+  = help: write the type its body reads it as: `: Callable[[int], None] | None` (unsafe fix)
+
+error[missing-annotation]: parameter `refresh` needs a type annotation
+  --> callbacks_default_none.py:13:24
+   |
+13 |     def __init__(self, refresh=None) -> None:
+   |                        ^^^^^^^
+   = help: write the type its calls pass: `: Callable[[str], None] | None` (safe fix)
+
+error[missing-annotation]: parameter `done` needs a type annotation
+  --> callbacks_default_none.py:22:22
+   |
+22 | def each(count: int, done=None) -> int:
+   |                      ^^^^
+   = help: write the type its body reads it as: `: Callable[[int], None] | None` (unsafe fix)
+
+3 errors

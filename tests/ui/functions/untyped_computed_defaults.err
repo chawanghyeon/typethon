@@ -17,7 +17,7 @@ error[missing-annotation]: parameter `sleep` needs a type annotation
    |
 14 |     def __init__(self, name: str, sleep=time.sleep) -> None:
    |                                   ^^^^^
-   = help: write its type after the name, as `sleep: TYPE`
+   = help: write the type its body reads it as: `: Callable[[float], None]` (unsafe fix)
 
 error[lent-function]: `print` is kept as a value only where its type is written
   --> untyped_computed_defaults.py:25:5
