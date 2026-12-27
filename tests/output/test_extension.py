@@ -188,6 +188,43 @@ print(len(written), "".join(w[0] for w in written) == "é\\n" * 50000, {w[1:] fo
 """
 
 
+def test_a_flush_in_a_module_flushes_sys_stdout(tmp_path: Path) -> None:
+    source = """import subprocess
+import sys
+
+
+def shown() -> None:
+    print("one", flush=True)
+    subprocess.run(["echo", "two"], check=True)
+    print("three")
+    sys.stdout.flush()
+    subprocess.run(["echo", "four"], check=True)
+"""
+    caller = """import sys
+
+import mod
+
+
+class Closed:
+    def write(self, text):
+        return len(text)
+
+    def flush(self):
+        raise ValueError("no flush")
+
+
+mod.shown()
+sys.stdout, kept = Closed(), sys.stdout
+try:
+    mod.shown()
+except ValueError as e:
+    sys.stdout = kept
+    print(e)
+"""
+    got, want = both(tmp_path, source, caller)
+    assert got == want
+
+
 def test_a_call_from_sys_stdout_write_during_a_call_writes_each_piece_once(tmp_path: Path) -> None:
     module = 'def loud(n: int) -> None:\n    for _ in range(n):\n        print("é")\n\n\n'
     module += "def two() -> int:\n    return 2\n\n\ndef parse(s: str) -> int:\n    return int(s)\n"

@@ -178,6 +178,7 @@ static void tt_out_write(int fd) {
 }
 
 static size_t (*tt_out_sink)(const char *p, size_t n);
+static void (*tt_out_emptied)(void);
 static bool (*tt_same_origin)(void *a, void *b);
 static void tt_panic(const char *msg, int line);
 static _Noreturn void tt_out_of_memory(void);
@@ -205,6 +206,11 @@ static _Noreturn void tt_out_of_memory(void) {
     static const char msg[] = "panic: out of memory\n";
     tt_write_error(msg, sizeof msg - 1);
     tt_panic_exit();
+}
+
+static void tt_out_drain(void) {
+    tt_out_flush();
+    if (tt_out_emptied) tt_out_emptied();
 }
 
 static void tt_out_printed(void) {

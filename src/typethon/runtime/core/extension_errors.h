@@ -456,6 +456,17 @@ static size_t tt_py_write(const char *p, size_t n) {
     return n;
 }
 
+static void tt_py_flush(void) {
+    if (tt_unwinding) return;
+    tt_call kept = tt_call_aside();
+    PyObject *out = Py_XNewRef(PySys_GetObject("stdout"));
+    PyObject *r = !out || out == Py_None ? Py_NewRef(Py_None) : PyObject_CallMethod(out, "flush", NULL);
+    Py_XDECREF(out);
+    Py_XDECREF(r);
+    tt_call_back(kept);
+    if (!r) tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
+}
+
 static PyObject *tt_py_args(tt_str text, tt_str form) {
     bool several = form.len == 1 && form.ptr[0] == '*';
     PyObject *args = form.len ? tt_py_literal(several ? text : form) : NULL;

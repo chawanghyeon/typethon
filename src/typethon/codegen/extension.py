@@ -222,7 +222,7 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "static PyObject *made;",
             f'if (!tt_py_only_interpreter("{name}")) return NULL;',
             "if (made) return Py_NewRef(made);",
-            "tt_out_sink = tt_py_write; tt_same_origin = tt_py_same_callable;",
+            "tt_out_sink = tt_py_write; tt_out_emptied = tt_py_flush; tt_same_origin = tt_py_same_callable;",
             "tt_py_user_errors = tt_py_exceptions; tt_py_adopted = tt_py_from_library;",
             "tt_py_homes = tt_py_error_homes; tt_py_keys = tt_py_lost_keys;",
             *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),

@@ -213,8 +213,8 @@ them without running `__init__`, as CPython's `object.__reduce_ex__` restores a 
 and compares as `object` does. Pickle finds a class by its module and name, so an object of a
 class left out of the module, by a leading `_` or `__all__`, does not pickle.
 
-A module opens files and writes to `sys.stdout` as a program does, and `with` works inside it, since the module holds
-its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected in a module, because Python owns the
+A module opens files and writes to `sys.stdout` as a program does, and `flush=True` and `sys.stdout.flush()` flush the
+`sys.stdout` of Python. `with` works inside it, since the module holds its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected in a module, because Python owns the
 process's stdin and may have replaced `sys.stderr`, and a file closed by a manager is closed before the call returns.
 
 `os`, `time`, `random` and `logging` work in a module as in a program, but they keep their own state: the module's

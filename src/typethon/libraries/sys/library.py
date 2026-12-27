@@ -57,7 +57,7 @@ TABLE = {
     ARGV: replace(entry(ListT(STR), "tt_sys_argv({line})", label="`sys.argv`"), executable=True, helper=argv),
     "sys.getrecursionlimit": entry(INT, "INT64_C(1000)"),
     "sys.getdefaultencoding": entry(STR, 'tt_fixed_str("utf-8")'),
-    f"{RECONFIGURED}/0": entry(NONE, "tt_out_flush()", label=STREAM_LABEL),
+    f"{RECONFIGURED}/0": entry(NONE, "tt_out_drain()", label=STREAM_LABEL),
     f"{RECONFIGURED}/1": entry(NONE, "tt_sys_by_line({0})", arg("line_buffering", BOOL), label=STREAM_LABEL),
     "sys.exit/0": entry(NEVER, EXIT_NONE),
     "sys.exit/1": entry(NEVER, EXIT, arg("status", *EXIT)),

@@ -699,13 +699,13 @@ static void tt_file_close(tt_file *f, int line) {
 static void tt_file_flush(tt_file *f, int line) {
     if (!tt_file_usable(f, "flush of closed file", line)) return;
     f->iterating = false;
-    if (f->kind == TT_FILE_STDOUT) tt_out_flush();
+    if (f->kind == TT_FILE_STDOUT) tt_out_drain();
     else if (f->kind == TT_FILE_DISK) tt_file_emptied(f, line);
 }
 
 static tt_str tt_input(tt_str *prompt, int line) {
     tt_out_put(prompt->ptr, (size_t)prompt->len);
-    tt_out_flush();
+    tt_out_drain();
     tt_str s = tt_stdin_text(false, -1, line);
     if (tt_unwinding) return s;
     if (s.len == 0) {
