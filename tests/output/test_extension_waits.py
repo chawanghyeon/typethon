@@ -33,6 +33,11 @@ def say(a: inout[Account], text: str) -> None:
     print(text)
 
 
+def many(n: int) -> None:
+    print("x" * n)
+    print(["y" * 1000 for _ in range(n // 1000)])
+
+
 def add(a: inout[Account], seconds: float) -> int:
     a.n += 1
     time.sleep(seconds)
@@ -96,8 +101,9 @@ class Slow:
 sys.stdout = Slow()
 a = mod.Account(0)
 said = together([(mod.say, a, "text") for _ in range(20)])
+mod.many(200_000)
 sys.stdout = real
-print(said, a.n, len("".join(parts)), sorted(map(len, parts))[-1])
+print(said, a.n, len("".join(parts)), sorted(map(len, parts))[-2:])
 """
 WATCHED = """
 a = mod.Account(1)

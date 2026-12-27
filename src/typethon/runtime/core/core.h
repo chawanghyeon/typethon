@@ -142,8 +142,8 @@ static bool tt_entropy(void *into, size_t n) {
     return true;
 }
 
-static char tt_out_buf[1 << 16];
-static size_t tt_out_start, tt_out_len;
+static char tt_out_room[1 << 16], *tt_out_buf = tt_out_room;
+static size_t tt_out_start, tt_out_len, tt_out_size = sizeof tt_out_room;
 
 static _Noreturn void tt_panic_exit(void) { _exit(101); }
 
@@ -183,6 +183,18 @@ static bool (*tt_same_origin)(void *a, void *b);
 static void tt_panic(const char *msg, int line);
 static _Noreturn void tt_out_of_memory(void);
 
+static void tt_out_grow(void) {
+    char *wider = tt_out_size <= SIZE_MAX / 2 ? malloc(tt_out_size * 2) : NULL;
+    if (!wider) {
+        tt_out_len = 0;
+        tt_out_of_memory();
+    }
+    memcpy(wider, tt_out_buf, tt_out_len);
+    if (tt_out_buf != tt_out_room) free(tt_out_buf);
+    tt_out_buf = wider;
+    tt_out_size *= 2;
+}
+
 static void tt_out_flush(void) {
     if (!tt_out_sink) {
         tt_out_write(1);
@@ -190,11 +202,15 @@ static void tt_out_flush(void) {
     }
     size_t n = tt_out_len;
     if (n == 0) return;
-    char *pending = malloc(n);
+    bool grown = tt_out_buf != tt_out_room;
+    char *pending = grown ? tt_out_buf : malloc(n);
     tt_out_len = 0;
     if (!pending) tt_out_of_memory();
-    memcpy(pending, tt_out_buf, n);
+    if (!grown) memcpy(pending, tt_out_buf, n);
+    tt_out_buf = tt_out_room;
+    tt_out_size = sizeof tt_out_room;
     size_t used = tt_out_sink(pending, n), kept = n - used;
+    while (tt_out_size - tt_out_len < kept) tt_out_grow();
     memmove(tt_out_buf + kept, tt_out_buf, tt_out_len);
     memcpy(tt_out_buf, pending + used, kept);
     tt_out_len += kept;
@@ -233,8 +249,9 @@ static void tt_out_put(const char *p, size_t n) {
     }
     bool ends_line = tt_out_by_line && n > 0 && (memchr(p, '\n', n) || memchr(p, '\r', n));
     while (n > 0) {
-        if (tt_out_len == sizeof tt_out_buf) tt_out_flush();
-        size_t room = sizeof tt_out_buf - tt_out_len, k = n < room ? n : room;
+        if (tt_out_len == tt_out_size && tt_out_sink) tt_out_grow();
+        else if (tt_out_len == tt_out_size) tt_out_flush();
+        size_t room = tt_out_size - tt_out_len, k = n < room ? n : room;
         memcpy(tt_out_buf + tt_out_len, p, k);
         tt_out_len += k;
         p += k;
