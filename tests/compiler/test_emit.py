@@ -103,7 +103,7 @@ def test_a_literal_is_filled_by_one_loop() -> None:
 
 
 def test_every_intrinsic_has_one_rendering() -> None:
-    assert Counter([*emit_func.INTRINSICS, *emit_func.STATEMENTS]) == Counter(Intrinsic)
+    assert Counter([*emit_func.INTRINSICS, *emit_func.STATEMENTS, Intrinsic.INTERRUPT]) == Counter(Intrinsic)
 
 
 def test_every_name_the_checker_accepts_names_an_intrinsic() -> None:

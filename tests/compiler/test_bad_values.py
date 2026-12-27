@@ -6,7 +6,7 @@ from support.c_calls import Function, runtime_functions
 from support.declared import entry_calls, entry_tables
 from support.native import harness_c, run_c
 
-from typethon.codegen.headers import ASYNC, header
+from typethon.codegen.headers import ASYNC, OWN_LOOP, header
 from typethon.codegen.intrinsics import beyond_limit, constant
 from typethon.libraries.entries import Arg
 from typethon.libraries.registry import LIBRARIES
@@ -100,7 +100,7 @@ def answers(calls: list[str], work: Path) -> list[str]:
     text = MAIN.replace("CALLS", "\n    ".join(calls))
     numbers = ", ".join(f"{name} = {n}" for n, name in enumerate(NATIVE_ERRORS, 900))
     errors = f'#define TT_PYDANTIC ""\nenum {{ {numbers} }};'
-    return run_c(harness_c([errors, *map(header, ASYNC), *parts, text]), work / "bad").splitlines()
+    return run_c(harness_c([errors, *map(header, (*ASYNC, OWN_LOOP)), *parts, text]), work / "bad").splitlines()
 
 
 def test_a_nul_in_a_text_for_the_system_is_refused(tmp_path: Path) -> None:
