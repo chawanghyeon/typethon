@@ -213,8 +213,9 @@ def taken_gather_list(dest: str, gathered: str, target: Type, unwind: int | None
     assert isinstance(target, ListT)
     item, m = target.elem, mangle(target)
     jobs = f"{gathered}.jobs"
-    take = f"{dest}.data[i] = {result_of(f'{jobs}[i]', item)};"
-    claim = [] if is_copy(item) else [f"if (!tt_jobs_claim({jobs}, {gathered}.n)) goto bb{unwind};"]
+    shared = is_copy(item) or immutable(item)
+    take = f"{dest}.data[i] = {(shared_result if shared else result_of)(f'{jobs}[i]', item)};"
+    claim = [] if shared else [f"if (!tt_jobs_claim({jobs}, {gathered}.n)) goto bb{unwind};"]
     return [
         *claim,
         f"{dest} = tt_new_{m}({gathered}.n);",

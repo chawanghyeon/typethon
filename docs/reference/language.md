@@ -302,7 +302,8 @@ if __name__ == "__main__":
   (`borrow-conflict`). Copy what is needed into a local first.
 - A loop over a shared set or dict does not wait at an `await`, because CPython stops it when another task adds a key. Loop
   over `list(SEEN)` instead. A loop over a shared list goes on, as it does in CPython.
-- The result of a task that is a list, a text or an object is taken by one `await`. A second one raises `RuntimeError`.
+- The result of a task that is a list, a dict, a set or an object is taken by one `await`. A second one raises
+  `RuntimeError`.
 
 An `async def` is a value of `Callable[[A], Awaitable[T]]`, also written `Callable[[A], Coroutine[Any, Any, T]]`:
 
@@ -848,7 +849,7 @@ if __name__ == "__main__":
 | an open iterator of a function that raised | closed after the caller's `except` block | closed before it |
 | a `yield` in a `finally` while the iterator closes | prints an error and goes on | gives no item |
 | a `sqlite3` row that does not fit the type written for it | the row as it is | `sqlite3.DataError` |
-| a second `await` of a task that gave a list, text or object | the same object | `RuntimeError` |
+| a second `await` of a task that gave a list, dict, set or object | the same object | `RuntimeError` |
 | a NUL in the host name of `socket.create_connection` or `socket.getaddrinfo` | looks up the part before it | `ValueError: embedded null character`, as every other text that goes to the system raises what CPython raises for a NUL |
 | a lone surrogate in a `str` | allowed | refused in a literal, and `chr(0xD800)` raises `ValueError` |
 | text of the system that is not UTF-8, as an argument, an environment variable, a file name, a link or a user name | a `str` with lone surrogates | `UnicodeDecodeError` where the program reads it. In the message of an exception each broken part is `\ufffd` |
