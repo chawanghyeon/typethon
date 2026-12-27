@@ -626,7 +626,9 @@ An error holds a code, the place, notes and a `help` line with the edit.
 | `(unsafe fix)` | CPython may print something else, or there are several answers | `typethon check --fix --unsafe-fixes FILE` |
 | nothing | only the writer of the program can choose | you |
 
-Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe. An edit adds the imports it needs.
+Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe. An object with `__del__` that is used after it
+is moved, raised out of its owner or passed twice gets advice in place of a copy, which would run `__del__` once more. An edit
+adds the imports it needs.
 `--format json` prints the same errors and edits as data.
 
 ## 6. A typethon file is a normal `.py` file

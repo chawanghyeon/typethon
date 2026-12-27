@@ -8,6 +8,7 @@ from typethon.middle.types import EXCEPTION, GROUPS, INT, KEY_KINDS, STR, ClassT
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after
+from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_groups import known_exception, misshapen_group
 from typethon.typeck.exception_values import caught_object, kept_cause, not_a_message
 from typethon.typeck.expressions import expr
@@ -100,11 +101,12 @@ def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
         raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}", held_help(cx, exc, t))
     if isinstance(exc, ast.Attribute | ast.Subscript):
         text = f"copy.deepcopy({source_text(exc)})"
+        edit = Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),))
         raise error_at(
             exc,
             Code.MOVE_OUT_OF_BORROW,
             f"`raise` takes the exception, and `{source_text(exc)}` stays in its owner; raise a copy",
-            Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),)),
+            edit if copied_value(cx, exc, t) else help_only("raise a new exception with the same text"),
         )
     cx.thrown[s] = t.name
     return True

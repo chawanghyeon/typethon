@@ -1,0 +1,31 @@
+error[moved-value]: `guard` is used after it was moved
+  --> finalized_not_copied.py:38:20
+   |
+37 |     shut(guard)
+   |          ----- moved here
+38 |     print("still", guard.name)
+   |                    ^^^^^^^^^^
+   = help: hand it over where it is used last, as a copy would run its `__del__` once more
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> finalized_not_copied.py:42:10
+   |
+42 |     shut(room.guard)
+   |          ^^^^^^^^^^
+   = help: hand it over where it is used last, as a copy would run its `__del__` once more
+
+error[borrow-conflict]: `guard` is passed as inout and also passed again in this call
+  --> finalized_not_copied.py:47:5
+   |
+47 |     rename(guard, guard)
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
+
+error[move-out-of-borrow]: `raise` takes the exception, and `room.problem` stays in its owner; raise a copy
+  --> finalized_not_copied.py:51:11
+   |
+51 |     raise room.problem
+   |           ^^^^^^^^^^^^
+   = help: raise a new exception with the same text
+
+4 errors

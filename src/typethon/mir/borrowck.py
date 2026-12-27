@@ -17,7 +17,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.contracts import CHANGED, KEEPS, contract_fix, lending_error
 from typethon.middle.function_names import FIELD_LOCAL, shown_name
 from typethon.middle.program import FnDef, Intrinsic
-from typethon.middle.special import uncopied
+from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     BoxFnT,
     ClassT,
@@ -85,6 +85,7 @@ from typethon.mir.conflicts import (
     ended_with_call,
     holder_fix,
     lent_by,
+    passed_copy,
     read_back,
 )
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
@@ -105,6 +106,7 @@ from typethon.syntax.astutil import source_text
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 LENT_KINDS = (Kind.GLOBAL, Kind.BORROW, Kind.LOOP, Kind.READ, Kind.INOUT)
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
+ONE_END = "hand it over where it is used last, as a copy would run its `__del__` once more"
 
 
 class BorrowChecker:
@@ -291,7 +293,10 @@ class BorrowChecker:
     def copying(self, place: Place, fix: Fix | None) -> Fix | None:
         prog = self.summaries.prog
         t = place_type(self.body, place, self.fields)
-        return None if uncopied(prog.funcs, prog.classes, prog.class_rules, t) else fix
+        if uncopied(prog.funcs, prog.classes, prog.class_rules, t):
+            return None
+        finalized = fix is not None and runs_user_code(prog.funcs, prog.classes, t, ("__del__",))
+        return help_only(ONE_END) if finalized else fix
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
@@ -698,7 +703,9 @@ class BorrowChecker:
     def key_fix(self, kind: Access, place: Place, loan: Loan, span: Span) -> Fix:
         apart = isinstance(place_type(self.body, place, self.fields), ClassT)
         func = self.summaries.prog.funcs[self.body.name].node
-        return holder_fix(self.body, func, loan, Conflict(kind, span, apart))
+        copied = passed_copy(self.body, loan)
+        same = self.copying(Place(loan.holder), copied) is copied
+        return holder_fix(self.body, func, loan, Conflict(kind, span, apart), copied if same else None)
 
     def copied_instead(self, blocking: list[Loan]) -> bool:
         keepers = {keeper for loan in blocking for keeper in loan.keepers}

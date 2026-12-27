@@ -213,9 +213,9 @@ def passed_copy(body: Body, loan: Loan) -> Fix | None:
     return copy_fix(copy_call(holder.ty, holder.text), made[0], "pass a copy")
 
 
-def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix:
+def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict, copied: Fix | None) -> Fix:
     span = conflict.span
-    first = key_first(body, func, loan.holder, span, conflict.movable) or passed_copy(body, loan)
+    first = key_first(body, func, loan.holder, span, conflict.movable) or copied
     first = first or owner_first(body, func, loan, span) or taken_first(func, span)
     return first or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
 

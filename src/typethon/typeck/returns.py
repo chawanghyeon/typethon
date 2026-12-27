@@ -38,6 +38,7 @@ from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
+from typethon.typeck.copying import copied_value
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.joins import any_beside
 from typethon.typeck.library_objects import held_by_library
@@ -53,6 +54,7 @@ CALLED = (ast.Call, ast.Await)
 ALWAYS_NONE = "one value of the tuple `{}` returns is always None, so its type must say what else it holds"
 WRITE_RESULT = help_only("write the type it returns after the parameters, with `T | None` for that value")
 RETURN_COPIES = "return copies of the items"
+NEW_ITEMS = "make new items for the result, as a copy of one runs its `__del__` once more or raises"
 LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
 
 
@@ -96,8 +98,9 @@ def view_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> Type:
         texts = [(part, copy_call(cx.types[part], source_text(part))) for part in lent]
         fix = Fix(RETURN_COPIES, Applicability.UNSAFE, tuple(replaced(p, t) for p, t in texts), (("copy", ""),))
         made = "dict" if isinstance(cx.types[lent[0]], DictT) else "list"
+        kept = all(copied_value(cx, part, cx.types[part]) for part in lent)
         message = f"`{shown_name(func.name)}` returns a new {made} whose items it only borrows"
-        raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, message, fix)
+        raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, message, fix if kept else help_only(NEW_ITEMS))
     return t
 
 

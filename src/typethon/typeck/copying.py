@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix, replaced
 from typethon.middle.program import Intrinsic, Rewrite
-from typethon.middle.special import uncopied
+from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     JSONV,
     STR,
@@ -101,7 +101,8 @@ def copy_fix(call: ast.expr, hint: str) -> Fix:
 
 
 def copied_value(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
-    if uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t):
+    finalized = runs_user_code(cx.funcs, cx.classes, t, ("__del__",))
+    if finalized or uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t):
         return None
     text = source_text(e)
     apart = isinstance(e, ast.Await | ast.IfExp) and copy_call(t, text).startswith(text)
