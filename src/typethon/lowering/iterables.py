@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
@@ -30,6 +30,7 @@ from typethon.syntax.substitution import own_targets
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
+READ_AT_START = ("range", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
 STOPPING = ("any", "all")
@@ -149,8 +150,9 @@ def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Take
     return ast.DictComp(key, value, JoinedLoops(fresh, taken).generators(generator))
 
 
-def require_unread(receiver: ast.expr, given: ast.expr) -> None:
-    if isinstance(given, ast.GeneratorExp) and any(same_expression(n, receiver) for n in walk(given)):
+def require_unread(receiver: ast.expr, given: ast.expr, late: Iterable[ast.AST] = ()) -> None:
+    read = walk(given) if isinstance(given, ast.GeneratorExp) else late
+    if any(same_expression(n, receiver) for n in read):
         raise error_at(
             given,
             Code.INVALID_ARGUMENT_TYPE,
@@ -321,12 +323,24 @@ class IterableRewriter(ItemRewriter):
             return items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.READS))
         return self.extended(node) if method == "extend" else arg
 
+    def read_late(self, e: ast.expr) -> list[ast.expr]:
+        if not isinstance(e, ast.Call) or not self.iterated(e) or named(e.func, READ_AT_START):
+            return []
+        parts = [*e.args, *(kw.value for kw in e.keywords)]
+        return [*parts, *(late for part in parts for late in self.read_late(part))]
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> ast.AugAssign:
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Add):
+            require_unread(node.target, node.value, self.read_late(node.value))
+        return node
+
     def extended(self, node: ast.Call) -> ast.expr:
         arg = node.args[0]
+        assert isinstance(node.func, ast.Attribute)
+        require_unread(node.func.value, arg, self.read_late(arg))
         if self.iterated(arg):
             return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.HANDS_OUT)), arg)
-        assert isinstance(node.func, ast.Attribute)
-        require_unread(node.func.value, arg)
         return items_written(arg)
 
     def listed_items(self, node: ast.Call) -> ast.ListComp:

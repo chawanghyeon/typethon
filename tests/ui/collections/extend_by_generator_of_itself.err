@@ -1,0 +1,8 @@
+error[invalid-argument-type]: this reads `xs` while its items are added to `xs` one by one
+  --> extend_by_generator_of_itself.py:24:15
+   |
+24 |     xs.extend(lengths(xs, 3))
+   |               ^^^^^^^^^^^^^^
+   = help: write a `for` loop that adds each item, or a list `[...]` to work all of them out first
+
+1 error
