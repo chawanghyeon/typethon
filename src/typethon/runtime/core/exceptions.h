@@ -137,6 +137,7 @@ typedef struct {
 static const tt_py_key *tt_py_keys;
 
 static PyObject *tt_py_attribute(const char *module, const char *name, bool load);
+static PyObject *tt_py_named_in(const char *source, const char *name);
 static void tt_py_let_go(PyObject *o);
 static void tt_py_give_key(void (*raised)(void), void *key);
 static void tt_py_linked(void *o, tt_exception *link, bool cause);

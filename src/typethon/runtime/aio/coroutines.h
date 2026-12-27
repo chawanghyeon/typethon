@@ -387,15 +387,7 @@ static const char tt_loop_source[] =
     "\n"
     "loop = EventLoop()\n";
 
-static PyObject *tt_loop_shown(void) {
-    PyObject *names = PyDict_New(), *done = NULL, *loop = NULL;
-    if (names && PyDict_SetItemString(names, "__builtins__", PyEval_GetBuiltins()) == 0)
-        done = PyRun_String(tt_loop_source, Py_file_input, names, names);
-    if (done) loop = Py_XNewRef(PyDict_GetItemString(names, "loop"));
-    Py_XDECREF(done);
-    Py_XDECREF(names);
-    return loop;
-}
+static PyObject *tt_loop_shown(void) { return tt_py_named_in(tt_loop_source, "loop"); }
 
 static bool tt_loop_tells(PyObject *asyncio, PyObject *loop) {
     PyObject *done = loop ? PyObject_CallMethod(asyncio, "_set_running_loop", "O", loop) : NULL;

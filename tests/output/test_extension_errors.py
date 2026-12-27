@@ -809,3 +809,69 @@ except ExceptionGroup as e:
 def test_an_exception_group_crosses_between_python_and_a_module(tmp_path: Path) -> None:
     got, want = both(tmp_path, GROUPS, GROUP_USES)
     assert got == want
+
+
+VALUED = """from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+from uuid import UUID
+
+
+class Missed(Exception):
+    def __init__(self, name: str, day: date) -> None:
+        super().__init__(name, day)
+        self.day: date = day
+
+
+class Absent(LookupError):
+    def __init__(self, path: Path, seen: frozenset[int]) -> None:
+        super().__init__(path, seen)
+        self.path: Path = path
+
+
+class Out(ValueError):
+    def __init__(self, low: float, high: float, at: datetime) -> None:
+        super().__init__((low, high), [at], timedelta(days=-1))
+        self.low: float = low
+
+
+class Priced(Exception):
+    def __init__(self, price: Decimal, part: Fraction, key: UUID) -> None:
+        super().__init__(price, part, {"key": key})
+        self.price: Decimal = price
+
+
+class Named(Exception):
+    def __init__(self, name: str, day: str) -> None:
+        super().__init__(name, day)
+        self.name: str = name
+
+
+def fail(n: int) -> None:
+    if n == 0:
+        raise Missed("rent", date(2024, 1, 2))
+    if n == 1:
+        raise Absent(Path("a/b"), frozenset([1]))
+    if n == 2:
+        raise Out(float("-inf"), float("nan"), datetime(2024, 1, 2, tzinfo=timezone.utc))
+    if n == 3:
+        raise Priced(Decimal("1.50"), Fraction(1, 2), UUID("12345678-1234-5678-1234-567812345678"))
+    raise Named("date(2024, 1, 2)", "nan")
+"""
+VALUED_CALLS = """from datetime import date
+
+import mod
+
+for n in range(5):
+    try:
+        mod.fail(n)
+    except Exception as e:
+        print(type(e).__name__, [type(a).__name__ for a in e.args], repr(e), str(e))
+print(mod.Missed("x", date(2020, 5, 6)).args)
+"""
+
+
+def test_the_args_of_an_exception_are_the_values_it_was_given(tmp_path: Path) -> None:
+    got, want = both(tmp_path, VALUED, VALUED_CALLS)
+    assert got == want

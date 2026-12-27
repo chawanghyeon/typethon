@@ -91,10 +91,49 @@ static PyObject *tt_py_error_type(tt_error code, bool load) {
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
 
+static const char tt_py_reading[] =
+    "import ast, importlib, operator\n"
+    "HOMES = {\n"
+    "    'builtins': 'set frozenset', 'math': 'inf nan', 'decimal': 'Decimal', 'fractions': 'Fraction',\n"
+    "    'uuid': 'UUID', 'pathlib': 'PosixPath PurePosixPath', 'zoneinfo': 'zoneinfo.ZoneInfo',\n"
+    "    'datetime': 'datetime.date datetime.time datetime.datetime datetime.timedelta datetime.timezone '\n"
+    "    'datetime.timezone.utc',\n"
+    "}\n"
+    "KNOWN = {name: module for module, names in HOMES.items() for name in names.split()}\n"
+    "PARTS = {ast.Tuple: tuple, ast.List: list, ast.Set: set}\n"
+    "def named(node):\n"
+    "    name = ast.unparse(node)\n"
+    "    module = KNOWN[name]\n"
+    "    return operator.attrgetter(name.removeprefix(module + '.'))(importlib.import_module(module))\n"
+    "def part(node):\n"
+    "    if type(node) in PARTS:\n"
+    "        return PARTS[type(node)](map(part, node.elts))\n"
+    "    if isinstance(node, ast.Dict):\n"
+    "        return dict(zip(map(part, node.keys), map(part, node.values)))\n"
+    "    if isinstance(node, ast.Call):\n"
+    "        return named(node.func)(*map(part, node.args), **{k.arg: part(k.value) for k in node.keywords})\n"
+    "    if isinstance(node, (ast.Name, ast.Attribute)):\n"
+    "        return named(node)\n"
+    "    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):\n"
+    "        return -part(node.operand)\n"
+    "    return ast.literal_eval(node)\n"
+    "def read(text):\n"
+    "    return part(ast.parse(text, mode='eval').body)\n";
+
+static PyObject *tt_py_named_in(const char *source, const char *name) {
+    PyObject *names = PyDict_New(), *done = NULL, *found = NULL;
+    if (names && PyDict_SetItemString(names, "__builtins__", PyEval_GetBuiltins()) == 0)
+        done = PyRun_String(source, Py_file_input, names, names);
+    if (done) found = Py_XNewRef(PyDict_GetItemString(names, name));
+    Py_XDECREF(done);
+    Py_XDECREF(names);
+    return found;
+}
+
 static PyObject *tt_py_literal(tt_str written) {
-    PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(written), *r = NULL;
-    if (ast && text) r = PyObject_CallMethod(ast, "literal_eval", "O", text);
-    Py_XDECREF(ast);
+    static PyObject *read;
+    if (!read) read = tt_py_named_in(tt_py_reading, "read");
+    PyObject *text = read ? tt_py_from_utf8(written) : NULL, *r = text ? PyObject_CallOneArg(read, text) : NULL;
     Py_XDECREF(text);
     return r;
 }
