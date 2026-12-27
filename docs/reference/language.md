@@ -769,6 +769,9 @@ if __name__ == "__main__":
   or dict the function reads.
 - A generic function is called, not passed for a `Callable`; a lambda that calls it is.
 - An annotation of a generic class names its type arguments. A bare `Stack` is refused.
+- A static or class method called on the class reads the type arguments from its arguments or from the variable that takes
+  the result, as the constructor does. Where neither says them and the method uses them, the call names them, as
+  `Stack[int].empty()`.
 
 ### `Callable` and `TypedDict`
 

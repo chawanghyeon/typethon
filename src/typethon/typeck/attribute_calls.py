@@ -42,6 +42,7 @@ from typethon.typeck.enum_calls import lifted_method
 from typethon.typeck.exception_values import native_method, reads_tested
 from typethon.typeck.files import bfile_method, file_method
 from typethon.typeck.function_values import call_field
+from typethon.typeck.generic_constructors import static_copy
 from typethon.typeck.lineage import method_named, stored_function
 from typethon.typeck.method_calls import base_type, invoke_static, receive, user_method
 from typethon.typeck.methods import (
@@ -117,7 +118,7 @@ def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     if made is not None:
         return made
     static = static_method(cx, f)
-    return None if static is None else invoke_static(cx, e, f, static)
+    return None if static is None else invoke_static(cx, e, f, static_copy(cx, e, f, static))
 
 
 def generator_method(e: ast.Call, f: ast.Attribute) -> CompileError:

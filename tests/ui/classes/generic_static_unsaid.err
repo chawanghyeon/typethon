@@ -1,0 +1,29 @@
+error[invalid-generic]: no argument says what `T` of `Box` is
+  --> generic_static_unsaid.py:31:11
+   |
+31 |     print(Box.blank(2))
+   |           ^^^^^^^^^^^^
+   = help: name the types, as `Box[T].blank(...)`
+
+error[invalid-generic]: no argument says what `T` of `Sub` is
+  --> generic_static_unsaid.py:32:11
+   |
+32 |     print(Sub.blank(3))
+   |           ^^^^^^^^^^^^
+   = help: name the types, as `Sub[T].blank(...)`
+
+error[invalid-generic]: no argument says what `T` of `Box` is
+  --> generic_static_unsaid.py:33:11
+   |
+33 |     print(Box.count())
+   |           ^^^^^^^^^^^
+   = help: name the types, as `Box[T].count(...)`
+
+error[invalid-generic]: no argument says what `T` of `Box` is
+  --> generic_static_unsaid.py:34:11
+   |
+34 |     print(Box.empty().items)
+   |           ^^^^^^^^^^^
+   = help: name the types, as `Box[T].empty(...)`
+
+4 errors
