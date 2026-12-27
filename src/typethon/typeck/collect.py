@@ -55,7 +55,6 @@ from typethon.middle.types import (
     may_return,
     present,
     show,
-    undecided,
 )
 from typethon.syntax.annotation_parts import type_names, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
@@ -282,8 +281,8 @@ def signature(
             func.ret = SPECIAL[node.name].result or INFERRED
         func.type_args = cx.type_args
         func.borrows = lends and written_borrow(cx, func, node)
-        func.lends = func.borrows and not undecided(func.returned)
-        func.lendable = node.name not in KEPT and can_lend(cx, name, node)
+        func.lends = func.borrows
+        func.lendable = node.name not in KEPT and can_lend(cx, func)
         if generic:
             func.patterns = written_patterns(node, free)
         return signed(cx, func, node, captured)
@@ -322,7 +321,7 @@ def written_borrow(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> bool:
     if func.generator or isinstance(func.ret, AsyncIterT):
         message = f"the iterator `{name}` gives already borrows what `{name}` reads"
         raise error_at(where, Code.INVALID_GENERATOR, message, help_only("leave out `borrow[...]`"))
-    if not can_lend(cx, func.name, node):
+    if not can_lend(cx, func):
         message = f"Python calls `{name}`, and it cannot hold a borrow"
         raise error_at(where, Code.INVALID_EXPORT, message, help_only(KEPT_FROM_PYTHON))
     return True

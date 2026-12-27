@@ -1,10 +1,12 @@
 from typing import Generic, TypeVar
 
+from typethon import own
+
 T = TypeVar("T")
 
 
 class Box(Generic[T]):
-    def __init__(self, item: T) -> None:
+    def __init__(self, item: own[T]) -> None:
         self.item: T = item
 
 

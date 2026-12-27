@@ -1,9 +1,11 @@
 from typing import TypeVar
 
+from typethon import own
+
 W = TypeVar("W")
 
 
-def same(x: W) -> W:
+def same(x: own[W]) -> W:
     return x
 
 

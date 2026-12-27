@@ -878,7 +878,7 @@ GENERIC = """from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
-__all__ = ["largest", "names"]
+from typethon import borrow
 
 T = TypeVar("T")
 
@@ -889,7 +889,7 @@ class Tally(Generic[T]):
     seen: int
 
 
-def best(xs: Sequence[T], better: Callable[[T, T], bool]) -> T:
+def best(xs: Sequence[T], better: Callable[[T, T], bool]) -> borrow[T]:
     out = xs[0]
     for x in xs:
         if better(x, out):

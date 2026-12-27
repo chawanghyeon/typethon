@@ -65,7 +65,6 @@ from typethon.mir.build_places import (
 from typethon.mir.build_raises import stmt_Raise, stmt_Try
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Entries
-from typethon.mir.module_starts import split_start
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import true_constant
 from typethon.syntax.walk import own_nodes
@@ -308,5 +307,4 @@ ENTRIES = Entries(statement, expression, assign_value, give_none)
 
 
 def build(prog: Program, broken: set[ast.AST]) -> list[Body]:
-    split_start(prog, broken)
     return [build_body(prog, func) for func in prog.funcs.values() if func.node not in broken]

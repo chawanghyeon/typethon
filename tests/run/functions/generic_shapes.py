@@ -1,15 +1,19 @@
+import copy
 from collections.abc import Iterator, Sequence
 from typing import TypeVar
+
+from typethon import borrow
 
 T = TypeVar("T")
 
 
-def unused(x: T) -> T:
+def unused(x: T) -> borrow[T]:
     return x
 
 
 def each(xs: list[T]) -> Iterator[T]:
-    yield from xs
+    for x in xs:
+        yield copy.deepcopy(x)
 
 
 def tagged(xs: Sequence[T], tag: str) -> list[str]:
@@ -22,8 +26,8 @@ def tagged(xs: Sequence[T], tag: str) -> list[str]:
 def twice(xs: list[T]) -> list[T]:
     out: list[T] = []
     for x in xs:
-        out.append(x)
-        out.append(x)
+        out.append(copy.deepcopy(x))
+        out.append(copy.deepcopy(x))
     return out
 
 

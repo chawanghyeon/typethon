@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cached_property
 from typing import TypeGuard
@@ -849,6 +849,13 @@ class Once:
     changed: bool = True
 
 
+@dataclass(frozen=True)
+class Definitions:
+    funcs: dict[str, Func] = field(default_factory=dict)
+    classes: dict[str, Class] = field(default_factory=dict)
+    written: frozenset[str] = frozenset()
+
+
 @dataclass
 class Program:
     classes: dict[str, Class]
@@ -909,6 +916,7 @@ class Program:
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
+    generic: Definitions = field(default_factory=Definitions)
 
     @cached_property
     def interruptible(self) -> bool:
@@ -949,6 +957,9 @@ class Program:
     class_names: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
     bundle: Bundle = field(default_factory=Bundle)
+
+    def with_definitions(self) -> "Program":
+        return replace(self, funcs=self.funcs | self.generic.funcs, classes=self.classes | self.generic.classes)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

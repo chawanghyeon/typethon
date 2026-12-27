@@ -483,7 +483,7 @@ def ordered(t: Type) -> bool:
 
 
 def shares(item: Type) -> bool:
-    return not immutable(item) and not undecided(item)
+    return not immutable(item)
 
 
 Held = TypeVar("Held")

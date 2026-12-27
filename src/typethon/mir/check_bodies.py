@@ -1,4 +1,4 @@
-from typethon.diagnostics.errors import CompileError, Diagnostic, Diagnostics
+from typethon.diagnostics.errors import CompileError, Diagnostic, Diagnostics, Span
 from typethon.middle.program import Program
 from typethon.middle.types import Fields
 from typethon.mir.body import BasicBlock, Body, Local
@@ -117,10 +117,15 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Non
 
 
 def check_forms(forms: list[BodyForm], summaries: Summaries, prog: Program, errors: Diagnostics) -> None:
-    fields, notes = prog.fields(), prog.notes()
-    for form in forms:
-        body = form.body
+    fields, notes, failed = prog.fields(), prog.notes(), set[Span]()
+    unchecked = prog.generic.funcs.keys() - prog.generic.written
+    for form in sorted(forms, key=lambda form: form.body.name not in prog.generic.written):
+        body, mark = form.body, errors.mark()
+        if body.name in unchecked or body.span in failed:
+            continue
         checker = BodyChecker(form, summaries)
         ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, summaries))
         with errors.within(None, notes.get(body.name)), ending:
             checker.run()
+        if body.name in prog.generic.written and errors.mark() != mark:
+            failed.add(body.span)

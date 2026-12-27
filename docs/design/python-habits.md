@@ -86,7 +86,7 @@ library files (pytest, rich, pygments, click, packaging) were counted with `ast`
 `Iterable[...]` or `Mapping[...]` annotate a parameter in 2.1% of the application files and 14.4% of the library files,
 and `TypeVar` appears in 1.0% and 5.9%, almost always as a plain `TypeVar("T")`. All of them were rejected at the
 import. They are accepted now as generic functions, compiled once per set of argument types as Rust monomorphizes,
-so they cost no speed and no safety; a bound to a class of the module and a generic class, compiled once per set of
+so they cost no speed and no safety; their ownership is checked where they are written, as Rust does; a bound to a class of the module and a generic class, compiled once per set of
 type arguments, a generic method, compiled once per set of argument types as a generic function is, and a class extending a copy of a generic class are accepted as well, and constraints and `Collection` wait. Among the files that declare a type variable, a method with one of its own appears in 7 of 44 application files and 12 of 35 library files, a class extending a generic class in 5 and 5, and constraints in none, counted with `ast` on 2026-12-21.
 
 An unavailable import, which `import sys` was then, reported "only def, class, imports and the guard may appear at the top

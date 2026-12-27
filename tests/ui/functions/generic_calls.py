@@ -1,15 +1,17 @@
 from collections.abc import Callable
 from typing import TypeVar
 
+from typethon import borrow, own
+
 T = TypeVar("T")
 V = TypeVar("V")
 
 
-def pair(a: T, b: T) -> tuple[T, T]:
+def pair(a: own[T], b: own[T]) -> tuple[T, T]:
     return a, b
 
 
-def first(xs: list[T]) -> T:
+def first(xs: list[T]) -> borrow[T]:
     return xs[0]
 
 

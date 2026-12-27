@@ -1,11 +1,13 @@
 from collections.abc import Callable
 from typing import TypeVar
 
+from typethon import own
+
 T = TypeVar("T")
 R = TypeVar("R")
 
 
-def same(x: T) -> T:
+def same(x: own[T]) -> T:
     return x
 
 

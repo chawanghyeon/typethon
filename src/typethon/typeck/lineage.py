@@ -94,11 +94,15 @@ def conforming(cx: FnCtxt, base: str) -> set[str]:
     return holders(cx).get(base, set())
 
 
-def can_lend(cx: FnCtxt, name: str, node: ast.AST) -> bool:
-    exports = cx.module.exports
+def of_any_type(cx: FnCtxt, func: Func) -> bool:
+    return not func.type_args.keys().isdisjoint(cx.type_vars)
+
+
+def can_lend(cx: FnCtxt, func: Func) -> bool:
+    name, node, exports = func.name, func.node, cx.module.exports
     unlisted = exports is not None and "." not in name and name not in exports
-    unwritten = isinstance(node, ast.FunctionDef) and lends_unwritten(node)
-    return cx.module.executable or unwritten or inside_library(node) or not public(name) or unlisted
+    inside = lends_unwritten(node) or inside_library(node)
+    return cx.module.executable or inside or of_any_type(cx, func) or not public(name) or unlisted
 
 
 def from_library(cx: FnCtxt, func: Func) -> bool:
@@ -127,7 +131,8 @@ def of_library_class(cx: FnCtxt, name: str) -> bool:
 
 
 def library_template(cx: FnCtxt, func: Func) -> bool:
-    return bool(func.patterns) and func.template is None and func.name in cx.errors.shown
+    generic = func.owner in cx.generic_classes or (bool(func.patterns) and func.template is None)
+    return generic and (func.name in cx.errors.shown or of_library(func))
 
 
 def class_type(cx: FnCtxt, name: str) -> ClassT | DynT:

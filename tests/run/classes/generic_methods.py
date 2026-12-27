@@ -1,8 +1,9 @@
+import copy
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -14,11 +15,11 @@ class Registry:
         self.name: str = name
         self.seen: int = 0
 
-    def first(self, items: list[T]) -> T:
+    def first(self, items: list[T]) -> borrow[T]:
         return items[0]
 
     def last_two(self, items: list[T]) -> tuple[T, T]:
-        return self.first(items), items[-1]
+        return copy.deepcopy(self.first(items)), copy.deepcopy(items[-1])
 
     def count(self: inout[Self], items: Sequence[str]) -> int:
         self.seen += len(items)
@@ -28,7 +29,7 @@ class Registry:
         return f"{self.name}: {show(value)}"
 
     @staticmethod
-    def pick(a: T, b: T, left: bool) -> T:
+    def pick(a: T, b: T, left: bool) -> borrow[T]:
         return a if left else b
 
 
@@ -46,7 +47,7 @@ class Box(Generic[T]):
         return Box(f(self.value))
 
     def paired(self, other: own[U]) -> tuple[T, U]:
-        return self.value, other
+        return copy.deepcopy(self.value), other
 
 
 def first_name(r: R, names: list[str]) -> str:

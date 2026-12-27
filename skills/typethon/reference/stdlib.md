@@ -18,6 +18,8 @@ the limits that change how a program is written.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.
 - `field(...)` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`. No `InitVar`, no `IntFlag`.
 - A generic function uses `T = TypeVar("T")`. Its body may move, store, return, print and compare a `T` with `==`.
+  Treat a `T` as a list or an object, whatever the calls pass: return a part as `-> borrow[T]`, take one to keep as `own[T]`,
+  and write `copy.deepcopy(x)` to put an item in a new list or to `yield` it.
 
 ## Collections
 

@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `longest` returns a part of `xs`, which its caller only lends
+  --> generic_bound_moves.py:16:29
+   |
+16 | def longest(xs: list[N]) -> N:
+   |                             ^
+   = help: declare the result `borrow[...]` (safe fix)
+
+1 error

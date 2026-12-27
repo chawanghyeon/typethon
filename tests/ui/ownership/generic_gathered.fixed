@@ -1,0 +1,38 @@
+import copy
+from typing import TypeVar
+
+K = TypeVar("K")
+V = TypeVar("V")
+
+
+def values(d: dict[K, V]) -> list[V]:
+    return copy.deepcopy(list(d.values()))
+
+
+def keys(d: dict[K, V]) -> set[K]:
+    return set(d.keys())
+
+
+def both(xs: list[V], ys: list[V]) -> list[V]:
+    return copy.deepcopy(xs) + copy.deepcopy(ys)
+
+
+def cut(xs: list[V]) -> list[V]:
+    return copy.deepcopy(xs[1:])
+
+
+def merged(a: dict[K, V], b: dict[K, V]) -> dict[K, V]:
+    return {**copy.deepcopy(a), **copy.deepcopy(b)}
+
+
+def flipped(d: dict[K, V]) -> dict[V, K]:
+    return copy.deepcopy({copy.deepcopy(v): k for k, v in d.items()})
+
+
+def main() -> None:
+    d = {"a": 1}
+    print(values(d), keys(d), both([1], [2]), cut([1, 2]), merged(d, d), flipped(d))
+
+
+if __name__ == "__main__":
+    main()

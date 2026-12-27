@@ -1,7 +1,8 @@
+import copy
 from dataclasses import dataclass
 from typing import Generic, Self, TypeVar
 
-from typethon import inout
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
 K = TypeVar("K")
@@ -11,10 +12,10 @@ class Stack(Generic[T]):
     def __init__(self) -> None:
         self.items: list[T] = []
 
-    def push(self: inout[Self], item: T) -> None:
+    def push(self: inout[Self], item: own[T]) -> None:
         self.items.append(item)
 
-    def top(self) -> T:
+    def top(self) -> borrow[T]:
         return self.items[-1]
 
     def size(self) -> int:
@@ -43,7 +44,7 @@ class NamedStack(Stack[T]):
 
 class Pairs(NamedStack[tuple[K, K]]):
     def firsts(self) -> list[K]:
-        return [a for a, _ in self.items]
+        return copy.deepcopy([a for a, _ in self.items])
 
 
 @dataclass

@@ -1,7 +1,8 @@
+import copy
 from dataclasses import dataclass
 from typing import Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
 K = TypeVar("K")
@@ -12,13 +13,13 @@ class Stack(Generic[T]):
     def __init__(self) -> None:
         self.items: list[T] = []
 
-    def push(self: inout[Self], item: T) -> None:
+    def push(self: inout[Self], item: own[T]) -> None:
         self.items.append(item)
 
     def pop(self: inout[Self]) -> T:
         return self.items.pop()
 
-    def peek(self) -> T | None:
+    def peek(self) -> borrow[T | None]:
         if not self.items:
             return None
         return self.items[-1]
@@ -33,7 +34,7 @@ class Pair(Generic[K, V]):
     second: V
 
     def swapped(self) -> "Pair[V, K]":
-        return Pair(self.second, self.first)
+        return Pair(copy.deepcopy(self.second), copy.deepcopy(self.first))
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Box(Generic[T]):
     def __init__(self, value: own[T]) -> None:
         self.value: T = value
 
-    def get(self) -> T:
+    def get(self) -> borrow[T]:
         return self.value
 
 

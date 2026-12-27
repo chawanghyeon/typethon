@@ -1,6 +1,8 @@
 import math
 from typing import NewType, TypeVar
 
+from typethon import borrow
+
 WEB_CACHE: dict[str, int] = {}
 WEB_HITS = 0
 WEB_LEVEL = 2 if math.pi > 3 else 1
@@ -21,7 +23,7 @@ def shown(number: WebhookId, url: UrlText) -> str:
     return f"{number}: {url} {WEB_HITS}"
 
 
-def first(values: list[SqlValue]) -> SqlValue:
+def first(values: list[SqlValue]) -> borrow[SqlValue]:
     return values[0]
 
 

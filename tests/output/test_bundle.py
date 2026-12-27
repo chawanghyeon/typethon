@@ -335,8 +335,8 @@ HELD = {
         VALUE,
     ),
     "generic function": (
-        "from typing import TypeVar\n\nT = TypeVar('T')\nSEEN: list[str] = []\n\n\n"
-        "def note(x: T) -> T:\n    global SEEN\n    SEEN.append('x')\n    return x\n\n\n"
+        "from typing import TypeVar\n\nfrom typethon import own\n\nT = TypeVar('T')\nSEEN: list[str] = []\n\n\n"
+        "def note(x: own[T]) -> T:\n    global SEEN\n    SEEN.append('x')\n    return x\n\n\n"
         "def seen() -> int:\n    return len(SEEN)",
         "from pkg.held import seen\n\n\ndef run() -> int:\n    return seen()\n",
         VALUE,

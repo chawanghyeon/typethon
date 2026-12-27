@@ -2,6 +2,8 @@ import copy
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
+from typethon import own
+
 T = TypeVar("T")
 U = TypeVar("U")
 
@@ -12,7 +14,7 @@ class Box(Generic[T]):
 
     @property
     def doubled(self) -> list[T]:
-        return [self.value, self.value]
+        return copy.deepcopy([self.value, self.value])
 
     @staticmethod
     def label() -> str:
@@ -22,16 +24,16 @@ class Box(Generic[T]):
         return self.value == other.value
 
 
-def wrap(x: T) -> Box[T]:
+def wrap(x: own[T]) -> Box[T]:
     return Box(x)
 
 
 def wrap_all(xs: list[T]) -> list[Box[T]]:
-    return [Box(x) for x in xs]
+    return [Box(copy.deepcopy(x)) for x in xs]
 
 
 def unwrap(boxes: list[Box[U]]) -> list[U]:
-    return [b.value for b in boxes]
+    return copy.deepcopy([b.value for b in boxes])
 
 
 def describe(b: Box[int] | None) -> str:

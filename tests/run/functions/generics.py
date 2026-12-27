@@ -1,6 +1,9 @@
+import copy
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
+
+from typethon import borrow, own
 
 T = TypeVar("T")
 K = TypeVar("K")
@@ -13,7 +16,7 @@ class Point:
     y: int
 
 
-def first(xs: list[T]) -> T:
+def first(xs: list[T]) -> borrow[T]:
     return xs[0]
 
 
@@ -25,7 +28,7 @@ def count(xs: list[T], target: T) -> int:
     return n
 
 
-def pair(a: T, b: T) -> tuple[T, T]:
+def pair(a: own[T], b: own[T]) -> tuple[T, T]:
     return a, b
 
 
@@ -34,7 +37,7 @@ def mapped(f: Callable[[T], V], xs: list[T]) -> list[V]:
 
 
 def keys_of(d: dict[K, V]) -> list[K]:
-    return [k for k in d]
+    return copy.deepcopy([k for k in d])
 
 
 def largest(xs: Sequence[int]) -> int:
@@ -64,7 +67,7 @@ def lookup(table: Mapping[str, int], key: str) -> int:
     return table.get(key, -1)
 
 
-def last(xs: Sequence[T]) -> T:
+def last(xs: Sequence[T]) -> borrow[T]:
     return xs[len(xs) - 1]
 
 

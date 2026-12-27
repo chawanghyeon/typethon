@@ -1,0 +1,36 @@
+error[move-out-of-borrow]: `first` returns a part of `xs`, which its caller only lends
+  --> generic_checked_at_definition.py:11:27
+   |
+11 | def first(xs: list[T]) -> T:
+   |                           ^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: cannot move out of loop variable `x`
+  --> generic_checked_at_definition.py:17:15
+   |
+17 |         yield x
+   |               ^
+   = help: copy it: `copy.deepcopy(x)` (unsafe fix)
+
+error[move-out-of-borrow]: `keys` returns a new list whose items it only borrows
+  --> generic_checked_at_definition.py:21:12
+   |
+21 |     return [k for k in d]
+   |            ^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+error[readonly-parameter]: this keeps `item`, which the caller only lends
+  --> generic_checked_at_definition.py:29:27
+   |
+29 |         self.items.append(item)
+   |                           ^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[move-out-of-borrow]: `Stack.never_called` returns a part of `self`, which its caller only lends
+  --> generic_checked_at_definition.py:31:31
+   |
+31 |     def never_called(self) -> T:
+   |                               ^
+   = help: declare the result `borrow[...]` (safe fix)
+
+5 errors

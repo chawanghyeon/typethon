@@ -7,7 +7,19 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lowered import Lowered
 from typethon.middle.library import QUALIFIER
-from typethon.middle.program import INIT, LOCALS, Class, FnDef, Fresh, Func, Program, completion, field_local, public
+from typethon.middle.program import (
+    INIT,
+    LOCALS,
+    Class,
+    Definitions,
+    FnDef,
+    Fresh,
+    Func,
+    Program,
+    completion,
+    field_local,
+    public,
+)
 from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
@@ -55,7 +67,7 @@ from typethon.typeck.instances import (
     subclass_copies,
 )
 from typethon.typeck.library_objects import delegates, walked_list
-from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, unresolved
+from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, of_any_type, unresolved
 from typethon.typeck.loops import iterator_of
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
@@ -83,7 +95,8 @@ def offered(func: Func) -> bool:
 
 
 def read_in_place(cx: FnCtxt, func: Func) -> bool:
-    return delegates(func) and (cx.module.executable or from_library(cx, func) or walked_list(cx, func) is not None)
+    unreached = cx.module.executable or from_library(cx, func) or of_any_type(cx, func)
+    return delegates(func) and (unreached or walked_list(cx, func) is not None)
 
 
 def drop_uncompiled(cx: FnCtxt) -> None:
@@ -94,6 +107,16 @@ def drop_uncompiled(cx: FnCtxt) -> None:
     cx.classes = {name: c for name, c in cx.classes.items() if name not in dropped}
     for held in cx.classes.values():
         held.protocols = held.protocols - unstored
+
+
+def split_definitions(cx: FnCtxt) -> Definitions:
+    funcs, classes = {name: f for name, f in cx.funcs.items() if name in cx.checked}, dict(cx.classes)
+    cx.funcs = {name: f for name, f in funcs.items() if emitted(cx, f)}
+    drop_uncompiled(cx)
+    generic = {name: f for name, f in funcs.items() if name not in cx.funcs}
+    written = {name for name, f in generic.items() if f.node not in cx.copies and not library_template(cx, f)}
+    outside = {name: held for name, held in classes.items() if name not in cx.classes}
+    return Definitions(generic, outside, frozenset(written))
 
 
 def checked_program(cx: FnCtxt) -> Program:
@@ -114,8 +137,7 @@ def checked_program(cx: FnCtxt) -> Program:
     mark_recursive_generators(cx)
     check_exports(cx)
     walked = {f.owner: name for f in cx.funcs.values() if f.owner and (name := walked_list(cx, f)) is not None}
-    cx.funcs = {name: f for name, f in cx.funcs.items() if name in cx.checked and emitted(cx, f)}
-    drop_uncompiled(cx)
+    generic = split_definitions(cx)
     order = [name for name in class_order(cx) if name in cx.classes]
     return Program(
         classes=cx.classes,
@@ -176,6 +198,7 @@ def checked_program(cx: FnCtxt) -> Program:
         bound_values=cx.bound_values,
         causes=cx.causes,
         silent=ending_fixes(cx),
+        generic=generic,
     )
 
 

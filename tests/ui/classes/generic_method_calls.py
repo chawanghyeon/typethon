@@ -1,5 +1,7 @@
 from typing import TypeVar
 
+from typethon import borrow
+
 T = TypeVar("T")
 
 
@@ -7,11 +9,11 @@ class Shape:
     def __init__(self, sides: int) -> None:
         self.sides: int = sides
 
-    def first(self, items: list[T]) -> T:
+    def first(self, items: list[T]) -> borrow[T]:
         return items[0]
 
     @staticmethod
-    def pick(a: T, b: T, left: bool) -> T:
+    def pick(a: T, b: T, left: bool) -> borrow[T]:
         return a if left else b
 
 

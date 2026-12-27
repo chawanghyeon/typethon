@@ -897,7 +897,7 @@ the modules below it.
 
 | module | stage | modeled on |
 |---|---|---|
-| `typeck/check.py` | the checker: collects classes, constants and signatures, checks each function body once, fills `Entries`, and gives the typed program; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
+| `typeck/check.py` | the checker: collects classes, constants and signatures, checks each function body once, fills `Entries`, and gives the typed program, with the generic functions and classes beside those that are compiled; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
 | `typeck/statements.py` | the table from each kind of statement to its function, and `if`, `while`, `assert`, `break`, an annotated assignment and an expression that stands alone | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `typeck/stores.py` | assignments to a tuple, field, element, slice or property, swaps, `x += v` and `del`, with the objects and keys a statement names twice worked out once, and `x += v` as a call of the `__iadd__` of its class | `rustc_hir_typeck::expr` `check_expr_assign` |
 | `typeck/raising.py` | `try` and its handlers, `raise` and its cause | CPython `Python/compile.c` `compiler_try` |
@@ -1112,7 +1112,7 @@ MIR, its construction, the borrow checker and the passes over it (`rustc_mir_bui
 | `mir/build_checks.py` | the `assert` before an `int` operation that can fail, and before each statement that reaches into a list, its bounds check | `rustc_mir_build::builder::expr::as_rvalue` `build_binary_op` |
 | `mir/build_scopes.py` | what ends when: the temporaries of a statement, a temporary whose drop runs a `__del__` dropped once the value made from it is ready, and what `break`, `continue` and `return` leave | `rustc_mir_build::builder::scope` |
 | `mir/build_state.py` | `BodyBuilder`, the blocks, locals, scope and loops of the body being built with the operations that add to them, and `Entries`, the three calls that lead from a low module back up to a statement, an expression or an assignment | `rustc_mir_build::builder::Builder` |
-| `mir/check_bodies.py` | runs the borrow checker and the variant checker on each body, once over the program: `mir/changing.py` finds before it which lent values are changed, and the summaries are the same after it; where a borrow of an immutable value is in the way of a change, `mir/sharing.py` makes that variable a copy, and where a name must stand for a stored value or one still in use, `mir/pointers.py` makes it a pointer, and the body is checked with it | `rustc_borrowck::do_mir_borrowck` |
+| `mir/check_bodies.py` | runs the borrow checker and the variant checker on each body, once over the program, first on the generic functions as they are written, with `T` as a type whose values can only move, and then on the copies of those that passed: `mir/changing.py` finds before it which lent values are changed, and the summaries are the same after it; where a borrow of an immutable value is in the way of a change, `mir/sharing.py` makes that variable a copy, and where a name must stand for a stored value or one still in use, `mir/pointers.py` makes it a pointer, and the body is checked with it | `rustc_borrowck::do_mir_borrowck` |
 | `mir/changing.py` | a value a function lends that its caller changes: the arguments it may come from, and what those borrow from, borrowed to change it too, so the error for one that is read-only names it at the call | `rustc_hir_typeck` `convert_place_derefs_to_mutable` |
 | `mir/rewrite.py` | a statement or terminator with some of its places or moves replaced: a local read through a pointer, renamed, or a move of another owner | `rustc_middle::mir::visit::MutVisitor` |
 | `mir/pointers.py` | a local that is given a stored place, or a value whose first name is used again, as a pointer to that place; a new value it is also given lives in a hidden owner, and a move out of the name takes the value from its owner where a forward dataflow knows which one that is; hidden owners of one type that a move may take from, as when two loops give the name its values, become one | rustc `ReferencePropagation` |
@@ -1364,7 +1364,8 @@ A new module goes into the package of its stage, at its place in that package's 
    moved place is borrowed, a field or an element, or is used again later by a liveness analysis; a move the borrow
    checker accepts stays a move, so no program that compiled before gains a copy.
    `mir/borrowck.py` runs dataflow analyses over it (`mir/moves.py` and `mir/reaching_loans.py`, solved by
-   `mir/dataflow.py`) and rejects use after a move, changes through a
+   `mir/dataflow.py`) on every function and on every generic one as it is written, whose bodies the driver then leaves out,
+   and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `mir/ranges.py` then deletes
    each `assert` it proves: a forward dataflow over the `int` locals keeps differences `x - y <= c` between locals, the
    `len` of a list and zero, learns them from each comparison a `switchInt` branches on, from an earlier `assert` that

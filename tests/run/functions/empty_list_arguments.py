@@ -1,5 +1,8 @@
+import copy
 from collections.abc import Iterable, Sequence
 from typing import TypeVar
+
+from typethon import own
 
 
 def f(xs: Iterable[str]) -> int:
@@ -17,8 +20,8 @@ def h(xs: Iterable[int | None]) -> int:
 T = TypeVar("T")
 
 
-def k(xs: Sequence[T], x: T) -> list[T]:
-    return [*xs, x]
+def k(xs: Sequence[T], x: own[T]) -> list[T]:
+    return [*copy.deepcopy(xs), x]
 
 
 def main() -> None:

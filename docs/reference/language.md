@@ -710,11 +710,22 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 ### Generics
 
 ```python
+import copy
+from collections.abc import Iterator
 from typing import Generic, Self, TypeVar
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 T = TypeVar("T")
+
+
+def first(xs: list[T]) -> borrow[T]:
+    return xs[0]
+
+
+def each(xs: list[T]) -> Iterator[T]:
+    for x in xs:
+        yield copy.deepcopy(x)
 
 
 class Stack(Generic[T]):
@@ -728,14 +739,19 @@ class Stack(Generic[T]):
 def main() -> None:
     stack: Stack[int] = Stack()
     stack.push(3)
-    print(stack.items)
+    print(stack.items, first(["a", "b"]), list(each([1, 2])))
 
 
 if __name__ == "__main__":
     main()
 ```
 
-- Each set of types gets its own copy of the function or class. A copy that breaks a rule is reported at the call.
+- Types and ownership are checked where the function or class is written, with `T` standing for every type, also one whose
+  values are not shared freely, as a list. So a function that returns an item writes `borrow[T]`, one that keeps a `T` takes
+  `own[T]`, and one that fills a new list with the items copies them. `first` is held to this even when only an `int` is ever
+  passed, and so is a method that nothing calls.
+- Each set of types gets its own copy of the function or class. A function of a library is checked for the types of the call,
+  and reported there.
 - A `TypeVar` takes no constraints. Its `bound` is a class of the program.
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
   over or passed on. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.

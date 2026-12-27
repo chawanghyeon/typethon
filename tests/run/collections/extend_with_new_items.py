@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -18,7 +19,7 @@ def made(n: int) -> list[P]:
 
 
 def pour(xs: inout[list[T]], ys: list[T]) -> None:
-    xs.extend(ys)
+    xs.extend(copy.deepcopy(ys))
 
 
 def main() -> None:

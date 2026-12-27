@@ -1,3 +1,4 @@
+import copy
 from collections.abc import Iterator
 from typing import TypeVar
 
@@ -25,7 +26,8 @@ class Plain:
 
 
 def each(items: list[T]) -> Iterator[T]:
-    yield from items
+    for x in items:
+        yield copy.deepcopy(x)
 
 
 def indent(text: str, prefix: str) -> str:

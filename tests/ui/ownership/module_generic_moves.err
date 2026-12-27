@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: `Shelf.last` returns a part of `self`, which its caller only lends
+  --> module_generic_moves.py:21:23
+   |
+21 |     def last(self) -> T:
+   |                       ^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `first` returns a part of `xs`, which its caller only lends
+  --> module_generic_moves.py:25:27
+   |
+25 | def first(xs: list[T]) -> T:
+   |                           ^
+   = help: declare the result `borrow[...]` (safe fix)
+
+2 errors

@@ -1,5 +1,7 @@
 from typing import TypeVar
 
+from typethon import own
+
 
 class Shape:
     def __init__(self, side: int) -> None:
@@ -24,7 +26,7 @@ def total_area(shapes: list[S]) -> int:
     return sum(s.area for s in shapes)
 
 
-def area_with(s: S, extra: T) -> tuple[int, T]:
+def area_with(s: S, extra: own[T]) -> tuple[int, T]:
     return s.area, extra
 
 

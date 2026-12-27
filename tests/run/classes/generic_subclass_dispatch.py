@@ -1,3 +1,4 @@
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
@@ -14,7 +15,7 @@ class Pair(Generic[K, V]):
     second: V
 
     def map_second(self, f: Callable[[V], U]) -> "Pair[K, U]":
-        return Pair(self.first, f(self.second))
+        return Pair(copy.deepcopy(self.first), f(self.second))
 
     def describe(self) -> str:
         return f"{self.first}/{self.second}"

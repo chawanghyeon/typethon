@@ -65,6 +65,7 @@ from typethon.mir.build import build as build_mir
 from typethon.mir.check_bodies import check_borrows
 from typethon.mir.copies import implicit_copies
 from typethon.mir.drops import elaborate_drops
+from typethon.mir.module_starts import split_start
 from typethon.mir.ranges import remove_proved_checks
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
@@ -237,9 +238,13 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
     errors = Diagnostics()
     with written_names_only(project.text):
         prog = front_end(project, errors)
-        bodies = build_mir(prog, errors.broken | errors.hurt)
-        implicit_copies(bodies, prog.fields())
-        check_borrows(bodies, prog, errors)
+        failed = errors.broken | errors.hurt
+        split_start(prog, failed)
+        whole = prog.with_definitions()
+        bodies = build_mir(whole, failed)
+        implicit_copies(bodies, whole.fields())
+        check_borrows(bodies, whole, errors)
+        bodies = [body for body in bodies if body.name in prog.funcs]
         if not project.executable and not errors.found:
             check_unlisted(prog, bodies, Crossing(prog, exported(prog), errors), errors)
         errors.finish()
@@ -276,7 +281,9 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
     with written_names_only(source):
         prog = front_end(Project(source, origin, LIBRARIES), errors)
         errors.finish()
-    return build_mir(prog, errors.broken | errors.hurt), prog.renames
+    failed = errors.broken | errors.hurt
+    split_start(prog, failed)
+    return build_mir(prog, failed), prog.renames
 
 
 def named_as_written(made: CProgram, renames: dict[str, str]) -> CProgram:

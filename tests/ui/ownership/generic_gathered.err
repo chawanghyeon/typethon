@@ -1,0 +1,36 @@
+error[move-out-of-borrow]: `values` returns a new list whose items it only borrows
+ --> generic_gathered.py:8:12
+  |
+8 |     return list(d.values())
+  |            ^^^^^^^^^^^^^^^^
+  = help: return copies of the items (unsafe fix)
+
+error[shared-reference]: `+` puts the same V objects in both lists in CPython
+  --> generic_gathered.py:16:12
+   |
+16 |     return xs + ys
+   |            ^^^^^^^
+   = help: copy what it holds first: `copy.deepcopy(xs)` and `copy.deepcopy(ys)` (unsafe fix)
+
+error[move-out-of-borrow]: `cut` returns a new list whose items it only borrows
+  --> generic_gathered.py:20:12
+   |
+20 |     return xs[1:]
+   |            ^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+error[shared-reference]: `**a` puts the same K objects in both dicts in CPython
+  --> generic_gathered.py:24:15
+   |
+24 |     return {**a, **b}
+   |               ^
+   = help: copy what it holds first: `copy.deepcopy(a)` (unsafe fix)
+
+error[move-out-of-borrow]: `flipped` returns a new dict whose items it only borrows
+  --> generic_gathered.py:28:12
+   |
+28 |     return {v: k for k, v in d.items()}
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+5 errors

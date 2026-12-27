@@ -1,7 +1,7 @@
 from collections.abc import Iterator, Mapping
 from typing import TypeVar
 
-from typethon import own
+from typethon import borrow, own
 
 K = TypeVar("K")
 V = TypeVar("V")
@@ -11,7 +11,7 @@ class Table(Mapping[K, V]):
     def __init__(self, data: own[dict[K, V]]) -> None:
         self.data: dict[K, V] = data
 
-    def __getitem__(self, key: K) -> V:
+    def __getitem__(self, key: K) -> borrow[V]:
         return self.data[key]
 
     def __iter__(self) -> Iterator[K]:
