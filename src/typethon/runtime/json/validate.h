@@ -510,11 +510,12 @@ static bool tt_v_multiple(const tt_bound *b, bool is_int, int64_t iv, double fv)
 static bool tt_v_check_number(const tt_cons *c, bool is_int, int64_t iv, double fv, tt_json *in, tt_errors *e, const tt_loc *loc) {
     if (c->multiple.kind && !tt_v_multiple(&c->multiple, is_int, iv, fv))
         return tt_v_bound_fail(e, loc, in, "multiple_of", "a multiple of", "multiple_of", &c->multiple);
-    if (c->le.kind && tt_v_order(&c->le, is_int, iv, fv) > 0)
+    bool unordered = !is_int && isnan(fv);
+    if (c->le.kind && (unordered || tt_v_order(&c->le, is_int, iv, fv) > 0))
         return tt_v_bound_fail(e, loc, in, "less_than_equal", "less than or equal to", "le", &c->le);
     if (c->lt.kind && tt_v_order(&c->lt, is_int, iv, fv) >= 0)
         return tt_v_bound_fail(e, loc, in, "less_than", "less than", "lt", &c->lt);
-    if (c->ge.kind && tt_v_order(&c->ge, is_int, iv, fv) < 0)
+    if (c->ge.kind && (unordered || tt_v_order(&c->ge, is_int, iv, fv) < 0))
         return tt_v_bound_fail(e, loc, in, "greater_than_equal", "greater than or equal to", "ge", &c->ge);
     if (c->gt.kind && tt_v_order(&c->gt, is_int, iv, fv) <= 0)
         return tt_v_bound_fail(e, loc, in, "greater_than", "greater than", "gt", &c->gt);

@@ -76,10 +76,10 @@ def _model_uneven(value: float, step: float) -> bool:
     return abs(abs(value) - whole * abs(step)) > 1e-9
 """
 NUMBER_ORDER = (
-    ("le", ">", "less_than_equal", "Input should be less than or equal to"),
-    ("lt", ">=", "less_than", "Input should be less than"),
-    ("ge", "<", "greater_than_equal", "Input should be greater than or equal to"),
-    ("gt", "<=", "greater_than", "Input should be greater than"),
+    ("le", "not {} <= {}", "less_than_equal", "Input should be less than or equal to"),
+    ("lt", "not {} < {}", "less_than", "Input should be less than"),
+    ("ge", "not {} >= {}", "greater_than_equal", "Input should be greater than or equal to"),
+    ("gt", "not {} > {}", "greater_than", "Input should be greater than"),
 )
 CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
@@ -183,11 +183,11 @@ def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
         step = f.limits["multiple_of"]
         message = repr(f"Input should be a multiple of {limit_text(step, kind)}")
         checks.append((uneven(value, step, kind), "multiple_of", message))
-    for key, operator, error, words in NUMBER_ORDER:
+    for key, fails, error, words in NUMBER_ORDER:
         if key in f.limits:
             limit = f.limits[key]
-            shown = float(limit) if kind == "float" else limit
-            checks.append((f"{value} {operator} {shown!r}", error, repr(f"{words} {limit_text(limit, kind)}")))
+            test = fails.format(value, repr(float(limit) if kind == "float" else limit))
+            checks.append((test, error, repr(f"{words} {limit_text(limit, kind)}")))
     return checks
 
 
