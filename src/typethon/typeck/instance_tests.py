@@ -42,7 +42,7 @@ from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import display_items, is_place, named
-from typethon.syntax.new_nodes import conjunction, is_present, joined_text, loaded, tuple_of
+from typethon.syntax.new_nodes import called, conjunction, is_present, joined_text, loaded, tuple_of
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.any_values import any_test, is_kind, kind_test
 from typethon.typeck.arguments import read_again
@@ -359,7 +359,7 @@ def member_type_test(cx: FnCtxt, e: ast.Compare, value: ast.expr, held: list[ast
     if not held:
         problem = f"this {show(cx.types[value])} value has none of these types, so the test has one answer"
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, NO_TEST)
-    test = placed(ast.Call(loaded("isinstance", e), [cx.bindings.copied(value), classes], []), e)
+    test = called("isinstance", [cx.bindings.copied(value), classes], e)
     cx.enter.expr(cx, test, BOOL, Mode.READ)
     when_true, when_false = narrowing(cx, test)
     cx.instance_tests[e] = (when_false, when_true) if negate else (when_true, when_false)

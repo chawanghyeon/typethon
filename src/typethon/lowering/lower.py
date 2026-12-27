@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only, span_of
@@ -126,10 +126,13 @@ def as_static(node: ast.FunctionDef, owner: str) -> None:
 
 
 class PowCalls(Transformer):
+    def __init__(self, shadowed: Container[str]) -> None:
+        self.shadowed = shadowed
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         plain = not node.keywords and not starred(node.args)
-        if named(node.func, ("pow",)) and plain and len(node.args) == 2:
+        if named(node.func, ("pow",)) and "pow" not in self.shadowed and plain and len(node.args) == 2:
             return placed(ast.BinOp(node.args[0], ast.Pow(), node.args[1]), node)
         return node
 
@@ -151,7 +154,7 @@ class SetDefaults(Transformer):
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
     for rewrite in scope.rewrites:
         rewrite(func, local_names(func))
-    PowCalls().visit(func)
+    PowCalls(local_names(func)).visit(func)
     YieldedLoops(fresh, lowered.taken).visit(func)
     GeneratorLoops(fresh, lowered.taken).visit(func)
     declare_before_assignment(func)

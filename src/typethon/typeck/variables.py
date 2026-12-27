@@ -10,7 +10,7 @@ from typethon.middle.types import LOST, NONE, PRIMS, CoroT, IterT, Kind, Type
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none
-from typethon.syntax.scopes import own_parameters
+from typethon.syntax.scopes import names_module, own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
 from typethon.typeck.lineage import PENDING
@@ -75,8 +75,8 @@ def unshown_class(e: ast.expr) -> CompileError:
 def is_type_call(cx: FnCtxt, e: ast.expr) -> bool:
     if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "type"):
         return False
-    taken = (*cx.funcs, *cx.classes, *cx.enums, *cx.record_nodes, *cx.current().vars, *cx.lifted)
-    return "type" not in taken
+    taken = (*cx.funcs, *cx.classes, *cx.enums, *cx.record_nodes, *cx.lifted)
+    return "type" not in taken and cx.bindings.key(e.func) not in cx.current().vars
 
 
 def names_function(cx: FnCtxt, value: ast.expr) -> bool:
@@ -92,7 +92,8 @@ def has_parameter(func: Func, name: str) -> bool:
 def shadowable(name: str, func: Func | None) -> bool:
     if func is None or func.name == INIT:
         return False
-    return has_parameter(func, name) or all(called_name(n) != name for n in walk(func.node) if isinstance(n, ast.Call))
+    calls = [n.func for n in walk(func.node) if isinstance(n, ast.Call) and called_name(n) == name]
+    return has_parameter(func, name) or all(names_module(f) for f in calls)
 
 
 def is_field_parameter(name: str, func: Func | None, classes: Mapping[str, Class]) -> bool:

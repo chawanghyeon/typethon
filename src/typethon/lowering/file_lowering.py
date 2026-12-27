@@ -7,7 +7,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import STREAM_CALL, starred
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import dotted_name, named, string_literal
-from typethon.syntax.new_nodes import called_method, joined_text, loaded, store_name
+from typethon.syntax.new_nodes import called, called_method, joined_text, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
@@ -191,7 +191,7 @@ class FileLowering(Transformer):
         line = f"$l{self.fresh()}"
         method = placed(ast.Attribute(node.iter, "$nextline", ast.Load()), node)
         read = placed(ast.Assign([store_name(line, node)], placed(ast.Call(method, [], []), node)), node)
-        size = placed(ast.Call(loaded("len", node), [loaded(line, node)], []), node)
+        size = called("len", [loaded(line, node)], node)
         empty = placed(ast.Compare(size, [ast.Eq()], [placed(ast.Constant(0), node)]), node)
         stop = placed(ast.If(empty, [placed(ast.Break(), node)], []), node)
         take = placed(ast.Assign([node.target], loaded(line, node)), node)

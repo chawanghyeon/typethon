@@ -1,7 +1,9 @@
 import ast
+import builtins
 from collections.abc import Iterable, Sequence
 
 from typethon.syntax.astutil import placed, relocated, source_text, write_as
+from typethon.syntax.scopes import SLOT
 from typethon.syntax.statements import only_name
 from typethon.syntax.walk import copied
 
@@ -101,9 +103,16 @@ def with_return(node: ast.stmt, value: ast.expr) -> ast.FunctionDef:
     return node
 
 
+def callee(name: str, at: ast.AST) -> ast.Name:
+    made = loaded(name, at)
+    if hasattr(builtins, name):
+        vars(made)[SLOT] = f"${name}"
+    return made
+
+
 def called(name: str, args: list[ast.expr], at: ast.AST, **named: ast.expr) -> ast.Call:
     keywords = [placed(ast.keyword(key, value), at) for key, value in named.items()]
-    return placed(ast.Call(loaded(name, at), args, keywords), at)
+    return placed(ast.Call(callee(name, at), args, keywords), at)
 
 
 def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:

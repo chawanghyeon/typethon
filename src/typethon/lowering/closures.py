@@ -234,7 +234,8 @@ class Rewriter(ComprehensionScopes):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         func = node.func
-        inner = self.nest.target(self.scopes[-1], func.id) if isinstance(func, ast.Name) else None
+        name = func.id if isinstance(func, ast.Name) and not names_module(func) else None
+        inner = None if name is None else self.nest.target(self.scopes[-1], name)
         captures: list[ast.expr] = []
         if isinstance(inner, Closure):
             captures = self.captured(inner, func)

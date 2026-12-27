@@ -40,6 +40,7 @@ from typethon.middle.types import (
     embedded,
 )
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.scopes import SLOT
 from typethon.syntax.statements import Stored
 from typethon.syntax.walk import copied, walk
 
@@ -87,7 +88,7 @@ class Bindings:
         self.hidden: dict[ast.ExceptHandler, str] = {}
 
     def key(self, n: ast.Name) -> str:
-        return self.keys.get(n, n.id)
+        return self.keys.get(n) or vars(n).get(SLOT, n.id)
 
     def copied(self, e: ast.expr) -> ast.expr:
         made = copied(e)

@@ -8,7 +8,7 @@ from typethon.syntax.declarations import definition_names
 from typethon.syntax.expressions import display_items, is_literal, named, string_literal
 from typethon.syntax.loose_types import loosened
 from typethon.syntax.names import without_names
-from typethon.syntax.new_nodes import loaded
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import named_base
@@ -136,7 +136,7 @@ class OneSpelling(Transformer):
         self.generic_visit(node)
         if node.attr != "__class__" or not isinstance(node.ctx, ast.Load):
             return node
-        return placed(ast.Call(loaded("type", node), [node.value], []), node)
+        return called("type", [node.value], node)
 
     def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
         self.generic_visit(node)

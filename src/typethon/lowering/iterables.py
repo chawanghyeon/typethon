@@ -131,7 +131,7 @@ def require_unread(receiver: ast.expr, given: ast.expr) -> None:
 
 
 def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
-    return placed(ast.Call(loaded("str", node), [value], []), node)
+    return called("str", [value], node)
 
 
 class IterableRewriter(ItemRewriter):

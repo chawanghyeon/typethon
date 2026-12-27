@@ -18,7 +18,7 @@ from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import compares_identity, is_false, is_none, named
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
-from typethon.syntax.new_nodes import assigning, called_method, deleting, loaded, store_name
+from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded, store_name
 from typethon.syntax.scopes import ScopeMap, assignments_of, bound_names, parameter_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
@@ -809,7 +809,7 @@ class WithRewriter(Transformer):
             raise yields_nothing(target, call.func.id)
         self.managers.entered.add(call)
         held, error_name = self.hidden(), f"$e{self.fresh()}"
-        step = placed(ast.Call(func=loaded("next", node), args=[loaded(held, node)], keywords=[]), node)
+        step = called("next", [loaded(held, node)], node)
         entered = self.statement(node, step) if target is None else assigning(target.id, step, node)
         empty = placed(ast.ExceptHandler(loaded("StopIteration", node), None, [self.never_yielded(node)]), node)
         started = placed(ast.Try([entered], [empty], [], []), node)

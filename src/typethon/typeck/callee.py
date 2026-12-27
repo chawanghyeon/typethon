@@ -37,6 +37,7 @@ from typethon.typeck.variables import (
     not_type_var,
     require_known,
     unshown_class,
+    variable,
 )
 from typethon.validate.builtin_names import BUILTINS, undefined
 
@@ -67,8 +68,9 @@ def call_name(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     assert isinstance(e.func, ast.Name)
     not_type_var(cx, e.func)
     hidden = name in BUILTINS and is_field_parameter(name, cx.current(), cx.classes)
-    if name in cx.current().vars and not hidden:
-        return call_object(cx, e, e.func)
+    held = variable(cx, e.func)[1]
+    if held is not None and not hidden:
+        return call_object(cx, e, e.func, held.type)
     if name in cx.funcs or name in cx.classes or name in cx.record_nodes:
         return call_named(cx, e, name)
     if names_value(cx, name):
@@ -92,8 +94,7 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
     raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 
 
-def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name) -> Type:
-    t = cx.current().vars[held.id].type
+def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name, t: Type) -> Type:
     if is_open(t):
         return call_open(cx, e, t)
     if method_named(cx, t, "__call__") is None:

@@ -10,7 +10,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import read_names
-from typethon.syntax.new_nodes import assigning, conjunction, loaded, store_name
+from typethon.syntax.new_nodes import assigning, called, conjunction, loaded, store_name
 from typethon.syntax.scopes import Bound, bound_in, bound_within
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
@@ -119,7 +119,7 @@ class PatternLowering:
         return [placed(ast.BoolOp(ast.Or(), options), p)], []
 
     def class_test(self, p: ast.pattern, at: Callable[[], ast.expr], cls: str) -> ast.Call:
-        test = placed(ast.Call(loaded("isinstance", p), [at(), loaded(cls, p)], []), p)
+        test = called("isinstance", [at(), loaded(cls, p)], p)
         self.classes.tests.add(test)
         return test
 

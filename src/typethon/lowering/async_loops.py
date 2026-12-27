@@ -154,7 +154,7 @@ class AsyncLoops(Transformer):
             keeps_source(node.body, held.id)
         name = held.id if held is not None else f"{ASYNC_SOURCE}{self.fresh()}"
         more = f"$am{self.fresh()}"
-        step = placed(ast.Call(loaded("anext", node), [loaded(name, node)], []), node)
+        step = called("anext", [loaded(name, node)], node)
         fetched = placed(ast.Assign([node.target], placed(ast.Await(step), node)), node)
         stop = placed(
             ast.ExceptHandler(loaded("StopAsyncIteration", node), None, [assigning(more, false(node), node)]), node

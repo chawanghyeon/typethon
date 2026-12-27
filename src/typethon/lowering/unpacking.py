@@ -73,7 +73,7 @@ def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> a
 
 
 def length_of(sequence: ast.expr, at: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded("len", at), [copied(sequence)], []), at)
+    return called("len", [copied(sequence)], at)
 
 
 def number(value: int, node: ast.AST) -> ast.expr:
@@ -84,7 +84,7 @@ def too_few(sequence: ast.expr, needed: int, node: ast.AST) -> ast.stmt:
     said = f"not enough values to unpack (expected at least {needed}, got "
     shown = placed(ast.FormattedValue(length_of(sequence, sequence), -1), node)
     message = placed(ast.JoinedStr([placed(ast.Constant(said), node), shown, placed(ast.Constant(")"), node)]), node)
-    error = placed(ast.Call(loaded("ValueError", node), [message], []), node)
+    error = called("ValueError", [message], node)
     short = compared(length_of(sequence, sequence), ast.Lt(), number(needed, node), node)
     return placed(ast.If(short, [placed(ast.Raise(error), node)], []), node)
 
@@ -179,7 +179,7 @@ class StarRewriter(ItemRewriter):
         index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"
         self.taken[item] = taken_from(star, sequence, Taking.REST)
         pair = stored_pair(index, item, star)
-        counted = placed(ast.Call(loaded("enumerate", star), [copied(sequence)], []), star)
+        counted = called("enumerate", [copied(sequence)], star)
         end = placed(ast.BinOp(length_of(sequence, sequence), ast.Sub(), number(after, star)), star)
         inside = [
             compared(loaded(index, star), ast.GtE(), number(at, star), star),
