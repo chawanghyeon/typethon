@@ -1,11 +1,12 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.types import EXCEPTION, ClassT, DynT, Mode, Type, show
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import calls_builtin
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.names import stored_attributes
 from typethon.typeck.constant_tests import enclosed, quiet, without_test
 from typethon.typeck.exception_values import OWNERS
 from typethon.typeck.lineage import ancestor_classes, method_named
@@ -23,7 +24,7 @@ def has_member(cx: FnCtxt, e: ast.Call, name: str) -> bool:
     try:
         cx.enter.expr(cx, read, None, Mode.READ)
     except CompileError as error:
-        if any(d.code != Code.UNRESOLVED_ATTRIBUTE for d in error.diagnostics):
+        if not error.diagnostics or any(d.code != Code.UNRESOLVED_ATTRIBUTE for d in error.diagnostics):
             raise
         return method_named(cx, cx.enter.expr(cx, e.args[0], None, Mode.READ), name) is not None
     return True
@@ -49,6 +50,8 @@ def tested(cx: FnCtxt, e: ast.Call, name: str, held: str) -> Fix:
     text = test if len(e.args) == 2 else f"{obj}.{name} if {test} else {source_text(e.args[2])}"
     module = shown.rpartition(".")[0]
     imports = ((module, ""),) if module else ()
+    if not all(map(quiet, (e.args[0], *e.args[2:]))):
+        return help_only(f"test its class: `{text}`")
     return Fix(f"test its class: `{text}`", Applicability.UNSAFE, (replaced(e, enclosing(e, text)),), imports)
 
 
@@ -62,7 +65,26 @@ def without_name(cx: FnCtxt, e: ast.Call, name: str, held: bool) -> Fix | None:
     if len(e.args) == 2:
         return without_test(cx, e, held)
     text = f"{source_text(e.args[0])}.{name}" if held else source_text(e.args[2])
+    if held and not quiet(e.args[2]):
+        return help_only(f"write `{text}`, after `{source_text(e.args[2])}` if what that does is needed")
     return Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text if held else enclosed(e.args[2])),))
+
+
+def set_late(cx: FnCtxt, t: Type, name: str) -> bool:
+    if not isinstance(t, ClassT | DynT):
+        return False
+    family = {t.name, *(c for c in cx.classes if t.name in ancestor_classes(cx, c))}
+    for func in cx.funcs.values():
+        own = (func.params[0].name,) if func.receiver and func.owner not in family else ()
+        if any(n.attr == name and not named(n.value, own) for n in stored_attributes(func.node)):
+            return True
+    return False
+
+
+def asked_early(e: ast.Call, t: Type, name: str) -> CompileError:
+    message = f"whether {show(t)} has a `{name}` depends on when it is asked: `__init__` does not set it"
+    advice = f"assign `self.{name}` in `__init__` first, as `None`, and test that in place of `{source_text(e.func)}`"
+    return error_at(e, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
 
 
 def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
@@ -74,6 +96,8 @@ def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
     lower = [] if held else subclasses_with(cx, t, name)
     if len(lower) > 1:
         return
+    if not held and not lower and set_late(cx, t, name):
+        raise asked_early(e, t, name)
     fix = tested(cx, e, name, lower[0]) if lower else without_name(cx, e, name, held)
     what = "an exception" if t == EXCEPTION else show(t)
     known = f"only `{cx.errors.show(lower[0])}` has one" if lower else "it has one" if held else "it has none"

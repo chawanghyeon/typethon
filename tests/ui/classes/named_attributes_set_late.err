@@ -1,0 +1,36 @@
+error[unresolved-attribute]: `Job` has no field `result`
+  --> named_attributes_set_late.py:11:9
+   |
+11 |         self.result = self.name + " done"
+   |         ^^^^^^^^^^^
+   = help: assign `self.result` in `__init__` first
+
+error[unsupported-syntax]: whether Job has a `result` depends on when it is asked: `__init__` does not set it
+  --> named_attributes_set_late.py:20:8
+   |
+20 |     if hasattr(job, "result"):
+   |        ^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.result` in `__init__` first, as `None`, and test that in place of `hasattr`
+
+error[unsupported-syntax]: whether Job has a `result` depends on when it is asked: `__init__` does not set it
+  --> named_attributes_set_late.py:27:11
+   |
+27 |     print(getattr(job, "result", "pending"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.result` in `__init__` first, as `None`, and test that in place of `getattr`
+
+error[unsupported-syntax]: whether Job has a `name` is known when the program compiles: it has one
+  --> named_attributes_set_late.py:28:11
+   |
+28 |     print(getattr(job, "name", fallback("name")))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `job.name`, after `fallback('name')` if what that does is needed
+
+error[unsupported-syntax]: whether Job has a `other` is known when the program compiles: it has none
+  --> named_attributes_set_late.py:29:11
+   |
+29 |     print(getattr(job, "other", fallback("other")))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `fallback('other')` (safe fix)
+
+5 errors
