@@ -48,6 +48,7 @@ MESSAGES: dict[int, str] = {
     15: "reference to binary entity",
     16: "reference to external entity in attribute",
     17: "XML or text declaration not at start of entity",
+    19: "encoding specified in XML declaration is incorrect",
     20: "unclosed CDATA section",
     27: "unbound prefix",
     28: "must not undeclare prefix",
@@ -718,12 +719,26 @@ def declared_encoding(data: bytes) -> str:
 def document_text(data: bytes) -> str:
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return "\ufeff" + data.decode("utf-16")
-    encoding = declared_encoding(data)
+    if data.startswith(b"<\x00"):
+        return data.decode("utf-16-le")
+    if data.startswith(b"\x00<"):
+        return data.decode("utf-16-be")
+    if data.startswith(b"\xef\xbb\xbf"):
+        rest = data[3:]
+        encoding = declared_encoding(rest)
+        return utf8_text(data) if encoding == "" else "\ufeff" + declared_text(rest, encoding)
+    return declared_text(data, declared_encoding(data))
+
+
+def declared_text(data: bytes, encoding: str) -> str:
     lowered = encoding.lower()
     if lowered in ("", "utf-8", "utf8"):
         return utf8_text(data)
     if lowered in ("us-ascii", "ascii"):
         return plain_ascii(data)
+    if lowered.startswith("utf-16"):
+        head = data[: data.find(b"?>")].decode("latin-1")
+        fail(head, head.find(encoding), 19)
     return data.decode(encoding)
 
 
