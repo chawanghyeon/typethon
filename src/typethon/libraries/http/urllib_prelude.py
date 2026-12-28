@@ -56,8 +56,11 @@ def $made(owner, given):
 ERRORS = r"""
 class UrllibURLError(OSError):
     def __init__(self, reason: str) -> None:
-        super().__init__(f"<urlopen error {reason}>")
+        super().__init__(reason)
         self.reason: str = reason
+
+    def __str__(self) -> str:
+        return f"<urlopen error {self.reason}>"
 
 
 class UrllibHTTPError(UrllibURLError):
