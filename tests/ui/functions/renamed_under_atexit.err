@@ -1,0 +1,8 @@
+error[name-conflict]: `list` is already a name
+ --> renamed_under_atexit.py:4:24
+  |
+4 | def report(title: str, list: list[int]) -> None:
+  |                        ^^^^^^^^^^^^^^^
+  = help: name it `list_`, also where a call passes it by name (unsafe fix)
+
+1 error

@@ -16,6 +16,7 @@ from typethon.syntax.walk import walk
 
 Named = ast.Name | ast.arg
 DEFINED = re.compile(r"(?:async\s+)?def\s+")
+HANDED_FIRST = ("partial", "register")
 METHOD_MARKS = ("staticmethod", "classmethod", "override", "abstractmethod")
 
 
@@ -100,7 +101,7 @@ def handed_over(tree: ast.Module, called: str) -> bool:
 
 def called_by(call: ast.Call) -> str | None:
     name = last_name(call.func)
-    return last_name(call.args[0]) if name == "partial" and call.args else name
+    return last_name(call.args[0]) if name in HANDED_FIRST and call.args else name
 
 
 def makers(tree: ast.Module, function: Block, called: str) -> set[str]:
