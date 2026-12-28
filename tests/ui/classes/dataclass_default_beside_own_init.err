@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `balance` has a value in the class body, and `Account` has an `__init__` of its own
+ --> dataclass_default_beside_own_init.py:7:5
+  |
+7 |     balance: int = 0
+  |     ^^^^^^^^^^^^^^^^
+  = help: set it in `__init__` (unsafe fix)
+
+1 error

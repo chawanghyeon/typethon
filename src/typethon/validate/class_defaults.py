@@ -13,12 +13,13 @@ from typethon.diagnostics.errors import (
     help_only,
     line_before,
     lines_replaced,
+    replaced,
 )
 from typethon.syntax.annotation_parts import name_of
-from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import runs_code
-from typethon.syntax.declarations import classes_by_name, decorated_by
-from typethon.syntax.expressions import is_none, literal_type_name, named
+from typethon.syntax.declarations import classes_by_name, decorated_by, field_name
+from typethon.syntax.expressions import is_literal, is_none, literal_type_name, named
 from typethon.syntax.names import attributes_in, loaded_names
 from typethon.syntax.new_nodes import annotated_assign
 from typethon.syntax.scopes import bound_names, global_names
@@ -202,6 +203,44 @@ def reject_class_defaults(tree: ast.Module, errors: Diagnostics) -> None:
             shared = stays_shared(node, fields, tree)
             fix = None if shared else moved_fix(errors.text_at(first), node, fields, tree)
             raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, fix or advice)
+
+
+def declared_defaults(node: ast.ClassDef) -> dict[str, ast.AnnAssign]:
+    if initializer(node) is None or not node.decorator_list or is_enum(node) or is_record(node):
+        return {}
+    given = [item for item in node.body if isinstance(item, ast.AnnAssign) and item.value is not None]
+    return {field_name(item): item for item in given if attribute_wrapper(item.annotation) is None}
+
+
+def started_fix(source: str, node: ast.ClassDef, fields: dict[str, ast.AnnAssign], tree: ast.Module) -> Fix | None:
+    init = initializer(node)
+    literal = all(item.value is not None and is_literal(item.value) for item in fields.values())
+    if init is None or not literal or stays_shared(node, {**fields}, tree) or reads(tree, node.name) & set(fields):
+        return None
+    before, receiver, kept = start_of(init), init.args.args[0].arg, set_first(init)
+    lines = [
+        f"{receiver}.{name} = {source_text(i.value)}" for name, i in fields.items() if i.value and name not in kept
+    ]
+    bare_fields = [replaced(item, f"{name}: {source_text(item.annotation)}") for name, item in fields.items()]
+    started = [line_before(before, NEXT_LINE.join(lines))] if lines else []
+    message = "set it in `__init__`" if lines else "leave its value out: `__init__` sets it"
+    return Fix(message, Applicability.UNSAFE, (*bare_fields, *started))
+
+
+def reject_declared_defaults(tree: ast.Module, errors: Diagnostics) -> None:
+    for node in [node for node in tree.body if isinstance(node, ast.ClassDef)]:
+        fields = declared_defaults(node)
+        if not fields:
+            continue
+        name, first = next(iter(fields.items()))
+        with errors.within():
+            message = f"`{name}` has a value in the class body, and `{node.name}` has an `__init__` of its own"
+            advice = help_only(f"set `self.{name}` in `__init__`, and leave its value out of the class body")
+            fix = started_fix(errors.text_at(first), node, fields, tree)
+            refusal = error_at(first, Code.INVALID_CLASS_DEFINITION, message, fix or advice)
+            for item in fields.values():
+                item.value = None
+            raise refusal
 
 
 def inherited(node: ast.ClassDef, classes: list[ast.ClassDef]) -> set[str]:
