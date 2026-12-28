@@ -9,6 +9,8 @@ from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import loaded, recalled
+from typethon.syntax.scopes import names_elsewhere
+from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import constant
 
@@ -32,6 +34,12 @@ class Adapter:
     node: ast.stmt
     call: ast.Call
     used: dict[str, None] = field(default_factory=dict)
+
+    @property
+    def target(self) -> ast.Name:
+        target = assigned_target(self.node) if isinstance(self.node, ast.Assign | ast.AnnAssign) else None
+        assert isinstance(target, ast.Name)
+        return target
 
     def function(self, method: str) -> str:
         return f"{HEAD}{self.name}_{method}"
@@ -62,8 +70,9 @@ def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
 
 
 class Calls(Transformer):
-    def __init__(self, adapters: dict[str, Adapter], errors: Diagnostics) -> None:
+    def __init__(self, adapters: dict[str, Adapter], others: set[ast.Name], errors: Diagnostics) -> None:
         self.adapters = adapters
+        self.others = others
         self.errors = errors
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
@@ -72,6 +81,7 @@ class Calls(Transformer):
             not isinstance(func, ast.Attribute)
             or not isinstance(func.value, ast.Name)
             or func.value.id not in self.adapters
+            or func.value in self.others
         ):
             self.generic_visit(node)
             return node
@@ -96,10 +106,10 @@ class Calls(Transformer):
         return recalled(loaded(adapter.function(method), node), node)
 
 
-def check_uses(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagnostics) -> None:
+def check_uses(tree: ast.Module, adapters: dict[str, Adapter], others: set[ast.Name], errors: Diagnostics) -> None:
     made = {id(a.call) for a in adapters.values()}
     for node in walk(tree):
-        if isinstance(node, ast.Name) and node.id in adapters and isinstance(node.ctx, ast.Load):
+        if named(node, adapters) and isinstance(node.ctx, ast.Load) and node not in others:
             message = f"`{node.id}` is a `TypeAdapter`; only its methods can be called"
             with errors.within():
                 raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
@@ -110,9 +120,10 @@ def check_uses(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagnosti
 
 
 def rewrite_calls(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagnostics) -> None:
+    others = names_elsewhere(tree, [a.target for a in adapters.values()])
     if adapters:
-        Calls(adapters, errors).visit(tree)
-    check_uses(tree, adapters, errors)
+        Calls(adapters, others, errors).visit(tree)
+    check_uses(tree, adapters, others, errors)
 
 
 def validate_text(adapter: Adapter, method: str, parameter: str, source: str) -> str:

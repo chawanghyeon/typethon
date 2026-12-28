@@ -5,8 +5,9 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Forms, Library, Rewriting, defined_in
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import call_args
-from typethon.syntax.expressions import is_none
-from typethon.syntax.statements import assigned_call, assigned_name
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.scopes import names_elsewhere
+from typethon.syntax.statements import assigned_call, assigned_target
 from typethon.syntax.walk import walk
 
 MODULE = "configparser"
@@ -18,21 +19,23 @@ EXPANDS = "leave `interpolation` out, or write `interpolation=None`"
 class ConfigparserForms(Forms):
     def __init__(self, program: Rewriting, tree: ast.Module) -> None:
         super().__init__(program, tree)
-        self.parsers = self.parser_names(tree)
+        parsers = self.parser_names(tree)
+        self.parsers = {n.id if isinstance(n, ast.Name) else n.arg for n in parsers}
+        self.others = names_elsewhere(tree, parsers)
 
     def is_parser(self, e: ast.expr | None) -> bool:
         module, name = (None if e is None else self.program.target(e)) or ("", "")
         return module == MODULE and name in PARSERS
 
-    def parser_names(self, tree: ast.Module) -> set[str]:
-        found: set[str] = set()
+    def parser_names(self, tree: ast.Module) -> list[ast.Name | ast.arg]:
+        found: list[ast.Name | ast.arg] = []
         for node in walk(tree):
             call = assigned_call(node) if isinstance(node, ast.stmt) else None
-            name = assigned_name(node)
-            if call is not None and name is not None and self.is_parser(call.func):
-                found.add(name)
+            target = assigned_target(node) if isinstance(node, ast.Assign | ast.AnnAssign) else None
+            if call is not None and isinstance(target, ast.Name) and self.is_parser(call.func):
+                found.append(target)
             if isinstance(node, ast.arg) and self.is_parser(node.annotation):
-                found.add(node.arg)
+                found.append(node)
         return found
 
     def call(self, node: ast.Call, name: str) -> ast.expr | None:
@@ -49,10 +52,10 @@ class ConfigparserForms(Forms):
         return placed(ast.keyword("$expands", placed(ast.Constant(False), kw.value)), kw)
 
     def method(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
-        if func.attr != "write" or not isinstance(func.value, ast.Name) or func.value.id not in self.parsers:
+        if func.attr != "write" or not named(func.value, self.parsers) or func.value in self.others:
             return None
-        named = all(k.arg == "space_around_delimiters" for k in node.keywords)
-        if not node.args or len(node.args) + len(node.keywords) > 2 or not named:
+        spaced = all(k.arg == "space_around_delimiters" for k in node.keywords)
+        if not node.args or len(node.args) + len(node.keywords) > 2 or not spaced:
             return None
         sink, *rest = call_args(node)
         formatted = placed(ast.Attribute(func.value, "$format_ini", ast.Load()), node)

@@ -1,7 +1,7 @@
 import ast
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from collections.abc import Container, Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -219,6 +219,21 @@ def around(scope: Scope, name: str) -> Scope | None:
 
 def holder(scope: Scope, name: str) -> Scope | None:
     return scope if name in scope.sites else around(scope, name)
+
+
+def names_elsewhere(tree: ast.Module, stores: Sequence[ast.Name | ast.arg]) -> set[ast.Name]:
+    names = {n.id if isinstance(n, ast.Name) else n.arg for n in stores}
+    found: set[ast.Name] = set()
+    work = [scope_table(tree)] if stores else []
+    while work:
+        scope = work.pop()
+        work += scope.children
+        bound = [n for name in names & scope.sites.keys() for n in scope.sites[name] if isinstance(n, ast.Name)]
+        for n in [*(r for r in scope.reads if r.id in names), *bound]:
+            held = holder(scope, n.id)
+            if held is not None and not any(site in stores for site in held.sites[n.id]):
+                found.add(n)
+    return found
 
 
 def function_of(scope: Scope) -> Scope:
