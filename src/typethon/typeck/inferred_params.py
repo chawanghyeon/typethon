@@ -70,12 +70,16 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import stands_for, whole_function
+from typethon.syntax.annotation_parts import last_name
+from typethon.syntax.astutil import stands_for
 from typethon.syntax.calls import call_args, called_name, calls_builtin, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.loose_types import loose_annotation
+from typethon.syntax.rebinding import start
 from typethon.syntax.scopes import own_parameters
+from typethon.syntax.shown import values_shown
+from typethon.syntax.statements import targets_given
 from typethon.syntax.walk import children, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
@@ -105,7 +109,7 @@ from typethon.typeck.param_uses import note_passed, param_place, type_from_uses,
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none
 
-SHOWING = ("print", "str", "repr")
+Written = ast.FunctionDef | ast.AsyncFunctionDef
 UNTOLD = help_only("write the type it returns, one that the result of each override fits")
 READ_WITH_DEFAULT = ("get", "pop", "setdefault")
 INNER = (
@@ -583,19 +587,24 @@ def number_tested(func: Func, name: str) -> bool:
     return False
 
 
-def values_shown(e: ast.AST) -> list[ast.expr]:
-    if isinstance(e, ast.FormattedValue):
-        return [e.value] if e.format_spec is None else []
-    if isinstance(e, ast.Compare):
-        return [e.left] if isinstance(e.ops[0], ast.Is | ast.IsNot) else []
-    return e.args if isinstance(e, ast.Call) and called_name(e) in SHOWING else []
+def reads_after(function: Written, everywhere: list[ast.AST], use: ast.AST) -> list[ast.AST]:
+    nodes = [*walk(function)]
+    if any(isinstance(s, ast.Return) and s.value is use for s in nodes):
+        return [n for n in everywhere if isinstance(n, ast.Call) and last_name(n.func) == function.name]
+    kept = targets_given(nodes, use)
+    fields = {t.attr for t in kept if isinstance(t, ast.Attribute)}
+    return [n for n in everywhere if isinstance(n, ast.Attribute) and n.attr in fields and n not in kept]
 
 
 def only_shown(cx: FnCtxt, func: Func, name: str) -> bool:
-    nodes = [*walk(whole_function(func.node))]
-    shown = [e for n in nodes for e in values_shown(n)]
-    used = [n for n in nodes if named(n, (name,))]
-    return bool(used) and all(n in shown for n in used) and not overrides(cx, func)
+    everywhere, at = cx.errors.written_nodes(), start(func.node)
+    here = [n for n in everywhere if isinstance(n, Written) and start(n) == at and n.name == func.node.name]
+    if len(here) != 1 or overrides(cx, func):
+        return False
+    shown = {e for n in everywhere for e in values_shown(n)}
+    used = [n for n in walk(here[0]) if named(n, (name,))]
+    after = [reads_after(here[0], everywhere, n) for n in used if n not in shown]
+    return bool(used) and all(reads and shown.issuperset(reads) for reads in after)
 
 
 def told_apart(cx: FnCtxt, func: Func, name: str, t: Type | None, given: Collection[Type | None]) -> Type | None:

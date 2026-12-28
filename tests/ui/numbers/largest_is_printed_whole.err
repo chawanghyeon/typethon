@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `max` does not take int and float
+ --> largest_is_printed_whole.py:2:12
+  |
+2 |     best = max(least, max(columns))
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make it a float: `float(least)`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[invalid-argument-type]: `min` does not take int and float
+ --> largest_is_printed_whole.py:9:11
+  |
+9 |     print(min(2, 2.5), max(7, 0.5))
+  |           ^^^^^^^^^^^
+  = help: make it a float: `2.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+2 errors

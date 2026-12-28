@@ -2,18 +2,20 @@ import ast
 from collections.abc import Iterable
 from dataclasses import replace
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, replaced, span_of
+from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced, span_of
 from typethon.diagnostics.private_names import written_tree
 from typethon.middle.types import FLOAT, INT
-from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named
 from typethon.syntax.rebinding import function_path, path_to, start
+from typethon.syntax.shown import may_stay_whole, prints_result
 from typethon.syntax.statements import assigned_targets, paired
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import converted_fix, signed_literal
 from typethon.typeck.state import FnCtxt
 
+PRINTS_FLOAT = "a whole number then prints as `3.0`, so `round` it or give it a format where that matters"
 Store = ast.Assign | ast.AnnAssign
 
 
@@ -79,9 +81,13 @@ def starts_as_float(cx: FnCtxt, target: ast.expr) -> Fix | None:
     else:
         path = function_path(tree, start(target))
         edits = started_in(path[0].parent, target) if path else []
-    file = span_of(target).file
+    if not edits:
+        return None
+    file, message = span_of(target).file, f"start it as a float: `{edits[-1].content}`"
+    if isinstance(target, ast.Name) and may_stay_whole(tree, target):
+        return help_only(f"{message}; {PRINTS_FLOAT}")
     made = tuple(replace(edit, span=replace(edit.span, file=file)) for edit in edits)
-    return Fix(f"start it as a float: `{made[-1].content}`", Applicability.UNSAFE, made) if made else None
+    return Fix(message, Applicability.UNSAFE, made)
 
 
 def whole_parts(cx: FnCtxt, e: ast.Call, name: str) -> list[ast.expr]:
@@ -105,4 +111,7 @@ def as_floats(cx: FnCtxt, parts: Iterable[ast.expr]) -> Fix | None:
 
 
 def all_floats(cx: FnCtxt, e: ast.Call, name: str) -> Fix | None:
-    return as_floats(cx, whole_parts(cx, e, name))
+    fix, text = as_floats(cx, whole_parts(cx, e, name)), cx.errors.text_at(e)
+    if fix is None or not text or not prints_result(written_tree(text), start(e), source_text(e)):
+        return fix
+    return help_only(f"{fix.message}; {PRINTS_FLOAT}")

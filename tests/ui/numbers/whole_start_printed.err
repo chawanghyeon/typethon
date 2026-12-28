@@ -1,0 +1,8 @@
+error[invalid-assignment]: this would change the type from int to float
+ --> whole_start_printed.py:4:9
+  |
+4 |         owed += days_late * 0.5
+  |         ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: start it as a float: `0.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+1 error

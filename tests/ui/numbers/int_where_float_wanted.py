@@ -19,7 +19,7 @@ def main() -> None:
     print(rate(1, 2), pick([]))
     y: float = 0
     y += 1
-    print(y, max(0, y), min(n, y), max(y, 100))
+    print(f"{y} {max(0, y):.1f} {min(n, y):.1f} {max(y, 100):.1f}")
     xs = [1, 2.5]
     d = {"a": 0, "b": 1.5}
     r = 0 if n else 1.5

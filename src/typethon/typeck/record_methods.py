@@ -21,6 +21,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.statements import targets_given
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import record_type, union_type
 from typethon.typeck.arguments import rewritten_call
@@ -80,8 +81,7 @@ def value_types(cx: FnCtxt, e: ast.expr, elems: tuple[Type, ...]) -> str | None:
 
 def only_target(cx: FnCtxt, e: ast.expr) -> ast.Name | None:
     nodes = list(walk(cx.current().node))
-    given = [s.targets[0] for s in nodes if isinstance(s, ast.Assign) and s.value is e and len(s.targets) == 1]
-    target = next((t for t in given if isinstance(t, ast.Name)), None)
+    target = next((t for t in targets_given(nodes, e) if isinstance(t, ast.Name)), None)
     if target is None or sum(is_store(n) and n.id == target.id for n in nodes) != 1:
         return None
     return target

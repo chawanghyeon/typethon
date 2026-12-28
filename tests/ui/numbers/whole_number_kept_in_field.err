@@ -1,0 +1,22 @@
+error[missing-annotation]: function `Point.__init__` needs a return annotation
+ --> whole_number_kept_in_field.py:2:5
+  |
+2 |     def __init__(self, x, y):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> whole_number_kept_in_field.py:2:24
+  |
+2 |     def __init__(self, x, y):
+  |                        ^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `y` needs a type annotation
+ --> whole_number_kept_in_field.py:2:27
+  |
+2 |     def __init__(self, x, y):
+  |                           ^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+3 errors

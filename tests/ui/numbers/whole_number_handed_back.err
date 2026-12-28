@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> whole_number_handed_back.py:1:11
+  |
+1 | def noted(value, log: list[str]):
+  |           ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+1 error

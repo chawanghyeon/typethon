@@ -1515,6 +1515,7 @@ layers = [
     "needless_locks",
     "needless_tracebacks",
     "branches",
+    "shown",
     "rebinding",
     "new_nodes",
     "flow",

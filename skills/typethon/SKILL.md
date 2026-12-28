@@ -131,7 +131,7 @@ if __name__ == "__main__":
 4. Fix the rest by hand from `code`, `message`, `notes` and `fix`. `typethon explain CODE` shows the rule with a rejected
    and an accepted program.
 5. `typethon check --fix --unsafe-fixes app.py` also applies edits that may change what CPython prints, most often a
-   copy or `1` to `1.0`. Read each unsafe `fix` in the JSON first. A copy is right only when nobody expects a change of
+   copy or `total = 0` to `total = 0.0`. Read each unsafe `fix` in the JSON first. A copy is right only when nobody expects a change of
    one to show in the other.
 6. `typethon run app.py`, then `python app.py`, and compare the output.
 

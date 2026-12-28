@@ -16,6 +16,7 @@ from typethon.diagnostics.errors import (
     span_of,
     top_of,
 )
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.contracts import contract_fix
 from typethon.middle.types import (
     BFILE,
@@ -35,7 +36,15 @@ from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import removed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.method_names import method_calls_written, part_written
-from typethon.syntax.rebinding import changed_or_kept, filled_when_none, read_before, rebound, restarted, statement_at
+from typethon.syntax.rebinding import (
+    changed_or_kept,
+    filled_when_none,
+    read_before,
+    rebound,
+    restarted,
+    start,
+    statement_at,
+)
 from typethon.syntax.scope_renames import (
     Renaming,
     called_with,
@@ -44,8 +53,9 @@ from typethon.syntax.scope_renames import (
     reads_member,
     renamed_everywhere,
 )
+from typethon.syntax.shown import function_at, prints_variable
 from typethon.typeck.annotations import mismatch
-from typethon.typeck.float_starts import starts_as_float
+from typethon.typeck.float_starts import PRINTS_FLOAT, starts_as_float
 from typethon.typeck.json_evidence import declared_any
 from typethon.typeck.lineage import library_type
 from typethon.typeck.state import FnCtxt
@@ -210,7 +220,11 @@ def turned_float(cx: FnCtxt, target: ast.expr) -> Fix | None:
     if func is None or not isinstance(target, ast.Name) or target.id not in {p.name for p in func.params}:
         return computed_apart(cx, target) or starts_as_float(cx, target)
     fix = started_from(cx, target, INT, f"float({source_text(target)})")
-    return None if fix is None else replace(fix, applicability=Applicability.UNSAFE)
+    if fix is None:
+        return None
+    if prints_variable(function_at(written_tree(cx.errors.text_at(target)), start(target)), target.id):
+        return help_only(f"start `float({target.id})` under a name of its own; {PRINTS_FLOAT}")
+    return replace(fix, applicability=Applicability.UNSAFE)
 
 
 def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:

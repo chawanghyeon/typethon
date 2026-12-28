@@ -117,6 +117,10 @@ def assigned_call(node: ast.stmt) -> ast.Call | None:
     return None
 
 
+def targets_given(nodes: Iterable[ast.AST], value: ast.AST) -> list[ast.expr]:
+    return [s.targets[0] for s in nodes if isinstance(s, ast.Assign) and s.value is value and len(s.targets) == 1]
+
+
 def assigned_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
     return node.targets if isinstance(node, ast.Assign) else [node.target]
 

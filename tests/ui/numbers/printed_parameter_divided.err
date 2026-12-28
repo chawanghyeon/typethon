@@ -1,0 +1,8 @@
+error[invalid-assignment]: this would change the type from int to float
+ --> printed_parameter_divided.py:7:9
+  |
+7 |         size /= 1024
+  |         ^^^^^^^^^^^^
+  = help: start `float(size)` under a name of its own; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+1 error
