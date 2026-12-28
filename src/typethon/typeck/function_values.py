@@ -49,7 +49,7 @@ from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.coroutine_values import awaited_body, check_starts_late
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
-from typethon.typeck.lineage import extending, of_library, unresolved
+from typethon.typeck.lineage import extending, method_named, of_library, unresolved
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
@@ -404,10 +404,12 @@ def call_value(cx: FnCtxt, e: ast.Call, t: FnT | BoxFnT, typed: bool = False) ->
     return sig.ret
 
 
-def call_expression(cx: FnCtxt, e: ast.Call) -> Type:
+def call_expression(cx: FnCtxt, e: ast.Call) -> Type | None:
     t = cx.enter.expr(cx, e.func, None, Mode.READ)
     if is_open(t):
         return call_open(cx, e, t)
+    if method_named(cx, t, "__call__") is not None:
+        return None
     if not isinstance(t, BoxFnT):
         raise error_at(e, Code.INVALID_CALL, f"`{source_text(e.func)}` is {show(t)}, which is not a function")
     return call_value(cx, e, t, True)

@@ -65,7 +65,8 @@ def typed_call(cx: FnCtxt, e: ast.Call) -> Type:
     if isinstance(e.func, ast.Subscript) and generic_name(e.func) in cx.generic_classes:
         return call_named(cx, e, class_instance(cx, e.func).name)
     if isinstance(e.func, ast.Call | ast.Subscript):
-        return call_expression(cx, e)
+        made = call_expression(cx, e)
+        return called_object(cx, e, e.func) if made is None else made
     raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
 
