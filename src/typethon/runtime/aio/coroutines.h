@@ -225,7 +225,11 @@ static tt_Asleep tt_sleep_new(double seconds, int line) {
 
 static bool tt_poll_Asleep(tt_Asleep *s, tt_task *task) { return tt_sleep_poll(s, task); }
 
-static void tt_drop_Asleep(tt_Asleep *s) { tt_sleep_cancel(s); }
+static void tt_drop_Asleep(tt_Asleep *s) {
+    tt_sleep_cancel(s);
+    TT_CONTEXT_DROP(s->context);
+    s->context = NULL;
+}
 
 static tt_Ajoin tt_join_new(tt_Task *t) {
     (*t)->refs++;
@@ -249,6 +253,7 @@ static void tt_join_limit(tt_Ajoin *j, tt_sleep *limit, tt_task *task) {
     }
     limit->entered = limit->expired = true;
     limit->cancels = tt_task_cancels(task);
+    limit->leaked = task->leaked;
     tt_task_cancel(&j->job->task);
 }
 

@@ -207,6 +207,8 @@ class CoroutineEmitter(FrameEmitter):
             entry = coroutines.limit_entry(term, k, limit, t, "&" + fut)
             self.emit(coroutines.limited(term, limit, entry, leaf))
         polled = f"tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)"
+        if limit is not None:
+            polled = coroutines.polled_apart(limit, polled)
         self.emit(f"if (!{polled}) {{ TT_PARK(g) g->state = {k}; return false; }}")
         if limit is not None:
             self.emit(coroutines.limit_raised(term, limit))

@@ -46,7 +46,7 @@ struct tt_task {
     bool ending;
     bool alarm;
     bool running;
-    int32_t cancels;
+    int32_t cancels, leaked;
     struct tt_gather *gathering;
     tt_task *joined;
     tt_wnode *wait;
@@ -88,8 +88,10 @@ typedef struct {
     bool armed;
     bool expired;
     bool entered;
-    int32_t cancels;
+    int32_t cancels, leaked;
     int64_t slot;
+    bool apart;
+    void *context;
 } tt_sleep;
 
 typedef struct {

@@ -96,6 +96,7 @@ PROGRAM_ONLY = (
     "timeouts_out_of_range",
     "typed_dict_update_once",
     "async_graceful_shutdown",
+    "async_wait_for_apart",
     "beyond_c_int",
     "borrow_written",
     "null_characters",

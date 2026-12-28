@@ -135,6 +135,7 @@ static bool tt_limit_poll(tt_sleep *limit, tt_task *task) {
     if (!resumed) {
         limit->entered = true;
         limit->cancels = tt_task_cancels(task);
+        limit->leaked = task->leaked;
     }
     if (!limit->expired && tt_sleep_poll(limit, task)) {
         limit->expired = true;
@@ -143,7 +144,31 @@ static bool tt_limit_poll(tt_sleep *limit, tt_task *task) {
     return resumed;
 }
 
+static void tt_limit_swap(tt_sleep *limit) { limit->context = TT_CONTEXT_SWAP(limit->context); }
+
+static void tt_limit_apart(tt_sleep *limit) {
+    if (TT_PYTHON >= 312) return;
+    if (!limit->apart) limit->context = TT_CONTEXT_COPY();
+    limit->apart = true;
+    tt_limit_swap(limit);
+}
+
+static bool tt_limit_left(tt_sleep *limit, bool done) {
+    if (TT_PYTHON < 312) tt_limit_swap(limit);
+    return done;
+}
+
+static void tt_limit_stopped(tt_sleep *limit, tt_task *task, int line) {
+    if (TT_PYTHON >= 312) return;
+    for (; task->leaked > limit->leaked; task->leaked--) tt_task_uncancel(task);
+    if (tt_task_cancels(task) <= limit->cancels) return;
+    if (tt_unwinding && (tt_raised.error == TT_SYSTEM_EXIT || tt_raised.error == TT_KEYBOARD_INTERRUPT)) return;
+    if (tt_unwinding) tt_drop_raised();
+    tt_raise_empty(TT_CANCELLED_ERROR, line);
+}
+
 static void tt_limit_raise(tt_sleep *limit, tt_task *task, int line) {
+    tt_limit_stopped(limit, task, line);
     if (!limit->expired || tt_task_cancels(task) > limit->cancels) return;
     if (tt_ended_cancelled()) tt_raise_empty(TT_TIMEOUT_ERROR, line);
 }

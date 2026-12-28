@@ -112,6 +112,7 @@ static void tt_taskgroup_enter(tt_sync *h, int line) {
 
 static void tt_taskgroup_uncancel(tt_taskgroup *g) {
     if (g->cancels) tt_uncancel(g->parent, 0);
+    g->cancels = false;
 }
 
 static void tt_taskgroup_exit(tt_sync *h, int line) {
@@ -130,6 +131,7 @@ static bool tt_taskgroup_abort(tt_sync *h, int line) {
 static void tt_taskgroup_leave(tt_sync *h, int line) {
     tt_taskgroup *g = h->obj->extra;
     if (TT_PYTHON >= 313) tt_taskgroup_uncancel(g);
+    else if (g->cancels) g->parent->leaked++;
     g->parent = NULL;
 }
 

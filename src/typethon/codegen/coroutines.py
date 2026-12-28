@@ -107,6 +107,10 @@ def limit_entry(a: Await, k: int, limit: str, t: CoroT, future: str) -> str:
     return f"if (({limit})->due == 0) {{ {dropped} {waits} {late} goto bb{a.unwind}; }}"
 
 
+def polled_apart(limit: str, polled: str) -> str:
+    return f"tt_limit_left({limit}, (tt_limit_apart({limit}), {polled}))"
+
+
 def limited(a: Await, limit: str, entry: str, leaf: bool) -> str:
     if not leaf:
         return f"{entry} tt_limit_poll({limit}, task);"
