@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `function` is a variable that holds a function, and `atexit.unregister` finds a function by its name only
+  --> library_atexit_unregister.py:12:21
+   |
+12 |     atexit.register(function)
+   |                     ^^^^^^^^
+   = help: register the function by its own name, or a lambda that calls `function`, which `unregister` never removes
+
+error[unsupported-syntax]: `atexit.unregister` takes a function that is defined at the top level of the program
+  --> library_atexit_unregister.py:19:5
+   |
+19 |     atexit.unregister(handed)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name the function given to `atexit.register`
+
+2 errors
