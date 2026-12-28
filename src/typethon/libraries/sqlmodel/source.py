@@ -52,8 +52,11 @@ class Session:
 """
 SESSION = "session: Session"
 STORED = "ttw__sql_stored"
-NOT_FOUND = "No row was found when one() was called"
-SEVERAL = "Multiple rows were found when exactly one was required"
+NOT_FOUND = "No row was found when one was required"
+SEVERAL = {
+    "one": "Multiple rows were found when exactly one was required",
+    "one_or_none": "Multiple rows were found when one or none was required",
+}
 PICKS = ("first", "one", "one_or_none")
 
 
@@ -174,8 +177,8 @@ def pick_function(t: Table, pick: str) -> list[str]:
         f"def {function_name(t.cls, pick)}(cursor: sqlite3.Cursor) -> {result}:",
         f"    found = {function_name(t.cls, 'rows')}(cursor)",
     ]
-    if pick != "first":
-        lines += ["    if len(found) > 1:", f"        raise MultipleResultsFound({SEVERAL!r})"]
+    if pick in SEVERAL:
+        lines += ["    if len(found) > 1:", f"        raise MultipleResultsFound({SEVERAL[pick]!r})"]
     if pick == "one":
         lines += ["    if not found:", f"        raise NoResultFound({NOT_FOUND!r})"]
     else:
