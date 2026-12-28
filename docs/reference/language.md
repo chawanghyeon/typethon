@@ -1256,7 +1256,8 @@ out when the program is compiled, so their options are literals or constants.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
 - `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
-- Refused: `pydantic.v1`, `use_enum_values`, `strict`, `WrapValidator`, `WrapSerializer`, `InstanceOf`, `FilePath`,
+- `pydantic.v1` is refused, and `--fix --unsafe-fixes` writes the import from `pydantic`.
+- Refused: `use_enum_values`, `strict`, `WrapValidator`, `WrapSerializer`, `InstanceOf`, `FilePath`,
   `Json`, and `model_validator` in the mode `wrap`.
 - A `field_validator` in the mode `before`, or a `BeforeValidator`, whose parameter is `Any` gets the JSON value of the
   input, and what it returns, an `Any` or a typed value such as a `date`, is read as the type of the field. One that takes

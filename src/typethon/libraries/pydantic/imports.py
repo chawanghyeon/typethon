@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.pydantic.fields import DATACLASS_MODEL
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.expressions import named
+from typethon.syntax.imports import imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.walk import Transformer, walk
 
@@ -67,6 +68,10 @@ def pydantic_dataclasses(tree: ast.Module, errors: Diagnostics) -> None:
         dataclass_models(tree, node, errors)
 
 
+def plain_names_of(tree: ast.Module, module: str | None) -> set[str]:
+    return {i.name for i in imports_in(tree) if i.module == module and not i.whole and not i.aliased}
+
+
 def unalias_pydantic(tree: ast.Module, errors: Diagnostics, modules: Container[str | None]) -> None:
     pydantic_dataclasses(tree, errors)
     taken = read_names(tree)
@@ -74,8 +79,9 @@ def unalias_pydantic(tree: ast.Module, errors: Diagnostics, modules: Container[s
     for node in tree.body:
         if not isinstance(node, ast.ImportFrom) or node.level or node.module not in modules:
             continue
+        direct = plain_names_of(tree, node.module)
         for alias in node.names:
-            free = alias.name not in taken and alias.name not in names.values()
+            free = alias.name in direct or (alias.name not in taken and alias.name not in names.values())
             if alias.asname not in (None, alias.name) and free:
                 names[str(alias.asname)] = alias.name
                 alias.asname = None

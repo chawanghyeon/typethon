@@ -19,6 +19,7 @@ from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
 from typethon.libraries.pydantic.url_types import BASES, DERIVED, WEB_URL
 from typethon.libraries.pydantic.v1 import lower_v1
+from typethon.libraries.pydantic.v1_imports import refuse_older
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
 from typethon.middle.library import Derived, Emitted, Expansion, Header, Library, LiteralCalls, Phase, Stage, Support
@@ -54,6 +55,7 @@ def kinds_of(expansion: Expansion) -> ModelKinds:
 
 
 def unalias(tree: ast.Module, expansion: Expansion) -> None:
+    refuse_older(tree, expansion.errors)
     unalias_pydantic(tree, expansion.errors, kinds_of(expansion).modules)
 
 

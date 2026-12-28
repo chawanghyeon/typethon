@@ -183,5 +183,7 @@ an import cycle that CPython refuses is refused, and two models of one name in t
   `date: EntryDate | None = None`.
 - A `TypeAdapter` is made once at module level: `NUMBERS = TypeAdapter(list[int])`.
 - Settings come from `pydantic_settings`. A nested model is given as JSON in one variable.
-- Not supported: `pydantic.v1`, `Json`, `FilePath`, `Color`, `InstanceOf`, `SkipValidation`, `WrapValidator`. Write the plain
+- `pydantic.v1` is refused; `typethon check --fix --unsafe-fixes` writes the import from `pydantic`, and ` = None` after a
+  `T | None` field without a default, which pydantic 1 does not require.
+- Not supported: `Json`, `FilePath`, `Color`, `InstanceOf`, `SkipValidation`, `WrapValidator`. Write the plain
   type and check it in a `field_validator`.

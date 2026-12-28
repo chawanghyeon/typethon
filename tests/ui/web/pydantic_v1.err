@@ -1,8 +1,15 @@
-error[unresolved-import]: typethon has no `pydantic.v1`: it is the pydantic 1 API, which checks and writes models differently from pydantic 2, and typethon follows pydantic 2
+error[unresolved-import]: typethon has no `fastapi.temp_pydantic_v1_params`: it held the parameters of pydantic 1 models, and FastAPI has taken it out
  --> pydantic_v1.py:2:1
   |
-2 | from pydantic.v1 import BaseModel
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `from pydantic import BaseModel`
+2 | from fastapi.temp_pydantic_v1_params import Body
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from fastapi import Body` (unsafe fix)
 
-1 error
+error[unresolved-import]: typethon has no `pydantic.v1`: it is the pydantic 1 API, which checks and writes models differently from pydantic 2, and typethon follows pydantic 2
+ --> pydantic_v1.py:4:1
+  |
+4 | from pydantic.v1 import BaseModel, validator
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from pydantic import BaseModel, validator`, and the default `None` that pydantic 1 gives a field that may be `None` (unsafe fix)
+
+2 errors

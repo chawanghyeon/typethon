@@ -195,12 +195,6 @@ def pydantic_import(node: ast.stmt, modules: Container[str]) -> bool:
 
 
 def checked_import(node: ast.ImportFrom, alias: ast.alias, kinds: ModelKinds) -> None:
-    if (node.module or "").startswith("pydantic.v1"):
-        message = (
-            f"typethon has no `{node.module}`: it is the pydantic 1 API, which checks and writes models differently "
-            "from pydantic 2, and typethon follows pydantic 2"
-        )
-        raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only(f"write `from pydantic import {alias.name}`"))
     modules: dict[str, tuple[str, ...]] = {"pydantic": SUPPORTED, "pydantic.alias_generators": ALIAS_GENERATORS}
     modules |= {kind.module: kind.provides for kind in kinds.added}
     allowed = modules.get(node.module or "", ())

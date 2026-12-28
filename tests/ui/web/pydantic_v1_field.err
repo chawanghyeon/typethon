@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no `pydantic.v1.fields`: it is the pydantic 1 API, which checks and writes models differently from pydantic 2, and typethon follows pydantic 2
+ --> pydantic_v1_field.py:1:1
+  |
+1 | from pydantic.v1.fields import ModelField
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write this for `pydantic`; typethon has no `pydantic.ModelField` to import in its place
+
+1 error
