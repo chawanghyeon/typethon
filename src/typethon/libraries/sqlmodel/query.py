@@ -94,7 +94,7 @@ class Compiler:
         return found
 
     def name(self, c: Column) -> str:
-        return f"{self.table.name}.{c.name}"
+        return f"{self.table.sql}.{c.sql}"
 
     def param(self, e: ast.expr, c: Column | None = None) -> str:
         if self.pure and impure(e):
@@ -204,7 +204,7 @@ class Compiler:
 
     def text(self) -> str:
         names = ", ".join(self.name(c) for c in self.table.columns)
-        sql = f"SELECT {names} FROM {self.table.name}"
+        sql = f"SELECT {names} FROM {self.table.sql}"
         sql += f" WHERE {' AND '.join(self.where)}" if self.where else ""
         sql += f" ORDER BY {', '.join(self.order)}" if self.order else ""
         offset = self.paging.get("offset")

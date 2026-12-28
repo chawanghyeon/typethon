@@ -1145,7 +1145,8 @@ if __name__ == "__main__":
   refused.
 - `select` takes one table with `where`, `order_by`, `offset` and `limit`. Join conditions with `&` and `|`, each in
   parentheses, and write `col(Hero.age)` for a column that may be `None`.
-- A column is an `int`, `str`, `float`, `bool` or `bytes`.
+- A column is an `int`, `str`, `float`, `bool` or `bytes`. A table or column named like a word of SQL, as `order`, is quoted
+  as SQLAlchemy quotes it.
 - Refused: `Relationship`, joins, `group_by`, `sa_column`, and `echo=True`.
 
 ### xml.etree.ElementTree

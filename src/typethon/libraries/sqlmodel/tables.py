@@ -3,27 +3,29 @@ import re
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import error_at
 from typethon.syntax.annotation_parts import generic_name, subscripts, union_parts
 from typethon.syntax.expressions import is_none
 
 KINDS = ("int", "str", "float", "bool", "bytes")
 SQL_TYPES = {"int": "INTEGER", "str": "VARCHAR", "float": "FLOAT", "bool": "BOOLEAN", "bytes": "BLOB"}
-IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*\Z")
+PLAIN = re.compile(r"[a-z_][a-z0-9_$]*\Z")
 RESERVED = frozenset(
-    "add after all alter analyse analyze and any array as asc asymmetric attach authorization autoincrement before"
-    " begin"
-    " between binary both by cascade case cast check collate column commit conflict constraint create cross"
-    " current_date current_role current_time current_timestamp current_user database default deferrable deferred"
-    " delete desc detach distinct do drop each else end escape except exclusive exists explain fail false for foreign"
-    " freeze from full glob grant group having if ignore ilike immediate in index indexed initially inner insert"
-    " instead intersect into is isnull join key leading left like limit localtime localtimestamp match natural new"
-    " not notnull null of off offset old on only or order outer overlaps placing plan pragma primary query raise"
-    " references reindex rename replace restrict right rollback row select session_user set similar some symmetric"
-    " table temp temporary then to trailing transaction trigger true union unique update user using vacuum values"
-    " verbose view virtual when where".split()
+    "add after all alter analyze and as asc attach autoincrement before begin between by cascade case cast check"
+    " collate column commit conflict constraint create cross current_date current_time current_timestamp database"
+    " default deferrable deferred delete desc detach distinct drop each else end escape except exclusive exists"
+    " explain false fail for foreign from full glob group having if ignore immediate in index indexed initially"
+    " inner insert instead intersect into is isnull join key left like limit match natural not notnull null of"
+    " offset on or order outer plan pragma primary query raise references reindex rename replace restrict right"
+    " rollback row select set table temp temporary then to transaction trigger true union unique update using"
+    " vacuum values view virtual when where".split()
 )
-NAME_FIX = help_only("use a lowercase name of letters, digits and `_` that is not an SQL keyword")
+
+
+def quoted(name: str) -> str:
+    if PLAIN.match(name) is not None and name not in RESERVED:
+        return name
+    return '"' + name.replace('"', '""') + '"'
 
 
 @dataclass
@@ -53,6 +55,10 @@ class Column:
         base = "int" if self.kind == "bool" else self.kind
         return f"{base} | None" if self.nullable else base
 
+    @property
+    def sql(self) -> str:
+        return quoted(self.name)
+
 
 @dataclass
 class Table:
@@ -60,6 +66,10 @@ class Table:
     name: str
     columns: list[Column]
     node: ast.ClassDef
+
+    @property
+    def sql(self) -> str:
+        return quoted(self.name)
 
     @property
     def key(self) -> Column:
@@ -89,18 +99,12 @@ def column_kind(annotation: ast.expr) -> tuple[str, bool] | None:
     return None
 
 
-def checked_name(node: ast.AST, name: str, what: str) -> None:
-    if IDENTIFIER.match(name) is None or name in RESERVED:
-        raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"{what} `{name}` would need quoting in SQL", NAME_FIX)
-
-
 def column_of(f: SqlField) -> Column:
     found = column_kind(f.annotation)
     if found is None:
         message = f"`{f.name}` has a type that is not a column: use int, str, float, bool or bytes, or `| None`"
         raise error_at(f.annotation, Code.INVALID_TYPE_FORM, message)
     kind, optional = found
-    checked_name(f.annotation, f.name, "the column")
     if f.primary and (kind not in ("int", "str") or (optional and kind != "int")):
         raise error_at(f.annotation, Code.INVALID_TYPE_FORM, "a primary key is an `int`, `int | None` or `str`")
     if kind == "bool" and optional:
@@ -109,7 +113,6 @@ def column_of(f: SqlField) -> Column:
 
 
 def build_table(node: ast.ClassDef, name: str, fields: list[SqlField]) -> Table:
-    checked_name(node, name, "the table")
     columns = [column_of(f) for f in fields]
     if sum(c.primary for c in columns) != 1:
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a table has exactly one `Field(primary_key=True)`")
@@ -142,14 +145,14 @@ def references(table: Table, tables: dict[str, Table]) -> list[Table]:
 
 
 def table_ddl(table: Table, tables: dict[str, Table]) -> str:
-    lines = [f"{c.name} {SQL_TYPES[c.kind]}" + ("" if c.nullable else " NOT NULL") for c in table.columns]
-    lines.append(f"PRIMARY KEY ({table.key.name})")
-    lines += [f"UNIQUE ({c.name})" for c in table.columns if c.unique and not c.index]
+    lines = [f"{c.sql} {SQL_TYPES[c.kind]}" + ("" if c.nullable else " NOT NULL") for c in table.columns]
+    lines.append(f"PRIMARY KEY ({table.key.sql})")
+    lines += [f"UNIQUE ({c.sql})" for c in table.columns if c.unique and not c.index]
     for c in table.columns:
         if c.reference is not None:
             target = reference_of(table, c, tables)
-            lines.append(f"FOREIGN KEY({c.name}) REFERENCES {target.name} ({target.key.name})")
-    return f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(lines)})"
+            lines.append(f"FOREIGN KEY({c.sql}) REFERENCES {target.sql} ({target.key.sql})")
+    return f"CREATE TABLE IF NOT EXISTS {table.sql} ({', '.join(lines)})"
 
 
 def index_ddl(table: Table) -> list[str]:
@@ -157,5 +160,6 @@ def index_ddl(table: Table) -> list[str]:
     for c in table.columns:
         if c.index:
             unique = "UNIQUE " if c.unique else ""
-            made.append(f"CREATE {unique}INDEX IF NOT EXISTS ix_{table.name}_{c.name} ON {table.name} ({c.name})")
+            name = quoted(f"ix_{table.name}_{c.name}")
+            made.append(f"CREATE {unique}INDEX IF NOT EXISTS {name} ON {table.sql} ({c.sql})")
     return made

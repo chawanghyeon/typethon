@@ -69,15 +69,15 @@ def row_hint(t: Table) -> str:
 
 
 def selected(t: Table) -> str:
-    return ", ".join(f"{t.name}.{c.name}" for c in t.columns)
+    return ", ".join(f"{t.sql}.{c.sql}" for c in t.columns)
 
 
 def by_key(t: Table) -> str:
-    return f"{t.name}.{t.key.name} = ?"
+    return f"{t.sql}.{t.key.sql} = ?"
 
 
 def lookup(t: Table, arg: str) -> str:
-    sql = f"SELECT {selected(t)} FROM {t.name} WHERE {by_key(t)}"
+    sql = f"SELECT {selected(t)} FROM {t.sql} WHERE {by_key(t)}"
     return f"session.ttw__conn.execute({sql!r}, ({arg},)).fetchall()"
 
 
@@ -88,8 +88,8 @@ def made_from(t: Table, row: str) -> str:
 
 def insert_lines(t: Table) -> list[str]:
     rest = [c for c in t.columns if not c.primary]
-    verb = f"INSERT INTO {t.name}"
-    names = ", ".join(c.name for c in rest)
+    verb = f"INSERT INTO {t.sql}"
+    names = ", ".join(c.sql for c in rest)
     marks = ", ".join("?" for _ in rest)
     lines: list[str] = []
     if t.key.optional:
@@ -105,16 +105,16 @@ def update_lines(t: Table) -> list[str]:
     lines: list[str] = []
     for i, c in enumerate(t.columns):
         if not c.primary:
-            sql = f"UPDATE {t.name} SET {c.name}=? WHERE {by_key(t)}"
+            sql = f"UPDATE {t.sql} SET {c.sql}=? WHERE {by_key(t)}"
             lines += [f"    if old[{i}] != {value_of(c, 'self')}:"]
             lines += [f"        session.ttw__conn.execute({sql!r}, ({value_of(c, 'self')}, self.{t.key.name},))"]
     return lines
 
 
 def add_method(t: Table) -> list[str]:
-    names = ", ".join(c.name for c in t.columns)
+    names = ", ".join(c.sql for c in t.columns)
     marks = ", ".join("?" for _ in t.columns)
-    insert = f"INSERT INTO {t.name} ({names}) VALUES ({marks})"
+    insert = f"INSERT INTO {t.sql} ({names}) VALUES ({marks})"
     receiver = "self: inout[Self]" if t.key.optional else "self"
     lines = [f"def ttw__sql_add({receiver}, {SESSION}) -> None:", *insert_lines(t)]
     lines += [f"    stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "    if not stored:"]
@@ -135,7 +135,7 @@ def refresh_method(t: Table) -> list[str]:
 
 
 def delete_method(t: Table) -> list[str]:
-    sql = f"DELETE FROM {t.name} WHERE {by_key(t)}"
+    sql = f"DELETE FROM {t.sql} WHERE {by_key(t)}"
     return [
         f"def ttw__sql_delete(self, {SESSION}) -> None:",
         f"    session.ttw__conn.execute({sql!r}, (self.{t.key.name},))",
@@ -197,7 +197,7 @@ def create_function(tables: dict[str, Table], at: ast.AST) -> list[ast.stmt]:
         made += [f"    conn.execute({table_ddl(t, tables)!r})"]
         made += [f"    conn.execute({sql!r})" for sql in index_ddl(t)]
     made += ["    conn.commit()", "    conn.close()", "", "", f"def ttw__sql_drop_all{OPENS}"]
-    made += [f"    conn.execute({f'DROP TABLE IF EXISTS {t.name}'!r})" for t in reversed(order)]
+    made += [f"    conn.execute({f'DROP TABLE IF EXISTS {t.sql}'!r})" for t in reversed(order)]
     made += ["    conn.commit()", "    conn.close()"]
     return built("\n".join(made), at)
 
