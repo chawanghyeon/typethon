@@ -1,12 +1,13 @@
 import ast
-from collections.abc import Collection
+from collections.abc import Collection, Container
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.library import Expansion, Forms, Template
+from typethon.resolve.rebound import changing_reads
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import sole_arg, starred
 from typethon.syntax.expressions import dotted_name
-from typethon.syntax.import_forms import module_named, reads_member, reads_module, rewrites_module
+from typethon.syntax.import_forms import imports_module, module_named, reads_member, reads_module, rewrites_module
 from typethon.syntax.new_nodes import KeptValues, called_method, lambda_of, loaded
 from typethon.syntax.walk import Transformer
 
@@ -35,10 +36,10 @@ class Kept(Forms):
 
 
 class AtexitForms(Transformer):
-    def __init__(self, functions: set[str], errors: Diagnostics) -> None:
-        self.functions = functions
+    def __init__(self, functions: set[str], changing: Container[ast.AST], errors: Diagnostics) -> None:
+        self.functions, self.changing = functions, changing
         self.errors = errors
-        self.kept = KeptValues("atexit_given", errors.shown)
+        self.kept = KeptValues("atexit_given", errors.shown, changing)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt | list[ast.stmt]:
         marks = [d for d in node.decorator_list if reads_member(d, MODULE, REGISTER)]
@@ -79,6 +80,9 @@ class AtexitForms(Transformer):
         self.generic_visit(node)
         return node
 
+    def is_method(self, function: ast.expr) -> bool:
+        return isinstance(function, ast.Attribute) and dotted_name(function) is not None
+
     def registered(self, call: ast.Call, at: ast.AST) -> list[ast.stmt]:
         if not call.args or starred(call.args) or any(k.arg is None for k in call.keywords):
             self.errors.unsupported(call, SHAPE, SHAPE_ADVICE)
@@ -87,7 +91,7 @@ class AtexitForms(Transformer):
         given, keywords = self.kept.arguments(rest, call.keywords)
         shown = function.id if isinstance(function, ast.Name) else source_text(function)
         if not isinstance(function, ast.Lambda) or given or keywords:
-            called = function if dotted_name(function) is not None else self.kept.value(function)
+            called = function if self.is_method(function) else self.kept.value(function)
             function = lambda_of(function, [], placed(ast.Call(called, given, keywords), call))
         named = placed(ast.Constant(shown), function)
         made = called_method(module_named(MODULE, call), REGISTER, [named, function], call)
@@ -95,8 +99,10 @@ class AtexitForms(Transformer):
 
 
 def lower_atexit(tree: ast.Module, given: Expansion) -> None:
+    if not imports_module(tree, MODULE):
+        return
     functions = {s.name for s in tree.body if isinstance(s, ast.FunctionDef)}
-    rewriter = AtexitForms(functions, given.errors)
+    rewriter = AtexitForms(functions, changing_reads(tree), given.errors)
     if not rewrites_module(tree, MODULE, (REGISTER, UNREGISTER), rewriter, given.errors):
         return
     if given.program_only(tree, MODULE, OUTSIDE, SERVED):

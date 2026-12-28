@@ -1,11 +1,13 @@
 import ast
 from collections.abc import Callable, Iterator
+from typing import TypeGuard
 
 from typethon.syntax.annotation_parts import name_of, named_base, present_members, subscripts, unquoted
 from typethon.syntax.arguments import defaults_by_name, fixed_parameters
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.declarations import annotated_fields, functions_by_name
-from typethon.syntax.expressions import dotted_name, is_literal, named, plain_items, same_expression
+from typethon.syntax.expressions import dict_entries, dotted_name, is_literal, named, plain_items, same_expression
+from typethon.syntax.import_forms import reads_member
 from typethon.syntax.imports import imports_in
 from typethon.syntax.names import names_within, read_as, stored_attributes
 from typethon.syntax.scopes import Comprehension, Scope, holder, names_held_in, names_module, scope_table, scopes_in
@@ -17,6 +19,7 @@ Loop = ast.For | ast.AsyncFor | ast.While
 Definition = Function | ast.ClassDef
 BLOCKS = ("body", "orelse", "finalbody")
 CALLABLE, REDUCE, KEY = "Callable", "reduce", "key"
+MODULE, PARTIAL = "functools", "partial"
 
 
 def fields_in(tree: ast.Module) -> set[str]:
@@ -42,14 +45,25 @@ def written_value(e: ast.expr) -> bool:
     return is_literal(e) or (isinstance(e, ast.Tuple) and all(map(written_value, e.elts)))
 
 
+def is_partial(e: ast.AST) -> TypeGuard[ast.Call]:
+    if not isinstance(e, ast.Call) or not reads_member(e.func, MODULE, PARTIAL):
+        return False
+    return bool(e.args) and not isinstance(e.args[0], ast.Starred)
+
+
 def harmless(e: ast.expr) -> bool:
     items = plain_items(e)
-    return isinstance(e, ast.Name) or is_literal(e) or (items is not None and all(map(harmless, items)))
+    if is_partial(e):
+        items = [*e.args, *(k.value for k in e.keywords)]
+    return isinstance(e, ast.Name | ast.Lambda) or is_literal(e) or (items is not None and all(map(harmless, items)))
 
 
 def worked_out_before(parent: ast.AST, child: ast.AST) -> list[ast.expr] | None:
     if isinstance(parent, ast.keyword):
         return []
+    if isinstance(parent, ast.Dict | ast.List | ast.Set | ast.Tuple):
+        parts = dict_entries(parent) if isinstance(parent, ast.Dict) else parent.elts
+        return parts[: next(i for i, part in enumerate(parts) if part is child)]
     if not isinstance(parent, ast.Call) or parent.func is child:
         return None
     given: list[tuple[ast.AST, ast.expr]] = [*((a, a) for a in parent.args), *((k, k.value) for k in parent.keywords)]

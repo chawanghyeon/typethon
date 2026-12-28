@@ -3,8 +3,10 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.resolve.project_rename import Binding, Unit, given_elsewhere
-from typethon.syntax.expressions import named
+from typethon.syntax.annotation_parts import immutable
+from typethon.syntax.expressions import is_literal, is_none, named
 from typethon.syntax.names import is_store
+from typethon.syntax.scopes import Function, Scope, holder, scope_table, scopes_in
 from typethon.syntax.statements import assigned_name, assigned_value
 from typethon.syntax.walk import own_nodes, walk
 
@@ -29,6 +31,28 @@ def rebound_names(tree: ast.Module) -> dict[str, str]:
         if isinstance(func, FUNCTIONS):
             declared = {name for n in own_nodes(func) if isinstance(n, ast.Global) for name in n.names}
             found = dict.fromkeys(declared & stored_names(func, kept), func.name) | found if declared else found
+    return found
+
+
+def is_plain(s: ast.stmt) -> bool:
+    if isinstance(s, ast.AnnAssign):
+        return immutable(s.annotation)
+    value = assigned_value(s)
+    return value is not None and is_literal(value) and not is_none(value)
+
+
+def is_changing(home: Scope, name: str, rebound: set[str]) -> bool:
+    if isinstance(home.node, ast.Module):
+        return name in rebound
+    return isinstance(home.node, Function) and len(home.sites[name]) > 1
+
+
+def changing_reads(tree: ast.Module) -> set[ast.AST]:
+    plain = {assigned_name(s) or "" for s in tree.body if is_plain(s)}
+    rebound, found = plain & rebound_names(tree).keys(), set[ast.AST]()
+    for scope in scopes_in(scope_table(tree)):
+        homes = [(read, holder(scope, read.id)) for read in scope.reads]
+        found |= {n for n, home in homes if home is not None and is_changing(home, n.id, rebound)}
     return found
 
 

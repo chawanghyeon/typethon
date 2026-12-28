@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `partial` stands where its place says how many arguments it is given, as `key=`, `map` or a parameter `Callable[[int], str]` does, and where its bound values can be kept on the line before; write a lambda or a `def` that makes the call
+  --> library_values_read_when_given.py:17:25
+   |
+17 |     return [f for f in [partial(add, COUNT)]]
+   |                         ^^^^^^^^^^^^^^^^^^^
+
+1 error

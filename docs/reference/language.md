@@ -961,7 +961,7 @@ without credentials with 401, as FastAPI does since 0.122; before that it was 40
 | `argparse` | see [below](#argparse) |
 | `ast` | `literal_eval` only, given a text. Its result is an `Any`, as that of `json.loads`: keys are texts, and bytes, sets, complex numbers and `...` raise `ValueError`, whose text names the kind of the node (`<ast.Name object>`) where CPython prints its address or, from 3.14, its fields. A tuple enters a `tuple[...]` variable, and prints as a list while it is an `Any` |
 | `asyncio` | see [below](#asyncio) |
-| `atexit` | `atexit.register(f, a, k=b)` is a statement or the decorator `@atexit.register`, and `unregister` takes a top-level function. Refused in an extension module and in a FastAPI app: use `lifespan` |
+| `atexit` | `atexit.register(f, a, k=b)` is a statement or the decorator `@atexit.register`, and `unregister` takes a top-level function. The arguments are read when `register` runs, but a list or an object in a module value that a function gives another value is read at the end of the program, as is the object of `register(LOG.close)`. Refused in an extension module and in a FastAPI app: use `lifespan` |
 | `base64`, `hashlib`, `hmac`, `secrets` | no `b32encode`. `blake2b` and `blake2s` take `digest_size`, `key`, `salt` and `person`, not the tree options. `hashlib.new("sha3_256")` raises `NotImplementedError` |
 | `bcrypt`, `jose`, `jwt`, `passlib`, `pwdlib` | see [below](#tokens-and-passwords) |
 | `binascii` | no `uu` or quoted-printable functions. `hexlify(data, None)` is accepted, as is leaving `sep` out |

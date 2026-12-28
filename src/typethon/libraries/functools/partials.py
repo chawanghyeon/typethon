@@ -4,20 +4,20 @@ from typing import Any
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.libraries.functools.uses import Function, Uses
+from typethon.libraries.functools.uses import MODULE, PARTIAL, Function, Uses, is_partial
 from typethon.middle.function_names import public
-from typethon.syntax.arguments import fixed_parameters, only_positional
+from typethon.resolve.rebound import changing_reads
+from typethon.syntax.arguments import fixed_parameters, only_positional, positional_defaults
 from typethon.syntax.astutil import placed, relocated, tree_text, write_as
 from typethon.syntax.calls import calls_within, starred
-from typethon.syntax.expressions import impure
-from typethon.syntax.import_forms import imports_module, reads_member, unfold_imports
+from typethon.syntax.expressions import impure, is_literal
+from typethon.syntax.import_forms import imports_module, unfold_imports
 from typethon.syntax.made_names import MADE
 from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import KeptValues, lambda_of, loaded, part_of
 from typethon.syntax.scopes import Bound, Scope, names_held_in
 from typethon.syntax.walk import Transformer, copied, visited
 
-MODULE, PARTIAL = "functools", "partial"
 VALUE = "$partial"
 UNKNOWN = (
     "`{name}` is `partial` of a function whose parameters are not known here, "
@@ -26,15 +26,22 @@ UNKNOWN = (
 Swaps = dict[ast.AST, ast.AST | list[ast.stmt]]
 
 
-def is_partial(e: ast.AST) -> bool:
-    if not isinstance(e, ast.Call) or not reads_member(e.func, MODULE, PARTIAL):
-        return False
-    return bool(e.args) and not isinstance(e.args[0], ast.Starred)
-
-
 def partial_call(node: ast.Call, params: list[str]) -> ast.Call:
     given = [*node.args[1:], *(ast.Name(p, ast.Load()) for p in params)]
     return ast.Call(node.args[0], given, node.keywords)
+
+
+def left_over(target: ast.FunctionDef | ast.AsyncFunctionDef, node: ast.Call) -> int | None:
+    held = positional_defaults(target.args)
+    named_given = {kw.arg for kw in node.keywords}
+    if (
+        not only_positional(target.args)
+        or len(node.args) - 1 > len(held)
+        or not named_given <= {p.arg for p, _ in held}
+    ):
+        return None
+    needed = [p.arg not in named_given and default is None for p, default in held[len(node.args) - 1 :]]
+    return sum(needed) if needed == sorted(needed, reverse=True) else None
 
 
 def written_out(call: ast.Call) -> bool:
@@ -75,6 +82,7 @@ class Partials:
         self.uses = Uses(tree)
         self.inside = KeptValues(VALUE, errors.shown)
         self.outside = KeptValues(f"{MADE}{PARTIAL}", errors.shown)
+        self.changing = changing_reads(tree)
         self.partials = [c for c in calls_within(tree) if is_partial(c)]
         self.swaps: Swaps = {}
         self.hidden: set[str] = set()
@@ -194,18 +202,31 @@ class Partials:
         write_as(made, at)
         return made
 
+    def count_left(self, call: ast.Call) -> int | None:
+        count, found = self.uses.arity(call), self.uses.signature(call.args[0])
+        given = [*call.args[1:], *(k.value for k in call.keywords)]
+        plain = all(is_literal(e) or isinstance(e, ast.Name) for e in given)
+        if count is not None or found is None or found[1] or not plain or self.changing.isdisjoint(given):
+            return count
+        return left_over(found[0], call)
+
+    def steps_from(self, statement: ast.stmt | None) -> list[ast.stmt] | None:
+        steps = None if statement is None else self.swaps.get(statement, [statement])
+        return steps if isinstance(steps, list) and statement in steps else None
+
     def passed(self, call: ast.Call) -> None:
-        count = self.uses.arity(call)
+        count = self.count_left(call)
         if count is None or not written_out(call) or self.uses.in_class_body(call):
             return
         moved = not all(map(self.uses.is_steady, self.worked_out(call)))
         before = self.uses.hoisted_before(call) if moved else None
-        if moved and (before is None or before in self.swaps):
+        later = self.steps_from(before)
+        if moved and later is None:
             return
         kept, meant = self.kept_at(call), self.meaning(call)
         self.swaps[call] = self.function_of(meant, count, PARTIAL, call)
-        if before is not None:
-            self.swaps[before] = [*kept.taken(), before]
+        if before is not None and later is not None:
+            self.swaps[before] = [*kept.taken(), *later]
 
     def defined(self, name: str, statement: ast.Assign, top: bool) -> bool:
         call = self.partial_of(statement)

@@ -1,6 +1,6 @@
 import ast
 import builtins
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 
 from typethon.syntax.astutil import placed, receiver_last, relocated, source_text, write_as
 from typethon.syntax.scopes import SLOT
@@ -156,8 +156,8 @@ def yielding_item(value: ast.expr, at: ast.AST) -> ast.stmt:
 
 
 class KeptValues:
-    def __init__(self, prefix: str, shown: dict[str, str]) -> None:
-        self.prefix, self.shown = prefix, shown
+    def __init__(self, prefix: str, shown: dict[str, str], changing: Container[ast.AST] = ()) -> None:
+        self.prefix, self.shown, self.changing = prefix, shown, changing
         self.count = 0
         self.steps: list[ast.stmt] = []
 
@@ -166,7 +166,8 @@ class KeptValues:
         return steps
 
     def value(self, value: ast.expr) -> ast.expr:
-        return value if isinstance(value, ast.Name | ast.Constant) else self.held(value)
+        stays = isinstance(value, ast.Name | ast.Constant) and value not in self.changing
+        return value if stays else self.held(value)
 
     def held(self, value: ast.expr) -> ast.expr:
         self.count += 1
