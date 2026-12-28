@@ -12,6 +12,7 @@ CLOSED = "I/O operation on closed file."
 SEEK_FIRST = "a change after a part of a long temporary file was read needs a `seek` first, as `f.seek(f.tell())`"
 RAW_CLOSED = "I/O operation on closed file"
 UNCLEANED: dict[str, bool] = {}
+FOLDER: list[str] = []
 
 
 def candidate() -> str:
@@ -38,7 +39,9 @@ def absolute(text: str) -> str:
 
 
 def gettempdir() -> str:
-    return absolute(candidate())
+    if len(FOLDER) == 0:
+        FOLDER.append(absolute(candidate()))
+    return FOLDER[0]
 
 
 def gettempprefix() -> str:
@@ -46,8 +49,8 @@ def gettempprefix() -> str:
 
 
 def random_path(suffix: str | None, prefix: str | None, base: str) -> str:
-    folder = base if base == "" or base.endswith("/") else base + "/"
     head = "tmp" if prefix is None else prefix
+    folder = "" if head.startswith("/") else base if base == "" or base.endswith("/") else base + "/"
     tail = "" if suffix is None else suffix
     return folder + head + ttw__native_fs_random_name(8) + tail
 
