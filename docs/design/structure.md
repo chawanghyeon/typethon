@@ -847,58 +847,71 @@ request handler, and the `timeout` of a handler could not be `None`. The runs sh
 | web03 tria-hr-api | 31 | 8.2 | 1 | 10.9 |
 | web04 qblox-remote-server | 498 | 63.6 | 196 | 1.0, starts uvicorn |
 
-### Fifteen of twenty other locked programs
+### Twenty other locked programs
 
 Twenty more programs stayed locked until the compiler was frozen at `1d40b40a`: the first four of each kind (API clients, command line, data, web) and one
-reserve of each. Fifteen of them were ported before the time ran out, so this section speaks of fifteen.
+reserve of each. All twenty were ported.
 
-**The count is not one of twenty.** The five that are left are the harder ones: `data02` finds its fields with `get_type_hints` and `getattr`, `api01` keeps
-an iterator in a field, `api03` makes its app in a method beside threads, `api04` shares one client that changes among its objects, and `data03` starts a class
-at run time for its threaded server. The share below therefore leans upward. `web02` and `datar1` gave their places to the next reserve before any port, as
-the originals do not run under CPython 3.11. For `api01` the first `--fix` wrote nothing, because of an error of the compiler that is fixed on `main` since; it is not among the fifteen.
+`web02` and `datar1` gave their places to the next reserve before any port, as the originals do not run under CPython 3.11. For `api01` the first `--fix` wrote
+nothing, because of an error of the compiler that is fixed on `main` since; it stays in the count with none of its lines written.
 
-**What changed.** 2,236 of 11,967 lines, 18.7 in 100. One program, `data04`, which reads a binary format, holds 1,208 of them, so both counts are given.
+**What changed.** 3,573 of 17,762 lines, 20.1 in 100. One program, `data04`, which reads a binary format, holds 1,208 of them, so both counts are given.
 
 | cause | lines | share | without `data04` | share |
 |---|---|---|---|---|
-| a type that is not written | 794 | 35.5 % | 610 | 59.3 % |
-| a feature typethon does not have | 629 | 28.1 % | 192 | 18.7 % |
-| ownership | 230 | 10.3 % | 179 | 17.4 % |
-| values whose type is known only at run time | 208 | 9.3 % | 22 | 2.1 % |
-| objects shared between owners | 191 | 8.5 % | 0 | |
-| attributes made at run time | 159 | 7.1 % | 0 | |
-| left out or moved | 15 | 0.7 % | 15 | 1.5 % |
-| a `None` the program never tests | 10 | 0.4 % | 10 | 1.0 % |
+| a feature typethon does not have | 1,328 | 37.2 % | 891 | 37.7 % |
+| a type that is not written | 1,068 | 29.9 % | 884 | 37.4 % |
+| ownership | 500 | 14.0 % | 449 | 19.0 % |
+| attributes made at run time | 251 | 7.0 % | 92 | 3.9 % |
+| values whose type is known only at run time | 208 | 5.8 % | 22 | 0.9 % |
+| objects shared between owners | 191 | 5.3 % | 0 | |
+| left out or moved | 15 | 0.4 % | 15 | 0.6 % |
+| a `None` the program never tests | 12 | 0.3 % | 12 | 0.5 % |
 
 **What `--fix` wrote.** The goal was 70 %.
 
 | | lines with one answer | the first `--fix` | run again between the rounds of porting |
 |---|---|---|---|
-| the fifteen | 981 | 562, 57.3 % | 775, 79.0 % |
-| without `data04` | 746 | 532, 71.3 % | 627, 84.0 % |
+| the twenty | 1,417 | 782, 55.2 % | 1,073, 75.7 % |
+| without `data04` | 1,182 | 752, 63.6 % | 925, 78.3 % |
 | the twenty locked programs above | 1,265 | 408, 32.3 % | 482, 37.8 % |
 
-So the goal is missed by the first run over the fifteen. The programs differ from those above and five are missing, so the rows do not show how much the compiler gained. `--fix`
-alone made none of the twenty acceptable: each needed an edit by hand. The agent that ported the programs also gave each
-line its cause, without a second reader; the lines of `data04` were sorted in part by a script.
+So the first run misses the goal. The programs differ from those above, so the rows do not show how much the compiler gained. `api03` and `data03` were ported in one go, without
+`--fix` between the rounds, so the last column counts only the first run for them. `--fix` alone made none of the twenty acceptable: each needed an edit by hand.
+The agent that ported the programs also gave each line its cause, without a second reader; the lines of `data04` were sorted in part by a script.
 
 **Wrong guesses.** `--fix --unsafe-fixes` also wrote types that had to be taken back: `TextIO` and `str` for a file read as bytes (`data04`, where
-only 30 lines of the first run stayed), `str` for a value of any kind (`data01`) and for an amount that is a `float` (`cli01`), `float` for a count (`webr1`), and in `web03` and
-`datar2` it took out `isinstance` tests after it had guessed the type that they test for.
+only 30 lines of the first run stayed), `str` for a value of any kind (`data01`) and for an amount that is a `float` (`cli01`), `float` for a count (`webr1`), `bool` for an
+amount and the class of the ledger for the headers of a request (`data03`), and in `web03`, `datar2` and `data03` it took out `isinstance` tests after it had guessed the type
+that they test for.
 
-**The features that cost most.** The table `locale.windows_locale` (412 lines, all in `data04`), threads (109), `uuid.UUID(bytes_le=)` (16), functions in a tuple or dict
-beside other values (14), `httpx.AsyncClient.stream` (12), `subprocess.run(start_new_session=)` (10), `resource` (9), whole numbers of 64 bits without a sign (9),
-`choices=` beside `type=` of `argparse` (8), keyword-only parameters of a function value (7) and `open` or `gzip.open` kept in a variable (6).
+**The features that cost most.** The table `locale.windows_locale` (412 lines, all in `data04`), threads (216), a class given as a value whose fields are read with
+`get_type_hints` (214, all in `data02`), `uvicorn.Server` beside other work (121, all in `api03`), whole numbers over 64 bits (62), `typing.overload` with one method for an index and a slice (45),
+`asyncio.open_unix_connection` (33), a deadline for a whole request of `http.server` (33), `MutableSequence` over a list that is lent (21), `uuid.UUID(bytes_le=)` (16),
+functions in a tuple or dict beside other values (14) and `**kwargs` handed on to a library call with typed keywords (13).
 
-**What they do.** All fifteen build, and 257 cases print the same as the original under CPython. The native output is the same but for two cases of
+**What they do.** All twenty build, and 319 cases print the same as the original under CPython. The native output is the same but for two cases of
 `cli01`, where CPython warns once per place that a password is shown and typethon at every call. The cases of `data04` read files made for the
-test, and `data01` got a small `rules.json`, because the package lacks its own. The ports lost behaviour: work done in threads runs in order, `webr1` no longer checks
-two lengths that are known only when it starts, and its `reload=` is gone. Three errors of the compiler showed up and are fixed on `main`, after the freeze: a parser
+test, and `data01` got a small `rules.json`, because the package lacks its own. The commands of `api01` and `data02` only print a version, so a small program that
+calls their classes was also run with the original and with the port, and printed the same. The classes of `api04` that save objects are compiled but no case
+runs them. The ports lost behaviour:
+
+- Work done in threads runs in order. `data03` serves one request at a time and has no deadline while it reads the head of one, and `api03` serves in the foreground, so its
+  other commands can no longer run beside the server in the same process.
+- The asynchronous client of `api01` waits on its socket without letting other tasks run, and its `generate` is a static method that takes the path and the number of the request.
+- `data02` is given functions that read and write a row and set the times, in place of the class, and gives out copies of its items; it finds a wrong name of the primary key at the first item.
+- In `api04` each object has a client of its own with the same settings, and the collections take no slice, have no `remove` and are looped over through `items()`.
+- `webr1` no longer checks two lengths that are known only when it starts, and its `reload=` is gone.
+
+Three errors of the compiler showed up and are fixed on `main`, after the freeze: a parser
 argument with the name of a function imported from a library, the import that the edit for `bytearray` wrote, and an edit of `uvicorn.run` that could change what the program reads from `os.environ`.
 
 | program | lines changed | in 100 | for a missing feature |
 |---|---|---|---|
+| api01 mlx-kv-client | 107 | 13.7 | 36 |
 | api02 adam-network-client | 83 | 10.2 | 44 |
+| api03 feedloop | 202 | 23.0 | 156 |
+| api04 hse-sampletracker-client | 297 | 15.5 | 81 |
 | apir1 reuters-scraper | 44 | 8.4 | 0 |
 | cli01 personal-finance-cli | 86 | 9.2 | 0 |
 | cli02 verbump-cli | 57 | 5.9 | 12 |
@@ -906,6 +919,8 @@ argument with the name of a function imported from a library, the import that th
 | cli04 coglog-cli | 18 | 7.3 | 2 |
 | clir1 git-unmerged | 13 | 4.6 | 2 |
 | data01 fpml-convert | 43 | 8.7 | 0 |
+| data02 typed-json-db | 311 | 52.6 | 217 |
+| data03 nano-receipt-ledger | 420 | 25.8 | 209 |
 | data04 pyonenote-parser | 1,208 | 86.5 | 437 |
 | datar2 auditclean | 52 | 13.0 | 0 |
 | web01 forge-server-doctor | 102 | 14.0 | 6 |
