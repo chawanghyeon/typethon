@@ -40,11 +40,11 @@ static void tt_net_put(tt_net_buf *b, const char *p, int64_t n) {
 
 static void tt_net_put_text(tt_net_buf *b, const char *s) { tt_net_put(b, s, (int64_t)strlen(s)); }
 
-static void tt_net_target(tt_net_buf *out, const char *p, int64_t n) {
+static void tt_net_quote(tt_net_buf *out, const char *p, int64_t n, const char *quoted) {
     static const char upper[] = "0123456789ABCDEF";
     for (int64_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)p[i];
-        if (c > 0x20 && c < 0x7f && strchr("\"<>\\^`{|}", c) == NULL) {
+        if (c > 0x20 && c < 0x7f && strchr(quoted, c) == NULL) {
             tt_net_put(out, p + i, 1);
         } else {
             char e[3] = {'%', upper[c >> 4], upper[c & 15]};

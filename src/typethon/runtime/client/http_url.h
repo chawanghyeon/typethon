@@ -88,6 +88,20 @@ static int tt_net_unprintable(const char *s, int64_t at, char *why, size_t room)
     return TT_NE_URL;
 }
 
+static void tt_net_target(tt_net_buf *out, const char *p, int64_t n, int style) {
+    static const char *const sets[][2] = {
+        [TT_NS_PLAIN] = {"", ""},
+        [TT_NS_HTTPX] = {"\"<>`{}", "\"<>"},
+        [TT_NS_REQUESTS] = {"\"<>[\\]^`{|}", "\"<>[\\]^`{|}"},
+        [TT_NS_URLLIB] = {"", ""},
+        [TT_NS_HTTPX2] = {"\"<>`{}", "\"<>"},
+    };
+    const char *query = n > 0 ? memchr(p, '?', (size_t)n) : NULL;
+    int64_t path = query != NULL ? query - p : n;
+    tt_net_quote(out, p, path, sets[style][0]);
+    tt_net_quote(out, p + path, n - path, sets[style][1]);
+}
+
 static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, size_t room, int style) {
     memset(u, 0, sizeof *u);
     int64_t at = 0;
@@ -113,7 +127,7 @@ static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, 
     while (end < n && s[end] != '#') end++;
     tt_net_buf target = {NULL, 0, 0};
     if (stop == end || s[stop] == '?') tt_net_put(&target, "/", 1);
-    tt_net_target(&target, s + stop, end - stop);
+    tt_net_target(&target, s + stop, end - stop, style);
     u->target = tt_net_take_text(&target);
     return kind;
 }

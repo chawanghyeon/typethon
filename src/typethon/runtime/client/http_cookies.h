@@ -221,17 +221,23 @@ static int64_t tt_net_folder(const char *target) {
     return last;
 }
 
-static char *tt_net_cookie_path(tt_net_text given, const char *target) {
+static char *tt_net_cookie_escaped(const char *p, int64_t n) {
     tt_net_buf out = {NULL, 0, 0};
-    if (given.len > 0) {
-        tt_net_target(&out, given.ptr, given.len);
-        return tt_net_take_text(&out);
-    }
-    int64_t size = tt_net_folder(target);
-    return size > 0 ? tt_net_dup(target, size) : tt_net_dup_text("/");
+    tt_net_quote(&out, p, n, "\"#<>?[\\]^`{|}");
+    return tt_net_take_text(&out);
 }
 
-static void tt_net_cookie_read(tt_net_cookie **jar, tt_net_text line, const char *host, const char *target) {
+static char *tt_net_page_of(const char *target) {
+    return tt_net_cookie_escaped(target, (int64_t)strcspn(target, "?"));
+}
+
+static char *tt_net_cookie_path(tt_net_text given, const char *page) {
+    if (given.len > 0) return tt_net_cookie_escaped(given.ptr, given.len);
+    int64_t size = tt_net_folder(page);
+    return size > 0 ? tt_net_dup(page, size) : tt_net_dup_text("/");
+}
+
+static void tt_net_cookie_read(tt_net_cookie **jar, tt_net_text line, const char *host, const char *page) {
     tt_net_attributes a = {{NULL, 0}, {NULL, 0}, {NULL, 0}, -1, false, false};
     tt_net_text name = {NULL, 0}, value = {NULL, 0};
     int64_t at = 0;
@@ -246,7 +252,7 @@ static void tt_net_cookie_read(tt_net_cookie **jar, tt_net_text line, const char
     if (name.len == 0 || a.bad || !tt_net_cookie_until(&a, now)) return;
     char *domain = tt_net_cookie_domain(a.domain, host);
     char *text = value.ptr != NULL ? tt_net_packed(value.ptr, value.len) : NULL;
-    char *path = tt_net_cookie_path(a.path, target);
+    char *path = tt_net_cookie_path(a.path, page);
     tt_net_cookie *made = tt_net_cookie_new(tt_net_packed(name.ptr, name.len), text, domain, path);
     made->secure = a.secure;
     made->expires = a.expires;
@@ -256,13 +262,15 @@ static void tt_net_cookie_read(tt_net_cookie **jar, tt_net_text line, const char
 
 static void tt_net_cookies_read(tt_net_cookie **jar, const char *blob, const char *host, const char *target) {
     char *full = tt_net_effective(host);
+    char *page = tt_net_page_of(target);
     const char *found = NULL;
     int64_t size = 0;
     while (tt_net_find_header(blob, "set-cookie", &found, &size)) {
-        tt_net_cookie_read(jar, (tt_net_text){found, size}, full, target);
+        tt_net_cookie_read(jar, (tt_net_text){found, size}, full, page);
         blob = found + size;
     }
     tt_free(full);
+    tt_free(page);
 }
 
 static tt_net_cookie *tt_net_cookie_given(const char *p, int64_t n) {
@@ -296,19 +304,20 @@ static tt_net_cookie *tt_net_cookies_copy(const tt_net_cookie *jar) {
     return all;
 }
 
-static bool tt_net_path_matches(const char *target, const char *path) {
-    size_t n = strcspn(target, "?"), m = strlen(path);
-    if (n < m || strncmp(target, path, m) != 0) return false;
-    return n == m || (m > 0 && path[m - 1] == '/') || target[m] == '/';
+static bool tt_net_path_matches(const char *page, const char *path) {
+    size_t n = strlen(page), m = strlen(path);
+    if (n < m || strncmp(page, path, m) != 0) return false;
+    return n == m || (m > 0 && path[m - 1] == '/') || page[m] == '/';
 }
 
 static void tt_net_cookies_keep(tt_net_cookie **jar, const char *host, const char *target, bool secure) {
     char *full = tt_net_effective(host);
+    char *page = tt_net_page_of(target);
     int64_t now = (int64_t)time(NULL);
     while (*jar != NULL) {
         tt_net_cookie *c = *jar;
         bool fresh = (c->expires < 0 || c->expires > now) && (secure || !c->secure);
-        if (fresh && tt_net_domain_matches(full, c->domain) && tt_net_path_matches(target, c->path)) {
+        if (fresh && tt_net_domain_matches(full, c->domain) && tt_net_path_matches(page, c->path)) {
             jar = &c->next;
         } else {
             *jar = c->next;
@@ -316,6 +325,7 @@ static void tt_net_cookies_keep(tt_net_cookie **jar, const char *host, const cha
         }
     }
     tt_free(full);
+    tt_free(page);
 }
 
 static size_t tt_net_cookie_rank(const tt_net_cookie *c) {
