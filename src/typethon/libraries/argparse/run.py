@@ -3,6 +3,7 @@ TOKEN = "@@PROG@@"
 VALUE = "@@VALUE"
 SHOWN = "@@SHOWN"
 TEXT = "@@TEXT"
+MADE = "@@MADE@@"
 TABLES = ("_argp_actions", "_argp_parsers")
 
 TYPES = r"""
@@ -86,7 +87,7 @@ class _argp_Run:
             self.occ.append(row)
             self.last.append("")
             self.order.append(0)
-        self.prog: str = prog
+        self.prog: str = prog@@MADE@@
 
 
 class _argp_Scan:
@@ -461,6 +462,7 @@ def _argp_take_action(
     spec = _argp_actions[action]
     given = _argp_given(spec, texts)
     _argp_validate(run, scan.parser, action, given)
+    _argp_typed(run, action, given)
     run.seen[action] += 1
     run.turn += 1
     run.order[action] = run.turn

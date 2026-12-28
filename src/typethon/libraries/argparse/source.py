@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.errors import CompileError
 from typethon.libraries.argparse.collect import Collected
 from typethon.libraries.argparse.layout import EXPANDING, LAYOUT, UNLAID
-from typethon.libraries.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
+from typethon.libraries.argparse.run import ERRORS, MADE, OPTIONS, SCAN, TOKEN, TYPES, VALUES
 from typethon.libraries.argparse.texts import Part, Texts
 from typethon.libraries.argparse.values import (
     CONV_FLOAT,
@@ -222,6 +222,7 @@ class Builder:
         self.owner: list[int] = []
         self.chains: list[str] = []
         self.wrappers: dict[tuple[str, int], str] = {}
+        self.made: dict[int, str] = {}
         self.dispatch: dict[str, list[str]] = {}
         self.parents: dict[int, tuple[int, str, list[str]]] = {}
         self.known: dict[int, dict[str, Known]] = {}
@@ -412,7 +413,7 @@ class Builder:
         if spec.conv == CONV_PATH:
             return f"{spec.expr}({expr})"
         if spec.conv == CONV_FUNC:
-            return f"{self.wrapper(spec, a)}(run, {expr})"
+            return f"{self.wrapper(spec, a)}({expr})"
         return expr
 
     def wrapper(self, spec: TypeSpec, a: argparse.Action) -> str:
@@ -488,6 +489,18 @@ class Builder:
     def shape(self, a: argparse.Action) -> tuple[int, int]:
         return nargs_code(a), self.action_index[id(a)]
 
+    def first(self, a: argparse.Action, spec: TypeSpec, last: str) -> str:
+        if spec.conv != CONV_FUNC:
+            return self.conversion(spec, f"{last}[0]", a)
+        self.made[self.action_index[id(a)]] = spec.ann
+        return f"run.made_{self.action_index[id(a)]}.pop()"
+
+    def every(self, a: argparse.Action, spec: TypeSpec, ann: str, plain: str) -> str:
+        if spec.conv != CONV_FUNC:
+            return plain
+        self.made[self.action_index[id(a)]] = ann
+        return f"_argp_made_{self.action_index[id(a)]}(run)"
+
     def store(self, a: argparse.Action, spec: TypeSpec) -> tuple[str, str, str]:
         n, idx = self.shape(a)
         last = f"run.occ[{idx}][-1]"
@@ -499,7 +512,7 @@ class Builder:
                 init = self.scalar(a, spec, default)
             if maybe_none(default) and not a.required:
                 ann = optional(ann)
-            return ann, init, self.conversion(spec, f"{last}[0]", a)
+            return ann, init, self.first(a, spec, last)
         if n == -2:
             return self.single_optional(a, spec, last)
         if n < -4:
@@ -514,12 +527,11 @@ class Builder:
             default = self.placeholder(spec)
         absent = default == "None" or (maybe_none(a.default) and not a.required)
         ann = self.optional(spec.ann, maybe_none(alt) or absent)
-        value = f"{self.conversion(spec, f'{last}[0]', a)} if len({last}) > 0 else {alt_text}"
+        value = f"{self.first(a, spec, last)} if len({last}) > 0 else {alt_text}"
         return ann, default, value
 
     def several(self, a: argparse.Action, spec: TypeSpec, last: str) -> tuple[str, str, str]:
-        each = self.conversion(spec, "x", a)
-        value = f"[{each} for x in {last}]"
+        value = self.every(a, spec, spec.ann, f"[{self.conversion(spec, 'x', a)} for x in {last}]")
         default = a.default
         if default is None:
             keep = bool(a.option_strings) and not a.required
@@ -540,7 +552,7 @@ class Builder:
             ann, value = f"list[list[{spec.ann}]]", f"[[{inner} for y in x] for x in run.occ[{idx}]]"
         if n != -1 and a.default is not None:
             raise self.refuse(a, "a default list of an `append` argument with several values is not supported")
-        return self.added(a, spec, ann, value)
+        return self.added(a, spec, ann, self.every(a, spec, ann[len("list[") : -1], value))
 
     def added(self, a: argparse.Action, spec: TypeSpec, ann: str, value: str) -> tuple[str, str, str]:
         if a.default is None:
@@ -553,7 +565,7 @@ class Builder:
         if n in (-1, -2) or n < -4:
             raise self.refuse(a, "`extend` takes a fixed number, `*` or `+` of values")
         value = f"[{self.conversion(spec, 'y', a)} for x in run.occ[{idx}] for y in x]"
-        return self.added(a, spec, f"list[{spec.ann}]", value)
+        return self.added(a, spec, f"list[{spec.ann}]", self.every(a, spec, spec.ann, value))
 
     def constant(self, a: argparse.Action) -> tuple[str, str, str]:
         const = a.const
@@ -740,7 +752,7 @@ class Builder:
         picked = [dest for dest in dests.values() if dest.others]
         fields = [*((d.name, d.ann) for d in held), *((picked_field(d), "int") for d in picked)]
         lines = namespace_lines(namespace, list(dests.values()), fields)
-        lines += ["", "", f"def _argp_build_{root}(run: _argp_Run) -> {namespace}:"]
+        lines += ["", "", f"def _argp_build_{root}(run: inout[_argp_Run]) -> {namespace}:"]
         for n, dest in enumerate(held):
             ann = optional(dest.ann) if dest.needed() else dest.ann
             lines.append(f"    v{n}: {ann} = {'None' if dest.mixed() else dest.segments[0].default}")
@@ -765,6 +777,28 @@ class Builder:
             lines += [f"    if {' or '.join(f'parser == {p}' for p in numbers)}:", f"        {name}(parser, message)"]
         return [*lines, "    _argp_usual_error(parser, message)", ""]
 
+    def typed_source(self) -> list[str]:
+        lines = ["", "def _argp_typed(run: inout[_argp_Run], action: int, given: list[str]) -> None:"]
+        taking: list[str] = []
+        for i, ann in self.made.items():
+            a = self.actions[i]
+            spec = self.found.types[id(a)]
+            made = self.conversion(spec, "text", a)
+            added = f"for text in given:\n            run.made_{i}.append({made})"
+            lines += [
+                f"    if action == {i}:",
+                *([] if isinstance(a, argparse._AppendAction) else [f"        run.made_{i}.clear()"]),
+                f"        {added if ann == spec.ann else f'run.made_{i}.append([{made} for text in given])'}",
+            ]
+            taking += [
+                "",
+                f"def _argp_made_{i}(run: inout[_argp_Run]) -> list[{ann}]:",
+                f"    made, run.made_{i} = run.made_{i}, []",
+                "    return made",
+                "",
+            ]
+        return [*lines, "    pass", "", *taking]
+
     def wrapper_source(self) -> list[str]:
         lines: list[str] = []
         for (name, idx), function in self.wrappers.items():
@@ -773,7 +807,7 @@ class Builder:
             p = self.owner[idx]
             lines += [
                 "",
-                f"def {function}(run: _argp_Run, text: str) -> {spec.ann}:",
+                f"def {function}(text: str) -> {spec.ann}:",
                 "    try:",
                 f"        return {spec.expr}(text)",
                 "    except _argp_ArgumentTypeError as e:",
@@ -806,8 +840,10 @@ class Builder:
         uses_prog = TOKEN in table + texts
         program = [*self.program_source(uses_prog), *note_source(self.found.notes), texts]
         library = EXPANDING + (LAYOUT if self.runs else UNLAID) + ERRORS + OPTIONS + VALUES + SCAN
-        later = "\n".join(program + self.fail_source() + self.wrapper_source() + self.strict_source(fields) + glue)
-        source = TYPES + table + library + "\n" + later
+        converted = self.typed_source() + self.wrapper_source()
+        later = "\n".join(program + self.fail_source() + converted + self.strict_source(fields) + glue)
+        kept = "".join(f"\n        self.made_{i}: list[{ann}] = []" for i, ann in self.made.items())
+        source = TYPES.replace(MADE, kept) + table + library + "\n" + later
         known = [self.known[p] for p in range(len(self.parsers))]
         return Generated(known, self.commands, source, self.index, namespaces, fields, self.dispatch, uses_prog)
 
