@@ -4,9 +4,10 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Fix, error_at, help_only
 from typethon.expand.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key, setter_name
 from typethon.middle.typed_keys import KEYED, METHODS, REFUSED_METHODS, TypedDecl, TypedKey
-from typethon.middle.types import DictT, Mode, OptT, Type, present, show
+from typethon.middle.types import JSONV, DictT, Mode, OptT, Type, present, show
 from typethon.syntax.astutil import write_as
 from typethon.syntax.expressions import string_literal, tests_membership
+from typethon.syntax.new_nodes import is_present, part_of
 from typethon.syntax.walk import copied
 from typethon.typeck.lineage import typed_decl
 from typethon.typeck.narrowing import path_key
@@ -156,6 +157,19 @@ def typed_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed] | N
         return None
     found: Narrowed = {f"{path}.{key.name}": value_type(cx, decl, key)}
     return (found, {}) if isinstance(test.ops[0], ast.In) else ({}, found)
+
+
+def asks_key(cx: FnCtxt, test: ast.Compare, owner: Type) -> bool:
+    decl = typed_decl(cx, owner)
+    key = key_in(decl, test.left)
+    if decl is None or key is None or key.required or value_type(cx, decl, key) == JSONV:
+        return False
+    write_as(test, copied(test))
+    found = is_present(part_of(test.comparators[0], key.name, test.left), test)
+    held = [ast.IsNot() if isinstance(test.ops[0], ast.In) else ast.Is()]
+    assert isinstance(found, ast.Compare)
+    vars(test).update(left=found.left, ops=held, comparators=found.comparators)
+    return True
 
 
 def typed_hint(cx: FnCtxt, got: Type, wanted: Type) -> Fix | None:

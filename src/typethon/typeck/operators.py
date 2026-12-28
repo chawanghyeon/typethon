@@ -51,7 +51,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, starred
-from typethon.syntax.expressions import bool_literal, compares_identity, impure, is_none, named
+from typethon.syntax.expressions import bool_literal, compares_identity, impure, is_none, named, string_literal
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import narrowed_fix, signed_literal
@@ -76,6 +76,7 @@ from typethon.typeck.returns import lent_value
 from typethon.typeck.shown import has_equality, one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
+from typethon.typeck.typed_dict_calls import asks_key
 from typethon.typeck.typed_reads import changed_first, ordered_first, typed_first, typed_or_converted
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -592,6 +593,9 @@ def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
 
 
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
+    if string_literal(e.left) is not None and not asked_early(cx, e.comparators[0]):
+        if asks_key(cx, e, base_type(cx, e.comparators[0])):
+            return none_test(cx, e)
     counted = range_test(cx, e, negate)
     if counted is not None:
         return counted
