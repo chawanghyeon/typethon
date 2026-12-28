@@ -396,13 +396,20 @@ def ttw__httpx_waits(given: int | float | HttpxTimeout | None, default: tuple[fl
 
 
 def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
-    if held == "":
+    if held in ("", "{}"):
         return copy.deepcopy(params)
     merged = ttw__json_loads(held)
     if params is not None:
         for key, value in params.items():
             merged[key] = copy.deepcopy(value)
     return merged
+
+
+def ttw__httpx_page(url: str, params: Any | None) -> str:
+    if params is None:
+        return url
+    page, mark, fragment = url.partition("#")
+    return page.partition("?")[0] + mark + fragment
 
 
 def ttw__httpx_form(data: Any | None, files: list[HttpPart] | None) -> tuple[bytes, str]:
@@ -507,11 +514,12 @@ class $cls:
             raise ValueError(unfit)
         shared = ttw__native_net_noted(self.ttw__handle, 0)
         asked = ttw__httpx_params(ttw__native_net_noted(self.ttw__handle, 2), params)
+        page = ttw__httpx_page(url, asked)
         form, kind = ttw__httpx_form(data, files)
         if kind == "":
-            prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, json, data, content, False)
+            prepared = ttw__http_prepare(self.base_url, page, shared, headers, asked, json, data, content, False)
         else:
-            prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, None, None, form, False)
+            prepared = ttw__http_prepare(self.base_url, page, shared, headers, asked, None, None, form, False)
             prepared.headers = ttw__http_with(prepared.headers, "Content-Type", kind)
         signer: HttpxDigestAuth | None = self.ttw__signer if auth is None else auth
         name = method.upper()
