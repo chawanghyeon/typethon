@@ -388,8 +388,9 @@ def ports(text: str) -> dict[str, int]:
 - **A result is what its type says, or an error.** `n: int = pkg.flag()` raises `TypeError` when the package gives `True`,
   and `x: float = ...` when it gives an `int` or a `numpy.float64`; the message names the edit, `int(...)` or `float(...)`.
   CPython would go on with the other type. `float(...)`, `int(...)`, `str(...)` and `bool(...)` convert as CPython does.
-- `name: str = pkg.find(k) or "nobody"` takes the default where the package gives `None` or an empty value. The result is still what
-  its type says: here a `str` or `None`, and a `0` raises `TypeError`.
+- `name: str = pkg.find(k) or "nobody"` takes the default where the package gives `None` or any other false value, as `0` or an empty
+  list. `and` and longer chains go on in the same way: `name: str | None = pkg.find(k) and pkg.name_of(k)` takes the second value after a
+  number. Only the value that comes out must be what its type says, or it raises `TypeError`.
 - **The types a package declares are read, never trusted.** Where its stub files, or its source with `py.typed`, declare
   another type than the one written, `typethon check` refuses the line. Where a result has no type, `check --fix` writes the
   declared one: `n = pkg.count(text)` becomes `n: int = pkg.count(text)`. The running module still checks every result, and
@@ -403,6 +404,8 @@ def ports(text: str) -> dict[str, int]:
 - `with pkg.manager():` calls `__enter__` and `__exit__`. An exception raised by the module's own code reaches
   `__exit__` without a traceback. Where the manager hides an exception and the function then has no value to
   return, CPython returns `None` and typethon raises `RuntimeError`.
+- `pkg.options.width = 80` and `pkg.table["key"] = value` store a value in such an object, and the value is handed over as an
+  argument is. Write `x = x + 1` for `x += 1`, and call the method for `del`, as `pkg.table.pop("key")`.
 - `len`, `list`, `dict`, `sorted`, `sum`, `isinstance` and the other builtins that read a value work on such an object.
 - **A package may call the module back.** While the package runs, the module lends out the module values that the statement does not
   use, so a function that the package calls reads and changes them, and the module reads the new value after the call. A value in

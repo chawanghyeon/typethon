@@ -9,6 +9,7 @@ from typethon.syntax.expressions import int_literal, is_not
 from typethon.syntax.new_nodes import called, conjunction, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
+CHOSEN = "$t"
 N = TypeVar("N", bound=ast.AST)
 BOOL_CALLS = {"all", "any", "bool", "callable", "isinstance"}
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert
@@ -85,8 +86,7 @@ class ChoiceRewriter(Transformer):
             return node
         for value in reversed(others):
             if isinstance(value, ast.BoolOp) and not is_test(value):
-                again = isinstance(chosen, ast.Constant) or self.reads.repeatable(chosen)
-                made = self.picked(value, chosen) if again else self.first_of(self.last_of(value), chosen)
+                made = self.picked(value, chosen)
             else:
                 made = self.first_of(value, chosen)
             chosen = placed(made, node)
@@ -101,7 +101,14 @@ class ChoiceRewriter(Transformer):
     def picked(self, value: ast.expr, other: ast.expr) -> ast.expr:
         assert isinstance(value, ast.BoolOp)
         *tests, last = value.values
-        return ast.IfExp(conjunction(tests, value), placed(self.first_of(last, other), value), copied(other))
+        made = self.first_of(last, other)
+        if isinstance(other, ast.Constant) or self.reads.repeatable(other):
+            return ast.IfExp(conjunction(tests, value), placed(made, value), copied(other))
+        if made is other:
+            return self.first_of(self.last_of(value), other)
+        if not isinstance(made, ast.IfExp):
+            return ast.IfExp(conjunction(tests, value), made, other)
+        return ast.IfExp(conjunction([*tests, made.test], value), made.body, other)
 
     def first_of(self, value: ast.expr, other: ast.expr) -> ast.expr:
         if isinstance(value, ast.Constant):
@@ -121,7 +128,7 @@ class ChoiceRewriter(Transformer):
     def choice(self, value: ast.expr, other: ast.expr) -> ast.IfExp:
         if self.reads.repeatable(value) and not reads_item(value):
             return ast.IfExp(value, copied(value), other)
-        temp = f"$t{self.fresh()}"
+        temp = f"{CHOSEN}{self.fresh()}"
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)
 
 

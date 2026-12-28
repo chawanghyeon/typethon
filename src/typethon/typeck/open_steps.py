@@ -3,9 +3,10 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
+from typethon.lowering.choices import CHOSEN
 from typethon.middle.library import Known, Told
 from typethon.middle.natives import PREFIX
-from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, OptT, Type, show
+from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, Type, or_none, show
 from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_hidden
 from typethon.syntax.expressions import access_path
@@ -150,13 +151,58 @@ def leads_open(cx: FnCtxt, e: ast.expr) -> Type | None:
     return held.type if held is not None and is_open(held.type) else None
 
 
+def chosen_left(e: ast.IfExp) -> ast.NamedExpr | None:
+    last = e.test.values[-1] if isinstance(e.test, ast.BoolOp) else e.test
+    return last if isinstance(last, ast.NamedExpr) and last.target.id.startswith(CHOSEN) else None
+
+
+def reads_left(branch: ast.expr, left: ast.NamedExpr | None) -> bool:
+    return left is not None and isinstance(branch, ast.Name) and branch.id == left.target.id
+
+
+def gives_open(cx: FnCtxt, e: ast.expr) -> Type | None:
+    if not isinstance(e, ast.IfExp):
+        return leads_open(cx, e)
+    left = chosen_left(e)
+    parts = [left.value if left is not None and reads_left(part, left) else part for part in (e.body, e.orelse)]
+    found = [gives_open(cx, part) for part in parts]
+    return None if None in found else found[0]
+
+
 def tell_choices(cx: FnCtxt, e: ast.expr, expected: Type | None) -> None:
     if not isinstance(e, ast.IfExp) or expected is None:
         return
-    if isinstance(e.test, ast.NamedExpr) and leads_open(cx, e.test.value) is not None:
-        cx.hints[e.test] = expected if isinstance(expected, OptT) else OptT(expected)
+    hold_left(cx, e, expected)
     for branch in (e.body, e.orelse):
         tell_choices(cx, branch, expected)
+
+
+def hold_left(cx: FnCtxt, e: ast.IfExp, expected: Type) -> None:
+    left = chosen_left(e)
+    if left is None:
+        if isinstance(e.test, ast.NamedExpr) and leads_open(cx, e.test.value) is not None:
+            cx.hints[e.test] = or_none(expected)
+        return
+    base = gives_open(cx, left.value)
+    if not isinstance(base, OpaqueT):
+        return
+    name = f"{PREFIX}{base.rules.open}_held"
+    if called_name(left.value) != name:
+        left.value = called(name, [left.value], left.value)
+
+
+def give_left(cx: FnCtxt, e: ast.IfExp, expected: Type) -> None:
+    left = chosen_left(e)
+    base = None if left is None else cx.types.get(left)
+    if left is None or not isinstance(base, OpaqueT) or not is_open(base):
+        return
+    name = f"{PREFIX}{base.rules.open}_chosen"
+    if reads_left(e.body, left):
+        assert isinstance(left.value, ast.Call)
+        refuse_wrong(cx, left.value.args[0], or_none(expected))
+        e.body = called(name, [e.body], e.body)
+    elif reads_left(e.orelse, left):
+        e.orelse = called(name, [e.orelse], e.orelse)
 
 
 def open_compare(cx: FnCtxt, e: ast.Compare) -> Type | None:

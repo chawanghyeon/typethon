@@ -94,7 +94,7 @@ from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import end_picked, kill_assigned, kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
-from typethon.typeck.open_steps import refuse_kept, refuse_one_open, tell_choices
+from typethon.typeck.open_steps import give_left, refuse_kept, refuse_one_open, tell_choices
 from typethon.typeck.open_types import PARTIALS, asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
@@ -431,6 +431,8 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
 def type_of_branches(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
     tell_choices(cx, e, expected)
     condition(cx, e.test)
+    if expected is not None:
+        give_left(cx, e, expected)
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:
         cx.mixed |= {e.body, e.orelse}

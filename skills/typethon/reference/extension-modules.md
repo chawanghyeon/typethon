@@ -135,8 +135,10 @@ def mean_of_squares(xs: list[float]) -> float:
 - `typethon check --fix` writes the type of a result where the package declares it in its stubs or with `py.typed`. A written
   type that these contradict is an error.
 - The result must be exactly the written type: write `float(...)` around a `numpy.float64`, `int(...)` around a `bool`.
-- `name: str = pkg.find(k) or "nobody"` takes the default where the package gives `None` or an empty value.
+- `name: str = pkg.find(k) or "nobody"` takes the default where the package gives any false value, and `pkg.find(k) and "yes"` the second
+  value after any true one. Only the value that comes out must be of the written type.
 - A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
+- `pkg.options.width = 80` and `pkg.table["key"] = value` store into an object of a package; `+=` and `del` do not.
 - `except pkg.Error as e` gives the fields and methods of its class, as `code: int = e.code`.
 - A package may call a function of the module back, which reads and changes module values. One that the calling statement still uses,
   as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`. A text, a number or a tuple of them that

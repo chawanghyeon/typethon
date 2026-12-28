@@ -81,10 +81,21 @@ def lied() -> int:
     return n
 
 
+def first_kept() -> str:
+    s: str = tinypkg.add(1) or "none"
+    return s
+
+
+def first_empty() -> str | None:
+    s: str | None = tinypkg.add(0, 0) and "text"
+    return s
+
+
 def kept(n: int) -> int:
     for _ in range(n):
         d: dict[str, int] = tinypkg.table()
-        xs = [d["a"], n]
+        label: str = tinypkg.nothing() or tinypkg.VERSION
+        xs = [d["a"], n, len(label)]
         tinypkg.names(xs, d, tinypkg.box("text"), key=tinypkg.vec(1.5, None)[0])
         try:
             tinypkg.fail("own")
@@ -95,7 +106,8 @@ def kept(n: int) -> int:
 
 
 def test_a_result_is_what_its_annotation_says_or_an_error(tmp_path: Path) -> None:
-    calls = "\n".join(f"told(mod.{name})" for name in ("number", "texts", "whole", "lost", "absent", "lied"))
+    names = ("number", "texts", "whole", "lost", "absent", "lied", "first_kept", "first_empty")
+    calls = "\n".join(f"told(mod.{name})" for name in names)
     lines = sanitized_lines(STRICT, f"{CALLER.replace('told(mod.main)', '')}\n{calls}", tmp_path)
     assert [line.partition(" (")[0] for line in lines] == [
         "tinypkg loads",
@@ -112,6 +124,10 @@ def test_a_result_is_what_its_annotation_says_or_an_error(tmp_path: Path) -> Non
         "change what it returns, or the type written for it",
         "<class 'TypeError'> typedpkg.lying() must be int, not str; "
         "write int(...) around it, or change the type written for it",
+        "<class 'TypeError'> tinypkg.add(1) must be str, not int; "
+        "write str(...) around it, or change the type written for it",
+        "<class 'TypeError'> tinypkg.add(0, 0) must be str | None, not int; "
+        "write str(...) around it, or change the type written for it",
     ]
 
 
