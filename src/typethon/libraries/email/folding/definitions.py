@@ -4,14 +4,7 @@ import copy
 from typing import Final, Self
 
 from typethon import inout, own
-from typethon.libraries.email.addresses.definitions import (
-    DateParts,
-    date_text,
-    days_before,
-    quote,
-    read_date,
-    zone_text,
-)
+from typethon.libraries.email.addresses.definitions import quote
 from typethon.libraries.email.coding.definitions import (
     BLANKS,
     HEADER_WIDTH,
@@ -20,6 +13,7 @@ from typethon.libraries.email.coding.definitions import (
     shortest_word,
     unquoted_word,
 )
+from typethon.libraries.email.dates.definitions import date_text, days_before, is_real_date, read_date, zone_text
 
 PYTHON: int = 0
 FOLDING: int = 0
@@ -467,16 +461,6 @@ def options_shown(text: str) -> str:
     texts = option_texts(text)
     options = [shown_option(name, value) for name, value in read_options(texts[1:])]
     return texts[0] if len(options) == 0 else texts[0] + "; " + "; ".join(options)
-
-
-def is_real_date(found: DateParts) -> bool:
-    if not (1 <= found.year <= 9999 and 1 <= found.month <= 12 and 0 <= found.hour <= 23):
-        return False
-    if not (0 <= found.minute <= 59 and 0 <= found.second <= 59 and abs(found.zone) < 86400):
-        return False
-    year = found.year + 1 if found.month == 12 else found.year
-    size = days_before(year, found.month % 12 + 1, 1) - days_before(found.year, found.month, 1)
-    return 1 <= found.day <= size
 
 
 def date_shown(text: str) -> str | None:

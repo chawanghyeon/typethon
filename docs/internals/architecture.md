@@ -266,7 +266,8 @@ The classes of `collections.abc` as bases.
 | `libraries/email/definitions.py` | the one message class behind `EmailMessage` and the classes of `email.mime`, the writer of its text and bytes, and `email.encoders` | CPython `Lib/email/message.py`, `generator.py`, `contentmanager.py`, `mime/` |
 | `libraries/email/bodies/definitions.py` | the options of a header such as `Content-Type`, and the encoding a body is sent in | CPython `Lib/email/message.py`, `contentmanager.py` |
 | `libraries/email/folding/definitions.py` | the parts of a header of `EmailMessage`, the text it is read as, and its lines | CPython `Lib/email/_header_value_parser.py` |
-| `libraries/email/addresses/definitions.py` | `email.utils`: addresses, dates and message identifiers | CPython `Lib/email/utils.py`, `_parseaddr.py` |
+| `libraries/email/addresses/definitions.py` | `email.utils`: addresses, dates as its functions give them, and message identifiers | CPython `Lib/email/utils.py`, `_parseaddr.py` |
+| `libraries/email/dates/definitions.py` | the date of a header read and written, which `http.server` also uses | CPython `Lib/email/_parseaddr.py`, `utils.py` |
 | `libraries/email/coding/definitions.py` | charsets, base64 and quoted-printable, `Header` and the exceptions | CPython `Lib/email/header.py`, `charset.py`, `quoprimime.py` |
 
 ### `libraries/errno/`

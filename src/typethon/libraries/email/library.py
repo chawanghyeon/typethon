@@ -26,7 +26,7 @@ from typethon.syntax.import_forms import whole_imports
 HOME = "email.message"
 PACKAGES = ("email", "email.mime")
 SHARED = f"email/{DEFINITIONS_FILE}"
-FOLDERS = ("email/coding", "email/addresses", "email/folding", "email/bodies", "email")
+FOLDERS = ("email/coding", "email/dates", "email/addresses", "email/folding", "email/bodies", "email")
 ENCODERS, ERRORS = "email.encoders", "email.errors"
 MIME = {
     "email.mime.application": "MIMEApplication",

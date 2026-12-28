@@ -6,6 +6,14 @@ from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, Final, Self
 
 from typethon import inout, own
+from typethon.libraries.email.dates.definitions import (
+    MONTH_NAMES,
+    days_before,
+    formatdate,
+    is_real_date,
+    read_date,
+    whole_seconds,
+)
 from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus, header_pairs
 from typethon.libraries.mimetypes.definitions import guess_type
 from typethon.libraries.urllib_parse.definitions import quote, unquote, urlsplit
@@ -18,11 +26,8 @@ SERVER: Final = ""
 HEADS_BAD_REQUESTS: Final = 0
 LONGEST: Final = 65536
 MOST_HEADERS: Final = 100
-WEEKDAYS: Final[tuple[str, ...]] = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-MONTHS: Final[tuple[str, ...]] = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 LAST_CONTROL: Final = 0x9F
 DELETE: Final = 0x7F
-DAYS_TO_1970: Final = 719468
 PENDING: list[bytes] = []
 CLOSING: list[bool] = [True]
 
@@ -94,8 +99,8 @@ def header_lines(rfile: SocketReader) -> list[str]:
         found.append(line.decode("latin-1"))
 
 
-def broken_time(seconds: int, local: bool) -> list[int]:
-    ttw__native_tm_break(seconds, local)
+def local_time(seconds: int) -> list[int]:
+    ttw__native_tm_break(seconds, True)
     return [ttw__native_tm_part(i) for i in range(7)]
 
 
@@ -103,28 +108,15 @@ def clock_text(t: list[int]) -> str:
     return f"{t[3]:02d}:{t[4]:02d}:{t[5]:02d}"
 
 
-def http_date(timestamp: float) -> str:
-    t = broken_time(int(timestamp), False)
-    return f"{WEEKDAYS[t[6]]}, {t[2]:02d} {MONTHS[t[1] - 1]} {t[0]:04d} {clock_text(t)} GMT"
-
-
-def days_since_1970(year: int, month: int, day: int) -> int:
-    y = year - (1 if month <= 2 else 0)
-    of_year = (153 * ((month + 9) % 12) + 2) // 5 + day - 1
-    of_era = y % 400 * 365 + y % 400 // 4 - y % 400 // 100 + of_year
-    return y // 400 * 146097 + of_era - DAYS_TO_1970
-
-
 def date_seconds(text: str) -> int | None:
-    parts = text.replace(",", " ").split()
-    if len(parts) != 6 or parts[2] not in MONTHS or parts[5] not in ("GMT", "UTC", "+0000", "-0000"):
+    try:
+        found = read_date(text)
+    except OverflowError:
         return None
-    clock = parts[4].split(":")
-    if len(clock) != 3 or not all(part.isdecimal() for part in [parts[1], parts[3], *clock]):
+    if found is None or found.zone != 0 or not is_real_date(found):
         return None
-    month = MONTHS.index(parts[2]) + 1
-    days = days_since_1970(int(parts[3]), month, int(parts[1]))
-    return days * 86400 + int(clock[0]) * 3600 + int(clock[1]) * 60 + int(clock[2])
+    days = days_before(found.year, found.month, found.day)
+    return days * 86400 + found.hour * 3600 + found.minute * 60 + found.second
 
 
 def escaped(text: str) -> str:
@@ -361,11 +353,11 @@ class BaseHTTPRequestHandler:
         return self.server_version + " " + self.sys_version
 
     def date_time_string(self, timestamp: float | None = None) -> str:
-        return http_date(time.time() if timestamp is None else timestamp)
+        return formatdate(time.time() if timestamp is None else timestamp, usegmt=True)
 
     def log_date_time_string(self) -> str:
-        t = broken_time(int(time.time()), True)
-        return f"{t[2]:02d}/{MONTHS[t[1] - 1]}/{t[0]:04d} {clock_text(t)}"
+        t = local_time(int(time.time()))
+        return f"{t[2]:02d}/{MONTH_NAMES[t[1] - 1]}/{t[0]:04d} {clock_text(t)}"
 
     def address_string(self) -> str:
         return self.client_address[0]
@@ -445,7 +437,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
         since = self.headers.get("If-Modified-Since")
         if since is not None and "If-None-Match" not in self.headers:
             seconds = date_seconds(since)
-            if seconds is not None and int(changed) <= seconds:
+            if seconds is not None and whole_seconds(changed) <= seconds:
                 self.send_response(HTTPStatus.NOT_MODIFIED)
                 self.end_headers()
                 return None

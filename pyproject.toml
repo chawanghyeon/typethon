@@ -902,6 +902,7 @@ layers = [
     "contextvars",
     "csv",
     "smtplib",
+    "http_server",
     "email",
     "datetime",
     "difflib",
@@ -909,7 +910,6 @@ layers = [
     "errno",
     "fastapi",
     "auth",
-    "http_server",
     "html",
     "mimetypes",
     "inspect",
@@ -1358,6 +1358,7 @@ layers = [
     "bodies",
     "folding",
     "addresses",
+    "dates",
     "coding",
 ]
 

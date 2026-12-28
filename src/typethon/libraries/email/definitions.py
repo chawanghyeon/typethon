@@ -7,7 +7,6 @@ from typethon import borrow, inout, own
 from typethon.libraries.email.addresses.definitions import (
     format_datetime,
     formataddr,
-    formatdate,
     getaddresses,
     make_msgid,
     mktime_tz,
@@ -51,6 +50,7 @@ from typethon.libraries.email.coding.definitions import (
     charset_name,
     unquoted_printable,
 )
+from typethon.libraries.email.dates.definitions import formatdate
 from typethon.libraries.email.folding.definitions import (
     decoded_value,
     folded,
