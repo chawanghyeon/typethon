@@ -50,7 +50,7 @@ from typethon.middle.types import (
     wrapped_by,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
-from typethon.syntax.calls import calls_builtin, empty_set, starred
+from typethon.syntax.calls import calls_builtin, empty_set, method_call, starred
 from typethon.syntax.expressions import bool_literal, compares_identity, impure, is_none, named, string_literal
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.syntax.walk import walk
@@ -592,14 +592,19 @@ def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
     return isinstance(op, ast.Eq | ast.NotEq) or (isinstance(op, ast.In | ast.NotIn) and not item_by_item(cx, e))
 
 
+def may_ask_key(cx: FnCtxt, e: ast.Compare) -> bool:
+    called_method = method_call(e.comparators[0])
+    is_view = called_method is not None and called_method[1].attr in ("keys", "values", "items")
+    return not is_view and string_literal(e.left) is not None and not asked_early(cx, e.comparators[0])
+
+
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
-    if string_literal(e.left) is not None and not asked_early(cx, e.comparators[0]):
-        if asks_key(cx, e, base_type(cx, e.comparators[0])):
-            return none_test(cx, e)
     counted = range_test(cx, e, negate)
     if counted is not None:
         return counted
     view = dict_view(cx, e.comparators[0])
+    if may_ask_key(cx, e) and asks_key(cx, e, base_type(cx, e.comparators[0])):
+        return none_test(cx, e)
     if view is not None and view[1].attr == "values" and not impure(e.left):
         held = cx.enter.expr(cx, view[1].value, None, Mode.READ)
         return found_by(cx, e, any_equal(cx, e, view[0], held), negate)
