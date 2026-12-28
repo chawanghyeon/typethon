@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle
@@ -123,13 +124,34 @@ def reshaped(t: Type, model: Type, value: str, final: str) -> str:
     )
 
 
-def answer_function(name: str, spec: RouteSpec, t: Type, model: Type | None) -> str:
+@dataclass(frozen=True)
+class Answer:
+    name: str
+    type: Type
+    model: Type | None = None
+
+    @property
+    def shown(self) -> Type:
+        return self.model or self.type
+
+    @property
+    def held(self) -> str:
+        return passed(self.type, "v")[1] if self.model is None else "&r"
+
+    def written(self, write: str) -> str:
+        if self.model is not None:
+            write = reshaped(self.type, self.model, passed(self.type, "v")[1], write)
+        return writing(write)
+
+
+def answer_function(answer: Answer, spec: RouteSpec) -> str:
+    name, t = answer.name, answer.type
     status, kind = spec.route.status_code, spec.response_class
     if kind == "RedirectResponse" and t == STR:
         return put(name, "tt_str *v, ", f"(void)out; tt_web_moved(tt_web_of(request), {status}, v);")
     if kind in TEXT_CLASSES and t == STR:
         return text_answer(name, spec, TEXT_CLASSES[kind])
-    made = f"{written_value(name, spec, t, model)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
+    made = f"{written_value(answer, spec)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
     return put(name, f"{passed(t, 'v')[0]}, ", f"{made} {replied(status, JSON_TYPE)}")
 
 
@@ -144,12 +166,10 @@ def answer_mode(spec: RouteSpec) -> str:
     return JSONABLE if spec.python else FIELDED if spec.explicit else PYDANTIC
 
 
-def written_value(name: str, spec: RouteSpec, t: Type, model: Type | None) -> str:
-    value = passed(t, "v")[1]
-    final = writer(model or t) if fields_of(spec.flags) is None else subset_name(name)
-    write = styled(spec.style, f"{final}(&out, {value if model is None else '&r'});")
-    write = moded_write(answer_mode(spec), spec.flags.bits, write)
-    return writing(write if model is None else reshaped(t, model, value, write))
+def written_value(answer: Answer, spec: RouteSpec) -> str:
+    final = writer(answer.shown) if fields_of(spec.flags) is None else subset_name(answer.name)
+    write = styled(spec.style, f"{final}(&out, {answer.held});")
+    return answer.written(moded_write(answer_mode(spec), spec.flags.bits, write))
 
 
 def styled(style: int, write: str) -> str:
@@ -158,11 +178,10 @@ def styled(style: int, write: str) -> str:
     return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line);"
 
 
-def dump_function(name: str, t: Type, model: Type | None, mode: str, flags: int = 0) -> str:
-    param, value = passed(t, "v")
-    write = moded_write(mode, flags, f"{writer(model or t)}(&out, {value if model is None else '&r'});")
-    made = writing(write if model is None else reshaped(t, model, value, write))
-    head = f"static tt_str tt_web_{name}({param}, int line)"
+def dump_function(answer: Answer, mode: str, flags: int = 0) -> str:
+    write = moded_write(mode, flags, f"{writer(answer.shown)}(&out, {answer.held});")
+    made = answer.written(write)
+    head = f"static tt_str tt_web_{answer.name}({passed(answer.type, 'v')[0]}, int line)"
     spaces = (
         "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
     )
@@ -208,11 +227,11 @@ def reshaping(call: DerivedCall, t: Type) -> Type | None:
     return None if t == RESPONSE or model in (None, t, NONE) else model
 
 
-def crossed(t: Type, model: Type | None = None, subsets: tuple[Subset, ...] = ()) -> JsonUse:
-    if t in (NONE, RESPONSE):
+def crossed(answer: Answer, subsets: tuple[Subset, ...] = ()) -> JsonUse:
+    if answer.type in (NONE, RESPONSE):
         return JsonUse()
-    models = () if model is None else (model,)
-    return JsonUse(written=(t, *models), read=models, subsets=subsets)
+    models = () if answer.model is None else (answer.model,)
+    return JsonUse(written=(answer.type, *models), read=models, subsets=subsets)
 
 
 def value_type(call: DerivedCall) -> Type:
@@ -229,7 +248,8 @@ def respond(call: DerivedCall) -> CText:
         return empty(call)
     check_style(call.prog, spec.style, t)
     picked = () if fields_of(spec.flags) is None else (subset(call.prog, name, spec.flags, model or t),)
-    return written_as(name, call, answer_function(name, spec, t, model), crossed(t, model, picked))
+    answer = Answer(name, t, model)
+    return written_as(name, call, answer_function(answer, spec), crossed(answer, picked))
 
 
 def text(call: DerivedCall) -> CText:
@@ -257,14 +277,16 @@ def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
     [t] = call.types or [NONE]
     model = reshaping(call, t)
     name, flags = named(kind, call, t, model), call.given[0] if call.given else 0
-    return written_as(name, call, dump_function(name, t, model, mode, flags), crossed(t, model))
+    answer = Answer(name, t, model)
+    return written_as(name, call, dump_function(answer, mode, flags), crossed(answer))
 
 
 def line(call: DerivedCall) -> CText:
     [t] = call.types or [NONE]
     model = call.given == (1,) and isinstance(t, ClassT) and t.name in crossing(call.prog).models
     name = named("line", call, t)
-    return written_as(name, call, dump_function(name, t, None, PYDANTIC if model else LINE), crossed(t))
+    answer = Answer(name, t)
+    return written_as(name, call, dump_function(answer, PYDANTIC if model else LINE), crossed(answer))
 
 
 def encoded(call: DerivedCall) -> CText:

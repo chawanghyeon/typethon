@@ -25,6 +25,7 @@ from typethon.middle.types import (
 )
 
 TREE = "tt_JsonTree"
+ITEM, KEY, VALUE = "[]", "{}", "{}:"
 MADE: dict[Type, str] = {
     BOOL: "tt_any_bool(*v)",
     INT: "tt_any_int(*v)",
@@ -64,6 +65,9 @@ class Trees:
             self.texts[define(head, self.body(t))] = None
         return name
 
+    def part(self, t: Type, at: int | str) -> str:
+        return self.maker(t)
+
     def body(self, t: Type) -> str:
         if t == JSONV:
             return "*objects = *objects || v->f_$objects; return tt_copy_JsonTree(&v->f_$tree);"
@@ -96,13 +100,13 @@ class Trees:
         return f"{TREE} made = {{0}}; if (v->has) made = {self.maker(t.inner)}(tt_val_{mangle(t)}(v), objects);"
 
     def listed(self, t: ListT) -> str:
-        each = f"tt_any_push(made.block, {self.maker(t.elem)}(&v->data[i], objects));"
+        each = f"tt_any_push(made.block, {self.part(t.elem, ITEM)}(&v->data[i], objects));"
         loop = f"for (int64_t i = 0; i < v->len && !tt_unwinding; i++) {each}"
         made = f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop}"
         return f"{made} made = tt_any_tupled(made);" if isinstance(t, VarTupleT) else made
 
     def tupled(self, t: TupleT) -> str:
-        parts = [(self.maker(e), name) for e, name in members(t, {})]
+        parts = [(self.part(e, i), name) for i, (e, name) in enumerate(members(t, {}))]
         each = " ".join(f"tt_any_push(made.block, {make}(&v->{name}, objects));" for make, name in parts)
         return f"{TREE} made = tt_any_room(TT_JSON_LIST, {len(parts)}); {each} made = tt_any_tupled(made);"
 
@@ -111,16 +115,17 @@ class Trees:
         return f"{TREE} made = {{0}}; {each}"
 
     def keyed(self, t: DictT) -> str:
-        if not json_key(t.key):
-            return ""
-        key, value = f"{self.maker(t.key)}(&v->keys.data[i], objects)", self.maker(t.value)
+        return self.entries(t) if json_key(t.key) else ""
+
+    def entries(self, t: DictT) -> str:
+        key, value = f"{self.part(t.key, KEY)}(&v->keys.data[i], objects)", self.part(t.value, VALUE)
         entered = f"tt_any_enter(made.block, {key}, {value}(&v->vals.data[i], objects));"
         live = live_entry("&v->gone", "i")
         loop = f"for (int64_t i = 0; i < v->keys.len && !tt_unwinding; i++) if ({live}) {entered}"
         return f"{TREE} made = tt_any_room(TT_JSON_OBJECT, v->used); {loop}"
 
     def entered(self, name: str, t: Type) -> str:
-        return f"tt_any_enter(made.block, {text_tree(name)}, {self.maker(t)}(&v->f_{name}, objects));"
+        return f"tt_any_enter(made.block, {text_tree(name)}, {self.part(t, '.' + name)}(&v->f_{name}, objects));"
 
     def typed(self, t: ClassT) -> str:
         cls = self.prog.classes[t.name]
