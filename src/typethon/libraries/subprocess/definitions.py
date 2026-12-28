@@ -27,6 +27,10 @@ def shown_command(cmd: list[str], shown: str) -> str:
     return shown if shown != "" else str(cmd)
 
 
+def repr_command(cmd: list[str], shown: str, text: bool) -> str:
+    return repr(shown) if text else shown_command(cmd, shown)
+
+
 def failure_text(returncode: int, text: str) -> str:
     if returncode < 0:
         name = signal_name(-returncode)
@@ -72,18 +76,17 @@ class CompletedProcess(Generic[T]):
         stdout: own[T],
         stderr: own[T],
         *,
-        ttw__tupled: bool = False,
+        ttw__shown: str = "",
+        ttw__single: bool = False,
         ttw__held: int = 3,
     ) -> None:
         self.args: list[str] = args
         self.returncode: int = returncode
         self.stdout: T = stdout
         self.stderr: T = stderr
-        self.ttw__tupled: bool = ttw__tupled
+        self.ttw__shown: str = ttw__shown
+        self.ttw__single: bool = ttw__single
         self.ttw__held: int = ttw__held
-
-    def ttw__written(self) -> str:
-        return str(tuple(self.args)) if self.ttw__tupled else str(self.args)
 
     def ttw__text(self, data: str) -> str:
         return data
@@ -94,10 +97,11 @@ class CompletedProcess(Generic[T]):
     def check_returncode(self) -> None:
         if self.returncode != 0:
             out, err = self.ttw__text(self.stdout), self.ttw__text(self.stderr)
-            raise CalledProcessError(self.returncode, self.args.copy(), out, err, ttw__shown=self.ttw__written())
+            raise CalledProcessError(self.returncode, self.args.copy(), out, err, ttw__shown=self.ttw__shown)
 
     def __repr__(self) -> str:
-        parts = [f"args={self.ttw__written()}", f"returncode={self.returncode!r}"]
+        shown = repr_command(self.args, self.ttw__shown, self.ttw__single)
+        parts = [f"args={shown}", f"returncode={self.returncode!r}"]
         if self.ttw__held & 1:
             parts.append(f"stdout={self.stdout!r}")
         if self.ttw__held & 2:
@@ -106,8 +110,9 @@ class CompletedProcess(Generic[T]):
 
 
 class Raw:
-    def __init__(self, argv: own[list[str]], code: int, out: bytes, err: bytes, held: int) -> None:
+    def __init__(self, argv: own[list[str]], shown: str, code: int, out: bytes, err: bytes, held: int) -> None:
         self.argv: list[str] = argv
+        self.shown: str = shown
         self.code: int = code
         self.out: bytes = out
         self.err: bytes = err
@@ -129,10 +134,12 @@ def command(args: str | list[str] | tuple[str, ...], shell: bool) -> list[str]:
     return ["/bin/sh", "-c", *words] if shell else words
 
 
-def spelled(args: str | list[str] | tuple[str, ...]) -> str:
+def spelled(args: str | list[str] | tuple[str, ...], shell: bool) -> str:
     if isinstance(args, str):
         return args
-    return str(args) if isinstance(args, tuple) else ""
+    if isinstance(args, tuple):
+        return str(args)
+    return str(args) if shell else ""
 
 
 def mode_of(fd: int | None) -> int:
@@ -157,6 +164,14 @@ def read_as(data: bytes, errors: str) -> str:
 
 def as_text(data: bytes, errors: str = "strict") -> str:
     return read_as(data, errors).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def told(data: bytes, errors: str) -> str:
+    return decoded(data) if errors == "" else as_text(data, errors)
+
+
+def texts_of(raw: Raw, errors: str) -> tuple[str, str]:
+    return ("", "") if raw.code == 0 else (told(raw.out, errors), told(raw.err, errors))
 
 
 def flags_of(out_mode: int, err_mode: int, stdin: int | None, has_input: bool, has_env: bool, has_cwd: bool) -> int:
@@ -213,6 +228,7 @@ def execute(
     timeout: float | None,
     check: bool,
     env: dict[str, str] | None,
+    errors: str = "",
 ) -> Raw:
     out_mode = mode_of(stdout)
     err_mode = mode_of(stderr)
@@ -242,12 +258,12 @@ def execute(
         given(stderr),
     )
     held = (1 if out_mode == 1 else 0) | (2 if err_mode == 1 else 0)
-    raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err(), held)
-    shown = spelled(args)
+    raw = Raw(argv, spelled(args, shell), code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err(), held)
     if timeout is not None and ttw__native_fs_proc_state() == 1:
-        raise TimeoutExpired(raw.argv.copy(), timeout, decoded(raw.out), decoded(raw.err), ttw__shown=shown)
+        raise TimeoutExpired(raw.argv.copy(), timeout, decoded(raw.out), decoded(raw.err), ttw__shown=raw.shown)
     if check and code != 0:
-        raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), ttw__shown=shown)
+        out, err = texts_of(raw, errors)
+        raise CalledProcessError(code, raw.argv.copy(), out, err, ttw__shown=raw.shown)
     return raw
 
 
@@ -268,10 +284,10 @@ def given(stream: int | None) -> int:
 
 
 class Started:
-    def __init__(self, argv: own[list[str]], shown: str, tupled: bool, pid: int) -> None:
+    def __init__(self, argv: own[list[str]], shown: str, text: bool, pid: int) -> None:
         self.argv: list[str] = argv
         self.shown: str = shown
-        self.tupled: bool = tupled
+        self.text: bool = text
         self.pid: int = pid
 
 
@@ -298,7 +314,7 @@ def launched(
         given(stdout),
         given(stderr),
     )
-    return Started(argv, spelled(args), isinstance(args, tuple), pid)
+    return Started(argv, spelled(args, shell), isinstance(args, str), pid)
 
 
 class Stream(Protocol):
@@ -322,7 +338,7 @@ class Child(Generic[S]):
         self.pid: int = started.pid
         self.ttw__argv: list[str] = started.argv
         self.ttw__shown: str = started.shown
-        self.ttw__tupled: bool = started.tupled
+        self.ttw__text: bool = started.text
         self.stdin: S | None = stdin
         self.stdout: S | None = stdout
         self.stderr: S | None = stderr
@@ -338,18 +354,12 @@ class Child(Generic[S]):
 
     @property
     def args(self) -> str | list[str]:
-        if self.ttw__shown != "" and not self.ttw__tupled:
+        if self.ttw__text:
             return self.ttw__shown
         return self.ttw__argv.copy()
 
     def __repr__(self) -> str:
-        shown = (
-            self.ttw__shown
-            if self.ttw__tupled
-            else repr(self.ttw__shown)
-            if self.ttw__shown != ""
-            else repr(self.ttw__argv)
-        )
+        shown = repr_command(self.ttw__argv, self.ttw__shown, self.ttw__text)
         text = f"<Popen: returncode: {self.returncode} args: {shown}>"
         return text if len(text) <= 80 else text[:76] + "...>"
 
@@ -582,8 +592,10 @@ def run(
     env: dict[str, str] | None = None,
 ) -> CompletedProcess[bytes]:
     raw = execute(args, stdin, input, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    tupled = isinstance(args, tuple)
-    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, ttw__tupled=tupled, ttw__held=raw.held)
+    single = isinstance(args, str)
+    return CompletedProcess(
+        raw.argv, raw.code, raw.out, raw.err, ttw__shown=raw.shown, ttw__single=single, ttw__held=raw.held
+    )
 
 
 def run_text(
@@ -604,10 +616,10 @@ def run_text(
     errors: str = "strict",
 ) -> CompletedProcess[str]:
     data = None if input is None else input.encode("utf-8")
-    raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
+    raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env, errors)
     out, err = as_text(raw.out, errors), as_text(raw.err, errors)
-    tupled = isinstance(args, tuple)
-    return CompletedProcess(raw.argv, raw.code, out, err, ttw__tupled=tupled, ttw__held=raw.held)
+    single = isinstance(args, str)
+    return CompletedProcess(raw.argv, raw.code, out, err, ttw__shown=raw.shown, ttw__single=single, ttw__held=raw.held)
 
 
 def check_output(
@@ -639,7 +651,8 @@ def check_output_text(
     errors: str = "strict",
 ) -> str:
     data = None if input is None else input.encode("utf-8")
-    return as_text(execute(args, stdin, data, PIPE, stderr, False, shell, cwd, timeout, True, env).out, errors)
+    raw = execute(args, stdin, data, PIPE, stderr, False, shell, cwd, timeout, True, env, errors)
+    return as_text(raw.out, errors)
 
 
 def call(
