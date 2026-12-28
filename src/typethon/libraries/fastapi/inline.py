@@ -12,9 +12,9 @@ from typethon.syntax.contracts import INOUT, contract_of
 from typethon.syntax.flow import first_return
 from typethon.syntax.made_names import made_name
 from typethon.syntax.names import rebound_name
-from typethon.syntax.scopes import ScopeMap, bound_names, rename_keywords, second_copy
+from typethon.syntax.scopes import ScopeMap, bound_names, global_names, rename_keywords, second_copy
 from typethon.syntax.statements import replaced_in
-from typethon.syntax.walk import copied, own_nodes
+from typethon.syntax.walk import copied, own_nodes, walk
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
 SHARED = tuple(f"{V}{name}" for name in ("request", "sub", "tasks", "ws"))
@@ -67,7 +67,7 @@ def lent_names(node: Function, values: dict[str, str]) -> dict[str, str]:
 
 
 def names_given(node: Function, scope: str, values: dict[str, str]) -> dict[str, str]:
-    return {name: f"{scope}_{name}" for name in bound_names(node)} | lent_names(node, values)
+    return {name: f"{scope}_{name}" for name in bound_names(node) - global_names(walk(node))} | lent_names(node, values)
 
 
 def yielded_name(node: Function, scope: str, values: dict[str, str]) -> str | None:

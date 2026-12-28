@@ -1,0 +1,4 @@
+[
+  {"method": "GET", "path": "/count"},
+  {"method": "GET", "path": "/count"}
+]
