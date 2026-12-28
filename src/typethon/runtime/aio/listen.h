@@ -238,7 +238,7 @@ static void tt_server_check(tt_sync *h, int line) { tt_fault_raise(&tt_server_of
 static void tt_server_close(tt_sync *h, int line) { tt_server_shut(tt_server_of(h)); }
 
 static void tt_server_dismiss(tt_sync *h, int line) {
-    for (tt_wire *w = tt_wires; w; w = w->next) {
+    TT_EACH_WIRE(w) {
         if (w->server == h->obj) tt_wire_shut(w);
     }
 }

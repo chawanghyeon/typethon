@@ -60,8 +60,16 @@ static void tt_children_signal(bool on) {
 }
 #endif
 
+static void tt_child_unfed(void) {
+    TT_EACH_WIRE(w) {
+        struct pollfd now = {.fd = w->fd, .events = POLLIN};
+        if (!w->reads && poll(&now, 1, 0) > 0) tt_wire_deserted(w, &w->reader);
+    }
+}
+
 static void tt_child_finish(tt_child *c, int status) {
     tt_child_unfollow(c);
+    tt_child_unfed();
     c->done = true;
     c->code = tt_proc_code(status);
     if (c->prev) c->prev->next = c->next;

@@ -56,6 +56,8 @@ struct tt_wire {
 
 static TT_THREAD tt_wire *tt_wires;
 
+#define TT_EACH_WIRE(w) for (tt_wire *w = tt_wires; w; w = w->next)
+
 static bool tt_would_block(int code) { return code == EAGAIN || code == EWOULDBLOCK || code == EINTR; }
 
 static int64_t tt_stock_len(tt_stock *s) { return s->len - s->at; }
@@ -100,7 +102,8 @@ static void tt_fault_errno(tt_fault *f, int code) {
 }
 
 static void tt_fault_raise(tt_fault *f, int line) {
-    if (f->set) tt_raise_str(f->kind, tt_str_view(f->text.ptr, (int64_t)f->text.len), line);
+    if (f->set && f->text.len == 0) tt_raise_empty(f->kind, line);
+    else if (f->set) tt_raise_str(f->kind, tt_str_view(f->text.ptr, (int64_t)f->text.len), line);
 }
 
 static tt_task tt_alarm(bool (*poll)(void *, tt_task *), void *frame) {
@@ -202,7 +205,7 @@ static void tt_wire_soon(tt_wire *w) {
 static void tt_wire_shut(tt_wire *w) {
     if (w->closing) return;
     w->closing = true;
-    tt_wire_deafen(w, false);
+    if (w->reads || !w->flushing) tt_wire_deafen(w, false);
     if (!w->flushing) tt_wire_soon(w);
 }
 
@@ -222,6 +225,16 @@ static void tt_wire_fail(tt_wire *w, int code) {
     if (w->gone) return;
     tt_fault_errno(&w->fault, code);
     tt_wire_sever(w);
+}
+
+static bool tt_wire_deserted(void *frame, tt_task *self) {
+    tt_wire *w = frame;
+    if (w->flushing) {
+        tt_fault_set(&w->fault, TT_BROKEN_PIPE_ERROR, "", 0);
+        tt_wire_sever(w);
+    }
+    tt_wire_shut(w);
+    return true;
 }
 
 static void tt_wire_arm(tt_wire *w, bool write) {
@@ -340,7 +353,8 @@ static void tt_wire_open(tt_wire *w, int fd, bool reads, bool writes) {
     w->next = tt_wires;
     if (tt_wires) tt_wires->prev = w;
     tt_wires = w;
-    if (reads) tt_wire_arm(w, false);
+    if (!reads) w->reader = tt_alarm(tt_wire_deserted, w);
+    tt_wire_arm(w, false);
 }
 
 static void tt_wire_named(tt_wire *w, int fd) {
