@@ -78,6 +78,13 @@ class Segment:
     absent: bool = False
     filled: bool = False
 
+    def late(self) -> bool:
+        return self.seen is not None and "_argp_" in self.default
+
+    def unused(self) -> str:
+        test = f"run.seen[{self.seen}] == 0"
+        return f"({test} or len(run.occ[{self.seen}][-1]) == 0)" if self.filled else test
+
     def given(self) -> str:
         later = [f"run.order[{self.seen}] > run.order[{e}]" for e in self.after]
         filled = [f"len(run.occ[{self.seen}][-1]) > 0"] if self.filled else []
@@ -105,8 +112,23 @@ class Dest:
         elif self.needed() and any(s.chain and s.default == "None" for s in self.segments):
             self.of_command, self.ann = self.ann, optional(self.ann)
 
+    def late(self) -> bool:
+        return any(s.late() for s in self.segments)
+
     def needed(self) -> bool:
-        return not self.ann.endswith("None") and any(s.default == "None" for s in self.segments)
+        return not self.ann.endswith("None") and (self.late() or any(s.default == "None" for s in self.segments))
+
+    def unset(self, segment: Segment) -> str:
+        below = [s for s in self.segments if s.parser != segment.parser and s.chain.startswith(segment.chain or "run")]
+        unseen = [s for s in self.segments if s.parser == segment.parser or (s in below and not s.starts)]
+        chains = [f"not ({s.chain})" for s in below if s.starts]
+        return " and ".join([*(s.unused() for s in unseen), *dict.fromkeys(chains)])
+
+    def left(self) -> bool:
+        return self.late() and not self.ann.endswith("None") and all(s.chain for s in self.segments)
+
+    def starts_set(self) -> bool:
+        return not self.mixed() and not self.late()
 
     def mixed(self) -> bool:
         return any(s.ann != self.ann for s in self.segments)
@@ -223,6 +245,7 @@ class Builder:
         self.chains: list[str] = []
         self.wrappers: dict[tuple[str, int], str] = {}
         self.made: dict[int, str] = {}
+        self.early: dict[tuple[int, int], str] = {}
         self.dispatch: dict[str, list[str]] = {}
         self.parents: dict[int, tuple[int, str, list[str]]] = {}
         self.known: dict[int, dict[str, Known]] = {}
@@ -458,10 +481,12 @@ class Builder:
     def written(self, a: argparse.Action, spec: TypeSpec, value: Written) -> str:
         if not value.text or spec.conv == CONV_STR:
             return f"({value.source})"
-        if not value.maybe:
-            return self.conversion(spec, f"({value.source})", a)
-        name = f"d{self.action_index[id(a)]}"
-        return f"(None if ({name} := {value.source}) is None else {self.conversion(spec, name, a)})"
+        name, idx = f"d{value.number}", self.action_index[id(a)]
+        self.early[(self.root_of[self.owner[idx]], value.number)] = value.source
+        checked = spec.conv in (CONV_INT, CONV_FLOAT)
+        text = f"_argp_checked(run, {self.owner[idx]}, {idx}, {name})" if checked else name
+        made = self.conversion(spec, text, a)
+        return f"(None if {name} is None else {made})" if value.maybe else made
 
     def string_value(self, a: argparse.Action, spec: TypeSpec, value: str) -> str:
         try:
@@ -734,18 +759,16 @@ class Builder:
             f"take `argparse.SUPPRESS` out and test `args.{name}` for None, or give every option of this name a value",
         )
 
-    def segment_lines(self, n: int, segment: Segment, first: bool) -> list[str]:
+    def segment_lines(self, n: int, dest: Dest, segment: Segment) -> list[str]:
         inner: list[str] = []
-        if segment.seen is None:
-            if not (first and not segment.chain):
-                inner.append(f"v{n} = {segment.value}")
-        else:
-            if segment.starts and not (first and not segment.chain):
-                inner.append(f"v{n} = {segment.default}")
+        begun = segment is dest.segments[0] and not segment.chain and dest.starts_set()
+        if segment.late() and segment.starts:
+            inner += [f"if {dest.unset(segment)}:", f"    v{n} = {segment.default}"]
+        elif segment.starts and not begun:
+            inner.append(f"v{n} = {segment.value if segment.seen is None else segment.default}")
+        if segment.seen is not None:
             inner += [f"if {segment.given()}:", f"    v{n} = {segment.value}"]
-        if segment.chain:
-            return [f"if {segment.chain}:", *indent(inner)]
-        return inner
+        return [f"if {segment.chain}:", *indent(inner)] if segment.chain else inner
 
     def build_source(self, root: int, namespace: str, dests: dict[str, Dest]) -> list[str]:
         held = [part for dest in dests.values() for part in [dest, *dest.others]]
@@ -753,12 +776,15 @@ class Builder:
         fields = [*((d.name, d.ann) for d in held), *((picked_field(d), "int") for d in picked)]
         lines = namespace_lines(namespace, list(dests.values()), fields)
         lines += ["", "", f"def _argp_build_{root}(run: inout[_argp_Run]) -> {namespace}:"]
+        lines += [f"    d{number} = {source}" for (at, number), source in self.early.items() if at == root]
         for n, dest in enumerate(held):
             ann = optional(dest.ann) if dest.needed() else dest.ann
-            lines.append(f"    v{n}: {ann} = {'None' if dest.mixed() else dest.segments[0].default}")
+            lines.append(f"    v{n}: {ann} = {dest.segments[0].default if dest.starts_set() else 'None'}")
         for n, dest in enumerate(held):
-            for k, segment in enumerate(dest.segments):
-                lines += indent(self.segment_lines(n, segment, k == 0 and not dest.mixed()))
+            for segment in dest.segments:
+                lines += indent(self.segment_lines(n, dest, segment))
+            if dest.left():
+                lines += [f"    if v{n} is None:", f"        v{n} = {dest.segments[0].default}"]
         given = [f"_argp_needed_{root}_{n}(v{n})" if d.needed() else f"v{n}" for n, d in enumerate(held)]
         lines += [f"    return {namespace}({', '.join([*given, *map(picked_value, picked)])})", ""]
         for n, dest in enumerate(held):

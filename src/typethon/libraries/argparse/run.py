@@ -415,6 +415,11 @@ def _argp_check(run: _argp_Run, parser: int, action: int, text: str, choose: boo
         _argp_arg_error(parser, action, "invalid choice: " + shown + " (choose from " + spec.choices_text + ")")
 
 
+def _argp_checked(run: _argp_Run, parser: int, action: int, text: str) -> str:
+    _argp_check(run, parser, action, text, False)
+    return text
+
+
 def _argp_validate(run: _argp_Run, parser: int, action: int, given: list[str]) -> None:
     nargs = _argp_actions[action].nargs
     for i in range(len(given)):
