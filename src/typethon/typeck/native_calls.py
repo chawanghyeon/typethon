@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, InternalError, error_at, help_only
@@ -199,6 +199,9 @@ class LibrarySite:
 
     def subclasses(self, name: str) -> tuple[str, ...]:
         return tuple(c.name for c in self.cx.classes.values() if c.base == name)
+
+    def for_each_held(self, base: str, e: ast.expr, check: Callable[[str], None]) -> None:
+        self.cx.held_checks[(base, e)] = check
 
     def library_class(self, name: str) -> str:
         made = self.cx.instances.get(name)

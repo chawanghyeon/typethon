@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Iterable
+from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -103,9 +104,26 @@ def plain_path(e: ast.expr) -> bool:
     return all(isinstance(n, ast.Name | ast.Attribute | ast.Load) for n in walk(e))
 
 
-def owner_of(site: Site, first: ast.expr) -> str | None:
+def one_answer(site: Site, owner: str, heir: str, name: str) -> bool:
+    held, others = site.dataclass_fields(owner), site.dataclass_fields(heir)
+    if name == "is_dataclass":
+        return held is not None or others is None
+    return held is None or (name != "replace" and (others is None or list(others) == list(held)))
+
+
+def check_heir(site: Site, first: ast.expr, name: str, owner: str, heir: str) -> None:
+    if heir == owner or one_answer(site, owner, heir, name):
+        return
+    message = f"`{name}` goes by the class of the object, and this `{owner}` may be a `{heir}`"
+    advice = f"call it in a method of `{owner}`, as `{name}(self)`, where `self` has the class of the object"
+    raise error_at(first, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
+
+
+def owner_of(site: Site, first: ast.expr, name: str) -> str | None:
     named = site.named_class(first)
     t = site.expr(first, None, Mode.READ) if named is None else None
+    if isinstance(t, DynT):
+        site.for_each_held(t.name, first, partial(check_heir, site, first, name, t.name))
     return t.name if isinstance(t, ClassT | DynT) else named
 
 
@@ -116,7 +134,7 @@ def one_object(e: ast.Call, name: str) -> None:
 
 def owner_class(site: Site, e: ast.Call, name: str) -> str:
     one_object(e, name)
-    owner = owner_of(site, e.args[0])
+    owner = owner_of(site, e.args[0], name)
     if owner is None or site.dataclass_fields(owner) is None:
         raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes an object of a dataclass")
     return owner
@@ -124,7 +142,7 @@ def owner_class(site: Site, e: ast.Call, name: str) -> str:
 
 def is_dataclass(site: Site, e: ast.Call, expected: Type | None) -> Type:
     one_object(e, "is_dataclass")
-    owner = owner_of(site, e.args[0])
+    owner = owner_of(site, e.args[0], "is_dataclass")
     known = owner is not None and site.dataclass_fields(owner) is not None
     return site.call_instead(e, YES if known else NO, [], [])
 

@@ -367,6 +367,13 @@ def check_named_methods(cx: FnCtxt) -> None:
             )
 
 
+def check_held(cx: FnCtxt) -> None:
+    for (base, _), check in cx.held_checks.items():
+        with cx.errors.within():
+            for name in sorted(conforming(cx, base)):
+                check(name)
+
+
 def check_dispatch(cx: FnCtxt) -> None:
     held = holders(cx)
     for (base, cls), node in cx.downcasts.items():
@@ -386,4 +393,5 @@ def check_dispatch(cx: FnCtxt) -> None:
                 )
                 raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,))
     check_shown(cx)
+    check_held(cx)
     check_named_methods(cx)

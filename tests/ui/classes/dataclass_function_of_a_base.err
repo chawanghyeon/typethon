@@ -1,0 +1,22 @@
+error[invalid-argument-type]: `fields` goes by the class of the object, and this `Shape` may be a `Circle`
+  --> dataclass_function_of_a_base.py:15:36
+   |
+15 |     return [f.name for f in fields(shape)]
+   |                                    ^^^^^
+   = help: call it in a method of `Shape`, as `fields(self)`, where `self` has the class of the object
+
+error[invalid-argument-type]: `replace` goes by the class of the object, and this `Shape` may be a `Circle`
+  --> dataclass_function_of_a_base.py:19:25
+   |
+19 |     return repr(replace(shape, name="new"))
+   |                         ^^^^^
+   = help: call it in a method of `Shape`, as `replace(self)`, where `self` has the class of the object
+
+error[invalid-argument-type]: `astuple` goes by the class of the object, and this `Shape` may be a `Circle`
+  --> dataclass_function_of_a_base.py:23:24
+   |
+23 |     return str(astuple(shape))
+   |                        ^^^^^
+   = help: call it in a method of `Shape`, as `astuple(self)`, where `self` has the class of the object
+
+3 errors
