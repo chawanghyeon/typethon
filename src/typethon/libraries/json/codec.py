@@ -567,10 +567,19 @@ class Codec:
             steps.append(f"tt_v_strip({held})" if f.type == STR else f"(!{target}.has || tt_v_strip({held}))")
         if f.checks.limited:
             steps.append(f"{checker(f.type, f.checks)}(&{target}, v, e, {at})")
-        stages = self.stages_of(model, f)
-        after = () if stages is None else stages.after
-        steps += [f"{hook}(&{target}, e, {at}, in[{stage}], &r, got)" for hook, stage in after]
-        return steps + hooked(self.field_hooks)
+        return [*steps, *self.after_steps(model, f, target, at), *hooked(self.field_hooks)]
+
+    def after_steps(self, model: Model, f: ModelField, target: str, at: str) -> list[str]:
+        stages = self.stages_of(model, f) or Stages()
+        steps: list[str] = []
+        for step, stage in stages.after:
+            given = f"in[{stage}]" if stages.before else "v"
+            if isinstance(step, str):
+                steps.append(f"{step}(&{target}, e, {at}, {given}, &r, got)")
+            else:
+                self.require(f.type, step)
+                steps.append(f"{checker(f.type, step)}(&{target}, {given}, e, {at})")
+        return steps
 
     def checks(self, model: Model, f: ModelField, target: str, ok: str, at: str = "&at") -> str:
         steps = self.field_steps(model, f, target, at)
@@ -602,7 +611,7 @@ class Codec:
         seen += f"used[{i}] = at.name; " if model.extra != "ignore" else ""
         absent = f"{default} got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
         taken, stages = f"{call} {steps}", self.stages_of(model, f)
-        if stages is not None:
+        if stages is not None and stages.before:
             objects = str(not json_native(f.type)).lower()
             wiped = f"{dropped(f.type, f'&{target}')} memset(&{target}, 0, sizeof {target}); got[{i}] = false;"
             steps = f"{wiped} {staged(stages.before, taken, '&at', objects)}"
@@ -660,7 +669,7 @@ class Codec:
         steps = self.checks(model, f, held, "ok", "loc")
         taken = moded(f.type, "tt_bytes_val", model.val_json_bytes, f"ok = {reader(f.type)}(v, &{held}, e, loc);")
         checked, stages = f"{taken} {steps}", self.stages_of(model, f)
-        if stages is not None:
+        if stages is not None and stages.before:
             checked = staged(stages.before, checked, "loc", "e->objects")
         read = (
             f"{ctype(t)} r = {{0}}; tt_json *v = node; const bool got[1] = {{false}}; (void)got; bool ok = false; "
@@ -947,10 +956,12 @@ class Codec:
         if t in (INT, FLOAT):
             numbers = ("true", "*v", "0") if t == INT else ("false", "0", "*v")
             return f"{decl} return tt_v_check_number(&c, {', '.join(numbers)}, node, e, loc);"
-        if t == STR:
+        if t == STR and c.later and c.pattern is not None:
+            return f"{decl} tt_json held = tt_v_text_node(v); return tt_v_check_pattern(&c, v, &held, e, loc);"
+        if t == STR and not c.later:
             return f"{decl} return tt_v_check_str(&c, v, node, e, loc);"
-        count, what = SIZES[type(t)]
-        return f'{decl} return tt_v_check_items(&c, {count}, "{what}", node, e, loc);'
+        count, what = SIZES.get(type(t), ("v->chars", ""))
+        return f'{decl} return tt_v_check_items(&c, {count}, "{"Value" if c.later else what}", node, e, loc);'
 
 
 def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[Part]:

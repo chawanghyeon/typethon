@@ -23,10 +23,12 @@ from typethon.libraries.pydantic.fields import (
     ModelDecl,
     Validator,
     after_validators,
+    checked_later,
     checks_default,
     core_of,
     decimal_text,
     kind_of,
+    later_in,
     raw_validators,
     served_by,
     stage_of,
@@ -142,6 +144,7 @@ def plural(count: int | float) -> str:
 
 def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     value, checks = f"self.{f.name}", []
+    what = "Value" if f.later else SIZED.get(kind, "")
     for key, operator, words, error in (
         ("min_length", "<", "least", "too_short"),
         ("max_length", ">", "most", "too_long"),
@@ -149,12 +152,12 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
         if key not in f.limits:
             continue
         limit = f.limits[key]
-        if kind == "str":
+        if kind == "str" and not f.later:
             message = repr(f"String should have at {words} {limit} character{plural(limit)}")
             checks.append((f"len({value}) {operator} {limit!r}", f"string_{error}", message))
         else:
-            head = f"{SIZED[kind]} should have at {words} {limit} item{plural(limit)} after validation, not "
-            stops_early = kind in ("set", "dict") and key == "max_length"
+            head = f"{what} should have at {words} {limit} item{plural(limit)} after validation, not "
+            stops_early = kind in ("set", "dict") and key == "max_length" and not f.later
             message = repr(head + "more") if stops_early else f"{head!r} + str(len({value}))"
             checks.append((f"len({value}) {operator} {limit!r}", error, message))
     return checks
@@ -238,7 +241,7 @@ def pattern_checks(f: FieldDecl, core: ast.expr) -> list[tuple[str, str, str]]:
 
 def number_patterns(decls: Iterable[ModelDecl], errors: Diagnostics) -> list[Regex]:
     found: dict[str, Regex] = {}
-    for f in [f for decl in decls for f in decl.fields]:
+    for f in [held for decl in decls for own in decl.fields for held in (own, *later_in(own))]:
         with errors.within():
             if f.pattern is not None:
                 found[f.pattern] = found.get(f.pattern) or compile_regex(f.pattern, f.node)
@@ -337,6 +340,15 @@ def validator_lines(assigned: str, f: FieldDecl, mark: str, shown: str) -> list[
     return lines
 
 
+def after_lines(decl: ModelDecl, v: Validator, f: FieldDecl, mark: str, shown: str) -> list[str]:
+    if v.later is None:
+        return validator_lines(validated_field(decl.name, v, f), f, mark, shown)
+    if v.later.pattern is None:
+        return unless_failed(mark, chain_lines(checked_later(f, v.later), shown))
+    held = checked_later(replace(f, given=None), v.later)
+    return unless_failed(mark, chain_lines(held, f"repr(self.{f.name})"))
+
+
 def wants_strip(decl: ModelDecl, f: FieldDecl) -> bool:
     return decl.config.str_strip_whitespace or f.strip
 
@@ -412,7 +424,7 @@ def raw_lines(decl: ModelDecl, f: FieldDecl, index: int, source: str) -> list[st
         lines += unless_failed(mark, checks)
     for v in after_validators(decl, f.name):
         k = stage_of(decl, f.name, v)
-        lines += validator_lines(validated_field(decl.name, v, f), inputs[k], mark, shown[k])
+        lines += after_lines(decl, v, inputs[k], mark, shown[k])
     return lines
 
 
@@ -447,7 +459,7 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     if checks:
         checked += unless_failed(mark, checks) if before else checks
     for v in after:
-        checked += validator_lines(validated_field(decl.name, v, f), f, mark, raw)
+        checked += after_lines(decl, v, f, mark, raw)
     if not checked:
         return []
     return [*lines, *([f"{mark} = len(_errors)"] if mine or ordered else []), *checked]

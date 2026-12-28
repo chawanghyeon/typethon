@@ -22,6 +22,14 @@ from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
 LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
+LATER_KEYS = (
+    ("gt", "ge", "lt", "le"),
+    ("multiple_of",),
+    ("min_length", "max_length"),
+    ("strip_whitespace",),
+    ("pattern",),
+    DIGIT_KEYS,
+)
 FIELD_KEYS = {
     "default",
     "default_factory",
@@ -118,6 +126,15 @@ V1, ALWAYS = "pydantic_v1", "pydantic_always"
 
 
 @dataclass
+class Later:
+    node: ast.expr
+    limits: dict[str, int | float]
+    pattern: str | None
+    strip: bool
+    pattern_at: int = 0
+
+
+@dataclass
 class FieldDecl:
     name: str
     annotation: ast.expr
@@ -140,13 +157,14 @@ class FieldDecl:
     choices: tuple[str, ...] = ()
     schema_extra: dict[str, object] = field(default_factory=dict)
     shown: bool = True
-    hooks: list[ast.Call] = field(default_factory=list)
+    hooks: list[ast.Call | Later] = field(default_factory=list)
     config_limits: dict[str, int] = field(default_factory=dict)
     written: ast.expr | None = None
     pattern_at: int = 0
     keyed: bool = False
     detailed: bool = False
     given: str | None = None
+    later: bool = False
     validate_default: bool | None = None
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
@@ -195,6 +213,7 @@ class Validator:
     named: bool = False
     raw: bool = False
     wrapper: ast.FunctionDef | None = None
+    later: Later | None = None
 
 
 @dataclass
@@ -453,24 +472,40 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
     return decl
 
 
+def later_limits(node: ast.expr, values: dict[str, ast.expr]) -> list[Later]:
+    found = [{key: values.pop(key) for key in keys if key in values} for keys in LATER_KEYS]
+    return [
+        Later(node, limit_settings(held), text_setting(held, "pattern"), flag_setting(held, "strip_whitespace"))
+        for held in found
+        if held
+    ]
+
+
+def metadata_settings(meta: ast.expr) -> dict[str, ast.expr]:
+    call = field_call(meta)
+    if call is not None:
+        return field_settings(call)
+    if isinstance(meta, ast.Call) and named(meta.func, ("StringConstraints",)):
+        return string_settings(meta)
+    held = "`Field(...)`, `StringConstraints`, `AfterValidator`, `BeforeValidator` and `PlainSerializer`"
+    raise error_at(meta, Code.UNSUPPORTED_SYNTAX, f"`Annotated[...]` of a model field holds {held}")
+
+
 def parse_field(item: ast.AnnAssign) -> FieldDecl:
     assert isinstance(item.target, ast.Name)
     annotation, metadata = annotated_parts(item.annotation)
     annotation, limits = expand(annotation)
     values: dict[str, ast.expr] = {}
-    hooks: list[ast.Call] = []
+    hooks: list[ast.Call | Later] = []
+    changed = False
     for meta in metadata:
-        call = field_call(meta)
         if isinstance(meta, ast.Call) and named(meta.func, HOOK_NAMES):
             hooks.append(meta)
-        elif isinstance(meta, ast.Call) and named(meta.func, ("StringConstraints",)):
-            values = joined(values, string_settings(meta))
-        elif call is None:
-            held = "`Field(...)`, `StringConstraints`, `AfterValidator`, `BeforeValidator` and `PlainSerializer`"
-            message = f"`Annotated[...]` of a model field holds {held}"
-            raise error_at(meta, Code.UNSUPPORTED_SYNTAX, message)
-        else:
-            values |= field_settings(call)
+            changed = changed or not named(meta.func, ("PlainSerializer",))
+            continue
+        found = metadata_settings(meta)
+        hooks += later_limits(meta, found) if changed else []
+        values = joined(values, found) if field_call(meta) is None else values | found
     call = field_call(item.value)
     if call is not None:
         values |= field_settings(call)
@@ -497,6 +532,21 @@ def parse_private(item: ast.AnnAssign) -> FieldDecl:
         message = "a private attribute has a default, as `_count: int = 0`, because pydantic leaves it unset"
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, message)
     return build_field(field_name(item), item.annotation, item, values)
+
+
+def checked_later(f: FieldDecl, later: Later) -> FieldDecl:
+    held = replace(f, limits=later.limits, pattern=later.pattern, pattern_at=later.pattern_at)
+    return replace(held, config_limits={}, discriminator=None, later=True)
+
+
+def with_later(f: FieldDecl) -> FieldDecl:
+    for later in later_in(f):
+        f = replace(f, limits={**f.limits, **later.limits}, pattern=later.pattern or f.pattern)
+    return f
+
+
+def later_in(f: FieldDecl) -> list[Later]:
+    return [hook for hook in f.hooks if isinstance(hook, Later)]
 
 
 def validators_of(decl: ModelDecl, target: str, mode: str) -> list[Validator]:

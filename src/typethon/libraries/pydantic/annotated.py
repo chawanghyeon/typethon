@@ -8,6 +8,7 @@ from typethon.libraries.pydantic.fields import (
     UNCHANGING,
     Config,
     FieldDecl,
+    Later,
     SerializerDecl,
     Validator,
     core_of,
@@ -216,14 +217,23 @@ def serializer_hook(f: FieldDecl, call: ast.Call, target: Target, index: int, ho
     hooks.serializers.append(SerializerDecl(node.name, f.name, json_only, node, True, written_default(f, target)))
 
 
-def case_hook(f: FieldDecl, change: str, hooks: Hooks) -> None:
+def text_hook(f: FieldDecl, name: str, change: str, hooks: Hooks) -> None:
     shown = tree_text(f.annotation)
-    head = f"def {HOOK}case_{f.name}(cls, {VALUE}: {shown}) -> {shown}:"
+    head = f"def {name}(cls, {VALUE}: {shown}) -> {shown}:"
     node = forwarding(f, head, parsed_expression(f"{VALUE}.{change}()", f.node), hooks)
     if core_of(f.annotation)[1]:
         node.body.insert(0, parsed(f"if {VALUE} is None:\n    return None", f.node, ast.If))
     classmethod_of(f, node)
     hooks.validators.append(Validator(node.name, (f.name,), "after", node))
+
+
+def later_hook(f: FieldDecl, later: Later, index: int, hooks: Hooks) -> None:
+    name = f"{HOOK}later_{f.name}_{index}"
+    if later.strip and kind_of(core_of(f.annotation)[0]) == "str":
+        text_hook(f, name, "strip", hooks)
+    elif later.limits or later.pattern is not None:
+        node = parsed(f"def {name}(cls) -> None:\n    pass", f.node, ast.FunctionDef)
+        hooks.validators.append(Validator(name, (f.name,), "after", node, later=later))
 
 
 def text_settings(f: FieldDecl, config: Config, hooks: Hooks) -> None:
@@ -239,7 +249,7 @@ def text_settings(f: FieldDecl, config: Config, hooks: Hooks) -> None:
     if lower and upper:
         raise error_at(f.node, Code.INVALID_CLASS_DEFINITION, "`str_to_lower` and `str_to_upper` change the same text")
     if lower or upper:
-        case_hook(f, "lower" if lower else "upper", hooks)
+        text_hook(f, f"{HOOK}case_{f.name}", "lower" if lower else "upper", hooks)
     f.config_limits = {k: v for k, v in (("min_length", least), ("max_length", most)) if v is not None}
 
 
@@ -255,6 +265,9 @@ def annotated_hooks(fields: list[FieldDecl], functions: Mapping[str, ast.Functio
     for f in fields:
         text_settings(f, config, hooks)
         for index, call in enumerate(f.hooks):
+            if isinstance(call, Later):
+                later_hook(f, call, index, hooks)
+                continue
             target = target_of(call, functions)
             if hook_name(call) == "PlainSerializer":
                 serializer_hook(f, call, target, index, hooks)

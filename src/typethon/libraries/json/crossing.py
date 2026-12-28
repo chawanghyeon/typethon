@@ -37,10 +37,11 @@ class Constraints:
     decimal_places: int | None = None
     discriminator: str | None = None
     order: tuple[str, ...] = ()
+    later: bool = False
 
     @property
     def limited(self) -> bool:
-        return replace(self, discriminator=None, order=()) != Constraints()
+        return replace(self, discriminator=None, order=(), later=False) != Constraints()
 
     def rank(self, member: Type) -> int:
         text = show(member)
@@ -161,9 +162,14 @@ class Model:
     str_min_length: int | None = None
     str_max_length: int | None = None
     raw_validators: dict[str, list[str]] = field(default_factory=dict)
-    after_stages: dict[str, list[int]] = field(default_factory=dict)
+    after_steps: dict[str, list[tuple[str | Constraints, int]]] = field(default_factory=dict)
     before_models: list[str] = field(default_factory=list)
     typed: bool = False
+
+    @property
+    def staged(self) -> list[str]:
+        later = [n for n, steps in self.after_steps.items() if any(isinstance(step, Constraints) for step, _ in steps)]
+        return list(dict.fromkeys([*self.raw_validators, *later]))
 
     def accepted_keys(self, info: ModelField) -> list[str]:
         keys = list(info.choices) or [info.key]

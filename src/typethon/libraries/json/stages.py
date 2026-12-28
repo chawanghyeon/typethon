@@ -1,12 +1,14 @@
 from dataclasses import dataclass
 
+from typethon.libraries.json.crossing import Constraints
+
 OWNER = ", &r, got"
 
 
 @dataclass(frozen=True)
 class Stages:
     before: tuple[str, ...] = ()
-    after: tuple[tuple[str, int], ...] = ()
+    after: tuple[tuple[str | Constraints, int], ...] = ()
 
 
 def staged(hooks: tuple[str, ...], body: str, at: str, objects: str, owner: str = OWNER) -> str:

@@ -35,10 +35,13 @@ from typethon.libraries.pydantic.fields import (
     SerializerDecl,
     Validator,
     after_validators,
+    checked_later,
     checks_default,
+    later_in,
     raw_validators,
     stage_of,
     typed_validators,
+    with_later,
 )
 from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
@@ -78,6 +81,7 @@ def constraints_of(f: FieldDecl) -> Constraints:
         length_limit(f, "decimal_places"),
         f.discriminator,
         written_members(f.annotation) if f.discriminator else (),
+        f.later,
     )
 
 
@@ -89,7 +93,7 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         f.alias,
         f.default,
         f.default_factory,
-        constraints_of(f),
+        constraints_of(with_later(f)),
         f.title,
         f.description,
         f.examples,
@@ -100,7 +104,7 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
         strip=f.strip,
         choices=f.choices,
         schema_extra=f.schema_extra,
-        enforced=constraints_of(effective(f)) if f.config_limits else None,
+        enforced=constraints_of(effective(f)) if f.config_limits or later_in(f) else None,
         written=f.written,
     )
 
@@ -114,12 +118,15 @@ def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
 def validator_names(
     decl: ModelDecl, owner: str, chosen: Callable[[ModelDecl, str], list[Validator]]
 ) -> dict[str, list[str]]:
-    found = {f.name: chosen(decl, f.name) for f in decl.fields}
+    found = {f.name: [v for v in chosen(decl, f.name) if v.later is None] for f in decl.fields}
     return {name: [f"{owner}.{v.name}" for v in called] for name, called in found.items() if called}
 
 
-def after_stages(decl: ModelDecl) -> dict[str, list[int]]:
-    return {f.name: [stage_of(decl, f.name, v) for v in after_validators(decl, f.name)] for f in decl.fields}
+def after_steps(decl: ModelDecl, owner: str, f: FieldDecl) -> list[tuple[str | Constraints, int]]:
+    def step(v: Validator) -> str | Constraints:
+        return f"{owner}.{v.name}" if v.later is None else constraints_of(checked_later(f, v.later))
+
+    return [(step(v), stage_of(decl, f.name, v)) for v in after_validators(decl, f.name)]
 
 
 def serialization(prog: Program, func: str, written: SerializerDecl) -> Serialization:
@@ -164,7 +171,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         str_min_length=config.str_min_length,
         str_max_length=config.str_max_length,
         raw_validators=validator_names(decl, name, raw_validators),
-        after_stages=after_stages(decl),
+        after_steps={f.name: after_steps(decl, name, f) for f in decl.fields},
         before_models=[f"{name}.{made}" for made in reversed(before_names(decl))],
     )
 

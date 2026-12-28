@@ -144,8 +144,9 @@ def bound_context(f: FieldDecl, key: str, kind: str) -> str:
 
 
 def size_context(f: FieldDecl, key: str, kind: str) -> str:
-    head = json.dumps({"field_type": SIZED[kind], key: f.limits[key]}).removesuffix("}") + ', "actual_length": '
-    if kind in ("set", "dict") and key == "max_length":
+    what = "Value" if f.later else SIZED[kind]
+    head = json.dumps({"field_type": what, key: f.limits[key]}).removesuffix("}") + ', "actual_length": '
+    if kind in ("set", "dict") and key == "max_length" and not f.later:
         return repr(head + "null}")
     return f"{head!r} + str(len(self.{f.name})) + '}}'"
 

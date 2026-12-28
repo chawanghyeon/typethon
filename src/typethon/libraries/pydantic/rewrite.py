@@ -592,7 +592,7 @@ def declare(
     methods.validators = [*hooks.validators, *methods.validators]
     methods.serializers += hooks.serializers
     node.body += [*hooks.methods, *(v.wrapper for v in methods.validators if v.wrapper is not None)]
-    own = {m.name for m in body.methods}
+    own = {m.name for m in body.methods} | replaced_hooks(parent, own_fields)
     if root and (methods.serializers or methods.whole):
         message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
         raise error_at((methods.serializers or methods.whole)[0].node, Code.INVALID_CLASS_DEFINITION, message)
@@ -609,6 +609,15 @@ def declare(
     check_order(decl)
     check_before_models(decl)
     return decl
+
+
+def replaced_hooks(parent: ModelDecl | None, fields: list[FieldDecl]) -> set[str]:
+    if parent is None:
+        return set()
+    hooks = [(v.node.name, v.fields[0]) for v in parent.validators if v.node.name.startswith(HOOK)]
+    hooks += [(s.name, s.field) for s in parent.serializers.values() if s.name.startswith(HOOK)]
+    changed = {f.name for f in fields}
+    return {name for name, held in hooks if held in changed}
 
 
 def in_v1_order(found: list[ast.FunctionDef]) -> list[ast.FunctionDef]:

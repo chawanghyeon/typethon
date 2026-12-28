@@ -10,6 +10,7 @@ from typethon.libraries.json.crossing import (
     INFO_FIELD,
     INFO_HELD,
     INFO_KNOWN,
+    Constraints,
     Crossing,
     JsonUse,
     Model,
@@ -111,7 +112,7 @@ def hooked(emitted: Emitted, models: dict[str, Model], kind: str, defs: list[str
     for name, model in models.items():
         found = model.before_validators if kind == "before" else model.field_validators
         for field, names in found.items():
-            if kind == "after" and field in model.raw_validators:
+            if kind == "after" and field in model.staged:
                 continue
             table[name, field] = f"tt_model_{kind}_{mangle(ClassT(name))}_{field}"
             defs.append(field_hook(emitted, model, field, names, table[name, field]))
@@ -143,12 +144,12 @@ def raw_hooks(emitted: Emitted, model: Model, field: str, names: list[str], defs
 
 def field_stages(emitted: Emitted, model: Model, field: str, defs: list[str]) -> Stages:
     head = f"tt_model_after_{mangle(ClassT(model.name))}_{field}"
-    after: list[tuple[str, int]] = []
-    names, stages = model.field_validators.get(field, []), model.after_stages.get(field, [])
-    for k, (name, stage) in enumerate(zip(names, stages, strict=True)):
-        defs.append(field_hook(emitted, model, field, [name], f"{head}_{k}"))
-        after.append((f"{head}_{k}", stage))
-    return Stages(raw_hooks(emitted, model, field, model.raw_validators[field], defs), tuple(after))
+    after: list[tuple[str | Constraints, int]] = []
+    for k, (step, stage) in enumerate(model.after_steps.get(field, [])):
+        if isinstance(step, str):
+            defs.append(field_hook(emitted, model, field, [step], f"{head}_{k}"))
+        after.append((f"{head}_{k}" if isinstance(step, str) else step, stage))
+    return Stages(raw_hooks(emitted, model, field, model.raw_validators.get(field, []), defs), tuple(after))
 
 
 def hooks(emitted: Emitted, models: dict[str, Model]) -> tuple[Options, list[str]]:
@@ -162,7 +163,7 @@ def hooks(emitted: Emitted, models: dict[str, Model]) -> tuple[Options, list[str
         before_hooks=hooked(emitted, models, "before", defs),
         computed={(name, c.name): c_function(c.func) for name, m in models.items() for c in m.computed},
         model_hooks=checks,
-        stages={(n, f): field_stages(emitted, m, f, defs) for n, m in models.items() for f in m.raw_validators},
+        stages={(n, f): field_stages(emitted, m, f, defs) for n, m in models.items() for f in m.staged},
         model_stages={n: raw_hooks(emitted, m, "", m.before_models, defs) for n, m in befores.items()},
     )
     return options, [*defs, *(model_hook(emitted, checks[name], models[name]) for name in checks)]
