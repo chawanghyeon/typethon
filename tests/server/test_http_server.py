@@ -38,6 +38,8 @@ API = [
     b"GET\r\n\r\n",
     b"GET /who HTTP/9\r\n\r\n",
     b"GET /who HTTP/2.0\r\n\r\n",
+    b"GET /who HTTP/1.\xb2\r\n\r\n",
+    b"GET /who HTTP/\xb9.1\r\n\r\n",
     b"GET /who HTTP/1.0\r\nbad line\r\nY: 1\r\n\r\n",
     b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n",
     b"GET /who HTTP/1.1\r\n" + b"X: 1\r\n" * 120 + b"\r\n",

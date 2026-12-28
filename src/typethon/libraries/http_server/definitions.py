@@ -138,7 +138,7 @@ def version_of(text: str) -> tuple[int, int] | None:
     parts = text.removeprefix("HTTP/").split(".")
     if not text.startswith("HTTP/") or len(parts) != 2:
         return None
-    if not all(part.isdigit() and len(part) <= 10 for part in parts):
+    if not all(part.isdecimal() and len(part) <= 10 for part in parts):
         return None
     return int(parts[0]), int(parts[1])
 
