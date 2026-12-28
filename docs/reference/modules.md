@@ -407,8 +407,11 @@ def ports(text: str) -> dict[str, int]:
 - **A package may call the module back.** While the package runs, the module lends out the module values that the statement does not
   use, so a function that the package calls reads and changes them, and the module reads the new value after the call. A value in
   use stays taken: in `for x in ITEMS: pkg.notify(x)`, a call back that appends to `ITEMS` raises `RuntimeError: Already borrowed`,
-  as the loop still reads the list. Loop over `ITEMS.copy()`. The same holds for a module value that is `T | None`, a union or a base
-  class and that the calling function tests, and for what a library keeps, as the handlers of `logging`.
+  as the loop still reads the list. Loop over `ITEMS.copy()`. A text, a number or a tuple of them that was read before the call keeps
+  its old value, as in CPython: in `print(TEXT, pkg.notify(1), TEXT)`, a call back that gives `TEXT` another value changes only the second
+  one, and `TEXT += str(pkg.notify(1))` adds to the old one. A list, dict, set or object that is in use stays taken. The same holds for a
+  module value that is `T | None`, a union or a base class and that the calling function tests, and for what a library keeps, as the
+  handlers of `logging`.
 - A thread that a package started runs while the module waits, as in `time.sleep`, and while Python code runs. It stands still during
   a loop of the module.
 - **A function of the module may be given to a package**, as `signal.connect(on_save)`: a `def`, a nested one, a lambda without

@@ -362,7 +362,7 @@ Run and different, in E unless named:
 | `x: float = yaml.safe_load("2")` | 2 | 2.0 | exact types |
 | `b: int = pkg.flag()` that gives `True` | True | 1 | exact types |
 | a thread of a package counts while the program sleeps | counts | stands still | done: a module releases the lock of Python around calls that wait |
-| the package calls back into the module | works | `RuntimeError: Already borrowed` | done: a module value is lent out during a call of a package, unless the statement uses it |
+| the package calls back into the module | works | `RuntimeError: Already borrowed` | done: a module value is lent out during a call of a package, unless the statement uses a list, dict, set or object of it |
 | `except IndexError` around numpy's `AxisError`, which is a `ValueError` and an `IndexError` | caught | not caught | compare with the real class |
 | a package that prints while loading | first | at the first call | load where the `import` stands |
 | `random.seed(1)`, then a package draws a number | always the same number | another one | refuse or forward, module by module |

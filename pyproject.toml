@@ -883,6 +883,7 @@ exhaustive = true
 containers = ["typethon.mir"]
 layers = [
     "check_bodies",
+    "snapshots",
     "held_values",
     "module_changes",
     "endings",

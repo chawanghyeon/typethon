@@ -1,15 +1,26 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from typethon.mir.body import Body, Call, Node, node_operands, nodes
+from typethon.mir.body import Body, Call, Copy, Local, Move, Node, node_operands, nodes
 from typethon.mir.borrowck import BorrowChecker
 from typethon.mir.dataflow import states_before
-from typethon.mir.lending import places_in
+from typethon.mir.loans import Loan, carries
 from typethon.mir.reaching_loans import Kept
 from typethon.mir.summaries import Summaries
 from typethon.mir.variants import ChangedVariants
 
 Leaves = Callable[[Body, Node], bool]
+
+
+@dataclass(frozen=True)
+class Passage:
+    node: Node
+    called: set[str]
+    loans: list[Loan]
+    used: set[Local]
+
+    def held(self, shared: dict[Local, str]) -> set[str]:
+        return {shared[local] for local in [*(loan.place.local for loan in self.loans), *self.used] if local in shared}
 
 
 @dataclass(frozen=True)
@@ -31,8 +42,6 @@ class HeldValues:
         self.leading = self.leading_out()
         self.sites: dict[str, list[Leaving]] = {name: [] for name in self.leading}
         self.crossings: dict[str, list[Crossing]] = {name: [] for name in self.leading}
-        for name in self.leading:
-            self.read(summaries.bodies[name])
 
     def leading_out(self) -> set[str]:
         bodies = self.summaries.bodies
@@ -43,19 +52,34 @@ class HeldValues:
             found |= {name for name, called in self.summaries.calls.items() if called & found}
         return found
 
-    def read(self, body: Body) -> None:
-        checker = BorrowChecker(body, self.summaries.fields, self.summaries)
-        tested = ChangedVariants(body, self.summaries, checker.shared).all_tested
-        always = {checker.shared[t.local] for t in tested if t.local in checker.shared}
+    def checker(self, name: str) -> BorrowChecker:
+        return BorrowChecker(self.summaries.bodies[name], self.summaries.fields, self.summaries)
+
+    def tested(self, checker: BorrowChecker) -> set[str]:
+        tested = ChangedVariants(checker.body, self.summaries, checker.shared).all_tested
+        return {checker.shared[t.local] for t in tested if t.local in checker.shared}
+
+    def passages(self, checker: BorrowChecker) -> Iterator[Passage]:
         for node, kept in reached(checker):
-            called = self.leading.intersection(self.summaries.callees(body, node))
+            called = self.leading.intersection(self.summaries.callees(checker.body, node))
             if called:
-                given = set(places_in(node_operands(node)))
-                self.crossings[body.name].append(Crossing(called, always | lent(checker, node, kept, given)))
-            if self.leaves(body, node):
-                self.sites[body.name].append(Leaving(node, always | lent(checker, node, kept, set())))
+                yield passage(checker, node, kept, called)
+            if self.leaves(checker.body, node):
+                yield passage(checker, node, kept, set())
+
+    def read(self, name: str) -> None:
+        checker = self.checker(name)
+        always = self.tested(checker)
+        for found in self.passages(checker):
+            held = always | found.held(checker.shared)
+            if found.called:
+                self.crossings[name].append(Crossing(found.called, held))
+            else:
+                self.sites[name].append(Leaving(found.node, held))
 
     def at_sites(self) -> dict[int, set[str]]:
+        for name in self.leading:
+            self.read(name)
         whole: dict[str, set[str]] = {name: set() for name in self.leading}
         pending = list(self.leading)
         while pending:
@@ -74,9 +98,15 @@ def reached(checker: BorrowChecker) -> Iterator[tuple[Node, Kept]]:
         yield from zip([*block.statements, block.terminator], states, strict=True)
 
 
-def lent(checker: BorrowChecker, node: Node, kept: Kept, given: set[int]) -> set[str]:
+def passage(checker: BorrowChecker, node: Node, kept: Kept, called: set[str]) -> Passage:
+    given = passed(checker.body, node) if called else set[Local]()
     into = node.written if isinstance(node, Call) else None
     used = given if into is None or not into.projection else given | {into.local}
     keepers = used | checker.after[id(node)]
-    places = [checker.loans[loan].place.local for loan, keeper in kept if keeper in keepers]
-    return {checker.shared[local] for local in [*places, *used] if local in checker.shared}
+    return Passage(node, called, [checker.loans[loan] for loan, keeper in kept if keeper in keepers], used)
+
+
+def passed(body: Body, node: Node) -> set[Local]:
+    places = [op.place for op in node_operands(node) if isinstance(op, Copy | Move)]
+    lent = [place for place in places if carries(body.locals[place.local])]
+    return {place.local for place in lent if not place.projection or body.locals[place.local].shallow}

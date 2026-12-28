@@ -139,7 +139,8 @@ def mean_of_squares(xs: list[float]) -> float:
 - A list or dict given is handed over: pass `xs.copy()` to go on using it. One taken is a copy: write `.copy()` before changing it.
 - `except pkg.Error as e` gives the fields and methods of its class, as `code: int = e.code`.
 - A package may call a function of the module back, which reads and changes module values. One that the calling statement still uses,
-  as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`.
+  as the list of a `for` loop, raises `RuntimeError: Already borrowed`: loop over a `.copy()`. A text, a number or a tuple of them that
+  was read before the call keeps its old value, as in CPython.
 - Give a package a function by its name, as `signal.connect(on_save)`: it sees the signature and docstring of the source, may keep the
   function and may call it from another thread. Write a `def`, not a lambda with parameters; a `Callable` parameter that is handed on needs `own[...]`.
 - `@click.command()`, `@app.command()` of typer and `@mcp.tool()` stand on a `def` at the top level of the module; `app = typer.Typer()`

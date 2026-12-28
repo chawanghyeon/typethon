@@ -22,6 +22,7 @@ from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import Crossing, exported
 from typethon.codegen.extension import extension_source
 from typethon.codegen.headers import CProgram
+from typethon.codegen.module_uses import leaving
 from typethon.codegen.python_shells import check_shells
 from typethon.codegen.stub import stub_source
 from typethon.codegen.unlisted import check_unlisted
@@ -71,6 +72,7 @@ from typethon.mir.drops import elaborate_drops
 from typethon.mir.endings import order_endings
 from typethon.mir.module_starts import split_start
 from typethon.mir.ranges import remove_proved_checks
+from typethon.mir.snapshots import copy_read_values
 from typethon.mir.summaries import Summaries
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
@@ -284,6 +286,8 @@ def accepted(project: Project) -> tuple[Program, list[Body], Summaries]:
 def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     prog, bodies, summaries = accepted(Project(source, origin, LIBRARIES, executable))
     remove_proved_checks(bodies, summaries)
+    if not executable:
+        copy_read_values(prog, bodies, leaving(LIBRARIES, prog.hosted))
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 

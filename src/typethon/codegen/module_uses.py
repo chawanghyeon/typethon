@@ -10,7 +10,7 @@ from typethon.middle.program import DerivedFn, Func, Intrinsic, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT
 from typethon.mir.body import Body, Call, Node, node_operands
-from typethon.mir.held_values import HeldValues
+from typethon.mir.held_values import HeldValues, Leaves
 from typethon.mir.lending import places_in
 from typethon.mir.summaries import Effect, Summaries
 
@@ -26,6 +26,18 @@ def in_words(mask: int) -> str:
 def holds_alone(func: Func) -> bool:
     waits = func.generator or func.coroutine or isinstance(func.ret, AsyncIterT)
     return func.node.lineno < 1 and not waits and not func.lends
+
+
+def leaving(libraries: Libraries, hosted: bool) -> Leaves:
+    def leaves(body: Body, node: Node) -> bool:
+        if isinstance(node, Call) and node.callee is Intrinsic.RUN_LOOP:
+            return hosted
+        if isinstance(node, Call) and isinstance(node.callee, DerivedFn):
+            return node.callee.name in libraries.leaving
+        given = places_in(node_operands(node)) if isinstance(node, Call) else []
+        return any(isinstance(t := body.locals[local].ty, OpaqueT) and t.rules.open != "" for local in given)
+
+    return leaves
 
 
 @dataclass(frozen=True)
@@ -86,16 +98,7 @@ class ModuleUses:
         free -= set() if self.hosted else self.on_loop
         if self.summaries is None or not free:
             return {}
-
-        def leaves(body: Body, node: Node) -> bool:
-            if isinstance(node, Call) and node.callee is Intrinsic.RUN_LOOP:
-                return self.hosted
-            if isinstance(node, Call) and isinstance(node.callee, DerivedFn):
-                return node.callee.name in libraries.leaving
-            given = places_in(node_operands(node)) if isinstance(node, Call) else []
-            return any(isinstance(t := body.locals[local].ty, OpaqueT) and t.rules.open != "" for local in given)
-
-        held = HeldValues(self.summaries, leaves).at_sites()
+        held = HeldValues(self.summaries, leaving(libraries, self.hosted)).at_sites()
         self.bits = sum(1 << self.numbers[name] for name in free) if self.hosted else 0
         lent = {at: sum(1 << self.numbers[name] for name in free - names) for at, names in held.items()}
         self.bits = reduce(or_, lent.values(), self.bits)
