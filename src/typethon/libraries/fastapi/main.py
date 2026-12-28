@@ -171,9 +171,13 @@ def text_function(app: int, key: str) -> str:
     return f"$text_{app}_{key}"
 
 
+def late_function(key: str) -> str:
+    return f"$late_{key}"
+
+
 def entries(server: WebServer) -> set[str]:
     texts = {text_function(app.index, key) for app in server.apps for key in app.slots}
-    return {LIFESPAN, INNER, ENTRY, REQUEST, *texts}
+    return {LIFESPAN, INNER, ENTRY, REQUEST, *texts, *map(late_function, server.late)}
 
 
 def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
@@ -189,6 +193,20 @@ def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
     return lines, before, after
 
 
+def late_options(server: WebServer) -> tuple[list[str], str, str]:
+    before = ""
+    for key in server.late:
+        given = f"{c_function(late_function(key))}(); if (tt_unwinding) tt_report();"
+        if key == "port":
+            before += f" if (table.port < 0) {{ table.port = (int){given} }}"
+        else:
+            before += f" if (!table.host) {{ tt_web_host_text = {given} tt_web_end_text(&tt_web_host_text);"
+            before += " table.host = tt_web_host_text.ptr; }"
+    if "host" not in server.late:
+        return [], before, ""
+    return ["static tt_str tt_web_host_text;"], before, " if (tt_web_host_text.ptr) tt_drop_str(&tt_web_host_text);"
+
+
 def web_main(prog: Program) -> list[str]:
     server = server_of(prog)
     entry = prog.funcs[ENTRY].ret
@@ -199,7 +217,8 @@ def web_main(prog: Program) -> list[str]:
         before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"
     texts, filled, freed = runtime_texts(server)
-    lines, before, after = [*texts, *lines], before + filled, after + freed
+    kept, chosen, released = late_options(server)
+    lines, before, after = [*texts, *kept, *lines], before + filled + chosen, after + freed + released
     life = [*lifespan_job(prog), *inner_job(prog)]
     before += "" if server.raw_bodies else " tt_http_body_cap = tt_web_body_cap;"
     before += " tt_http_lifespan = tt_web_life_new;" if LIFESPAN in prog.funcs else ""

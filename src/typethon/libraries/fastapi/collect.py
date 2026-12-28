@@ -80,7 +80,9 @@ from typethon.middle.types import JSONV, Type
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
 from typethon.syntax.expressions import int_literal, is_none, named, owner_read
+from typethon.syntax.names import loaded_names
 from typethon.syntax.new_nodes import loaded, recalled
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_call, assigned_target, called_statement
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
@@ -153,6 +155,7 @@ APP_SETTINGS = (
     "form_limits",
 )
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
+LATE_OPTIONS = ("host", "port")
 IDLE = {"reload": (False,), "workers": (None, 1)}
 NO_RELOAD = "a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here"
 RELOAD_ADVICE = help_only("take `reload` out, and run `typethon serve FILE --reload` while you write the program")
@@ -203,6 +206,7 @@ class Scanner(Frontends):
         self.sites: dict[str, ast.Call] = {}
         self.serving: str | None = None
         self.serve: dict[str, object] = {}
+        self.late: dict[str, ast.expr] = {}
         self.dropped: set[str] = set()
         self.module_state: list[ast.stmt] = []
         self.mounted: list[ast.stmt] = []
@@ -649,20 +653,21 @@ class Scanner(Frontends):
     def main_guard(self, node: ast.If) -> bool:
         steps, through = served_from(node.body, self.unit, self.errors.gone)
         self.dropped |= through
+        local = {a.arg for name in through for a in own_parameters(self.unit.function(name).args)}
         for statement in steps:
             call = called_statement(statement)
             if call is not None and len(steps) == 1 and named(call.func, self.errors.gone):
                 return True
             if call is None or self.unit.imports.qualified(call.func) != "uvicorn.run":
                 raise error_at(statement, Code.INVALID_ENTRY_POINT, SERVED_ONLY, GUARD_ADVICE)
-            self.serve_options(call)
+            self.serve_options(call, local)
         return True
 
     def apps_beside(self, call: ast.Call) -> set[str]:
         file = span_of(call).file
         return {self.renames.get(name, name) for name, site in self.sites.items() if span_of(site).file == file}
 
-    def serve_options(self, call: ast.Call) -> None:
+    def serve_options(self, call: ast.Call, local: set[str]) -> None:
         given = keywords(call)
         options = {k: v for k, v in given.items() if not (isinstance(v, ast.Constant) and v.value in IDLE.get(k, ()))}
         if "reload" in options:
@@ -675,6 +680,9 @@ class Scanner(Frontends):
         self.serving = first.id
         kinds = {"host": str, "port": int, "log_level": str, "access_log": bool}
         for key, value in options.items():
+            if key in LATE_OPTIONS and not self.literals.known(value) and not loaded_names(value) & local:
+                self.late[key] = value
+                continue
             self.serve[key] = self.literals.value(value)
             if type(self.serve[key]) is not kinds[key]:
                 raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a literal {kinds[key].__name__}")
@@ -919,12 +927,13 @@ class Scanner(Frontends):
         server = WebServer(
             apps[0],
             specs,
-            str(given.get("host", "127.0.0.1")),
-            int(str(given.get("port", 8000))),
+            None if "host" in self.late else str(given.get("host", "127.0.0.1")),
+            -1 if "port" in self.late else int(str(given.get("port", 8000))),
             given.get("log_level", "info") not in QUIET_LEVELS,
             given.get("access_log", True) is True,
             apps=apps,
             ping_ms=self.ping_ms,
+            late=self.late,
         )
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs

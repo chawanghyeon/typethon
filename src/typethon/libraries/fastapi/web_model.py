@@ -229,7 +229,7 @@ class Read:
 class WebServer:
     app: WebApp
     specs: list[RouteSpec]
-    host: str = "127.0.0.1"
+    host: str | None = "127.0.0.1"
     port: int = 8000
     info: bool = True
     access: bool = True
@@ -239,3 +239,4 @@ class WebServer:
     apps: list[WebApp] = field(default_factory=list)
     ping_ms: int = 15000
     raw_bodies: bool = False
+    late: dict[str, ast.expr] = field(default_factory=dict)

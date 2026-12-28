@@ -46,13 +46,14 @@ from typethon.libraries.fastapi.web_model import (
     RouteSpec,
     Streaming,
     WebApp,
+    WebServer,
 )
 from typethon.libraries.json.crossing import ModelField
 from typethon.middle.exceptions import Exceptions, ancestors
 from typethon.middle.natives import HIDDEN, built
 from typethon.middle.types import NONE
 from typethon.syntax.arguments import fixed_parameters
-from typethon.syntax.astutil import anchor_of, source_text, tree_text
+from typethon.syntax.astutil import anchor_of, placed, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_within, method_call
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import keep_names
@@ -100,6 +101,14 @@ LAYERED_APP = (
 )
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
+LATE_FUNCTIONS = {"host": ("late_host", "str"), "port": ("given_port", "int")}
+CHECKED_PORT = (
+    f"def {V}late_port() -> int:\n"
+    f"    {V}n = {V}given_port()\n"
+    f"    if {V}n < 0 or {V}n > 65535:\n"
+    '        raise OverflowError("bind(): port must be 0-65535.")\n'
+    f"    return {V}n\n"
+)
 LIVE = "live"
 DELIVERS = "delivers"
 
@@ -816,11 +825,24 @@ def raw_bodies(program: WebProgram) -> bool:
     return any(map(reads_body, nodes_in(program.without(program.route_functions))))
 
 
+def worked_out(name: str, returns: str, value: ast.expr, anchor: ast.stmt) -> ast.stmt:
+    [made] = built(f"def {V}{name}() -> {returns}:\n    return None\n", anchor)
+    function = with_return(made, copied(value))
+    placed(function.body[0], value)
+    return function
+
+
 def runtime_functions(app: WebApp, anchor: ast.stmt) -> list[ast.stmt]:
+    return [worked_out(f"text_{app.index}_{key}", "str", value, anchor) for key, value in app.runtime.items()]
+
+
+def late_functions(server: WebServer, anchor: ast.stmt, errors: Diagnostics) -> list[ast.stmt]:
     found: list[ast.stmt] = []
-    for key, expression in app.runtime.items():
-        [made] = built(f"def {V}text_{app.index}_{key}() -> str:\n    return ''\n", anchor)
-        found.append(with_return(made, copied(expression)))
+    for key, value in server.late.items():
+        name, returns = LATE_FUNCTIONS[key]
+        errors.shown[made_name(f"{V}{name}")] = key
+        found.append(worked_out(name, returns, value, anchor))
+        found += built(CHECKED_PORT, anchor) if key == "port" else []
     return found
 
 
@@ -837,6 +859,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         generated += lifespan_function(program, anchor)
     for app in program.apps:
         generated += runtime_functions(app, anchor)
+    generated += late_functions(program.server, anchor, errors)
     layers: list[ast.stmt] = []
     layered: set[str] = set()
     firsts: dict[int, int] = {}

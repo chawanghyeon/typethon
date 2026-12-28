@@ -227,6 +227,24 @@ def test_a_bad_command_line_is_refused_as_click_refuses_it(flag: str, tmp_path: 
     assert result.stderr.endswith(("is not a valid integer.\n", "requires an argument.\n"))
 
 
+def test_the_host_and_port_of_the_guard_are_worked_out_when_the_server_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exe, port = build_native(WEB / "entrypoint_environment.py", tmp_path), free_port()
+    monkeypatch.setenv("HOST", HOST)
+    monkeypatch.setenv("PORT", str(port))
+    server = start([str(exe)], port, tmp_path / "server.log")
+    try:
+        reply = send(port, Request("GET", "/", [], None))
+    finally:
+        code, log = server.stop()
+    assert (reply.status, reply.body, code, failures(log)) == (200, b'{"hello":"world"}', 0, [])
+    monkeypatch.setenv("PORT", "70000")
+    refused = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, check=False)
+    assert refused.returncode == 101
+    assert "bind(): port must be 0-65535." in refused.stderr
+
+
 def test_serve_builds_and_runs_the_program(tmp_path: Path) -> None:
     port = free_port()
     command = [sys.executable, "-m", "typethon.cli", "serve", str(WEB / "entrypoint.py"), "--port", str(port)]

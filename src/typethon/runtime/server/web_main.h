@@ -5,9 +5,11 @@ static int tt_web_usage(const char *program, const char *message) {
 
 static int tt_web_help(const char *program, const tt_web_table *table) {
     printf("Usage: %s [OPTIONS]\n\nOptions:\n", program);
-    printf("  --host TEXT       Bind socket to this host.  [default: %s]\n", table->host);
-    printf("  --port INTEGER    Bind socket to this port.  [default: %d]\n", table->port);
-    printf("  --access-log      Enable access log.\n  --no-access-log   Disable access log.\n");
+    printf("  --host TEXT       Bind socket to this host.");
+    if (table->host) printf("  [default: %s]", table->host);
+    printf("\n  --port INTEGER    Bind socket to this port.");
+    if (table->port >= 0) printf("  [default: %d]", table->port);
+    printf("\n  --access-log      Enable access log.\n  --no-access-log   Disable access log.\n");
     printf("  --timeout-graceful-shutdown INTEGER\n");
     printf("                    Maximum number of seconds to wait for graceful shutdown.\n");
     printf("  --help            Show this message and exit.\n");
