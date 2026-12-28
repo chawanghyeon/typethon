@@ -99,7 +99,7 @@ static const unsigned char *tt_bc_raw(const tt_bytes *s) { return (const unsigne
 static bool tt_bc_parse(tt_bytes *s, tt_bc_setting *out) {
     const unsigned char *p = tt_bc_raw(s);
     if (s->len < 29 || p[0] != '$' || p[1] != '2' || p[3] != '$' || p[6] != '$') return false;
-    if (p[2] != 'a' && p[2] != 'b' && p[2] != 'y') return false;
+    if (p[2] == 0 || strchr("abxy", p[2]) == NULL) return false;
     if (p[4] < '0' || p[4] > '9' || p[5] < '0' || p[5] > '9') return false;
     out->minor = (char)p[2];
     out->cost = (unsigned)(p[4] - '0') * 10 + (unsigned)(p[5] - '0');

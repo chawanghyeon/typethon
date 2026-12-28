@@ -236,7 +236,9 @@ class BcryptHasher:
             raise HashVerificationError("Password verification failed.")
 
     def identify(self, hash: str) -> bool:
-        if not ttw__bcrypt_known(hash) or len(hash.removesuffix("\\n")) != 60 or hash[6:7] != "$":
+        if not (ttw__bcrypt_known(hash) or hash.startswith("$2x$")):
+            return False
+        if len(hash.removesuffix("\\n")) != 60 or hash[6:7] != "$":
             return False
         if not (hash[4:6].isascii() and hash[4:6].isdigit()):
             return False
