@@ -169,3 +169,34 @@ static tt_str tt_request_scheme(const tt_request *r) {
     if (r->ws == NULL || r->scheme.ptr[0] != 'h') return r->scheme;
     return r->scheme.len == 5 ? tt_ascii_view("wss", 3) : tt_ascii_view("ws", 2);
 }
+
+static bool tt_host_letters(const char *p, int64_t n, const char *also) {
+    for (int64_t i = 0; i < n; i++)
+        if (!tt_isalnum((unsigned char)p[i]) && (p[i] == 0 || strchr(also, p[i]) == NULL)) return false;
+    return n > 0;
+}
+
+static bool tt_host_boxed(const char *p, int64_t n) {
+    unsigned char address[16];
+    int64_t dot = 1;
+    if (n > 0 && p[0] != 'v') return tt_host_letters(p, n, ":.") && tt_proxy_address(p, n, address) == 128;
+    while (dot < n && tt_isxdigit((unsigned char)p[dot])) dot++;
+    return dot > 1 && dot < n && p[dot] == '.' && tt_host_letters(p + dot + 1, n - dot - 1, "._~!$&'()*+,;=:-");
+}
+
+static int64_t tt_host_size(const tt_str *header, int64_t *port) {
+    const char *p = header->ptr;
+    int64_t n = header->len, end = 0;
+    bool boxed = n > 0 && p[0] == '[';
+    while (end < n && p[end] != (boxed ? ']' : ':')) end++;
+    if (boxed && end == n) return -1;
+    end += boxed;
+    if (!(boxed ? tt_host_boxed(p + 1, end - 2) : tt_host_letters(p, end, "._~%!$&'()*+,;=-"))) return -1;
+    if (end < n && (p[end] != ':' || end + 1 == n)) return -1;
+    *port = 0;
+    for (int64_t i = end + 1; i < n; i++) {
+        if (!tt_isdigit((unsigned char)p[i])) return -1;
+        if (*port <= 65535) *port = *port * 10 + (p[i] - '0');
+    }
+    return end;
+}

@@ -1,0 +1,18 @@
+[
+  {"method": "GET", "path": "/here/", "headers": {"host": "shop.example.com:abc"}},
+  {"method": "GET", "path": "/here", "headers": {"host": "shop.example.com:abc"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "shop.example.com:65535"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "shop.example.com:65536"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "shop.example.com:"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "evil.example/path"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "user@evil.example"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "[2001:db8::1]:8000"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "[2001:db8]"}},
+  {"method": "GET", "path": "/here/", "headers": {"host": "[v1.a:b]"}},
+  {"method": "GET", "path": "/here", "headers": {"host": "[::1"}},
+  {"method": "GET", "path": "/secure/x", "headers": {"host": "shop.example.com:abc"}},
+  {"method": "GET", "path": "/trusted/x", "headers": {"host": "[::1]:80"}},
+  {"method": "GET", "path": "/trusted/x", "headers": {"host": "Good.example:99999"}},
+  {"method": "GET", "path": "/trusted/x", "headers": {"host": "good.example:abc"}},
+  {"method": "GET", "path": "/trusted/x", "headers": {"host": "[::2]"}}
+]

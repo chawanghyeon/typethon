@@ -447,29 +447,9 @@ def ttw__taken(request: WebRequest) -> WebResponse:
     return made
 
 
-def ttw__host_of(header: str | None) -> str | None:
-    if header is None:
-        return None
-    name = header
-    colon = header.rfind(":")
-    if colon >= 0:
-        port = header[colon + 1 :]
-        if port == "" or not (port.isascii() and port.isdigit()):
-            return None
-        name = header[:colon]
-    allowed = "abcdefghijklmnopqrstuvwxyz0123456789._~%!$&'()*+,;=-"
-    lowered = name.lower()
-    if lowered == "":
-        return None
-    for c in lowered:
-        if c not in allowed:
-            return None
-    return lowered
-
-
 def ttw__host_verdict(request: WebRequest, hosts: list[str], redirect: bool) -> int:
-    host = ttw__host_of(request.headers.get("host"))
-    if host is None:
+    host = ttw__native_web_part(request, 9).lower()
+    if host == "":
         return 1
     www = False
     for pattern in hosts:
@@ -481,10 +461,7 @@ def ttw__host_verdict(request: WebRequest, hosts: list[str], redirect: bool) -> 
 
 
 def ttw__secure_verdict(request: WebRequest) -> int:
-    url = request.url
-    if url.scheme == "https" or url.scheme == "wss":
-        return 0
-    return 1 if url.netloc == "" else 3
+    return 0 if request.url.scheme in ("https", "wss") else 3
 
 
 def ttw__host_target(request: WebRequest, verdict: int) -> str:

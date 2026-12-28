@@ -242,18 +242,33 @@ static tt_str tt_web_date(int64_t after, int line) {
     return n == 0 ? tt_no_str() : tt_str_new(text, n);
 }
 
+static void tt_web_netloc(const tt_web_ctx *c, tt_text *out) {
+    tt_str host = tt_no_str(), scheme = c->request->scheme;
+    int64_t port = 0;
+    if (tt_request_header(c->request, "host", &host) && tt_host_size(&host, &port) > 0 && port <= 65535) {
+        tt_text_put(out, host.ptr, (size_t)host.len);
+        return;
+    }
+    bool boxed = strchr(tt_web_host, ':') != NULL, secure = scheme.len == 5 || scheme.len == 3;
+    if (boxed) tt_json_puts(out, "[");
+    tt_json_puts(out, tt_web_host);
+    if (boxed) tt_json_puts(out, "]");
+    if (tt_http_bound_port == (secure ? 443 : 80)) return;
+    tt_json_puts(out, ":");
+    tt_json_put_int(out, tt_http_bound_port);
+}
+
+static tt_str tt_web_host_name(tt_request *r) {
+    tt_str host = tt_no_str();
+    int64_t port = 0, size = tt_request_header(r, "host", &host) ? tt_host_size(&host, &port) : -1;
+    return size > 0 ? tt_str_new(host.ptr, size) : tt_no_str();
+}
+
 static void tt_web_redirect(tt_web_ctx *c, const tt_text *path) {
     tt_text url = {0}, safe = {0}, none = {0};
-    tt_str host = tt_no_str();
     tt_text_put(&url, c->request->scheme.ptr, (size_t)c->request->scheme.len);
     tt_json_puts(&url, "://");
-    if (tt_request_header(c->request, "host", &host)) {
-        tt_web_quote(&url, host.ptr, host.len);
-    } else {
-        tt_json_puts(&url, tt_web_host);
-        tt_json_puts(&url, ":");
-        tt_json_put_int(&url, tt_http_bound_port);
-    }
+    tt_web_netloc(c, &url);
     tt_url_path(path->ptr, (int64_t)path->len, &safe);
     tt_web_quote(&url, safe.ptr, (int64_t)safe.len);
     tt_free(safe.ptr);
@@ -835,12 +850,8 @@ static tt_str tt_web_part(void *request, int64_t part, int line) {
     tt_web_ctx *c = tt_web_of(request);
     tt_request *r = c->request;
     if (part == 3) {
-        tt_json host = {0};
-        if (tt_web_headers(c, "host", &host, false) > 0) return tt_str_new(host.ptr, host.len);
         tt_text local = {0};
-        tt_json_puts(&local, tt_web_host);
-        tt_json_puts(&local, ":");
-        tt_json_put_int(&local, tt_http_bound_port);
+        tt_web_netloc(c, &local);
         return tt_text_take(&local);
     }
     if (part == 8) {
@@ -848,6 +859,7 @@ static tt_str tt_web_part(void *request, int64_t part, int line) {
         tt_url_path(r->path.ptr, r->path.len, &path);
         return tt_text_take(&path);
     }
+    if (part == 9) return tt_web_host_name(r);
     if (part == 5) return tt_latin1_str(r->body.ptr, r->body.len);
     if (part == 6) return tt_web_root_path(c);
     if (part == 4) return tt_latin1_str(r->client_host.ptr, r->client_host.len);
