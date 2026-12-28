@@ -459,7 +459,7 @@ def refuse_misspelt_initializer(node: ast.ClassDef, protocol: bool) -> None:
             )
 
 
-def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
+def validate_class(node: ast.ClassDef, protocol: bool, params: tuple[str, ...]) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
     if not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has base classes, as in `class Square(Shape):`")
@@ -490,7 +490,7 @@ def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
             Code.INVALID_CLASS_DEFINITION,
             "a class with fields needs `@dataclass` or an `__init__` method, either of which fills them",
         )
-    validate_class_body(node, init)
+    validate_class_body(node, init, params)
 
 
 def slots_item(item: ast.stmt) -> ast.Assign | None:
@@ -572,7 +572,6 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
         validate_slots(node, slots)
         return
     if isinstance(item, ast.FunctionDef):
-        compare_own_class(node.name, item)
         validate_method(item, len(node.body) == 1)
         validate_post_init(node, item, init)
         return
@@ -607,10 +606,12 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
     field_info(item)
 
 
-def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> None:
+def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None, params: tuple[str, ...] = ()) -> None:
     failed: list[CompileError] = []
     for item in node.body:
         try:
+            if isinstance(item, ast.FunctionDef):
+                compare_own_class(node.name, params, item)
             validate_class_item(node, item, init)
         except CompileError as e:
             failed.append(e)

@@ -55,7 +55,7 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
 
 
 def plain_class(node: ast.ClassDef, module: Module, protocol: bool) -> None:
-    validate_class(node, protocol)
+    validate_class(node, protocol, module.generic_classes.get(node.name, ()))
     validate_class_constants(node, module)
     module.classes.append(node)
 

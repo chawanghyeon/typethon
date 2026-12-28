@@ -6,6 +6,7 @@ from typethon.syntax.annotation_parts import QUOTED
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import bool_literal, is_not, named
 from typethon.syntax.flow import may_fall_off
+from typethon.syntax.new_nodes import indexed, loaded
 from typethon.syntax.statements import is_docstring, only_returned, replaced_in
 from typethon.syntax.walk import Transformer, walk
 
@@ -75,7 +76,7 @@ def says_not_equal(cls: ast.ClassDef, node: ast.stmt) -> bool:
     return named(asked.value, (names[0],)) and named(test.args[0], (names[1],))
 
 
-def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
+def compare_own_class(cls: str, variables: tuple[str, ...], node: ast.FunctionDef) -> None:
     params = node.args.args
     if node.name not in COMPARED or len(params) != 2 or not named(params[1].annotation, ("object",)):
         return
@@ -88,5 +89,9 @@ def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
             help_only(f"start with `if not isinstance({param}, {cls}): return NotImplemented`"),
         )
     node.body = reached(replaced_in(node.body, OwnClass(param, cls)))
-    params[1].annotation = placed(ast.Name(cls, ast.Load()), node)
-    vars(params[1].annotation)[QUOTED] = True
+    own: ast.expr = loaded(cls, node)
+    if variables:
+        given = [loaded(v, node) for v in variables]
+        own = indexed(own, given[0] if len(given) == 1 else placed(ast.Tuple([*given], ast.Load()), node), node)
+    vars(own)[QUOTED] = True
+    params[1].annotation = own
