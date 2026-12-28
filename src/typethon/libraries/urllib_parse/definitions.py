@@ -262,6 +262,8 @@ def urlencode__quoted__mapping(
 
 
 def urlencode__doseq(query: dict[str, list[str]], doseq: bool = True, safe: str = "") -> str:
+    if not doseq:
+        return urlencode__mapping(query, False, safe)
     parts: list[str] = []
     for key, values in query.items():
         for value in values:
