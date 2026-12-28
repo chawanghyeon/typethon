@@ -80,6 +80,8 @@ def as_object(site: Site, a: ast.expr) -> ast.expr:
         return called(f"{PREFIX}{NAME}_error", constants_at([a.id], a), a)
     if isinstance(a, ast.Name) and site.names_type(a):
         return called(f"{PREFIX}{NAME}_class", [a], a)
+    if isinstance(a, ast.Name) and (twin := site.twin_of(a)) is not None:
+        return called(f"{PREFIX}{NAME}_member", constants_at([twin.module, twin.name], a), a)
     if isinstance(a, ast.Name) and names_builtin(site, a):
         return called(f"{PREFIX}{NAME}_member", constants_at(["builtins", a.id], a), a)
     if isinstance(a, ast.Attribute) and names_builtin(site, a.value):

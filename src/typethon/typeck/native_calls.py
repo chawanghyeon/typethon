@@ -19,6 +19,7 @@ from typethon.middle.types import (
     Mode,
     OpaqueT,
     ParamT,
+    PythonTwin,
     Type,
     of_any_length,
     parted,
@@ -165,6 +166,14 @@ class LibrarySite:
     def is_lent_function(self, name: str) -> bool:
         found = self.cx.current().vars.get(name)
         return found is not None and isinstance(found.type, FnT)
+
+    def twin_of(self, e: ast.Name) -> PythonTwin | None:
+        cx = self.cx
+        if self.local(e.id):
+            return None
+        kind = cx.libraries.distinct_named(e.id) if e.id in cx.new_types else None
+        held = cx.libraries.scoped_type(e.id, cx.module.brought) or cx.libraries.types.get(e.id)
+        return kind.twin if kind is not None else None if held is None or held.rules.open else held.rules.twin
 
     def named_class(self, e: ast.expr) -> str | None:
         return e.id if isinstance(e, ast.Name) and e.id in self.cx.classes and not self.local(e.id) else None
