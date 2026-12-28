@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.lowering.file_lowering import STREAMS, opens_file
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import STREAM_CALL, called_name, is_method, keyword_values
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import leaves, string_literal
 from typethon.syntax.import_forms import (
     imports_module,
     module_named,
@@ -93,7 +93,7 @@ def stream_number(e: ast.AST) -> int | None:
 
 def is_binary(call: ast.Call) -> bool:
     mode = call.args[1] if len(call.args) > 1 else keyword_values(call).get("mode")
-    return "b" in (string_literal(mode) or "") if mode is not None else False
+    return mode is not None and "b" in (string_literal(leaves(mode)[0]) or "")
 
 
 def bound_name(e: ast.AST, parents: Parents) -> str | None:

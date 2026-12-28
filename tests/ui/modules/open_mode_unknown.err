@@ -1,0 +1,22 @@
+error[invalid-argument-type]: the mode of `open` is written out, so the type of what the file holds is known
+ --> open_mode_unknown.py:2:21
+  |
+2 |     with open(path, mode) as f:
+  |                     ^^^^
+  = help: write it in the call, or in this function as the only values of its variable, as `mode = "a" if more else "w"`
+
+error[invalid-argument-type]: one of these modes opens a text file and the other a binary one, which are two types
+ --> open_mode_unknown.py:8:21
+  |
+8 |     with open(path, mode) as f:
+  |                     ^^^^
+  = help: write one `open` for each of them
+
+error[invalid-argument-type]: the mode of `open` is written out, so the type of what the file holds is known
+  --> open_mode_unknown.py:16:21
+   |
+16 |     with open(path, mode) as f:
+   |                     ^^^^
+   = help: write it in the call, or in this function as the only values of its variable, as `mode = "a" if more else "w"`
+
+3 errors

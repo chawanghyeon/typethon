@@ -42,6 +42,7 @@ from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
 from typethon.expand.library_definitions import include_library
 from typethon.expand.module_names import expand_module_names
+from typethon.expand.open_modes import write_open_modes
 from typethon.expand.quoted_annotations import unquote_annotations
 from typethon.expand.record_lower import lower_records
 from typethon.expand.shadowed_imports import name_imports_apart
@@ -135,6 +136,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     unquote_annotations(tree)
     name_imports_apart(tree, errors, LIBRARIES.sources)
     read_tracebacks(tree, errors)
+    write_open_modes(tree)
     LIBRARIES.run(Phase.WRITTEN, tree, given)
     expand_module_names(tree, errors, LIBRARIES)
     expand_type_aliases(tree, errors, LIBRARIES)

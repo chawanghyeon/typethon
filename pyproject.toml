@@ -253,6 +253,7 @@ layers = [
     "quoted_annotations",
     "shadowed_imports",
     "tracebacks",
+    "open_modes",
     "module_names",
     "type_aliases",
     "unreached",

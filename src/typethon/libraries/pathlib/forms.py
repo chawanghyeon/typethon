@@ -5,7 +5,7 @@ from typethon.middle.encoding_names import names_utf8
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import keyword_values
-from typethon.syntax.expressions import is_constant, is_none, named, string_literal
+from typethon.syntax.expressions import is_constant, is_none, leaves, named, string_literal
 from typethon.syntax.import_forms import imports_module, module_named
 from typethon.syntax.imports import imports_in, imports_whole
 from typethon.syntax.names import plain_names
@@ -60,7 +60,7 @@ class OpenedPaths(Transformer):
             leave_out_utf8(node, self.encoded[f.attr])
         if not isinstance(f, ast.Attribute) or f.attr != OPEN or named(f.value, self.modules):
             return node
-        requested = self.openers and bool(node.args) and string_literal(node.args[0]) is None
+        requested = self.openers and bool(node.args) and string_literal(leaves(node.args[0])[0]) is None
         if requested or not OPEN_OPTIONS.issuperset(keyword_values(node)):
             return node
         made = called(OPEN, [f.value, *node.args], node)
