@@ -36,8 +36,9 @@ static int64_t tt_codec_named(tt_str *name, const char *call, int line) {
             return -1;
         }
         if (strstr(tt_codec_names[TT_CP1252_CODEC + 2], key)) {
-            const char *why = "'%.*s' is not a text encoding; use %s to handle arbitrary codecs";
-            tt_raise_said(TT_LOOKUP_ERROR, line, why, (int)name->len, name->ptr, call);
+            const char *use = call ? "; use " : "", *what = call ? " to handle arbitrary codecs" : "";
+            const char *why = "'%.*s' is not a text encoding%s%s%s";
+            tt_raise_said(TT_LOOKUP_ERROR, line, why, (int)name->len, name->ptr, use, call ? call : "", what);
             return -1;
         }
     }
@@ -56,10 +57,11 @@ static tt_bytes tt_str_encode_named(tt_str *s, tt_str *name, int64_t errors, int
 }
 
 static tt_file tt_file_open_encoded(tt_str *path, tt_str *name, int64_t mode, int64_t errors, int line) {
-    if (tt_codec_cut(name) && tt_codec_named(name, "codecs.open()", line) < 0) return (tt_file){0};
+    const char *call = TT_PYTHON < 314 ? "codecs.open()" : NULL;
+    if (tt_codec_cut(name) && tt_codec_named(name, call, line) < 0) return (tt_file){0};
     tt_file f = tt_file_open(path, (char)mode, line);
     if (!f.fp) return f;
-    int64_t codec = tt_codec_named(name, "codecs.open()", line);
+    int64_t codec = tt_codec_named(name, call, line);
     if (codec < 0) {
         tt_drop_file(&f);
         return f;
