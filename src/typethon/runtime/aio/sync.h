@@ -218,8 +218,9 @@ static void *tt_sync_take(tt_syncobj *o) {
 }
 
 static void tt_limit_enter(tt_sync *h, tt_sleep timer, int line) {
-    if (h->obj->deadline) tt_raise(TT_RUNTIME_ERROR, "Timeout has already been entered", line);
+    if (h->obj->slots[1]) tt_raise(TT_RUNTIME_ERROR, "Timeout has already been entered", line);
     else h->obj->deadline = tt_deadline_start(timer, tt_current);
+    h->obj->slots[1] = 1;
 }
 
 static void tt_limit_start(tt_sync *h, double seconds, int line) {
@@ -233,5 +234,10 @@ static void tt_limit_forever(tt_sync *h, int line) { tt_limit_enter(h, (tt_sleep
 static bool tt_limit_end(tt_sync *h, int line) {
     tt_deadline *d = h->obj->deadline;
     h->obj->deadline = NULL;
+    h->obj->slots[0] = d && d->expired;
     return d && tt_deadline_end(d);
+}
+
+static bool tt_limit_expired(tt_sync *h, int line) {
+    return h->obj->deadline ? h->obj->deadline->expired : h->obj->slots[0] != 0;
 }

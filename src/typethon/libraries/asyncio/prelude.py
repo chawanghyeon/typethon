@@ -32,6 +32,7 @@ SIGNATURES: Signatures = {
     "limit_start": ((H, FLOAT), NONE),
     "limit_forever": ((H,), NONE),
     "limit_end": ((H,), BOOL),
+    "limit_expired": ((H,), BOOL),
 }
 GROUPED: Signatures = {
     "taskgroup_new": ((), H),
@@ -323,16 +324,20 @@ class AsyncioQueue(Generic[AsyncioT]):
 
 
 class AsyncioTimeout:
-    def __init__(self, delay: float, *, ttw__forever: bool = False) -> None:
+    def __init__(self, delay: int | float | None) -> None:
         self.ttw__h: ttw__sync_handle = ttw__native_sync_new(0, 0)
-        self.ttw__delay: float = delay
-        self.ttw__forever: bool = ttw__forever
+        self.ttw__delay: float | None = None if delay is None else float(delay)
 
-    async def __aenter__(self) -> None:
-        if self.ttw__forever:
+    def expired(self) -> bool:
+        return ttw__native_limit_expired(self.ttw__h)
+
+    async def __aenter__(self) -> "AsyncioTimeout":
+        delay = self.ttw__delay
+        if delay is None:
             ttw__native_limit_forever(self.ttw__h)
         else:
-            ttw__native_limit_start(self.ttw__h, self.ttw__delay)
+            ttw__native_limit_start(self.ttw__h, delay)
+        return self
 
     async def __aexit__(self, kind: object, error: object, trace: object) -> None:
         ttw__native_limit_end(self.ttw__h)

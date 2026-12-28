@@ -11,7 +11,7 @@ from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_arg, sole_argument
-from typethon.syntax.expressions import bool_literal, is_none, named
+from typethon.syntax.expressions import bool_literal, named
 from typethon.syntax.import_forms import (
     module_named,
     reads_member,
@@ -39,7 +39,7 @@ RENAMED = {
 BUILTIN_ERRORS = ("CancelledError", "TimeoutError")
 PREPARED = "$prepared"
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
-FOREVER, CHECKED = "$forever", "$bounded"
+CHECKED = "$bounded"
 BOUNDED_BASE, BOUNDED_MAKER = "AsyncioBoundedSemaphore", "AsyncioBounded"
 TYPE_TESTS = ("isinstance", "issubclass", "cast", "TypeVar", "NewType")
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
@@ -123,10 +123,7 @@ class Rewriter(StreamForms):
         if delay is None:
             self.refuse(node, "`asyncio.timeout` takes the seconds to wait, or None", TIMEOUT_FIX)
             return node
-        if is_none(delay):
-            zero, forever = placed(ast.Constant(0.0), delay), placed(ast.Constant(True), delay)
-            return called(TIMER, [zero], node, **{FOREVER: forever})
-        return called(TIMER, [called("float", [delay], delay)], node)
+        return called(TIMER, [delay], node)
 
     def visit_AsyncWith(self, node: ast.AsyncWith) -> ast.stmt:
         self.entered |= {item.context_expr for item in node.items}

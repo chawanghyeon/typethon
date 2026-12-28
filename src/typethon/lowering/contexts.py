@@ -443,7 +443,7 @@ def yields_nothing(target: ast.Name, name: str) -> CompileError:
 
 
 def kept_managers(func: ast.FunctionDef, managers: Managers) -> dict[str, str]:
-    known = {"open", *managers.classes[False], *managers.refused}
+    known = {"open", *managers.classes[False], *managers.classes[True], *managers.refused}
     kept = {a.arg: {named_base(contract_of(a.annotation)[1])} for a in func.args.args if a.annotation is not None}
     for s in walk(func):
         given = parts_given(managers, s)
