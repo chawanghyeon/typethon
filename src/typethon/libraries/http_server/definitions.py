@@ -484,7 +484,9 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
                 kept.pop()
             elif word not in ("", ".", ".."):
                 kept.append(word)
-        found = "/".join([self.directory.removesuffix("/"), *kept])
+        found = self.directory
+        for word in kept:
+            found = os.path.join(found, word)
         return found + "/" if asked.rstrip().endswith("/") else found
 
     def guess_type(self, path: str) -> str:
