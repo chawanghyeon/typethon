@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, written_after
 from typethon.expand.library_definitions import moved_into_library
 from typethon.middle.contracts import type_fix
 from typethon.middle.library import internal_name
+from typethon.syntax.annotation_parts import named_base
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import dotted_name, is_literal
 from typethon.syntax.imports import imports_in
@@ -34,8 +35,7 @@ def member_names(node: ast.ClassDef) -> list[str]:
     return [*functions, *stored]
 
 
-def answers_commands(node: ast.ClassDef) -> None:
-    names = [name for name in member_names(node) if name.startswith(DO)]
+def answers_commands(node: ast.ClassDef, names: list[str]) -> None:
     if not names:
         return
     tests = "\n".join(TEST.format(command=name.removeprefix(DO), name=name) for name in names)
@@ -83,9 +83,17 @@ class Commands(Handlers):
     def __init__(self, tree: ast.Module) -> None:
         super().__init__(spellings(tree, MODULE, HANDLERS))
         self.partial = spellings(tree, "functools", ("partial",))
+        self.commands: dict[str, list[str]] = {}
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        mixins = [named_base(base) or "" for base in node.bases if dotted_name(base) not in self.known]
+        inherited = [command for name in mixins for command in self.commands.get(name, [])]
+        own = [name for name in member_names(node) if name.startswith(DO)]
+        self.commands[node.name] = list(dict.fromkeys([*own, *inherited]))
+        return super().visit_ClassDef(node)
 
     def handler(self, node: ast.ClassDef) -> None:
-        answers_commands(node)
+        answers_commands(node, self.commands[node.name])
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)

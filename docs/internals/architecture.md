@@ -490,7 +490,7 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/http_server/library.py` | the record: the typed calls of `server/blocking.h`, the classes that are handles, the pages and names read from the running CPython, and `ThreadingHTTPServer` refused with the edit that writes `HTTPServer` | CPython `Lib/http/server.py`, `Lib/socketserver.py` |
-| `libraries/http_server/forms.py` | for each class that extends a handler, the method that calls its `do_GET` and the others by the name of the request; `*args, **kwargs` that a constructor, a function or a lambda only hands on to a handler written as the three parameters they stand for, and `partial(Handler, k=v)` as such a lambda | CPython `Lib/http/server.py` `handle_one_request` |
+| `libraries/http_server/forms.py` | for each class that extends a handler, the method that calls its `do_GET` and the others, its own and those of its mixins, by the name of the request; `*args, **kwargs` that a constructor, a function or a lambda only hands on to a handler written as the three parameters they stand for, and `partial(Handler, k=v)` as such a lambda | CPython `Lib/http/server.py` `handle_one_request` |
 
 ### `libraries/importlib_metadata/`
 
