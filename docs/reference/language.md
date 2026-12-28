@@ -787,7 +787,8 @@ if __name__ == "__main__":
 ### `Callable` and `TypedDict`
 
 - A function value takes its arguments by position. It is a function, a lambda, a class, a method such as `obj.save` or
-  `str.upper`, or a builtin such as `len`. A generator is not a value.
+  `str.upper`, or a builtin such as `len`. A generator is not a value, and neither is `Shape.area` where it may take an object of a
+  subclass that overrides `area`.
 - A callback with the default `None` is `done: Callable[[int], None] | None = None`, which is also kept in a field without
   `own`; `check --fix` writes it for a parameter that has no type yet.
 - A `Callable` parameter may default to a function or a builtin defined above it, as `log: Callable[[str], None] = print`. A

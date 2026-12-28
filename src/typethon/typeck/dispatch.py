@@ -352,6 +352,21 @@ def undecided_types(func: Func) -> bool:
     return unresolved(func) or any(map(has_error, [func.returned, *(p.type for p in func.params)]))
 
 
+def check_named_methods(cx: FnCtxt) -> None:
+    for (owner, m, taken), node in cx.named_methods.items():
+        named = cx.funcs[f"{owner}.{m}"]
+        for name in sorted({taken, *conforming(cx, taken)}):
+            got = cx.funcs.get(f"{name}.{m}")
+            if got is None or owner not in lineage(cx, name) or span_of(got.node) == span_of(named.node):
+                continue
+            raise error_at(
+                node,
+                Code.INVALID_CALL,
+                f"`{owner}.{m}` is not a value where it may take a `{name}`, whose own `{m}` CPython would not run",
+                help_only(f"write a lambda that calls `{m}` on the object, to run the method of its own class"),
+            )
+
+
 def check_dispatch(cx: FnCtxt) -> None:
     held = holders(cx)
     for (base, cls), node in cx.downcasts.items():
@@ -371,3 +386,4 @@ def check_dispatch(cx: FnCtxt) -> None:
                 )
                 raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,))
     check_shown(cx)
+    check_named_methods(cx)

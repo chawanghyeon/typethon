@@ -68,6 +68,7 @@ def function_from(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> 
     if plan is None:
         return None
     check_receiver(cx, e, plan, expected)
+    note_named(cx, e, plan, sig.params)
     apart = f"_{e.id}" if isinstance(e, ast.Name) and e in cx.defaulted else ""
     place = f"{order_of(e)[0]}_{e.lineno}_{e.col_offset}_{len(sig.params)}{apart}"
     name = nested(cx.current().name, f"{LAMBDA}${place}")
@@ -152,6 +153,14 @@ def check_receiver(cx: FnCtxt, e: ast.expr, plan: Plan, expected: Type | None) -
                 f"and give it `{receiver.id}` when you call it"
             ),
         )
+
+
+def note_named(cx: FnCtxt, e: ast.expr, plan: Plan, params: tuple[Type, ...]) -> None:
+    if plan.way != "unbound" or not isinstance(e, ast.Attribute) or not isinstance(e.value, ast.Name) or not params:
+        return
+    taken = params[0]
+    if e.value.id in cx.classes and isinstance(taken, ClassT | DynT):
+        cx.named_methods.setdefault((e.value.id, e.attr, taken.name), e)
 
 
 def wrapper(e: ast.expr, plan: Plan, name: str, arity: int) -> ast.FunctionDef:

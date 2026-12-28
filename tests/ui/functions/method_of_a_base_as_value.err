@@ -1,0 +1,8 @@
+error[invalid-call]: `Shape.area` is not a value where it may take a `Square`, whose own `area` CPython would not run
+  --> method_of_a_base_as_value.py:32:20
+   |
+32 |     print(measured(Shape.area, shapes))
+   |                    ^^^^^^^^^^
+   = help: write a lambda that calls `area` on the object, to run the method of its own class
+
+1 error

@@ -266,6 +266,7 @@ class FnCtxt:
     stored_protocols: set[str] = field(default_factory=set)
     downcasts: dict[Pair, ast.expr] = field(default_factory=dict)
     virtual: dict[Pair, ast.expr] = field(default_factory=dict)
+    named_methods: dict[tuple[str, str, str], ast.expr] = field(default_factory=dict)
     shown_dyn: dict[Pair, ast.expr] = field(default_factory=dict)
     shown_with: dict[tuple[str, ast.expr], Func | None] = field(default_factory=dict)
     unusable: dict[str, Diagnostic] = field(default_factory=dict)
