@@ -13,7 +13,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.libraries.collections.forms import MODULE, CollectionsForms
 from typethon.middle.library import Library, Picked, Refusal, Variant, defined_in, internal_name
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import called_name, calls_within
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import is_none, literal_type_name, string_literal
@@ -112,7 +112,7 @@ def namedtuple_fix(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
     if unknown:
         told = ", ".join(unknown)
         return help_only(f"write each as a `NamedTuple` class; its calls do not show the type of {told}")
-    kept = [a.name for a in stmt.names if a.name != "namedtuple"]
+    kept = [tree_text(a) for a in stmt.names if a.name != "namedtuple"]
     lines = [f"from {stmt.module} import {', '.join(kept)}"] if kept else []
     lines += [] if imports_named_tuple(tree) else ["from typing import NamedTuple"]
     edits = [replaced(stmt, NEXT_LINE.join(lines)) if lines else deleted_lines(stmt)]
