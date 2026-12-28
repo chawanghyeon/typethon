@@ -35,6 +35,7 @@ from typethon.middle.types import (
     combined_by,
     fits,
     hashable,
+    immutable,
     opaque_rules,
     ordered,
     parted,
@@ -144,8 +145,17 @@ def sought(container: Type) -> Type | None:
     return container.elem if isinstance(container, ListT | SetT) else None
 
 
-def repeated(seq: Type, node: ast.AST) -> Type:
-    if isinstance(seq, ListT) and shared_items(seq):
+def same_each_time(cx: FnCtxt, node: ast.AST) -> bool:
+    shown = display_of(node.left, node.right) if isinstance(node, ast.BinOp) else None
+    return shown is not None and all(is_none(e) or (e in cx.types and immutable(cx.types[e])) for e in shown.elts)
+
+
+def display_of(left: ast.expr, right: ast.expr) -> ast.List | None:
+    return left if isinstance(left, ast.List) else right if isinstance(right, ast.List) else None
+
+
+def repeated(cx: FnCtxt, seq: Type, node: ast.AST) -> Type:
+    if isinstance(seq, ListT) and shared_items(seq) and not same_each_time(cx, node):
         raise error_at(
             node,
             Code.SHARED_REFERENCE,
@@ -398,7 +408,7 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
         and INT in (left, right)
         and any(t in TEXTS or isinstance(t, ListT) for t in (left, right))
     ):
-        return repeated(right if left == INT else left, node)
+        return repeated(cx, right if left == INT else left, node)
     if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
         return copied_items(TupleT(left.elems + right.elems), node)
     message = f"unsupported operand types {show(left)} and {show(right)}"
