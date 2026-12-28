@@ -1,0 +1,9 @@
+[
+  {"method": "POST", "path": "/events", "json": {"at": "+1700000000"}},
+  {"method": "POST", "path": "/events", "json": {"at": "-1.25"}},
+  {"method": "POST", "path": "/events", "json": {"at": -1.25}},
+  {"method": "POST", "path": "/events", "json": {"at": 1700000000123.5}},
+  {"method": "POST", "path": "/events", "json": {"at": "1700000000123.5"}},
+  {"method": "POST", "path": "/events", "json": {"at": "1700000000."}},
+  {"method": "POST", "path": "/days", "json": {"on": "+86400"}}
+]

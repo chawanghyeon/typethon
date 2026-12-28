@@ -1,16 +1,29 @@
 import ast
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
+from typethon.diagnostics.errors import (
+    INNER_LINE,
+    Applicability,
+    CompileError,
+    Edit,
+    Fit,
+    Fix,
+    Span,
+    error_at,
+    help_only,
+    source_lines,
+)
 from typethon.lowering.patterns import Matched
 from typethon.middle.program import Class, Enumeration
 from typethon.middle.special import ancestry
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
+    EXCEPTION,
     FLOAT,
     INT,
     JSONV,
@@ -35,6 +48,9 @@ from typethon.middle.types import (
     union_member,
 )
 from typethon.syntax.astutil import source_text, tree_text
+from typethon.syntax.branches import goes_on_after
+from typethon.syntax.rebinding import end, start
+from typethon.syntax.walk import walk
 from typethon.typeck.conditions import narrowed_to
 from typethon.typeck.expressions import expr
 from typethon.typeck.instances import instance_named
@@ -59,6 +75,7 @@ class Pat:
 
 
 WILD = Pat()
+CASE = re.compile(r"\s*case\b")
 
 
 Row = list[Pat]
@@ -243,23 +260,31 @@ def reaching(rows: list[Row], t: Type, key: str, space: Space) -> Narrowed:
     return narrowed_to(key, left) if left else {}
 
 
-def case_lines(case: ast.match_case) -> Span:
-    return Span(case.pattern.lineno, 0, (case.body[-1].end_lineno or case.pattern.lineno) + 1, 0)
+def written_case(source: str, case: ast.match_case) -> ast.match_case:
+    cases = [n for n in walk(ast.parse(source)) if isinstance(n, ast.match_case)]
+    return next((n for n in cases if start(n.pattern) == start(case.pattern)), case)
 
 
-def unreachable(case: ast.match_case) -> CompileError:
-    fix = Fix("remove the case", Applicability.SAFE, (Edit(case_lines(case), ""),))
+def case_span(source: str, case: ast.match_case) -> Span:
+    line, col = start(case.pattern)
+    above = source_lines(source)[:line]
+    above[-1:] = [text.encode()[:col].decode() for text in above[-1:]]
+    first = next((i for i in range(len(above), 0, -1) if CASE.match(above[i - 1])), line)
+    return Span(first, 0, *end(written_case(source, case).body[-1]))
+
+
+def unreachable(source: str, case: ast.match_case) -> CompileError:
+    fix = Fix("remove the case", Applicability.SAFE, (Edit(case_span(source, case), "", Fit.WHOLE_LINES),))
     return error_at(
         case.pattern, Code.UNREACHABLE_PATTERN, "this case can never run: the cases before it match all it matches", fix
     )
 
 
-def not_covered(m: ast.Match, witness: str) -> CompileError:
-    last = m.cases[-1]
-    indent, body = " " * (last.pattern.col_offset - len("case ")), " " * last.body[0].col_offset
-    text = f"{indent}case {witness}:\n{body}raise NotImplementedError\n"
-    edit = inserted(case_lines(last).end_line, text)
-    fix = Fix(f"add `case {witness}:` that raises", Applicability.UNSAFE, (edit,))
+def not_covered(source: str, m: ast.Match, witness: str) -> CompileError:
+    on = goes_on_after(source, m.subject)
+    runs, does = ("pass", "does nothing") if on else ("raise NotImplementedError", "raises")
+    edit = Edit(case_span(source, m.cases[-1]), f"case {witness}:{INNER_LINE}{runs}", Fit.LINE_AFTER)
+    fix = Fix(f"add `case {witness}:` that {does}", Applicability.UNSAFE, (edit,))
     return error_at(m.subject, Code.NON_EXHAUSTIVE_MATCH, f"the cases do not cover `{witness}`", fix)
 
 
@@ -276,6 +301,15 @@ def mismatched(p: ast.pattern, what: str, t: Type) -> CompileError:
     return error_at(p, Code.INVALID_PATTERN, f"{what} can never match {show(t)}")
 
 
+def caught_class(p: ast.pattern, cls: str) -> CompileError:
+    return error_at(
+        p,
+        Code.UNSUPPORTED_SYNTAX,
+        f"a `{cls}` pattern on an `Exception` tests the class of a caught exception, which is not supported yet",
+        help_only(f"test it with `if isinstance(..., {cls}):`, where the fields can be read"),
+    )
+
+
 def check_match(cx: FnCtxt, matched: Matched) -> None:
     m, space = matched.node, Space(cx.enums, cx.classes)
     t = NONE if matched.subject is None else expr(cx, matched.subject, None, Mode.READ)
@@ -288,12 +322,12 @@ def check_match(cx: FnCtxt, matched: Matched) -> None:
             cx.otherwise[matched.otherwise] = reaching(rows, t, key, space) if left is None else {key: left}
         p = pattern_of(cx, case.pattern, t)
         if not useful(rows, [p], [t], space):
-            raise unreachable(case)
+            raise unreachable(cx.errors.text_at(m), case)
         if case.guard is None:
             rows.append([p])
     witness = missing(rows, [t], space)
     if witness is not None:
-        raise not_covered(m, space.shown(witness[0], t))
+        raise not_covered(cx.errors.text_at(m), m, space.shown(witness[0], t))
 
 
 def pattern_of(cx: FnCtxt, p: ast.pattern, t: Type) -> Pat:
@@ -430,6 +464,8 @@ def class_pattern(cx: FnCtxt, p: ast.MatchClass, cls: str, t: Type, inner: Type)
         given = fields_given(cx, p, cls, dict(zip(inner.names, inner.elems, strict=True)))
         cx.in_tuple -= 1
         return Pat(TUPLE, tuple(given.get(n, WILD) for n in inner.names))
+    if inner == EXCEPTION and cls in cx.module.thrown.bases:
+        raise caught_class(p, cls)
     every = space.constructors(inner) if isinstance(inner, ClassT | DynT) else None
     covered = [c for c in every or [] if cls in space.lineage(str(c[1]))]
     if not covered:

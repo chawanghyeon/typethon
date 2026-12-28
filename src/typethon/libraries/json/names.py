@@ -1,10 +1,11 @@
 import zlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
 from typethon.libraries.json.crossing import Constraints
+from typethon.middle.program import Enumeration
 from typethon.middle.types import (
     DictT,
     EnumT,
@@ -130,22 +131,38 @@ def expected_text(values: Iterable[object]) -> str:
     return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"
 
 
-def label(t: Type) -> str:
+def expected(kind: str, values: Iterable[object]) -> str:
+    return f'return tt_fail_expected(e, "{kind}", loc, node, {c_string(expected_text(values))[0]});'
+
+
+def none_fits(t: UnionT) -> str:
+    literals = [m for m in t.declared() if isinstance(m, LitT)]
+    if len(literals) < len(t.declared()):
+        return "tt_errors_merge(e, &fail); return false;"
+    return f"tt_errors_drop(&fail); {expected('literal_error', [v for m in literals for v in m.values])}"
+
+
+def enum_label(enum: Enumeration) -> str:
+    kind = f"{enum.mixin}-enum" if enum.mixin else "enum"
+    return f"{kind}[{enum.name}]"
+
+
+def label(t: Type, enums: Mapping[str, Enumeration]) -> str:
     if isinstance(t, VarTupleT):
-        return f"tuple[{label(t.elem)},...]"
+        return f"tuple[{label(t.elem, enums)}, ...]"
     if isinstance(t, ListT | SetT):
         kind = "frozenset" if isinstance(t, FrozenSetT) else "set"
-        return f"{'list' if isinstance(t, ListT) else kind}[{label(t.elem)}]"
+        return f"{'list' if isinstance(t, ListT) else kind}[{label(t.elem, enums)}]"
     if isinstance(t, DictT):
-        return f"dict[{label(t.key)},{label(t.value)}]"
+        return f"dict[{label(t.key, enums)},{label(t.value, enums)}]"
     if parted(t) and not isinstance(t, OpaqueT):
-        return f"tuple[{','.join(map(label, parts_of(t)))}]"
-    return f"nullable[{label(t.inner)}]" if isinstance(t, OptT) else leaf_label(t)
+        return f"tuple[{', '.join(label(part, enums) for part in parts_of(t))}]"
+    return f"nullable[{label(t.inner, enums)}]" if isinstance(t, OptT) else leaf_label(t, enums)
 
 
-def leaf_label(t: Type) -> str:
+def leaf_label(t: Type, enums: Mapping[str, Enumeration]) -> str:
     if isinstance(t, LitT):
         return f"literal[{','.join(map(repr, t.values))}]"
     if isinstance(t, EnumT):
-        return f"enum[{t.name}]"
+        return enum_label(enums[t.name])
     return t.name.lower() if isinstance(t, OpaqueT) else show(t)

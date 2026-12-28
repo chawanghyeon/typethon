@@ -1,0 +1,8 @@
+error[unresolved-attribute]: unknown method `area`
+ --> abstract_beside_object.py:6:32
+  |
+6 |         return f"{self.name}: {self.area()}"
+  |                                ^^^^^^^^^
+  = help: declare it in `Shape` as an `@abstractmethod`, as the classes that extend `Shape` define it (safe fix)
+
+1 error

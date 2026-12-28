@@ -1,0 +1,8 @@
+error[unsupported-syntax]: SQLModel runs no validator where `Hero` is called, so `**` stores unread values
+  --> sqlmodel_validator_and_unpacking.py:18:12
+   |
+18 |     return Hero(**given)
+   |            ^^^^^^^^^^^^^
+   = help: write `Hero.model_validate(...)`, which runs them, or name each field
+
+1 error

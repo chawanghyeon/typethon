@@ -1,0 +1,15 @@
+error[shared-reference]: `self.count` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `lambda: f'{self.name} at {self.count}'` keeps the value `self.count` has when it is made
+  --> init_function_reads_field_set_later.py:11:40
+   |
+11 |         self.show: Callable[[], str] = lambda: f"{self.name} at {self.count}"
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: make the function in a helper that takes the value as a parameter
+
+error[shared-reference]: `self.state` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `lambda: self.state` keeps the value `self.state` has when it is made
+  --> init_function_reads_field_set_later.py:26:40
+   |
+26 |         self.show: Callable[[], str] = lambda: self.state
+   |                                        ^^^^^^^^^^^^^^^^^^
+   = help: make the function in a helper that takes the value as a parameter
+
+2 errors

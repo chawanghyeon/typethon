@@ -1,11 +1,13 @@
 from typethon.diagnostics.errors import CompileError, Diagnostic, Diagnostics, Span
 from typethon.middle.program import Program
 from typethon.middle.types import Fields
-from typethon.mir.body import BasicBlock, Body, Local
+from typethon.mir.body import BasicBlock, Body, Local, lasting
 from typethon.mir.borrowck import BorrowChecker
 from typethon.mir.changing import Changing
 from typethon.mir.late_reads import LateReads
 from typethon.mir.lending import Roots
+from typethon.mir.load_order import LoadOrder
+from typethon.mir.loans import held_by_names
 from typethon.mir.module_changes import ModuleChanges
 from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, rebind_params
 from typethon.mir.sharing import SharedValues
@@ -24,19 +26,20 @@ class BodyForm:
         self.handing = Handing(body, fields)
         self.pointing = self.handing.from_places()
         self.owning: set[Local] = set()
+        self.outlived: set[Local] = set()
         self.roots: dict[str, Roots] = {}
         self.values = self.formed()
 
     def formed(self) -> SharedValues:
         self.body.blocks[:] = [BasicBlock(b.statements, b.terminator) for b in self.blocks]
         self.body.locals[:] = self.decls
-        made: dict[Local, list[Local]] = {}
         if self.pointing:
-            pointing = Pointing(self.body, self.fields, self.pointing)
-            pointing.run()
+            Pointing(self.body, self.fields, self.pointing).run()
             change_globals(self.body)
-            made = pointing.made
-        Handover(self.body, made).run()
+        Handover(self.body).run()
+        held = self.outlived | held_by_names(self.body)
+        if held:
+            lasting(self.body.blocks, held)
         if self.roots:
             Changing(self.body, self.roots).run()
         return SharedValues(self.body)
@@ -51,11 +54,18 @@ class BodyForm:
         if checker.copied:
             self.values.copy(checker.copied)
             return True
+        if checker.outlived is not None:
+            self.outlived.add(checker.outlived)
+            self.values = self.formed()
+            return True
         wanted = self.handing.named([] if checker.refused is None else [checker.refused])
         wanted |= {taker for source in checker.used_after for taker in self.handing.takers(source)}
         owners = checker.moved_out & self.pointing
-        if not owners and wanted <= self.pointing | self.owning:
-            return False
+        if owners or wanted <= self.pointing | self.owning:
+            swapped = self.handing.exchanged(self.pointing) - self.pointing - self.owning
+            if not owners and not swapped:
+                return False
+            wanted, owners = (swapped, set()) if swapped else (wanted, self.handing.exchanged(owners))
         self.owning |= owners
         self.pointing = (self.pointing | wanted) - self.owning
         self.values = self.formed()
@@ -94,14 +104,17 @@ def check_variants(checker: BorrowChecker) -> None:
 
 def problems(body: Body, fields: Fields, summaries: Summaries) -> list[Diagnostic]:
     errors = Diagnostics()
+    checker = BorrowChecker(body, fields, summaries)
     with errors.within():
-        checker = BorrowChecker(body, fields, summaries)
         checker.run()
         check_variants(checker)
-    return errors.found
+    if checker.outlived is None:
+        return errors.found
+    lasting(body.blocks, {checker.outlived})
+    return problems(body, fields, summaries)
 
 
-def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> None:
+def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Summaries:
     forms = [BodyForm(body, prog.fields()) for body in bodies]
     summaries, settled = Summaries(prog, bodies), False
     while not settled:
@@ -114,7 +127,9 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Non
         if not settled:
             errors.undo(mark)
         summaries = after
+    LoadOrder(summaries, errors).check()
     ModuleChanges(prog, errors).check(bodies, summaries)
+    return summaries
 
 
 def check_forms(forms: list[BodyForm], summaries: Summaries, prog: Program, errors: Diagnostics) -> None:

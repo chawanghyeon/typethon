@@ -1,0 +1,22 @@
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+ --> fix_inside_an_fstring.py:7:19
+  |
+7 |     print(f'{half(sizes["h"])} high')
+  |                   ^^^^^^^^^^
+  = help: make it a float: `float(sizes['h'])` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+ --> fix_inside_an_fstring.py:8:19
+  |
+8 |     print(f"{half(sizes['w'])} wide")
+  |                   ^^^^^^^^^^
+  = help: make it a float: `float(sizes['w'])` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+ --> fix_inside_an_fstring.py:9:21
+  |
+9 |     print(f"""{half(sizes["w"])} and {half(sizes['h'])}""")
+  |                     ^^^^^^^^^^
+  = help: make it a float: `float(sizes['w'])` (unsafe fix)
+
+3 errors

@@ -1,0 +1,10 @@
+error[name-conflict]: `x` is the name of `math` above and of `time` from here on
+ --> import_name_read_between.py:5:1
+  |
+3 | ROOT = x.sqrt(4.0)
+  |        - this reads the first one
+5 | import time as x
+  | ^^^^^^^^^^^^^^^^
+  = help: import one of the two under another name, with `as`, and use that name where you mean it
+
+1 error

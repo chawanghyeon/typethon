@@ -1,4 +1,4 @@
-error[unresolved-attribute]: str has no fields
+error[unresolved-attribute]: `isdigit` is a method of str, so it is called where it is written
  --> attribute_of_a_builtin_value.py:5:12
   |
 5 |         if cleaned.isdigit:

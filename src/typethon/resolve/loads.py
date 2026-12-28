@@ -9,6 +9,7 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, FileTop, error_in, syntax_span
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.bundle import folders_above
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import Place, decide, refuses_to_load
@@ -17,17 +18,19 @@ from typethon.resolve.package_reads import Location, key_of, package_of
 from typethon.resolve.quiet_files import Import, QuietFile, Reach
 from typethon.syntax.astutil import keep_written, mark_looped
 from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.walk import walk
 from typethon.validate.entry_guard import is_main_guard
 from typethon.validate.syntax import import_line
 
 UNREADABLE = (CompileError, OSError, UnicodeDecodeError)
+HOMES = {"typing": "collections.abc"}
 
 
 def parse(source: str) -> ast.Module:
     try:
-        module, written = ast.parse(source), ast.parse(source)
+        module, written = written_tree(source), written_tree(source)
         mark_looped(written)
         keep_written(module, written)
         return module
@@ -48,9 +51,16 @@ def opening(tree: ast.Module) -> list[ast.stmt]:
     return list(takewhile(lambda s: not reads_name(s), tree.body))
 
 
+def at_home(path: str) -> str:
+    module, dot, name = path.rpartition(".")
+    return f"{HOMES.get(module, module)}{dot}{name}"
+
+
 def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) -> FileTop:
     first = opening(tree)
-    found = [i for s in first for i in imported_by(s) if i.absolute]
+    given = [i for s in first for i in imported_by(s)]
+    last = {i.local: at_home(i.bound) for i in given}
+    found = [i for i in given if i.absolute and last[i.local] == at_home(i.bound)]
     names = tuple((i.module, i.name, i.local) for i in found if not i.whole)
     modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
     lists = tuple(
@@ -58,7 +68,8 @@ def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) 
         for s in first
         if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
     )
-    return FileTop(import_line(tree), names, modules, text, lists, path, module)
+    own = frozenset(functions_by_name(tree.body))
+    return FileTop(import_line(tree), names, modules, text, lists, path, module, own)
 
 
 def absolute_path(package: str, path: str) -> str:
@@ -97,6 +108,23 @@ class Files:
     def package(self, key: str) -> str:
         location = self.locate(key)
         return key if location is None else package_of(key, location)
+
+    def origin(self, package: str, i: Imported) -> str:
+        path, seen = absolute_path(package, i.bound), set[str]()
+        while path not in seen and (held := self.passed_on(package, i, path)) is not None:
+            seen.add(path)
+            package, i = held
+            path = absolute_path(package, i.bound)
+        return path
+
+    def passed_on(self, package: str, i: Imported, path: str) -> tuple[str, Imported] | None:
+        key = key_of(package, i)
+        tree = None if i.whole or not key else self.tree(key)
+        if tree is None or i.name in defined_names(tree):
+            return None
+        home = self.package(key)
+        given = [j for j in imports_in(tree) if j.local == i.name and absolute_path(home, j.bound) != path]
+        return (home, given[-1]) if given else None
 
     def read_for(self, package: str, i: Imported) -> list[str]:
         key = key_of(package, i)

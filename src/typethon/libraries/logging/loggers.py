@@ -62,7 +62,7 @@ def message_text(site: Site, node: ast.Call, rest: list[ast.expr]) -> ast.expr:
     message, *values = rest
     text = string_literal(message)
     if not values:
-        shown = placed(ast.FormattedValue(message, -1, None), message)
+        shown = placed(ast.FormattedValue(message, ord("s"), None), message)
         return message if text is not None else placed(ast.JoinedStr([shown]), message)
     if text is None:
         raise error_at(message, Code.INVALID_FORMAT, "a log message with arguments is a text written out")

@@ -17,6 +17,6 @@ error[unbound-variable]: field `self.started` is first assigned after this state
    |
 28 |         self.tick()
    |         ^^^^^^^^^^^
-   = help: assign `self.started` before it (unsafe fix)
+   = help: assign `self.started` before it; this runs, and may raise, first: `time.time()` (unsafe fix)
 
 3 errors

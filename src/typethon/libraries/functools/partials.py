@@ -3,7 +3,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import (
+    INNER_LINE,
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    error_at,
+    help_only,
+    replaced,
+)
 from typethon.libraries.functools.uses import MODULE, PARTIAL, Function, Uses, is_partial
 from typethon.middle.function_names import public
 from typethon.resolve.rebound import changing_reads
@@ -292,7 +301,7 @@ class Partials:
         taken = {name, *read_names(call)}
         params = [untaken("value", taken) for _ in range(counts.pop())]
         made = tree_text(partial_call(call, params))
-        written = f"def {name}({', '.join(params)}):\n{' ' * statement.col_offset}    return {made}"
+        written = f"def {name}({', '.join(params)}):{INNER_LINE}return {made}"
         fix = Fix(f"define `{name}` with `def`", Applicability.UNSAFE, (replaced(statement, written),))
         return error_at(call, Code.UNSUPPORTED_SYNTAX, text, fix)
 

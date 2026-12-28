@@ -66,6 +66,7 @@ class Table:
     name: str
     columns: list[Column]
     node: ast.ClassDef
+    validated: bool = False
 
     @property
     def sql(self) -> str:

@@ -53,6 +53,7 @@ ASIDE = (
     "narrowed",
     "killed",
     "exits",
+    "endings",
     "declared",
     "poisoned",
     "strict",
@@ -65,6 +66,13 @@ ASIDE = (
 class LoopExits:
     breaks: list[Narrowed] = field(default_factory=list)
     continues: list[Narrowed] = field(default_factory=list)
+
+
+@dataclass
+class Ending:
+    body: list[ast.stmt]
+    loops: int
+    states: list[Narrowed] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -181,9 +189,11 @@ class FnCtxt:
     in_tuple: int = 0
     initializing: bool = False
     exits: list[LoopExits] = field(default_factory=list)
+    endings: list[Ending] = field(default_factory=list)
     narrowed: Narrowed = field(default_factory=dict)
     killed: list[set[str]] = field(default_factory=list)
     poisoned: set[str] = field(default_factory=set)
+    failed: set[ast.stmt | None] = field(default_factory=set)
     partial: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
     early: dict[str, ast.Name] = field(default_factory=dict)
     unbound: dict[ast.Call, tuple[str, dict[str, Type]]] = field(default_factory=dict)
@@ -229,6 +239,7 @@ class FnCtxt:
     wraps: dict[ast.expr, OptT | UnionT] = field(default_factory=dict)
     unwrapped: dict[ast.expr, Type] = field(default_factory=dict)
     absent: set[ast.expr] = field(default_factory=set)
+    refilled: set[ast.expr] = field(default_factory=set)
     nothing: set[ast.expr] = field(default_factory=set)
     otherwise: dict[ast.If, Narrowed] = field(default_factory=dict)
     never: set[ast.expr] = field(default_factory=set)

@@ -1,4 +1,9 @@
-static int tt_py_name_is(PyObject *key, const char *name) { return PyUnicode_CompareWithASCIIString(key, name) == 0; }
+static bool tt_py_name_is(PyObject *key, const char *name) {
+    Py_ssize_t n;
+    const char *given = PyUnicode_AsUTF8AndSize(key, &n);
+    if (!given) PyErr_Clear();
+    return given && strlen(name) == (size_t)n && memcmp(given, name, (size_t)n) == 0;
+}
 
 typedef struct {
     const char *fn;

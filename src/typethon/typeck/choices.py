@@ -23,6 +23,8 @@ class Choices:
     tables: dict[str, Type] = field(default_factory=dict)
     declared: set[str] = field(default_factory=set)
     unstable: set[Span] = field(default_factory=set)
+    ended: set[Span] = field(default_factory=set)
+    refilled: set[tuple[Span, str | None]] = field(default_factory=set)
     loose: set[Span] = field(default_factory=set)
     strict: set[Span] = field(default_factory=set)
     changes: set[str] = field(default_factory=set)

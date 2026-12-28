@@ -1,0 +1,15 @@
+error[invalid-arguments]: the `Any` that `json` reads holds no `Decimal`
+ --> json_hook_classes.py:7:57
+  |
+7 |     row = json.loads('{"b": 1.10, "a": 2}', parse_float=Decimal)
+  |                                                         ^^^^^^^
+  = help: write `str`, and `Decimal(str(x))` where the number is read (unsafe fix)
+
+error[invalid-arguments]: the `Any` that `json` reads holds no `OrderedDict`
+ --> json_hook_classes.py:9:62
+  |
+9 |     table = json.loads('{"b": 1, "a": 2}', object_pairs_hook=OrderedDict)
+  |                                                              ^^^^^^^^^^^
+  = help: write `dict`, which keeps the order of the keys too (unsafe fix)
+
+2 errors

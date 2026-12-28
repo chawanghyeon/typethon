@@ -7,7 +7,6 @@ def evens(n: int) -> Iterator[int]:
 
 
 def first(n: int) -> Iterator[int]:
-    print("first", n)
     yield from evens(n)
 
 

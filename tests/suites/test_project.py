@@ -10,7 +10,8 @@ from support.native import PANIC, TIMEOUT, build_extension, origin_of, run_as_mo
 
 from typethon import driver
 from typethon.cli import main
-from typethon.diagnostics.errors import CompileError, render_json, render_text
+from typethon.diagnostics.errors import CompileError
+from typethon.diagnostics.printed import render_json, render_text
 
 PROJECTS = sorted((Path(__file__).parents[1] / "run" / "projects").glob("*/main.py"))
 EXTENSIONS = [p for p in PROJECTS if not p.parent.name.startswith(("shared_", "all_", "file_", "module_", "http_"))]

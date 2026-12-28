@@ -2,6 +2,7 @@ import ast
 import keyword
 import re
 
+from typethon.diagnostics.private_names import read_at, written_tree
 from typethon.syntax.astutil import source_text, tree_text
 from typethon.syntax.call_effects import Effects
 from typethon.syntax.calls import empty_table, method_call
@@ -70,7 +71,7 @@ def stands_at(source: str, place: ast.expr, e: ast.expr) -> bool:
     if place.lineno < 1:
         return False
     try:
-        found = ast.parse(ast.get_source_segment(source, place) or "", mode="eval").body
+        found = read_at(source, place.lineno, ast.get_source_segment(source, place) or "")
     except SyntaxError:
         return False
     return same_expression(found, e)
@@ -111,7 +112,7 @@ def as_written(tree: ast.Module, e: ast.expr) -> ast.expr:
 
 
 def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str, list[Placed]] | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     e = as_written(tree, e)
     path = function_path(tree, start(e)) if is_moved_freely(e) and stands_at(source, e, e) else []
     if not path:
@@ -142,5 +143,5 @@ def same_reads(source: str, e: ast.expr) -> list[ast.expr]:
     parts = [n for part in (always_read(held) if any(blocks(held)) else [held]) for n in walk(part)]
     same = [n for n in parts if isinstance(n, ast.expr) and same_expression(n, e)]
     read = [n for n in same if stands_at(source, n, e) and isinstance(getattr(n, "ctx", ast.Load()), ast.Load)]
-    tree = ast.parse(source)
+    tree = written_tree(source)
     return [n for n in read if not changed_first(tree, n)]

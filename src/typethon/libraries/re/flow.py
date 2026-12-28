@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError, Diagnostics
-from typethon.libraries.re.patterns import Operation, Patterns, Registry, binds
+from typethon.libraries.re.patterns import Operation, Patterns, Registry
 from typethon.middle.types import without_none
 from typethon.syntax.calls import starred
 from typethon.syntax.declarations import defines
@@ -142,6 +142,7 @@ class MatchFlow(Patterns, Visitor):
 
     def note(self, e: ast.expr) -> None:
         found = self.shape(e)
+        self.shapes.pop(e, None)
         if found is not None and found.pids and not found.many:
             self.shapes[e] = found
 
@@ -309,12 +310,12 @@ class MatchFlow(Patterns, Visitor):
         self.looped(node, lambda: self.block(node.body, self.tested(node.test)[0]))
 
     def looped(self, node: ast.For | ast.AsyncFor | ast.While, once: Callable[[], object]) -> None:
-        inside = {name for n in walk(node) for name in binds(n)}
-
         def run(so_far: Callable[[], Env]) -> None:
-            self.env = without_names(self.env, inside)
-            once()
-            self.env = so_far()
+            known: Env | None = None
+            while self.env != known:
+                known = dict(self.env)
+                once()
+                self.env = so_far()
 
         self.recorded(run)
         self.block(node.orelse, self.env)

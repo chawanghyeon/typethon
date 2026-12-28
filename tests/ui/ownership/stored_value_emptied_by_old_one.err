@@ -1,0 +1,12 @@
+error[borrow-conflict]: `SHOP.best` may hold another value here than when it was tested
+  --> stored_value_emptied_by_old_one.py:21:11
+   |
+ 7 |         SHOP.best = None
+   |         --------- `Prize.__del__` gives it another value here
+20 |     SHOP.best = Prize(name)
+   |     --------- it can change here
+21 |     print(SHOP.best.name)
+   |           ^^^^^^^^^^^^^^
+   = help: keep what it needs of `SHOP.best` in a local before that, or test it in between
+
+1 error

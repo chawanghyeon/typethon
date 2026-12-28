@@ -1,8 +1,8 @@
-error[invalid-argument-type]: `Pet` here may hold a `Dog`, which has no `@dataclass` of its own, so CPython shows and compares only the fields it inherits
-  --> dyn_print_plain_subclass.py:17:11
+error[invalid-argument-type]: `Pet` here may hold a `Dog`, which has no `@dataclass` of its own, but its `__init__` sets the fields of its base in another order or not all of them
+  --> dyn_print_plain_subclass.py:18:11
    |
-17 |     print(pets)
+18 |     print(pets)
    |           ^^^^
-   = help: add `@dataclass` to `Dog`
+   = help: call `super().__init__(...)` first in the `__init__` of `Dog`
 
 1 error

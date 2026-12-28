@@ -1,0 +1,18 @@
+from functools import partial
+
+
+def total(start: int, list_: list[int]) -> int:
+    found = start
+    for item in list_:
+        found += item
+    return found
+
+
+def main() -> None:
+    of_two = partial(total, list_=[1, 2])
+    print(of_two(10))
+    print(total(1, list_=[5]))
+
+
+if __name__ == "__main__":
+    main()

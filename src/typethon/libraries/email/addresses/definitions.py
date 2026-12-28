@@ -7,6 +7,7 @@ from typing import Final, Self, TypeVar
 from typethon import inout
 from typethon.libraries.email.coding.definitions import encoded_word
 from typethon.libraries.email.dates.definitions import date_text, days_before, read_date
+from typethon.libraries.http.options.definitions import unquoted_text
 from typethon.libraries.socket.definitions import getfqdn
 
 T = TypeVar("T")
@@ -23,12 +24,7 @@ def quote(text: str) -> str:
 
 
 def unquote(text: str) -> str:
-    if len(text) > 1:
-        if text.startswith('"') and text.endswith('"'):
-            return text[1 : len(text) - 1].replace("\\\\", "\\").replace('\\"', '"')
-        if text.startswith("<") and text.endswith(">"):
-            return text[1 : len(text) - 1]
-    return text
+    return unquoted_text(text)
 
 
 def escaped_letters(text: str) -> list[tuple[int, str]]:

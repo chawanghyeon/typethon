@@ -1,0 +1,15 @@
+error[unresolved-attribute]: Order holds no dict of attributes
+  --> table_of_nested_dataclass.py:18:11
+   |
+18 |     print(order.__dict__)
+   |           ^^^^^^^^^^^^^^
+   = help: read the fields by name, as `asdict(order)` also makes a dict of each Item in it
+
+error[unresolved-attribute]: Item holds no dict of attributes
+  --> table_of_nested_dataclass.py:19:11
+   |
+19 |     print(order.items[0].__dict__, vars(order))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `asdict(order.items[0])` (unsafe fix)
+
+2 errors

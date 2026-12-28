@@ -130,6 +130,8 @@ class Specialize(Transformer):
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id == VALUE_VARS[0]:
             return relocated(copied(self.value), node)
+        if node.id == TEMPLATE:
+            return loaded(self.name, node)
         if node.id == "FACTORY":
             return relocated(ast.Constant(self.shown), node)
         return node

@@ -2,9 +2,11 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.lowering.contexts import stable
 from typethon.middle.natives import PREFIX
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call, starred
+from typethon.syntax.expressions import leaves
 from typethon.syntax.import_forms import (
     dropped_imports,
     imports_module,
@@ -12,9 +14,7 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.names import names_of
-from typethon.syntax.new_nodes import assigning, called, called_method, constants_at, loaded
-from typethon.syntax.rebinding import blocks
+from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded, part_of
 from typethon.syntax.walk import Transformer, check_items, children, visit_items
 
 MODULE = "contextlib"
@@ -26,9 +26,9 @@ MANAGER_FIX = help_only(
     "leave it out of the bases of a class that has `__enter__` and `__exit__`; as a result, name that class, or write "
     "the function with `@contextmanager` and `-> Iterator[T]`, or `@asynccontextmanager` and `-> AsyncIterator[T]`"
 )
-REDIRECT_BEGIN = f"{PREFIX}fs_redirect_begin"
-REDIRECT_TAKEN = f"{PREFIX}fs_redirect_taken"
-REDIRECT_END = f"{PREFIX}fs_redirect_end"
+REDIRECT = "$redirect"
+REDIRECT_INTO = f"{PREFIX}redirect_into"
+REDIRECT_END = f"{PREFIX}sink_leave"
 STDERR_ADVICE = "write the text with `print(..., file=buffer)` where it is produced"
 ONLY_WITH = "works only as the manager of a `with`, where typethon knows when it ends"
 
@@ -51,11 +51,15 @@ def no_target(call: ast.Call, target: ast.expr | None, name: str) -> None:
         raise error_at(call, Code.INVALID_ARGUMENTS, f"`{name}(...)` gives nothing to `as`")
 
 
+def ended(inner: list[ast.stmt], last: ast.expr, gone: list[ast.stmt], call: ast.Call) -> list[ast.stmt]:
+    after = [placed(ast.Expr(last), call), *gone]
+    return [placed(ast.Try(body=inner, handlers=[], orelse=[], finalbody=after), call)]
+
+
 class Forms(Transformer):
     def __init__(self) -> None:
         self.count = 0
         self.kept: set[str] = set()
-        self.redirected: set[ast.stmt] = set()
 
     def fresh(self) -> str:
         self.count += 1
@@ -105,63 +109,32 @@ class Forms(Transformer):
             raise error_at(call, Code.INVALID_ARGUMENTS, "`nullcontext() as name` gives None, which has no type here")
         return [placed(ast.Assign([target], value), call), *inner]
 
-    def bound(self, call: ast.Call, value: ast.expr, target: ast.expr | None) -> tuple[str, list[ast.stmt]]:
+    def bound(
+        self, call: ast.Call, value: ast.expr, target: ast.expr | None
+    ) -> tuple[str, list[ast.stmt], list[ast.stmt]]:
         if target is not None and not isinstance(target, ast.Name):
             raise error_at(call, Code.INVALID_ARGUMENTS, "a manager of `contextlib` gives one name to `as`")
         if target is None and isinstance(value, ast.Name):
-            return value.id, []
+            return value.id, [], []
         name = target.id if isinstance(target, ast.Name) else self.fresh()
-        return name, [assigning(name, value, call)]
+        made = target is None and all(isinstance(leaf, ast.Call) for leaf in leaves(value))
+        gone: list[ast.stmt] = [deleting(name, call)] if made else []
+        return name, [assigning(name, value, call)], gone
 
     def with_closing(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
-        return self.ended(call, target, inner, "closing", ("close", []))
-
-    def ended(
-        self,
-        call: ast.Call,
-        target: ast.expr | None,
-        inner: list[ast.stmt],
-        form: str,
-        end: tuple[str, list[ast.expr]],
-    ) -> list[ast.stmt]:
-        name, before = self.bound(call, one_argument(call, form), target)
-        last = placed(ast.Expr(called_method(loaded(name, call), *end, call)), call)
-        return [*before, placed(ast.Try(body=inner, handlers=[], orelse=[], finalbody=[last]), call)]
+        name, before, gone = self.bound(call, one_argument(call, "closing"), target)
+        stable(inner, name)
+        return [*before, *ended(inner, called_method(loaded(name, call), "close", [], call), gone, call)]
 
     def with_redirect_stdout(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
-        begin = placed(ast.Expr(called(REDIRECT_BEGIN, [], call)), call)
-        given = [e.id for e in (target, *call.args) if isinstance(e, ast.Name)]
-        body = self.handed_on(inner, given, call) if given else inner
-        end: tuple[str, list[ast.expr]] = ("write", [called(REDIRECT_END, [], call)])
-        *before, guarded = self.ended(call, target, body, "redirect_stdout", end)
-        self.redirected.add(guarded)
-        return [*before, begin, guarded]
-
-    def handed_on(self, body: list[ast.stmt], given: list[str], call: ast.Call) -> list[ast.stmt]:
-        out: list[ast.stmt] = []
-        for at, stmt in enumerate(body):
-            redirects = not self.redirected.isdisjoint(body[at + 1 : at + 2])
-            uses = any(names_of(body[at : at + 2] if redirects else [stmt], name) for name in given)
-            if uses and stmt not in self.redirected:
-                out += self.written(given[0], call)
-                self.hand_on_inside(stmt, given, call)
-            out.append(stmt)
-        return out
-
-    def hand_on_inside(self, stmt: ast.stmt, given: list[str], call: ast.Call) -> None:
-        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            return
-        for block in blocks(stmt):
-            block[:] = self.handed_on(block, given, call)
-        if isinstance(stmt, ast.While) and any(names_of([stmt.test], name) for name in given):
-            stmt.body += self.written(given[0], call)
-
-    def written(self, name: str, call: ast.Call) -> list[ast.stmt]:
-        held = self.fresh()
-        some = placed(ast.Compare(loaded(held, call), [ast.NotEq()], constants_at([""], call)), call)
-        write = placed(ast.Expr(called_method(loaded(name, call), "write", [loaded(held, call)], call)), call)
-        taken = assigning(held, called(REDIRECT_TAKEN, [], call), call)
-        return [taken, placed(ast.If(some, [write], []), call)]
+        into, was = one_argument(call, "redirect_stdout"), self.fresh()
+        before: list[ast.stmt] = []
+        gone: list[ast.stmt] = []
+        if target is not None or not isinstance(into, ast.Name | ast.Attribute | ast.Subscript):
+            name, before, gone = self.bound(call, into, target)
+            into = loaded(name, call)
+        begin = assigning(was, called(REDIRECT_INTO, [part_of(into, REDIRECT, call)], call), call)
+        return [*before, begin, *ended(inner, called(REDIRECT_END, [loaded(was, call)], call), gone, call)]
 
     def with_redirect_stderr(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
         raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`redirect_stderr` is not supported", help_only(STDERR_ADVICE))

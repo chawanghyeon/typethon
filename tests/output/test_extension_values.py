@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from support.native import both, module_output, reported
+from support.sanitized_module import sanitized_lines
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError
@@ -328,3 +329,53 @@ def test_the_stub_names_the_fraction_of_the_standard_library() -> None:
     assert text.startswith("from fractions import Fraction\n")
     assert "class Fraction" not in text
     assert "def half(x: Fraction) -> Fraction: ..." in text
+
+
+NODES = """from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+
+@dataclass
+class Node:
+    n: int
+    after: Node | None
+    children: list[Node]
+
+    def each(self) -> Iterator[int]:
+        for child in self.children:
+            yield child.n
+"""
+IN_ITSELF = """import mod
+
+node, other = mod.Node(1, None, []), mod.Node(2, None, [])
+node.after = node
+print(node.after.n)
+node.children = [other, node]
+print([c.n for c in node.children])
+node.after = None
+steps = node.each()
+print(next(steps))
+try:
+    node.children = ["x"]
+except TypeError as e:
+    print(type(e).__name__)
+"""
+HELD = """try:
+    node.children = [node]
+except RuntimeError as e:
+    print(e)
+print([c.n for c in node.children])
+"""
+
+
+def test_a_field_takes_a_copy_of_the_object_it_belongs_to(tmp_path: Path) -> None:
+    assert sanitized_lines(NODES, IN_ITSELF + HELD, tmp_path) == [
+        "1",
+        "[2, 1]",
+        "2",
+        "TypeError",
+        "Already borrowed",
+        "[2, 1]",
+    ]

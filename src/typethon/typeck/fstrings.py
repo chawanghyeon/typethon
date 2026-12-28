@@ -26,6 +26,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.new_nodes import called, called_method
 from typethon.typeck.enum_calls import lifted_text
 from typethon.typeck.lineage import method_named
+from typethon.typeck.narrowing import end_picked
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.operators import held_value
 from typethon.typeck.shown import args_shown, require_shown
@@ -117,6 +118,7 @@ def infer_JoinedStr(cx: FnCtxt, e: ast.JoinedStr, expected: Type | None, use: Mo
     for v in e.values:
         if isinstance(v, ast.FormattedValue):
             formatted(cx, v)
+            end_picked(cx, v)
     return STR
 
 

@@ -1,0 +1,13 @@
+error[invalid-arguments]: `shop` is this router or includes it, so this router cannot include it
+  --> router_in_itself.py:14:1
+   |
+14 | parts.include_router(shop)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `shop` is this router or includes it, so this router cannot include it
+  --> router_in_itself.py:15:1
+   |
+15 | shop.include_router(shop)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

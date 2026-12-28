@@ -56,10 +56,13 @@ static bool tt_spec_invalid(tt_str *text, const char *kind, int line) {
 }
 
 static bool tt_spec_number(tt_str *text, int64_t *at, int64_t *out, int line) {
-    int64_t from = *at, n = 0;
-    for (; *at < text->len && tt_isdigit((unsigned char)text->ptr[*at]); ++*at)
-        if (__builtin_mul_overflow(n, 10, &n) || __builtin_add_overflow(n, text->ptr[*at] - '0', &n))
+    int64_t from = *at, n = 0, w = 0;
+    for (int digit; *at < text->len; *at += w) {
+        digit = tt_decimal(tt_char_at(text, *at, &w));
+        if (digit < 0) break;
+        if (__builtin_mul_overflow(n, 10, &n) || __builtin_add_overflow(n, digit, &n))
             return tt_spec_fails("Too many decimal digits in format string", line);
+    }
     *out = *at == from ? -1 : n;
     return true;
 }

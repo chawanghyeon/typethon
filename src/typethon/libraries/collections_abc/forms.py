@@ -1,4 +1,5 @@
 import ast
+import collections.abc
 from functools import cache
 
 from typethon.diagnostics.codes import Code
@@ -20,8 +21,9 @@ from typethon.lowering.inherit import TypeArguments
 from typethon.middle.function_names import inherited, shown_name
 from typethon.middle.library import QUALIFIER, Expansion, sibling_name, sibling_of
 from typethon.middle.program import DEFAULTED, UNSET, completes
-from typethon.middle.special import CHANGING, SPECIAL
+from typethon.middle.special import CHANGING, EXTENDS, SPECIAL
 from typethon.syntax.annotation_parts import named_base, type_arguments, type_names, unquoted
+from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import INOUT, lends_result, mode_of, take_result_contracts
 from typethon.syntax.declarations import classes_by_name
@@ -32,6 +34,7 @@ from typethon.syntax.scopes import hide_locals
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import check_items, copied, walk
 from typethon.validate.class_shape import changes_self, members, methods_of
+from typethon.validate.imports import types_written
 from typethon.validate.type_names import calls_type_var
 
 MODULE = "collections.abc"
@@ -136,9 +139,15 @@ class Completion:
     def visit(self, node: ast.stmt) -> None:
         if not isinstance(node, ast.ClassDef):
             return
+        vars(node)[EXTENDS] = tuple(name for base in node.bases for name in self.extended(named_base(base) or ""))
         if any(named_base(base) in self.names for base in node.bases):
             self.complete(node)
         self.known[node.name] = node
+
+    def extended(self, name: str) -> tuple[str, ...]:
+        if name in self.names:
+            return tuple(cls.__name__ for cls in getattr(collections.abc, name).__mro__)
+        return vars(self.known[name])[EXTENDS] if name in self.known else ()
 
     def complete(self, node: ast.ClassDef) -> None:
         kept: list[ast.expr] = []
@@ -195,14 +204,23 @@ class Completion:
             node.body.append(made)
 
 
+def builtin_instead(node: ast.Name, types: set[ast.AST]) -> Fix:
+    builtin = BASE_ONLY[node.id]
+    if node in types:
+        return Fix(f"write `{builtin}` here", Applicability.SAFE, (replaced(node, builtin),))
+    return help_only(f"name `{builtin}`, or the class of the program that extends it")
+
+
 def refuse_elsewhere(tree: ast.Module, names: set[str], errors: Diagnostics) -> None:
-    known = len(errors.found)
-    for node in walk(tree):
-        if named(node, names):
-            builtin = BASE_ONLY[node.id]
+    known, nodes = len(errors.found), list(walk(tree))
+    tests = [second_of_two(n) for n in nodes if isinstance(n, ast.Call) and named(n.func, ("isinstance",))]
+    tested = {part for given in tests if given is not None for part in walk(given)}
+    types = {n for note in types_written(nodes) for n in walk(note)}
+    types |= {n.value for n in nodes if isinstance(n, ast.Subscript)}
+    for node in nodes:
+        if named(node, names) and node not in tested:
             message = f"`{node.id}` is only the base of a class"
-            fix = Fix(f"write `{builtin}` here", Applicability.SAFE, (replaced(node, builtin),))
-            errors.record(error_at(node, Code.INVALID_GENERIC, message, fix))
+            errors.record(error_at(node, Code.INVALID_GENERIC, message, builtin_instead(node, types)))
     errors.settle_after(known, tree)
 
 

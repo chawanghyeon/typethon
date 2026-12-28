@@ -9,6 +9,7 @@ from typethon.middle.types import ClassT, LitT, Type, show
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
+FAILURE, FAILURE_DETAILS = "ValidationError", "$model_details"
 INFO_FIELD = "model_field_name"
 INFO_HELD = "model_data_"
 INFO_KNOWN = "model_has_"
@@ -128,6 +129,7 @@ class ComputedField:
     title: str | None = None
     description: str | None = None
     returns: ast.expr | None = None
+    call: str = ""
 
     @property
     def shown_key(self) -> str:

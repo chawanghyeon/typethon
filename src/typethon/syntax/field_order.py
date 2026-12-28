@@ -3,11 +3,15 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span
+from typethon.diagnostics.private_names import written_tree
+from typethon.syntax.astutil import source_text
 from typethon.syntax.call_effects import Effects
 from typethon.syntax.names import names_within, stored_attributes
 from typethon.syntax.rebinding import Position, end, function_path, start
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import walk
+
+FAILING = (ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.LShift, ast.RShift)
 
 
 @dataclass(frozen=True)
@@ -26,10 +30,14 @@ def set_later(stmt: ast.stmt, receiver: str, names: Collection[str]) -> Later | 
     return Later(stmt, value, target.attr) if held else None
 
 
-def stands_alone(stmt: ast.stmt, block: list[ast.stmt], line: str) -> bool:
+def begins_line(stmt: ast.stmt, lines: list[str]) -> bool:
+    return not lines[stmt.lineno - 1].encode()[: stmt.col_offset].strip()
+
+
+def stands_alone(stmt: ast.stmt, block: list[ast.stmt], lines: list[str]) -> bool:
     first, last = stmt.lineno, stmt.end_lineno or stmt.lineno
     apart = all(s is stmt or (s.end_lineno or s.lineno) < first or s.lineno > last for s in block)
-    return apart and not line[: stmt.col_offset].strip()
+    return apart and begins_line(stmt, lines)
 
 
 def stored_elsewhere(tree: ast.Module, method: ast.AST, field: str) -> bool:
@@ -47,8 +55,13 @@ def changed_between(effects: Effects, rest: list[ast.stmt], found: list[Later]) 
     return any(effects.may_change([s], later.value) for s, later in kept)
 
 
+def may_raise(value: ast.expr) -> bool:
+    asked = (ast.Call, ast.Await, ast.Subscript)
+    return any(isinstance(n, asked) or (isinstance(n, ast.BinOp) and isinstance(n.op, FAILING)) for n in walk(value))
+
+
 def fields_first(source: str, place: Position, names: Collection[str], file: int | None) -> Fix | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     path = function_path(tree, place)
     if len(path) != 1 or not isinstance(path[0].parent, ast.FunctionDef) or not path[0].parent.args.args:
         return None
@@ -57,7 +70,7 @@ def fields_first(source: str, place: Position, names: Collection[str], file: int
     found = [later for s in rest[1:] if (later := set_later(s, receiver, names)) is not None]
     bound = {receiver} | {n.id for s in rest for n in names_within(s) if isinstance(n.ctx, ast.Store)}
     fixed = all(not bound & {n.id for n in names_within(later.value)} for later in found)
-    alone = all(stands_alone(later.stmt, block, lines[later.stmt.lineno - 1]) for later in [*found])
+    alone = begins_line(rest[0], lines) and all(stands_alone(later.stmt, block, lines) for later in found)
     if {later.field for later in found} != {*names} or len(found) != len({*names}) or not fixed or not alone:
         return None
     if changed_between(Effects(tree, method), rest, found):
@@ -70,8 +83,9 @@ def fields_first(source: str, place: Position, names: Collection[str], file: int
             edits.append(Edit(Span(head, 0, tail + 1, 0, file), ""))
         elif isinstance(later.stmt, ast.AnnAssign):
             edits.append(Edit(between(later.stmt.target, later.value, file), " = "))
-    runs = any(isinstance(n, ast.Call | ast.Await) for later in found for n in walk(later.value))
+    early = [f"`{source_text(later.value)}`" for later in found if may_raise(later.value)]
     text = "".join(f"{line}\n" for line in moved)
     shown = ", ".join(f"`self.{later.field}`" for later in found)
-    kind = Applicability.UNSAFE if runs else Applicability.SAFE
-    return Fix(f"assign {shown} before it", kind, (Edit(Span(first, 0, first, 0, file), text), *edits))
+    kind = Applicability.UNSAFE if early else Applicability.SAFE
+    told = f"; this runs, and may raise, first: {', '.join(early)}" if early else ""
+    return Fix(f"assign {shown} before it{told}", kind, (Edit(Span(first, 0, first, 0, file), text), *edits))

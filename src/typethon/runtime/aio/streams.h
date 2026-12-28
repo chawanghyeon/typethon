@@ -12,6 +12,7 @@ typedef struct {
 typedef struct {
     bool set;
     tt_error kind;
+    int code;
     tt_text text;
 } tt_fault;
 
@@ -88,22 +89,26 @@ static void tt_stock_put(tt_stock *s, const char *p, int64_t n) {
     s->len += n;
 }
 
-static void tt_fault_set(tt_fault *f, tt_error kind, const char *text, size_t n) {
+static void tt_fault_set(tt_fault *f, tt_error kind, int code, const char *text, size_t n) {
     if (f->set) return;
     f->set = true;
     f->kind = kind;
+    f->code = code;
     tt_text_put(&f->text, text, n);
 }
 
 static void tt_fault_errno(tt_fault *f, int code) {
     char said[160];
     int n = snprintf(said, sizeof said, "[Errno %d] %s", code, strerror(code));
-    tt_fault_set(f, tt_errno_kind(code), said, (size_t)n);
+    tt_fault_set(f, tt_errno_kind(code), code, said, (size_t)n);
 }
 
 static void tt_fault_raise(tt_fault *f, int line) {
-    if (f->set && f->text.len == 0) tt_raise_empty(f->kind, line);
-    else if (f->set) tt_raise_str(f->kind, tt_str_view(f->text.ptr, (int64_t)f->text.len), line);
+    if (!f->set) return;
+    tt_str said = tt_str_view(f->text.ptr, (int64_t)f->text.len);
+    if (said.len == 0) tt_raise_empty(f->kind, line);
+    else if (f->code) tt_raise_numbered(f->kind, f->code, tt_past_errno(said), line);
+    else tt_raise_str(f->kind, said, line);
 }
 
 static tt_task tt_alarm(bool (*poll)(void *, tt_task *), void *frame) {
@@ -152,7 +157,7 @@ static void tt_lookup_start(tt_lookup *l, char *host, int64_t port, int flags) {
 static void tt_lookup_blame(tt_lookup *l, tt_fault *f) {
     char said[256];
     int n = snprintf(said, sizeof said, "[Errno %d] %s", l->job->code, gai_strerror(l->job->code));
-    tt_fault_set(f, TT_O_S_ERROR, said, (size_t)n);
+    tt_fault_set(f, TT_O_S_ERROR, l->job->code, said, (size_t)n);
 }
 
 static tt_wire *tt_wire_of(tt_sync *h) { return h->obj->extra; }
@@ -230,7 +235,7 @@ static void tt_wire_fail(tt_wire *w, int code) {
 static bool tt_wire_deserted(void *frame, tt_task *self) {
     tt_wire *w = frame;
     if (w->flushing) {
-        tt_fault_set(&w->fault, TT_BROKEN_PIPE_ERROR, "", 0);
+        tt_fault_set(&w->fault, TT_BROKEN_PIPE_ERROR, 0, "", 0);
         tt_wire_sever(w);
     }
     tt_wire_shut(w);
@@ -387,7 +392,7 @@ static void tt_dial_miss(tt_dial *d, int code, bool late) {
         tt_text_put(&d->all, ", ", 2);
         d->same &= t.len == d->first.text.len && memcmp(t.ptr, d->first.text.ptr, t.len) == 0;
     }
-    tt_fault_set(&d->first, tt_errno_kind(code), t.ptr, t.len);
+    tt_fault_set(&d->first, tt_errno_kind(code), code, t.ptr, t.len);
     tt_text_put(&d->all, t.ptr, t.len);
     tt_free(t.ptr);
     if (d->fd >= 0) close(d->fd);
@@ -399,14 +404,14 @@ static void tt_dial_lost(tt_dial *d) {
     tt_text t = {0};
     tt_fault *f = &d->wire->fault;
     if (d->tried > 0 && d->same) {
-        tt_fault_set(f, d->first.kind, d->first.text.ptr, d->first.text.len);
+        tt_fault_set(f, d->first.kind, d->first.code, d->first.text.ptr, d->first.text.len);
     } else if (d->tried > 0) {
         tt_text_put(&t, "Multiple exceptions: ", 21);
         tt_text_put(&t, d->all.ptr, d->all.len);
-        tt_fault_set(f, TT_O_S_ERROR, t.ptr, t.len);
+        tt_fault_set(f, TT_O_S_ERROR, 0, t.ptr, t.len);
         tt_free(t.ptr);
     } else {
-        tt_fault_set(f, TT_O_S_ERROR, "getaddrinfo() returned empty list", 33);
+        tt_fault_set(f, TT_O_S_ERROR, 0, "getaddrinfo() returned empty list", 33);
     }
     tt_wire_settle(d->wire);
 }

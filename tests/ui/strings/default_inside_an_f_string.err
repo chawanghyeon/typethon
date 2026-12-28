@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.size` needs a type annotation
+ --> default_inside_an_f_string.py:3:9
+  |
+3 |         self.size = size
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[unsupported-syntax]: whether Box has a `title` is known when the program compiles: it has none
+ --> default_inside_an_f_string.py:7:29
+  |
+7 |     return f'é {box.size}: {getattr(box, "title", "no title")}!'
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `'no title'` (safe fix)
+
+2 errors

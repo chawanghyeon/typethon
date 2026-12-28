@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, InternalError, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import built
 from typethon.resolve.constant_arguments import assigned_once
 from typethon.syntax.arguments import given_arguments
@@ -25,7 +25,7 @@ from typethon.syntax.import_forms import (
 from typethon.syntax.made_names import made_name
 from typethon.syntax.new_nodes import called, loaded, name_import
 from typethon.syntax.scopes import global_names, scope_table
-from typethon.syntax.statements import after_imports, assigned_name, replaced_in
+from typethon.syntax.statements import after_imports, assigned_name, assigned_value, replaced_in
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, check_items, own_nodes, visit_items, walk
 
@@ -89,8 +89,8 @@ def ttw__struct_int(value: int, size: int, little: bool, signed: bool, under: st
     return ttw__struct_bytes(value, size, little)
 """,
     "float": """
-def ttw__struct_float(value: float, size: int, little: bool) -> bytes:
-    return ttw__struct_bytes(ttw__native_fs_float_bits(value, size), size, little)
+def ttw__struct_float(value: float, size: int, little: bool, checked: bool) -> bytes:
+    return ttw__struct_bytes(ttw__native_fs_float_bits(value, size, checked), size, little)
 """,
     "char": """
 def ttw__struct_char(value: bytes) -> bytes:
@@ -188,12 +188,12 @@ def item_fields(code: str, count: int, start: int, unit: int) -> list[Field]:
     return [Field(code, kind_of(code), start + k * unit, unit, 1) for k in range(count)]
 
 
-def refusal(layout: Layout, f: Field, value: int) -> str:
+def refusal(layout: Layout, f: Field, value: float) -> str:
     try:
         struct.pack(layout.mode + f.code, value)
     except (struct.error, OverflowError) as e:
         return str(e)
-    raise InternalError(f"`struct` packs {value} as '{f.code}'")
+    return ""
 
 
 def piece(f: Field, k: int, layout: Layout) -> str:
@@ -202,9 +202,12 @@ def piece(f: Field, k: int, layout: Layout) -> str:
         signed = f.code in SIGNED_CODES
         bits = 8 * f.width - signed
         under, over = refusal(layout, f, -(1 << bits) - 1 if signed else -1), refusal(layout, f, 1 << bits)
+        if under == "":
+            return f"ttw__struct_bytes(a{k}, {f.width}, {little})"
         return f"ttw__struct_int(a{k}, {f.width}, {little}, {signed}, {under!r}, {over!r})"
     if f.kind == "float":
-        return f"ttw__struct_float(a{k}, {f.width}, {little})"
+        checked = refusal(layout, f, sys.float_info.max) != ""
+        return f"ttw__struct_float(a{k}, {f.width}, {little}, {checked})"
     if f.kind == "bool":
         return f'(b"\\x01" if a{k} else b"\\x00")'
     if f.kind == "char":
@@ -347,7 +350,7 @@ def counted(node: ast.Call, method: str, layout: Layout, args: list[ast.expr]) -
     return [*args, placed(ast.Constant(0), node)] if method == "unpack_from" and len(args) == 1 else args
 
 
-def makes_object(e: ast.AST) -> TypeGuard[ast.Call]:
+def makes_object(e: ast.AST | None) -> TypeGuard[ast.Call]:
     return isinstance(e, ast.Call) and reads_member(e.func, MODULE, "Struct")
 
 
@@ -427,26 +430,27 @@ class Structs(Transformer):
             return placed(ast.Constant(layout_of(text, node).size if node.attr == "size" else text), node)
         return node
 
-    def visit_Assign(self, node: ast.Assign) -> ast.stmt | None:
+    def visit_Assign(self, node: ast.Assign | ast.AnnAssign) -> ast.stmt | None:
         if node in self.kept:
             return None
         self.generic_visit(node)
         return node
 
+    visit_AnnAssign = visit_Assign
+
 
 def module_constants(tree: ast.Module) -> dict[str, ast.expr]:
-    once = assigned_once(tree)
-    found = {assigned_name(s) or "": s.value for s in tree.body if isinstance(s, ast.Assign)}
-    return {name: value for name, value in found.items() if name in once and string_literal(value) is not None}
+    once, given = assigned_once(tree), [(assigned_name(s) or "", assigned_value(s)) for s in tree.body]
+    return {name: e for name, e in given if name in once and e is not None and string_literal(e) is not None}
 
 
-def struct_object(node: ast.Assign, name: str, fixed: bool) -> ast.expr:
-    if object_format(node.value) is None:
+def struct_object(node: ast.stmt, made: ast.Call, name: str, fixed: bool) -> ast.expr:
+    if object_format(made) is None:
         raise error_at(node, Code.INVALID_ARGUMENTS, "`struct.Struct` takes a format written out as a text")
     if not fixed:
         message = f"`{name}` is a `struct.Struct`, and another statement gives it a value too"
         raise error_at(node, Code.INVALID_ARGUMENTS, message, help_only("give each value a name of its own"))
-    return node.value
+    return made
 
 
 def inline_objects(tree: ast.Module, errors: Diagnostics) -> set[ast.AST]:
@@ -455,11 +459,11 @@ def inline_objects(tree: ast.Module, errors: Diagnostics) -> set[ast.AST]:
     for block in [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module)]:
         sites, objects = scope_table(block).sites, dict[str, ast.expr]()
         for node in own_nodes(block):
-            name = assigned_name(node)
-            if name is None or not isinstance(node, ast.Assign) or not makes_object(node.value):
+            name, made = assigned_name(node), assigned_value(node)
+            if name is None or not isinstance(node, ast.stmt) or not makes_object(made):
                 continue
             with errors.within():
-                objects[name] = struct_object(node, name, name not in outer and len(sites[name]) == 1)
+                objects[name] = struct_object(node, made, name, name not in outer and len(sites[name]) == 1)
                 kept.add(node)
         block.body = replaced_in(block.body, Replaced(objects)) if objects else block.body
     return kept

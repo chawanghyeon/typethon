@@ -101,7 +101,7 @@ def read_beside(cx: FnCtxt, left: Type, right: ast.expr) -> None:
 
 def apart(e: ast.expr, t: Type, want: Type, whole: Type | None) -> CompileError:
     text = f"str({source_text(e)})"
-    fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
+    fix = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),))
     advice = fix if whole is not None else help_only(f"make a {show(want)}, and convert each item")
     return error_at(e, Code.INVALID_ASSIGNMENT, f"{show(t)} is not a {show(want)} in CPython", advice)
 
@@ -112,7 +112,7 @@ def own_types(one: str, other: str) -> str:
 
 def made_apart(e: ast.expr, kind: Distinct, other: Distinct, *, whole: bool) -> CompileError:
     text = f"{other.name}({source_text(e)})"
-    fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
+    fix = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),))
     advice = fix if whole else help_only("convert each item")
     return error_at(e, Code.INVALID_ASSIGNMENT, own_types(kind.name, other.name), advice)
 

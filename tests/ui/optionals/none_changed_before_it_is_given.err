@@ -1,0 +1,23 @@
+error[borrow-conflict]: `STATE.name` may hold another value here than when it was tested
+  --> none_changed_before_it_is_given.py:26:16
+   |
+15 |     STATE.name = "filled"
+   |     ---------- `fill` gives it another value here
+25 |         fill()
+   |         ------ it can change here
+26 |         return STATE.name
+   |                ^^^^^^^^^^
+   = help: write `None` in place of `STATE.name` where None is meant, or test it again after that
+
+error[borrow-conflict]: `STATE.value` may hold another value here than when it was tested
+  --> none_changed_before_it_is_given.py:42:8
+   |
+20 |     STATE.value = True
+   |     ----------- `turn` gives it another value here
+41 |     turn()
+   |     ------ it can change here
+42 |     if isinstance(STATE.value, int):
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.value` in a local before that, or test it in between
+
+2 errors

@@ -227,3 +227,91 @@ def test_a_callback_and_another_thread_may_log_during_a_call_that_logs(tmp_path:
     got, want = both(tmp_path, LOGS, LOGS_CALLER)
     assert got == want
     assert sanitized_lines(LOGS, LOGS_CALLER, tmp_path / "address") == want.splitlines()
+
+
+CLOSED = """import time
+from collections.abc import Callable, Iterator
+from typing import Self
+
+from typethon import inout
+
+ITEMS: list[int] = [1, 2]
+
+
+class Box:
+    def __init__(self) -> None:
+        self.items: list[int] = [1, 2]
+
+    def __iter__(self) -> Iterator[int]:
+        yield len(self.items)
+        yield 0
+
+    def each(self) -> Iterator[int]:
+        for x in self.items:
+            yield x
+
+    def slow(self, f: Callable[[], None]) -> int:
+        f()
+        time.sleep(0.2)
+        return len(self.items)
+
+    def add(self: inout[Self], x: int) -> int:
+        self.items.append(x)
+        return len(self.items)
+
+
+def counts(boxes: list[Box]) -> Iterator[int]:
+    for b in boxes:
+        yield len(b.items)
+
+
+def every() -> Iterator[int]:
+    i = 0
+    while i < len(ITEMS):
+        yield ITEMS[i]
+        i += 1
+
+
+def slow(f: Callable[[], None]) -> int:
+    f()
+    time.sleep(0.2)
+    return len(ITEMS)
+
+
+def grow(x: int) -> int:
+    global ITEMS
+    ITEMS.append(x)
+    return len(ITEMS)
+"""
+CLOSED_INSIDE = """import threading
+import mod
+
+
+def inside(steps, call, change):
+    ready, said = threading.Event(), []
+    next(steps)
+
+    def f():
+        steps.close()
+        ready.set()
+
+    first = threading.Thread(target=call, args=(f,))
+    first.start()
+    ready.wait()
+    try:
+        said.append(change(3))
+    except RuntimeError as e:
+        said.append(repr(e))
+    first.join()
+    return said
+
+
+box = mod.Box()
+print(inside(box.each(), box.slow, box.add), inside(iter(box), box.slow, box.add))
+print(inside(mod.counts([box]), box.slow, box.add), inside(mod.every(), mod.slow, mod.grow))
+"""
+
+
+def test_a_call_still_holds_its_object_after_an_iterator_over_it_is_closed_inside(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CLOSED, CLOSED_INSIDE)
+    assert got == want

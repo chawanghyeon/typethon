@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import BOOL, INT, INT_MAX, INT_MIN, Fields, Kind, ListT, Type
+from typethon.middle.types import BOOL, INT, INT_MAX, INT_MIN, Kind, ListT, Type
 from typethon.mir.body import (
     Assert,
     Assign,
@@ -38,11 +38,13 @@ from typethon.mir.body import (
     borrow_of,
     lent_to_change,
     node_operands,
+    nodes,
     place_type,
 )
 from typethon.mir.bounds import Atom, Cmp, Cond, Fact, Facts, Guard, Negation, Origin, Rows, Term, Valid
 from typethon.mir.dataflow import Liveness, solve, states_after, states_before
 from typethon.mir.loans import Lent, lenders, reached_from
+from typethon.mir.summaries import Summaries
 
 State = Facts | None
 Span = tuple[int, int]
@@ -194,14 +196,15 @@ def origin_of(state: Facts, i: Atom) -> Origin | None:
 class Ranges:
     backward = False
 
-    def __init__(self, body: Body, fields: Fields) -> None:
+    def __init__(self, body: Body, summaries: Summaries) -> None:
         self.body = body
-        self.fields = fields
+        self.fields = summaries.fields
         self.shape = shape(body)
         liveness = Liveness(set(range(len(body.locals))))
         self.live_in = solve(body, liveness)
         self.deaths = self.find_deaths(liveness)
         self.len_roots = self.find_len_roots()
+        self.again = self.find_entered_again(summaries)
 
     def find_deaths(self, liveness: Liveness) -> dict[int, tuple[Local, ...]]:
         deaths: dict[int, tuple[Local, ...]] = {}
@@ -222,6 +225,10 @@ class Ranges:
                 if term is not None:
                     roots.add(term.local)
         return roots
+
+    def find_entered_again(self, summaries: Summaries) -> dict[int, set[Local]]:
+        found = {id(node): set(summaries.entered_again(self.body, node)) for node in nodes(self.body)}
+        return {node: changed for node, changed in found.items() if changed}
 
     def tracks(self, place: Place) -> bool:
         return not place.projection and place.local in self.shape.tracked
@@ -321,6 +328,7 @@ class Ranges:
         return state
 
     def effects(self, state: Facts, node: Statement | Terminator) -> Facts:
+        state = self.kill(state, self.again.get(id(node), set()))
         for op in node_operands(node):
             if isinstance(op, Constant):
                 continue
@@ -605,8 +613,8 @@ class Ranges:
                 block.terminator = Goto(term.target)
 
 
-def remove_proved_checks(bodies: list[Body], fields: Fields) -> None:
+def remove_proved_checks(bodies: list[Body], summaries: Summaries) -> None:
     for body in bodies:
         checked = any(isinstance(block.terminator, Assert) for block in body.blocks)
         if checked and sum(len(block.statements) + 1 for block in body.blocks) <= MAX_NODES:
-            Ranges(body, fields).run()
+            Ranges(body, summaries).run()

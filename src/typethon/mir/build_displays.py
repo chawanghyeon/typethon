@@ -47,7 +47,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.build_checks import length_of_place, take_last
 from typethon.mir.build_loops import break_loop
-from typethon.mir.build_order import in_order
+from typethon.mir.build_order import changed_beside, in_order
 from typethon.mir.build_places import (
     address,
     held_ref,
@@ -256,7 +256,8 @@ def into_JoinedStr(b: BodyBuilder, e: ast.JoinedStr, dest: Place) -> None:
 
 
 def shown_piece(b: BodyBuilder, v: ast.expr, e: ast.JoinedStr) -> Operand:
-    return b.ref_to(piece_place(b, v), STR, RefKind.SHARED, None, span_of(e))
+    others = [other for other in e.values if other is not v]
+    return b.ref_to(piece_place(b, v, others), STR, RefKind.SHARED, None, span_of(e))
 
 
 def hold_given(b: BodyBuilder, root: ast.expr, spec_given: bool) -> bool:
@@ -276,9 +277,10 @@ def hold_given(b: BodyBuilder, root: ast.expr, spec_given: bool) -> bool:
     return True
 
 
-def piece_place(b: BodyBuilder, v: ast.expr) -> Place:
+def piece_place(b: BodyBuilder, v: ast.expr, others: list[ast.expr]) -> Place:
     if isinstance(v, ast.FormattedValue) and b.prog.formats[v] == AS_IS and type_of(b, v.value) == STR:
-        return standing(b, v.value)
+        changed = changed_beside(b, v.value, [v.value], others)
+        return value_place(b, v.value, STR) if changed else standing(b, v.value)
     piece = b.temp(STR, v)
     if isinstance(v, ast.FormattedValue):
         b.emit_call(b.prog.formats[v], [shown_operand(b, v.value)], Place(piece), None, span_of(v))

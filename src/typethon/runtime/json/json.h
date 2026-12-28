@@ -276,7 +276,7 @@ static double tt_json_strtod(const char *s, int64_t n) {
     char *b = n < 64 ? stack : tt_alloc((size_t)tt_size(1, n, 1));
     memcpy(b, s, (size_t)n);
     b[n] = '\0';
-    double v = strtod(b, NULL);
+    double v = tt_text_float(b);
     if (b != stack) tt_free(b);
     return v;
 }

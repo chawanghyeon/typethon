@@ -1,0 +1,8 @@
+error[invalid-export]: Python may compare a `Money` with any object, and this does not run for one of another class, as the module answers `NotImplemented` for it
+ --> module_comparison_raises.py:7:13
+  |
+7 |             raise TypeError("only money is compared")
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `return NotImplemented` for an object of another class (unsafe fix)
+
+1 error

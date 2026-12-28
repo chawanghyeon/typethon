@@ -137,7 +137,7 @@ class RequestsResponse:
         self.url: str = ttw__url
         self.cookies: RequestsCookies = ttw__cookies
         self.ttw__method: str = ttw__method
-        self.ttw__given: str | None = None
+        self.encoding: str | None = ttw__requests_encoding(ttw__headers.get("content-type"))
         self.ttw__asked: int = 0
         self.ttw__waits: tuple[float, float] = (-1.0, -1.0)
         $history
@@ -148,22 +148,6 @@ class RequestsResponse:
         cookies = [(c.name, c.value, c.domain, c.path, c.expires, c.secure) for c in self.cookies.ttw__held()]
         items = [(name, value) for name, value in self.headers.items()]
         return self.ttw__method, self.url, self.status_code, self.reason, items, self.content, self.encoding, cookies
-
-    @property
-    def encoding(self) -> str | None:
-        if self.ttw__given is not None:
-            return self.ttw__given
-        kind = self.headers.get("content-type")
-        charset = ttw__http_charset(kind)
-        if charset != "":
-            return charset
-        if kind is not None and "text" in kind.partition(";")[0]:
-            return "ISO-8859-1"
-        return "utf-8" if kind is not None and "application/json" in kind else None
-
-    @encoding.setter
-    def encoding(self, value: str | None) -> None:
-        self.ttw__given = value
 
     @property
     def text(self) -> str:
@@ -253,6 +237,15 @@ class RequestsResponse:
 """
 
 SUPPORT = r"""
+def ttw__requests_encoding(kind: str | None) -> str | None:
+    charset = ttw__http_charset(kind)
+    if charset != "":
+        return charset
+    if kind is not None and "text" in kind.partition(";")[0]:
+        return "ISO-8859-1"
+    return "utf-8" if kind is not None and "application/json" in kind else None
+
+
 def ttw__requests_linked(text: str) -> list[str]:
     parts: list[str] = []
     start = 0
@@ -307,7 +300,7 @@ def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
 
 def ttw__requests_pool(url: str) -> str:
     scheme, _, rest = url.partition("://")
-    place = rest.partition("/")[0]
+    place = rest.partition("/")[0].rpartition("@")[2]
     host, _, port = place.rpartition(":")
     if host == "" or not port.isdigit():
         host, port = place, "443" if scheme == "https" else "80"
@@ -318,9 +311,18 @@ def ttw__requests_seconds(wait: float) -> str:
     return str(int(wait)) if wait == int(wait) else str(wait)
 
 
+def ttw__requests_cut(raw: HttpRaw) -> None:
+    if raw.error == 3:
+        raise RequestsConnectionError(f"{ttw__requests_pool(raw.url)}: Read timed out.")
+    if raw.error in (5, 7):
+        raise RequestsChunkedEncodingError(raw.text)
+
+
 def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> None:
     if raw.error == 0:
         return
+    if raw.status != 0:
+        ttw__requests_cut(raw)
     if raw.error == 2:
         patience = ttw__requests_seconds(waits[0])
         raise RequestsConnectTimeout(f"Connection to {url} timed out. (connect timeout={patience})")
@@ -328,7 +330,7 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
         late = f"Read timed out. (read timeout={ttw__requests_seconds(waits[1])})"
         raise RequestsReadTimeout(f"{ttw__requests_pool(raw.url)}: {late}")
     if raw.error == 8:
-        raise RequestsTooManyRedirects(raw.text)
+        raise RequestsTooManyRedirects(raw.text, ttw__requests_made(raw))
     if raw.error == 9 and raw.text.startswith("Request URL is missing") and ":" not in url:
         raise RequestsMissingSchema(f"Invalid URL '{url}': No scheme supplied. Perhaps you meant https://{url}?")
     if raw.error == 9:
@@ -347,9 +349,13 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
     raise RequestsConnectionError(raw.text)
 
 
-def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -> RequestsResponse:
-    ttw__requests_raise(raw, url, waits)
-    headers = RequestsHeaders(ttw__http_raw_pairs(raw.headers))
+def ttw__requests_joined(value: str) -> str:
+    return " ".join([line.strip(" \t") for line in value.split("\r\n")])
+
+
+def ttw__requests_made(raw: HttpRaw) -> RequestsResponse:
+    pairs = [(name, ttw__requests_joined(value)) for name, value in ttw__http_raw_pairs(raw.headers)]
+    headers = RequestsHeaders(pairs)
     return RequestsResponse(
         ttw__status_code=raw.status,
         ttw__reason=raw.reason,
@@ -359,6 +365,11 @@ def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -
         ttw__cookies=RequestsCookies(ttw__handle=0, ttw__blob=raw.cookies),
         ttw__method=raw.method,
     )
+
+
+def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -> RequestsResponse:
+    ttw__requests_raise(raw, url, waits)
+    return ttw__requests_made(raw)
 
 
 def ttw__requests_values(name: str, value: Any) -> list[tuple[str, str]]:
@@ -504,7 +515,7 @@ def ttw__requests_quoted(url: str) -> str:
 
 
 def ttw__requests_defaults() -> str:
-    return "User-Agent: python-requests/2.32.3\nAccept-Encoding: gzip, deflate\nAccept: */*\nConnection: keep-alive\n"
+    return "User-Agent: python-requests/2.34.2\nAccept-Encoding: gzip, deflate\nAccept: */*\nConnection: keep-alive\n"
 """
 
 SESSION_CLASS = r"""

@@ -1,8 +1,10 @@
+from typethon.codegen.unicode import letter_table
 from typethon.libraries.datetime.calls import constructor, methods, statics
 from typethon.libraries.datetime.emit import DEFINED, defined
 from typethon.libraries.datetime.names import EXPORTS, settle
 from typethon.libraries.datetime.table import OWN
 from typethon.libraries.datetime.type import ISOCALENDAR, TZINFO, ZONE_CLASS, ZONEINFO
+from typethon.libraries.re.regex_compile import case_folds
 from typethon.middle.library import Errors, Header, Library
 
 ZONE_ERROR = "ZoneInfoNotFoundError"
@@ -24,7 +26,7 @@ DATETIME = Library(
     headers=(
         Header(ZONE_TABLES),
         Header(RECORDS, needs=(ZONE_TABLES,)),
-        Header(TEXT, needs=(RECORDS,)),
+        Header(TEXT, needs=(RECORDS,), before=lambda number: [letter_table("tt_dt_letters", case_folds())]),
         Header("json/datetime_json.h", needs=(TEXT, "json/validate.h"), late=True),
     ),
     pure=tuple(f"datetime.{name}" for name in ("date", "datetime", "time", "timedelta", "timezone")),

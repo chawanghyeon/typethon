@@ -1,0 +1,36 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+ --> fix_shares_its_line.py:9:9
+  |
+9 |         self.rows.append(row)
+  |         ^^^^^^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> fix_shares_its_line.py:12:26
+   |
+12 |         old = self.rows; self.rows = []
+   |                          ^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> fix_shares_its_line.py:16:28
+   |
+16 | def half(n: int) -> float: n /= 2; return n
+   |                            ^^^^^^
+   = help: the caller's variable does not change; start `n_new` from it (unsafe fix)
+
+error[readonly-global]: `note` changes the module value `LOG`
+  --> fix_shares_its_line.py:20:32
+   |
+20 |          second: str) -> None: LOG.append(first + second)
+   |                                ^^^
+   = help: declare `global LOG` in it
+
+error[unresolved-attribute]: `upper` needs a str, got str | None
+  --> fix_shares_its_line.py:24:27
+   |
+24 |     print("last"); return names.get("last").upper()
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+5 errors

@@ -245,6 +245,95 @@ def test_the_host_and_port_of_the_guard_are_worked_out_when_the_server_starts(
     assert "bind(): port must be 0-65535." in refused.stderr
 
 
+def test_a_command_that_serves_nothing_ends_as_in_cpython(tmp_path: Path) -> None:
+    program = WEB / "serve_from_command.py"
+    needs(missing_modules(program.read_text()))
+    exe = build_native(program, tmp_path)
+    for option in ("--check", "--help", "--port=x", "--level=loud"):
+        native, python = (
+            subprocess.run([*command, option], capture_output=True, text=True, timeout=60, check=False)
+            for command in ([str(exe)], [sys.executable, str(program)])
+        )
+        assert native.stdout == python.stdout
+        if option == "--level=loud":
+            assert (native.returncode, python.returncode) == (101, 1)
+            assert "'loud'" in native.stderr
+        else:
+            assert (native.returncode, native.stderr) == (python.returncode, python.stderr)
+
+
+def test_the_program_goes_on_after_a_server_that_a_command_started(tmp_path: Path) -> None:
+    exe, port = build_native(WEB / "serve_from_command.py", tmp_path), free_port()
+    for number, status in ((signal.SIGINT, 0), (signal.SIGTERM, -signal.SIGTERM)):
+        server = start([str(exe), f"--port={port}", "--level=WARNING"], port, tmp_path / "server.log")
+        try:
+            reply = send(port, Request("POST", "/stock/pear", [], None))
+        finally:
+            code, log = server.stop(number)
+        assert (reply.status, reply.body, code, failures(log)) == (200, b'{"pear":1}', status, [])
+        assert log == "serving 2 names\n" + ("stopped with 4\n" if status == 0 else "")
+    refused = subprocess.run([str(exe), "--port=70000"], capture_output=True, text=True, timeout=60, check=False)
+    assert refused.returncode == 101
+    assert "bind(): port must be 0-65535." in refused.stderr
+
+
+def test_a_command_that_finds_its_port_in_use_ends_the_program_with_3(tmp_path: Path) -> None:
+    exe = build_native(WEB / "serve_from_command.py", tmp_path)
+    with socket.create_server((HOST, 0)) as held:
+        code, lines = bind_failure([str(exe), f"--port={held.getsockname()[1]}"])
+    assert (code, len(lines)) == (3, 1)
+
+
+def test_serve_refuses_a_program_whose_guard_does_more() -> None:
+    command = [sys.executable, "-m", "typethon.cli", "serve", str(WEB / "serve_from_command.py")]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    assert result.returncode != 0
+    assert "typethon build" in result.stderr
+
+
+GUARDED = """
+import uvicorn
+from fastapi import FastAPI
+
+
+def title() -> str:
+    print("made once")
+    return "Shop"
+
+
+def create_app(name: str, prefix: str = "/api") -> FastAPI:
+    app = FastAPI(title=name)
+    path = "root"
+
+    @app.get("/")
+    def root() -> dict[str, str]:
+        return {"app": name, "path": path, "prefix": prefix}
+
+    return app
+
+
+def main() -> None:
+    uvicorn.run(create_app(title(), prefix="/v1"), port=8128, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+def test_the_guard_serves_an_app_that_a_function_makes(tmp_path: Path) -> None:
+    program = tmp_path / "guarded.py"
+    program.write_text(GUARDED)
+    exe, port = build_native(program, tmp_path), free_port()
+    server = start([str(exe), f"--port={port}"], port, tmp_path / "server.log")
+    try:
+        reply = send(port, Request("GET", "/", [], None))
+    finally:
+        code, log = server.stop()
+    assert (reply.status, reply.body) == (200, b'{"app":"Shop","path":"root","prefix":"/v1"}')
+    assert (code, failures(log), log.count("made once")) == (0, [], 1)
+
+
 def test_serve_builds_and_runs_the_program(tmp_path: Path) -> None:
     port = free_port()
     command = [sys.executable, "-m", "typethon.cli", "serve", str(WEB / "entrypoint.py"), "--port", str(port)]

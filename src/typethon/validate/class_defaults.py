@@ -2,6 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    INNER_LINE,
+    NEXT_LINE,
     Applicability,
     Diagnostics,
     Edit,
@@ -9,14 +11,17 @@ from typethon.diagnostics.errors import (
     deleted_lines,
     error_at,
     help_only,
-    inserted,
+    line_before,
+    lines_replaced,
 )
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import runs_code
-from typethon.syntax.declarations import classes_by_name
+from typethon.syntax.declarations import classes_by_name, decorated_by
 from typethon.syntax.expressions import is_none, literal_type_name, named
+from typethon.syntax.names import attributes_in, loaded_names
 from typethon.syntax.new_nodes import annotated_assign
+from typethon.syntax.scopes import bound_names, global_names
 from typethon.syntax.statements import assigned_name, assigned_value, is_docstring
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import (
@@ -27,11 +32,12 @@ from typethon.validate.class_shape import (
     initializer,
     is_enum,
     is_record,
+    members,
     methods_of,
     stores_through,
 )
 
-NO_INIT = "\n{indent}def __init__(self) -> None:\n{body}"
+NO_INIT = f"{NEXT_LINE}def __init__(self) -> None:"
 UNBOUND = ("staticmethod", "classmethod")
 MADE_OBJECTS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp, ast.Call)
 Defaults = dict[str, ast.Assign | ast.AnnAssign]
@@ -78,7 +84,8 @@ def set_first(init: ast.FunctionDef) -> set[str]:
 
 def first_value(source: str, name: str, item: ast.Assign | ast.AnnAssign, receiver: str) -> str:
     assert item.value is not None
-    value = ast.get_source_segment(source, item.value) or tree_text(item.value)
+    text = ast.get_source_segment(source, item.value)
+    value = tree_text(item.value) if text is None or "\n" in text else text
     held = tree_text(item.annotation) if isinstance(item, ast.AnnAssign) else literal_type_name(item.value)
     return f"{receiver}.{name}{f': {held}' if held not in (None, 'NoneType') else ''} = {value}"
 
@@ -96,19 +103,18 @@ def bare(node: ast.ClassDef, tree: ast.Module) -> bool:
     return all(c is not None and initializer(c) is None and not c.decorator_list and bare(c, tree) for c in above)
 
 
-def written_init(source: str, node: ast.ClassDef, moved: Defaults, tree: ast.Module) -> Edit | None:
+def written_init(source: str, node: ast.ClassDef, moved: Defaults, tree: ast.Module) -> tuple[ast.stmt, Edit] | None:
     init = initializer(node)
     if init is None:
         if not bare(node, tree):
             return None
         last = max(moved.values(), key=lambda s: s.lineno)
-        indent = " " * last.col_offset
-        first = f"{indent}    super().__init__()\n" if node.bases else ""
-        body = first + "".join(f"{indent}    {first_value(source, name, s, 'self')}\n" for name, s in moved.items())
-        return inserted((last.end_lineno or last.lineno) + 1, NO_INIT.format(indent=indent, body=body))
+        lines = [first_value(source, name, s, "self") for name, s in moved.items()]
+        body = [NO_INIT, *(["super().__init__()"] if node.bases else []), *lines]
+        return last, lines_replaced(last, INNER_LINE.join(body))
     before, receiver = start_of(init), init.args.args[0].arg
-    lines = [f"{first_value(source, name, s, receiver)}\n{' ' * before.col_offset}" for name, s in moved.items()]
-    return inserted(before.lineno, "".join(lines), before.col_offset)
+    lines = [first_value(source, name, s, receiver) for name, s in moved.items()]
+    return before, line_before(before, NEXT_LINE.join(lines))
 
 
 def makes_object(item: ast.Assign | ast.AnnAssign) -> bool:
@@ -125,9 +131,58 @@ def moved_fix(source: str, node: ast.ClassDef, fields: Defaults, tree: ast.Modul
     made = written_init(source, node, moved, tree) if moved else None
     if moved and made is None:
         return None
-    gone = tuple(deleted_lines(item) for item in fields.values())
+    gone = [deleted_lines(item) for item in fields.values() if made is None or item is not made[0]]
     message = "set it in `__init__`" if moved else "take it out: `__init__` sets it"
-    return Fix(message, Applicability.UNSAFE, (*gone, *([] if made is None else [made])))
+    return Fix(message, Applicability.UNSAFE, (*gone, *([] if made is None else [made[1]])))
+
+
+def classes_below(node: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
+    own = [c for c in classes if node.name in class_bases(c)]
+    return [below for c in own for below in [c, *classes_below(c, classes)]]
+
+
+def runs_base_init(node: ast.ClassDef, fields: set[str]) -> bool:
+    init = initializer(node)
+    for s in [] if init is None else init.body:
+        if isinstance(s, ast.Expr) and "super().__init__(" in tree_text(s):
+            return True
+        if attributes_in(s) & fields:
+            return False
+    return init is None and not node.decorator_list
+
+
+def builds_beside(node: ast.ClassDef, family: list[ast.ClassDef], tree: ast.Module) -> bool:
+    classes = classes_by_name(tree.body)
+    others = [classes[name] for name in class_bases(node) if name in classes and classes[name] not in family]
+    return any(initializer(c) is not None or not bare(c, tree) for c in others)
+
+
+def gives_class(e: ast.expr, names: set[str]) -> bool:
+    if isinstance(e, ast.Call):
+        return named(e.func, ("type",))
+    return named(e, names) or (isinstance(e, ast.Attribute) and e.attr == "__class__")
+
+
+def read_on_class(family: list[ast.ClassDef], fields: set[str], tree: ast.Module) -> bool:
+    given = [m.args.args[0].arg for m in methods_of(family) if m.args.args and decorated_by(m, "classmethod")]
+    names = {*given, *(c.name for c in family)}
+    return any(isinstance(n, ast.Attribute) and n.attr in fields and gives_class(n.value, names) for n in walk(tree))
+
+
+def names_differ(node: ast.ClassDef, fields: Defaults, tree: ast.Module) -> bool:
+    read = set().union(*(loaded_names(item.value) for item in fields.values() if item.value is not None))
+    init = initializer(node)
+    held = {*fields, *members(node), *map(assigned_name, node.body), *global_names(walk(tree))}
+    return bool(read & (held if init is None else held | bound_names(init)))
+
+
+def stays_shared(node: ast.ClassDef, fields: Defaults, tree: ast.Module) -> bool:
+    lower = classes_below(node, [c for c in tree.body if isinstance(c, ast.ClassDef)])
+    init, names, family = initializer(node), set(fields), [node, *lower]
+    moved = names if init is None else names - set_first(init)
+    given = {assigned_name(item) for c in lower for item in c.body if assigned_value(item) is not None}
+    built = all(runs_base_init(c, names) and not builds_beside(c, family, tree) for c in lower)
+    return bool(moved & given) or not built or names_differ(node, fields, tree) or read_on_class(family, names, tree)
 
 
 def reject_class_defaults(tree: ast.Module, errors: Diagnostics) -> None:
@@ -144,8 +199,9 @@ def reject_class_defaults(tree: ast.Module, errors: Diagnostics) -> None:
         with errors.within():
             message = f"`{name}` has a value in the class body, which every object shares, and a method sets it on one"
             advice = help_only(f"set `self.{name}` in `__init__`, and leave it out of the class body")
-            fix = moved_fix(errors.text_at(first), node, fields, tree) or advice
-            raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, fix)
+            shared = stays_shared(node, fields, tree)
+            fix = None if shared else moved_fix(errors.text_at(first), node, fields, tree)
+            raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, fix or advice)
 
 
 def inherited(node: ast.ClassDef, classes: list[ast.ClassDef]) -> set[str]:

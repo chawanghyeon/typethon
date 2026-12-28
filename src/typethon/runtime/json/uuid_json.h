@@ -1,3 +1,5 @@
+static const int64_t tt_uuid_groups[5] = {8, 4, 4, 4, 12};
+
 static tt_UUID tt_uuid_from_digits(const char *p, int64_t n) {
     tt_UUID u = {{0}};
     int at = 0;
@@ -31,34 +33,30 @@ static bool tt_uuid_shape(
     return true;
 }
 
+static bool tt_uuid_wrong(const int64_t groups[5], int64_t hyphens, int64_t whole, bool bare, char *msg, size_t cap) {
+    int g = 0;
+    while (g < 4 && groups[g] == tt_uuid_groups[g]) g++;
+    long long found = (long long)(g < 4 ? groups[g] : whole - 24), want = (long long)tt_uuid_groups[g];
+    if (hyphens == 0 && bare) snprintf(msg, cap, "invalid length: found %lld", (long long)whole);
+    else if (hyphens != 4) snprintf(msg, cap, "invalid group count: expected 5, found %lld", hyphens + 1LL);
+    else snprintf(msg, cap, "invalid group length in group %d: expected %lld, found %lld", g, want, found);
+    return false;
+}
+
 static bool tt_uuid_check(tt_str *s, tt_UUID *out, char *msg, size_t cap) {
-    static const int64_t want[5] = {8, 4, 4, 4, 12};
     const char *p = s->ptr;
-    int64_t n = s->len, off = 0, groups[5] = {0}, hyphens;
-    if (n >= 9 && memcmp(p, "urn:uuid:", 9) == 0) {
-        off = 9;
-        n -= 9;
-    } else if (n >= 2 && p[0] == '{' && p[n - 1] == '}') {
-        off = 1;
-        n -= 2;
-    }
+    int64_t whole = s->len, off = 0, groups[5] = {0}, hyphens = 0;
+    if (whole == 0 || whole > 45) return tt_uuid_wrong(groups, 0, whole, true, msg, cap);
+    if (whole != 36 && whole >= 9 && memcmp(p, "urn:uuid:", 9) == 0) off = 9;
+    else if (whole != 36 && whole >= 2 && p[0] == '{' && p[whole - 1] == '}') off = 1;
+    int64_t n = whole - off - (off == 1);
+    bool sized = n == 36;
     p += off;
-    if (!tt_uuid_shape(p, n, off, groups, &hyphens, msg, cap)) return false;
-    bool plain = hyphens == 0 && n == 32 && off == 0;
-    bool dashed = hyphens == 4 && n == 36;
-    for (int g = 0; g < 5 && dashed; g++) dashed = groups[g] == want[g];
-    if (!plain && !dashed) {
-        if (hyphens == 0 && off == 0 && n != 36) snprintf(msg, cap, "invalid length: found %lld", (long long)n);
-        else if (hyphens != 4) snprintf(msg, cap, "invalid group count: expected 5, found %lld", hyphens + 1LL);
-        else for (int g = 0; g < 5; g++) {
-            if (groups[g] != want[g]) {
-                const char *form = "invalid group length in group %d: expected %lld, found %lld";
-                snprintf(msg, cap, form, g, (long long)want[g], (long long)groups[g]);
-                break;
-            }
-        }
-        return false;
-    }
+    if (!tt_uuid_shape(p, n, sized ? 0 : off, groups, &hyphens, msg, cap)) return false;
+    bool right = hyphens == 4 && sized;
+    for (int g = 0; g < 5 && right; g++) right = groups[g] == tt_uuid_groups[g];
+    if (!right && (hyphens != 0 || n != 32 || off != 0))
+        return tt_uuid_wrong(groups, hyphens, sized ? n : whole, off == 0 && !sized, msg, cap);
     *out = tt_uuid_from_digits(p, n);
     return true;
 }

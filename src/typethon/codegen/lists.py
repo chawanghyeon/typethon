@@ -1,6 +1,7 @@
 import sys
 
 from typethon.codegen.c_names import list_names, mangle
+from typethon.codegen.comparisons import item_equal
 from typethon.codegen.folds import EMPTY, less_than
 from typethon.codegen.headers import instantiate
 from typethon.codegen.keys import key_functions
@@ -87,7 +88,7 @@ def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozen
         sections.append("mixed")
         values |= {"other": "double", "cmp": "tt_cmp_if"} if t.elem == INT else {"other": "int64_t", "cmp": "tt_cmp_fi"}
     if found:
-        values["not_among"] = not_among(t, values["item"])
+        values |= {"not_among": not_among(t, values["item"]), "same": item_equal(t.elem, equal)}
     if printable(t):
         sections.append("repr")
         values["repr_item"] = repr_item(t.elem, "&l->data[i]")

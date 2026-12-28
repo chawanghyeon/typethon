@@ -18,9 +18,11 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.dataclass_init import ordered_fields
 from typethon.lowering.lowered import Untyped
+from typethon.middle.contracts import with_none
 from typethon.middle.function_names import field_local, public, shown_name
-from typethon.middle.program import Func, Param, ParamKind, boxed_classes, held_classes
-from typethon.middle.special import CHANGING, SPECIAL
+from typethon.middle.held_classes import boxed_classes, held_classes
+from typethon.middle.program import Func, Param, ParamKind
+from typethon.middle.special import CHANGING, SPECIAL, nearest_dataclass
 from typethon.middle.types import (
     INFERRED,
     JSONV,
@@ -131,6 +133,12 @@ def written_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     init, cls = cx.funcs.get(f"{node.name}.__init__"), cx.classes[node.name]
     if init is None or node.name not in cx.constructed:
         return
+    above = None if cls.dataclass else nearest_dataclass(cx.classes, cls.base)
+    kept = [] if above is None else [name for name in cx.constructed[node.name] if name in above.fields]
+    if above is not None and kept == list(above.fields):
+        beyond = {name for name in cx.constructed[node.name] if name not in above.fields}
+        cls.dataclass_above, cls.eq = True, above.eq
+        cls.uncompared, cls.unshown = above.uncompared | beyond, above.unshown | beyond
     names = {field_local(name): name for name in cx.constructed[node.name]}
     base = {} if cls.base is None else cx.classes[cls.base].fields
     cls.fields |= {name: base[name] for name in names.values() if name in base and name not in cls.fields}
@@ -153,7 +161,7 @@ def holds_itself(cx: FnCtxt, name: str) -> CompileError:
 def class_order(cx: FnCtxt) -> list[str]:
     order: list[str] = []
     state: dict[str, str] = {}
-    boxed = boxed_classes(cx.classes)
+    boxed = boxed_classes({name: c.fields for name, c in cx.classes.items()})
 
     def visit(name: str) -> None:
         state[name] = "active"
@@ -420,7 +428,7 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
             arg,
             Code.INVALID_TYPE_FORM,
             f"`self` is a `{func.owner}`",
-            Fix(f"annotate it as `{func.owner}`", Applicability.SAFE, (replaced(ann, func.owner),))
+            Fix("annotate it as `Self`", Applicability.SAFE, (replaced(ann, "Self"),), (("typing", "Self"),))
             if ann and func.owner
             else None,
         )
@@ -451,9 +459,7 @@ def absent_by_default(cx: FnCtxt, node: ast.AST, written: ast.expr | None, defau
         return t
     if isinstance(t, OptT) or t in (JSONV, NONE, PENDING, LOST):
         return t
-    text = f"{source_text(written)} | None"
-    if isinstance(written, ast.Constant) and isinstance(written.value, str):
-        text = repr(f"{written.value} | None").replace("'", '"')
+    text = with_none(written)
     fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(written, text),))
     cx.errors.record_signature(needs_optional(default, fix), node)
     return OptT(t)

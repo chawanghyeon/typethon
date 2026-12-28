@@ -1,0 +1,15 @@
+error[subclass-as-base]: `Loose` compares its objects by another `__eq__` than `Key`, and CPython picks one of the two by the classes of both objects
+  --> special_eq_below_dataclass.py:15:12
+   |
+15 |     return a == b
+   |            ^^^^^^
+   = help: let `Loose` inherit `__eq__`, or compare the fields
+
+error[subclass-as-base]: `Loose` compares its objects by another `__eq__` than `Key`, and CPython picks one of the two by the classes of both objects
+  --> special_eq_below_dataclass.py:19:12
+   |
+19 |     return a == b
+   |            ^^^^^^
+   = help: let `Loose` inherit `__eq__`, or compare the fields
+
+2 errors

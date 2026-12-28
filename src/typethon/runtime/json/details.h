@@ -198,7 +198,21 @@ static void tt_model_serialize(tt_text *out, const tt_json *n, int line) {
 
 enum { TT_WITH_URL = 1, TT_WITH_CONTEXT = 2, TT_WITH_INPUT = 4, TT_WITH_JSON = 8 };
 
-static void tt_model_put_error(tt_text *out, const tt_json *error, int64_t parts, int line) {
+static void tt_model_put_place(tt_text *out, const tt_json *place, const tt_text *at) {
+    tt_text_put(out, at->ptr, at->len);
+    for (int64_t i = 0; i < place->len; i++) {
+        if (i || at->len > 1) tt_json_puts(out, ",");
+        tt_json_put_node(out, &place->items[i], true);
+    }
+    tt_json_puts(out, "]");
+}
+
+static bool tt_model_held_error(const tt_json *context) {
+    const tt_json *error = context->kind == TT_JSON_OBJECT ? tt_json_get(context, "error", 5) : NULL;
+    return error && error->kind == TT_JSON_KEPT;
+}
+
+static void tt_model_put_error(tt_text *out, const tt_json *error, int64_t parts, const tt_text *at, int line) {
     static const char *const keys[] = {"type", "loc", "msg", "input", "ctx"};
     static const int64_t needs[] = {0, 0, 0, TT_WITH_INPUT, TT_WITH_CONTEXT};
     for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++) {
@@ -207,7 +221,10 @@ static void tt_model_put_error(tt_text *out, const tt_json *error, int64_t parts
         tt_json_puts(out, k ? "," : "{");
         tt_json_quote(out, keys[k]);
         tt_json_puts(out, ":");
-        if (parts & TT_WITH_JSON) tt_model_serialize(out, part, line);
+        if (at && k == 1) tt_model_put_place(out, part, at);
+        else if (at && k == 4 && (parts & TT_WITH_JSON) && tt_model_held_error(part))
+            tt_json_puts(out, "{\"error\":{}}");
+        else if (parts & TT_WITH_JSON) tt_model_serialize(out, part, line);
         else tt_json_put_node(out, part, true);
     }
     if ((parts & TT_WITH_URL) && !tt_model_custom(error)) {
@@ -225,9 +242,45 @@ static tt_str tt_model_errors(tt_str *details, int64_t parts, int64_t indent, in
     tt_json_puts(&out, "[");
     for (int64_t i = 0; i < all->len; i++) {
         if (i) tt_json_puts(&out, ",");
-        tt_model_put_error(&out, &all->items[i], parts, line);
+        tt_model_put_error(&out, &all->items[i], parts, NULL, line);
     }
     tt_json_puts(&out, "]");
     tt_json_free(&doc);
     return tt_unwinding ? tt_jv_made(&out) : tt_model_shown(&out, indent);
+}
+
+static void tt_errors_nested(tt_errors *e, const tt_text *at, tt_str *details) {
+    tt_json_doc doc = {0};
+    const tt_json *inner = tt_jv(details, &doc, 0);
+    int64_t parts = TT_WITH_INPUT | TT_WITH_CONTEXT | (e->json_mode ? 0 : TT_WITH_JSON);
+    for (int64_t i = 0; i < inner->len; i++) {
+        if (e->count++) tt_text_byte(&e->data, ',');
+        tt_model_put_error(&e->data, &inner->items[i], parts, at, 0);
+    }
+    tt_json_free(&doc);
+}
+
+static tt_str tt_model_nested(tt_str *loc, tt_str *details, int line) {
+    tt_errors found = {0};
+    tt_text at = {0};
+    found.json_mode = true;
+    tt_model_put_loc(&at, loc);
+    at.len--;
+    tt_errors_nested(&found, &at, details);
+    tt_model_note(&found);
+    tt_errors_drop(&found);
+    tt_free(at.ptr);
+    return tt_model_notes(line);
+}
+
+static bool tt_model_unfold(tt_errors *e, const tt_loc *loc, tt_str *details) {
+    tt_unwinding = false;
+    tt_exception caught = tt_take();
+    tt_text at = {0};
+    tt_json_puts(&at, "[");
+    tt_loc_put(&at, loc);
+    tt_errors_nested(e, &at, details);
+    tt_free(at.ptr);
+    tt_drop_exception(&caught);
+    return false;
 }

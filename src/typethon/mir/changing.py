@@ -8,14 +8,17 @@ from typethon.mir.body import (
     Body,
     Call,
     Copy,
+    Deref,
     Local,
     Lookup,
     Operand,
+    Place,
     Ref,
     RefKind,
     Statement,
     Terminator,
     Use,
+    assigns,
     called_function,
 )
 from typethon.mir.lending import Roots, changes
@@ -51,6 +54,9 @@ class Changing:
         ends = [block.terminator for block in self.body.blocks]
         found = [end.written for end in ends if self.lender(end) is not None]
         lent = [place.local for place in found if place is not None]
+        whole = [Place(at, (Deref(),)) for at in lent]
+        given = [s for s in assigns(self.body) if isinstance(s.rvalue, Ref) and s.rvalue.place in whole]
+        lent += [s.place.local for s in given]
         return [at for at in lent if self.body.locals[at].ref is RefKind.MUT or changes(self.body, at)]
 
     def lender(self, node: Terminator) -> Roots | None:

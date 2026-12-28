@@ -65,6 +65,7 @@ class JsonText:
         self.python = python
         self.kind = "fielded" if explicit else "dump"
         self.lenient = int(lenient)
+        self.none = "null" if python or explicit else "None"
 
     def leaf(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
         e = kept_items(e)
@@ -94,10 +95,18 @@ class JsonText:
                 return ["[", *separated([self.parts(x, item[0] if item else None) for x in items]), "]"]
         return self.leaf(e, ann)
 
+    def key(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
+        if string_literal(e) is not None or ann is not None:
+            return self.parts(e, ann)
+        if isinstance(e, ast.Constant) and self.literal(e, None):
+            return [json.dumps(self.none if e.value is None else json.dumps(e.value))]
+        kind = "key" if self.python else f"{self.kind}_key"
+        return [called("$text_as_key", [intrinsic_call(kind, [e], e), literal_node(self.none, e)], e)]
+
     def pairs(self, e: ast.Dict, pair: list[ast.expr] | None) -> list[Part]:
         key_type, value_type = pair or (None, None)
         pairs = [
-            [*self.parts(k, key_type), ":", *self.parts(v, value_type)]
+            [*self.key(k, key_type), ":", *self.parts(v, value_type)]
             for k, v in zip(e.keys, e.values, strict=True)
             if k is not None
         ]
@@ -105,6 +114,14 @@ class JsonText:
 
     def text(self, e: ast.expr) -> ast.expr:
         return joined_text(self.parts(e, self.ann), e)
+
+
+class NativeJson(JsonText):
+    def __init__(self) -> None:
+        super().__init__(None, True)
+
+    def leaf(self, e: ast.expr, ann: ast.expr | None) -> list[Part]:
+        return [intrinsic_call("plain", [kept_items(e)], e)]
 
 
 def kept_items(e: ast.expr) -> ast.expr:

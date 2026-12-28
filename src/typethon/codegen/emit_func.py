@@ -12,6 +12,7 @@ from typethon.codegen.intrinsics import (
     c_string,
     constant,
     format_value,
+    held_or_null,
     narrowed,
     rendered,
     same_item,
@@ -105,6 +106,7 @@ from typethon.mir.body import (
     is_reference,
     nodes,
     project_type,
+    replaced,
 )
 
 CORE_DERIVED = {**unions.CONVERSIONS, **GROUP_CALLS, **coroutines.TASK_CALLS}
@@ -297,8 +299,12 @@ class FuncEmitter:
     def blocks(self) -> list[str]:
         for b, block in enumerate(self.body.blocks):
             self.lines.append(f"bb{b}:;")
-            for stmt in block.statements:
-                self.statement(stmt)
+            stored = replaced(self.body.locals, block.statements)
+            for k, stmt in enumerate(block.statements):
+                if k in stored:
+                    self.replace(stmt)
+                elif k + 1 not in stored:
+                    self.statement(stmt)
             self.terminator(block.terminator)
         return self.lines
 
@@ -402,6 +408,12 @@ class FuncEmitter:
             self.literal(dest, rv.ty, rv.operands)
         else:
             self.emit(f"{dest} = {self.rvalue(rv)};")
+
+    def replace(self, stmt: Statement) -> None:
+        dest, ty = self.place(stmt.place)
+        self.emit(f"{{ {ctype(ty)} tt_old = {dest};")
+        self.statement(stmt)
+        self.emit(drop(ty, "&tt_old") + " }")
 
     def reference(self, dest: Place, lent: Place) -> str:
         source, t = self.place(lent)
@@ -573,7 +585,7 @@ class FuncEmitter:
 
     def raise_call(self, callee: Raise, types: list[Type], args: list[str], line: int) -> str:
         chained = callee.chain == "from"
-        cause, given = (cause_given(types[-1], args[-1]), len(args) - 1) if chained else ("NULL", len(args))
+        cause, given = (held_or_null(types[-1], args[-1]), len(args) - 1) if chained else ("NULL", len(args))
         raised = self.raised_call(callee.error, types[:given], args[:given], line)
         if callee.error is None and not callee.bare:
             raised += " tt_raised.origin = 0;"
@@ -751,10 +763,6 @@ def downcast(text: str, t: ClassT | DynT) -> str:
     if isinstance(t, ClassT):
         return f"(*({ctype(t)} *)({text}).data)"
     return f"(({ctype(t)}){{{converted(t, t, text, False)}}})"
-
-
-def cause_given(t: Type, cause: str) -> str:
-    return f"({cause}->has ? tt_val_{mangle(t)}({cause}) : NULL)" if isinstance(t, OptT) else cause
 
 
 def boxed(target: DynT, source: Type, value: str) -> str:

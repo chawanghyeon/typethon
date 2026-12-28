@@ -111,6 +111,35 @@ def test_a_damaged_record_is_an_error_and_a_cut_an_end(secure_context: ssl.SSLCo
     assert (done.returncode, done.stdout, done.stderr) == (0, real.stdout, "")
 
 
+HUNG_UP = """
+import socket
+import ssl
+
+
+def main() -> None:
+    context = ssl.create_default_context()
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        client = socket.create_connection(server.getsockname(), timeout=5)
+        peer, _ = server.accept()
+        with peer:
+            peer.shutdown(socket.SHUT_WR)
+            try:
+                context.wrap_socket(client, server_hostname="localhost")
+            except ssl.SSLError as e:
+                print(isinstance(e, ssl.SSLCertVerificationError), str(e).split(" (_ssl.c")[0])
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+def test_a_peer_that_hangs_up_in_the_handshake_has_the_text_of_cpython(tmp_path: Path) -> None:
+    done, real = run_binary(build_program(HUNG_UP, tmp_path)), run_script(HUNG_UP)
+    assert "EOF occurred in violation of protocol" in real.stdout
+    assert (done.returncode, done.stdout, done.stderr) == (0, real.stdout, "")
+
+
 def test_requests_trusts_the_certificates_that_the_environment_names(
     secure_port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

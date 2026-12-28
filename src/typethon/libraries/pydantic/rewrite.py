@@ -2,7 +2,7 @@ import ast
 import inspect
 import re
 from collections.abc import Callable, Collection, Container, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TypeVar
 
@@ -26,7 +26,12 @@ from typethon.libraries.pydantic.extra import (
 )
 from typethon.libraries.pydantic.fields import (
     ALIAS_GENERATORS,
+    ALWAYS,
     DATACLASS_MODEL,
+    POST_INIT,
+    READY,
+    REPLACED,
+    V1,
     ComputedDecl,
     Config,
     FieldDecl,
@@ -51,6 +56,7 @@ from typethon.libraries.pydantic.generics import (
     open_bounds,
     type_variables,
 )
+from typethon.libraries.pydantic.held_defaults import hold_defaults, known_names
 from typethon.libraries.pydantic.info import rewrite_info
 from typethon.libraries.pydantic.raw import (
     HOOK,
@@ -72,12 +78,14 @@ from typethon.libraries.pydantic.source import (
     FILL_GIVEN,
     GIVEN,
     SET_FIELD,
+    extra_updates,
     init_function,
     key_keywords,
     method_functions,
     needs_given,
     number_patterns,
     order_keywords,
+    parsed,
     validated,
 )
 from typethon.libraries.pydantic.specs import takes_spec, with_spec
@@ -97,11 +105,10 @@ from typethon.syntax.calls import keyword_items
 from typethon.syntax.declarations import classes_in, field_name
 from typethon.syntax.expressions import int_literal, named, string_literal
 from typethon.syntax.made_names import hidden
-from typethon.syntax.names import is_dunder, read_names
+from typethon.syntax.names import is_dunder
 from typethon.syntax.new_nodes import called_method, loaded
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, is_field, members, methods_of
-from typethon.validate.exports import bound_by
 from typethon.validate.imports import renamed_import
 
 Checked = TypeVar("Checked")
@@ -319,10 +326,22 @@ def named_fields(call: ast.Call, fields: Container[str], what: str) -> list[str]
     return names
 
 
+def names_every(call: ast.Call) -> bool:
+    return len(call.args) == 1 and string_literal(call.args[0]) == "*"
+
+
 def validator_targets(call: ast.Call, fields: Collection[str]) -> list[str]:
-    if len(call.args) == 1 and string_literal(call.args[0]) == "*":
-        return list(fields)
-    return named_fields(call, fields, "field_validator")
+    return list(fields) if names_every(call) else named_fields(call, fields, "field_validator")
+
+
+def with_every(parent: ModelDecl | None, fields: dict[str, FieldDecl], own: Container[str]) -> ModelDecl | None:
+    if parent is None:
+        return None
+    for v in parent.validators:
+        if v.every and v.mode == "before" and not v.raw and v.node.name not in own:
+            check_input(v.node, v.node.args.args[1], list(fields.values()))
+    validators = [replace(v, fields=tuple(fields)) if v.every else v for v in parent.validators]
+    return replace(parent, validators=validators)
 
 
 def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping[str, FieldDecl]) -> Validator:
@@ -350,7 +369,7 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
         )
     wrapper = any_method(item) if raw else None
     name = item.name if wrapper is None else wrapper.name
-    return Validator(name, tuple(names), mode, item, *(reads or ((), False)), raw, wrapper)
+    return Validator(name, tuple(names), mode, item, *(reads or ((), False)), raw, wrapper, every=names_every(call))
 
 
 class ReturnSelf(Transformer):
@@ -491,10 +510,25 @@ def classify(methods: list[ast.FunctionDef], fields: Mapping[str, FieldDecl]) ->
     return found
 
 
+def decorated_methods(methods: list[ast.FunctionDef]) -> dict[str, ast.FunctionDef]:
+    return {m.name: copied(m) for m in methods if any(map(pydantic_decorator, m.decorator_list))}
+
+
+def keep_decorators(methods: list[ast.FunctionDef], inherited: Mapping[str, ast.FunctionDef]) -> None:
+    for item in methods:
+        base = inherited.get(item.name)
+        if base is None or any(isinstance(d, ast.Attribute) or pydantic_decorator(d) for d in item.decorator_list):
+            continue
+        kept = next(d for d in base.decorator_list if pydantic_decorator(d) is not None)
+        item.decorator_list = [copied(kept), *(d for d in item.decorator_list if not named(d, ("override",)))]
+        vars(item).update({mark: vars(base)[mark] for mark in (V1, ALWAYS) if mark in vars(base)})
+        vars(item)[REPLACED] = vars(base).get(REPLACED, base)
+
+
 def merged(
     parent: ModelDecl | None, base: ast.expr, config: Config, items: list[ast.AnnAssign]
 ) -> dict[str, FieldDecl]:
-    fields = {f.name: f for f in inherited_fields(parent, base)}
+    fields = {f.name: with_aliases(f, config) for f in inherited_fields(parent, base)}
     for item in items:
         decl = with_aliases(parse_field(item), config)
         fields[decl.name] = decl
@@ -584,6 +618,10 @@ def declare(
     fields = merged(parent, base, config, root_items(node, base, body.fields) if rooted else body.fields)
     if root and "root" in fields:
         fields["root"].root = True
+    parent = with_every(parent, fields, [m.name for m in body.methods])
+    inherited_marks = parent.decorated if parent is not None else {}
+    keep_decorators(body.methods, inherited_marks)
+    decorated = {**inherited_marks, **decorated_methods(body.methods)}
     methods = classify(body.methods, fields)
     if parent is not None:
         changed_text_settings(parent.config, config, node)
@@ -593,11 +631,13 @@ def declare(
     methods.serializers += hooks.serializers
     node.body += [*hooks.methods, *(v.wrapper for v in methods.validators if v.wrapper is not None)]
     own = {m.name for m in body.methods} | replaced_hooks(parent, own_fields)
+    methods.models += ready_methods(node, own, parent)
     if root and (methods.serializers or methods.whole):
         message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
         raise error_at((methods.serializers or methods.whole)[0].node, Code.INVALID_CLASS_DEFINITION, message)
     decl = ModelDecl(node, None if named_base(base) in kinds.roots else named_base(base), list(fields.values()), config)
     decl.doc, decl.type_vars, decl.root, decl.kind = body.doc, generic_names(node, variables), root, kind
+    decl.decorated = decorated
     inherited_privates = parent.privates if parent is not None else []
     decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
     decl.methods = frozenset({*fields, *own, *(parent.methods if parent is not None else ())})
@@ -620,8 +660,17 @@ def replaced_hooks(parent: ModelDecl | None, fields: list[FieldDecl]) -> set[str
     return {name for name, held in hooks if held in changed}
 
 
+def ready_methods(node: ast.ClassDef, written: Container[str], parent: ModelDecl | None) -> list[ast.FunctionDef]:
+    called = vars(node).get(DATACLASS_MODEL) or (parent is not None and POST_INIT in parent.methods)
+    if called or POST_INIT not in written:
+        return []
+    ready = parsed(f"def {READY}(self: inout[Self]) -> None:\n    self.{POST_INIT}(None)", node, ast.FunctionDef)
+    node.body.append(ready)
+    return [ready]
+
+
 def in_v1_order(found: list[ast.FunctionDef]) -> list[ast.FunctionDef]:
-    return sorted(found, key=lambda item: not is_v1(item))
+    return sorted(found, key=lambda item: (item.name != READY, not is_v1(item)))
 
 
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
@@ -794,6 +843,14 @@ def plain_field(f: FieldDecl) -> ast.AnnAssign:
     return placed(ast.AnnAssign(target, f.annotation, None, 1), f.node)
 
 
+def fields_below(decl: ModelDecl, decls: Mapping[str, ModelDecl]) -> set[str]:
+    found = {decl.name}
+    for other in decls.values():
+        if other.base in found:
+            found.add(other.name)
+    return {f.name for name in found for f in decls[name].fields}
+
+
 def lower_class(decl: ModelDecl, scan: Scan, diverges: bool, decls: Mapping[str, ModelDecl], kinds: ModelKinds) -> None:
     node, kind, decl.diverges = decl.node, decl.kind, diverges
     own = [f for f in [*decl.fields, *decl.privates] if any(f.node is item for item in node.body)]
@@ -813,6 +870,7 @@ def lower_class(decl: ModelDecl, scan: Scan, diverges: bool, decls: Mapping[str,
     body += [
         init_function(decl, "model_construct" in scan.used),
         *method_functions(decl, used, scan.updates, diverges, scan.mutated),
+        *extra_updates(decl, scan.updates - fields_below(decl, decls)),
     ]
     body += v1_methods(decl, scan.used, decls)
     body += [] if kind is None else kind.methods(decl, decls)
@@ -869,20 +927,20 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     adapters = take_adapters(tree, errors)
     aliases = take_aliases(tree)
     decls: dict[str, ModelDecl] = {}
-    functions, variables = members(tree), type_variables(tree)
+    functions, variables, taken = members(tree), type_variables(tree), known_names(tree)
     open_bounds(tree, kinds.roots)
-    for node in tree.body:
+    for node in list(tree.body):
         if isinstance(node, ast.ClassDef) and model_base(node, decls, kinds.roots) is not None:
             with errors.defining(node.name):
                 substitute_aliases(node, aliases)
                 decls[node.name] = declare(node, decls, functions, variables, kinds)
+                hold_defaults(tree, decls[node.name], functions, taken, errors)
                 decls[node.name].tracked = (
                     tracked or "exclude_unset" in scan.keywords or "model_fields_set" in scan.used
                 )
     scan.mutated = scan.mutating(decls)
     used = kinds.used(decls.values())
     plain = plain_classes(tree, decls)
-    taken = {*read_names(tree), *(name for stmt in tree.body for name in bound_by(stmt))}
     for decl in decls.values():
         with errors.within():
             check_types(decl, plain, taken)

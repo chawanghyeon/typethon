@@ -155,7 +155,7 @@ static void *tt_outside_kept(void *o) { return Py_XNewRef((PyObject *)o); }
 static void tt_outside_left(void *o) {
     if (o) tt_py_let_go((PyObject *)o);
 }
-static bool tt_py_is_also(PyObject *o, tt_error error);
+static bool tt_py_is_also(const tt_exception *e, tt_error error);
 static bool tt_py_repr_outside(PyObject *o);
 static const char *tt_py_strerror(PyObject *o, int number);
 static tt_str tt_py_error_name(PyObject *o);
@@ -163,7 +163,7 @@ static tt_str tt_py_error_name(PyObject *o);
     ((e)->outside ? tt_py_error_name((e)->outside) : tt_str_cstr(tt_exception_class_name((e)->error)))
 #define TT_REPR_OUTSIDE(e) ((e)->outside && tt_py_repr_outside((e)->outside))
 #define TT_STRERROR(e) tt_py_strerror((e)->outside, (int)(e)->key_int)
-#define TT_IS_ALSO(e, error) ((e)->outside && tt_py_is_also((e)->outside, error))
+#define TT_IS_ALSO(e, error) ((e)->outside && tt_py_is_also(e, error))
 #define TT_LINKED(link, cause) (tt_raised.outside ? tt_py_linked(tt_raised.outside, link, cause) : (void)0)
 #define TT_NOTING(e, note) ((e)->outside ? tt_py_noting((e)->outside, note) : (void)0)
 #else

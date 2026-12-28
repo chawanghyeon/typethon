@@ -5,7 +5,7 @@ enum { TT_SQ_INT = 1, TT_SQ_FLOAT, TT_SQ_TEXT, TT_SQ_BLOB, TT_SQ_NULL, TT_SQ_OTH
 
 typedef struct {
     int64_t refs;
-    bool cursor;
+    bool cursor, named;
 } tt_sq_head;
 
 typedef struct {
@@ -13,22 +13,15 @@ typedef struct {
     sqlite3 *db;
     bool implicit;
     const char *begin;
+    tt_exception *failed;
 } tt_sq_conn;
-
-typedef struct {
-    int kind;
-    int64_t n;
-    double f;
-    char *p;
-} tt_sq_cell;
 
 typedef struct {
     tt_sq_head head;
     tt_sq_conn *conn;
-    bool closed, has_rowid;
-    int64_t ncols, nrows, cap, pos, rowcount, rowid;
-    char **names;
-    tt_sq_cell *cells;
+    sqlite3_stmt *st;
+    bool closed, dml, has_rowid;
+    int64_t rowcount, rowid;
 } tt_sq_cursor;
 
 typedef struct {
@@ -64,33 +57,29 @@ static tt_sq_conn *tt_sq_conn_of(tt_sqlite *s) { return (tt_sq_conn *)s->obj; }
 
 static tt_sq_cursor *tt_sq_cursor_of(tt_sqlite *s) { return (tt_sq_cursor *)s->obj; }
 
-static char *tt_sq_copy(const char *s, int64_t n) {
-    char *p = tt_alloc((size_t)tt_size(1, n, 1));
-    if (n) memcpy(p, s, (size_t)n);
-    p[n] = 0;
-    return p;
+static void tt_sq_end(tt_sq_cursor *c) {
+    sqlite3_finalize(c->st);
+    c->st = NULL;
 }
 
-static void tt_sq_free_rows(tt_sq_cursor *c) {
-    for (int64_t i = 0; i < c->nrows * c->ncols; i++) tt_free(c->cells[i].p);
-    for (int64_t i = 0; c->names && i < c->ncols; i++) tt_free(c->names[i]);
-    tt_free(c->cells);
-    tt_free(c->names);
-    c->cells = NULL;
-    c->names = NULL;
-    c->nrows = c->ncols = c->cap = c->pos = 0;
+static void tt_sq_forget(tt_sq_conn *c) {
+    if (!c->failed) return;
+    tt_drop_exception(c->failed);
+    tt_free(c->failed);
+    c->failed = NULL;
 }
 
 static void tt_sq_release(tt_sq_head *h) {
     if (--h->refs > 0) return;
     if (!h->cursor) {
         tt_sq_conn *conn = (tt_sq_conn *)h;
+        tt_sq_forget(conn);
         if (conn->db) sqlite3_close_v2(conn->db);
         tt_free(conn);
         return;
     }
     tt_sq_cursor *c = (tt_sq_cursor *)h;
-    tt_sq_free_rows(c);
+    tt_sq_end(c);
     tt_sq_release(&c->conn->head);
     tt_free(c);
 }
@@ -167,8 +156,16 @@ static tt_sqlite tt_sqlite_open(tt_str *path, double timeout, tt_str *level, boo
     }
     sqlite3_busy_timeout(db, tt_near_int(timeout * 1000.0));
     tt_sq_conn *c = tt_alloc(sizeof(tt_sq_conn));
-    *c = (tt_sq_conn){{1, false}, db, implicit, tt_sq_begin_text(level)};
+    *c = (tt_sq_conn){{1, false, false}, db, implicit, tt_sq_begin_text(level), NULL};
     return (tt_sqlite){&c->head};
+}
+
+static bool tt_sq_settled(tt_sq_conn *c, int line) {
+    if (!c->failed) return true;
+    if (!sqlite3_get_autocommit(c->db)) tt_sq_exec(c->db, "ROLLBACK", line);
+    tt_reraise(c->failed);
+    tt_sq_forget(c);
+    return false;
 }
 
 static tt_sqlite tt_sqlite_cursor(tt_sqlite *conn, int line) {
@@ -176,7 +173,7 @@ static tt_sqlite tt_sqlite_cursor(tt_sqlite *conn, int line) {
     tt_sq_conn *c = tt_sq_conn_of(conn);
     if (!tt_sq_alive(c, line)) return none;
     tt_sq_cursor *k = tt_alloc(sizeof(tt_sq_cursor));
-    *k = (tt_sq_cursor){{1, true}, c, false, false, 0, 0, 0, 0, -1, 0, NULL, NULL};
+    *k = (tt_sq_cursor){.head = {1, true, c->head.named}, .conn = c, .rowcount = -1};
     c->head.refs++;
     return (tt_sqlite){&k->head};
 }
@@ -188,11 +185,13 @@ static tt_sqlite tt_sqlite_share(tt_sqlite *h, int line) {
 
 static void tt_sqlite_commit(tt_sqlite *h, int line) {
     tt_sq_conn *c = tt_sq_conn_of(h);
-    if (tt_sq_alive(c, line) && !sqlite3_get_autocommit(c->db)) tt_sq_exec(c->db, "COMMIT", line);
+    if (!tt_sq_alive(c, line) || !tt_sq_settled(c, line)) return;
+    if (!sqlite3_get_autocommit(c->db)) tt_sq_exec(c->db, "COMMIT", line);
 }
 
 static void tt_sqlite_rollback(tt_sqlite *h, int line) {
     tt_sq_conn *c = tt_sq_conn_of(h);
+    tt_sq_forget(c);
     if (tt_sq_alive(c, line) && !sqlite3_get_autocommit(c->db)) tt_sq_exec(c->db, "ROLLBACK", line);
 }
 
@@ -216,7 +215,7 @@ static void tt_sqlite_close_cursor(tt_sqlite *h, int line) {
     tt_sq_cursor *c = tt_sq_cursor_of(h);
     if (!tt_sq_alive(c->conn, line)) return;
     c->closed = true;
-    tt_sq_free_rows(c);
+    tt_sq_end(c);
 }
 
 static int64_t tt_sqlite_rowcount(tt_sqlite *h, int line) { return tt_sq_cursor_of(h)->rowcount; }
@@ -224,6 +223,21 @@ static int64_t tt_sqlite_rowcount(tt_sqlite *h, int line) { return tt_sq_cursor_
 static int64_t tt_sqlite_lastrowid(tt_sqlite *h, int line) { return tt_sq_cursor_of(h)->rowid; }
 
 static bool tt_sqlite_has_lastrowid(tt_sqlite *h, int line) { return tt_sq_cursor_of(h)->has_rowid; }
+
+static void tt_sqlite_name_rows(tt_sqlite *h, int line) { h->obj->named = true; }
+
+static bool tt_sqlite_names_rows(tt_sqlite *h, int line) { return h->obj->named; }
+
+static tt_str tt_sqlite_names(tt_sqlite *h, int line) {
+    tt_sq_cursor *c = tt_sq_cursor_of(h);
+    tt_text names = {0};
+    for (int i = 0; c->st && i < sqlite3_column_count(c->st); i++) {
+        const char *name = sqlite3_column_name(c->st, i);
+        if (i) tt_text_put(&names, "", 1);
+        tt_text_put(&names, name, strlen(name));
+    }
+    return tt_outside_text(&names, line);
+}
 
 static const char *tt_sq_skip(const char *p, const char *end) {
     while (p < end) {
@@ -362,90 +376,69 @@ static bool tt_sq_bind_all(sqlite3 *db, sqlite3_stmt *st, tt_sq_arg *args, int64
     return true;
 }
 
-static bool tt_sq_cell_of(tt_sq_cell *cell, sqlite3_stmt *st, int i, int line) {
-    cell->kind = sqlite3_column_type(st, i);
-    if (cell->kind == SQLITE_INTEGER) cell->n = sqlite3_column_int64(st, i);
-    if (cell->kind == SQLITE_FLOAT) cell->f = sqlite3_column_double(st, i);
-    if (cell->kind != SQLITE_TEXT && cell->kind != SQLITE_BLOB) return true;
-    const void *p = cell->kind == SQLITE_TEXT ? (const void *)sqlite3_column_text(st, i) : sqlite3_column_blob(st, i);
-    cell->n = sqlite3_column_bytes(st, i);
-    cell->p = tt_sq_copy(p, cell->n);
-    if (cell->kind == SQLITE_BLOB) return true;
-    int64_t end = 0;
-    const char *why = "";
-    if (tt_utf8_broken(cell->p, cell->n, 0, &end, &why) == cell->n) return true;
-    char said[199];
-    tt_text shown = {0};
-    snprintf(said, sizeof said, "Could not decode to UTF-8 column '%s' with text '%s'", sqlite3_column_name(st, i), cell->p);
-    for (const char *c = said; *c; c++) tt_text_put(&shown, (unsigned char)*c < 0x80 ? c : "\xEF\xBF\xBD", (unsigned char)*c < 0x80 ? 1 : 3);
-    tt_raise_text(TT_SQ_OPERATIONALERROR, &shown, shown.len, line);
-    return false;
+static bool tt_sq_step(tt_sq_cursor *c, int line) {
+    int rc = sqlite3_step(c->st);
+    if (rc == SQLITE_DONE && c->dml) c->rowcount += sqlite3_changes(c->conn->db);
+    if (rc != SQLITE_DONE && rc != SQLITE_ROW) tt_sq_fail(c->conn->db, line);
+    return rc == SQLITE_ROW;
 }
 
-static bool tt_sq_store(tt_sq_cursor *c, sqlite3_stmt *st, int line) {
-    if (!c->names) {
-        c->ncols = sqlite3_column_count(st);
-        c->names = tt_alloc((size_t)tt_size(0, c->ncols, (int64_t)sizeof(char *)));
-        for (int64_t i = 0; i < c->ncols; i++) c->names[i] = tt_sq_copy(sqlite3_column_name(st, (int)i), (int64_t)strlen(sqlite3_column_name(st, (int)i)));
-    }
-    if (c->nrows == c->cap) {
-        c->cap = tt_grown(c->cap, c->nrows + 1, 8);
-        c->cells = tt_realloc(c->cells, (size_t)tt_size(0, tt_size(0, c->cap, c->ncols), (int64_t)sizeof(tt_sq_cell)));
-    }
-    tt_sq_cell *row = &c->cells[c->nrows * c->ncols];
-    for (int64_t i = 0; i < c->ncols; i++) row[i] = (tt_sq_cell){0};
-    for (int64_t i = 0; i < c->ncols; i++) {
-        if (tt_sq_cell_of(&row[i], st, (int)i, line)) continue;
-        for (int64_t k = 0; k <= i; k++) tt_free(row[k].p);
-        return false;
-    }
-    c->nrows++;
-    return true;
-}
-
-static bool tt_sq_once(tt_sq_cursor *c, sqlite3_stmt *st, tt_sq_in *in, bool dml, int line) {
+static bool tt_sq_once(tt_sq_cursor *c, tt_sq_in *in, int line) {
     int64_t count = 0;
-    sqlite3 *db = c->conn->db;
-    sqlite3_reset(st);
-    sqlite3_clear_bindings(st);
+    sqlite3_reset(c->st);
+    sqlite3_clear_bindings(c->st);
     tt_sq_arg *args = tt_sq_row(in, &count);
-    bool ok = tt_sq_bind_all(db, st, args, count, in->named, line);
+    bool ok = tt_sq_bind_all(c->conn->db, c->st, args, count, in->named, line);
     tt_free(args);
-    int rc = SQLITE_ROW;
-    while (ok && rc == SQLITE_ROW) {
-        rc = sqlite3_step(st);
-        ok = rc == SQLITE_ROW ? tt_sq_store(c, st, line) : rc == SQLITE_DONE;
-        if (!ok && !tt_unwinding) tt_sq_fail(db, line);
-        if (ok && rc == SQLITE_DONE && dml) c->rowcount += sqlite3_changes(db);
-    }
-    return ok;
+    return ok && tt_sq_step(c, line);
+}
+
+static void tt_sq_run(tt_sq_cursor *c, tt_bytes *params, bool many, int line) {
+    tt_sq_conn *conn = c->conn;
+    if (conn->implicit && c->dml && sqlite3_get_autocommit(conn->db) && !tt_sq_exec(conn->db, conn->begin, line)) return;
+    tt_sq_in in;
+    bool row = false;
+    tt_sq_open_in(&in, params, many);
+    for (int64_t r = 0; !tt_unwinding && r < in.rows; r++) row = tt_sq_once(c, &in, line);
+    if (many || !row) tt_sq_end(c);
+    if (tt_unwinding || many) return;
+    c->rowid = sqlite3_last_insert_rowid(conn->db);
+    c->has_rowid = true;
 }
 
 static void tt_sqlite_execute(tt_sqlite *h, tt_str *sql, tt_bytes *params, bool many, int line) {
     tt_sq_cursor *c = tt_sq_cursor_of(h);
-    if (!tt_sq_usable(c, line)) return;
-    tt_sq_free_rows(c);
+    if (!tt_sq_usable(c, line) || !tt_sq_settled(c->conn, line)) return;
+    tt_sq_end(c);
     c->rowcount = -1;
-    sqlite3 *db = c->conn->db;
-    sqlite3_stmt *st = NULL;
     const char *tail = NULL;
-    if (!tt_sq_prepare(db, sql, &st, &tail, line) || !st) return;
-    bool dml = tt_sq_is_dml(sql->ptr, sql->ptr + sql->len);
-    if (many && !dml) {
-        sqlite3_finalize(st);
+    if (!tt_sq_prepare(c->conn->db, sql, &c->st, &tail, line) || !c->st) return;
+    if (many && sqlite3_stmt_readonly(c->st)) {
+        tt_sq_end(c);
         tt_raise(TT_SQ_PROGRAMMINGERROR, "executemany() can only execute DML statements.", line);
         return;
     }
-    bool ok = !(c->conn->implicit && dml && sqlite3_get_autocommit(db)) || tt_sq_exec(db, c->conn->begin, line);
-    tt_sq_in in;
-    tt_sq_open_in(&in, params, many);
-    c->rowcount = dml ? 0 : -1;
-    for (int64_t r = 0; ok && r < in.rows; r++) ok = tt_sq_once(c, st, &in, dml, line);
-    sqlite3_finalize(st);
-    if (!ok) tt_sq_free_rows(c);
-    if (!ok || many) return;
-    c->rowid = sqlite3_last_insert_rowid(db);
-    c->has_rowid = true;
+    c->dml = tt_sq_is_dml(sql->ptr, sql->ptr + sql->len);
+    c->rowcount = c->dml ? 0 : -1;
+    tt_sq_run(c, params, many, line);
+    if (!tt_unwinding) return;
+    tt_sq_end(c);
+    c->rowcount = -1;
+}
+
+static void tt_sqlite_settle(tt_sqlite *h, int line) {
+    tt_sq_conn *c = tt_sq_conn_of(h);
+    if (c->db) tt_sq_settled(c, line);
+}
+
+static void tt_sqlite_later(tt_sqlite *h, tt_str *sql, tt_bytes *params, int line) {
+    tt_sq_conn *c = tt_sq_cursor_of(h)->conn;
+    if (c->failed) return;
+    tt_sqlite_execute(h, sql, params, false, line);
+    if (!tt_unwinding) return;
+    c->failed = tt_alloc(sizeof(tt_exception));
+    *c->failed = tt_take();
+    tt_unwinding = false;
 }
 
 static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
@@ -455,8 +448,6 @@ static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
         tt_free(text);
         return;
     }
-    tt_sq_free_rows(c);
-    c->rowcount = -1;
     sqlite3 *db = c->conn->db;
     if (!sqlite3_get_autocommit(db)) tt_sq_exec(db, "COMMIT", line);
     const char *at = text;
@@ -474,9 +465,26 @@ static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
     tt_free(text);
 }
 
-static bool tt_sq_columns(tt_sq_cursor *c, int64_t want, int line) {
-    if (c->ncols == want) return true;
-    tt_raise_said(TT_SQ_DATAERROR, line, "the query returns %lld columns, but the row type has %lld", (long long)c->ncols, (long long)want);
+static bool tt_sq_readable(tt_sq_cursor *c, int i, int line) {
+    if (sqlite3_column_type(c->st, i) != SQLITE_TEXT) return true;
+    const char *p = (const char *)sqlite3_column_text(c->st, i);
+    int64_t n = sqlite3_column_bytes(c->st, i), end = 0;
+    const char *why = "";
+    if (tt_utf8_broken(p, n, 0, &end, &why) == n) return true;
+    char said[199];
+    tt_text shown = {0};
+    snprintf(said, sizeof said, "Could not decode to UTF-8 column '%s' with text '%s'", sqlite3_column_name(c->st, i), p);
+    for (const char *s = said; *s; s++) tt_text_put(&shown, (unsigned char)*s < 0x80 ? s : "\xEF\xBF\xBD", (unsigned char)*s < 0x80 ? 1 : 3);
+    tt_raise_text(TT_SQ_OPERATIONALERROR, &shown, shown.len, line);
+    return false;
+}
+
+static bool tt_sq_columns(tt_sq_cursor *c, int want, int line) {
+    int n = sqlite3_column_count(c->st);
+    for (int i = 0; i < n; i++)
+        if (!tt_sq_readable(c, i, line)) return false;
+    if (n == want) return true;
+    tt_raise_said(TT_SQ_DATAERROR, line, "the query returns %d columns, but the row type has %d", n, want);
     return false;
 }
 
@@ -485,14 +493,24 @@ static const char *tt_sq_kind_name(int kind) {
     return names[kind];
 }
 
-static bool tt_sq_expect(tt_sq_cursor *c, int64_t row, int64_t col, int mask, const char *want, int line) {
-    int kind = c->cells[row * c->ncols + col].kind;
+static int tt_sq_column_kind(tt_sq_cursor *c, int i) { return sqlite3_column_type(c->st, i); }
+
+static bool tt_sq_expect(tt_sq_cursor *c, int i, int mask, const char *want, int line) {
+    int kind = tt_sq_column_kind(c, i);
     if (mask & (1 << kind)) return true;
-    tt_raise_said(TT_SQ_DATAERROR, line, "column %lld (%s) holds %s, but the row type says %s", (long long)col, c->names[col], tt_sq_kind_name(kind), want);
+    tt_raise_said(TT_SQ_DATAERROR, line, "column %d (%s) holds %s, but the row type says %s", i, sqlite3_column_name(c->st, i), tt_sq_kind_name(kind), want);
     return false;
 }
 
-static bool tt_sq_null(tt_sq_cell *cell) { return cell->kind == TT_SQ_NULL; }
+static bool tt_sq_null(tt_sq_cursor *c, int i) { return tt_sq_column_kind(c, i) == SQLITE_NULL; }
+
+static const char *tt_sq_chars(tt_sq_cursor *c, int i) {
+    return sqlite3_column_type(c->st, i) == SQLITE_TEXT ? (const char *)sqlite3_column_text(c->st, i) : sqlite3_column_blob(c->st, i);
+}
+
+static void tt_sq_next(tt_sq_cursor *c, int line) {
+    if (!tt_sq_step(c, line)) tt_sq_end(c);
+}
 
 static void tt_sq_put_head(tt_text *t, char shape, int64_t rows) {
     tt_text_put(t, &shape, 1);

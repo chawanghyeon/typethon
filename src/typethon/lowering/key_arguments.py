@@ -9,6 +9,7 @@ from typethon.middle.program import Keyed
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, method_call, sole_argument
 from typethon.syntax.expressions import is_literal, is_none, named, same_expression
+from typethon.syntax.names import free_attribute
 from typethon.syntax.new_nodes import called, indexed, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
@@ -81,12 +82,22 @@ def listed_items(source: ast.expr) -> ast.expr:
     return called("list", [source], source) if viewed or called_name(source) in ITERATORS else source
 
 
+def read_apart(e: ast.Attribute, receiver: ast.expr) -> bool:
+    if not isinstance(receiver, ast.Attribute | ast.Subscript):
+        return False
+    beside = isinstance(receiver, ast.Attribute) and receiver.attr != e.attr
+    return (beside and same_expression(receiver.value, e.value)) or read_apart(e, receiver.value)
+
+
 def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Container[str]) -> None:
-    root = simple_root(receiver, getters)
+    root = simple_root(receiver, ())
     if root is None:
         raise error_at(receiver, Code.INVALID_CALL, "`sort` with a key sorts a variable, a field or a list element")
+    methods = {n.func for n in walk(body) if isinstance(n, ast.Call)}
+    fields = [n for n in walk(body) if free_attribute(n, getters) and n not in methods and read_apart(n, receiver)]
+    apart = {part for field in fields for part in walk(field)}
     for n in walk(body):
-        if isinstance(n, ast.Name) and n.id == root.id != param:
+        if isinstance(n, ast.Name) and n.id == root.id != param and n not in apart:
             raise error_at(
                 n,
                 Code.BORROW_CONFLICT,

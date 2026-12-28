@@ -3,6 +3,7 @@ import __future__
 import ast
 import builtins
 import sys
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,14 +24,16 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
+from typethon.syntax.annotation_parts import quoted_parts, renamed_inside
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.claimed_types import CAST, without_casts
+from typethon.syntax.expressions import named
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, PACKAGE, Imported, imported_by, imports_in
 from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
 from typethon.syntax.needless_tracebacks import TRACEBACK, is_traceback, without_tracebacks
 from typethon.syntax.scopes import names_inside
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import own_nodes, walk
 
 NESTED_IMPORT = "an import stands at the top of the file: typethon joins the modules of a program when it compiles"
 NO_MODULE = help_only("`typethon explain unresolved-import` lists the modules it has")
@@ -193,9 +196,19 @@ def without_name(statement: ast.ImportFrom, name: str) -> Edit:
     return replaced(statement, left) if kept else deleted_lines(statement)
 
 
+def types_written(nodes: list[ast.AST]) -> list[ast.expr]:
+    notes = [getattr(n, part, None) for n in nodes for part in ("annotation", "returns")]
+    claimed = [n.args[0] for n in nodes if isinstance(n, ast.Call) and named(n.func, (CAST,)) and n.args]
+    return [*(note for note in notes if isinstance(note, ast.expr)), *claimed]
+
+
 def renamed_uses(tree: ast.Module, name: str, wanted: str) -> list[Edit]:
-    found = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id == name and n.id != wanted]
-    return [replaced(n, wanted) for n in found]
+    if name == wanted:
+        return []
+    nodes = list(walk(tree))
+    quoted = [(q, renamed_inside(q, name, wanted)) for t in types_written(nodes) for q in quoted_parts(t)]
+    found = [replaced(n, wanted) for n in nodes if named(n, (name,))]
+    return [*found, *(replaced(q, text) for q, text in quoted if text is not None)]
 
 
 def moved_import(node: ast.stmt, name: str, home: tuple[str, str], tree: ast.Module) -> Fix:
@@ -395,10 +408,29 @@ def written_need(i: Imported) -> tuple[str, str]:
     return (f"{source}{renamed}", "") if i.whole else (source, f"{i.name}{renamed}")
 
 
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def builtins_read(nodes: list[ast.AST]) -> set[str]:
+    given: dict[str, set[ast.AST]] = defaultdict(set)
+    for function in (n for n in nodes if isinstance(n, FUNCTIONS)):
+        for n in own_nodes(function):
+            for i in imported_by(n):
+                given[i.local].update(walk(function))
+    read = [n for n in nodes if isinstance(n, ast.Name) and n.id in vars(builtins) and not inside_library(n)]
+    return {n.id for n in read if n not in given[n.id]}
+
+
+def hidden_builtin(i: Imported) -> Fix:
+    whole = f"`import {i.module}` at the top of the file and `{i.module}.{i.name}` here"
+    return help_only(f"write {whole}, as other code of the file reads the builtin `{i.local}`")
+
+
 @dataclass(frozen=True)
 class Surroundings:
     known: set[str]
     taken: set[str]
+    elsewhere: set[str]
     imports: set[Meaning]
     tried: set[ast.AST]
     folders: dict[int, list[Path]]
@@ -413,10 +445,13 @@ class Surroundings:
     def frees(self, i: Imported) -> bool:
         plain = i.name != "*" and self.is_known(i)
         others = {made for made in self.imports if made[0] == i.local} - {meaning_of(i)}
-        return plain and i.local not in self.taken and not others
+        return plain and i.local not in self.taken | self.elsewhere and not others
 
     def moved(self, node: ast.Import | ast.ImportFrom, body: list[ast.stmt]) -> Fix:
         found, message = imported_by(node), "move it to the top of the file"
+        hidden = next((i for i in found if i.local in self.elsewhere and i.absolute and not i.whole), None)
+        if hidden is not None:
+            return hidden_builtin(hidden)
         whole = vars(node).get(GUARD, node)
         if whole is None or node in self.tried or not stands_alone(whole, body) or not all(map(self.frees, found)):
             return help_only(message)
@@ -436,7 +471,12 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
     imports = {meaning_of(i) for n in nodes for i in imported_by(n)} | meanings_at_top([*errors.tops.values()])
     folders = {file: [*Path(top.path).resolve().parents][:3] for file, top in errors.tops.items() if top.path}
     around = Surroundings(
-        provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried, folders
+        provided_modules(libraries),
+        defined_names(tree) | names_inside(tree),
+        builtins_read(nodes),
+        imports,
+        tried,
+        folders,
     )
     for node, body in nested:
         traced = any(map(is_traceback, imported_by(node)))

@@ -1,0 +1,36 @@
+error[missing-annotation]: field `self.items` needs a type annotation
+ --> factory_changes_an_argument.py:6:9
+  |
+6 |         self.items = items
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[str]` (safe fix)
+
+error[readonly-parameter]: this keeps `items`, which the caller only lends
+ --> factory_changes_an_argument.py:6:22
+  |
+6 |         self.items = items
+  |                      ^^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `names`
+  --> factory_changes_an_argument.py:15:5
+   |
+15 |     names.append("app")
+   |     ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `shelves`
+  --> factory_changes_an_argument.py:16:18
+   |
+16 |     for shelf in shelves.values():
+   |                  ^^^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-global]: `create_app` changes the module value `STEPS`
+  --> factory_changes_an_argument.py:18:5
+   |
+18 |     STEPS.append("made")
+   |     ^^^^^
+   = help: declare `global STEPS` in it (safe fix)
+
+5 errors

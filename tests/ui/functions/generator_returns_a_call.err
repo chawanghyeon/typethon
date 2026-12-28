@@ -1,0 +1,15 @@
+error[invalid-generator]: generator `read` returns a value, and its annotation names none, as `Generator[T, None, R]` does
+  --> generator_returns_a_call.py:13:16
+   |
+13 |         return close(name)
+   |                ^^^^^^^^^^^
+   = help: write `close(name); return` (safe fix)
+
+error[invalid-generator]: generator `read` returns a value, and its annotation names none, as `Generator[T, None, R]` does
+  --> generator_returns_a_call.py:14:12
+   |
+14 |     return len(name)
+   |            ^^^^^^^^^
+   = help: end it with a bare `return` (safe fix)
+
+2 errors

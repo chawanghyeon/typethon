@@ -681,3 +681,189 @@ EMPTY_CALLS = [
 def test_a_class_without_an_init_takes_no_arguments(tmp_path: Path) -> None:
     got, want = both(tmp_path, EMPTY, reported(EMPTY_CALLS))
     assert got == want
+
+
+FROZEN_MODELS = """from pydantic import BaseModel, ConfigDict, Field
+
+
+class Point(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    x: int
+    y: int = -1
+    name: str | None = None
+
+
+class Account(BaseModel):
+    key: str = Field(frozen=True)
+    total: float = 0
+
+
+class Checked(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    key: str = Field(frozen=True)
+    size: int
+
+
+def total(p: Point) -> int:
+    return p.x + p.y
+
+
+def opened(key: str) -> Account:
+    return Account(key=key)
+"""
+
+FROZEN_USE = """import mod
+
+point = mod.Point(x=3)
+print(point, mod.total(point), hash(point) == hash(mod.Point(x=3, y=-1)))
+account = mod.opened("a")
+account.total = 5.5
+checked = mod.Checked(key="c", size=1)
+checked.size = 2
+for made, name in ((point, "x"), (account, "key"), (checked, "key")):
+    try:
+        setattr(made, name, 7)
+    except (ValueError, AttributeError):
+        print("refused", made)
+"""
+
+
+def test_python_leaves_out_a_default_and_changes_no_frozen_field_of_a_model(tmp_path: Path) -> None:
+    got, want = both(tmp_path, FROZEN_MODELS, FROZEN_USE)
+    assert got == want
+
+
+BELOW_A_DATACLASS = """from dataclasses import dataclass
+
+
+@dataclass
+class Animal:
+    name: str
+
+
+class Dog(Animal):
+    def __init__(self, name: str, age: int) -> None:
+        super().__init__(name)
+        self.age: int = age
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+
+
+class Marked(Point):
+    def __init__(self, x: int, mark: str) -> None:
+        super().__init__(x)
+        self.mark: str = mark
+"""
+
+BELOW_CALLS = """import mod
+
+a, b = mod.Dog("rex", 1), mod.Dog("rex", 2)
+print(a, a == b, a != b, a == mod.Dog("bo", 1), a == mod.Animal("rex"))
+p, q = mod.Marked(1, "a"), mod.Marked(1, "b")
+print(p, p == q, hash(p) == hash(q), len({p, q}))
+p.mark = "c"
+try:
+    p.x = 5
+except AttributeError:
+    print("kept", p.x, p.mark)
+"""
+
+
+def test_a_plain_subclass_of_a_dataclass_shows_compares_and_hashes_the_fields_of_its_base(tmp_path: Path) -> None:
+    got, want = both(tmp_path, BELOW_A_DATACLASS, BELOW_CALLS)
+    assert got == want
+
+
+MADE_APART = """from dataclasses import dataclass
+
+
+@dataclass
+class Point:
+    x: int
+    y: int
+
+
+class Named:
+    def __init__(self, name: str) -> None:
+        if not name:
+            raise ValueError("no name")
+        self.name: str = name.upper()
+
+
+def total(p: Point) -> int:
+    return p.x + p.y
+"""
+
+MADE_APART_CALLS = """import mod
+
+p = mod.Point.__new__(mod.Point, 1, 2)
+p.__init__(7, 8)
+print(p, mod.total(p))
+p.__init__(3, y=4)
+print(p, mod.total(p))
+given = {"x": 5, "y": 6}
+q = mod.Point.__new__(mod.Point, **given)
+q.__init__(**{"x": 9, "y": 9})
+print(q, mod.Point(**given), mod.Point(1, 2))
+n = mod.Named.__new__(mod.Named, "a")
+n.__init__("b")
+print(n.name)
+for wrong in (("",), (3, 4)):
+    fresh = mod.Named.__new__(mod.Named, "a")
+    try:
+        fresh.__init__(*wrong)
+        print("no error")
+    except (TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+"""
+
+
+def test_an_init_called_after_new_sets_the_fields(tmp_path: Path) -> None:
+    got, want = both(tmp_path, MADE_APART, MADE_APART_CALLS)
+    assert got == want
+
+
+DEFAULTS = """from dataclasses import dataclass, field
+
+
+@dataclass
+class Options:
+    name: str
+    retries: int = 3
+    label: str | None = None
+    sizes: tuple[int, int] = (1, 2)
+    deep: bool = field(default=True, kw_only=True)
+
+
+@dataclass(frozen=True)
+class Fixed:
+    rate: float = 0.5
+"""
+
+DEFAULTS_READ = """import mod
+
+print(mod.Options.retries, mod.Options.label, mod.Options.sizes, mod.Options.deep, mod.Fixed.rate)
+print(hasattr(mod.Options, "name"), hasattr(mod.Options, "retries"))
+try:
+    mod.Options.name
+except AttributeError as e:
+    print(e)
+o = mod.Options("a", retries=mod.Options.retries + 1)
+o.retries += 1
+o.label = o.name
+print(o, o.retries, o.label, mod.Options.retries, mod.Fixed().rate, mod.Options("b"))
+try:
+    mod.Fixed().rate = 1.0
+except AttributeError:
+    print("frozen")
+"""
+
+
+def test_a_default_is_read_from_the_class(tmp_path: Path) -> None:
+    got, want = both(tmp_path, DEFAULTS, DEFAULTS_READ)
+    assert got == want

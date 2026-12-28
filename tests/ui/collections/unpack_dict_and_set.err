@@ -1,0 +1,50 @@
+error[invalid-assignment]: cannot unpack dict[int, int]
+  --> unpack_dict_and_set.py:30:22
+   |
+30 |     first, *others = steps
+   |                      ^^^^^
+   = help: write `list(steps)`, whose items are unpacked (safe fix)
+
+error[invalid-assignment]: cannot unpack dict[int, str]
+  --> unpack_dict_and_set.py:35:16
+   |
+35 |     *_, last = steps
+   |                ^^^^^
+   = help: write `list(steps)`, whose items are unpacked (safe fix)
+
+error[invalid-assignment]: cannot unpack set[str]
+  --> unpack_dict_and_set.py:40:15
+   |
+40 |     tag, *_ = tags
+   |               ^^^^
+   = help: write `list(tags)`, whose items are unpacked (safe fix)
+
+error[invalid-assignment]: cannot unpack dict[int, int] into 2 targets
+  --> unpack_dict_and_set.py:45:5
+   |
+45 |     low, high = steps
+   |     ^^^^^^^^^^^^^^^^^
+   = help: write `list(steps)`, whose items are unpacked (safe fix)
+
+error[readonly-parameter]: this keeps `steps`, which the caller only lends
+  --> unpack_dict_and_set.py:45:17
+   |
+45 |     low, high = steps
+   |                 ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[invalid-assignment]: cannot unpack Deck
+  --> unpack_dict_and_set.py:50:22
+   |
+50 |     first, *others = deck
+   |                      ^^^^
+   = help: write `list(deck)`, whose items are unpacked (unsafe fix)
+
+error[invalid-assignment]: cannot unpack Pages
+  --> unpack_dict_and_set.py:57:22
+   |
+57 |     cover, *inside = Pages(3)
+   |                      ^^^^^^^^
+   = help: write `list(Pages(3))`, whose items are unpacked (unsafe fix)
+
+7 errors

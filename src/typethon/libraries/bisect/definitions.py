@@ -98,11 +98,11 @@ def insort(a: inout[list[T]], x: own[T], lo: int = 0, hi: int | None = None) -> 
 
 
 def insort_left_key(a: inout[list[T]], x: own[T], lo: int = 0, hi: int | None = None, *, key: Callable[[T], K]) -> None:
+    wanted = key(x)
     if lo < 0:
         raise ValueError("lo must be non-negative")
     high = len(a) if hi is None else hi
     low = lo
-    wanted = key(x)
     while low < high:
         mid = (low + high) // 2
         if key(a[mid]) < wanted:
@@ -115,11 +115,11 @@ def insort_left_key(a: inout[list[T]], x: own[T], lo: int = 0, hi: int | None = 
 def insort_right_key(
     a: inout[list[T]], x: own[T], lo: int = 0, hi: int | None = None, *, key: Callable[[T], K]
 ) -> None:
+    wanted = key(x)
     if lo < 0:
         raise ValueError("lo must be non-negative")
     high = len(a) if hi is None else hi
     low = lo
-    wanted = key(x)
     while low < high:
         mid = (low + high) // 2
         if wanted < key(a[mid]):
@@ -130,11 +130,11 @@ def insort_right_key(
 
 
 def insort_key(a: inout[list[T]], x: own[T], lo: int = 0, hi: int | None = None, *, key: Callable[[T], K]) -> None:
+    wanted = key(x)
     if lo < 0:
         raise ValueError("lo must be non-negative")
     high = len(a) if hi is None else hi
     low = lo
-    wanted = key(x)
     while low < high:
         mid = (low + high) // 2
         if wanted < key(a[mid]):

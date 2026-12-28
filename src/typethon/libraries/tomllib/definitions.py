@@ -424,14 +424,14 @@ def digit_run(src: str, pos: int, digits: str) -> int:
     return p
 
 
-def int_value(src: str, pos: int, digits: str, base: int, negative: bool) -> int:
+def int_value(src: str, pos: int, digits: str, base: int) -> int:
     value = 0
     for ch in digits:
         d = DIGIT_VALUES.find(ch.lower())
         if value > (MAX_INT - d) // base:
             fail(src, pos, "Integer does not fit in the 64 bits typethon holds")
         value = value * base + d
-    return -value if negative else value
+    return value
 
 
 def prefixed_number(src: str, pos: int) -> tuple[int, str]:
@@ -443,7 +443,7 @@ def prefixed_number(src: str, pos: int) -> tuple[int, str]:
     stop = digit_run(src, pos + 2, digits)
     if stop < 0:
         return -1, ""
-    return stop, str(int_value(src, pos, src[pos + 2 : stop].replace("_", ""), base, False))
+    return stop, str(int_value(src, pos, src[pos + 2 : stop].replace("_", ""), base))
 
 
 def integer_part(src: str, pos: int) -> int:
@@ -498,7 +498,7 @@ def match_number(src: str, pos: int) -> tuple[int, str]:
     text = src[pos:p].replace("_", "")
     if is_float:
         return p, float_json(src, pos, text)
-    return p, str(int_value(src, pos, text.lstrip("+-"), 10, text[:1] == "-"))
+    return p, text.removeprefix("+")
 
 
 def all_digits(src: str, pos: int, count: int) -> bool:

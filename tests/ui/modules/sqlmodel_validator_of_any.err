@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `as_text` takes `Any`, and SQLModel runs no validator where the table class `Hero` is called or read from a row, which typethon cannot leave out for one that takes `Any`
+ --> sqlmodel_validator_of_any.py:7:1
+  |
+7 | class Hero(SQLModel, table=True):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type of the field at `value`
+
+1 error

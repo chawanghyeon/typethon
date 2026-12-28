@@ -1,6 +1,7 @@
 import ast
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import count
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.arguments import defaults_to_none
@@ -17,7 +18,7 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.names import plain_names
-from typethon.syntax.new_nodes import as_list, called_method, loaded, part_of, store_name, written_call
+from typethon.syntax.new_nodes import as_list, assigning, called_method, loaded, part_of, store_name, written_call
 from typethon.syntax.scopes import names_held_in
 from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
@@ -27,6 +28,8 @@ STREAMS = ("stdin", "stdout", "stderr")
 READERS = ("reader", "DictReader")
 WRITERS = ("writer", "DictWriter")
 FILE_TYPES = ("TextIO", "StringIO")
+TEMPFILE, TEMPORARY = "tempfile", ("NamedTemporaryFile", "TemporaryFile")
+OPENERS = (("codecs", "open"), *((TEMPFILE, name) for name in TEMPORARY))
 CSV_NAMES = {
     *READERS,
     *WRITERS,
@@ -46,7 +49,7 @@ KEPT_ADVICE = "give the other function the file, as `out: inout[TextIO]`, and wr
 CALLED_ADVICE = "write `w.writerow(row)`, and `w.writerows(rows)` as a statement of its own"
 TAKEN = {"writerow": "one row", MANY_ROWS: "the rows", "writeheader": "no argument"}
 NO_HEADER = "`csv.writer` has no `writeheader`"
-KEY, CELL, ROW, DICT = "$csv_key", "$csv_cell", "$csv_row", "$csv_dict"
+KEY, CELL, ROW, WRITER = "$csv_key", "$csv_cell", "$csv_row", "$csv_writer"
 HEADER_ADVICE = "write the names with `w.writerow([...])`, or make the writer with `csv.DictWriter`"
 
 
@@ -91,6 +94,8 @@ def made_buffer(e: ast.expr) -> bool:
 
 
 def is_open_call(e: ast.expr) -> bool:
+    if isinstance(e, ast.Call) and any(reads_member(e.func, *opener) for opener in OPENERS):
+        return True
     return called_name(e) == "open" or is_buffer(e)
 
 
@@ -150,6 +155,7 @@ class CsvForms(Transformer):
         self.writers: dict[str, CsvFile] = {}
         self.readers: set[str] = set()
         self.counted: set[str] = set()
+        self.numbers = count()
 
     def is_file(self, e: ast.expr) -> bool:
         if isinstance(e, ast.IfExp):
@@ -333,27 +339,44 @@ class CsvForms(Transformer):
             return None
         return CsvFile(call.args.pop(0), kind == "DictWriter")
 
-    def visit_Expr(self, node: ast.Expr) -> ast.AST:
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:
         call = method_call(node.value)
-        made = self.written(*call) if call is not None and call[1].attr == MANY_ROWS else None
-        if made is None:
+        target = self.target_given(*call) if call is not None and call[1].attr == MANY_ROWS else None
+        if call is None or target is None:
             self.generic_visit(node)
-        else:
-            node.value = made
-        return node
+            return node
+        return self.each_row(call[0], *target)
+
+    def each_row(self, call: ast.Call, writer: ast.expr, held: CsvFile) -> list[ast.stmt]:
+        rows, number = call.args[0], next(self.numbers)
+        steps: list[ast.stmt] = []
+        if isinstance(writer, ast.Call):
+            steps.append(assigning(f"{WRITER}{number}", writer, writer))
+            writer = loaded(f"{WRITER}{number}", writer)
+        text = self.line(call, writer, loaded(f"{ROW}{number}", rows), held.keyed)
+        body: list[ast.stmt] = [placed(ast.Expr(self.put(call, held, text)), call)]
+        return [*steps, placed(ast.For(store_name(f"{ROW}{number}", rows), rows, body, []), call)]
 
     def written(self, call: ast.Call, func: ast.Attribute) -> ast.expr | None:
-        fits = not call_args(call) if func.attr == "writeheader" else sole_argument(call) is not None
-        target = self.target_of(func.value) if fits else None
-        if target is None:
-            return None
-        visit_arguments(self, call)
-        text = self.formatted(call, func.attr, target[0], target[1].keyed)
-        if text is None:
-            return None
-        out = called_method(copied(target[1].file), "write", [text], call)
+        target = self.target_given(call, func)
+        return None if target is None else self.one_row(call, func.attr, *target)
+
+    def one_row(self, call: ast.Call, method: str, writer: ast.expr, held: CsvFile) -> ast.expr | None:
+        if method == "writerow":
+            return self.put(call, held, self.line(call, writer, items_written(call.args[0]), held.keyed))
+        return self.put(call, held, csv_function("header", [writer], call)) if held.keyed else None
+
+    def put(self, call: ast.Call, held: CsvFile, text: ast.expr) -> ast.expr:
+        out = called_method(copied(held.file), "write", [text], call)
         write_as(out, call)
         return out
+
+    def target_given(self, call: ast.Call, func: ast.Attribute) -> tuple[ast.expr, CsvFile] | None:
+        fits = not call_args(call) if func.attr == "writeheader" else sole_argument(call) is not None
+        target = self.target_of(func.value) if fits else None
+        if target is not None:
+            visit_arguments(self, call)
+        return target
 
     def target_of(self, e: ast.expr) -> tuple[ast.expr, CsvFile] | None:
         held = self.writers.get(e.id) if isinstance(e, ast.Name) else None
@@ -362,15 +385,9 @@ class CsvForms(Transformer):
             held = self.writer(e, csv_call(e))
         return None if held is None else (e, held)
 
-    def formatted(self, call: ast.Call, method: str, writer: ast.expr, keyed: bool) -> ast.expr | None:
-        if method == "writeheader":
-            return csv_function("header", [writer], call) if keyed else None
-        given = items_written(call.args[0])
-        if method == "writerow":
-            made = self.each_cell(given, True) if keyed else self.cells(given)
-            return csv_function("dict" if keyed else "row", [writer, made], call)
-        made = self.each(given, DICT if keyed else ROW, lambda row: self.each_cell(row, keyed))
-        return csv_function("dicts" if keyed else "rows", [writer, made], call)
+    def line(self, call: ast.Call, writer: ast.expr, row: ast.expr, keyed: bool) -> ast.expr:
+        made = self.each_cell(row, True) if keyed else self.cells(row)
+        return csv_function("dict" if keyed else "row", [writer, made], call)
 
     def cells(self, row: ast.expr) -> ast.expr:
         items = plain_items(row)
@@ -380,16 +397,13 @@ class CsvForms(Transformer):
 
     def each_cell(self, row: ast.expr, keyed: bool) -> ast.expr:
         if not keyed:
-            return self.each(row, CELL, cell)
+            return placed(ast.ListComp(cell(loaded(CELL, row)), [each_of(CELL, row, row)]), row)
         if isinstance(row, ast.Dict) and None not in row.keys:
             row.values = [*map(cell, row.values)]
             return row
         pair = placed(ast.Tuple([store_name(KEY, row), store_name(CELL, row)], ast.Store()), row)
         loop = ast.comprehension(pair, called_method(row, "items", [], row), [], 0)
         return placed(ast.DictComp(loaded(KEY, row), cell(loaded(CELL, row)), [loop]), row)
-
-    def each(self, rows: ast.expr, name: str, made: Callable[[ast.expr], ast.expr]) -> ast.expr:
-        return placed(ast.ListComp(made(loaded(name, rows)), [each_of(name, rows, rows)]), rows)
 
     def refuse_kept(self, tree: ast.Module) -> None:
         for n in walk(tree):
@@ -400,6 +414,7 @@ class CsvForms(Transformer):
 def lower_csv(tree: ast.Module, errors: Diagnostics) -> None:
     unfold_imports(tree, CSV, CSV_NAMES, errors)
     if imports_module(tree, CSV):
+        unfold_imports(tree, TEMPFILE, TEMPORARY, errors)
         forms = CsvForms(tree, errors)
         forms.visit(tree)
         forms.refuse_kept(tree)

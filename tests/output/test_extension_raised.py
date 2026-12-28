@@ -626,6 +626,127 @@ def test_an_exception_comes_back_with_the_field_that_stayed_inside(tmp_path: Pat
     ]
 
 
+TWO_CLASSES = """from collections.abc import Callable
+
+
+class Plain(Exception):
+    pass
+
+
+class Coded(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(f"code {code}")
+        self.code: int = code
+
+
+def coded(f: Callable[[], None]) -> str:
+    try:
+        f()
+    except Coded as e:
+        return f"coded {e.code}"
+    return "none"
+
+
+def first(f: Callable[[], None]) -> str:
+    try:
+        f()
+    except Plain as e:
+        return f"plain {e}"
+    except Coded as e:
+        return f"coded {e.code}"
+    return "none"
+
+
+def again(f: Callable[[], None]) -> str:
+    try:
+        try:
+            f()
+        except Plain:
+            raise
+    except Coded as e:
+        return f"coded {e.code}"
+    return "none"
+
+
+def asked(f: Callable[[], None]) -> str:
+    try:
+        f()
+    except Exception as e:
+        if isinstance(e, Coded):
+            return f"asked {e.code} {e}"
+        return f"other {e}"
+    return "none"
+
+
+def passing(f: Callable[[], None]) -> None:
+    try:
+        f()
+    finally:
+        print("ended")
+"""
+
+RAISES = """import mod
+
+
+def throws(e):
+    def thrown():
+        raise e
+
+    return thrown
+
+
+def through(call, e):
+    try:
+        print(type(e).__name__, call.__name__, call(throws(e)))
+    except Exception as got:
+        print(type(got).__name__, got is e, got.__context__ is e, got)
+
+
+"""
+
+TWO_CLASSES_CALLS = f"""{RAISES}class PlainFirst(mod.Plain, mod.Coded):
+    def __init__(self, code):
+        mod.Coded.__init__(self, code)
+
+
+class CodedFirst(mod.Coded, mod.Plain):
+    pass
+
+
+class Outside(ValueError, mod.Coded):
+    def __init__(self, code):
+        mod.Coded.__init__(self, code)
+
+
+for made in (PlainFirst, CodedFirst, Outside):
+    for call in (mod.coded, mod.first, mod.again, mod.asked, mod.passing):
+        through(call, made(8))
+"""
+
+BARE_CALLS = f"""{RAISES}class Bare(mod.Coded):
+    def __init__(self):
+        self.why = "bare"
+
+
+for call in (mod.passing, mod.coded):
+    through(call, Bare())
+"""
+
+
+def test_a_python_exception_of_two_classes_is_caught_as_each_in_the_module(tmp_path: Path) -> None:
+    lines = sanitized_lines(TWO_CLASSES, TWO_CLASSES_CALLS, tmp_path)
+    got, want = both(tmp_path, TWO_CLASSES, TWO_CLASSES_CALLS)
+    assert got == want and "\n".join(lines) == want.rstrip()
+
+
+def test_the_fields_of_an_exception_are_asked_for_where_a_handler_names_its_class(tmp_path: Path) -> None:
+    assert sanitized_lines(TWO_CLASSES, BARE_CALLS, tmp_path) == [
+        "ended",
+        "Bare True False ",
+        "AttributeError False True 'Bare' object has no attribute 'code'",
+    ]
+
+
 QUIET = """import contextlib
 import io
 

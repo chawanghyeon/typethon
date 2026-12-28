@@ -4,16 +4,20 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.fastapi.names import V
 from typethon.libraries.fastapi.params import Function, signature
 from typethon.middle.natives import built
 from typethon.syntax.astutil import placed
+from typethon.syntax.contracts import INOUT, contract_of
 from typethon.syntax.flow import first_return
 from typethon.syntax.made_names import made_name
-from typethon.syntax.scopes import ScopeMap, bound_names
+from typethon.syntax.names import rebound_name
+from typethon.syntax.scopes import ScopeMap, bound_names, rename_keywords, second_copy
 from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import copied, own_nodes
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
+SHARED = tuple(f"{V}{name}" for name in ("request", "sub", "tasks", "ws"))
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,7 @@ class Expansion:
     values: dict[str, str]
     var: str
     returns: str
+    mark: str = ""
 
 
 def typed(returns: str) -> str:
@@ -50,11 +55,24 @@ def reaches(body: list[ast.stmt], point: ast.Yield) -> bool:
     return False
 
 
-def yielded_name(node: Function, scope: str) -> str | None:
+def lent_names(node: Function, values: dict[str, str]) -> dict[str, str]:
+    changed = {n.id for n in own_nodes(node) if rebound_name(n)}
+    found: dict[str, str] = {}
+    for arg, _ in signature(node):
+        value = values.get(arg.arg, "")
+        lent = value in SHARED or (arg.annotation is not None and contract_of(arg.annotation)[0] == INOUT)
+        if lent and value.isidentifier() and arg.arg not in changed:
+            found[arg.arg] = value
+    return found
+
+
+def names_given(node: Function, scope: str, values: dict[str, str]) -> dict[str, str]:
+    return {name: f"{scope}_{name}" for name in bound_names(node)} | lent_names(node, values)
+
+
+def yielded_name(node: Function, scope: str, values: dict[str, str]) -> str | None:
     value = yield_of(node)
-    if isinstance(value, ast.Name) and value.id in bound_names(node):
-        return f"{scope}_{value.id}"
-    return None
+    return names_given(node, scope, values).get(value.id) if isinstance(value, ast.Name) else None
 
 
 class Expanded(ScopeMap):
@@ -78,12 +96,14 @@ class Expanded(ScopeMap):
 
 
 def expanded(node: Function, ex: Expansion, rest: Callable[[], list[ast.stmt]]) -> list[ast.stmt]:
-    names = {name: made_name(f"{ex.scope}_{name}") for name in bound_names(node)}
+    lent = lent_names(node, ex.values)
+    names = {name: made_name(given) for name, given in names_given(node, ex.scope, ex.values).items()}
     bind: list[ast.stmt] = []
-    for arg, _ in signature(node):
+    for arg in [a for a, _ in signature(node) if a.arg not in lent]:
         [stmt] = built(f"{ex.scope}_{arg.arg}: int = {ex.values[arg.arg]}", arg)
         assert isinstance(stmt, ast.AnnAssign) and arg.annotation is not None
-        stmt.annotation = copied(arg.annotation)
+        stmt.annotation = copied(contract_of(arg.annotation)[1])
         bind.append(placed(stmt, arg))
-    body = copied(node.body)
+    body = second_copy(node.body, f"${ex.mark or ex.scope}")
+    rename_keywords(body, names)
     return [*bind, *replaced_in(body, Expanded(names, ex, rest))]

@@ -1,0 +1,37 @@
+import copy
+class Note:
+    def __init__(self, text: str) -> None:
+        self.text: str = text
+
+
+def listed(notes: dict[str, Note]) -> list[str]:
+    out: list[str] = []
+    for name, note in sorted([(name, copy.deepcopy(note)) for name, note in notes.items()], key=lambda item: item[0]):
+        out.append(f"{name}={note.text}")
+    return out
+
+
+def by_name(notes: dict[str, Note]) -> list[str]:
+    return [name for name, _ in sorted((copy.deepcopy(notes).items()), key=lambda item: item[0])]
+
+
+def last_first(notes: dict[str, Note]) -> list[str]:
+    pairs = sorted(
+        copy.deepcopy(notes).items(),
+        reverse=True, key=lambda item: item[0]  # é, the last (one)
+    )
+    return [name for name, _ in pairs]
+
+
+def total(prices: list[float]) -> float:
+    return sum((prices), 0.0)
+
+
+def main() -> None:
+    notes = {"pear": Note("ripe"), "apple": Note("red"), "fig": Note("dry")}
+    print(listed(notes), by_name(notes), last_first(notes))
+    print(total([0.5, 1.25]))
+
+
+if __name__ == "__main__":
+    main()

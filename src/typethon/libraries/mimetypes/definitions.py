@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Final, Self
 
 from typethon import inout
+from typethon.libraries.urllib_parse.definitions import urlparse
 
 PYTHON: Final = 311
 STRICT_TYPES: Final = ""
@@ -10,11 +11,6 @@ COMMON_TYPES: Final = ""
 SUFFIXES: Final = ""
 ENCODINGS: Final = ""
 KNOWN_FILES: Final = ""
-PARAMETER_SCHEMES: Final = ""
-CONTROLS: Final = (
-    "\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f"
-    "\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f "
-)
 
 
 def table_of(text: str) -> dict[str, str]:
@@ -31,37 +27,6 @@ def split_extension(path: str) -> tuple[str, str]:
     if dot <= start or path[start:dot].strip(".") == "":
         return path, ""
     return path[:dot], path[dot:]
-
-
-def names_scheme(text: str) -> bool:
-    if text == "" or not (text[0].isascii() and text[0].isalpha()):
-        return False
-    return all(c.isascii() and (c.isalnum() or c in "+-.") for c in text)
-
-
-def after_host(url: str) -> str:
-    if not url.startswith("//"):
-        return url
-    end = 2
-    for c in url[2:]:
-        if c in "/?#":
-            break
-        end += 1
-    if ("[" in url[:end]) != ("]" in url[:end]):
-        raise ValueError("Invalid IPv6 URL")
-    return url[end:]
-
-
-def url_parts(url: str) -> tuple[str, str]:
-    text = url.lstrip(CONTROLS).replace("\t", "").replace("\r", "").replace("\n", "")
-    head, colon, tail = text.partition(":")
-    named = colon != "" and names_scheme(head)
-    scheme = head.lower() if named else ""
-    path = after_host(tail if named else text).partition("#")[0].partition("?")[0]
-    if scheme in PARAMETER_SCHEMES.split("\n"):
-        cut = path.find(";", path.rfind("/") + 1)
-        return scheme, path if cut < 0 else path[:cut]
-    return scheme, path
 
 
 def data_type(path: str) -> str | None:
@@ -116,10 +81,10 @@ class MimeTypes:
         return self.ttw__common_types.get(ext)
 
     def guess_type(self, url: str, strict: bool = True) -> tuple[str | None, str | None]:
-        scheme, path = url_parts(url)
-        if scheme == "data":
-            return data_type(path), None
-        return self.guess_file_type(path if len(scheme) > 1 else url, strict=strict)
+        parts = urlparse(url)
+        if parts.scheme == "data":
+            return data_type(parts.path), None
+        return self.guess_file_type(parts.path if len(parts.scheme) > 1 else url, strict=strict)
 
     def guess_file_type(self, path: str, *, strict: bool = True) -> tuple[str | None, str | None]:
         base, ext = split_extension(path)

@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, 
 from typethon.middle.exceptions import ancestors, may_be_both
 from typethon.middle.function_names import UNFINISHED
 from typethon.middle.program import InstanceOf, Rewrite
+from typethon.middle.special import EXTENDS, family
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
@@ -72,6 +73,8 @@ ABSTRACT_CLASSES = {
     "MutableMapping": ("dict",),
     "Sequence": KIND_OF_ITEMS,
     "MutableSequence": ("list",),
+    "Set": ("set", "frozenset"),
+    "MutableSet": ("set",),
     "Iterable": (*KIND_OF_ITEMS, "dict", "set", "frozenset"),
 }
 ABSENT = ("memoryview", "complex", "type")
@@ -147,21 +150,30 @@ def one_class(e: ast.Call) -> CompileError:
     )
 
 
+def collected(cx: FnCtxt, t: Type, kind: str) -> list[str]:
+    marked = [name for name, made in cx.classes.items() if kind in vars(made.node).get(EXTENDS, ())]
+    held = [m for m in members_of(t) if isinstance(m, ClassT | DynT) and m != JSONV]
+    return [n for m in held for n in ([m.name] if m.name in marked else family(cx.classes, m)) if n in marked]
+
+
 def concrete_classes(cx: FnCtxt, e: ast.Call) -> None:
     given = second_of_two(e)
     parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
-    abstract = [p for p in parts if named(p, tuple(ABSTRACT_CLASSES))]
-    if not abstract or any(p.id in cx.classes for p in abstract if isinstance(p, ast.Name)):
+    abstract = [p.id for p in parts if isinstance(p, ast.Name) and p.id in ABSTRACT_CLASSES]
+    if not abstract or any(name in cx.classes for name in abstract):
         return
     t = present(cx.enter.expr(cx, e.args[0], None, Mode.READ))
-    held = tuple(KIND_TYPES) if t == JSONV else runtime_kinds(t)
-    if held is None:
+    held = tuple(KIND_TYPES) if t == JSONV else runtime_kinds(cx, t, plain="Iterable" in abstract)
+    if t is None or held is None:
         return
     found: list[ast.expr] = []
     for part in parts:
-        kinds = ABSTRACT_CLASSES.get(part.id, ()) if isinstance(part, ast.Name) else ()
-        found += [loaded(kind, part) for kind in kinds if kind in held or len(kinds) == 1] if kinds else [part]
-    e.args[1] = tuple_of(found, e.args[1]) if found else e.args[1]
+        if not isinstance(part, ast.Name) or part.id not in ABSTRACT_CLASSES:
+            found.append(part)
+            continue
+        kinds = [kind for kind in ABSTRACT_CLASSES[part.id] if kind in held]
+        found += [loaded(name, part) for name in (*kinds, *collected(cx, t, part.id))]
+    e.args[1] = tuple_of(found or [loaded(ABSTRACT_CLASSES[abstract[0]][0], e.args[1])], e.args[1])
 
 
 def never_named(cx: FnCtxt, part: ast.expr, names: tuple[str, ...]) -> str | None:
@@ -198,11 +210,19 @@ def never_one(t: Type, names: list[str | None]) -> str:
     return f"{held}; a parameter that is given one names it in a union in place of `Any`"
 
 
-def runtime_kinds(t: Type | None) -> tuple[str, ...] | None:
+def plain_object(cx: FnCtxt, t: Type | None) -> bool:
+    made = cx.classes.get(t.name) if isinstance(t, ClassT | DynT) and t != JSONV else None
+    if made is None or made.typed or inside_library(made.node):
+        return False
+    return made.name not in cx.instances and made.name not in cx.bounds
+
+
+def runtime_kinds(cx: FnCtxt, t: Type | None, *, plain: bool) -> tuple[str, ...] | None:
     members = t.members if isinstance(t, UnionT) else (t,)
-    if any(m is None or isinstance(m, ClassT | DynT | OpaqueT) for m in members):
+    kinds = [m for m in members if m is not None and not isinstance(m, ClassT | DynT | OpaqueT)]
+    if any(plain or not plain_object(cx, m) for m in members if m not in kinds):
         return None
-    return tuple(name for m in members if m is not None for name in runtime_lineage(m))
+    return tuple(name for m in kinds for name in runtime_lineage(m))
 
 
 def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:

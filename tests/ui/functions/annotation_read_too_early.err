@@ -1,0 +1,36 @@
+error[forward-reference]: `UserId` is not defined yet where CPython evaluates this annotation
+ --> annotation_read_too_early.py:6:17
+  |
+6 | def label(user: UserId) -> str:
+  |                 ^^^^^^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[forward-reference]: `Token` is not defined yet where CPython evaluates this annotation
+  --> annotation_read_too_early.py:18:11
+   |
+18 |     kind: Token.Kind
+   |           ^^^^^
+   = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[forward-reference]: `list` is the function of line 28 where CPython evaluates this annotation
+  --> annotation_read_too_early.py:31:26
+   |
+31 |     def add(self, names: list[str]) -> None:
+   |                          ^^^^
+   = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> annotation_read_too_early.py:32:9
+   |
+32 |         self.names += names
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[forward-reference]: `date` is the function of line 40 where CPython evaluates this annotation
+  --> annotation_read_too_early.py:43:31
+   |
+43 |     def days_until(self, day: date | None = None) -> int:
+   |                               ^^^^
+   = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+5 errors

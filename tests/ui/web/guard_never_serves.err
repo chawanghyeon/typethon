@@ -1,0 +1,8 @@
+error[invalid-entry-point]: the program makes an app, but nothing it runs starts the server, so no route would ever answer
+  --> guard_never_serves.py:12:5
+   |
+12 |     print("starting")
+   |     ^^^^^^^^^^^^^^^^^
+   = help: call `uvicorn.run(app)` in the guard or in a function it calls, or take the guard out, so that the built program serves the app
+
+1 error

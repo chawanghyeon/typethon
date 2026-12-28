@@ -47,6 +47,18 @@ def value_function(e: Enumeration, m: str) -> str:
     return f"static tt_str tt_evalue_{m}(int64_t v) {{ {table} return tt_str_new(t[v], t_n[v]); }}"
 
 
+def lent_text(e: Enumeration, m: str) -> list[str]:
+    if e.mixin != "str":
+        return []
+    return [f"static tt_str tt_etext_{m}(int64_t v) {{ {value_table(e)} return tt_str_view(t[v], t_n[v]); }}"]
+
+
+def hash_function(e: Enumeration, m: str) -> str:
+    text = f"tt_str s = tt_etext_{m}(*k); return (int64_t)tt_hash_str(&s);"
+    number = f"return tt_pyhash_int({f'tt_evalue_{m}(*k)' if e.mixin == 'int' else '*k'});"
+    return f"static int64_t tt_pyhash_{m}(int64_t *k) {{ {text if e.mixin == 'str' else number} }}"
+
+
 def enum_functions(e: Enumeration, name: str) -> list[str]:
     m = f"E_{e.name}"
     pairs = list(zip(e.members, e.values, strict=True))
@@ -54,16 +66,16 @@ def enum_functions(e: Enumeration, name: str) -> list[str]:
     names = text_table("t", list(e.members))
     inside = e.tools.shown or [repr(v) for v in e.values]
     reprs = text_table("t", [f"<{name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
-    hashed = f"tt_evalue_{m}(*k)" if e.mixin == "int" else "*k"
     return [
         f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
         value_function(e, m),
+        *lent_text(e, m),
         lookup(e, m, vars(e.node).get(QUALIFIED, name)),
         f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
-        f"static int64_t tt_pyhash_{m}(int64_t *k) {{ return tt_pyhash_int({hashed}); }}",
+        hash_function(e, m),
         f"static void tt_key_error_{m}(int64_t k, int line) {{ if (tt_unwinding) return; "
         f"{key_shown(f'tt_repr_{m}(k);')} }}",
     ]

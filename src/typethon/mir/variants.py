@@ -1,15 +1,26 @@
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Note, Span, error_in, help_only
 from typethon.middle.program import FnDef, Intrinsic
-from typethon.middle.types import JSON_VALUE, NONE, Kind, OptT, Type, UnionT
+from typethon.middle.types import (
+    CHANGED_KIND,
+    JSON_VALUE,
+    NONE,
+    Kind,
+    OptT,
+    Type,
+    UnionT,
+    members_of,
+    required_type,
+)
 from typethon.mir.body import (
     Assert,
     Assign,
     Await,
+    BasicBlock,
     BinaryOp,
     BlockId,
     Body,
@@ -40,6 +51,7 @@ from typethon.mir.body import (
     nodes,
     place_type,
     project_type,
+    replaced,
     span_of_node,
     successors,
 )
@@ -49,7 +61,7 @@ from typethon.mir.loans import carries, lenders, place_text
 from typethon.mir.summaries import Effect, Running, Summaries
 
 Steps = tuple[Projection, ...]
-HAS, TAG = Field("has"), Field("tag")
+HAS, TAG, VAL = Field("has"), Field("tag"), Field("val")
 TESTS = (Intrinsic.NONEMPTY, FnDef(f"{JSON_VALUE}.$is_kind"))
 
 
@@ -59,6 +71,7 @@ class Tested:
     steps: Steps
     ty: Type = field(compare=False)
     place: Place = field(compare=False)
+    absent: bool = False
 
     @property
     def optional(self) -> bool:
@@ -66,6 +79,9 @@ class Tested:
 
     def settled(self, step: Projection, others: frozenset[Projection]) -> bool:
         return isinstance(self.ty, UnionT) and len(others | {step}) == len(self.ty.members)
+
+    def ruled_out(self, member: Projection, others: frozenset[Projection]) -> bool:
+        return len(others) == len(members_of(required_type(self.ty))) if self.absent else member in others
 
 
 @dataclass(frozen=True)
@@ -152,25 +168,36 @@ class Tests:
             ty = project_type(ty, step, self.fields)
         return found
 
-    def without(self, doubts: Doubts, place: Place, kind: type[OptT] | type[UnionT]) -> Doubts:
+    def believed(self, block: BasicBlock) -> tuple[Tested, Projection] | None:
+        term, last = block.terminator, block.statements[-1] if block.statements else None
+        if not isinstance(term, Assert) or term.message != CHANGED_KIND or not isinstance(last, Assign):
+            return None
+        rv = last.rvalue
+        asked = rv.operand if isinstance(rv, UnaryOp) else rv.left if isinstance(rv, BinaryOp) else None
+        if not isinstance(asked, Copy | Move):
+            return None
+        place, absent = asked.place.outer, isinstance(rv, UnaryOp)
+        member = Field(f"m{rv.right.value}") if isinstance(rv, BinaryOp) and isinstance(rv.right, Constant) else VAL
+        return Tested(place.local, bare(place), place_type(self.body, place, self.fields), place, absent), member
+
+    def without(self, doubts: Doubts, place: Place, kind: type[OptT] | type[UnionT], absent: bool = False) -> Doubts:
         steps = bare(place)
-        return frozenset(
-            doubt
-            for doubt in doubts
-            if (doubt.tested.local, doubt.tested.steps) != (place.local, steps) or not isinstance(doubt.tested.ty, kind)
-        )
+        mine = [d for d in doubts if (d.tested.local, d.tested.steps) == (place.local, steps)]
+        return doubts - {d for d in mine if isinstance(d.tested.ty, kind) and d.tested.absent is absent}
 
     def other_than(self, doubts: Doubts, place: Place, member: Projection) -> Doubts:
         mine = doubts - self.without(doubts, place, UnionT)
+        if place.projection[-1:] == (VAL,):
+            mine |= doubts - self.without(doubts, place.outer, OptT, absent=True)
         return (doubts - mine) | {replace(doubt, others=doubt.others | {member}) for doubt in mine}
 
     def if_optional(self, known: Known, place: Place) -> Answer | None:
         return self.presence(known, place) if isinstance(place_type(self.body, place, self.fields), OptT) else None
 
     def presence(self, known: Known, place: Place) -> Answer:
-        inner = Place(place.local, (*bare(place), Field("val")))
+        inner = Place(place.local, (*bare(place), VAL))
         when, otherwise = (known.doubts, known.doubts) if bare(place) else known.answer(place.local)
-        return self.without(when, place, OptT), outside(otherwise, inner)
+        return self.without(when, place, OptT), self.without(outside(otherwise, inner), place, OptT, absent=True)
 
     def asks(self, place: Place, step: Field, kind: type[OptT] | type[UnionT]) -> Place | None:
         base = place.outer
@@ -239,7 +266,12 @@ class ChangedVariants:
         self.lent = lenders(body.locals, body.blocks, changing=True)
         self.tests = Tests(body, summaries)
         places = [place for node in nodes(body) for place in touched(node)]
+        asserted = [(block.terminator, self.tests.believed(block)) for block in body.blocks]
+        self.believed = {id(term): belief for term, belief in asserted if belief is not None}
         self.all_tested = {tested: None for place in places for tested, _ in self.tests.chosen_in(place)}
+        self.all_tested |= {tested: None for tested, _ in self.believed.values()}
+        blocks = [(block.statements, replaced(body.locals, block.statements)) for block in body.blocks]
+        self.ended = {id(steps[k]): steps[k - 1] for steps, stored in blocks for k in stored}
         self.disturbed: dict[int, dict[Tested, Span]] = {}
 
     def aliases(self, place: Place, seen: frozenset[Local] = frozenset()) -> list[Place]:
@@ -259,6 +291,10 @@ class ChangedVariants:
         return join_reached(a, b, Known.joined)
 
     def transfer(self, state: Known | None, node: Node) -> Known | None:
+        after, ended = self.stored(state, node), self.ended.get(id(node))
+        return after if ended is None else self.unwind(after, ended)
+
+    def stored(self, state: Known | None, node: Node) -> Known | None:
         left, target = self.unwind(state, node), node.written
         if left is None or target is None:
             return left
@@ -297,8 +333,13 @@ class ChangedVariants:
             return {}
         if id(node) not in self.disturbed:
             effect = self.summaries.at(self.body, node)
+            again = self.summaries.entered_again(self.body, node)
             found = [
-                t for t in self.all_tested if self.lent_change(t, node, effect) or self.shared_change(t, node, effect)
+                t
+                for t in self.all_tested
+                if self.lent_change(t, node, effect)
+                or self.shared_change(t, node, effect)
+                or self.changed_again(t, again.get(t.local, ()), effect)
             ]
             self.disturbed[id(node)] = dict.fromkeys(found, node.span)
         return self.disturbed[id(node)]
@@ -323,11 +364,15 @@ class ChangedVariants:
             (borrowed or name in others.writes) and self.filled(tested, others, 0)
         )
 
+    def changed_again(self, tested: Tested, params: Collection[tuple[str, int]], effect: Effect) -> bool:
+        whole = any(at - 1 in self.summaries.whole.get(func, ()) for func, at in params)
+        return whole or (bool(params) and self.filled(tested, effect, 1))
+
     def filled(self, tested: Tested, effect: Effect, start: int) -> bool:
         slots = self.summaries.slots(self.body, tested.place)
-        last = len(slots) - 1
+        last, given = len(slots) - 1, tested.optional and not tested.absent
         return any(
-            slot is not None and slot in (effect.empties if tested.optional and i == last else effect.stores)
+            slot is not None and slot in (effect.empties if given and i == last else effect.stores)
             for i, slot in enumerate(slots)
             if i >= start
         )
@@ -359,16 +404,25 @@ class VariantChecker:
         start += [name for node in waiting for name in summaries.running_meanwhile(body, node)]
         return chain_to_store(summaries, start, summaries.slots(body, tested.place))
 
+    def open_at(self, node: Node, doubts: Doubts) -> list[tuple[Tested, list[Doubt]]]:
+        believed = self.analysis.believed.get(id(node))
+        if believed is not None:
+            tested, member = believed
+            return [(tested, [d for d in doubts if d.tested == tested and not tested.ruled_out(member, d.others)])]
+        read = [found for place in touched(node) for found in self.analysis.tests.chosen_in(place)]
+        return [(t, [d for d in doubts if d.tested == t and not t.settled(step, d.others)]) for t, step in read]
+
     def check(self, node: Node, doubts: Doubts) -> None:
-        for tested, step in [found for place in touched(node) for found in self.analysis.tests.chosen_in(place)]:
-            open_doubts = [d for d in doubts if d.tested == tested and not tested.settled(step, d.others)]
+        for tested, open_doubts in self.open_at(node, doubts):
             if open_doubts:
                 text = place_text(self.body, tested.place, self.fields)
                 at = min((d.span for d in open_doubts), key=lambda s: (s.line, s.col))
+                keep = f"keep what it needs of `{text}` in a local before that, or test it in between"
+                none = f"write `None` in place of `{text}` where None is meant, or test it again after that"
                 raise error_in(
                     span_of_node(node),
                     Code.BORROW_CONFLICT,
                     f"`{text}` may hold another value here than when it was tested",
                     (Note(at, "it can change here"), *self.changed_by(tested, at)),
-                    help_only(f"keep what it needs of `{text}` in a local before that, or test it in between"),
+                    help_only(none if tested.absent else keep),
                 )

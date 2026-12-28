@@ -51,6 +51,7 @@ from typethon.libraries.ipaddress.words.definitions import (
 PYTHON: Final = 311
 IPV4LENGTH: Final = 32
 IPV6LENGTH: Final = 128
+SEES_UNSPECIFIED: int = 0
 
 
 class BaseAddress:
@@ -289,6 +290,10 @@ class IPv4Interface(BaseV4):
     @property
     def with_hostmask(self) -> str:
         return f"{bare_text(self.ttw__words, 32)}/{self.hostmask}"
+
+    @property
+    def is_unspecified(self) -> bool:
+        return SEES_UNSPECIFIED == 1 and self.ttw__words[3] == 0 and self.network.is_unspecified
 
 
 class IPv6Interface(BaseV6):

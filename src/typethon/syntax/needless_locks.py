@@ -2,7 +2,7 @@ import ast
 from dataclasses import replace
 from difflib import SequenceMatcher
 
-from typethon.diagnostics.errors import Edit, Span, source_lines, span_of
+from typethon.diagnostics.errors import Edit, Span, deleted_lines, laid_out, replaced, source_lines, span_of
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import Branches, joined, last_line
 from typethon.syntax.imports import imported_by, imports_in
@@ -80,14 +80,19 @@ class Locked:
         return any(not shared.isdisjoint(identifiers(text)) for text in texts)
 
 
+def spliced(lines: list[str], edit: Edit) -> list[str]:
+    rows, span = [*(line.encode() for line in lines), b""], edit.span
+    row = rows[span.line - 1][: span.col] + edit.content.encode() + rows[span.end_line - 1][span.end_col :]
+    return [left.decode() for left in [*rows[: span.line - 1], row, *rows[span.end_line :]][:-1]]
+
+
 def without_item(lines: list[str], block: ast.With, gone: ast.withitem) -> list[str] | None:
     at = block.items.index(gone)
     after = [i.context_expr for i in block.items[at + 1 :]]
     before = block.items[at - 1]
     first = position(gone.context_expr) if after else position_after(before.optional_vars or before.context_expr)
     last = position(after[0]) if after else position_after(gone.context_expr)
-    line = lines[first[0] - 1].encode()[: first[1]] + lines[last[0] - 1].encode()[last[1] :]
-    left = [*lines[: first[0] - 1], line.decode(), *lines[last[0] :]]
+    left = spliced(lines, Edit(Span(*first, *last), ""))
     try:
         ast.parse(joined(left))
     except SyntaxError:
@@ -101,6 +106,12 @@ def position(e: ast.expr) -> tuple[int, int]:
 
 def position_after(e: ast.expr) -> tuple[int, int]:
     return e.end_lineno or e.lineno, e.end_col_offset or e.col_offset
+
+
+def without_gap(lines: list[str], at: int) -> list[str]:
+    while 0 < at < len(lines) and not lines[at - 1].strip() and not lines[at].strip():
+        lines = [*lines[:at], *lines[at + 1 :]]
+    return lines
 
 
 def without_first(lines: list[str]) -> list[str] | None:
@@ -118,20 +129,31 @@ def without_first(lines: list[str]) -> list[str] | None:
     if gone is None:
         return lines
     alone = any(len(block) == 1 and block[0] is gone for n in walk(tree) for block in blocks(n))
-    kept = [f"{lines[gone.lineno - 1][: gone.col_offset]}pass"] if alone else []
-    before, after = [*lines[: gone.lineno - 1], *kept], lines[last_line(gone) :]
-    while before and after and not before[-1].strip() and not after[0].strip():
-        after = after[1:]
-    return [*before, *after]
+    edit = replaced(gone, "pass") if alone else laid_out(deleted_lines(gone), joined(lines))
+    return None if edit is None else without_gap(spliced(lines, edit), gone.lineno - 1)
+
+
+def shared_start(old: str, new: str) -> int:
+    differs = (i for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b)
+    return next(differs, min(len(old), len(new)))
+
+
+def changed_part(row: int, old: str, new: str) -> Edit:
+    tail = shared_start(old[::-1], new[::-1])
+    left, given = old[: len(old) - tail], new[: len(new) - tail]
+    head = shared_start(left, given)
+    first, last = len(left[:head].encode()), len(left.encode())
+    return Edit(Span(row, first, row, last), given[head:])
 
 
 def changed_lines(old: list[str], new: list[str], file: int | None) -> tuple[Edit, ...]:
-    steps = SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
-    return tuple(
-        Edit(Span(i + 1, 0, last + 1, 0, file), joined(new[k:end]))
-        for step, i, last, k, end in steps
-        if step != "equal"
-    )
+    edits: list[Edit] = []
+    for step, i, last, k, end in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if step == "replace" and last - i == end - k:
+            edits += [changed_part(at + 1, old[at], new[k + at - i]) for at in range(i, last)]
+        elif step != "equal":
+            edits.append(Edit(Span(i + 1, 0, last + 1, 0), joined(new[k:end])))
+    return tuple(replace(edit, span=replace(edit.span, file=file)) for edit in edits)
 
 
 def locks_taken(source: str, file: int | None) -> set[Span]:

@@ -1,16 +1,19 @@
 import ast
 from keyword import iskeyword
 
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Fix, error_at, replaced
 from typethon.middle.types import JSON_CONTAINERS, JSON_VALUE
-from typethon.syntax.astutil import placed, tree_text
+from typethon.middle.version import PYTHON
+from typethon.syntax.astutil import in_order, placed, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.expressions import display_items, is_literal, named, string_literal
 from typethon.syntax.loose_types import loosened
 from typethon.syntax.names import without_names
 from typethon.syntax.new_nodes import called, loaded
-from typethon.syntax.scopes import own_parameters
-from typethon.syntax.walk import Transformer, copied
+from typethon.syntax.scopes import Comprehension, own_parameters
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import named_base
 from typethon.validate.own_class import says_not_equal
 
@@ -29,6 +32,12 @@ EXITS = ("__exit__", "__aexit__")
 OTHER_NAMES = {"IOError": "OSError", "EnvironmentError": "OSError"}
 EMPTY = {"list": "[]", "dict": "{}", "tuple": "()", "str": "''", "bytes": "b''"}
 CODECS = {"str": "decode", "bytes": "encode"}
+FUNCTIONS = ast.FunctionDef | ast.AsyncFunctionDef
+FRAMES = FUNCTIONS | ast.Lambda | (ast.GeneratorExp if PYTHON >= 312 else Comprehension)
+FRAME_OF_SUPER = (
+    "`super()` takes its object from the function, lambda or generator it stands in, and this one is inside the "
+    "method, where CPython finds none or another"
+)
 
 
 def by_place(node: ast.Call) -> None:
@@ -56,6 +65,28 @@ def one_by_name(item: ast.stmt) -> list[ast.stmt]:
     if not all(isinstance(target, ast.Name) and is_literal(value) for target, value in pairs):
         return [item]
     return [placed(ast.Assign([target], value), item) for target, value in pairs]
+
+
+def bare_supers(node: ast.AST) -> set[ast.Call]:
+    return {n for n in walk(node) if isinstance(n, ast.Call) and calls_builtin(n, "super") and not n.args}
+
+
+def supers_inside(method: ast.AST) -> set[ast.Call]:
+    found: set[ast.Call] = set()
+    for frame in (n for n in walk(method) if n is not method and isinstance(n, FRAMES)):
+        outside = bare_supers(frame.generators[0].iter) if isinstance(frame, Comprehension) else set[ast.Call]()
+        found |= bare_supers(frame) - outside
+    return found
+
+
+def check_supers(node: ast.stmt) -> None:
+    for cls in [n for n in walk(node) if isinstance(n, ast.ClassDef)]:
+        for method in [item for item in cls.body if isinstance(item, FUNCTIONS) and item.args.args]:
+            whole = not any(isinstance(n, ast.ClassDef) for n in walk(method))
+            for call in in_order(supers_inside(method)) if whole else ():
+                text = f"super({cls.name}, {method.args.args[0].arg})"
+                fix = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(call, text),))
+                raise error_at(call, Code.INVALID_CALL, FRAME_OF_SUPER, fix)
 
 
 def super_call(at: ast.AST) -> ast.Call:

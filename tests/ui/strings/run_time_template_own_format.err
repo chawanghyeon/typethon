@@ -1,0 +1,15 @@
+error[invalid-format]: a template may ask for the `repr` of `Echo`, where CPython prints its address
+  --> run_time_template_own_format.py:10:28
+   |
+10 |     return template.format(echo)
+   |                            ^^^^
+   = help: add `@dataclass`, or define `__repr__`
+
+error[invalid-format]: cannot show `Echo`: CPython prints its address
+  --> run_time_template_own_format.py:14:23
+   |
+14 |     return template % echo
+   |                       ^^^^
+   = help: add `@dataclass` for a repr
+
+2 errors

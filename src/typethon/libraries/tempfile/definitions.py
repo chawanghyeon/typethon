@@ -10,6 +10,7 @@ PYTHON: int = 0
 BLOCK = 8192
 CLOSED = "I/O operation on closed file."
 SEEK_FIRST = "a change after a part of a long temporary file was read needs a `seek` first, as `f.seek(f.tell())`"
+RAW_CLOSED = "I/O operation on closed file"
 UNCLEANED: dict[str, bool] = {}
 
 
@@ -62,7 +63,7 @@ def mkdtemp(suffix: str | None = None, prefix: str | None = None, dir: str | Non
             made = False
         if made:
             return path if PYTHON < 312 else absolute(path)
-    raise FileExistsError("[Errno 17] No usable temporary directory name found")
+    ttw__native_fs_refuse(17, "No usable temporary directory name found")
 
 
 def noted(name: str) -> None:
@@ -151,23 +152,25 @@ class BytesFile(Generic[N]):
                 pass
 
     def readable(self) -> bool:
-        self.ttw__check(CLOSED)
+        if self.ttw__reads:
+            self.ttw__check(RAW_CLOSED)
         return self.ttw__reads
 
     def writable(self) -> bool:
-        self.ttw__check(CLOSED)
+        if self.ttw__writes:
+            self.ttw__check(RAW_CLOSED)
         return self.ttw__writes
 
     def seekable(self) -> bool:
-        self.ttw__check(CLOSED)
+        self.ttw__check(RAW_CLOSED)
         return True
 
     def isatty(self) -> bool:
-        self.ttw__check(CLOSED)
+        self.ttw__check(RAW_CLOSED)
         return False
 
     def fileno(self) -> int:
-        self.ttw__check("I/O operation on closed file")
+        self.ttw__check(RAW_CLOSED)
         return self.ttw__fd
 
     def flush(self: inout[Self]) -> None:
@@ -262,7 +265,7 @@ class BytesFile(Generic[N]):
             line = self.readline()
 
     def tell(self: inout[Self]) -> int:
-        self.ttw__check("I/O operation on closed file")
+        self.ttw__check(RAW_CLOSED)
         return self.ttw__pos
 
     def ttw__back(self: inout[Self], n: int) -> None:
@@ -279,7 +282,7 @@ class BytesFile(Generic[N]):
         elif whence == 2:
             to += ttw__native_fs_fd_size(self.ttw__fd)
         if to < 0:
-            raise OSError("[Errno 22] Invalid argument")
+            ttw__native_fs_refuse(22, "Invalid argument")
         self.ttw__ahead = b""
         self.ttw__pos = to
         self.ttw__start = to
@@ -292,7 +295,7 @@ class BytesFile(Generic[N]):
         self.flush()
         cut = self.ttw__pos if size is None else size
         if cut < 0:
-            raise OSError("[Errno 22] Invalid argument")
+            ttw__native_fs_refuse(22, "Invalid argument")
         self.ttw__ahead = b""
         ttw__native_fs_fd_truncate(self.ttw__fd, cut)
         return cut
@@ -479,7 +482,7 @@ def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int
             pass
         if fd >= 0:
             return fd, path
-    raise FileExistsError("[Errno 17] No usable temporary file name found")
+    ttw__native_fs_refuse(17, "No usable temporary file name found")
 
 
 def mkstemp(

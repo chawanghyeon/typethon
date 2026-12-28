@@ -1,0 +1,37 @@
+error[borrow-conflict]: when the program ends, the end of the module value `SHOP` runs a `__del__` that may read `SHOP` itself
+  --> del_may_read_an_ended_object.py:50:1
+   |
+11 |         self.on_close()
+   |         --------------- `Part.__del__` calls `named` here
+50 | SHOP = Shop("corner", Part(quietly))
+   | ^^^^
+57 |     print("closed", SHOP.name)
+   |                     --------- `named` reads `SHOP` here
+   = help: give `SHOP` the type `Shop | None`, so that a `__del__` that runs then finds `None`, or keep what `__del__` needs in a field of its object
+
+error[borrow-conflict]: when the program ends, none of the module values `RIGHT` and `LEFT` can end first, because the end of another may still read it
+  --> del_may_read_an_ended_object.py:52:1
+   |
+26 |         self.on_end(1)
+   |         -------------- `Door.__del__` calls `right_named` here
+   |         -------------- `Door.__del__` calls `left_named` here
+52 | RIGHT = Door("right", silently)
+   | ^^^^^
+61 |     print("ended", LEFT.name, step)
+   |                    --------- `left_named` reads `LEFT` here
+65 |     print("ended", RIGHT.name, step)
+   |                    ---------- `right_named` reads `RIGHT` here
+   = help: give `RIGHT` the type `Door | None`, so that a `__del__` that runs then finds `None`, or keep what `__del__` needs in a field of its object
+
+error[borrow-conflict]: when the program ends, the end of the module value `COUNTER` runs a `__del__` that may change `COUNTER` itself
+  --> del_may_read_an_ended_object.py:53:1
+   |
+35 |         self.on_change("counter")
+   |         ------------------------- `Counter.__del__` calls `raised` here
+53 | COUNTER = Counter(ignored)
+   | ^^^^^^^
+70 |     COUNTER.count += 1
+   |     ------------- `raised` changes `COUNTER` here
+   = help: give `COUNTER` the type `Counter | None`, so that a `__del__` that runs then finds `None`, or keep what `__del__` needs in a field of its object
+
+3 errors

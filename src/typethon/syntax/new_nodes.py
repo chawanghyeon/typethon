@@ -54,7 +54,7 @@ def joined_text(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
     for part in parts:
         last = values[-1] if values else None
         if isinstance(part, ast.expr):
-            values.append(placed(ast.FormattedValue(part, -1, None), at))
+            values.append(placed(ast.FormattedValue(part, ord("s"), None), at))
         elif isinstance(last, ast.Constant):
             last.value = f"{last.value}{part}"
         else:

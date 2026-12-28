@@ -1,13 +1,21 @@
 import ast
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
+from typethon.diagnostics.errors import Applicability, Fix, argument_added, error_at, help_only, written_before
 from typethon.libraries.fastapi.params import Function
-from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
+from typethon.libraries.fastapi.web_model import (
+    Dependency,
+    ModelFlags,
+    ParamKind,
+    Route,
+    RouteParam,
+    Streaming,
+    WebApp,
+)
 from typethon.middle.types import Type
 from typethon.syntax.annotation_parts import ends_annotated, plain_type
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.names import read_names
 from typethon.syntax.statements import assigned_name, assigned_value, replaced_in
@@ -21,6 +29,7 @@ SOCKET_KINDS = (
     ParamKind.COOKIE,
     ParamKind.WEBSOCKET,
     ParamKind.DEPENDS,
+    ParamKind.SCOPES,
 )
 
 ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
@@ -57,10 +66,18 @@ class Pending:
 class Router:
     prefix: str = ""
     settings: Settings = field(default_factory=Settings)
-    pending: list[Pending] = field(default_factory=list)
+    pending: list["Pending | Include"] = field(default_factory=list)
     app: WebApp | None = None
     webhooks: list[Pending] = field(default_factory=list)
     overrides: dict[str, ast.expr] = field(default_factory=dict)
+
+
+@dataclass
+class Include:
+    source: Router
+    prefix: str
+    settings: Settings
+    at: ast.Call
 
 
 @dataclass
@@ -110,6 +127,46 @@ def attach(router: Router, route: Pending) -> None:
     )
 
 
+def routes_of(router: Router) -> list[Pending]:
+    found: list[Pending] = []
+    for item in router.pending:
+        if isinstance(item, Pending):
+            found.append(item)
+            continue
+        for p in routes_of(item.source):
+            found.append(replace(p, path=item.prefix + p.path, settings=combine(item.settings, p.settings)))
+    return found
+
+
+def holds(router: Router, other: Router) -> bool:
+    return router is other or any(isinstance(item, Include) and holds(item.source, other) for item in router.pending)
+
+
+def include(target: Router, given: Include) -> None:
+    if holds(given.source, target):
+        raise error_at(
+            given.at,
+            Code.INVALID_ARGUMENTS,
+            f"`{source_text(given.at.args[0])}` is this router or includes it, so this router cannot include it",
+        )
+    for p in routes_of(given.source):
+        if not given.prefix + p.path:
+            raise error_at(
+                given.at,
+                Code.INVALID_ARGUMENTS,
+                f"the prefix and the path of `{p.node.name}` are both empty, and a route needs one of them",
+                help_only("give `include_router` a `prefix`, or the route a path such as `/`"),
+            )
+    prefix, settings = target.prefix + given.prefix, combine(target.settings, given.settings)
+    target.pending.append(replace(given, prefix=prefix, settings=settings))
+
+
+def place_mounts(router: Router, app: WebApp) -> list[Pending]:
+    for mount in app.mounts:
+        mount.before = len(routes_of(replace(router, pending=router.pending[: mount.before])))
+    return routes_of(router)
+
+
 def either_fix(route: Pending) -> Fix:
     call, off = route.at, "response_model=None"
     if "response_model" in route.options:
@@ -118,7 +175,7 @@ def either_fix(route: Pending) -> Fix:
     if not isinstance(call, ast.Call) or not (call.keywords or call.args):
         return help_only(message)
     named = call.keywords[0] if call.keywords else None
-    edit = written_after(call.args[-1], f", {off}") if named is None else written_before(named, f"{off}, ")
+    edit = argument_added(call, off) if named is None else written_before(named, f"{off}, ")
     return Fix(message, Applicability.UNSAFE, (edit,))
 
 
@@ -126,9 +183,14 @@ def fits(kind: ParamKind, websocket: bool) -> bool:
     return kind in SOCKET_KINDS if websocket else kind is not ParamKind.WEBSOCKET
 
 
+def written_params(dep: Dependency) -> list[RouteParam]:
+    scheme = dep.security is not None and dep.security.scheme is not None
+    return [] if scheme else dep.params
+
+
 def misplaced(params: list[RouteParam], websocket: bool) -> RouteParam | None:
     for p in params:
-        nested = misplaced(p.depends.params, websocket) if p.depends is not None else None
+        nested = misplaced(written_params(p.depends), websocket) if p.depends is not None else None
         found = p if not fits(p.kind, websocket) else nested
         if found is not None:
             return found
@@ -136,7 +198,8 @@ def misplaced(params: list[RouteParam], websocket: bool) -> RouteParam | None:
 
 
 def check_kinds(route: Route) -> None:
-    found = misplaced([*(q for d in route.dependencies for q in d.params), *route.params], route.websocket)
+    given = [q for d in route.dependencies for q in written_params(d)]
+    found = misplaced([*given, *route.params], route.websocket)
     if found is None:
         return
     where = (

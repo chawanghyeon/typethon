@@ -22,10 +22,11 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.bundle import Bundle, ModuleFile, folders_above, reached, unlisted_help
 from typethon.middle.library import Libraries
+from typethon.middle.program import Unfolded
 from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
-from typethon.resolve.loads import Files, Loads, always_loads, file_top, parse, read
+from typethon.resolve.loads import HOMES, Files, Loads, always_loads, file_top, parse, read
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
@@ -33,6 +34,7 @@ from typethon.resolve.package_reads import Location, PackageReads, key_of, packa
 from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.packages import load_packages
 from typethon.resolve.project_rename import (
+    FORMS,
     Binding,
     Names,
     Renamer,
@@ -40,13 +42,14 @@ from typethon.resolve.project_rename import (
     names_loading,
     names_of_file,
     own_name,
-    replaced_builtins,
+    replaced_names,
     unused,
 )
 from typethon.resolve.quiet_files import QuietFile, Reach
 from typethon.resolve.rebound import FUNCTIONS, keep_as_imported, keep_import, keep_stated, rebound_names
+from typethon.resolve.repeated_imports import keep_last_imports
 from typethon.shipped import shipped_with
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, rank_statements
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied
@@ -73,7 +76,6 @@ KNOWN = sys.stdlib_module_names | {"typethon"}
 BUILTINS = set(dir(builtins))
 ENTRY = "the entry file"
 
-HOMES = {"typing": "collections.abc"}
 FOR_TYPES = "`if TYPE_CHECKING:` holds imports, classes, type aliases and type variables only"
 
 
@@ -112,6 +114,7 @@ class Joined:
     renames: dict[str, str] = field(default_factory=dict)
     unlisted: list[CompileError] = field(default_factory=list)
     bundle: Bundle = field(default_factory=Bundle)
+    unfolded: Unfolded = field(default_factory=dict)
 
 
 def tagged(tree: ast.Module, file: int) -> None:
@@ -334,10 +337,12 @@ class Loader:
             raise error_at(node, Code.INVALID_IMPORT, f"`{key}` cannot be read: {e}") from None
         self.register(unit)
         self.parsed(unit)
-        decide(unit.tree, self.place(unit.package))
-        load_packages(unit.tree, self.place(unit.package))
+        place = self.place(unit.package)
+        decide(unit.tree, place)
+        kept = keep_last_imports(unit.tree, place, unit.package, self.loads.files)
+        load_packages(unit.tree, place)
         raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
-        raised.renames |= raise_classes(unit.tree, self.executable)
+        raised.renames |= kept.renames | raise_classes(unit.tree, self.executable)
         unit.late, unit.raised = raised.late, raised.names
         self.moved.update(raised.renames)
         write_package_files(
@@ -663,7 +668,7 @@ class Loader:
     def generators(self, unit: Unit) -> None:
         for node in walk(unit.tree):
             if isinstance(node, ast.FunctionDef):
-                validate_generator(node, unit.imported)
+                validate_generator(unit.tree, node, unit.imported)
 
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
         tops = list(members(unit.tree).values())
@@ -683,7 +688,7 @@ class Loader:
             required = self.executable and not self.serves
             found.append(lambda: validate_guards(unit.tree, required, self.errors))
         if "annotations" not in unit.imported:
-            found.append(lambda: validate_annotation_order(unit.tree, self.errors, unit.file))
+            found.append(lambda: validate_annotation_order(unit.text, self.errors, unit.file))
         return found
 
     def running(self) -> set[str]:
@@ -726,7 +731,7 @@ class Loader:
         return own_name(name, taken) if unit.root else unused(f"{name}__in_{unit.key.rpartition('.')[2]}", taken)
 
     def replaced(self, unit: Unit) -> list[str]:
-        return [*replaced_builtins(unit.tree), *([MAIN] if self.enters else [])]
+        return [*replaced_names(unit.tree), *([MAIN] if self.enters else [])]
 
     def written(self) -> set[str]:
         return set(filter(self.libraries.writes, self.words))
@@ -750,7 +755,7 @@ class Loader:
         for unit in self.order:
             for name in sorted(written & set(WORDS.findall(unit.text)) - unit.outside - set(unit.defs)):
                 unit.renamed_imports.setdefault(name, own_name(name, taken))
-        shared = BUILTINS | written | set(self.locals) | ({MAIN} if self.enters else set())
+        shared = BUILTINS | FORMS | written | set(self.locals) | ({MAIN} if self.enters else set())
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
         inside = {unit.key: names_inside(unit.tree) for unit in self.order}
@@ -844,10 +849,7 @@ class Loader:
         guard = self.rename(renamers, [] if self.guard is None else [self.guard])
         statements = [future_import(), *self.hoisted, *body, *self.exported(root, internal), *guard]
         statements = with_entry(statements) if self.enters else statements
-        for rank, node in enumerate(statements):
-            for part in walk(node):
-                if part._attributes:
-                    vars(part)["rank"] = rank
+        rank_statements(statements)
         return Joined(ast.Module(statements, []), renames, unlisted, self.bundle(root, internal))
 
     def run(self, root: Unit) -> Joined:
@@ -862,21 +864,25 @@ class Loader:
         for file, misplaced in self.misplaced:
             self.errors.record(misplaced, file=file)
         elsewhere = root.namespace.get(MAIN, Binding(root.key)).module != root.key
-        self.enters = self.executable and not self.serves and runs_more(root.tree, self.libraries.runner, elsewhere)
+        self.enters = self.executable and enters(root.tree, self.serves, self.libraries, elsewhere)
         self.check_units()
         return self.assemble(root)
 
 
+def enters(tree: ast.Module, serves: bool, libraries: Libraries, elsewhere: bool = False) -> bool:
+    return (not serves or libraries.commands(tree)) and runs_more(tree, libraries.runner, elsewhere)
+
+
 def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, str]) -> Joined:
     taken, errors = set(WORDS.findall(source)), reading.errors
-    enters = reading.executable and not reading.is_app(tree) and runs_more(tree, reading.libraries.runner)
+    wrapped = reading.executable and enters(tree, reading.is_app(tree), reading.libraries)
     defined = definition_names(tree.body)
     written = set(filter(reading.libraries.writes, taken)) - {i.local for i in imports_in(tree)}
     held = written & (defined | bound_names(tree))
-    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in defined else []), *sorted(held)]
+    replaced = [*replaced_names(tree), *([MAIN] if wrapped and MAIN in defined else []), *sorted(held)]
     internal = {(SCRIPT, name): own_name(name, taken) for name in replaced}
     unlisted = undefined_exports(tree)
-    if not (internal or written or enters):
+    if not (internal or written or wrapped):
         errors.renames = dict(moved)
         return Joined(tree, errors.renames, unlisted)
     unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
@@ -885,7 +891,7 @@ def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, 
     named = {name: made for (_, name), made in internal.items()} | unit.renamed_imports
     errors.renames = {**moved, **{made: name for name, made in named.items()}}
     made = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set())).visit(tree)
-    made.body = with_entry(made.body) if enters else made.body
+    made.body = with_entry(made.body) if wrapped else made.body
     return Joined(made, errors.renames, unlisted)
 
 
@@ -911,19 +917,22 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     apart = Place(reading.libraries, reading.errors, alone, always_loads, executable=reading.executable)
     place = apart if loader is None else loader.place(package)
     decide(tree, place)
+    kept = keep_last_imports(tree, place, package, None if loader is None else loader.loads.files)
     load_packages(tree, place)
     modules = provided_modules(reading.libraries)
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, ""))
-    raised.renames |= raise_classes(tree, reading.executable)
+    raised.renames |= kept.renames | raise_classes(tree, reading.executable)
     folder = nowhere if loader is None else loader.folder
     folders = Folders(package, reading.executable, folder, reading.libraries.folder_class)
     write_package_files(tree, folders, reading.errors)
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
-    shown = entry_name(tree, module, reading.is_app(tree)) if reading.executable else None
+    shown = entry_name(tree, module, reading.libraries.imported(tree)) if reading.executable else None
     write_file_names(tree, written, shown, reading.errors)
     write_versions(tree, Facts(reading.libraries.versioned, package, reading.executable), reading.errors)
     if loader is None or not (loader.joins(tree) or raised.late):
+        if kept.refused:
+            raise reading.errors.failure()
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)
     root.late, root.raised = raised.late, raised.names

@@ -252,14 +252,17 @@ static bool tt_net_line_is(const char *line, size_t size, const char *name) {
     return size >= n && strncasecmp(line, name, n) == 0;
 }
 
+static bool tt_net_rehosted(const tt_net_req *r) { return r->foreign && r->client->style != TT_NS_REQUESTS; }
+
 static bool tt_net_line_skipped(const tt_net_req *r, const char *line, size_t size) {
     if (tt_net_line_is(line, size, "content-length:")) return true;
-    if (r->foreign && tt_net_line_is(line, size, "host:")) return true;
+    if (tt_net_rehosted(r) && tt_net_line_is(line, size, "host:")) return true;
     if (r->redirects > 0 && tt_net_line_is(line, size, "cookie:")) return true;
     bool moved = r->redirects > 0 && (r->client->style == TT_NS_REQUESTS || (r->client->newer && r->foreign));
     if (moved && tt_net_line_is(line, size, "proxy-authorization:")) return true;
     if ((r->foreign || r->login != NULL || r->answer != NULL) && tt_net_line_is(line, size, "authorization:")) return true;
-    return r->plain && (tt_net_line_is(line, size, "content-type:") || tt_net_line_is(line, size, "transfer-encoding:"));
+    if (r->plain && tt_net_line_is(line, size, "transfer-encoding:")) return true;
+    return r->plain && r->client->style == TT_NS_REQUESTS && tt_net_line_is(line, size, "content-type:");
 }
 
 static void tt_net_headers_out(tt_net_req *r) {
@@ -358,6 +361,19 @@ static void tt_net_chunk_out(tt_net_buf *o, const tt_net_buf *body) {
     tt_net_put_text(o, "0\r\n\r\n");
 }
 
+static bool tt_net_method_in(const tt_net_req *r, const char *const *names, int count) {
+    int at = 0;
+    while (at < count && strcmp(r->method, names[at]) != 0) at++;
+    return at < count;
+}
+
+static bool tt_net_sends(const tt_net_req *r) {
+    static const char *const bare[] = {"GET", "HEAD", "DELETE", "OPTIONS", "TRACE", "CONNECT"};
+    static const char *const full[] = {"POST", "PUT", "PATCH"};
+    if (r->client->style == TT_NS_REQUESTS) return !tt_net_method_in(r, bare, r->plain ? 6 : 2);
+    return tt_net_method_in(r, full, 3) || tt_net_queries(r);
+}
+
 static void tt_net_build(tt_net_req *r) {
     const char *seen = NULL;
     int64_t size = 0;
@@ -368,7 +384,7 @@ static void tt_net_build(tt_net_req *r) {
     if (proxy != NULL) tt_net_origin(&r->url, o);
     tt_net_put_text(o, r->url.target);
     tt_net_put_text(o, " HTTP/1.1\r\n");
-    if (r->foreign || !tt_net_find_header(r->headers, "host", &seen, &size)) {
+    if (tt_net_rehosted(r) || !tt_net_find_header(r->headers, "host", &seen, &size)) {
         tt_net_put_text(o, "Host: ");
         tt_net_hostport(&r->url, o);
         tt_net_put(o, "\r\n", 2);
@@ -387,8 +403,7 @@ static void tt_net_build(tt_net_req *r) {
         tt_net_put(o, "\r\n", 2);
     }
     bool chunked = r->client->newer && !r->plain && tt_net_find_header(r->headers, "transfer-encoding", &seen, &size);
-    bool sends = strcmp(r->method, "POST") == 0 || strcmp(r->method, "PUT") == 0 || strcmp(r->method, "PATCH") == 0;
-    if (!chunked && (r->body.len > 0 || sends || tt_net_queries(r))) {
+    if (!chunked && (r->body.len > 0 || tt_net_sends(r))) {
         char length[64];
         snprintf(length, sizeof length, "Content-Length: %lld\r\n", (long long)r->body.len);
         tt_net_put_text(o, length);
@@ -549,8 +564,9 @@ static int tt_net_do_send(tt_net_req *r) {
 }
 
 static int64_t tt_net_head_end(const tt_net_buf *in, int64_t from) {
-    for (int64_t i = from; i + 3 < in->len; i++) {
-        if (memcmp(in->ptr + i, "\r\n\r\n", 4) == 0) return i + 4;
+    for (int64_t i = from; i + 1 < in->len; i++) {
+        int64_t at = i + 1 + (in->ptr[i + 1] == '\r' && i + 2 < in->len);
+        if (in->ptr[i] == '\n' && in->ptr[at] == '\n') return at + 1;
     }
     return -1;
 }
@@ -588,7 +604,7 @@ static int tt_net_framing(tt_net_req *r, const char *blob) {
     int64_t n = 0;
     int status = r->head.status;
     r->frame = (tt_net_frame){TT_NB_CLOSE, TT_NC_SIZE, 0};
-    bool bodiless = r->head_only || status == 204 || status == 304;
+    bool interim = status < 200, bodiless = r->head_only || interim || status == 204 || status == 304;
     if (bodiless) r->frame.mode = TT_NB_FIXED;
     else if (tt_net_header_has(blob, "transfer-encoding", "chunked")) r->frame.mode = TT_NB_CHUNKED;
     else if (tt_net_find_header(blob, "content-length", &v, &n)) {
@@ -598,21 +614,26 @@ static int tt_net_framing(tt_net_req *r, const char *blob) {
     }
     bool old = r->head.minor == 0;
     r->keep = old ? tt_net_header_has(blob, "connection", "keep-alive") : !tt_net_header_has(blob, "connection", "close");
-    if (r->frame.mode == TT_NB_CLOSE) r->keep = false;
+    if (interim || r->frame.mode == TT_NB_CLOSE) r->keep = false;
     r->phase = TT_NP_BODY;
     return TT_NET_STEP;
 }
 
+static bool tt_net_interim(const tt_net_req *r) {
+    int status = r->head.status;
+    return status == 100 || (r->client->style == TT_NS_HTTPX && status > 101 && status < 200);
+}
+
 static int tt_net_head_done(tt_net_req *r, int64_t end) {
     tt_net_head_clear(&r->head);
-    if (!tt_net_parse_head(r->in.ptr, end, &r->head)) {
+    if (!tt_net_parse_head(r->in.ptr, end, &r->head, r->client->style == TT_NS_HTTPX)) {
         tt_net_head_clear(&r->head);
         return tt_net_fail(r, TT_NE_PROTOCOL, "illegal status line or header");
     }
     tt_net_put(&r->head.headers, "", 1);
     r->in_pos = end;
     tt_net_compact(&r->in, &r->in_pos);
-    if (r->head.status >= 100 && r->head.status < 200) {
+    if (tt_net_interim(r)) {
         tt_net_head_clear(&r->head);
         return TT_NET_STEP;
     }
@@ -644,7 +665,7 @@ static void tt_net_ask_tunnel(tt_net_req *r) {
 static int tt_net_tunneled(tt_net_req *r, int64_t end) {
     tt_net_head answer = {0, 0, NULL, {NULL, 0, 0}};
     char text[300];
-    bool read = tt_net_parse_head(r->in.ptr, end, &answer);
+    bool read = tt_net_parse_head(r->in.ptr, end, &answer, true);
     int status = read ? answer.status : 0;
     const char *lead = r->client->style == TT_NS_HTTPX ? "" : "Tunnel connection failed: ";
     snprintf(text, sizeof text, "%s%d %.200s", lead, status, read && answer.reason != NULL ? answer.reason : "");
@@ -703,10 +724,14 @@ static void tt_net_reset(tt_net_req *r) {
     r->frame = (tt_net_frame){0, 0, 0};
 }
 
+static bool tt_net_sheds(const tt_net_req *r) {
+    return r->client->style == TT_NS_REQUESTS && r->head.status != 307 && r->head.status != 308;
+}
+
 static bool tt_net_demotes(const tt_net_req *r) {
     int s = r->head.status;
     bool head = strcmp(r->method, "HEAD") == 0, get = strcmp(r->method, "GET") == 0;
-    if (s == 303) return !head;
+    if (s == 303) return !head && !get;
     if (s == 302) return !head && !get && !tt_net_queries(r);
     return s == 301 && strcmp(r->method, "POST") == 0;
 }
@@ -714,13 +739,14 @@ static bool tt_net_demotes(const tt_net_req *r) {
 static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
     char why[200];
     tt_net_url next;
-    char *found = tt_net_locate(&r->url, loc, n);
+    char *found = tt_net_locate(&r->url, loc, n, r->client->style);
     int kind = tt_net_url_parse(found, (int64_t)strlen(found), &next, why, sizeof why, r->client->style);
     tt_free(found);
     if (kind != TT_NE_NONE) {
         tt_net_url_clear(&next);
         return tt_net_fail(r, kind, why);
     }
+    if (next.fragment == NULL) next.fragment = tt_net_twin(r->url.fragment);
     if (++r->redirects > r->max_redirects) {
         tt_net_url_clear(&next);
         bool counts = r->client->style == TT_NS_REQUESTS;
@@ -728,9 +754,12 @@ static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
         return tt_net_fail(r, TT_NE_REDIRECTS, counts ? why : "Exceeded maximum allowed redirects.");
     }
     if (!tt_net_same_origin(&r->url, &next)) r->foreign = true;
-    if (tt_net_demotes(r)) {
+    bool demoted = tt_net_demotes(r);
+    if (demoted) {
         tt_free(r->method);
         r->method = tt_net_dup_text("GET");
+    }
+    if (demoted || tt_net_sheds(r)) {
         r->body.len = 0;
         r->plain = true;
     }
@@ -752,10 +781,14 @@ static int tt_net_undecoded(tt_net_req *r, const char *why) {
 }
 
 static bool tt_net_chained(const tt_net_req *r, const char *list, int64_t n, char *why, size_t room) {
-    int links = 1;
-    for (int64_t i = 0; i < n; i++) links += list[i] == ',';
+    int links = 0;
+    bool known = false;
+    for (int64_t at = 0, end = 0; at <= n; at = end + 1, links++) {
+        for (end = at; end < n && list[end] != ',';) end++;
+        tt_net_text word = tt_net_trim(list + at, end - at);
+        known = known || tt_net_zipped(word, true) || tt_net_named(word, "deflate");
+    }
     snprintf(why, room, "Too many content encodings in the chain: %d > %d", links, TT_NET_LINKS_MOST);
-    bool known = tt_net_has_word(list, n, "gzip") || tt_net_has_word(list, n, "deflate");
     return r->client->style == TT_NS_REQUESTS && links > TT_NET_LINKS_MOST && known && r->raw.len > 0;
 }
 
@@ -764,7 +797,8 @@ static bool tt_net_overcoded(const tt_net_req *r, const char *list, int64_t n, c
     for (int64_t at = 0; at < n;) {
         const char *end = memchr(list + at, ',', (size_t)(n - at));
         int64_t size = end != NULL ? end - list - at : n - at;
-        known += tt_net_has_word(list + at, size, "gzip") || tt_net_has_word(list + at, size, "deflate");
+        tt_net_text word = tt_net_trim(list + at, size);
+        known += tt_net_zipped(word, false) || tt_net_named(word, "deflate");
         at += size + 1;
     }
     snprintf(why, room, "Cannot apply more than %d content encodings.", TT_NET_LINKS_MOST);

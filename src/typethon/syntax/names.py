@@ -3,7 +3,7 @@ import re
 from collections.abc import Collection, Container, Iterable, Mapping
 from typing import TypeGuard, TypeVar
 
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import own_nodes, walk
 
 IDENTIFIER = re.compile(r"[^\W\d]\w*")
 T = TypeVar("T")
@@ -19,6 +19,10 @@ def names_of(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
 
 def is_store(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+
+
+def own_stores(node: ast.AST) -> set[str]:
+    return {n.id for n in own_nodes(node) if is_store(n)}
 
 
 def attributes_in(node: ast.AST) -> set[str]:

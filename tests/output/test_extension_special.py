@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from support.native import both, module_output, reported
+from support.sanitized_module import sanitized_lines
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError
@@ -748,3 +749,53 @@ for test in (lambda: a > 3, lambda: 3 >= a, lambda: a >= t):
 def test_each_order_of_a_dataclass_answers_when_called_by_its_name(tmp_path: Path) -> None:
     got, want = both(tmp_path, ORDERED, ORDERED_CALLS)
     assert got == want
+
+
+AGAIN = """from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+
+@dataclass
+class Point:
+    x: int
+    y: int = 2
+    after: Point | None = None
+
+
+class Counter:
+    def __init__(self, start: int, call: Callable[[int], int]) -> None:
+        print("starts", start)
+        self.n: int = call(start)
+        self.names: list[str] = [str(start)]
+"""
+AGAIN_CALLS = """import mod
+
+
+def tried(call, *given, **named):
+    try:
+        print(call(*given, **named))
+    except (TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+
+
+p = mod.Point(1, 5)
+tried(p.__init__, 7)
+print(p)
+tried(p.__init__, 8, after=mod.Point(3))
+print(p)
+tried(p.__init__)
+tried(p.__init__, "x", "y", "z", 1)
+tried(p.__init__, 1, x=2)
+c = mod.Counter(1, abs)
+tried(mod.Counter.__init__, c, 9, lambda n: n * 2)
+print(c.n, c.names)
+tried(c.__init__, 4, lambda n: int("x"))
+"""
+
+
+def test_calling_init_again_sets_the_fields_again(tmp_path: Path) -> None:
+    got, want = both(tmp_path, AGAIN, AGAIN_CALLS)
+    assert got == want
+    assert sanitized_lines(AGAIN, AGAIN_CALLS, tmp_path / "again") == want.splitlines()

@@ -6,6 +6,7 @@ typedef struct tt_httpd {
     char host[INET6_ADDRSTRLEN];
     char *held;
     int64_t at, len;
+    bool late;
     struct tt_httpd *next;
 } tt_httpd;
 
@@ -30,12 +31,10 @@ static int64_t tt_httpd_listen(tt_str *host, uint16_t port, int backlog, int lin
     char service[8], *name = tt_host_cstr(host, line);
     if (name == NULL) return -1;
     snprintf(service, sizeof service, "%d", port);
-    int code = TT_WAITED(getaddrinfo(host->len ? name : NULL, service, &wanted, &found));
+    tt_sock_unresolved = TT_WAITED(getaddrinfo(host->len ? name : NULL, service, &wanted, &found));
     tt_free(name);
-    if (code != 0) {
-        char said[200];
-        snprintf(said, sizeof said, "[Errno %d] %s", code, gai_strerror(code));
-        tt_raise(TT_O_S_ERROR, said, line);
+    if (tt_sock_unresolved) {
+        tt_fs_sock_failure(line);
         return -1;
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0), failed = fd < 0 ? errno : 0;
@@ -117,6 +116,7 @@ static bool tt_httpd_stopped(int code, int line) {
 
 static bool tt_httpd_fill(tt_httpd *c, int line) {
     if (c->at < c->len) return true;
+    if (tt_sock_spoiled(c->late, line)) return false;
     for (;;) {
         ssize_t got = TT_WAITED(recv(c->fd, c->held, TT_HTTPD_ROOM, 0));
         if (got >= 0) {
@@ -124,6 +124,7 @@ static bool tt_httpd_fill(tt_httpd *c, int line) {
             c->len = got;
             return got > 0;
         }
+        c->late = errno == EAGAIN || errno == EWOULDBLOCK;
         if (tt_httpd_stopped(errno, line)) return false;
     }
 }
@@ -140,7 +141,7 @@ static tt_bytes tt_httpd_read(int64_t id, int64_t most, bool whole_line, int lin
         c->at += n;
         if (end != NULL) break;
     }
-    tt_bytes read = tt_bytes_new(t.ptr != NULL ? t.ptr : "", (int64_t)t.len);
+    tt_bytes read = tt_unwinding || t.len == 0 ? tt_no_str() : tt_bytes_new(t.ptr, (int64_t)t.len);
     tt_free(t.ptr);
     return read;
 }

@@ -8,10 +8,12 @@ from typethon.diagnostics.errors import (
     Edit,
     Fix,
     Span,
+    argument_added,
     error_at,
     help_only,
     restore,
     span_of,
+    written_before,
 )
 from typethon.libraries.json.crossing import (
     ComputedField,
@@ -30,6 +32,7 @@ from typethon.libraries.pydantic.fields import (
     DIGIT_KEYS,
     SERIALIZE,
     ComputedDecl,
+    Config,
     FieldDecl,
     ModelDecl,
     SerializerDecl,
@@ -37,12 +40,14 @@ from typethon.libraries.pydantic.fields import (
     after_validators,
     checked_later,
     checks_default,
+    generated_alias,
     later_in,
     raw_validators,
     stage_of,
     typed_validators,
     with_later,
 )
+from typethon.libraries.pydantic.held_defaults import check_held
 from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
@@ -56,6 +61,7 @@ from typethon.syntax.names import stored_attributes
 from typethon.syntax.walk import walk
 
 CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"
+UNCHECKED = (FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "$sql_")
 
 
 def length_limit(f: FieldDecl, key: str) -> int | None:
@@ -109,10 +115,11 @@ def field_info(f: FieldDecl, t: Type) -> ModelField:
     )
 
 
-def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
+def computed_info(prog: Program, owner: str, c: ComputedDecl, config: Config) -> ComputedField:
     func = f"{owner}.{c.name}"
     found = prog.funcs[func]
-    return ComputedField(c.name, func, found.ret, c.alias, c.title, c.description, found.node.returns)
+    alias = c.alias or generated_alias(config, c.name)
+    return ComputedField(c.name, func, found.ret, alias, c.title, c.description, found.node.returns)
 
 
 def validator_names(
@@ -153,7 +160,7 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         validator_names(decl, name, after_validators),
         [f"{name}.{m.name}" for m in decl.model_validators],
         validator_names(decl, name, typed_validators),
-        [computed_info(prog, name, c) for c in decl.computed],
+        [computed_info(prog, name, c, config) for c in decl.computed],
         {f: f"{name}.{DEFAULT}{f}" for f in decl.built_defaults},
         config.populate_by_name,
         config.frozen,
@@ -223,9 +230,7 @@ def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
 
 
 def with_keyword(node: ast.Call, text: str) -> Edit:
-    spot = span_of(node.func)
-    at = Span(spot.end_line, spot.end_col + 1, spot.end_line, spot.end_col + 1, spot.file)
-    return Edit(at, f"{text}, " if node.keywords else text)
+    return written_before(node.keywords[0], f"{text}, ") if node.keywords else argument_added(node, text)
 
 
 def deep_copied(node: ast.Call) -> Fix:
@@ -281,12 +286,16 @@ def check_function(prog: Program, func: Func, models: Models) -> None:
 
 def finish_models(prog: Program, found: Models, emails: bool, errors: Diagnostics) -> None:
     check_stores(prog, found, errors)
+    for decl in found.decls.values():
+        check_held(prog, decl, errors)
     models: dict[str, Model] = {}
     for name in prog.classes:
         decl = found.decls.get(name.partition("[")[0])
         if decl is not None:
             models[name] = model_info(prog, name, decl)
             prog.classes[name].uncompared.update(filter(hidden, prog.classes[name].fields))
+            prog.classes[name].frozen = decl.config.frozen
+            prog.classes[name].read_only = {f.name for f in decl.fields if f.frozen}
     prog.kept |= {"json": crossing_of(prog, found, models, emails), "pydantic": Patterns(found.patterns)}
     prog.hooks = tuple(name for m in models.values() for name in hook_names(m))
     prog.shown_as = {name: parametrized(name) for name in models if "[" in name}
@@ -297,7 +306,9 @@ def check_stores(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
-        if func.name.rpartition(".")[2].startswith((FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "$sql_")):
+        owner, _, method = func.name.rpartition(".")
+        made = method.startswith("__init__") and owner.partition("[")[0] in models.decls
+        if made or method.startswith(UNCHECKED):
             continue
         with errors.within():
             check_function(prog, func, models)

@@ -3,7 +3,7 @@ error[unresolved-attribute]: `Job` has no field `result`
    |
 11 |         self.result = self.name + " done"
    |         ^^^^^^^^^^^
-   = help: assign `self.result` in `__init__` first
+   = help: assign `self.result` in `__init__` first, as `None`, because the program asks whether it is set
 
 error[unsupported-syntax]: whether Job has a `result` depends on when it is asked: `__init__` does not set it
   --> named_attributes_set_late.py:20:8

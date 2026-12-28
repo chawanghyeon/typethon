@@ -1,0 +1,10 @@
+error[borrow-conflict]: this call changes the module-level `stock` while it is still borrowed here
+  --> run_while_borrowed.py:18:9
+   |
+11 |     stock[name] = stock.get(name, 0) + 1
+   |     ----------- `add_stock` changes `stock` here
+18 |         uvicorn.run(app)
+   |         ^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `stock` into a local first
+
+1 error

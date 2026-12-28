@@ -292,7 +292,10 @@ static int64_t tt_dt_local_key(const tt_N_datetime *a) {
 }
 
 static int64_t tt_dt_utc_key(const tt_N_datetime *a) { return tt_dt_local_key(a) - (a->f8 ? a->f9 : 0); }
-static int64_t tt_dt_time_key(const tt_N_time *a) { return tt_dt_tod(a->f0, a->f1, a->f2, a->f3) - (a->f5 ? a->f6 : 0); }
+static int64_t tt_dt_time_key(const tt_N_time *a) {
+    int64_t seconds = a->f5 ? tt_floordiv(a->f6, TT_DT_US_SEC) : 0;
+    return tt_dt_tod(a->f0, a->f1, a->f2 - seconds, a->f3);
+}
 
 static int64_t tt_dt_wall_secs(const tt_N_datetime *a) { return tt_floordiv(tt_dt_local_key(a) - TT_DT_EPOCH_US, TT_DT_US_SEC); }
 static const tt_zi_tti *tt_dt_tti(const tt_N_datetime *a, int64_t fold) { return tt_zi_lookup(a->f10, tt_dt_wall_secs(a), a->f0, fold); }
@@ -372,7 +375,10 @@ static int64_t tt_dt_hash_datetime(tt_N_datetime *a) {
     int64_t k = a->f10 ? tt_dt_local_key(a) - tt_dt_zone_us(a, 0) : tt_dt_utc_key(a);
     return tt_dt_hash_ints(&k, 1);
 }
-static int64_t tt_dt_hash_time(tt_N_time *a) { int64_t k = tt_dt_time_key(a); return tt_dt_hash_ints(&k, 1); }
+static int64_t tt_dt_hash_time(tt_N_time *a) {
+    int64_t k = tt_dt_tod(a->f0, a->f1, a->f2, a->f3) - (a->f5 ? a->f6 : 0);
+    return tt_dt_hash_ints(&k, 1);
+}
 
 #define TT_DT_ORDERED(T) \
     static bool tt_dt_lt_##T(tt_N_##T a, tt_N_##T b, int line) { return tt_dt_cmp_##T(&a, &b, line) < 0; } \
@@ -452,9 +458,9 @@ static tt_N_date tt_dt_date_fromisocalendar(int64_t year, int64_t week, int64_t 
     if (year < INT32_MIN || year > INT32_MAX || week < INT32_MIN || week > INT32_MAX || day < INT32_MIN || day > INT32_MAX)
         tt_raise(TT_VALUE_ERROR, "ISO calendar component out of range", line);
     else if (year < 1 || year > 9999) tt_dt_iso_year_fail(year, line);
-    else if (week < 1 || week > 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
+    else if (week < 1 || week > 53 || (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53))
+        tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
     else if (day < 1 || day > 7) tt_dt_fail(TT_VALUE_ERROR, TT_PYTHON >= 314 ? "Invalid weekday: " : "Invalid day: ", day, " (range is [1, 7])", line);
-    else if (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
     else {
         int64_t y, m, d;
         tt_dt_ord2ymd(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1), &y, &m, &d);

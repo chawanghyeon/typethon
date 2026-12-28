@@ -12,6 +12,8 @@ from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.arguments import (
     bind_call,
     called_result,
+    names_in,
+    names_of,
     no_keywords,
     passed_mode,
     rewritten_call,
@@ -23,6 +25,7 @@ from typethon.typeck.bare_types import note_bare
 from typethon.typeck.distinct import read_as_base
 from typethon.typeck.exception_values import new_exception
 from typethon.typeck.generics import call_generic
+from typethon.typeck.given_nones import taken_none
 from typethon.typeck.inferred_params import learn_arguments
 from typethon.typeck.lineage import of_library
 from typethon.typeck.method_calls import base_type
@@ -33,11 +36,6 @@ from typethon.typeck.places import is_variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import names_exception
 from typethon.typeck.variants import variant
-
-
-def qualified_name(callee: Func) -> str:
-    name = callee.node.name
-    return f"{callee.owner}.{name}" if callee.owner else name
 
 
 def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
@@ -99,9 +97,8 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name in cx.record_nodes:
         t = record_type(cx, name)
         parts = zip(t.names, t.elems, cx.record_defaults[name], strict=True)
-        bind_call(
-            cx, e, [Param(part, ft, Mode.OWN, default) for part, ft, default in parts], f"`{name}`", f"{name}.__new__"
-        )
+        fields = [Param(part, ft, Mode.OWN, default) for part, ft, default in parts]
+        bind_call(cx, e, fields, f"`{name}`", names_in(cx, f"{name}.__new__", cx.record_nodes[name]))
         typed_arguments(cx, e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
         cx.calls[e] = t
         return t
@@ -109,7 +106,7 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         assemble(cx, e, name)
     else:
         cls = cx.classes[name]
-        bind_call(cx, e, field_params(cls), f"`{name}`", f"{name}.__init__")
+        bind_call(cx, e, field_params(cls), f"`{name}`", names_in(cx, f"{name}.__init__", cls.node))
         typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
     return new_object(cx, e, name)
 
@@ -139,7 +136,7 @@ def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str
     prepare_arguments(cx, e, callee)
     if callee.patterns and callee.template is None:
         return call_generic(cx, e, callee, params)
-    bind_call(cx, e, params, what, qualified_name(callee))
+    bind_call(cx, e, params, what, names_of(cx, callee))
     given = cx.arguments.get(e, e.args)
     learn_arguments(cx, callee, params, given)
     for a, p in zip(given, params, strict=False):
@@ -147,7 +144,10 @@ def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str
     if of_library(callee):
         read_as_base(cx, given)
     taken: list[tuple[Type | None, Mode]] = [(p.type, p.mode) for p in params]
-    (typed_arguments if of_library(callee) else strict_arguments)(cx, e, taken, what)
+    try:
+        (typed_arguments if of_library(callee) else strict_arguments)(cx, e, taken, what)
+    except CompileError as error:
+        raise taken_none(cx, error, callee, zip(given, params, strict=False)) from None
     note_bare(cx, callee, params, given)
     return called_result(cx, e, callee)
 

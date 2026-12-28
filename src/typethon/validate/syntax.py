@@ -11,10 +11,16 @@ from typethon.syntax.astutil import is_looped, placed, stands_for
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path
 from typethon.syntax.imports import imported_by
+from typethon.syntax.names import attributes_in, texts_in
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.statements import DOCSTRING, is_docstring, stores_part
-from typethon.syntax.walk import walk
-from typethon.validate.annotation_names import check_context_imports, validate_annotation_order, validate_imported_names
+from typethon.syntax.walk import check_items, walk
+from typethon.validate.annotation_names import (
+    check_context_imports,
+    validate_annotation_order,
+    validate_field_reads,
+    validate_imported_names,
+)
 from typethon.validate.class_kinds import declare_class
 from typethon.validate.class_shape import (
     Constant,
@@ -51,7 +57,7 @@ from typethon.validate.module_values import (
 )
 from typethon.validate.raised_names import validate_exception_names
 from typethon.validate.shared_attributes import settle_classes
-from typethon.validate.spellings import OneSpelling
+from typethon.validate.spellings import OneSpelling, check_supers
 from typethon.validate.type_names import (
     bind_protocols,
     calls_type_var,
@@ -82,6 +88,7 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
     constants = ModuleConstants(tree, libraries)
     reads = [constants.read_in(node) for node in tree.body]
     fold_float_texts(tree)
+    check_items(tree, check_supers, errors)
     OneSpelling(tree).visit(tree)
     yield_returned_items(tree)
     for node in tree.body:
@@ -95,6 +102,7 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
         executable=executable,
         shared=settle_classes(tree, errors),
         rebound=declared_globals(tree),
+        slots_read="__slots__" in attributes_in(tree) | texts_in([tree]),
         libraries=libraries,
     )
     drop_docstrings(tree)
@@ -131,7 +139,8 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
     check_statements(tree, names, module, errors)
     module.postponed = "annotations" in names
     if not module.postponed and not serves:
-        validate_annotation_order(tree, errors)
+        validate_annotation_order(errors.tops[-1].text, errors)
+    validate_field_reads(tree, errors)
     validate_order(tree, module.values, module.setup, errors)
     bind_protocols(tree, module, errors)
     drop_failed(tree, module, errors)
@@ -165,7 +174,7 @@ def check_statements(tree: ast.Module, names: set[str], module: Module, errors: 
     for node in walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
-                validate_generator(node, names)
+                validate_generator(tree, node, names)
     for func in [*module.funcs, *methods_of(module.classes)]:
         for node in nested_functions(func):
             with errors.within():

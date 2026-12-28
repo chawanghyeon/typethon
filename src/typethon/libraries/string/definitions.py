@@ -113,10 +113,10 @@ class Template:
     def __init__(self, template: str) -> None:
         self.template: str = template
 
-    def substitute(self, mapping: dict[str, str] | None = None, **kwds: str) -> str:
+    def substitute(self, mapping: dict[str, str] | None = None, /, **kwds: str) -> str:
         return expand(self.template, merge_values(mapping, kwds), True)
 
-    def safe_substitute(self, mapping: dict[str, str] | None = None, **kwds: str) -> str:
+    def safe_substitute(self, mapping: dict[str, str] | None = None, /, **kwds: str) -> str:
         return expand(self.template, merge_values(mapping, kwds), False)
 
     def get_identifiers(self) -> list[str]:

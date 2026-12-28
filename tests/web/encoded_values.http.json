@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/numbered"},
+  {"method": "GET", "path": "/kept"},
+  {"method": "GET", "path": "/place"},
+  {"method": "GET", "path": "/wrapped/list"},
+  {"method": "GET", "path": "/wrapped/pen"},
+  {"method": "GET", "path": "/fail"}
+]

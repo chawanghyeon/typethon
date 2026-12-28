@@ -1,17 +1,21 @@
 import ast
-from collections.abc import Container
+from collections.abc import Container, Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.function_names import INIT
+from typethon.syntax.annotation_parts import annotation_members, named_base, unquoted
 from typethon.syntax.astutil import in_library, placed, stands_for, write_as
+from typethon.syntax.contracts import CONTRACTS, contract_named
 from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named
 from typethon.syntax.names import attributes_in, is_dunder, names_within, plain_names
 from typethon.syntax.scopes import bound_in, names_module
-from typethon.syntax.statements import assigned_value, lent, paired, stored_places
+from typethon.syntax.statements import assigned_name, assigned_value, lent, paired, stored_places
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
+
+Definition = ast.FunctionDef | ast.ClassDef
 
 
 def builds_at_start(value: ast.expr, plain: tuple[type, ...], values: Container[str]) -> bool:
@@ -41,7 +45,7 @@ def each_target(node: ast.Assign, tree: ast.Module) -> list[tuple[ast.expr, ast.
     if len(node.targets) > 1:
         return [(t, copied(value)) for t in node.targets] if folded(value) else None
     pairs = paired(target, value)
-    return pairs if pairs and reached_names(value, tree).isdisjoint(built_names(node)) else None
+    return pairs if pairs and reached_names(value, Receivers(tree)).isdisjoint(built_names(node)) else None
 
 
 def assigned_alone(target: ast.expr, value: ast.expr, node: ast.stmt) -> ast.Assign:
@@ -145,8 +149,7 @@ def named_in(bases: list[ast.expr], name: str) -> bool:
     return any(isinstance(n, ast.Name) and n.id == name for base in bases for n in walk(base))
 
 
-def family_of(cls: ast.ClassDef, tree: ast.Module) -> list[ast.ClassDef]:
-    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+def family_of(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
     family, pending = [cls], [cls]
     while pending:
         c = pending.pop()
@@ -157,55 +160,99 @@ def family_of(cls: ast.ClassDef, tree: ast.Module) -> list[ast.ClassDef]:
     return family
 
 
-def own_fields(part: ast.AST, tree: ast.Module) -> set[ast.Attribute]:
-    if not (isinstance(part, ast.FunctionDef) and part.args.args):
-        return set()
-    owner = next((n for n in tree.body if isinstance(n, ast.ClassDef) and part in n.body), None)
-    if owner is None:
-        return set()
-    receiver, methods = part.args.args[0].arg, {m.name for m in methods_of(family_of(owner, tree))}
-    found = [n for n in walk(part) if isinstance(n, ast.Attribute) and named(n.value, (receiver,))]
-    return {n for n in found if n.attr not in methods}
+def called_type(value: ast.expr | None, defined: Mapping[str, Definition]) -> ast.expr | None:
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)):
+        return None
+    made = defined.get(value.func.id)
+    return made.returns if isinstance(made, ast.FunctionDef) else value.func
 
 
-def attributes_run(node: ast.AST, tree: ast.Module, shown: bool) -> set[str]:
-    out: set[str] = set()
-    for part in run_by(node, shown):
-        kept = own_fields(part, tree)
-        named = [n for n in walk(part) if isinstance(n, ast.Attribute) and n not in kept]
-        out |= {n.attr for n in named if not isinstance(n.value, ast.Constant | ast.JoinedStr)}
-    return out
+def types_given(node: ast.AST, defined: Mapping[str, Definition]) -> dict[str, list[ast.expr]]:
+    found: dict[str, list[ast.expr]] = {}
+    for n in walk(node):
+        name = n.arg if isinstance(n, ast.arg) else assigned_name(n)
+        given = n.annotation if isinstance(n, ast.arg | ast.AnnAssign) else called_type(assigned_value(n), defined)
+        if name is not None and given is not None:
+            found.setdefault(name, []).append(given)
+    return found
 
 
-def callees(node: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
-    attributes = attributes_run(node, tree, shown)
-    defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
-    classes = [n for n in defined.values() if isinstance(n, ast.ClassDef)]
-    if in_library(node):
-        classes = [c for c in classes if c.bases or in_library(c)]
-    methods = methods_of(classes)
-    named = {n.id for part in run_by(node, shown) for n in set(names_within(part)) - names_held(node)}
+class Receivers:
+    def __init__(self, tree: ast.Module, every: bool = False) -> None:
+        self.tree, self.every = tree, every
+        self.defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
+        self.classes = [n for n in self.defined.values() if isinstance(n, ast.ClassDef)]
+        self.owners = {id(m): c for c in self.classes for m in methods_of([c]) if m.args.args}
+        self.families: dict[str, list[ast.ClassDef]] = {}
+        self.types: dict[str, list[ast.expr]] = {}
+        for node in tree.body:
+            self.types |= types_given(node, self.defined) if built_names(node) else {}
+
+    def family(self, cls: ast.ClassDef) -> list[ast.ClassDef]:
+        if cls.name not in self.families:
+            self.families[cls.name] = family_of(cls, self.classes)
+        return self.families[cls.name]
+
+    def classes_named(self, written: ast.expr) -> list[ast.ClassDef]:
+        held = contract_named(unquoted(written), CONTRACTS)[1]
+        names = {named_base(member) for member in annotation_members(held)}
+        return [c for c in self.classes if c.name in names]
+
+    def unknown(self, part: ast.AST) -> list[ast.ClassDef]:
+        inside = in_library(part)
+        return [c for c in self.classes if self.every and (not inside or c.bases or in_library(c))]
+
+    def written(self, receiver: ast.expr, types: dict[str, list[ast.expr]]) -> list[ast.expr]:
+        if isinstance(receiver, ast.Name):
+            return types.get(receiver.id, [receiver])
+        made = called_type(receiver, self.defined)
+        return [] if made is None else [made]
+
+    def known(self, part: ast.AST, receiver: ast.expr, types: dict[str, list[ast.expr]]) -> list[ast.ClassDef]:
+        classes = [c for t in self.written(receiver, types) for c in self.classes_named(t)]
+        owner = self.owners.get(id(part))
+        if classes or owner is None or not isinstance(part, ast.FunctionDef):
+            return classes
+        above = isinstance(receiver, ast.Call) and named(receiver.func, ("super",))
+        return [owner] if above or named(receiver, (part.args.args[0].arg,)) else []
+
+    def methods(self, part: ast.AST) -> list[ast.FunctionDef]:
+        bound = set[str]().union(*bound_in(part))
+        types = {name: held for name, held in self.types.items() if name not in bound}
+        types |= types_given(part, self.defined)
+        found: list[ast.FunctionDef] = []
+        for n in walk(part):
+            if isinstance(n, ast.Attribute) and not isinstance(n.value, ast.Constant | ast.JoinedStr):
+                known = [f for c in self.known(part, n.value, types) for f in self.family(c)]
+                called = methods_of(known or self.unknown(part))
+                found += [m for m in called if m.name == n.attr and not is_special(m)]
+        return found
+
+
+def callees(node: ast.AST, receivers: Receivers, shown: bool) -> list[ast.AST]:
+    parts, defined = run_by(node, shown), receivers.defined
+    named = {n.id for part in parts for n in set(names_within(part)) - names_held(node)}
     run = (named & reads_of(node, shown)) - {lent(node)}
-    kept = [n for n in tree.body if run.intersection(built_names(n))]
+    kept = [n for n in receivers.tree.body if run.intersection(built_names(n))]
     run |= {name.id for n in kept for name in names_held(n)}
-    called = [m for m in methods if m.name in attributes and not is_special(m)]
+    called = [method for part in parts for method in receivers.methods(part)]
     return [*kept, *(defined[name] for name in run & set(defined)), *called]
 
 
-def reached_from(start: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
+def reached_from(start: ast.AST, receivers: Receivers, shown: bool) -> list[ast.AST]:
     pending, walked = [start], {}
     while pending:
         node = pending.pop()
         if id(node) not in walked:
             walked[id(node)] = node
-            pending += callees(node, tree, shown)
+            pending += callees(node, receivers, shown)
     return list(walked.values())
 
 
-def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
-    reached = reached_from(start, tree, shown=False)
+def reached_names(start: ast.AST, receivers: Receivers) -> set[str]:
+    reached = reached_from(start, receivers, shown=False)
     shown = any(shown_in(part) for node in reached for part in run_by(node, shown=False))
-    found = reached_from(start, tree, shown=True) if shown else reached
+    found = reached_from(start, receivers, shown=True) if shown else reached
     return set().union(*(reads_of(node, shown) for node in found))
 
 
@@ -220,17 +267,17 @@ def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -
     return next((n for n in names if values.get(n.id, -1) >= position), None)
 
 
-def names_defined_later(start: ast.AST, tree: ast.Module, position: int) -> list[tuple[int, str]]:
-    defined = top_positions(tree)
-    return sorted((defined[n], n) for n in reached_names(start, tree) if defined.get(n, -1) >= position)
+def names_defined_later(start: ast.AST, receivers: Receivers, position: int) -> list[tuple[int, str]]:
+    defined = top_positions(receivers.tree)
+    return sorted((defined[n], n) for n in reached_names(start, receivers) if defined.get(n, -1) >= position)
 
 
 def validate_order(
     tree: ast.Module, values: dict[str, ast.stmt], setup: list[tuple[int, ast.stmt]], errors: Diagnostics
 ) -> None:
-    defined = top_positions(tree)
+    defined, receivers = top_positions(tree), Receivers(tree)
     for position, node in setup:
-        later = sorted(name for _, name in names_defined_later(node, tree, position))
+        later = sorted(name for _, name in names_defined_later(node, receivers, position))
         built = constant(node)
         if later and built is None:
             message = f"`{later[0]}` is defined below this statement, but CPython runs it when the module loads"

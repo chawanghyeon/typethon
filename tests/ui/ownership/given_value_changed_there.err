@@ -1,0 +1,22 @@
+error[readonly-parameter]: cannot change read-only parameter `found`
+ --> given_value_changed_there.py:3:9
+  |
+3 |         found = []
+  |         ^^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: this keeps `queue`, which the caller only lends
+  --> given_value_changed_there.py:14:13
+   |
+14 |     kept = [queue]
+   |             ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: this keeps `words`, which the caller only lends
+  --> given_value_changed_there.py:19:13
+   |
+19 |     kept = [words]
+   |             ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+3 errors

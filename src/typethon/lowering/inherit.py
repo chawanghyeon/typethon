@@ -3,13 +3,14 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, Note, error_at, help_only, span_of
-from typethon.lowering.dataclass_init import POST_INIT
-from typethon.middle.function_names import inherited
+from typethon.diagnostics.errors import CompileError, Diagnostics, Note, error_at, help_only, span_of
+from typethon.lowering.dataclass_init import NOT_STARTED, POST_INIT, post_init
+from typethon.middle.function_names import WRITTEN_IN, inherited
 from typethon.middle.special import GENERATED, SPECIAL
-from typethon.syntax.annotation_parts import subscripts, type_names, unquoted
-from typethon.syntax.astutil import in_order, placed, side_by_side
-from typethon.syntax.declarations import field_name
+from typethon.syntax.annotation_parts import GIVEN, subscripts, type_names, unquoted
+from typethon.syntax.astutil import in_order, placed, side_by_side, tree_text
+from typethon.syntax.contracts import written_contract
+from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import (
@@ -38,7 +39,11 @@ class TypeArguments(Transformer):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         found = self.types.get(node.id)
-        return node if found is None else placed(copied(found), node)
+        if found is None:
+            return node
+        made = placed(copied(found), node)
+        vars(made)[GIVEN] = True
+        return made
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         node.annotation = node.annotation and unquoted(node.annotation)
@@ -154,6 +159,16 @@ class SuperCalls(Transformer):
         self.generic_visit(node)
         return node
 
+    def lacking(self, node: ast.Attribute) -> CompileError:
+        if node.attr not in written_by_decorator(self.base):
+            return error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{self.base.name}` has no method `{node.attr}`")
+        return error_at(
+            node,
+            Code.INVALID_CALL,
+            f"`{node.attr}` of `{self.base.name}` is the one `@dataclass` writes, which `super()` cannot call",
+            help_only(f"write `{node.attr}` in `{self.base.name}`, or read the fields here"),
+        )
+
     def lookup(self, node: ast.Attribute) -> tuple[str, ast.FunctionDef] | None:
         found = members(self.base).get(node.attr)
         return None if found is None else (self.base.name, found)
@@ -169,7 +184,7 @@ class SuperCalls(Transformer):
             raise error_at(node, Code.INVALID_CALL, "`super().__init__(...)` is a statement of its own")
         found = self.lookup(node)
         if found is None or (node.attr.startswith("__") and node.attr not in (*SPECIAL, POST_INIT)):
-            raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{self.base.name}` has no method `{node.attr}`")
+            raise self.lacking(node)
         owner, method = found
         name = inherited(node.attr, owner)
         self.needed[name] = method
@@ -191,6 +206,8 @@ class TailCalls(SuperCalls):
             if found is not None:
                 self.later[inherited(node.attr, cls.name)] = (cls.name, self.tail[i + 1 :])
                 return cls.name, found
+            if node.attr in written_by_decorator(cls):
+                return None
         return None
 
 
@@ -230,6 +247,8 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
             help_only(f"write `{cls.name}.__init__` and call `super().__init__()` in it"),
         )
     if (not base.decorator_list and built) or (init is not None and not cls.decorator_list):
+        if init is None and any(map(is_field, base.body)):
+            cls.body = merged_fields(cls, base, types)
         return
     if not cls.decorator_list:
         own = next((item for item in cls.body if is_field(item)), None)
@@ -241,18 +260,35 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
                 help_only(f"add `@dataclass` to `{cls.name}`"),
             )
         cls.decorator_list = [copied(d) for d in base.decorator_list]
+        if post_init(base) is None:
+            vars(cls)[NOT_STARTED] = True
+        if base.decorator_list and base.lineno > 0:
+            vars(cls)[WRITTEN_IN] = vars(base).get(WRITTEN_IN, base.name)
     require_same_frozen(cls, base)
     cls.body = merged_fields(cls, base, types)
+
+
+def handed_down(method: ast.FunctionDef, owner: str, unpacked: set[ast.Assign]) -> ast.FunctionDef:
+    made = duplicate(method, unpacked)
+    vars(made).setdefault(WRITTEN_IN, owner)
+    return made
 
 
 def inherited_note(cls: ast.ClassDef, owner: str) -> Note:
     return Note(span_of(cls.bases[0]), f"`{cls.name}` inherits this method from `{owner}`", inherited=True)
 
 
+def written_by_decorator(cls: ast.ClassDef) -> set[str]:
+    options = class_options(cls)
+    if options is None:
+        return set()
+    return {"__init__", *(name for name in GENERATED if options.eq or name != "__eq__")}
+
+
 def inherit_class(
     cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assign], copies: Copies, types: TypeArgs
 ) -> None:
-    decorated = bool(cls.decorator_list)
+    written = written_by_decorator(cls)
     inherit_fields(cls, base, types)
     needed: dict[str, ast.FunctionDef] = {}
     for method in members(cls).values():
@@ -260,12 +296,12 @@ def inherit_class(
         calls.visit(method)
         needed |= calls.needed
     own = members(cls)
-    skipped = {*own, *(["__init__", *GENERATED] if decorated else [])}
+    skipped = own.keys() | written
     note = inherited_note(cls, base.name)
     for name, method in {**members(base), **needed}.items():
         if name in skipped:
             continue
-        copied = duplicate(method, unpacked)
+        copied = handed_down(method, base.name, unpacked)
         TypeArguments(types).visit(copied)
         copied.name = name
         cls.body.append(copied)
@@ -354,11 +390,12 @@ class Flattening:
                 if name not in self.taken and name != "__init__":
                     self.taken.add(name)
                     self.queue.append((name, method, parent.name, order[i + 1 :]))
+            self.taken |= written_by_decorator(parent)
 
     def drain(self) -> None:
         while self.queue:
             name, method, owner, later = self.queue.pop(0)
-            copied = duplicate(method, self.unpacked)
+            copied = handed_down(method, owner, self.unpacked)
             self.calls_in(copied, later)
             copied.name = name
             self.cls.body.append(copied)
@@ -380,14 +417,14 @@ def builder_first(cls: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> None:
 def inherit_several(
     cls: ast.ClassDef, base: ast.ClassDef, pristine: Pristine, unpacked: set[ast.Assign], copies: Copies
 ) -> None:
-    decorated = bool(cls.decorator_list)
+    written = written_by_decorator(cls)
     order = linear_order(pristine.classes[cls.name], pristine.classes)
     reject_generic(cls, base, order, pristine.module)
     inherit_fields(cls, base, {})
     require_mixable(cls, base, order, pristine)
     if cls.decorator_list:
         cls.body = several_fields(cls, order, pristine.classes)
-    skipped = {*members(cls), *(["__init__", *GENERATED] if decorated else [])}
+    skipped = members(cls).keys() | written
     flat = Flattening(cls, base, unpacked, copies)
     flat.taken = set(skipped)
     flat.own(order)
@@ -395,14 +432,30 @@ def inherit_several(
     flat.drain()
     init = members(base).get("__init__")
     if init is not None and "__init__" not in skipped:
-        cls.body.append(duplicate(init, unpacked))
+        cls.body.append(handed_down(init, base.name, unpacked))
     pristine.module.markers.mixins |= set(class_bases(cls)[1:])
     cls.bases = cls.bases[:1]
     validate_class_body(cls, initializer(cls))
 
 
+def name_receivers(cls: ast.ClassDef, params: tuple[str, ...]) -> None:
+    owner = f"{cls.name}[{', '.join(params)}]" if params else cls.name
+    for method in members(cls).values():
+        receiver = method.args.args[0] if method.args.args else None
+        if receiver is None or receiver.annotation is None or decorated_by(method, "staticmethod"):
+            continue
+        written, held = written_contract(receiver.annotation)
+        if tree_text(unquoted(held)) == owner:
+            whole = loaded("Self", held)
+            contract = None if written is None else ast.Subscript(loaded(written, held), whole, ast.Load())
+            receiver.annotation = whole if contract is None else placed(contract, receiver.annotation)
+
+
 def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, errors: Diagnostics) -> None:
     classes: dict[str, ast.ClassDef] = {}
+    for cls in module.classes:
+        with errors.within():
+            name_receivers(cls, module.generic_classes.get(cls.name, ()))
     several = any(len(cls.bases) > 1 for cls in module.classes)
     pristine = Pristine(module, {cls.name: copied(cls) for cls in module.classes} if several else {})
     for cls in module.classes:

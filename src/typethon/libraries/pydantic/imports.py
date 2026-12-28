@@ -4,6 +4,7 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.pydantic.fields import DATACLASS_MODEL
+from typethon.syntax.annotation_parts import named_base
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.expressions import named
 from typethon.syntax.imports import imports_in
@@ -46,6 +47,13 @@ def as_model(node: ast.ClassDef, name: str, kind: str = "a pydantic dataclass") 
             value.func = placed(ast.Name("Field", ast.Load()), value.func)
 
 
+def with_one_root(tree: ast.Module) -> None:
+    made = [n for n in tree.body if isinstance(n, ast.ClassDef) and vars(n).get(DATACLASS_MODEL)]
+    for node in made:
+        if any(named_base(b) in {n.name for n in made} for b in node.bases):
+            node.bases = [b for b in node.bases if not named(b, ("BaseModel",))]
+
+
 def dataclass_models(tree: ast.Module, at: ast.ImportFrom, errors: Diagnostics) -> None:
     name = at.names[0].asname or at.names[0].name
     [models] = ast.parse(MODEL_IMPORT).body
@@ -54,6 +62,7 @@ def dataclass_models(tree: ast.Module, at: ast.ImportFrom, errors: Diagnostics) 
         if isinstance(node, ast.ClassDef) and any(is_maker(d, name) for d in node.decorator_list):
             with errors.within():
                 as_model(node, name)
+    with_one_root(tree)
 
 
 def pydantic_dataclasses(tree: ast.Module, errors: Diagnostics) -> None:

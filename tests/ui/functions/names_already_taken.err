@@ -17,6 +17,6 @@ error[name-conflict]: `str` is already a name
    |
 32 | def shouted(str: bytes) -> int:
    |             ^^^^^^^^^^
-   = help: name it `str_` (unsafe fix)
+   = help: name it `str_`, also where a call passes it by name (unsafe fix)
 
 3 errors

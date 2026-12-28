@@ -96,7 +96,7 @@ def ttw__http_claims(username: str, chal: dict[str, str], path: str, response: s
 
 
 def ttw__http_uri(url: str) -> str:
-    place = url.partition("://")[2]
+    place = url.partition("://")[2].partition("#")[0]
     start = place.find("/")
     return place[start:] if start >= 0 else "/"
 """

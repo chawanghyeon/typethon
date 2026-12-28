@@ -22,9 +22,10 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import int_literal, is_none
 from typethon.syntax.new_nodes import constants_at
-from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
+from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments, typed_nth
 from typethon.typeck.distinct import read_as_base
 from typethon.typeck.method_calls import base_type, changed_in_place, receive
+from typethon.typeck.none_arguments import read_or_default
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import codec_number, handler_number
 
@@ -51,7 +52,8 @@ WRITTEN_MODE = help_only(
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
 NEWLINE_SHIFTS = {"\n": 32, "": 96}
-BUFFERS = (3, 4, 5)
+BUFFERS = (3, 4, 5, 12, 13, 14)
+OWN_STREAMS = (1, 7, 10)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
 ASKED = ("fileno", "isatty", "readable", "writable", "seekable", "$name", "$enter")
@@ -143,7 +145,7 @@ def open_text(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str) ->
     errors = error_handler(given.get("errors"))
     file, encoding, handler = given["file"], given.get("encoding"), constants_at([errors], e)
     if encoding is not None and not isinstance(encoding, ast.Constant):
-        open_as(cx, e, [file, encoding], Intrinsic.OPEN_ENCODED, [letter, *handler])
+        open_encoded(cx, e, [file, encoding, letter, *handler])
         return
     codec = codec_number(None if encoding is None or is_none(encoding) else encoding)
     if codec:
@@ -152,6 +154,17 @@ def open_text(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str) ->
         open_as(cx, e, [file], OPENS[mode], [])
     else:
         open_as(cx, e, [file], Intrinsic.OPEN_DECODING, [letter, *handler])
+
+
+def open_encoded(cx: FnCtxt, e: ast.Call, given: list[ast.expr]) -> None:
+    cx.arguments[e] = given
+    read_as_base(cx, given[:2])
+    for i in range(len(given)):
+        if i == 1:
+            read_or_default(cx, given, i, "utf-8", "`open`")
+        else:
+            typed_nth(cx, given, i, (INT if i else STR, Mode.READ), "`open`")
+    cx.calls[e] = Intrinsic.OPEN_ENCODED
 
 
 def open_letter(cx: FnCtxt, mode: ast.expr | None, newline: ast.expr | None, e: ast.Call) -> ast.expr:
@@ -242,7 +255,7 @@ def input_line(cx: FnCtxt, e: ast.Call) -> Type:
 
 def std_stream(cx: FnCtxt, e: ast.Call) -> Type:
     stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
-    if stream != 1 and not cx.module.executable:
+    if stream not in OWN_STREAMS and not cx.module.executable:
         out = "the `buffer` of a stream is out" if stream in BUFFERS else "`sys.stdin` and `sys.stderr` are out"
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"{out}: {OWNED_BY_PYTHON}")
     typed_arguments(cx, e, [(INT, Mode.READ)], "`sys` stream")
@@ -273,4 +286,8 @@ def file_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[
         changed_in_place(cx, f.value, file)
     more = name in with_argument and len(e.args) > len(methods[name][0])
     params, ret, cx.calls[e] = with_argument[name] if more else methods[name]
+    if len(e.args) == 1 and (name == "read" or (name == "readline" and file == BFILE)):
+        given = cx.arguments[e] = list(e.args)
+        read_or_default(cx, given, 0, -1, f"`{name}`")
+        return ret
     return read_args(cx, e, name, (params, ret))

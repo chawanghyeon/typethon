@@ -278,12 +278,12 @@ def into_Compare(b: BodyBuilder, e: ast.Compare, dest: Place) -> None:
         rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
         b.push(Assign(dest, rv, span_of(e)))
         return
-    left, *made = in_order(b, [e.left, e.comparators[0]], operand_of)
+    left, *made = in_order(b, [e.left, e.comparators[0]], operand_of, after=e.comparators[1:])
     previous = [(left, read_type(b, e.left))]
 
-    def link(op: ast.cmpop, part: ast.expr) -> Callable[[], None]:
+    def link(op: ast.cmpop, part: ast.expr, after: list[ast.expr]) -> Callable[[], None]:
         def run() -> None:
-            right = made.pop() if made else operand_of(b, part)
+            right = made.pop() if made else in_order(b, [part], operand_of, after=after)[0]
             name = IDENTITY.get(op_name(op), op_name(op))
             sides = (previous[0], (right, read_type(b, part)))
             compare_into(b, name, sides, dest, e)
@@ -291,7 +291,8 @@ def into_Compare(b: BodyBuilder, e: ast.Compare, dest: Place) -> None:
 
         return run
 
-    links = [link(op, part) for op, part in zip(e.ops, e.comparators, strict=True)]
+    given = enumerate(zip(e.ops, e.comparators, strict=True), 1)
+    links = [link(op, part, e.comparators[k:]) for k, (op, part) in given]
     short_circuit(b, links, dest, True, span_of(e))
 
 

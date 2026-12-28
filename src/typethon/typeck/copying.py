@@ -2,7 +2,19 @@ import ast
 from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix, replaced
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Fix,
+    error_at,
+    help_only,
+    import_fix,
+    inserted,
+    of_file,
+    replaced,
+    span_of,
+)
+from typethon.middle.function_names import INIT
 from typethon.middle.program import Intrinsic, Rewrite
 from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
@@ -24,11 +36,12 @@ from typethon.middle.types import (
     shares,
     show,
 )
-from typethon.syntax.astutil import source_text
-from typethon.syntax.expressions import takes_slice
+from typethon.syntax.astutil import operand_text, source_text
+from typethon.syntax.expressions import access_path, takes_slice
+from typethon.syntax.unconditional import owner_before
 from typethon.typeck.any_conversions import freeze
 from typethon.typeck.arguments import typed_arguments
-from typethon.typeck.lineage import lineage
+from typethon.typeck.lineage import lineage, made_by_library
 from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.state import FnCtxt
 
@@ -84,7 +97,7 @@ def freeze_slices(cx: FnCtxt, values: Iterable[ast.expr]) -> None:
 def require_owned_copy(cx: FnCtxt, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
     if is_copy(t) and not cx.current().type_args:
         text = source_text(value)
-        fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
+        fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, operand_text(value)),))
         raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
 
 
@@ -100,20 +113,51 @@ def copy_fix(call: ast.expr, hint: str) -> Fix:
     return Fix(f"use `{hint}`", Applicability.UNSAFE, (replaced(call, hint),), needs)
 
 
+def copied_text(e: ast.expr, t: Type) -> str:
+    text = copy_call(t, source_text(e))
+    return copy_call(t, operand_text(e)) if text.endswith(".copy()") else text
+
+
+def owner_first(cx: FnCtxt, e: ast.expr) -> Fix | None:
+    owner = access_path(e.func.value)[0] if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) else None
+    if not isinstance(owner, ast.Call) or owner in cx.lookups or cx.current().name == INIT:
+        return None
+    found = owner_before(cx.errors.text_at(e), e, owner)
+    if found is None:
+        return None
+    held, name, line = found
+    message = f"give it a name on the line before: `{line.strip()}`"
+    return Fix(
+        message, Applicability.SAFE, (of_file(inserted(held.lineno, line), span_of(e).file), replaced(owner, name))
+    )
+
+
 def copied_value(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
     finalized = runs_user_code(cx.funcs, cx.classes, t, ("__del__",))
     if finalized or uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t):
         return None
-    text = source_text(e)
-    apart = isinstance(e, ast.Await | ast.IfExp) and copy_call(t, text).startswith(text)
-    return copy_fix(e, copy_call(t, f"({text})" if apart else text))
+    return copy_fix(e, copied_text(e, t))
 
 
-def check_shallow_copy(call: ast.Call, f: ast.Attribute, t: Type) -> None:
-    fix = copy_fix(call, copy_call(t, source_text(f.value)))
+def outer_copy(call: ast.Call, f: ast.Attribute, t: Type) -> CompileError:
+    fix = copy_fix(call, copied_text(f.value, t))
+    return error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
+
+
+def require_own_items(cx: FnCtxt, call: ast.Call, f: ast.Attribute, t: Type) -> None:
+    if f.attr != "copy" or not isinstance(t, ClassT) or not made_by_library(cx, t.name):
+        return
+    if any(map(shared_items, cx.classes[t.name].fields.values())):
+        raise outer_copy(call, f, t)
+
+
+def check_shallow_copy(cx: FnCtxt, call: ast.Call, f: ast.Attribute, t: Type) -> None:
+    fix = copy_fix(call, copied_text(f.value, t))
     if t == STR:
         raise error_at(f, Code.INVALID_COPY, "a str has no `.copy()` in CPython", fix)
+    if isinstance(t, ClassT) and t.name in cx.classes and cx.classes[t.name].node.lineno < 1:
+        raise error_at(f, Code.INVALID_COPY, f"the {show(t)} of typethon has no `.copy()`", fix)
     if not isinstance(t, ListT | DictT | SetT):
         raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython", fix)
     if shared_items(t):
-        raise error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
+        raise outer_copy(call, f, t)

@@ -1,0 +1,14 @@
+error[unsupported-syntax]: the top level puts no state on the app in a program whose guard does more than start the server
+ --> run_state_before_a_command.py:7:1
+  |
+7 | app.state.visits = 0
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: move the line into the `lifespan` of the app
+
+error[unresolved-attribute]: `app.state.visits` is read, but never assigned
+  --> run_state_before_a_command.py:12:5
+   |
+12 |     request.app.state.visits += 1
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

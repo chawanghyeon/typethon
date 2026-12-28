@@ -7,22 +7,26 @@ from typethon.middle.program import Var
 from typethon.middle.types import EXCEPTION, GROUPS, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, OptT, hashable, show
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
-from typethon.typeck.conditions import narrow_after
+from typethon.typeck.conditions import common
 from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_groups import known_exception, misshapen_group
 from typethon.typeck.exception_values import caught_object, kept_cause, message_types, not_a_message
 from typethon.typeck.expressions import expr
-from typethon.typeck.narrowing import kill_assigned
+from typethon.typeck.narrowing import kill_assigned, left_by, narrow
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_steps import classes_outside
-from typethon.typeck.state import FnCtxt, Narrowed
+from typethon.typeck.state import Ending, FnCtxt, Narrowed
 from typethon.typeck.variables import check_name, named_variable
 from typethon.validate.raised_names import caught, raised
 
 
 def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
     kill_assigned(cx, s.body)
+    last = s.finalbody or s.orelse
+    ending = Ending(last, len(cx.exits) if last and s in cx.lowered.scopes else -1)
+    cx.endings.append(ending)
     end = block(cx, s.body)
+    cx.endings.pop()
     ends: list[Narrowed | None] = []
     for handler in s.handlers:
         cx.catches[handler] = tuple(caught(handler, classes_outside(cx, handler)))
@@ -35,9 +39,17 @@ def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
         ends.append(block(cx, handler.body))
         cx.handling -= 1
         reject_shared_note(cx, handler)
-    done = narrowed_block(cx, s.orelse, end or {})
+    last_end = narrowed_block(cx, s.finalbody, {})
+    done = after_ending(cx, s.orelse, end or {}, [] if s.finalbody else ending.states)
     ends.append(None if end is None else done)
-    narrow_after(cx, ends)
+    reached = [end for end in ends if end is not None]
+    if reached and last_end is not None:
+        narrow(cx, left_by(cx, s.finalbody, common(reached)) | last_end)
+
+
+def after_ending(cx: FnCtxt, body: list[ast.stmt], end: Narrowed, left: list[Narrowed]) -> Narrowed | None:
+    done = narrowed_block(cx, body, common([end, *left]))
+    return done if done is None or not left else left_by(cx, body, end) | done
 
 
 def reject_shared_note(cx: FnCtxt, handler: ast.ExceptHandler) -> None:

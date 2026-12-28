@@ -1,0 +1,36 @@
+error[missing-annotation]: function `Shape.area` needs a return annotation
+ --> base_result_from_overrides.py:2:5
+  |
+2 |     def area(self):
+  |     ^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: function `Shape.doubled` needs a return annotation
+ --> base_result_from_overrides.py:5:5
+  |
+5 |     def doubled(self):
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: function `Square.area` needs a return annotation
+  --> base_result_from_overrides.py:16:5
+   |
+16 |     def area(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: function `Circle.area` needs a return annotation
+  --> base_result_from_overrides.py:24:5
+   |
+24 |     def area(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> float` (safe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> base_result_from_overrides.py:36:11
+   |
+36 |     print(sum(shape.area() for shape in shapes))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+5 errors

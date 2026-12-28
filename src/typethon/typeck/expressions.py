@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.key_calls import defaulted_get
+from typethon.middle.near_names import written_names
 from typethon.middle.program import FunctionValue, Rewrite
 from typethon.middle.types import (
     BOOL,
@@ -67,9 +68,9 @@ from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
 from typethon.typeck.callee import infer_Call
 from typethon.typeck.conditions import each_branch, narrowing, union_truth
-from typethon.typeck.constant_tests import without_truth
-from typethon.typeck.copying import copied_value
-from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, widened
+from typethon.typeck.constant_tests import stands_as_test, without_truth
+from typethon.typeck.copying import copied_value, owner_first
+from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, takes_whole, widened
 from typethon.typeck.displays import (
     infer_Dict,
     infer_DictComp,
@@ -90,10 +91,10 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.mixins import stub_fix
-from typethon.typeck.narrowing import kill_assigned, kill_paths, narrow, path_key
+from typethon.typeck.narrowing import end_picked, kill_assigned, kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
-from typethon.typeck.open_steps import leads_open, refuse_kept, refuse_one_open
+from typethon.typeck.open_steps import refuse_kept, refuse_one_open, tell_choices
 from typethon.typeck.open_types import PARTIALS, asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
@@ -129,7 +130,7 @@ def lent_moved(cx: FnCtxt, e: ast.expr, t: Type) -> CompileError:
     else:
         message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, "
         message += "so it cannot be moved"
-    fix = copied_value(cx, e, t) or help_only("bind it to a new name and read it")
+    fix = owner_first(cx, e) or copied_value(cx, e, t) or help_only("bind it to a new name and read it")
     return error_at(e, Code.MOVE_OUT_OF_BORROW, message, fix)
 
 
@@ -143,18 +144,36 @@ def always_answered(cx: FnCtxt, test: ast.expr, t: Type) -> Fix:
     return fix or help_only("remove the test, or compare the value")
 
 
+def false_member(cx: FnCtxt, t: Type | None) -> str | None:
+    enum = cx.enums[t.name] if isinstance(t, EnumT) else None
+    if t is None or enum is None or not enum.mixin:
+        return None
+    held = zip(enum.members, enum.values, strict=True)
+    return next((f"{show(t)}.{name}" for name, value in held if not value), None)
+
+
+def compared_with_false(cx: FnCtxt, test: ast.expr, t: Type) -> Fix | None:
+    operand = source_text(test) if isinstance(test, ATOMS) else f"({source_text(test)})"
+    member = false_member(cx, present(t))
+    if member is not None:
+        tested = f"{operand} not in (None, {member})" if isinstance(t, OptT) else f"{operand} != {member}"
+        kind, message = Applicability.SAFE, f"compare it with what is false: `{tested}`"
+    elif isinstance(t, OptT):
+        tested = f"{operand} is not None"
+        kind, message = Applicability.UNSAFE, f"test for None: `{tested}`"
+    else:
+        return member_help(t)
+    unnamed = member is not None and not written_names(cx.errors, test, [member.partition(".")[0]])
+    apart = unnamed or isinstance(present(t), UnionT) or not stands_as_test(cx, test)
+    return help_only(message) if apart else Fix(message, kind, (replaced(test, tested),))
+
+
 def condition_error(cx: FnCtxt, test: ast.expr, t: Type) -> CompileError:
-    text = source_text(test)
+    if isinstance(t, OptT | UnionT) or false_member(cx, t) is not None:
+        message = f"typethon does not test whether {show(t)} is true"
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, message, compared_with_false(cx, test, t))
     always = "false" if t == NONE else "true"
     message = f"a condition must be a value that can be false, and every {show(t)} is {always}"
-    untested = f"typethon does not test whether {show(t)} is true"
-    if isinstance(t, OptT):
-        operand = text if isinstance(test, ATOMS) else f"({text})"
-        tested = f"{operand} is not None"
-        fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, fix)
-    if isinstance(t, UnionT):
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, member_help(t))
     return error_at(test, Code.IMPLICIT_TRUTHINESS, message, always_answered(cx, test, t))
 
 
@@ -229,10 +248,12 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         return given_to_lost(cx, e, use)
     if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
         kill_paths(cx, {path_key(cx, e)}, set())
+        cx.refilled.add(e)
     if use is Mode.READ and isinstance(e, VIEWED):
         cx.viewable.add(e)
     note_shown(cx, e, use)
     t = absent_as(cx, e, infer(cx, e, cx.declared.get(e) if expected is None else expected, use), expected, use)
+    end_picked(cx, e)
     if cx.errors.found and has_error(t):
         raise CompileError()
     if isinstance(t, IterT) and e not in cx.pinned and t.item != LOST:
@@ -266,7 +287,9 @@ def absent_as(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
     cx.absent.discard(e)
     lent = use is Mode.OWN and not immutable(t) and kept_by_owner(cx, e)
     fits = expected == NONE or (isinstance(expected, OptT) and (expected != t or lent))
-    if expected is None or not fits or use is Mode.INOUT or not isinstance(t, OptT) or not holds_none(cx, e, {}):
+    if expected is None or not fits or use is Mode.INOUT or not isinstance(t, OptT) or takes_whole(t, expected):
+        return t
+    if not holds_none(cx, e, {}):
         return t
     cx.absent.add(e)
     return expected
@@ -406,8 +429,7 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
 
 
 def type_of_branches(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
-    if isinstance(e.test, ast.NamedExpr) and expected is not None and leads_open(cx, e.test.value) is not None:
-        cx.hints[e.test] = expected if isinstance(expected, OptT) else OptT(expected)
+    tell_choices(cx, e, expected)
     condition(cx, e.test)
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:

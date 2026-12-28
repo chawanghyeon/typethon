@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> numbers_through_a_table.py:1:11
+  |
+1 | def shown(value) -> str:
+  |           ^^^^^
+  = help: write the type its body reads it as: `: int | float` (unsafe fix)
+
+error[missing-annotation]: parameter `left` needs a type annotation
+ --> numbers_through_a_table.py:5:12
+  |
+5 | def joined(left, right: str) -> str:
+  |            ^^^^
+  = help: write the type its body reads it as: `: int | str` (unsafe fix)
+
+2 errors

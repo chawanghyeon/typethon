@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `day` needs a type annotation
+ --> inferred_type_named_like_a_function.py:8:13
+  |
+8 | def weekday(day=None) -> str:
+  |             ^^^
+  = help: rename the program's own `date`, then write the type its calls pass with the `date` of `datetime`
+
+1 error

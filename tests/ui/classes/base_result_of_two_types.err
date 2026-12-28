@@ -1,0 +1,22 @@
+error[missing-annotation]: function `Reader.read` needs a return annotation
+ --> base_result_of_two_types.py:2:5
+  |
+2 |     def read(self):
+  |     ^^^^^^^^^^^^^^^
+  = help: write the type it returns, one that the result of each override fits
+
+error[missing-annotation]: function `TextReader.read` needs a return annotation
+ --> base_result_of_two_types.py:7:5
+  |
+7 |     def read(self):
+  |     ^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `CountReader.read` needs a return annotation
+  --> base_result_of_two_types.py:12:5
+   |
+12 |     def read(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+3 errors

@@ -68,7 +68,7 @@ def a2b_base64(data: str | bytes, /, *, strict_mode: bool = False) -> bytes:
 
 
 def crc32(data: bytes, crc: int = 0, /) -> int:
-    return ttw__native_fs_zlib_crc32(data, crc)
+    return ttw__native_fs_zlib_crc32(data, crc & 0xFFFFFFFF)
 
 
 def crc_hqx(data: bytes, crc: int, /) -> int:

@@ -201,7 +201,8 @@ class HttpxResponse:
 
     @property
     def encoding(self) -> str:
-        charset = ttw__http_charset(self.headers.get("content-type")).lower()
+        kind = self.headers.ttw__get_or("content-type", "")
+        charset = ttw__HttpxMessage(ttw__held=[("Content-Type", kind)]).ttw__charset() or ""
         if $undecoded:
             return "utf-8"
         return charset
@@ -223,7 +224,7 @@ class HttpxResponse:
 
     @property
     def is_redirect(self) -> bool:
-        return self.has_redirect_location and self.status_code != 304
+        return 300 <= self.status_code < 400
 
     @property
     def is_client_error(self) -> bool:
@@ -423,16 +424,23 @@ def ttw__httpx_page(url: str, params: Any | None) -> str:
     return page.partition("?")[0] + mark + fragment
 
 
+def ttw__httpx_quoted(text: str) -> str:
+    doubled = text.replace("\\", "\\\\")
+    return "".join([f"%{ord(c):02X}" if c < " " and c != "\x1b" else c for c in doubled])
+
+
 def ttw__httpx_form(data: Any | None, files: list[HttpPart] | None) -> tuple[bytes, str]:
     if files is None or len(files) == 0:
         return b"", ""
     parts: list[HttpPart] = []
     for part in files:
-        file, kind = part.file or "upload", part.kind
+        file, kind = "upload" if part.file == "\1" else part.file or "\0", part.kind
         if kind == "" and file != "\0":
             kind = ttw__httpx_type(file) or "application/octet-stream"
-        parts.append(HttpPart(part.name.replace("\\", "\\\\"), file.replace("\\", "\\\\"), part.content, $kind))
-    return ttw__http_multipart(ttw__http_json_pairs(data), parts)
+        shown = file if file == "\0" else ttw__httpx_quoted(file)
+        parts.append(HttpPart(ttw__httpx_quoted(part.name), shown, part.content, $kind))
+    fields = [(ttw__httpx_quoted(name), value) for name, value in ttw__http_json_pairs(data)]
+    return ttw__http_multipart(fields, parts)
 
 
 def ttw__httpx_through(client: int, url: str, proxy: str, trusted: bool) -> None:
@@ -827,7 +835,7 @@ def exception_classes() -> str:
 
 def source(edition: Edition, asynchronous: bool, checked: bool, adds_types: bool) -> str:
     parts = [
-        "import mimetypes\n",
+        "import mimetypes\nfrom http.client import HTTPMessage as ttw__HttpxMessage\n",
         headers_class(),
         session_headers_class(HTTPX_HEADERS),
         cookies_class(HTTPX_COOKIES),

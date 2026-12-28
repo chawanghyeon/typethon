@@ -2,9 +2,10 @@ import ast
 import zlib
 from collections.abc import Iterable
 
-from typethon.codegen.c_names import c_function, ctype, mangle, printed_name
+from typethon.codegen.c_names import c_function, ctype, mangle, printed_name, table_name
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.vtables import boxed_classes
+from typethon.codegen.structs import is_boxed
+from typethon.codegen.vtables import boxed_as
 from typethon.diagnostics.errors import UsageError
 from typethon.libraries.dataclasses.values import FieldTrees, class_text
 from typethon.libraries.json.crossing import Model, ModelField, crossing
@@ -13,7 +14,6 @@ from typethon.libraries.json.support import known_models
 from typethon.libraries.json.trees import ITEM, KEY, MADE, TREE, VALUE, text_tree
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.program import Func, Program
-from typethon.middle.special import ancestry
 from typethon.middle.types import (
     FLOAT,
     INT,
@@ -45,6 +45,14 @@ PROPERTY = "property"
 
 def exact_name(t: Type) -> str:
     return f"{printed_name(t)}{refined(t)}"
+
+
+def lent_copy(made: str) -> str:
+    return f"tt_lent_copy(&{made}, sizeof {made})"
+
+
+def pointer_to(made: str, at: str) -> str:
+    return f"&{made}" if made == at else lent_copy(made)
 
 
 def takes_text(t: Type) -> bool:
@@ -163,7 +171,7 @@ class AttributeTrees(FieldTrees):
 
     def boxed(self, t: DynT) -> str:
         numbers = self.prog.class_ranges()
-        inside = [ClassT(c) for c in boxed_classes(self.prog) if t.name in ancestry(self.prog.classes, c)]
+        inside = [ClassT(c) for c in boxed_as(self.prog, t.name)]
         cases = " ".join(
             f"case {numbers[c.name][0]}: made = {self.maker(c)}(({ctype(c)} *)v->data, objects); break;" for c in inside
         )
@@ -173,7 +181,7 @@ class AttributeTrees(FieldTrees):
         if JSONV in self.wanted:
             return f"*objects = true; {self.whole(t)}"
         names = [w.name for w in self.wanted if isinstance(w, ClassT)]
-        base = next((c for c in self.prog.chain(t.name) if c in names and self.stands_for(t.name, c)), None)
+        base = next((c for c in self.prog.chain(t.name) if c in names and self.base_parts(t.name, c, "v->")), None)
         if base is not None:
             return self.lend(t, ClassT(base))
         if is_url(t) and any(map(is_url, self.wanted)):
@@ -183,18 +191,60 @@ class AttributeTrees(FieldTrees):
         refused = f"{TREE} made = tt_lent_tree(v, {c_string(f'{t.name} object')[0]});"
         return self.attributes(t, models) if models else refused
 
-    def stands_for(self, name: str, base: str) -> bool:
+    def seen_as(self, kind: Type, held: Type, at: str) -> str | None:
+        numbered = isinstance(held, EnumT) or isinstance(kind, EnumT)
+        if held == kind or (ctype(held) == ctype(kind) and not numbered):
+            return at
+        if isinstance(kind, OptT):
+            return self.seen_as_optional(kind, held, at)
+        if isinstance(kind, UnionT) and held in kind.members:
+            i = kind.members.index(held)
+            return f"({ctype(kind)}){{{i}, .m{i} = {at}}}"
+        if kind == INT and isinstance(held, EnumT) and self.prog.enums[held.name].mixin == "int":
+            return f"tt_evalue_{printed_name(held)}({at})"
+        return self.seen_as_base(kind, held, at) if isinstance(held, ClassT) else None
+
+    def seen_as_base(self, kind: Type, held: ClassT, at: str) -> str | None:
+        if not isinstance(kind, ClassT | DynT) or kind.name not in self.prog.chain(held.name):
+            return None
+        parts = self.base_parts(held.name, kind.name, f"{at}.")
+        if parts is None:
+            return None
+        made = f"({ctype(ClassT(kind.name))}){{{parts}}}"
+        return (
+            made
+            if isinstance(kind, ClassT)
+            else f"({ctype(kind)}){{{table_name(kind.name, kind.name)}(), {lent_copy(made)}}}"
+        )
+
+    def seen_as_optional(self, kind: OptT, held: Type, at: str) -> str | None:
+        boxes, whole = self.prog.boxed(), ctype(kind)
+        boxed = is_boxed(kind, boxes)
+        if isinstance(held, OptT):
+            inside = f"(*{at}.val)" if is_boxed(held, boxes) else f"{at}.val"
+            made = self.seen_as(kind.inner, held.inner, inside)
+            made = made if made is None or not boxed else pointer_to(made, inside)
+            return None if made is None else f"({at}.has ? ({whole}){{true, {made}}} : ({whole}){{0}})"
+        made = self.seen_as(kind.inner, held, at)
+        if made is None:
+            return None
+        return f"({whole}){{true, {pointer_to(made, at) if boxed else made}}}"
+
+    def base_parts(self, name: str, base: str, at: str) -> str | None:
         fields, held = self.prog.classes[base].fields, self.prog.classes[name].fields
-        return all(f in held and ctype(held[f]) == ctype(kind) for f, kind in fields.items())
+        parts = {f: self.seen_as(kind, held[f], f"{at}f_{f}") if f in held else None for f, kind in fields.items()}
+        if None in parts.values():
+            return None
+        return ", ".join(f".f_{f} = {part}" for f, part in parts.items()) or "0"
 
     def lend(self, t: ClassT, base: ClassT) -> str:
         self.lent[base.name] = None
         name = c_string(lent_name(base.name))[0]
         if t == base:
             return f"{TREE} made = tt_lent_tree(v, {name});"
-        copied = ", ".join(f".f_{f} = v->f_{f}" for f in self.prog.classes[base.name].fields)
         return (
-            f"{ctype(base)} *base = tt_alloc(sizeof *base); *base = ({ctype(base)}){{{copied or '0'}}}; "
+            f"{ctype(base)} *base = tt_alloc(sizeof *base); "
+            f"*base = ({ctype(base)}){{{self.base_parts(t.name, base.name, 'v->')}}}; "
             f"tt_lend(base, tt_free); {TREE} made = tt_lent_tree(base, {name});"
         )
 

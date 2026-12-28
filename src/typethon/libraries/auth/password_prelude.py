@@ -125,8 +125,9 @@ def ttw__argon_field(text: str, name: str) -> tuple[bool, int]:
 
 
 def ttw__argon_version(parts: list[str]) -> tuple[bool, int]:
-    if len(parts) > 3 and parts[2].startswith("v="):
-        return ttw__argon_field(parts[2], "v")
+    if len(parts) > 2 and parts[2].startswith("v="):
+        found, version = ttw__argon_field(parts[2], "v")
+        return (found and len(parts) > 3, version)
     return (len(parts) > 2, 16)
 
 
@@ -338,6 +339,8 @@ class CryptContext:
     def verify(self, secret: str, hash: str) -> bool:
         if not ttw__bcrypt_known(hash):
             raise ValueError("hash could not be identified")
+        if hash[6:7] != "$" or not hash[4:6].isdigit():
+            raise ValueError("malformed bcrypt hash (malformed cost field)")
         self.ttw__check_secret(secret)
         return ttw__bcrypt_check(secret.encode("utf-8"), hash)
 

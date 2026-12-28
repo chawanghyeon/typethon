@@ -127,6 +127,9 @@ static int tt_str_cmp(tt_str *a, tt_str *b) {
 static int tt_utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
 static bool tt_is_space(uint32_t c);
+static int tt_decimal(uint32_t c);
+
+static int tt_decimal(uint32_t c);
 
 static int64_t tt_str_len(tt_str *s) {
     tt_check_count(s);

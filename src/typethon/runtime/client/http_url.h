@@ -19,7 +19,7 @@ enum {
 enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS, TT_NS_URLLIB, TT_NS_HTTPX2 };
 
 typedef struct {
-    char *scheme, *host, *target, *userinfo;
+    char *scheme, *host, *target, *userinfo, *fragment;
     int port;
     bool secure;
 } tt_net_url;
@@ -29,6 +29,7 @@ static void tt_net_url_clear(tt_net_url *u) {
     tt_free(u->host);
     tt_free(u->target);
     tt_free(u->userinfo);
+    tt_free(u->fragment);
     memset(u, 0, sizeof *u);
 }
 
@@ -88,18 +89,32 @@ static int tt_net_unprintable(const char *s, int64_t at, char *why, size_t room)
     return TT_NE_URL;
 }
 
-static void tt_net_target(tt_net_buf *out, const char *p, int64_t n, int style) {
-    static const char *const sets[][2] = {
-        [TT_NS_PLAIN] = {"", ""},
-        [TT_NS_HTTPX] = {"\"<>`{}", "\"<>"},
-        [TT_NS_REQUESTS] = {"\"<>[\\]^`{|}", "\"<>[\\]^`{|}"},
-        [TT_NS_URLLIB] = {"", ""},
-        [TT_NS_HTTPX2] = {"\"<>`{}", "\"<>"},
+enum { TT_NQ_PATH, TT_NQ_QUERY, TT_NQ_FRAGMENT, TT_NQ_LOGIN };
+
+static void tt_net_part(tt_net_buf *out, const char *p, int64_t n, int style, int part) {
+    static const char *const sets[][4] = {
+        [TT_NS_PLAIN] = {"", "", "", ""},
+        [TT_NS_HTTPX] = {"\"<>`{}", "\"<>", "\"<>`", "\"#<>?`{}/;=@[\\]^|"},
+        [TT_NS_REQUESTS] = {"\"<>[\\]^`{|}", "\"<>[\\]^`{|}", "\"#<>[\\]^`{|}", "\"#<>@[\\]^`{|}"},
+        [TT_NS_URLLIB] = {"", "", "", ""},
+        [TT_NS_HTTPX2] = {"\"<>`{}", "\"<>", "\"<>`", "\"#<>?`{}/;=@[\\]^|"},
     };
+    tt_net_quote(out, p, n, sets[style][part]);
+}
+
+static void tt_net_target(tt_net_buf *out, const char *p, int64_t n, int style) {
     const char *query = n > 0 ? memchr(p, '?', (size_t)n) : NULL;
     int64_t path = query != NULL ? query - p : n;
-    tt_net_quote(out, p, path, sets[style][0]);
-    tt_net_quote(out, p + path, n - path, sets[style][1]);
+    tt_net_part(out, p, path, style, TT_NQ_PATH);
+    tt_net_part(out, p + path, n - path, style, TT_NQ_QUERY);
+}
+
+static char *tt_net_fragment(const char *p, int64_t n, int style) {
+    if (n < 2) return NULL;
+    tt_net_buf out = {NULL, 0, 0};
+    tt_net_put(&out, "#", 1);
+    tt_net_part(&out, p + 1, n - 1, style, TT_NQ_FRAGMENT);
+    return tt_net_take_text(&out);
 }
 
 static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, size_t room, int style) {
@@ -129,6 +144,7 @@ static int tt_net_url_parse(const char *s, int64_t n, tt_net_url *u, char *why, 
     if (stop == end || s[stop] == '?') tt_net_put(&target, "/", 1);
     tt_net_target(&target, s + stop, end - stop, style);
     u->target = tt_net_take_text(&target);
+    u->fragment = tt_net_fragment(s + end, n - end, style);
     return kind;
 }
 
@@ -148,7 +164,17 @@ static void tt_net_origin(const tt_net_url *u, tt_net_buf *out) {
     tt_net_hostport(u, out);
 }
 
-static void tt_net_dots(tt_net_buf *path) {
+static void tt_net_place(const tt_net_url *u, tt_net_buf *out, int style) {
+    tt_net_put_text(out, u->scheme);
+    tt_net_put(out, "://", 3);
+    if (u->userinfo != NULL && u->userinfo[0] != 0) {
+        tt_net_part(out, u->userinfo, (int64_t)strlen(u->userinfo), style, TT_NQ_LOGIN);
+        tt_net_put(out, "@", 1);
+    }
+    tt_net_hostport(u, out);
+}
+
+static void tt_net_dots(tt_net_buf *path, bool joined) {
     tt_net_buf out = {NULL, 0, 0};
     int64_t i = 0, tail = path->len;
     for (int64_t k = 0; k < path->len; k++) {
@@ -168,7 +194,8 @@ static void tt_net_dots(tt_net_buf *path) {
             while (out.len > 0 && out.ptr[out.len - 1] != '/') out.len--;
             if (out.len > 0) out.len--;
         }
-        if (!dot && !up) tt_net_put(&out, path->ptr + i, end - i);
+        bool dropped = joined && size == 0 && end < tail;
+        if (!dot && !up && !dropped) tt_net_put(&out, path->ptr + i, end - i);
         if ((dot || up) && end == tail) tt_net_put(&out, "/", 1);
         i = end;
     }
@@ -177,11 +204,10 @@ static void tt_net_dots(tt_net_buf *path) {
     *path = out;
 }
 
-static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n) {
+static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n, int style) {
     tt_net_buf out = {NULL, 0, 0};
-    const char *colon = memchr(loc, ':', (size_t)n);
-    const char *slash = memchr(loc, '/', (size_t)n);
-    if (colon != NULL && colon + 2 < loc + n && colon[1] == '/' && (slash == NULL || slash > colon)) {
+    int64_t lead = (int64_t)strcspn(loc, ":/?#");
+    if (lead + 2 < n && loc[lead] == ':' && loc[lead + 1] == '/') {
         tt_net_put(&out, loc, n);
         return tt_net_take_text(&out);
     }
@@ -191,31 +217,16 @@ static char *tt_net_locate(const tt_net_url *base, const char *loc, int64_t n) {
         tt_net_put(&out, loc, n);
         return tt_net_take_text(&out);
     }
-    tt_net_origin(base, &out);
-    if (n > 0 && loc[0] == '/') {
-        tt_net_put(&out, loc, n);
-    } else if (n > 0 && loc[0] == '?') {
-        const char *query = strchr(base->target, '?');
-        tt_net_put(&out, base->target, query ? query - base->target : (int64_t)strlen(base->target));
-        tt_net_put(&out, loc, n);
-    } else {
-        int64_t size = (int64_t)strcspn(base->target, "?");
-        while (loc[0] != '#' && size > 0 && base->target[size - 1] != '/') size--;
-        tt_net_put(&out, base->target, loc[0] == '#' ? (int64_t)strlen(base->target) : size);
-        tt_net_put(&out, loc, n);
-    }
-    int64_t from = (int64_t)strlen(base->scheme) + 3;
-    tt_net_buf rest = {NULL, 0, 0};
-    tt_net_put(&rest, out.ptr + from, out.len - from);
-    int64_t path = 0;
-    while (path < rest.len && rest.ptr[path] != '/') path++;
-    tt_net_buf tail = {NULL, 0, 0};
-    tt_net_put(&tail, rest.ptr + path, rest.len - path);
-    tt_net_dots(&tail);
-    out.len = from + path;
-    tt_net_put(&out, tail.ptr, tail.len);
-    tt_net_clear(&rest);
-    tt_net_clear(&tail);
+    tt_net_place(base, &out, style);
+    bool rooted = loc[0] == '/', beside = loc[0] == '?' || loc[0] == '#';
+    int64_t size = (int64_t)strcspn(base->target, loc[0] == '#' ? "" : "?");
+    while (!beside && size > 0 && base->target[size - 1] != '/') size--;
+    tt_net_buf path = {NULL, 0, 0};
+    if (!rooted) tt_net_put(&path, base->target, size);
+    tt_net_put(&path, loc, n);
+    if (!beside) tt_net_dots(&path, !rooted);
+    tt_net_put(&out, path.ptr, path.len);
+    tt_net_clear(&path);
     return tt_net_take_text(&out);
 }
 
@@ -226,5 +237,10 @@ static bool tt_net_alike(const char *a, const char *b) {
 static char *tt_net_twin(const char *text) { return text != NULL ? tt_net_dup_text(text) : NULL; }
 
 static void tt_net_url_copy(tt_net_url *to, const tt_net_url *u) {
-    *to = (tt_net_url){tt_net_twin(u->scheme), tt_net_twin(u->host), tt_net_twin(u->target), tt_net_twin(u->userinfo), u->port, u->secure};
+    *to = (tt_net_url){.port = u->port, .secure = u->secure};
+    to->scheme = tt_net_twin(u->scheme);
+    to->host = tt_net_twin(u->host);
+    to->target = tt_net_twin(u->target);
+    to->userinfo = tt_net_twin(u->userinfo);
+    to->fragment = tt_net_twin(u->fragment);
 }

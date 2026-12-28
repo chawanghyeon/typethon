@@ -1,0 +1,15 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/items/pen"},
+  {"method": "POST", "path": "/items", "json": {"name": "pen", "price": 2.5}},
+  {"method": "POST", "path": "/items", "json": {"price": "x"}},
+  {"method": "POST", "path": "/count/pen"},
+  {"method": "POST", "path": "/count/pen"},
+  {"method": "POST", "path": "/count/first"},
+  {"method": "GET", "path": "/counts"},
+  {"method": "GET", "path": "/limited"},
+  {"method": "GET", "path": "/limited?n=11"},
+  {"method": "GET", "path": "/", "headers": {"Origin": "https://shop.example"}},
+  {"method": "GET", "path": "/health"},
+  {"method": "PUT", "path": "/health"}
+]

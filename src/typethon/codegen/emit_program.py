@@ -27,7 +27,7 @@ from typethon.codegen.structs import is_boxed, struct_def, struct_order
 from typethon.codegen.tuples import tuple_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.unions import union_functions
-from typethon.codegen.values import drop
+from typethon.codegen.values import drop, zero
 from typethon.codegen.vtables import vtable_functions, vtable_types
 from typethon.middle.callables import called_future
 from typethon.middle.exceptions import ancestors
@@ -60,6 +60,7 @@ from typethon.mir.body import (
     Body,
     Call,
     Catch,
+    LocalDecl,
 )
 
 MAIN = """int main(PARAMETERS) {
@@ -88,14 +89,22 @@ def run_main(prog: Program, libraries: Libraries) -> str:
 
 
 def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
-    served = libraries.entry(prog)
-    if served is not None:
+    served = libraries.entry(prog) or []
+    if served and not prog.guarded:
         return served
     derived = {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, DerivedFn)}
     first = [call for name, call in libraries.main_calls.items() if name in derived]
     main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
     listens = ["tt_interrupts_on();"] if prog.interruptible else []
-    return [main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries)]))]
+    return [*served, main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries)]))]
+
+
+def ended(prog: Program, value: LocalDecl) -> str:
+    place = value_name(value.name)
+    if value.text not in prog.emptied:
+        return drop(value.ty, "&" + place)
+    taken = f"{ctype(value.ty)} last = {place}; {place} = {zero(value.ty)};"
+    return f"{{ {taken} {drop(value.ty, '&last')} }}"
 
 
 def module_values(prog: Program, bodies: list[Body]) -> list[str]:
@@ -106,7 +115,8 @@ def module_values(prog: Program, bodies: list[Body]) -> list[str]:
     every = [(body.name, d) for body in built for d in body.locals if d.kind is Kind.GLOBAL]
     held = [d for name, d in every if name not in given or d.name in given[name]]
     statics = [f"static {ctype(d.ty)} {value_name(d.name)};" for d in held]
-    released = " ".join(drop(d.ty, "&" + value_name(d.name)) for d in reversed(held) if d.owns_heap)
+    last_first = sorted(reversed(held), key=lambda d: prog.ending.get(d.text, 0))
+    released = " ".join(ended(prog, d) for d in last_first if d.owns_heap)
     return [*statics, f"static void tt_drop_values(void) {{ {released} }}"]
 
 
@@ -236,8 +246,8 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     helpers += [list_functions(t, equal, lesser) for t in lists]
     helpers += [
         vtable_functions(prog, named),
-        *map(dict_functions, dicts),
-        *map(set_functions, sets),
+        *(dict_functions(t, equal) for t in dicts),
+        *(set_functions(t, equal) for t in sets),
         shared_functions() if sets else [],
     ]
     boxed = prog.boxed()
@@ -256,7 +266,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     helpers += [raised_apart(t, functions_of(prog, t)) for t in found.apart]
     helpers += [enum_functions(e, prog.class_names.get(e.name, e.name)) for e in prog.enums.values()]
     wrapped = class_equality(prog)
-    helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
+    helpers += [equality_functions(t, prog, wrapped, equal) for t in [*values, *lists, *frozens]]
     literals = Literals(prog.renames)
     emitters = [emitter(prog, body, literals, libraries) for body in bodies]
     held = glue or Glue([], {}, {})

@@ -69,7 +69,7 @@ def next_number() -> int:
 
 
 class Element:
-    def __init__(self, tag: str, attrib: dict[str, str] | None = None, **extra: str) -> None:
+    def __init__(self, tag: str, /, attrib: dict[str, str] | None = None, **extra: str) -> None:
         given: dict[str, str] = {}
         if attrib is not None:
             for key in attrib:
@@ -331,7 +331,9 @@ def take_step(root: Element, step: Step, spots: inout[Spots]) -> None:
         keep_where(root, spots, lambda element: meets(element, step))
 
 
-def SubElement(parent: inout[Element], tag: str, attrib: dict[str, str] | None = None, **extra: str) -> borrow[Element]:
+def SubElement(
+    parent: inout[Element], tag: str, /, attrib: dict[str, str] | None = None, **extra: str
+) -> borrow[Element]:
     made = Element(tag, attrib)
     for key in extra:
         made.attrib[key] = extra[key]

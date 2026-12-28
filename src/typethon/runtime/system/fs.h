@@ -776,6 +776,7 @@ static void tt_fs_rmtree(tt_str *path, bool ignore, bool whole, bool skips, bool
     bool link = false;
     tt_fs_removal r = {.ignore = ignore, .whole = whole, .skips = skips, .mend = mend};
     int err = tt_fs_no_tree(c, &link);
+    if (mend && err == ENOENT) ignore = true;
     if (!err) err = tt_fs_remove_at(AT_FDCWD, &(tt_fs_spot){NULL, c}, &r);
     else if (link && !ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
     else if (!ignore) tt_fs_note(&r.bad, c, err);
@@ -797,42 +798,14 @@ static tt_str tt_fs_random_name(int64_t k, int line) {
     return tt_str_new(name, k);
 }
 
-#define TT_FS_REDIRECTS 32
-static TT_THREAD tt_text *tt_fs_redirected[TT_FS_REDIRECTS];
-static TT_THREAD int tt_fs_redirects;
-
-static void tt_fs_redirect_begin(int line) {
-    if (tt_fs_redirects == TT_FS_REDIRECTS) {
-        tt_raise(TT_RECURSION_ERROR, "redirect_stdout is nested too deeply", line);
-        return;
-    }
-    tt_text *into = tt_alloc(sizeof(tt_text));
-    *into = (tt_text){0};
-    tt_fs_redirected[tt_fs_redirects++] = tt_capture(into);
-}
-
-static tt_str tt_fs_redirect_taken(int line) {
-    tt_text printed = *tt_out_into;
-    *tt_out_into = (tt_text){0};
-    return tt_outside_text(&printed, line);
-}
-
-static tt_str tt_fs_redirect_end(int line) {
-    tt_text *into = tt_out_into;
-    tt_out_into = tt_fs_redirected[--tt_fs_redirects];
-    tt_str r = tt_outside_text(into, line);
-    tt_free(into);
-    return r;
-}
-
-static int64_t tt_fs_float_bits(double x, int64_t size, int line) {
+static int64_t tt_fs_float_bits(double x, int64_t size, bool checked, int line) {
     if (size == 8) {
         int64_t bits;
         memcpy(&bits, &x, sizeof bits);
         return bits;
     }
     float single = (float)x;
-    if (isinf(single) && !isinf(x)) {
+    if (checked && isinf(single) && !isinf(x)) {
         tt_raise(TT_OVERFLOW_ERROR, "float too large to pack with f format", line);
         return 0;
     }

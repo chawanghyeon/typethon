@@ -1,6 +1,7 @@
 import ast
 import builtins
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from typethon.diagnostics.errors import (
@@ -10,19 +11,22 @@ from typethon.diagnostics.errors import (
     Span,
     help_only,
     inserted,
+    replaced,
     restore,
     source_lines,
     span_of,
     written_after,
 )
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.program import Func
 from typethon.middle.types import NONE, immutable, show
-from typethon.syntax.annotation_parts import name_of
+from typethon.syntax.annotation_parts import last_name, name_of
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import BORROW
-from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.declarations import decorated_by, functions_by_name, functions_in
 from typethon.syntax.expressions import named
-from typethon.syntax.imports import Imported, imports_in, loads_from
+from typethon.syntax.imports import Imported, imported_by, imports_in, loads_from
 from typethon.syntax.names import IDENTIFIER
 from typethon.syntax.rebinding import module_names
 from typethon.syntax.scopes import own_parameters
@@ -33,6 +37,7 @@ MARK = "@abstractmethod"
 CLASS_NAME = re.compile(rb"class\s+(\w+\s*(?:\(\s*\))?)\s*:")
 STUB = f"write its body; a method that only the subclasses define is an `{MARK}` of a class that extends `ABC`"
 Needs = tuple[tuple[str, str], ...]
+ASKED = {"super": 0, "isinstance": 1, "issubclass": 1}
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,7 @@ class Declared:
 def home_of(cx: FnCtxt, cls: str) -> Home | None:
     node = cx.classes[cls].node
     text = cx.errors.text_at(node)
-    tree = ast.parse(text)
+    tree = written_tree(text)
     found = next((n for n in walk(tree) if isinstance(n, ast.ClassDef) and n.lineno == node.lineno), None)
     return None if found is None else Home(found, tree, text, span_of(node).file)
 
@@ -70,10 +75,35 @@ def defines(cx: FnCtxt, cls: str, name: str) -> bool:
     return func is not None and func.node not in cx.copies
 
 
+def class_names(n: ast.AST) -> Sequence[ast.expr | None]:
+    if isinstance(n, ast.arg | ast.AnnAssign):
+        return [n.annotation]
+    if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [n.returns]
+    if isinstance(n, ast.Call):
+        return n.args[ASKED.get(called_name(n) or "", len(n.args)) :]
+    return n.bases if isinstance(n, ast.ClassDef) else []
+
+
+def only_named(tree: ast.Module) -> set[ast.AST]:
+    nodes = [*walk(tree)]
+    parts = [part for n in nodes for part in class_names(n) if part is not None]
+    read = {n.value for n in nodes if isinstance(n, ast.Attribute)}
+    return read | {n for part in parts for n in walk(part)} | {n.cls for n in nodes if isinstance(n, ast.MatchClass)}
+
+
+def builds(tree: ast.Module, name: str, makers: set[str]) -> bool:
+    nodes, quiet = [*walk(tree)], only_named(tree)
+    valued = (n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and n not in quiet)
+    made = (last_name(n.value) for n in nodes if isinstance(n, ast.Attribute) and n.attr in makers)
+    aliased = (i.name for n in nodes for i in imported_by(n) if i.aliased)
+    return name in {*map(last_name, valued), *made, *aliased}
+
+
 def built(cx: FnCtxt, cls: str) -> bool:
-    name = re.escape(restore(cls, cx.errors.renames))
-    called = re.compile(rf"(?<!class )(?<!\w){name}(\(| as )")
-    return any(called.search(top.text) for top in cx.errors.tops.values())
+    trees = [written_tree(top.text) for top in cx.errors.tops.values()]
+    makers = {f.name for tree in trees for f in functions_in(tree) if decorated_by(f, "classmethod")}
+    return any(builds(tree, restore(cls, cx.errors.renames), makers) for tree in trees)
 
 
 def overriders(cx: FnCtxt, owner: str, name: str) -> list[Func]:
@@ -168,7 +198,8 @@ def with_abc(cx: FnCtxt, owner: str, home: Home) -> list[Edit] | None:
     if any(name_of(base) == "ABC" for found in homes for base in found.cls.bases[:-1]):
         return None
     if home.cls.bases:
-        return [written_after(home.cls.bases[-1], ", ABC")]
+        last = home.cls.bases[-1]
+        return [replaced(last, "ABC") if name_of(last) == "object" else written_after(last, ", ABC")]
     line = home.cls.lineno
     written = CLASS_NAME.match(source_lines(home.text)[line - 1].encode(), home.cls.col_offset)
     if written is None:

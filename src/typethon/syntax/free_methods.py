@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, help_only, source_lines, span_of
+from typethon.diagnostics.private_names import written_tree
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import classes_by_name, decorated_by, definition_names, functions_by_name
@@ -35,7 +36,7 @@ class Site:
 
 
 def site_of(source: str, place: Position) -> Site | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     for outer, inner in pairwise(path_to(tree, place)):
         cls, init = outer.parent, inner.parent
         if isinstance(cls, ast.ClassDef) and isinstance(init, ast.FunctionDef) and init.args.args:
@@ -175,7 +176,7 @@ class FreedReads(Transformer):
 def text_freed(source: str, node: ast.JoinedStr, receiver: str, turned: dict[str, str]) -> str | None:
     read = re.compile(rf"(?<![\w.]){re.escape(receiver)}\.(\w+)")
     text = read.sub(lambda m: turned.get(m.group(1), m.group()), ast.get_source_segment(source, node) or "")
-    return text if reads_as(text, FreedReads(receiver, turned).visit(copied(node))) else None
+    return text if reads_as(source, node, text, FreedReads(receiver, turned).visit(copied(node))) else None
 
 
 def body_edits(site: Site, method: Method, reads: list[ast.Attribute], taken: list[str]) -> list[Edit] | None:

@@ -26,33 +26,37 @@ from typethon.middle.types import (
     holds_views,
     immutable,
     members_of,
+    or_none,
     present,
     shared_items,
     show,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import empty_table
+from typethon.syntax.calls import empty_table, steps_of
 from typethon.syntax.expressions import bool_literal, is_none, leaves, named
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
-from typethon.typeck.conditions import each_branch
+from typethon.typeck.conditions import each_branch, each_leaf
 from typethon.typeck.copying import copied_value
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.joins import any_beside
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
+from typethon.typeck.open_steps import tell_choices
 from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends, variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.variables import is_lambda_func, named_variable
+from typethon.validate.function_rules import values_returned
 
 VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
 CALLED = (ast.Call, ast.Await)
 ALWAYS_NONE = "one value of the tuple `{}` returns is always None, so its type must say what else it holds"
 WRITE_RESULT = help_only("write the type it returns after the parameters, with `T | None` for that value")
+UNSEEN = ("bool", "len", "list", "str", "sum", "tuple")
 RETURN_COPIES = "return copies of the items"
 NEW_ITEMS = "make new items for the result, as a copy of one runs its `__del__` once more or raises"
 LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
@@ -122,17 +126,31 @@ def check_yield(cx: FnCtxt, y: ast.Yield) -> None:
     if func.ret.item == INFERRED:
         first_yield(cx, func, y.value)
         return
+    if holds_none(cx, y.value, {}):
+        widen_yield(cx, func)
     t = cx.enter.expr(cx, y.value, func.ret.item, Mode.OWN)
     if t != func.ret.item:
+        if present(t) == func.ret.item:
+            widen_yield(cx, func)
         raise error_at(y.value, Code.INVALID_RETURN_TYPE, f"`{func.name}` yields {show(func.ret.item)}, got {show(t)}")
+
+
+def widen_yield(cx: FnCtxt, func: Func) -> None:
+    if func.node.returns is None and isinstance(func.ret, IterT) and not isinstance(func.ret.item, OptT):
+        returns_as(cx, func, replace(func.ret, item=OptT(func.ret.item)))
 
 
 def first_yield(cx: FnCtxt, func: Func, value: ast.expr) -> None:
     assert isinstance(func.ret, IterT)
+    given = [n.value for n in own_nodes(func.node) if isinstance(n, ast.Yield) and n.value is not None]
+    if is_none(value) and not all(map(is_none, given)):
+        return
     t = cx.enter.expr(cx, value, None, Mode.OWN)
     if t == NONE:
         kind = "AsyncIterator" if isinstance(func.ret, AsyncIterT) else "Iterator"
         raise error_at(value, Code.INVALID_GENERATOR, f"`{func.name}` yields values; an `{kind}[None]` yields nothing")
+    if any(map(is_none, given)):
+        returns_as(cx, func, replace(func.ret, item=or_none(t)))
     func.ret = replace(func.ret, item=t)
 
 
@@ -273,7 +291,7 @@ def close_return(cx: FnCtxt, func: Func) -> None:
     if empty is not None:
         t = cx.enter.expr(cx, empty, None, Mode.OWN)
         returns_as(cx, func, t if cx.bare_returns.pop(func.name, None) is None else OptT(t))
-    for value in [s.value for s in own_nodes(func.node) if isinstance(s, ast.Return) and s.value is not None]:
+    for value in values_returned(func.node):
         cx.types[value] = NONE
     func.ret = result_without_value(cx, func)
 
@@ -319,6 +337,17 @@ def handed_over(cx: FnCtxt, value: ast.expr, ret: Type) -> ast.expr | None:
     return held if same and shared_items(whole) else None
 
 
+def bare_end(s: ast.Return, value: ast.expr) -> Fix:
+    written = stands_for(value)
+    steps = [n for n in steps_of(written) if not isinstance(n, ast.Call) or not named(n.func, UNSEEN)]
+    if not steps:
+        return Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),))
+    if not isinstance(written, ast.Call):
+        return help_only("do what the value does in a statement of its own, and end it with a bare `return`")
+    both = f"{source_text(value)}; return"
+    return Fix(f"write `{both}`", Applicability.SAFE, (replaced(s, both),))
+
+
 def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> None:
     ret = func.returned
     if func.generator and ret == NONE:
@@ -326,7 +355,7 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
             value,
             Code.INVALID_GENERATOR,
             f"generator `{func.name}` returns a value, and its annotation names none, as `Generator[T, None, R]` does",
-            Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),)),
+            bare_end(s, value),
         )
     if ret == NONE:
         if not gives_none(cx, value):
@@ -374,8 +403,9 @@ def without_value(cx: FnCtxt, value: ast.expr) -> bool:
 
 
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:
+    tell_choices(cx, value, ret)
     if func.may_borrow:
-        cx.given_back |= {part for part in leaves(value) if lends(cx, part)}
+        cx.given_back.update(*each_leaf(cx, value, lambda part: {part} if lends(cx, part) else set[ast.expr]()))
     whole = None if ret is None else handed_over(cx, value, ret)
     if whole is not None and ret is not None:
         cx.rewrites[value] = Rewrite(whole)
@@ -397,6 +427,6 @@ def lent_return(cx: FnCtxt, func: Func, value: ast.expr) -> None:
         return
     lent = is_variable_place(cx, value) or lends(cx, value)
     t = cx.enter.expr(cx, value, ret if holds_none(cx, value, {}) else None, Mode.READ)
-    if not lent or t not in (ret, present(ret)):
+    if not lent or value in cx.json_calls or t not in (ret, present(ret)):
         message = f"`{shown_name(func.name)}` lends its result as `borrow[...]`, and this is a new value"
         raise error_at(value, Code.INVALID_RETURN_TYPE, message, help_only(LEND_OR_COPY))

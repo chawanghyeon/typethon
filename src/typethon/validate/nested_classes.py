@@ -2,8 +2,9 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.special import QUALIFIED
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only, span_of
+from typethon.diagnostics.private_names import as_spelled
+from typethon.middle.special import QUALIFIED, stands_in
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import (
     classes_by_name,
@@ -121,6 +122,7 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics, chosen: Callable
                         taken.add(inner.name)
                         hoisted.append(inner)
                 if len(hoisted) < len(nested):
+                    errors.covered |= set(map(span_of, nested))
                     body.append(node)
                     continue
                 found |= {(node.name, inner.name): inner.name for inner in nested}
@@ -132,9 +134,9 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics, chosen: Callable
             return
         tree.body = body
         made = classes_by_name(body)
-        errors.shown |= {inner: f"{errors.show(outer)}.{inner}" for outer, inner in found}
+        errors.shown |= {inner: f"{errors.show(outer)}.{as_spelled(inner, outer)}" for outer, inner in found}
         for outer, inner in found:
             above = vars(made[outer]).get(QUALIFIED, errors.show(outer))
-            vars(made[inner])[QUALIFIED] = f"{above}.{inner}"
+            stands_in(made[inner], f"{above}.{as_spelled(inner, outer)}")
         Hoisted(found).visit(tree)
         read_through_objects(tree, found)

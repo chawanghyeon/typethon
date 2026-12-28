@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from support.native import both, reported
+from support.native import both, module_output, reported
 
 MODULE = """import copy
 from typing import Any, Self
@@ -82,6 +82,51 @@ def test_wrong_keywords_raise_the_errors_cpython_raises(tmp_path: Path) -> None:
     assert got == want
 
 
+LETTERS = """from dataclasses import dataclass
+
+
+@dataclass
+class Person:
+    이름: str
+    größe: int = 1
+
+
+def greet(이름: str, *, größe: int = 2) -> str:
+    "Greets one."
+    return f"{이름}:{größe}"
+
+
+def shown(n: int, label: str = "é한😀") -> str:
+    "Shows one."
+    return f"{label}{n}"
+"""
+NAMED = """import dataclasses
+import inspect
+
+print(mod.greet("a", größe=5), mod.greet(이름="b"), mod.Person(이름="c", größe=4))
+print(dataclasses.replace(mod.Person("d"), 이름="e"), mod.greet.__doc__, mod.shown.__doc__)
+print(inspect.signature(mod.shown).parameters["label"].default, mod.shown(1))
+"""
+LETTER_CALLS = [
+    "mod.greet('a', 이름='b')",
+    "mod.greet('a', höhe=1)",
+    "mod.greet('a', gr=1)",
+    "mod.greet()",
+    "mod.Person(größe=1)",
+]
+
+
+def test_a_name_beyond_ascii_is_given_by_keyword(tmp_path: Path) -> None:
+    got, want = both(tmp_path, LETTERS, reported(LETTER_CALLS) + NAMED)
+    assert got == want
+
+
+def test_a_function_with_a_name_beyond_ascii_has_no_signature(tmp_path: Path) -> None:
+    calls = "import inspect\n" + reported(["inspect.signature(mod.greet)", "inspect.signature(mod.Person)"])
+    told = [line.split(" for ")[0] for line in module_output(LETTERS, calls, tmp_path).splitlines()]
+    assert told == ["ValueError no signature found"] * 2
+
+
 REFUSED = """TypeError Machine.labels() argument 'fields' value of key 'b' must be str, not int
 TypeError Machine.total() argument 'more' value of key 'a' must be int, not str
 TypeError Machine.send() argument 'data' value of key 'x' must be a JSON value, not object
@@ -149,4 +194,55 @@ WRONG_COUNTS = [
 
 def test_a_class_method_counts_its_class_among_the_arguments(tmp_path: Path) -> None:
     got, want = both(tmp_path, CLASS_METHODS, reported(WRONG_COUNTS))
+    assert got == want
+
+
+SECOND_NAMES = """from __future__ import annotations
+
+from typing import Self
+
+from typethon import inout
+
+
+class Bag:
+    def __init__(self) -> None:
+        self.items: list[str] = []
+
+    def add(self: inout[Self], item: str, times: int) -> int:
+        self.items += [item] * times
+        return len(self.items)
+
+    put = add
+    push = put
+
+
+class Sack(Bag):
+    def add(self: inout[Self], item: str, times: int) -> int:
+        self.items.append(f"{item}*{times}")
+        return -len(self.items)
+
+
+class Shelf:
+    class Slot:
+        def __init__(self, n: int) -> None:
+            self.n: int = n
+
+        def moved(self, by: int) -> int:
+            return self.n + by
+
+    def slot(self, n: int) -> Shelf.Slot:
+        return Shelf.Slot(n)
+"""
+SECOND_CALLS = [
+    "mod.Bag().put('a')",
+    "mod.Bag().push('a', item='b')",
+    "mod.Sack().put('a', 1, size=2)",
+    "mod.Sack().add('a')",
+    "mod.Shelf().slot(3).moved()",
+    "mod.Shelf().slot()",
+]
+
+
+def test_an_error_names_the_method_as_it_was_defined(tmp_path: Path) -> None:
+    got, want = both(tmp_path, SECOND_NAMES, reported(SECOND_CALLS))
     assert got == want

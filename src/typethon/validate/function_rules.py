@@ -9,9 +9,10 @@ from typethon.diagnostics.errors import (
     error_at,
     error_in,
     help_only,
+    span_of,
     written_result,
 )
-from typethon.middle.contracts import DESCRIBE, missing_result
+from typethon.middle.contracts import DESCRIBE, missing_result, type_fix
 from typethon.middle.special import UPDATING
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named
@@ -23,6 +24,7 @@ from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
 from typethon.validate.global_targets import GlobalTargets
 from typethon.validate.module import Module
+from typethon.validate.shown_results import SHARED, WRITE_RESULT, outside_types, overrides_of, written_or_shown
 from typethon.validate.syntax import nested_functions
 from typethon.validate.type_names import is_generic
 
@@ -70,17 +72,32 @@ def values_returned(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.ex
     return [n.value for n in own_nodes(node) if isinstance(n, ast.Return) and n.value is not None]
 
 
-def written_return(node: ast.FunctionDef) -> Fix:
+def type_given(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> str | None:
+    made = {f"{c.name}()": c.name for c in module.classes if c.name not in module.generic_classes}
+    names = {f.name for f in module.funcs}
+    open_to = owner if owner is not None and leaves_open(node, module, owner) else None
+    below = [] if open_to is None else overrides_of(open_to, node.name, module.classes)
+    texts = {written_or_shown(m, {**made, **outside_types(m, c, names)}) for m, c in below or [(node, owner)]}
+    text = texts.pop() if len(texts) == 1 else None
+    apart = any(span_of(m).file != span_of(node).file for m, _ in below)
+    return None if apart and text not in (*SHARED, "None") else text
+
+
+def written_return(node: ast.FunctionDef, errors: Diagnostics, text: str | None) -> Fix:
     receiver, given = [a.arg for a in node.args.args[:1]], values_returned(node)
     giving = node.name in (*CONTEXT_METHODS, *UPDATING.values())
     if loose_annotation(node) is not None:
         return help_only(DESCRIBE)
+    if text is not None:
+        return type_fix(errors, written_result(node, text), "the type it returns")
     if not giving or not given or not all(named(value, receiver) for value in given):
-        return help_only("write the type it returns after the parameters")
+        return WRITE_RESULT
     return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
 
 
-def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
+def settle_return(
+    node: ast.FunctionDef, module: Module, errors: Diagnostics, owner: ast.ClassDef | None, top: bool
+) -> None:
     reason = return_reason(node, module, owner)
     left_out = reason in (DECORATED, ENTER, GENERIC) and not values_returned(node) and not yields(node)
     if loose_annotation(node) is None and (left_out or made_none(node, owner, top)):
@@ -93,7 +110,8 @@ def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
     if reason is not None:
         like = "Self" if reason == UPDATED else "None"
         message = f"function `{node.name}` needs a return annotation like `-> {like}`: {reason}"
-        raise missing_result(node, message, written_return(node))
+        fix = written_return(node, errors, type_given(node, module, owner))
+        raise missing_result(node, message, fix)
 
 
 def functions_of(module: Module) -> list[tuple[ast.FunctionDef, ast.ClassDef | None, bool]]:
@@ -198,7 +216,7 @@ def check_function_rules(module: Module, errors: Diagnostics) -> None:
     for func, owner, top in functions_of(module):
         if func.returns is None:
             with errors.within():
-                settle_return(func, module, owner, top)
+                settle_return(func, module, errors, owner, top)
     validate_globals(module, errors)
     module.settle(errors)
 

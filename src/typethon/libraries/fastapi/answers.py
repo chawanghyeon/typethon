@@ -9,10 +9,10 @@ from typethon.diagnostics.errors import UsageError
 from typethon.libraries.fastapi.calls import RESPONSE
 from typethon.libraries.fastapi.readers import (
     file_reader,
+    group_of,
     holds_files,
     message_reader,
     model_given,
-    model_names,
     model_reader,
     quoted,
     request_reader,
@@ -40,11 +40,18 @@ from typethon.middle.limits import C_INT
 from typethon.middle.program import Program
 from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show
 
+STARTED = "static int64_t tt_web_serve(tt_str *given, int64_t port, bool info, bool access, int line)"
 HTML = "text/html; charset=utf-8"
 PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
 JSON_TYPE = "application/json"
 Subset = tuple[str, ClassT, frozenset[str]]
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
+STATUS = "v->f_$given_status"
+SENT = (
+    f"if (c->answered) tt_web_reset(c); c->response->status = {STATUS}.has ? (int){STATUS}.val : 200; "
+    "c->direct = c->answered = true; c->live = v->f_$live && v->f_body.len == 0; "
+    "tt_drop_bytes(&c->response->body); c->response->body = tt_bytes_new(v->f_body.ptr, v->f_body.len);"
+)
 
 
 def server_of(prog: Program) -> WebServer:
@@ -75,20 +82,10 @@ def text_answer(name: str, spec: RouteSpec, media: str | None) -> str:
     return put(name, "tt_str *v, ", f"tt_text_put(&out, v->ptr, (size_t)v->len); {reply}")
 
 
-def sent_response(name: str, merged: RouteSpec | None) -> str:
+def sent_response(name: str, settled: str, skipped: str = "") -> str:
     header = "tt_web_header_text(c, &v->f_headers.f_$names.data[i], &v->f_headers.f_$values.data[i]);"
-    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_$given_status"
-    refused = f"if ({status}.has && {beyond_limit(f'{status}.val', C_INT, 'line')}) return; "
-    json = merged is not None and merged.response_class == "JSONResponse"
-    settled = (
-        f"if ({status}.has) tt_web_settle(c, (int){status}.val, {str(json).lower()});"
-        if merged is not None
-        else "if (c->answered) tt_web_reset(c); "
-        f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
-        "c->live = v->f_$live && v->f_body.len == 0; "
-        "tt_drop_bytes(&c->response->body); c->response->body = tt_bytes_new(v->f_body.ptr, v->f_body.len);"
-    )
-    skipped = "if (c->direct) return; " if merged is not None else ""
+    params = f"void *request, {ctype(RESPONSE)} *v, int line"
+    refused = f"if ({STATUS}.has && {beyond_limit(f'{STATUS}.val', C_INT, 'line')}) return; "
     return (
         f"static void tt_web_{name}({params}) {{ tt_web_ctx *c = tt_web_of(request); {skipped}{refused}{settled} "
         f"for (int64_t i = 0; i < v->f_headers.f_$names.len; i++) {header} }}"
@@ -257,7 +254,7 @@ def respond(call: DerivedCall) -> CText:
     model = reshaping(call, t)
     name = named("respond", call, t, model)
     if t == RESPONSE:
-        return written_as(name, call, sent_response(name, None))
+        return written_as(name, call, sent_response(name, SENT))
     if t == NONE:
         return empty(call)
     check_style(call.prog, spec.style, t)
@@ -279,12 +276,19 @@ def empty(call: DerivedCall) -> CText:
 
 
 def send(call: DerivedCall) -> CText:
-    return written_as("send", call, sent_response("send", None))
+    return written_as("send", call, sent_response("send", SENT))
+
+
+def lead(call: DerivedCall) -> CText:
+    settled = f"if ({STATUS}.has) c->response->status = (int){STATUS}.val;"
+    return written_as("lead", call, sent_response("lead", settled))
 
 
 def merge(call: DerivedCall) -> CText:
-    name = named("merge", call)
-    return written_as(name, call, sent_response(name, server_of(call.prog).specs[call.given[0]]))
+    name, spec = named("merge", call), server_of(call.prog).specs[call.given[0]]
+    json = str(spec.response_class == "JSONResponse").lower()
+    settled = f"if ({STATUS}.has) tt_web_settle(c, (int){STATUS}.val, {json});"
+    return written_as(name, call, sent_response(name, settled, "if (c->direct) return; "))
 
 
 def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
@@ -322,24 +326,28 @@ def parsed(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> C
 
 
 def is_grouped(found: Read) -> bool:
-    return found.param.kind is ParamKind.FORM and not found.param.embed
+    return found.param.kind is not ParamKind.BODY and not found.param.embed
 
 
 def given(call: DerivedCall) -> CText:
     found, name = server_of(call.prog).reads[call.given[0]], named("given", call)
-    fields = model_names(call.prog, found.param.info.type) if is_grouped(found) else None
-    return written_as(name, call, value_given(name, found) if fields is None else model_given(name, fields))
+    group = group_of(call.prog, found.param.info.type) if is_grouped(found) else None
+    return written_as(name, call, value_given(name, found) if group is None else model_given(name, found, group))
 
 
 def read(call: DerivedCall) -> CText:
-    found, t = server_of(call.prog).reads[call.given[0]], call.result
+    prog, t = call.prog, call.result
+    found = server_of(prog).reads[call.given[0]]
     name = named("read", call, t)
     if holds_files(found):
         return written_as(name, call, file_reader(name, found, t))
-    fields = model_names(call.prog, t)
-    whole = found.param.kind is not ParamKind.BODY and (is_grouped(found) or not found.embed)
-    made = value_reader(name, found, t) if fields is None or not whole else model_reader(name, found, t, fields)
+    group = group_of(call.prog, t) if is_grouped(found) else None
+    made = value_reader(name, found, t) if group is None else model_reader(name, found, t, group)
     return written_as(name, call, made, JsonUse(read=(t,), constrained=((t, found.param.info.constraints),)))
+
+
+def serve(call: DerivedCall) -> CText:
+    return written_as("serve", call, f"{STARTED};")
 
 
 EMITTERS: dict[str, Callable[[DerivedCall], CText]] = {
@@ -350,8 +358,13 @@ EMITTERS: dict[str, Callable[[DerivedCall], CText]] = {
     "text": text,
     "empty": empty,
     "send": send,
+    "lead": lead,
+    "serve": serve,
     "merge": merge,
     "json": partial(dumped, "json", JSONABLE),
+    "key": partial(dumped, "key", JSONABLE),
+    "dump_key": partial(dumped, "dump_key", PYDANTIC),
+    "fielded_key": partial(dumped, "fielded_key", FIELDED),
     "dump": partial(dumped, "dump", PYDANTIC),
     "fielded": partial(dumped, "fielded", FIELDED),
     "line_typed": partial(dumped, "line_typed", PYDANTIC),

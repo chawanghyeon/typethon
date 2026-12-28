@@ -1,0 +1,22 @@
+error[invalid-generator]: the `yield` of `slot` stands in a loop, and the block of an `async with` runs once
+  --> asynccontextmanager_yield_in_a_loop.py:10:13
+   |
+10 |             yield f"{name}@{attempt}"
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave the loop first, with the value kept in a variable, and write the `yield` after it
+
+error[invalid-generator]: the `yield` of `fallback` stands in an `except` or a `finally`, and the block of an `async with` runs in its caller, which handles no exception of the manager
+  --> asynccontextmanager_yield_in_a_loop.py:21:9
+   |
+21 |         yield "backup, " + str(e)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep what the `yield` gives in a variable and write the `yield` after the `try`
+
+error[invalid-generator]: the `yield` of `late` stands in an `except` or a `finally`, and the block of an `async with` runs in its caller, which handles no exception of the manager
+  --> asynccontextmanager_yield_in_a_loop.py:30:9
+   |
+30 |         yield name
+   |         ^^^^^^^^^^
+   = help: keep what the `yield` gives in a variable and write the `yield` after the `try`
+
+3 errors

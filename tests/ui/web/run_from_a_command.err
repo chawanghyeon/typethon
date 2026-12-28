@@ -1,0 +1,22 @@
+error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
+  --> run_from_a_command.py:22:5
+   |
+22 |     uvicorn.run(app)
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another file defines it; a text such as `"main:app"` names it only while CPython runs
+
+error[unsupported-syntax]: a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here
+  --> run_from_a_command.py:29:33
+   |
+29 |         uvicorn.run(app, reload=os.getenv("RELOAD") == "1")
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: take `reload` out, and run `typethon serve FILE --reload` while you write the program
+
+error[name-conflict]: a program serves one app, and `uvicorn.run` is given `admin` in one place and `app` here
+  --> run_from_a_command.py:33:9
+   |
+33 |         uvicorn.run(app)
+   |         ^^^^^^^^^^^^^^^^
+   = help: mount one with `admin.mount(path, app)`, or give each a program of its own
+
+3 errors

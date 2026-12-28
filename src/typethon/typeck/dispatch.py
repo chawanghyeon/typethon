@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, Note, error_at, error_in, help_only, replaced, span_of
 from typethon.middle.contracts import contract_fix
 from typethon.middle.program import DerivedFn, Func, Param, ParamKind
-from typethon.middle.special import shown_by_class
+from typethon.middle.special import nearest_dataclass, shown_by_class
 from typethon.middle.types import (
     JSONV,
     NONE,
@@ -27,7 +27,9 @@ from typethon.middle.types import (
     has_error,
     immutable,
     json_shaped,
+    members_of,
     present,
+    required_type,
     show,
     wrapped_by,
 )
@@ -42,7 +44,7 @@ from typethon.typeck.lineage import (
     lineage,
     unresolved,
 )
-from typethon.typeck.narrowing import held_members
+from typethon.typeck.narrowing import held_members, possible
 from typethon.typeck.places import gives_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import require_settled, variable
@@ -61,6 +63,13 @@ def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
 def picks_member(t: Type, expected: Type | None) -> bool:
     from_union = isinstance(expected, OptT) and isinstance(present(t), UnionT)
     return from_union or (isinstance(present(expected), UnionT) and isinstance(t, OptT | UnionT))
+
+
+def takes_whole(t: OptT, expected: Type) -> bool:
+    members = members_of(required_type(expected))
+    if t == expected or not picks_member(t, expected) or any(isinstance(m, LitT | NewT) for m in members):
+        return False
+    return all(m == NONE or (m in members and immutable(m)) for m in possible({}, "", t))
 
 
 def widened(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
@@ -196,18 +205,32 @@ def link_protocols(cx: FnCtxt, node: ast.ClassDef) -> None:
             cx.classes[node.name].protocols.add(proto)
 
 
+def lacking_beside(got: Func, want: Func) -> list[tuple[str, Param, Mode]]:
+    pairs = zip(got.params, want.params, strict=False)
+    apart = [(m, t) for m, t in pairs if m.mode is not t.mode and Mode.READ in (m.mode, t.mode)]
+    return [(got.name, m, t.mode) if m.mode is Mode.READ else (want.name, t, m.mode) for m, t in apart]
+
+
 def lacking_contracts(cx: FnCtxt, cls: str, proto: str) -> list[tuple[str, Param, Mode]]:
-    found: list[tuple[str, Param, Mode]] = []
-    for name in members(cx.classes[proto].node):
-        got, want = cx.funcs.get(f"{cls}.{name}"), cx.funcs[f"{proto}.{name}"]
-        if got is None:
-            continue
-        for mine, theirs in zip(got.params, want.params, strict=False):
-            if mine.mode is theirs.mode or Mode.READ not in (mine.mode, theirs.mode):
-                continue
-            lacks = (got.name, mine, theirs.mode) if mine.mode is Mode.READ else (want.name, theirs, mine.mode)
-            found.append(lacks)
-    return found
+    names = members(cx.classes[proto].node)
+    pairs = [(cx.funcs.get(f"{cls}.{name}"), cx.funcs[f"{proto}.{name}"]) for name in names]
+    return [lack for got, want in pairs if got is not None for lack in lacking_beside(got, want)]
+
+
+def shared_contract(cx: FnCtxt, lacking: list[tuple[str, Param, Mode]]) -> Fix | None:
+    fixes = [contract_fix(cx, func, param, mode) for func, param, mode in lacking]
+    if not fixes or not all(fix.edits for fix in fixes):
+        return None
+    edits = tuple(dict.fromkeys(edit for fix in fixes for edit in fix.edits))
+    needs = tuple(dict.fromkeys(need for fix in fixes for need in fix.needs))
+    return Fix("write the same contract in both", Applicability.SAFE, edits, needs)
+
+
+def same_but_contracts(got: Func, want: Func) -> bool:
+    types = [[p.type for p in func.params[1:]] for func in (got, want)]
+    modes = [{m.mode, t.mode} for m, t in zip(got.params, want.params, strict=False)]
+    met = all(len(pair) == 1 or Mode.READ in pair for pair in modes)
+    return types[0] == types[1] and met and got.ret == want.ret and got.lends == want.lends
 
 
 def callback_fix(cx: FnCtxt, proto: str | None) -> Fix | None:
@@ -224,13 +247,8 @@ def callback_fix(cx: FnCtxt, proto: str | None) -> Fix | None:
 
 
 def fitting_help(cx: FnCtxt, cls: str, proto: str) -> Fix:
-    lacking = lacking_contracts(cx, cls, proto) if cls in cx.classes else []
-    fixes = [contract_fix(cx, func, param, mode) for func, param, mode in lacking]
-    if not fixes or not all(fix.edits for fix in fixes):
-        return help_only(f"give `{cls}` each method and field that `{proto}` lists, with the same types")
-    edits = tuple(dict.fromkeys(edit for fix in fixes for edit in fix.edits))
-    needs = tuple(dict.fromkeys(need for fix in fixes for need in fix.needs))
-    return Fix("write the same contract in both", Applicability.SAFE, edits, needs)
+    listed = help_only(f"give `{cls}` each method and field that `{proto}` lists, with the same types")
+    return (shared_contract(cx, lacking_contracts(cx, cls, proto)) if cls in cx.classes else None) or listed
 
 
 def require_fit(cx: FnCtxt, e: ast.expr, t: ClassT | DynT, proto: str) -> None:
@@ -331,20 +349,25 @@ def check_upcasts(cx: FnCtxt, held: dict[str, set[str]]) -> None:
                 raise error_at(node, Code.SUBCLASS_AS_BASE, message, fitting_help(cx, name, target))
 
 
+def why_unshown(cx: FnCtxt, name: str) -> tuple[str, str]:
+    if cx.classes[name].by_fields:
+        return "is made by a `@dataclass(eq=False)`, which writes no `==`", "remove `eq=False`, or write `__eq__` in"
+    if nearest_dataclass(cx.classes, name) is None:
+        return "has no `@dataclass`, so CPython prints its address and compares it by identity", "add `@dataclass` to"
+    how = "but its `__init__` sets the fields of its base in another order or not all of them"
+    return f"has no `@dataclass` of its own, {how}", "call `super().__init__(...)` first in the `__init__` of"
+
+
 def check_shown(cx: FnCtxt) -> None:
     for (base, kind), node in cx.shown_dyn.items():
         plain = sorted(n for n in conforming(cx, base) if not shown_by_class(cx.funcs, cx.classes, n, kind))
         if plain:
-            why = (
-                "has no `@dataclass`, so CPython prints its address and compares it by identity"
-                if cx.classes[base].protocol
-                else "has no `@dataclass` of its own, so CPython shows and compares only the fields it inherits"
-            )
+            why, fix = why_unshown(cx, plain[0])
             raise error_at(
                 node,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"`{base}` here may hold a `{plain[0]}`, which {why}",
-                help_only(f"add `@dataclass` to `{plain[0]}`"),
+                help_only(f"{fix} `{plain[0]}`"),
             )
 
 
@@ -391,7 +414,8 @@ def check_dispatch(cx: FnCtxt) -> None:
                     f"`{name}.{m}` takes or returns other types than `{base}.{m}`, "
                     f"so a call on `{base}` cannot reach it"
                 )
-                raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,))
+                fix = shared_contract(cx, lacking_beside(got, want)) if same_but_contracts(got, want) else None
+                raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,), fix)
     check_shown(cx)
     check_held(cx)
     check_named_methods(cx)

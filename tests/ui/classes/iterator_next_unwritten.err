@@ -3,6 +3,6 @@ error[missing-annotation]: function `__next__` needs a return annotation like `-
    |
 13 |     def __next__(self: inout[Self]):
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write the type it returns after the parameters
+   = help: write the type it returns: `-> int` (safe fix)
 
 1 error

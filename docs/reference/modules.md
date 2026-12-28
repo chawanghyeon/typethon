@@ -19,7 +19,7 @@ the same order on both sides, up to CPython 3.14; from 3.15 on and on a free-thr
 parameter a `tuple` of its length, a `dict` parameter a `dict` and a `set` parameter a `set`, as mypyc checks them. An argument
 of another type raises `TypeError` naming where the wrong value is, as typeguard does, as in
 `shout() argument 's' must be str, not int` or `total() argument 'xs' item 1 must be int, not str`; an `int` passed
-for a `float` becomes a `float` by its value, without calling a subclass's `__float__`, and an `int` outside 64 bits raises `OverflowError`. A key or item that a subclass makes hash or compare unlike its type raises `TypeError` instead of losing an entry, as in `width() argument 'd' key 3 must be int, not int equal to another key` or `size() argument 's' item 1 must be int, not Odd with its own __hash__`. An `Any` takes a dict in the same way. An `int` of more than 4300 digits in an `Any` raises `ValueError`, as its text does in CPython. An object of a subclass is taken as the type it extends, so a `Stamp(datetime)` given for a `datetime` comes back as a plain `datetime`. A `PureWindowsPath` is not taken for a `PurePath`. A subclass of `UUID`, `Fraction` or `Path` may run Python code while it is read. When that code changes the size of the list or dict being read, the call raises `RuntimeError` with the message a `for` over it has, `list changed size during iteration` or `dictionary changed size during iteration`. A `Fraction` that is not in lowest terms and a `Path` whose text is not one a `Path` has, as `a//b`, which only changed private fields or a subclass give, raise `TypeError`. A panic unwinds to the module function Python called and raises the
+for a `float` becomes a `float` by its value, without calling a subclass's `__float__`, and an `int` outside 64 bits raises `OverflowError`. A key or item that a subclass makes hash or compare unlike its type raises `TypeError` instead of losing an entry, as in `width() argument 'd' key 3 must be int, not int equal to another key` or `size() argument 's' item 1 must be int, not Odd with its own __hash__`. An `Any` takes a dict in the same way. A `defaultdict` or a `Counter` given for a `dict[K, V]` is read as a plain `dict`, so `d[key]` of a missing key raises `KeyError`; write `d.get(key, 0)`. An `int` of more than 4300 digits in an `Any` raises `ValueError`, as its text does in CPython. An object of a subclass is taken as the type it extends, so a `Stamp(datetime)` given for a `datetime` comes back as a plain `datetime`. A `PureWindowsPath` is not taken for a `PurePath`. A subclass of `UUID`, `Fraction` or `Path` may run Python code while it is read. When that code changes the size of the list or dict being read, the call raises `RuntimeError` with the message a `for` over it has, `list changed size during iteration` or `dictionary changed size during iteration`. A `Fraction` that is not in lowest terms and a `Path` whose text is not one a `Path` has, as `a//b`, which only changed private fields or a subclass give, raise `TypeError`. A panic unwinds to the module function Python called and raises the
 exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivisionError` for `1 // 0`,
 `IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
@@ -37,7 +37,8 @@ Python exception type of that module built on its base, as PyO3's `create_except
 `except ValueError` catches a `ParseError` and `mod.ParseError` names it. Its `__cause__`, `__context__`,
 `__suppress_context__` and notes arrive with it, so a traceback in Python shows the whole chain. An exception class with fields arrives with
 its fields, properties, public methods, text and `args`, and Python builds one with `mod.ParseError(...)` and subclasses it; a
-method reads the fields from the Python object at each call. The module itself shows an object of such a Python subclass as its own class would, without the
+method reads the fields from the Python object at each call. A Python class of two exceptions of the module is caught as each. One that never
+sets a field passes through the module as the same object, and `except ParseError` raises the `AttributeError` for the field. The module itself shows an object of such a Python subclass as its own class would, without the
 `__str__` and `__repr__` of the subclass. What the module adds to an exception that came from Python, a note, a
 cause or a context, stands on that object, and an `ExceptionGroup` is split by its own `derive`. An exception class whose name Python cannot reach brings
 the fields that cross. An exception with a field that stays inside the module is caught again with that field when it comes back through a
@@ -93,6 +94,8 @@ holds it, is left to its counts. Two fields are equal when they hold the same ob
 same method of one object, or the same builtin method of one. An `==` that the class of a callable defines is not called. A function of the
 module that Python is given, as a result, in a field or as an argument of a callable, is a Python function with the signature,
 defaults, annotations and docstring of the source, so `inspect.signature` and `typing.get_type_hints` answer as for the `.py` file.
+Its signature may name a private class, alias or constant, which does not become an attribute of the module. One that needs what only
+the module has, as a private function or a list that the module changes, is `invalid-export`.
 The same function is the same object each time, and a function that reads variables of the one around it keeps them until Python
 lets go of it. One that changes such a variable gets `RuntimeError: Already borrowed` when it is called again while it runs. A bound
 method, a class or a builtin given where a `Callable[...]` stands is shown with the parameters of that `Callable`.
@@ -186,12 +189,16 @@ name from it, as in `from pkg import VERSION`.
 
 A dataclass whose field or `__init__` default is built for each call, as `field(default_factory=list)`, is rejected from `__all__` and from what an exported function reaches, because the module cannot run it yet.
 
+Python builds a pydantic model with its fields as keywords of their own types. It may leave out a field whose default is a number, a text or `None`, unless the model
+checks its values with a limit or a validator, and it cannot set a frozen field or a field of a frozen model, which raises `AttributeError`.
+
 Each class is a Python type whose objects hold the typethon value itself, as PyO3 makes a `#[pyclass]`. It is built
 with the dataclass's `__init__` signature, shows as the dataclass's `repr`, compares with `==` field by field and is
 unhashable, as `@dataclass` with `eq=True` makes it, or hashed by its fields' tuple and read-only when it is `frozen=True`, where setting a field raises `AttributeError`, the base of CPython's `FrozenInstanceError`; it takes weak references, and no other attributes and no subclasses, as a PyO3 class
 does by default. A subclass in the module is a type of its own, without its base in `__bases__` or in its stub, and a function or class that takes, returns or holds a class with subclasses is rejected, because such a value does not cross into Python yet. It has each inherited public method that compiles for it, and leaves out one that does not, such as a `@classmethod` whose `cls(name)` the subclass's `__init__` does not take, where CPython would raise `TypeError` at the call. Its public methods are Python methods, as `#[pymethods]` are, except a generic method, which has a copy only for the types the module calls it with and is left out of the class and its stub. A field reads as a copy, as
 `#[pyo3(get)]` clones it, so `shelf.items.append(item)` changes a new list and not the shelf, and a field set to a
-value of the wrong type raises `TypeError`, as in `Item.count must be int, not str`. A read parameter or `self`
+value of the wrong type raises `TypeError`, as in `Item.count must be int, not str`. A field takes a copy too, so after `node.after = node`
+the field holds the node as it was before. A read parameter or `self`
 borrows the object's value for the call and an `inout` one changes it in place, so Python sees the change, as PyO3
 lends `PyRef` and `PyRefMut`; an `own` parameter or `self` takes a copy, and a class inside a list, dict, tuple or
 optional argument is copied. Each object counts its borrows, so passing one object as `inout` and again in the same
@@ -237,7 +244,8 @@ whose name starts with `_`. Threads that share a session send side by side, but 
 A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
 `b[k] = v`, `del b[k]`, `for x in b`, `reversed(b)`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so
-`b + 1` raises CPython's `TypeError` and `b == 1` is `False`. A class with `__eq__` is unhashable. The iterator `__iter__`
+`b + 1` raises CPython's `TypeError` and `b == 1` is `False`. An `__eq__` that does more for an object of another class than return
+`NotImplemented` or `False`, such as raise an exception, is rejected, because that part would not run. A class with `__eq__` is unhashable. The iterator `__iter__`
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
 rejected, because it would run for every copy. A property with a setter takes `obj.name = value` from Python and runs
 the setter.
@@ -248,7 +256,8 @@ that it reads with `yield from`, and gives the next item when the function catch
 gives no value in typethon, so `send(x)` steps the function as `next` does. What the function borrowed stays borrowed until the
 iterator ends, is closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes
 to `sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
-Python code that makes the item, raises `ValueError: generator already executing`. The iterator has no `gi_frame`, `gi_code`, `gi_running` or `__name__`, and
+Python code that makes the item, raises `ValueError: generator already executing`. A function that yields again when it is closed makes `close`
+raise `RuntimeError: generator ignored GeneratorExit` and goes on from there at the next step. The iterator has no `gi_frame`, `gi_code`, `gi_running` or `__name__`, and
 `inspect.isgenerator` gives `False` for it.
 
 A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with
@@ -261,10 +270,12 @@ A class is also a dataclass to Python: when the module is imported, `@dataclass`
 same fields and defaults, and the type takes its `__dataclass_fields__`, `__dataclass_params__`, `__match_args__`,
 `__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So
 `dataclasses.replace`, `fields`, `asdict` and `astuple` and a `case Item(name, count)` pattern work as on the
-dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`.
+dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`. A
+`ClassVar[T]` stands among them at its place, and `typing.get_type_hints(Item)` and `get_type_hints(Point)` of a `NamedTuple` give
+the types themselves. `Item.count` read from the class is the default of the field, and a field without one raises `AttributeError`.
 `inspect.signature` reads each function, method and class constructor from a text signature in the Argument Clinic form
 CPython's own C functions carry, such as `total($module, /, items, label='a')`: the parameter names and defaults
-without annotations, which a text signature cannot hold; the `.pyi` stub has the types, with a class constant as `ClassVar[T]`.
+without annotations, which a text signature cannot hold; the `.pyi` stub has the types, with a class constant as `ClassVar[T]`. `inspect` reads a text signature as ASCII, so a function, method or class with a parameter name of other letters has none, and `inspect.signature` raises `ValueError` as for a C function without one.
 Python keeps the object it passes for an `own` parameter, and the module takes a copy. The stub says so where the value can change, and an
 editor shows it at the call: `def keep(xs: own[list[int]]) -> None` becomes `def keep(xs: list[int]) -> None:` with the docstring
 ``Takes a copy of `xs`: later changes to one do not show in the other.``
@@ -275,15 +286,20 @@ the original, because the fields it reads are copies. A class with `__init__` is
 them without running `__init__`, as CPython's `object.__reduce_ex__` restores a plain object through
 `cls.__new__` and its state; such a class is not a dataclass to Python unless it has `@dataclass`, and prints
 and compares as `object` does. Pickle finds a class by its module and name, so an object of a
-class left out of the module, by a leading `_` or `__all__`, does not pickle.
+class left out of the module, by a leading `_` or `__all__`, does not pickle. Calling `__init__` of an object again, as `p.__init__(7)`,
+builds a new value that takes the place of the old one, so an `__init__` that raises leaves the object as it was.
 
-A module opens files and writes to `sys.stdout` as a program does, and `flush=True` and `sys.stdout.flush()` flush the
-`sys.stdout` of Python. `with` works inside it, since the module holds its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected in a module, because Python owns the
+A module opens files and writes to `sys.stdout` as a program does: each part of a `print`, also an empty one, is a call of its
+`write`, a `sys.stdout` that is `None` or deleted raises what CPython raises, and `flush=True` and `sys.stdout.flush()` flush the
+`sys.stdout` of Python. `redirect_stdout` puts a buffer in place of that `sys.stdout` until its `with` ends, so it also takes what Python code
+prints meanwhile. A `sys.stdout` that the module kept in a variable or a field is the one Python has at each write, so inside a
+`redirect_stdout` it writes into the buffer too. `with` works inside it, since the module holds its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected in a module, because Python owns the
 process's stdin and may have replaced `sys.stderr`, and a file closed by a manager is closed before the call returns.
+`signal.signal` is the one of Python: `signal.getsignal` tells what the module chose, and only the main thread may call it.
 
 `os`, `time`, `random` and `logging` work in a module as in a program, but they keep their own state: the module's
 `random` is seeded by its own `random.seed` and not by Python's, and its `logging` has its own tree of loggers: it
-writes to the process's stderr, to `sys.stdout` or to a file as its own handlers say, and never reaches the handlers
+writes to the process's stderr, to the `sys.stdout` that stood there when the handler was made or to a file, and never reaches the handlers
 Python configured. `decimal.getcontext()` in a module is the module's own context, one per thread, not Python's.
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
@@ -403,11 +419,14 @@ def ports(text: str) -> dict[str, int]:
 - **A decorator of a package is taken by a function at the top level of a module**, as `@click.command()`, `@app.command()` of
   typer and `@mcp.tool()`. The package gets a Python function with the signature, defaults, annotations and docstring of the
   source, so its help text and schema are those under CPython, and the name stands for what the decorator returns.
-- **An object that a decorator starts from, or that one is given, may have a name at the top level**: `app = typer.Typer()`,
-  `LEVELS = click.Choice(["low", "high"])`, and what a statement then calls it with, as `app.add_typer(other)`. Python finds it as
+- **An object that a decorator starts from, that one is given, or that the metadata of a signature names, may have a name at the top
+  level**: `app = typer.Typer()`, `LEVELS = click.Choice(["low", "high"])`, what a statement then calls it with, as
+  `app.add_typer(other)`, and `KEY = typer.Option(help="the key")` for `key: Annotated[str, KEY]` or for an alias
+  `Key = Annotated[str, KEY]`. It is made once, and every signature that names it holds that one object. Python finds it as
   an attribute of the module, so an entry point `tool.cli:app` works, unless the name starts with `_` or the file has an `__all__`
   without it. A function uses it inside one expression, as `app()`. In modules that import one another each file that keeps such an
   object is listed, so all share the one object.
+  A name that is assigned twice or in a branch cannot hold one.
 - A parameter whose default is an object of a package, as `name: str = typer.Option("x", "--name")`, is refused with the edit
   `name: Annotated[str, typer.Option("--name")] = "x"`, which `check --fix --unsafe-fixes` writes: the type of the parameter is then
   true for a plain call as well.

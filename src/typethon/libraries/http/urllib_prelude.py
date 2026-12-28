@@ -35,6 +35,7 @@ REDIRECTED_WINS = "headers.update(req.headers)" in getsource(AbstractHTTPHandler
 
 IMPORTS = """
 from http.client import HTTPMessage as ttw__HTTPMessage, HTTPResponse as ttw__HTTPResponse
+from http.client import BadStatusLine as ttw__BadStatusLine, IncompleteRead as ttw__IncompleteRead
 from http.client import InvalidURL as ttw__InvalidURL, RemoteDisconnected as ttw__RemoteDisconnected
 from ssl import SSLContext as ttw__SSLContext
 from urllib.parse import unquote as ttw__unquote, urljoin as ttw__urljoin
@@ -457,6 +458,18 @@ def ttw__url_headers(standing: list[tuple[str, str]], request: UrlRequest) -> st
     return "".join([f"{ttw__http_packed(key)}: {ttw__http_packed(value)}\n" for key, value in sent.items()])
 
 
+def ttw__url_broken(raw: HttpRaw) -> None:
+    if raw.status != 0:
+        _, fixed, size = raw.text.rpartition(", expected ")
+        if fixed == "":
+            raise ttw__IncompleteRead(raw.content)
+        raise ttw__IncompleteRead(raw.content, int(size.rstrip(")")) - len(raw.content))
+    if raw.text.startswith("Server disconnected"):
+        raise ttw__RemoteDisconnected("Remote end closed connection without response")
+    if raw.text.startswith("illegal status line"):
+        raise ttw__BadStatusLine(raw.text)
+
+
 def ttw__url_failed(raw: HttpRaw, scheme: str) -> None:
     if raw.error == 0:
         return
@@ -464,8 +477,8 @@ def ttw__url_failed(raw: HttpRaw, scheme: str) -> None:
         raise TimeoutError("timed out" if scheme == "http" else "The read operation timed out")
     if raw.error == 5:
         raise ConnectionResetError(raw.text)
-    if raw.error == 7 and raw.text.startswith("Server disconnected"):
-        raise ttw__RemoteDisconnected("Remote end closed connection without response")
+    if raw.error == 7:
+        ttw__url_broken(raw)
     raise UrllibURLError(raw.text)
 
 
@@ -491,7 +504,7 @@ def ttw__url_through(handlers: list[UrlHandler], client: int, scheme: str, place
 
 
 def ttw__url_sized(asked: str, status: int, headers: ttw__HTTPMessage) -> bool:
-    if asked == "HEAD" or status in (204, 304):
+    if asked == "HEAD" or status in (204, 304) or status < 200:
         return True
     return headers.get("transfer-encoding", "").lower() != "chunked" and headers.get("content-length", "").isdigit()
 

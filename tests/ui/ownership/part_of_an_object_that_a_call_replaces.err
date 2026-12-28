@@ -1,0 +1,15 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> part_of_an_object_that_a_call_replaces.py:10:9
+   |
+10 |         self.doc = json.loads('{"rules": [9]}')
+   |         ^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[shared-reference]: `rules` is a copy of `self.doc['rules']`, which CPython shares, so this change would not reach it
+  --> part_of_an_object_that_a_call_replaces.py:15:9
+   |
+15 |         rules.append(2)
+   |         ^^^^^
+   = help: change it where it is stored, as `self.doc['rules'][...]`
+
+2 errors

@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -12,9 +13,11 @@ from typethon.diagnostics.errors import (
 from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.annotation_parts import subscripts, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
-from typethon.syntax.expressions import is_none, named
+from typethon.syntax.call_effects import QUIET_METHODS, Effects
+from typethon.syntax.expressions import access_path, changes_part, is_none, named
 from typethon.syntax.flow import has_yield
-from typethon.syntax.statements import is_docstring
+from typethon.syntax.needless_locks import last_name
+from typethon.syntax.statements import assigned_name, assigned_value, is_docstring
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.validate.markers import placeholder_body
 
@@ -23,6 +26,10 @@ ITERATORS = {False: "Iterator", True: "AsyncIterator"}
 LOOPS = ("iter", "map", "filter", "zip", "enumerate", "reversed", "range")
 DICT_VIEWS = ("items", "keys", "values")
 GENERATORS = {False: "Generator", True: "AsyncGenerator"}
+TABLES = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+COPIES = ("dict", "frozenset", "list", "set", "sorted", "tuple")
+EAGER = frozenset({*LOOPS, *COPIES, "abs", "bool", "len", "repr", "str"})
+FILLS = ("add", "append", "extend", "insert", "reverse", "setdefault", "sort", "update")
 
 
 def gives_result(form: str, parts: list[ast.expr]) -> bool:
@@ -132,14 +139,42 @@ def yield_returned_items(tree: ast.Module) -> None:
         node.body[-1] = placed(ast.Expr(placed(ast.YieldFrom(last.value), last)), last)
 
 
-def without_yield(node: ast.FunctionDef, returns: ast.expr) -> CompileError:
+def own_tables(node: ast.FunctionDef) -> set[str]:
+    made = [s for s in own_nodes(node) if isinstance(assigned_value(s), TABLES)]
+    return {name for s in made if (name := assigned_name(s)) is not None}
+
+
+def shows_when_run(n: ast.AST, own: set[str], known: Container[str]) -> bool:
+    if isinstance(n, ast.Call):
+        name = last_name(n.func) or ""
+        if not isinstance(n.func, ast.Attribute):
+            return name not in known and name not in EAGER
+        return name not in known and name not in QUIET_METHODS and not (name in FILLS and named(n.func.value, own))
+    if changes_part(n):
+        return not named(access_path(n)[0], own)
+    return isinstance(n, ast.Raise | ast.Assert | ast.Global | ast.Nonlocal | ast.Await)
+
+
+def runs_unseen(tree: ast.Module, node: ast.FunctionDef, value: ast.expr) -> bool:
+    effects, own = Effects(tree, node), own_tables(node)
+    known = set(effects.bodies)
+    functions = [f for f in walk(tree) if isinstance(f, ast.FunctionDef)]
+    started = {f.name for f in functions if not yields(f)}
+    for name in {f.name for f in functions if yields(f)} - started:
+        del effects.bodies[name]
+    return not any(shows_when_run(n, own, known) for n in effects.reached([*node.body[:-1], value]))
+
+
+def without_yield(tree: ast.Module, node: ast.FunctionDef, returns: ast.expr, item: ast.expr) -> CompileError:
     value, last = given_iterator(node), node.body[-1]
     advice: Fix = help_only("an iterator comes only from calling a function that yields")
     if value is not None and sum(isinstance(n, ast.Return) for n in own_nodes(node)) == 1:
         whole = isinstance(value, ast.Call) and named(value.func, ("iter",)) and len(value.args) == 1
-        source = source_text(value.args[0] if whole else value)
-        edit = replaced(last, f"yield from {source}")
-        advice = Fix(f"write `yield from {source}`", Applicability.UNSAFE, (edit,))
+        line = f"yield from {source_text(value.args[0] if whole else value)}"
+        listed = f"return a list, as in `-> list[{source_text(item)}]`"
+        advice = help_only(f"{listed}: with `{line}` the call runs nothing until the first item is read")
+        if runs_unseen(tree, node, value):
+            advice = Fix(f"write `{line}`", Applicability.UNSAFE, (replaced(last, line),))
     message = f"`{node.name}` returns an iterator but has no `yield`"
     return error_at(returns, Code.INVALID_GENERATOR, message, advice)
 
@@ -147,7 +182,7 @@ def without_yield(node: ast.FunctionDef, returns: ast.expr) -> CompileError:
 OTHER_ENDS = (returns_itself, placeholder_body, gives_iterator)
 
 
-def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
+def validate_generator(tree: ast.Module, node: ast.FunctionDef, names: set[str]) -> None:
     returns = node.returns
     if returns is None or named(returns, (UNKNOWN,)):
         return
@@ -155,7 +190,7 @@ def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     iterator = ITERATORS[asynchronous]
     item = iterated_type(unquoted(returns), asynchronous)
     if item is not None and not yields(node) and not any(ends(node) for ends in OTHER_ENDS):
-        raise without_yield(node, returns)
+        raise without_yield(tree, node, returns, item)
     if item is not None or not yields(node):
         return
     edit = replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")

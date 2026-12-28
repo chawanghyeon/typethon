@@ -3,7 +3,7 @@ error[invalid-assignment]: typethon keeps a `Path` and a `PurePath` as types of 
    |
 10 |     print(shown(p))
    |                 ^
-   = help: write `PurePath(p)` (safe fix)
+   = help: write `PurePath(p)` (unsafe fix)
 
 error[invalid-argument-type]: typethon keeps a `Path` and a `PurePath` as types of their own
   --> pathlib_kinds_apart.py:11:11

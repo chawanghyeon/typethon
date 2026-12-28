@@ -169,9 +169,9 @@ def ttw__jwt_dumps(text: str, indent: int, escape: bool, sort: bool) -> str:
     return ttw__native_json_dumps(ttw__native_json_tree(text), indent, escape, sort)
 
 
-def ttw__jwt_json(raw: bytes) -> tuple[bool, str]:
+def ttw__jwt_json(raw: bytes, detects: bool = False) -> tuple[bool, str]:
     try:
-        return (True, ttw__jwt_loads(raw.decode("utf-8")))
+        return (True, ttw__jwt_loads(ttw__json_text(raw) if detects else raw.decode("utf-8")))
     except ValueError as caught:
         return (False, str(caught))
 
@@ -666,7 +666,7 @@ def ttw__jwt_part(text: str, name: str) -> bytes:
 
 
 def ttw__jwt_object(raw: bytes, name: str) -> str:
-    ok, text = ttw__jwt_json(raw)
+    ok, text = ttw__jwt_json(raw, True)
     if not ok:
         raise DecodeError(f"Invalid {name} string: {text}")
     if ttw__jwt_kind(text) != "dict":

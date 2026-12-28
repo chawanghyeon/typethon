@@ -48,7 +48,7 @@ PROVIDED = (
     "tostring",
 )
 WHOLE = "typethon's ElementTree reads a whole document at once"
-READ_WHOLE = "write `root = ET.parse(path).getroot()` and loop over `root.iter(tag)`"
+READ_WHOLE = "write `tree = ET.parse(path)` and loop over `tree.iter(tag)`"
 NAMED = "write the name as a text, `{uri}name`"
 REASONS = {
     **dict.fromkeys(("iterparse", "XMLParser", "XMLPullParser", "TreeBuilder"), Refusal(WHOLE, READ_WHOLE)),

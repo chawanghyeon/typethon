@@ -1,0 +1,10 @@
+[
+  {"method": "POST", "path": "/caught", "json": {"a": [1, "é"]}},
+  {"method": "POST", "path": "/caught", "body": "{\"a\": 1,\n\"é\"  2}"},
+  {"method": "POST", "path": "/caught", "body": "true false"},
+  {"method": "POST", "path": "/caught", "body": "[1, \"open"},
+  {"method": "POST", "path": "/caught"},
+  {"method": "POST", "path": "/turned", "json": {"a": 1}},
+  {"method": "POST", "path": "/turned", "body": "{a}"},
+  {"method": "POST", "path": "/turned", "body": "nope"}
+]

@@ -9,5 +9,6 @@ error[invalid-assignment]: `x` needs a value
   |
 9 |     x: int
   |     ^^^^^^
+  = help: take this line out, or write the type where `x` is given its value with `=`
 
 2 errors

@@ -1,0 +1,15 @@
+error[invalid-arguments]: `max_length` does not apply to UploadFile
+ --> file_limit_kinds.py:9:65
+  |
+9 | async def file_name(file: Annotated[UploadFile, File(max_length=100)]) -> str:
+  |                                                                 ^^^
+  = help: test it in the function, and raise `HTTPException(status_code=422)` there
+
+error[invalid-arguments]: `pattern` does not apply to bytes
+  --> file_limit_kinds.py:14:57
+   |
+14 | async def data_size(data: Annotated[bytes, File(pattern="a+")]) -> int:
+   |                                                         ^^^^
+   = help: test it in the function, and raise `HTTPException(status_code=422)` there
+
+2 errors

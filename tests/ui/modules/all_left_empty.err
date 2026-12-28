@@ -1,0 +1,15 @@
+error[invalid-top-level]: `report` in `__all__` is not defined at the top level of the module
+ --> all_left_empty.py:1:12
+  |
+1 | __all__ = ["report", "shown"]
+  |            ^^^^^^^^
+  = help: take "report" out of `__all__` (unsafe fix)
+
+error[invalid-top-level]: `shown` in `__all__` is not defined at the top level of the module
+ --> all_left_empty.py:1:22
+  |
+1 | __all__ = ["report", "shown"]
+  |                      ^^^^^^^
+  = help: take "shown" out of `__all__` (unsafe fix)
+
+2 errors

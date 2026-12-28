@@ -2,7 +2,7 @@ import os
 from dataclasses import replace
 
 from typethon.codegen.c_names import ctype, mangle
-from typethon.libraries.entries import Entry, arg, entry, passed, waiting
+from typethon.libraries.entries import Entry, Maybe, arg, entry, passed, waiting
 from typethon.libraries.filesystem.library import FILES, PROCESS
 from typethon.middle.library import ConstantValue
 from typethon.middle.limits import C_INT, GROUP, SIGNED, USER
@@ -38,6 +38,24 @@ def getenv() -> str:
         f"static {optional} tt_os_getenv(tt_str *k, int line) {{\n"
         "    const char *v = tt_env_lookup(k);\n"
         f"    return v ? tt_some_{mangle(OptT(STR))}(tt_outside_cstr(v, line)) : ({optional}){{0}};\n}}"
+    )
+
+
+def getenv_maybe() -> str:
+    held = mangle(OptT(STR))
+    return (
+        f"static tt_{held} tt_os_getenv_maybe(tt_str *k, tt_{held} *other, int line) {{\n"
+        "    const char *v = tt_env_lookup(k);\n"
+        f"    return v ? tt_some_{held}(tt_outside_cstr(v, line)) : tt_copy_{held}(other);\n}}"
+    )
+
+
+def listdir_maybe() -> str:
+    held = mangle(OptT(STR))
+    return (
+        f"static tt_L_str tt_os_listdir_maybe(tt_{held} *path, int line) {{\n"
+        '    tt_str here = tt_str_view(".", 1);\n'
+        f"    return tt_os_listdir(path->has ? tt_val_{held}(path) : &here, line);\n}}"
     )
 
 
@@ -96,11 +114,13 @@ def utime() -> str:
     )
 
 
+OTHER = arg("default", STR, maybe=True)
+GETENV_MAYBE = Maybe(OptT(STR), "tt_os_getenv_maybe({0}, {1}, {line})", getenv_maybe)
 TABLE = {
     "os.getenv": replace(entry(OptT(STR), GETENV, KEY), helper=getenv),
-    "os.getenv/2": entry(STR, GETENV_OR, KEY, arg("default", STR)),
+    "os.getenv/2": replace(entry(STR, GETENV_OR, KEY, OTHER), given_none=GETENV_MAYBE),
     "os.environ.$get": replace(entry(OptT(STR), GETENV, KEY, label="`os.environ.get`"), helper=getenv),
-    "os.environ.$get/2": entry(STR, GETENV_OR, KEY, arg("default", STR), label="`os.environ.get`"),
+    "os.environ.$get/2": replace(entry(STR, GETENV_OR, KEY, OTHER, label="`os.environ.get`"), given_none=GETENV_MAYBE),
     "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY, label="`os.environ[...]`"),
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY, label="`in os.environ`"),
     "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", STATUS),
@@ -153,9 +173,10 @@ TABLE = {
     "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", GROUP_ID, GROUP_SIGNAL),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
     "os.listdir": replace(
-        with_files(entry(ListT(STR), "tt_os_listdir({0}, {line})", passed("path", default='"."'))),
+        with_files(entry(ListT(STR), "tt_os_listdir({0}, {line})", passed("path", default='"."', maybe=True))),
         helper=listdir,
         waits=True,
+        given_none=Maybe(ListT(STR), "tt_os_listdir_maybe({0}, {line})", listdir_maybe),
     ),
     "os.makedirs": entry(
         NONE,

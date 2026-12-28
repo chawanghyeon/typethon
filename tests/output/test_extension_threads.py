@@ -417,3 +417,77 @@ def test_a_signal_is_heard_while_a_call_waits(tmp_path: Path) -> None:
 def test_a_long_chain_through_python_ends(tmp_path: Path) -> None:
     got, want = both(tmp_path, CHAIN, CHAINED)
     assert got == want
+
+
+CROSSING = """from dataclasses import dataclass
+from uuid import UUID
+
+from typethon import inout
+
+
+@dataclass
+class Job:
+    id: UUID
+    done: int = 0
+
+
+class Box:
+    def __init__(self) -> None:
+        self.count: int = 0
+
+    def take(self: inout["Box"], ids: list[UUID]) -> str:
+        self.count += len(ids)
+        return f"take {self.count}"
+
+    def holds(self, ids: list[UUID]) -> str:
+        return f"holds {self.count >= 0 and len(ids) > 0}"
+"""
+CROSSED = """import threading, time, uuid
+import mod
+
+
+class Slow(uuid.UUID):
+    @property
+    def bytes(self):
+        time.sleep(0.1)
+        return uuid.UUID(self.hex).bytes
+
+
+def together(*calls):
+    done = []
+
+    def run(f, args):
+        try:
+            done.append(str(f(*args)))
+        except RuntimeError as e:
+            done.append(repr(e))
+
+    threads = [threading.Thread(target=run, args=(f, args)) for f, *args in calls]
+    for thread in threads:
+        thread.start()
+        time.sleep(0.02)
+    for thread in threads:
+        thread.join()
+    return sorted(done)
+
+
+box, ids = mod.Box(), [Slow(int=5)]
+print(together((box.take, ids), (box.take, ids), (box.holds, ids), (box.take, ids)), box.count)
+job, made = mod.Job(uuid.UUID(int=10)), uuid.UUID.__init__
+
+
+def slowly(self, *args, **kw):
+    time.sleep(0.1)
+    made(self, *args, **kw)
+
+
+uuid.UUID.__init__ = slowly
+print(together((getattr, job, "id"), (setattr, job, "done", 3), (getattr, job, "id")))
+uuid.UUID.__init__ = made
+print(job.done)
+"""
+
+
+def test_a_call_waits_while_python_makes_or_reads_a_value(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CROSSING, CROSSED)
+    assert got == want

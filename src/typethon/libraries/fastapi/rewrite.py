@@ -5,11 +5,12 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.classify import rewrite_signature
 from typethon.libraries.fastapi.docs import DOCS_PARAMS, docs_html
-from typethon.libraries.fastapi.handlers import JsonText
+from typethon.libraries.fastapi.handlers import JsonText, NativeJson
 from typethon.libraries.fastapi.names import CANONICAL, CHANGED, V, intrinsic_call
-from typethon.libraries.fastapi.options import GUARD_ADVICE, ROUTE_HANDLER_FIX, SERVED_ONLY
+from typethon.libraries.fastapi.options import ROUTE_HANDLER_FIX
 from typethon.libraries.fastapi.params import MARKERS, Function, Literals, Unit, keywords, leaf
 from typethon.libraries.fastapi.program import WebProgram
+from typethon.libraries.fastapi.serving import GUARD_ADVICE, NEVER_SERVED, SERVED_ONLY, starts
 from typethon.libraries.fastapi.stream import collected, makes_async
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
@@ -322,7 +323,7 @@ class Names(Transformer):
             return self.task_value(node, leaf)
         if leaf in DOCS_PARAMS:
             return self.docs_response(node, leaf)
-        if self.stack and self.unit.imports.qualified(node.func) == "uvicorn.run":
+        if self.stack and starts(node, self.unit):
             return self.started_elsewhere(node)
         return lower_url_call(node, self.urls, self.visit)
 
@@ -419,7 +420,7 @@ class Names(Transformer):
         return node
 
     def json_text(self, e: ast.expr) -> ast.expr:
-        return JsonText(None, True).text(e)
+        return NativeJson().text(e)
 
     def visit_Await(self, node: ast.Await) -> ast.expr:
         reader = json_read(node)
@@ -518,7 +519,8 @@ class Names(Transformer):
         if name == "FileResponse":
             return self.file_response(args, status, headers, node)
         if name == "JSONResponse":
-            content = self.json_text(content)
+            orjson = (self.unit.imports.web_path(node.func) or "").endswith(".ORJSONResponse")
+            content = JsonText(None, True).text(content) if orjson else self.json_text(content)
         return self.made_response([encoded(content), status, media, headers], "made_response", node)
 
     def streamed(self, content: ast.expr, rest: list[ast.expr], node: ast.Call) -> ast.expr:
@@ -582,7 +584,8 @@ def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
     names = Names(program.unit, program.route_functions, program.needs, named_methods(program.body), errors)
     names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
     names.scheduled = program.scheduled
-    names.refused_start = any(d.message == SERVED_ONLY for d in errors.found)
+    refused = {d.message for d in errors.found} & {NEVER_SERVED, SERVED_ONLY}
+    names.refused_start = program.server.commanded or bool(refused)
     names.starlette = raises_starlette(program)
     for route in (r for app in program.apps for r in app.routes):
         names.unset |= unset_responses(route.params, route.dependencies)

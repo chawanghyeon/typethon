@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator
 from enum import IntEnum
 from typing import Final, Self
 
 from typethon import inout, own
+from typethon.libraries.http.options.definitions import header_charset
 
 TEXTS: Final = ""
 
@@ -173,20 +175,16 @@ class HTTPMessage:
 
     def get_content_charset(self, failobj: str | None = None) -> str | None:
         found = self.ttw__charset()
-        return failobj if found == "" else found
+        return failobj if found is None else found
 
     def ttw__get_content_charset__text(self, failobj: str) -> str:
         found = self.ttw__charset()
-        return failobj if found == "" else found
+        return failobj if found is None else found
 
-    def ttw__charset(self) -> str:
+    def ttw__charset(self) -> str | None:
         self.ttw__check("get_content_charset")
         found = self.ttw__find("Content-Type")
-        for part in (found or "").split(";")[1:]:
-            key, equals, value = part.partition("=")
-            if key.strip().lower() == "charset" and equals == "=":
-                return value.strip().strip('"').lower()
-        return ""
+        return None if found is None else header_charset(found)
 
     def keys(self) -> list[str]:
         return [key for key, _ in self.ttw__held]
@@ -222,18 +220,38 @@ def is_header_name(text: str) -> bool:
 
 def header_pairs(lines: list[str]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
+    kept = False
     for line in lines:
         if line[0] in " \t":
-            if len(found) == 0:
-                continue
-            key, value = found[-1]
-            found[-1] = (key, value + line)
+            if kept:
+                key, value = found[-1]
+                found[-1] = (key, value + line)
+            continue
+        kept = line[0] != ":" and not line.startswith("From ")
+        if not kept:
             continue
         name, colon, rest = line.partition(":")
         if colon == "" or not is_header_name(name):
             break
         found.append((name, rest.lstrip(" \t")))
     return [(name, text.rstrip("\r\n")) for name, text in found]
+
+
+def read_size(size: int | None) -> int:
+    if size is not None and size < -1:
+        raise ValueError("read length must be non-negative or -1")
+    return -1 if size is None else size
+
+
+if sys.version_info >= (3, 12):
+
+    def asked_size(amt: int | None) -> tuple[str, int]:
+        return ("all", -1) if amt is None or amt < 0 else ("read", amt)
+
+else:
+
+    def asked_size(amt: int | None) -> tuple[str, int]:
+        return ("all", -1) if amt is None else ("read", amt)
 
 
 class AnswerBody:
@@ -255,7 +273,10 @@ class AnswerBody:
             self.shut = True
         if act == "look" or self.shut:
             return b""
-        most = self.line_size(size) if act == "line" else size
+        if act == "line":
+            most = self.line_size(size)
+        else:
+            most = read_size(size) if self.left() > 0 else 0
         count = self.left() if most < 0 else min(most, self.left())
         if self.place == 0 and count == len(self.content):
             whole, self.content = self.content, b""
@@ -294,7 +315,8 @@ class HTTPResponse:
         self.ttw__steps: Callable[[str, int], tuple[bytes, int, bool]] = answer_steps(ttw__content)
 
     def read(self, amt: int | None = None) -> bytes:
-        taken, _, _ = self.ttw__steps("read", -1 if amt is None else amt)
+        act, size = asked_size(amt)
+        taken, _, _ = self.ttw__steps(act, size)
         return taken
 
     def readline(self, limit: int = -1) -> bytes:

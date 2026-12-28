@@ -63,11 +63,13 @@ from typethon.mir.body import (
     Terminator,
     Yield,
     borrow_of,
+    ending_at,
     is_reference,
     movable,
     moves_part,
     narrowed_whole,
     node_operands,
+    nodes,
     place_type,
     rvalue_operands,
 )
@@ -88,9 +90,10 @@ from typethon.mir.conflicts import (
     lent_by,
     passed_copy,
     read_back,
+    shifts_items,
 )
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
-from typethon.mir.lending import Roots, passes_on, results
+from typethon.mir.lending import Roots, handed_on, passes_on, results
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
 from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
 from typethon.mir.origins import may_return_new
@@ -103,9 +106,12 @@ from typethon.mir.summaries import (
     spread,
 )
 from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import changes_part
+from typethon.syntax.walk import walk
 
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 LENT_KINDS = (Kind.GLOBAL, Kind.BORROW, Kind.LOOP, Kind.READ, Kind.INOUT)
+STORING = ("append", "__setitem__")
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
 ONE_END = "hand it over where it is used last, as a copy would run its `__del__` once more"
 
@@ -120,6 +126,7 @@ class BorrowChecker:
         self.used_after: set[Local] = set()
         self.moved_out: set[Local] = set()
         self.refused: Local | None = None
+        self.outlived: Local | None = None
         self.returning = results(body)
         self.reordering = {
             block.terminator.id
@@ -128,6 +135,7 @@ class BorrowChecker:
         }
         calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call | Await)]
         self.lent_by = {call.destination.local: call for call in calls if call.destination and self.lending(call)}
+        self.lent_parts = handed_on(body, self.lent_by)
         self.own_globals()
         self.shared = summaries.shared_in(body)
         self.loans: list[Loan] = []
@@ -280,11 +288,18 @@ class BorrowChecker:
                     self.check(stmt, state, self.active(reach[k], live[k]))
                 except CompileError:
                     self.refused = stmt.defined if isinstance(stmt, Assign) else None
+                    self.outlived = ending_at(block.statements, k) if k < len(block.statements) else None
                     raise
+
+    def kept_by_program(self, statement: ast.stmt) -> bool:
+        funcs, at = self.summaries.prog.funcs, span_of(statement)
+        calls = [b.terminator for b in self.body.blocks if isinstance(b.terminator, Call)]
+        called = [c.callee.name for c in calls if isinstance(c.callee, FnDef) and within(c.span, at)]
+        return any(name.rpartition(".")[2] in STORING and funcs[name].node.lineno > 0 for name in called)
 
     def stored_fix(self, reason: Reason, name: str, span: Span) -> Fix | None:
         stored = self.summaries.prog.stored.get(reason.notes[0].span) if reason.code is Code.MOVED_VALUE else None
-        if stored is None or within(span, span_of(stored.statement)):
+        if stored is None or within(span, span_of(stored.statement)) or self.kept_by_program(stored.statement):
             return None
         return read_back(self.summaries.prog.funcs[self.body.name].node, stored, name)
 
@@ -296,6 +311,9 @@ class BorrowChecker:
         t = place_type(self.body, place, self.fields)
         if uncopied(prog.funcs, prog.classes, prog.class_rules, t):
             return None
+        later = None if fix is None or not fix.edits else self.summaries.changed_later(self.body, fix.edits[0].span)
+        if later is not None:
+            return help_only(later)
         finalized = fix is not None and runs_user_code(prog.funcs, prog.classes, t, ("__del__",))
         return help_only(ONE_END) if finalized else fix
 
@@ -394,7 +412,7 @@ class BorrowChecker:
     def points_at_whole(self, keeper: Local) -> bool:
         decl = self.body.locals[keeper]
         refilled = decl.kind is Kind.ITER and type(decl.ty) is SetT
-        whole = keeper in self.shared and keeper not in self.lent_by and not refilled
+        whole = keeper in self.shared and keeper not in self.lent_parts and not refilled
         return whole or isinstance(decl.ty, CoroT)
 
     def apart(self, stmt: Statement | Terminator, loans: list[Loan]) -> list[Loan]:
@@ -431,12 +449,13 @@ class BorrowChecker:
         if not held or not isinstance(stmt, Call | Drop):
             return
         start = self.summaries.callees(self.body, stmt)
-        run = self.summaries.reached_calls(start)
+        again = self.summaries.entered_again(self.body, stmt)
         for loan in held:
-            for func in [] if self.copied_instead([loan]) else sorted(captured[loan.place.local] & run):
+            run = {func for func, _ in again.get(loan.place.local, ())}
+            for func in [] if self.copied_instead([loan]) else sorted(run):
                 name = self.name(loan.place.local)
-                again = f"this can run `{shown_name(func)}` again"
-                message = f"{again}, which changes `{name}` while it is still borrowed here"
+                rerun = f"this can run `{shown_name(func)}` again"
+                message = f"{rerun}, which changes `{name}` while it is still borrowed here"
                 notes = chain_to_function(self.summaries, start, func)
                 raise error_in(stmt.span, Code.BORROW_CONFLICT, message, notes, copied_first(name))
 
@@ -696,17 +715,28 @@ class BorrowChecker:
                 raise ended_with_call(self.body, ended[0], shown_name(self.body.name))
             against = [*iterating, *blocking][0]
             shown = replace(against, holder=self.loans[against.id].holder) if self.loop_item(against) else against
-            message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(kind, place, against, span)
-            found = error_in(span, Code.BORROW_CONFLICT, message, (), fix)
             if not self.copied_instead(blocking):
-                raise found
+                message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(kind, place, against, span)
+                raise error_in(span, Code.BORROW_CONFLICT, message, (), fix)
 
     def key_fix(self, kind: Access, place: Place, loan: Loan, span: Span) -> Fix:
         apart = isinstance(place_type(self.body, place, self.fields), ClassT)
         func = self.summaries.prog.funcs[self.body.name].node
         copied = passed_copy(self.body, loan)
         same = self.copying(Place(loan.holder), copied) is copied
-        return holder_fix(self.body, func, loan, Conflict(kind, span, apart), copied if same else None)
+        calls = [node for node in nodes(self.body) if isinstance(node, Call)]
+        refills = [node.span for node in calls if self.refilled_by(node, loan.place)]
+        moved = [node.span for node in calls if self.reordered_by(node)]
+        return holder_fix(self.body, func, loan, Conflict(kind, span, apart, refills, moved), copied if same else None)
+
+    def refilled_by(self, node: Call, place: Place) -> bool:
+        return self.summaries.refilled(self.body, place, self.summaries.at(self.body, node).stores)
+
+    def reordered_by(self, node: Call) -> bool:
+        funcs = self.summaries.prog.funcs
+        called = self.summaries.reached_calls(self.summaries.callees(self.body, node))
+        parts = [n for name in called if name in funcs for n in walk(funcs[name].node)]
+        return any(shifts_items(n) or (isinstance(n, ast.Subscript) and changes_part(n)) for n in parts)
 
     def copied_instead(self, blocking: list[Loan]) -> bool:
         keepers = {keeper for loan in blocking for keeper in loan.keepers}

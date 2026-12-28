@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/keep/ann"},
+  {"method": "POST", "path": "/total/bob"},
+  {"method": "POST", "path": "/note/hey"},
+  {"method": "GET", "path": "/kept", "delay": 0.2},
+  {"method": "GET", "path": "/notes", "until": "[\"bob [1, 2, 3, 6]\",\"bob [4, 4]\",\"heyhey!.\",\"hey?\"]"}
+]

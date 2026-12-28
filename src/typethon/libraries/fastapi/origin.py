@@ -52,5 +52,4 @@ def lower_origins(tree: ast.Module, errors: Diagnostics) -> None:
             key.value = placed(ast.Name(origin_name(index), ast.Load()), key.value)
     if functions:
         at = after_imports(tree.body)
-        tree.body[at:at] = [placed(ast.Import([ast.alias("re")]), functions[0])]
-        tree.body += functions
+        tree.body[at:at] = [placed(ast.Import([ast.alias("re")]), functions[0]), *functions]

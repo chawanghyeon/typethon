@@ -1,0 +1,15 @@
+error[invalid-return-type]: `__iadd__` changes the object and returns `self`, not another object
+  --> update_beside_another_add.py:11:9
+   |
+11 |         return Counted([*self.items, *other.items, f"({len(other.items)} more)"])
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a method with a name of its own, and call it
+
+error[invalid-return-type]: `__iadd__` changes the object and returns `self`, not another object
+  --> update_beside_another_add.py:22:9
+   |
+22 |         return Total(self.n + k + 1)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a method with a name of its own, and call it
+
+2 errors

@@ -5,6 +5,7 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.calls import DEFAULT, VALUE
+from typethon.libraries.json.hooks import hooked_call, hooks_given, refuse_outside, with_hooks
 from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
@@ -490,8 +491,19 @@ class JsonDecoder:
         return JsonValue(ttw__native_json_read(value)), idx + len(value)
 
 
+def ttw__json_text(data: bytes) -> str:
+    if data.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+        return data.decode("utf-16")
+    if len(data) == 2 or len(data) >= 4:
+        if data[0] == 0 and data[1] != 0:
+            return data.decode("utf-16-be")
+        if data[0] != 0 and data[1] == 0 and (len(data) == 2 or data[2] != 0 or data[3] != 0):
+            return data.decode("utf-16-le")
+    return data.removeprefix(b"\\xef\\xbb\\xbf").decode()
+
+
 def ttw__json_loads_bytes(data: bytes) -> JsonValue:
-    return JsonValue(ttw__native_json_read(data.removeprefix(b"\\xef\\xbb\\xbf").decode()))
+    return JsonValue(ttw__native_json_read(ttw__json_text(data)))
 
 
 def ttw__json_error_msg(text: str) -> str:
@@ -725,19 +737,23 @@ def dumps_call(node: ast.Call, names_number: bool = PYTHON >= 312) -> ast.Call:
 
 
 def loads_call(node: ast.Call) -> ast.Call:
-    if sole_argument(node) is None:
-        raise error_at(node, Code.INVALID_ARGUMENTS, "`json.loads` takes the text to read")
-    return called("$json_loads", node.args, node)
+    return read_call(node, "`json.loads` takes the text to read")
+
+
+def read_call(node: ast.Call, taken: str) -> ast.Call:
+    if sole_argument(node, alone=False) is None:
+        raise error_at(node, Code.INVALID_ARGUMENTS, taken)
+    hooks = hooks_given(node, taken)
+    return hooked_call(node, hooks) if hooks else called("$json_loads", node.args, node)
 
 
 def load_call(node: ast.Call) -> ast.Call:
-    file = sole_argument(node)
-    if file is None:
-        raise error_at(node, Code.INVALID_ARGUMENTS, "`json.load` takes the file to read")
-    read = called_method(file, "read", [], file)
-    write_as(read, file)
-    node.args = [read]
-    return loads_call(node)
+    file = sole_argument(node, alone=False)
+    if file is not None:
+        read = called_method(file, "read", [], file)
+        write_as(read, file)
+        node.args = [read]
+    return read_call(node, "`json.load` takes the file to read")
 
 
 def dump_call(node: ast.Call) -> ast.Call:
@@ -792,6 +808,8 @@ class JsonCalls(Transformer):
             return node
         visit_arguments(self, node)
         with self.errors.within():
+            if func.attr != "dumps":
+                refuse_outside(node, self.errors)
             return CALLS[func.attr](node)
         return node
 
@@ -806,5 +824,5 @@ def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool, called: set[
     if not (wanted or uses_module or imports_any(tree)):
         return False
     index = after_imports(tree.body)
-    tree.body[index:index] = built(PRELUDE_IMPORTS + json_value_source(called), anchor_of(tree.body))
+    tree.body[index:index] = built(with_hooks(tree, PRELUDE_IMPORTS + json_value_source(called)), anchor_of(tree.body))
     return True

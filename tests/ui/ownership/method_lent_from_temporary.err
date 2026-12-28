@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: `Table([[1], [2]]).first` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved
+  --> method_lent_from_temporary.py:16:12
+   |
+16 |     kept = Table([[1], [2]]).first()
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give it a name on the line before: `whole = Table([[1], [2]])` (safe fix)
+
+error[move-out-of-borrow]: `ET.parse(f).getroot` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved
+  --> method_lent_from_temporary.py:19:16
+   |
+19 |         root = ET.parse(f).getroot()
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   = help: give it a name on the line before: `whole = ET.parse(f)` (safe fix)
+
+2 errors

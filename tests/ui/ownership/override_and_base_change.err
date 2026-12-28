@@ -1,0 +1,15 @@
+error[readonly-parameter]: cannot change read-only parameter `out`
+ --> override_and_base_change.py:3:9
+  |
+3 |         out.append(start)
+  |         ^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `out`
+ --> override_and_base_change.py:9:9
+  |
+9 |         out.append(start * 2)
+  |         ^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

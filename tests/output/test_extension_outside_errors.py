@@ -146,3 +146,179 @@ def test_a_python_exception_is_caught_by_each_class_it_has_and_shown_as_python_s
     got, want = both(tmp_path, MODULE, CALLER)
     assert got == want
     assert sanitized_lines(MODULE, CALLER, tmp_path / "sanitized") == want.splitlines()
+
+
+GROUPS = """import mod
+
+
+class Odd(ExceptionGroup):
+    made = None
+
+    def derive(self, parts):
+        return self.made(parts)
+
+
+class Shown(ExceptionGroup):
+    exceptions = ("a", 3)
+    message = 5
+
+
+def throws(e):
+    def thrown():
+        raise e from LookupError("why")
+
+    return thrown
+
+
+def fails(parts):
+    raise RuntimeError("no derive")
+
+
+def tried(e):
+    try:
+        return mod.in_group(throws(e))
+    except BaseExceptionGroup as g:
+        return f"{type(g).__name__} {g} {g.exceptions!r}"
+    except BaseException as got:
+        return f"{type(got).__name__} {got}"
+
+
+for made in (list, len, lambda parts: "text", lambda parts: ValueError("one"), lambda parts: None, fails):
+    for noted in (False, True):
+        odd = Odd("odd", [ValueError(1), OSError("two")])
+        odd.made = made
+        if noted:
+            odd.add_note("a note")
+        print(tried(odd))
+odd = Odd("odd", [ValueError(1), OSError("two")])
+odd.made = lambda parts: ExceptionGroup("made", parts)
+print(tried(odd), tried(Shown("s", [ValueError(1)])))
+"""
+
+
+def test_a_group_of_python_is_split_only_into_groups(tmp_path: Path) -> None:
+    lines = sanitized_lines(MODULE, GROUPS, tmp_path)
+    got, want = both(tmp_path, MODULE, GROUPS)
+    assert "\n".join(lines) == got.strip() == want.strip()
+
+
+KEPT = """import re
+from collections.abc import Callable
+from decimal import Decimal
+from uuid import UUID
+
+
+class _Kept(Exception):
+    def __init__(self, n: int) -> None:
+        super().__init__("kept")
+        self.counts: dict[str, int] = {"a": n, "b": n + 1}
+        self.tags: set[str] = {f"t{n}"}
+        self.price: Decimal = Decimal(n) / 4
+        self.id: UUID = UUID(f"{n:032x}")
+        self.found: re.Pattern = re.compile("a+")
+
+
+def fail(n: int) -> None:
+    raise _Kept(n)
+
+
+def words(n: int) -> list[str]:
+    if n < 0:
+        raise ValueError(f"no words for {n}")
+    return [f"word {i}" for i in range(n)]
+
+
+def caught(f: Callable[[], None]) -> str:
+    try:
+        f()
+    except _Kept as e:
+        return f"{e.counts} {e.tags} {e.price} {e.id} {e.found.match('aa') is not None}"
+    return "none"
+"""
+KEPT_CALLS = """import gc
+import uuid
+
+import mod
+
+wrong = []
+
+
+class Id(uuid.UUID):
+    @property
+    def bytes(self):
+        try:
+            wrong.append(mod.words(2) != ["word 0", "word 1"])
+            mod.words(-1)
+            wrong.append("no error")
+        except ValueError as e:
+            wrong.append(str(e) != "no words for -1")
+        return uuid.UUID.bytes.fget(self)
+
+
+def kept(n):
+    try:
+        mod.fail(n)
+    except Exception as e:
+        return e
+
+
+def again(e):
+    def thrown():
+        raise e
+
+    try:
+        return mod.caught(thrown)
+    except BaseException as got:
+        return f"escaped {type(got).__name__} {got}"
+
+
+saved = kept(3)
+print(again(saved), again(saved))
+saved.id = Id(int=9)
+print(again(saved), any(wrong))
+kind = type(saved)
+kind.__eq__ = lambda one, other: True
+kind.__hash__ = lambda one: 1
+first, second = kept(1), kept(2)
+print(again(first), again(second))
+del first
+gc.collect()
+print(again(second))
+"""
+
+
+def test_a_kept_exception_is_read_whole_each_time_it_comes_back(tmp_path: Path) -> None:
+    lines = sanitized_lines(KEPT, KEPT_CALLS, tmp_path)
+    got, want = both(tmp_path, KEPT, KEPT_CALLS)
+    assert "\n".join(lines) == got.strip() == want.strip()
+
+
+SAID = """import sys
+
+import mod
+
+
+class Told(ValueError):
+    def __str__(self):
+        try:
+            raise LookupError("inner")
+        except LookupError as e:
+            within = repr(e.__context__)
+        return f"{sys.exc_info()[1] is self} {within}"
+
+
+def told():
+    raise Told("a")
+
+
+print(mod.as_value(told), sys.exc_info()[1])
+try:
+    raise KeyError("outer")
+except KeyError:
+    print(mod.as_value(told), repr(sys.exc_info()[1]))
+"""
+
+
+def test_the_text_of_an_exception_is_read_while_it_is_handled(tmp_path: Path) -> None:
+    got, want = both(tmp_path, MODULE, SAID)
+    assert got == want

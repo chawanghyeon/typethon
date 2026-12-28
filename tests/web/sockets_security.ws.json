@@ -1,0 +1,8 @@
+[
+  {"path": "/header", "headers": {"X-Key": "abc"}, "send": []},
+  {"path": "/either?key=q1", "send": []},
+  {"path": "/either", "headers": {"Cookie": "session=s1"}, "send": []},
+  {"path": "/either", "send": []},
+  {"path": "/token", "headers": {"Authorization": "Bearer t1"}, "send": []},
+  {"path": "/token", "send": []}
+]

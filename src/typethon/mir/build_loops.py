@@ -255,9 +255,9 @@ def item_at(b: BodyBuilder, s: ast.For, items: Local, counter: Local) -> Place:
     if isinstance(b.locals[items].ty, SetT):
         skip_unless(b, s, Intrinsic.SET_LIVE, items, counter)
         return loop_slot(b, items, counter, s.lineno)
-    if items in b.gone:
-        skip_unless(b, s, Intrinsic.DICT_LIVE, b.gone[items], counter)
     index = one_less(b, s, Copy(Place(counter))) if b.prog.for_loops[s].backward else counter
+    if items in b.gone:
+        skip_unless(b, s, Intrinsic.DICT_LIVE, b.gone[items], index)
     return loop_slot(b, items, index, s.lineno)
 
 

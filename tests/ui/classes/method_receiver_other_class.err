@@ -3,6 +3,6 @@ error[invalid-type-form]: `self` is a `B`
    |
 13 |     def show(self: A) -> int:
    |              ^^^^^^^
-   = help: annotate it as `B` (safe fix)
+   = help: annotate it as `Self` (safe fix)
 
 1 error

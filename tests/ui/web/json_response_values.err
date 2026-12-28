@@ -1,0 +1,22 @@
+error[invalid-argument-type]: this JSON takes dict, list, tuple, str, int, float, bool and None values, not Item
+  --> json_response_values.py:26:34
+   |
+26 |     return JSONResponse({"item": ITEM})
+   |                                  ^^^^
+   = help: write `jsonable_encoder(ITEM)`, from `fastapi.encoders`
+
+error[invalid-argument-type]: this JSON takes dict, list, tuple, str, int, float, bool and None values, not date
+  --> json_response_values.py:36:58
+   |
+36 |     raise HTTPException(status_code=409, detail={"made": ITEM.made})
+   |                                                          ^^^^^^^^^
+   = help: write `jsonable_encoder(ITEM.made)`, from `fastapi.encoders`
+
+error[invalid-argument-type]: this JSON takes dict, list, tuple, str, int, float, bool and None values, not Item
+  --> json_response_values.py:42:31
+   |
+42 |     await websocket.send_json(ITEM)
+   |                               ^^^^
+   = help: write `jsonable_encoder(ITEM)`, from `fastapi.encoders`
+
+3 errors

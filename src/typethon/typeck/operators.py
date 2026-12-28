@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -8,7 +9,7 @@ from typethon.lowering.builtin_lowering import IN_RANGE, KEYS
 from typethon.middle.key_calls import key_sides
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
 from typethon.middle.shared_copies import copied_items
-from typethon.middle.special import BINARY, REFLECTED, UNARY
+from typethon.middle.special import BINARY, REFLECTED, UNARY, ancestry, shown_by_class
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -50,24 +51,23 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, starred
-from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none, named
+from typethon.syntax.expressions import bool_literal, compares_identity, impure, is_none, named
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import narrowed_fix, signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
-from typethon.typeck.conditions import narrowing, unnarrowed
-from typethon.typeck.constant_tests import without_test
+from typethon.typeck.conditions import each_leaf, narrowing, unnarrowed
 from typethon.typeck.distinct import distinct_comparison, distinct_of, distinct_operator, read_as_base, read_beside
 from typethon.typeck.exception_values import reject_exception_compare
+from typethon.typeck.given_nones import one_answer
 from typethon.typeck.instance_tests import type_test
 from typethon.typeck.item_evidence import item_type_shown
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import NUMBER, any_held, narrow, path_key, tested_key
-from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_steps import open_compare, open_operator, refuse_chained
 from typethon.typeck.open_types import asked_early
@@ -104,6 +104,12 @@ COMPARING: dict[type[ast.cmpop], str] = {
     ast.GtE: "__ge__",
 }
 MIRRORED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__", ast.Lt: "__gt__", ast.LtE: "__ge__"}
+NONE_TESTS: dict[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.Eq: ast.Is,
+    ast.NotEq: ast.IsNot,
+    ast.Is: ast.Is,
+    ast.IsNot: ast.IsNot,
+}
 Side = tuple[ast.expr, Type]
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
@@ -402,6 +408,11 @@ def widest(op: ast.operator, left: Type, right: Type, node: ast.AST, message: st
     return right
 
 
+def stands_open(t: Type) -> Fix | None:
+    advice = f"`{show(t)}` stands for every type; take a concrete type such as `int` in its place"
+    return help_only(advice) if isinstance(t, ParamT) else None
+
+
 def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
     if (
         isinstance(op, ast.Mult)
@@ -423,12 +434,11 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
         return FLOAT
     if isinstance(op, OPERATORS.get(left, ())):
         return left
-    stands = help_only(f"`{show(left)}` stands for every type; take a concrete type such as `int` in its place")
     raise error_at(
         node,
         Code.UNSUPPORTED_OPERATOR,
         f"unsupported operator for {show(left)}",
-        stands if isinstance(left, ParamT) else counted_fix(node, left, right),
+        stands_open(left) or counted_fix(node, left, right),
     )
 
 
@@ -437,9 +447,12 @@ def lend_operands(cx: FnCtxt, t: Type, node: ast.BinOp) -> None:
     node.right = read_as_lent(cx, node.right, t, Mode.READ)
 
 
+def made_new(cx: FnCtxt, side: ast.expr) -> bool:
+    return isinstance(side, ast.List) or not (is_variable_place(cx, side) or lends(cx, side) or lent_value(cx, side))
+
+
 def all_made(cx: FnCtxt, node: ast.BinOp) -> bool:
-    sides = [side for side in all_leaves((node.left, node.right)) if not isinstance(side, ast.List)]
-    return not any(is_variable_place(cx, side) or lends(cx, side) or lent_value(cx, side) for side in sides)
+    return all(all(each_leaf(cx, side, partial(made_new, cx))) for side in (node.left, node.right))
 
 
 def joined_lists(cx: FnCtxt, t: ListT, node: ast.AST) -> Type:
@@ -496,15 +509,26 @@ def number_compare(cx: FnCtxt, e: ast.Compare) -> Type | None:
     return tested_as(cx, e, placed(chosen, e))
 
 
+def none_last(e: ast.Compare) -> ast.cmpop:
+    kind, sides = NONE_TESTS.get(type(e.ops[0])), [e.left, e.comparators[0]]
+    if kind is None or not any(map(is_none, sides)) or (compares_identity(e) and is_none(sides[1])):
+        return e.ops[0]
+    write_as(e, stands_for(placed(ast.Compare(e.left, e.ops, e.comparators), e)))
+    e.left, e.comparators = (sides[0], sides[1:]) if is_none(sides[1]) else (sides[1], sides[:1])
+    e.ops = [kind()]
+    return e.ops[0]
+
+
 def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     numbers = number_compare(cx, e)
     if numbers is not None:
         return numbers
     if len(e.ops) != 1:
         return chained_compare(cx, e)
-    op, typed = e.ops[0], open_compare(cx, e) or type_test(cx, e)
+    typed = open_compare(cx, e) or type_test(cx, e)
     if typed is not None:
         return typed
+    op = none_last(e)
     if isinstance(op, ast.Is | ast.IsNot):
         return none_test(cx, e)
     if compared_whole(cx, e) and base_type(cx, e.left) == OptT(JSONV):
@@ -517,7 +541,47 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
         right = cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
     if right == JSONV and left != JSONV and isinstance(op, ast.Eq | ast.NotEq):
         left = cx.enter.expr(cx, e.left, JSONV, Mode.READ)
-    return ordering_type(cx, op, left, right, e)
+    return ordering_type(cx, op, *as_one_shape(cx, e, left, right), e)
+
+
+def shared_shape(left: Type, right: Type) -> Type | None:
+    if left == right:
+        return left
+    optional = next((t for t in (left, right) if isinstance(t, OptT)), None)
+    if optional is not None:
+        return optional if {left, right} <= {optional, optional.inner, NONE} - {OptT(JSONV)} else None
+    if isinstance(left, TupleT) and isinstance(right, TupleT):
+        pairs = zip(left.elems, right.elems, strict=False)
+        met = [t for t in (shared_shape(a, b) for a, b in pairs) if t is not None]
+        return TupleT(tuple(met)) if len(met) == len(left.elems) == len(right.elems) else None
+    whole, parts = (left, right) if isinstance(left, VarTupleT) else (right, left)
+    fits = isinstance(whole, VarTupleT) and isinstance(parts, TupleT) and {*parts.elems} == {whole.elem}
+    return whole if fits else None
+
+
+def taken_apart(cx: FnCtxt, e: ast.expr, t: Type, shape: Type) -> ast.expr:
+    if t == shape or not isinstance(t, TupleT) or not isinstance(shape, TupleT | VarTupleT):
+        return e
+    parts = e.elts if isinstance(e, ast.Tuple) else read_parts(cx, e, len(t.elems))
+    wanted = shape.elems if isinstance(shape, TupleT) else (shape.elem,) * len(parts)
+    held = [taken_apart(cx, part, p, w) for part, p, w in zip(parts, t.elems, wanted, strict=True)]
+    return placed(ast.Tuple(held, ast.Load()), e)
+
+
+def read_parts(cx: FnCtxt, e: ast.expr, count: int) -> list[ast.expr]:
+    places = constants_at(range(count), e)
+    reads = reads_of(cx, e, count)
+    return [placed(ast.Subscript(whole, at, ast.Load()), e) for whole, at in zip(reads, places, strict=True)]
+
+
+def as_one_shape(cx: FnCtxt, e: ast.Compare, left: Type, right: Type) -> tuple[Type, Type]:
+    sides = ((e.left, left), (e.comparators[0], right))
+    tuples = all(isinstance(t, TupleT | VarTupleT) for _, t in sides)
+    shape = shared_shape(left, right) if tuples and left != right else None
+    if shape is None or not all(isinstance(side, ast.Tuple) or immutable(t) for side, t in sides):
+        return left, right
+    e.left, e.comparators[0] = (taken_apart(cx, side, t, shape) for side, t in sides)
+    return cx.enter.expr(cx, e.left, shape, Mode.READ), cx.enter.expr(cx, e.comparators[0], shape, Mode.READ)
 
 
 def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
@@ -622,8 +686,11 @@ def each_compared(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     held = e.comparators[0]
     assert isinstance(held, ast.Tuple | ast.List | ast.Set)
     left_type = base_type(cx, e.left)
-    may_be_none = left_type == JSONV or isinstance(left_type, OptT)
+    may_be_none = left_type in (JSONV, NONE) or isinstance(left_type, OptT)
     items = [i for i in held.elts if may_be_none or not is_none(i)]
+    if not items:
+        one_answer(cx, e, cx.enter.expr(cx, e.left, None, Mode.READ), negate)
+        return BOOL
     equal, same, joined_by = (ast.NotEq(), ast.IsNot(), ast.And()) if negate else (ast.Eq(), ast.Is(), ast.Or())
     tests: list[ast.expr] = [
         placed(ast.Compare(left, [same if is_none(item) else equal], [item]), e)
@@ -783,14 +850,17 @@ def held_sides(cx: FnCtxt, op: ast.cmpop, left: Side, right: Side, e: ast.Compar
 
 
 def by_identity(cx: FnCtxt, plain: str, e: ast.Compare) -> CompileError:
+    above = next((c for c in ancestry(cx.classes, plain)[1:] if shown_by_class(cx.funcs, cx.classes, c, "eq")), None)
     written = "remove `eq=False`" if cx.classes[plain].dataclass else "add `@dataclass`"
     text = f"`{plain}` objects compare by identity in CPython"
+    if above is not None:
+        text = f"CPython compares `{plain}` objects by the fields of `{above}` alone, whose `==` they inherit"
     return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only(f"{written} to compare fields"))
 
 
 def unordered(t: Type, e: ast.Compare) -> CompileError:
     if not isinstance(t, EnumT):
-        return error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(t)}")
+        return error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(t)}", stands_open(t))
     text = f"the members of `{t.name}` have no order, as in CPython"
     return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only("compare their `.value`s"))
 
@@ -904,15 +974,16 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     if not is_none(right):
         return same_member(cx, e, right)
     t = unnarrowed(cx, e.left)
+    if t == OptT(JSONV) and path_key(cx, e.left) is None:
+        e.left = null_as_any(cx, e.left)
+        t = cx.enter.expr(cx, e.left, None, Mode.READ)
     if t == JSONV:
         call, _ = operator_call(cx, e, "$is_null", [e.left], t)
         cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
         return BOOL
-    if t == OptT(JSONV) and path_key(cx, e.left) is not None:
+    if t == OptT(JSONV):
         cx.rewrites[e] = Rewrite(missing_or_null(cx, e), negate=isinstance(e.ops[0], ast.IsNot))
         return BOOL
     if not isinstance(t, OptT):
-        held = "always None" if t == NONE else f"{show(t)} and never None"
-        fix = without_test(cx, e, isinstance(e.ops[0], ast.Is) == (t == NONE))
-        recover(cx, error_at(e, Code.OPTIONAL_VALUE, f"this value is {held}", fix))
+        one_answer(cx, e, t, isinstance(e.ops[0], ast.IsNot))
     return BOOL

@@ -2,9 +2,13 @@ from typethon.codegen.c_definitions import defined_name
 from typethon.codegen.c_names import mangle, printed_name
 from typethon.codegen.values import passed
 from typethon.middle.types import (
+    BOOL,
     BYTES,
     COMPOUND,
     EXCEPTION,
+    FLOAT,
+    INT,
+    NONE,
     STR,
     BoxFnT,
     ClassT,
@@ -20,6 +24,10 @@ from typethon.middle.types import (
     is_copy,
     is_record,
 )
+
+
+def holds_text(t: Type) -> bool:
+    return isinstance(t, OpaqueT) or not isinstance(t, Prim) or t in (STR, BYTES, INT, FLOAT, BOOL, NONE, EXCEPTION)
 
 
 def str_item(t: Type, ptr: str) -> str:

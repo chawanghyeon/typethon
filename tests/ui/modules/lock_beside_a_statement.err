@@ -1,0 +1,34 @@
+error[unresolved-import]: typethon has no `threading`: typethon runs one thread, as its borrow checker assumes; use `asyncio.create_task` for work that overlaps
+ --> lock_beside_a_statement.py:1:12
+  |
+1 | import os; import threading
+  |            ^^^^^^^^^^^^^^^^
+  = help: leave out the locks: one thread runs the program, so no other one waits for them (unsafe fix)
+
+error[unresolved-reference]: `threading` is not defined
+ --> lock_beside_a_statement.py:6:21
+  |
+6 |         self.lock = threading.Lock(); self.count = start
+  |                     ^^^^^^^^^
+
+error[missing-annotation]: field `self.count` needs a type annotation
+ --> lock_beside_a_statement.py:6:39
+  |
+6 |         self.lock = threading.Lock(); self.count = start
+  |                                       ^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: field `self.steps` needs a type annotation
+ --> lock_beside_a_statement.py:7:9
+  |
+7 |         self.steps = 0; self.held = threading.RLock()
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[unresolved-reference]: `threading` is not defined
+ --> lock_beside_a_statement.py:7:37
+  |
+7 |         self.steps = 0; self.held = threading.RLock()
+  |                                     ^^^^^^^^^
+
+5 errors

@@ -1,0 +1,15 @@
+error[invalid-assignment]: this would change the type from int to float
+ --> int_divided_after_a_read.py:5:9
+  |
+5 |         size /= 2
+  |         ^^^^^^^^^
+  = help: a variable keeps one type; name the new value `size_float` (safe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> int_divided_after_a_read.py:14:5
+   |
+14 |     n /= 4
+   |     ^^^^^^
+   = help: a variable keeps one type; name the new value `n_float` (safe fix)
+
+2 errors

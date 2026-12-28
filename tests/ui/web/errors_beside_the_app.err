@@ -15,9 +15,11 @@ error[unsupported-operator]: unsupported operand types int and str
 error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
   --> errors_beside_the_app.py:39:11
    |
+34 | def create_app(store: Store) -> FastAPI:
+   |                ------------ the routes keep `store`, which the caller only lends
 39 |     app = FastAPI(lifespan=lifespan)
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that makes it
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
 
 error[invalid-assignment]: cannot assign str to `unused` of type int
   --> errors_beside_the_app.py:41:19

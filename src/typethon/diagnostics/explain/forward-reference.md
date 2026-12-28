@@ -1,6 +1,6 @@
 # forward-reference
 
-CPython 3.11 evaluates a signature's annotations when it runs the `def`, so an annotation that names a class defined further down raises `NameError`. `from __future__ import annotations` keeps annotations as text, as PEP 563 describes.
+CPython 3.11 evaluates the annotations of a signature when it runs the `def`, and that of a field when it runs the class body. So an annotation that names a class, a `NewType` or an alias defined further down raises `NameError`, as does `Token.Kind` inside the class `Token`, which has no name until its body ends. In a class with a method named `list` or `date`, `list[str]` and `date | None` below it read that method and raise `TypeError`. Before CPython 3.14 a field that has a value is stored before its annotation is evaluated, so `date: date | None = None` reads `None | None` and raises `TypeError` too. `from __future__ import annotations` keeps annotations as text, as PEP 563 describes.
 
 ## Rejected
 

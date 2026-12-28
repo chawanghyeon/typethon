@@ -1,4 +1,4 @@
-from typethon import inout
+from typethon import own, inout
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Self
@@ -29,7 +29,7 @@ def read(name: str, n: int = Depends(limit)) -> dict[str, int]:
     return {name: n + "1"}
 
 
-def create_app(store: Store) -> FastAPI:
+def create_app(store: own[Store]) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield

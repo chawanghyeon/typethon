@@ -17,15 +17,17 @@ static void tt_sq_put_any(tt_text *t, tt_JsonTree *v, int line) {
     }
 }
 
-static tt_JsonTree tt_sq_any_cell(const tt_sq_cell *cell) {
-    if (cell->kind == TT_SQ_INT) return tt_any_int(cell->n);
-    if (cell->kind == TT_SQ_FLOAT) return tt_any_float(cell->f);
-    if (cell->kind == TT_SQ_TEXT) return tt_any_string(TT_JSON_STR, cell->p, cell->n);
+static tt_JsonTree tt_sq_any_cell(tt_sq_cursor *c, int i) {
+    int kind = tt_sq_column_kind(c, i);
+    if (kind == SQLITE_INTEGER) return tt_any_int(sqlite3_column_int64(c->st, i));
+    if (kind == SQLITE_FLOAT) return tt_any_float(sqlite3_column_double(c->st, i));
+    if (kind == SQLITE_TEXT) return tt_any_string(TT_JSON_STR, tt_sq_chars(c, i), sqlite3_column_bytes(c->st, i));
     return (tt_JsonTree){.head = TT_JSON_NULL};
 }
 
-static tt_JsonTree tt_sq_any_row(const tt_sq_cursor *c, int64_t row) {
-    tt_JsonTree made = tt_any_room(TT_JSON_LIST, c->ncols);
-    for (int64_t i = 0; i < c->ncols; i++) tt_any_push(made.block, tt_sq_any_cell(&c->cells[row * c->ncols + i]));
+static tt_JsonTree tt_sq_any_row(tt_sq_cursor *c) {
+    int n = sqlite3_column_count(c->st);
+    tt_JsonTree made = tt_any_room(TT_JSON_LIST, n);
+    for (int i = 0; i < n; i++) tt_any_push(made.block, tt_sq_any_cell(c, i));
     return tt_any_tupled(made);
 }

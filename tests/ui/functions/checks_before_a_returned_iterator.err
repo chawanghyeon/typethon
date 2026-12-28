@@ -1,0 +1,22 @@
+error[invalid-generator]: `fields` returns an iterator but has no `yield`
+ --> checks_before_a_returned_iterator.py:4:39
+  |
+4 | def fields(line: str, wanted: int) -> Iterator[str]:
+  |                                       ^^^^^^^^^^^^^
+  = help: return a list, as in `-> list[str]`: with `yield from parts` the call runs nothing until the first item is read
+
+error[invalid-generator]: `words` returns an iterator but has no `yield`
+  --> checks_before_a_returned_iterator.py:16:25
+   |
+16 | def words(line: str) -> Iterator[str]:
+   |                         ^^^^^^^^^^^^^
+   = help: return a list, as in `-> list[str]`: with `yield from noted(line)` the call runs nothing until the first item is read
+
+error[invalid-generator]: `longest` returns an iterator but has no `yield`
+  --> checks_before_a_returned_iterator.py:20:34
+   |
+20 | def longest(lines: list[str]) -> Iterator[str]:
+   |                                  ^^^^^^^^^^^^^
+   = help: write `yield from sorted(found)` (unsafe fix)
+
+3 errors

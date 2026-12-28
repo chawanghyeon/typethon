@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a `Status` pattern on an `Exception` tests the class of a caught exception, which is not supported yet
+  --> match_caught_exception.py:12:18
+   |
+12 |             case Status(code=c):
+   |                  ^^^^^^^^^^^^^^
+   = help: test it with `if isinstance(..., Status):`, where the fields can be read
+
+1 error

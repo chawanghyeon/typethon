@@ -15,6 +15,7 @@ from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.dispatch import protocol_problem
 from typethon.typeck.lineage import class_type, generic_in, made_instance
+from typethon.typeck.refinements import joined
 from typethon.typeck.state import ClassInstance, FnCtxt
 from typethon.validate.class_shape import base_name, members
 from typethon.validate.dataclass_shape import class_options
@@ -62,7 +63,7 @@ def bind_type_var(cx: FnCtxt, name: str, got: Type, bound: dict[str, Type], at: 
             Code.INVALID_ARGUMENT_TYPE,
             f"`{name}` is {show(bound[name])} from an earlier argument, but this argument is {show(got)}",
         )
-    bound[name] = got
+    bound[name] = joined(bound[name], got) if name in bound else got
 
 
 def out_of_bound(cx: FnCtxt, name: str, got: Type, limit: str) -> str:
@@ -105,6 +106,9 @@ def has_members(cx: FnCtxt, t: Type, proto: str) -> bool:
 
 
 def descends(cx: FnCtxt, t: Type, limit: str) -> bool:
+    own = cx.bounds.get(t.name) if isinstance(t, ParamT) else None
+    if own is not None:
+        return own == limit or descends(cx, ClassT(own), limit)
     if limit in cx.module.markers.protocols:
         return has_members(cx, t, limit) if cx.unsigned is not None else protocol_problem(cx, t, limit) is None
     name = t.name if isinstance(t, ClassT | DynT) and not isinstance(t, ParamT) else None
@@ -124,15 +128,29 @@ def resolve_copies(cx: FnCtxt, made: list[ast.FunctionDef], before: set[str], no
         cx.copies[node] = note
 
 
-def instance_named(cx: FnCtxt, name: str, t: Type | None, at: ast.AST) -> str | None:
-    if name not in cx.generic_classes:
-        return None
+def stands_for(cx: FnCtxt, copy: ClassT, limit: str) -> bool:
+    unfilled = limit in cx.module.markers.protocols and generic_in(cx, copy)
+    return not unfilled and descends(cx, copy, limit)
+
+
+def copies_held(cx: FnCtxt, name: str, t: Type | None) -> list[str]:
     inner = t.inner if isinstance(t, OptT) else t
     members = inner.members if isinstance(inner, UnionT) else (inner,)
     copies = [inst for inst, made in cx.instances.items() if made.template == name and inst != name]
     named = [m.name for m in members if isinstance(m, ClassT | DynT)]
     found = [m for m in named if m in cx.instances and cx.instances[m].template == name]
-    found += [inst for m in named for inst in copies if inst != m and descends(cx, ClassT(inst), m)]
+    return [*found, *(inst for m in named for inst in copies if inst != m and stands_for(cx, ClassT(inst), m))]
+
+
+def copy_wanted(cx: FnCtxt, name: str, expected: Type | None) -> str | None:
+    found = copies_held(cx, name, expected)
+    return found[0] if len(found) == 1 else None
+
+
+def instance_named(cx: FnCtxt, name: str, t: Type | None, at: ast.AST) -> str | None:
+    if name not in cx.generic_classes:
+        return None
+    found = copies_held(cx, name, t)
     if len(found) > 1:
         raise error_at(
             at,

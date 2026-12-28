@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot change `self` while `before` borrows it
+  --> old_value_read_by_the_new_one.py:13:9
+   |
+13 |         self.rows = before + [value]
+   |         ^^^^^^^^^
+   = help: finish with `before` first and read it again after this, or copy what you need of it into a local
+
+error[shared-reference]: `self.rows = self.kept = []` makes every target one list in CPython
+  --> old_value_read_by_the_new_one.py:18:9
+   |
+18 |         self.rows = self.kept = []
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign each its own
+
+2 errors

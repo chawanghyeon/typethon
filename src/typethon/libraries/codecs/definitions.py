@@ -42,6 +42,8 @@ def normalized(encoding: str) -> str:
 
 
 def lookup(encoding: str, table: str) -> CodecInfo:
+    if "\0" in encoding:
+        raise ValueError("embedded null character")
     key = normalized(encoding)
     rows = table
     if "." in key:

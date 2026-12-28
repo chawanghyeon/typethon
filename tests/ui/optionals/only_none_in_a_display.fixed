@@ -1,0 +1,20 @@
+def told(n: int, name: str, rate: float) -> str:
+    here = False
+    gone = True
+    return f"{here} {gone}"
+
+
+def kept(values: list[int]) -> list[int]:
+    return [v for v in values]
+
+
+def among(part: str | None) -> bool:
+    return None in (None, part)
+
+
+def main() -> None:
+    print(told(3, "a", 0.5), kept([1, 0, 2]), among("a"), among(None))
+
+
+if __name__ == "__main__":
+    main()

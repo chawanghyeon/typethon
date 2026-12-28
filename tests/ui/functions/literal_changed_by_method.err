@@ -1,0 +1,50 @@
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+  --> literal_changed_by_method.py:50:15
+   |
+50 |         match MODE:
+   |               ^^^^
+   = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+  --> literal_changed_by_method.py:60:15
+   |
+60 |         match MODE:
+   |               ^^^^
+   = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+  --> literal_changed_by_method.py:69:15
+   |
+69 |         match MODE:
+   |               ^^^^
+   = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+  --> literal_changed_by_method.py:79:15
+   |
+79 |         match MODE:
+   |               ^^^^
+   = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+  --> literal_changed_by_method.py:91:15
+   |
+91 |         match MODE:
+   |               ^^^^
+   = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+   --> literal_changed_by_method.py:102:15
+    |
+102 |         match MODE:
+    |               ^^^^
+    = help: add `case 'fast':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'fast'`
+   --> literal_changed_by_method.py:112:19
+    |
+112 |             match MODE:
+    |                   ^^^^
+    = help: add `case 'fast':` that does nothing (unsafe fix)
+
+7 errors

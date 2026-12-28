@@ -1,0 +1,44 @@
+error[invalid-class-definition]: `size` has a value in the class body, which every object shares, and a method sets it on one
+ --> value_a_class_below_needs.py:7:5
+  |
+7 |     size = 1
+  |     ^^^^^^^^
+  = help: set `self.size` in `__init__`, and leave it out of the class body
+
+error[invalid-assignment]: `size` is a class constant, and no code assigns it
+  --> value_a_class_below_needs.py:10:9
+   |
+10 |         self.size = self.size + 1
+   |         ^^^^^^^^^
+13 | class Tree(Plant):
+   |            ----- `Tree` inherits this method from `Plant`
+
+error[invalid-class-definition]: `hits` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_a_class_below_needs.py:18:5
+   |
+18 |     hits = 0
+   |     ^^^^^^^^
+   = help: set `self.hits` in `__init__`, and leave it out of the class body
+
+error[invalid-class-definition]: `left` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_a_class_below_needs.py:31:5
+   |
+31 |     left = WIDTH * 2
+   |     ^^^^^^^^^^^^^^^^
+   = help: set `self.left` in `__init__`, and leave it out of the class body
+
+error[invalid-class-definition]: `step` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_a_class_below_needs.py:38:5
+   |
+38 |     step = 2
+   |     ^^^^^^^^
+   = help: set `self.step` in `__init__`, and leave it out of the class body
+
+error[lent-function]: `Walker` is kept as a value only where its type is written
+  --> value_a_class_below_needs.py:45:16
+   |
+45 |         return cls.step
+   |                ^^^
+   = help: call it, or write `Callable[[...], Walker]` with the types `Walker(...)` takes, and pass the class itself
+
+6 errors

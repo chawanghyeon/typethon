@@ -9,6 +9,7 @@ from typethon.libraries.python_packages.forms import loads_package, opened_by, s
 from typethon.libraries.python_packages.marked_defaults import marked_defaults
 from typethon.middle.function_names import given_name
 from typethon.middle.library import Expansion
+from typethon.syntax.annotation_parts import metadata_in
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import defines, functions_by_name
 from typethon.syntax.names import read_names
@@ -24,7 +25,7 @@ from typethon.syntax.statements import (
 )
 from typethon.syntax.walk import copied, walk
 from typethon.validate.exports import declares_exports, names_in
-from typethon.validate.module_values import names_defined_later
+from typethon.validate.module_values import Receivers, names_defined_later
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 PLACE = "a decorator of a Python package is taken by a function at the top level of a module"
@@ -47,6 +48,16 @@ def bound_again(tree: ast.Module) -> set[str]:
 def before_body(s: ast.stmt) -> list[ast.expr]:
     given = [d for d in (*s.args.defaults, *s.args.kw_defaults) if d is not None] if isinstance(s, Function) else []
     return [*given, *(s.decorator_list if defines(s) else [])]
+
+
+def notes_of(node: Function) -> list[ast.expr | None]:
+    return [*(a.annotation for a in walk(node.args) if isinstance(a, ast.arg)), node.returns]
+
+
+def in_signatures(tree: ast.Module) -> set[str]:
+    written = [note for n in walk(tree) if isinstance(n, Function) for note in notes_of(n)]
+    named = [assigned_value(s) for s in tree.body]
+    return {name for e in (*written, *named) if e is not None for part in metadata_in(e) for name in read_names(part)}
 
 
 def given_names(call: ast.Call) -> set[str]:
@@ -78,7 +89,7 @@ class Decorated:
 
     def find_kept(self) -> None:
         again, size = bound_again(self.tree), -1
-        wanted = set[str]().union(*(read_names(e) for s in self.tree.body for e in before_body(s)))
+        wanted = in_signatures(self.tree).union(*(read_names(e) for s in self.tree.body for e in before_body(s)))
         calls = [given_names(call) for s in self.tree.body if (call := called_statement(s)) is not None]
         while size != len(wanted):
             size = len(wanted)
@@ -148,10 +159,10 @@ class Decorated:
 
     def guard(self) -> None:
         hidden = functions_by_name(self.tree.body)
-        later = set[int]()
+        later, receivers = set[int](), Receivers(self.tree, every=True)
         for at, s in enumerate(self.tree.body):
             node = hidden.get(lent(s) or "")
-            waits = [] if node is None else names_defined_later(node, self.tree, at)
+            waits = [] if node is None else names_defined_later(node, receivers, at)
             if node is None or not waits:
                 continue
             position, name = max(waits)
@@ -170,7 +181,7 @@ def write_decorated(tree: ast.Module, given: Expansion) -> None:
     names = {name for s in tree.body if loads_package(assigned_value(s)) and (name := assigned_name(s))}
     if not names:
         return
-    listed = {vars(s).get("file"): names_in(s) for s in tree.body if declares_exports(s)}
+    listed = {vars(s).get("file"): names_in(s) for s in tree.body if declares_exports(s) and s.lineno}
     found = Decorated(tree, given, names, listed=listed)
     found.find_kept()
     found.refuse()

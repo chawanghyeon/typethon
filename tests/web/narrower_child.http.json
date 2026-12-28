@@ -1,0 +1,12 @@
+[
+  {"method": "GET", "path": "/one"},
+  {"method": "GET", "path": "/many"},
+  {"method": "POST", "path": "/echo", "json": {"name": "a"}},
+  {"method": "POST", "path": "/echo", "json": {"name": "a", "price": 1.0}},
+  {"method": "POST", "path": "/echo", "json": {"name": "a", "note": null}},
+  {"method": "POST", "path": "/echo", "json": {"name": "a", "price": null}},
+  {"method": "GET", "path": "/whole?given=true"},
+  {"method": "GET", "path": "/whole?given=false"},
+  {"method": "GET", "path": "/rated"},
+  {"method": "GET", "path": "/rated?size=3"}
+]

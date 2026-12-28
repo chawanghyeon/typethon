@@ -12,7 +12,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.exceptions import EXCEPTIONS
 from typethon.middle.limits import Limit
 from typethon.middle.natives import PREFIX, Natives
-from typethon.middle.program import Bindings, Program
+from typethon.middle.program import Bindings, Program, Unfolded
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
     JSONV,
@@ -26,6 +26,7 @@ from typethon.middle.types import (
     PythonTwin,
     TaskT,
     Type,
+    UnionT,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -98,7 +99,7 @@ class Site(Protocol):
 
     def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type: ...
 
-    def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type: ...
+    def rewritten_call(self, e: ast.expr, call: ast.expr) -> Type: ...
 
     def held_by_library(self, e: ast.expr) -> ast.expr: ...
 
@@ -125,6 +126,8 @@ class Site(Protocol):
     def names_type(self, e: ast.Name) -> bool: ...
 
     def names_exception(self, e: ast.Name) -> bool: ...
+
+    def is_dataclass(self, name: str) -> bool: ...
 
     def dataclass_fields(self, name: str) -> Mapping[str, Type] | None: ...
 
@@ -192,6 +195,7 @@ class Derived:
     leaves: bool = False
     takes: tuple[Type | None, ...] = ()
     gives: Type | None = None
+    reaches: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -317,6 +321,8 @@ class Rewriting(Protocol):
     def visit_given(self, call: ast.Call) -> None: ...
 
     def target(self, e: ast.expr) -> Key | None: ...
+
+    def makes_generator(self, key: Key) -> bool: ...
 
     def internal(self, key: Key, shown: str | None = None) -> str: ...
 
@@ -516,6 +522,7 @@ class Library:
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     hidden: Mapping[str, Prim] = field(default_factory=dict)
     unchanging: tuple[str, ...] = ()
+    marks: tuple[Type, ...] = ()
     errors: Errors | None = None
     main_calls: Mapping[str, str] = field(default_factory=dict)
     runs_first: tuple[str, ...] = ()
@@ -530,7 +537,9 @@ class Library:
     fills: Mapping[str, str] = field(default_factory=dict)
     stages: tuple[Stage, ...] = ()
     finish: Callable[[Program, Expansion], None] | None = None
+    unfolds: Callable[[ast.Module, dict[str, str]], Unfolded] | None = None
     serves: Callable[[ast.Module], bool] | None = None
+    commands: Callable[[ast.Module], bool] | None = None
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
     installed: Packages | None = None
@@ -608,6 +617,14 @@ class Libraries:
     @cached_property
     def unchanging(self) -> frozenset[str]:
         return frozenset(name for library in self.known for name in library.unchanging)
+
+    @cached_property
+    def marks(self) -> frozenset[Type]:
+        return frozenset(mark for library in self.known for mark in library.marks)
+
+    def asked(self, t: Type) -> Type:
+        held = [m for m in t.members if m not in self.marks] if isinstance(t, UnionT) else []
+        return held[0] if len(held) == 1 else t
 
     @cached_property
     def exceptions(self) -> Mapping[str, tuple[str, ...]]:
@@ -917,8 +934,21 @@ class Libraries:
             if library.finish is not None:
                 library.finish(prog, expansion)
 
+    def unfold(self, tree: ast.Module, renames: dict[str, str]) -> Unfolded:
+        found = Unfolded()
+        for library in self.known:
+            if library.unfolds is not None:
+                found |= library.unfolds(tree, renames)
+        return found
+
     def serves(self, tree: ast.Module) -> bool:
         return any(library.serves(tree) for library in self.known if library.serves is not None)
+
+    def commands(self, tree: ast.Module) -> bool:
+        return any(library.commands(tree) for library in self.known if library.commands is not None)
+
+    def imported(self, tree: ast.Module) -> bool:
+        return self.serves(tree) and not self.commands(tree)
 
     def literal_calls(self, tree: ast.Module) -> LiteralCalls | None:
         roots = {found.module.partition(".")[0] for found in imports_in(tree) if found.absolute}

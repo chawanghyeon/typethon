@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `create_app` must be list[str], got dict[str, int]
+  --> factory_argument_type.py:17:18
+   |
+17 | app = create_app(COUNTS)
+   |                  ^^^^^^
+
+1 error

@@ -1,12 +1,19 @@
 typedef struct {
+    const char *name;
+    PyObject **place;
+} tt_py_kept;
+
+typedef struct {
     PyObject *globals;
+    const tt_py_kept *kept;
+    const char *late;
 } tt_py_room;
 
 typedef struct {
     const char *source;
     tt_py_room *room;
     PyMethodDef call;
-    PyObject *make;
+    PyObject *make, *given;
 } tt_py_shell;
 
 typedef struct {
@@ -17,15 +24,37 @@ typedef struct {
     void (*leave)(void *block);
 } tt_py_closed;
 
-static bool tt_py_room_made(tt_py_room *r, PyObject *m, const char *source) {
-    PyObject *globals = PyModule_GetDict(m), *done = PyRun_String(source, Py_file_input, globals, globals);
+static bool tt_py_room_made(tt_py_room *r, PyObject *m, const char *source, const char *const *names,
+                            PyObject *const *held, size_t n) {
+    PyObject *home = PyModule_GetNameObject(m), *done = NULL;
+    r->globals = PyDict_New();
+    bool ok = tt_py_globals(r->globals, home, NULL);
+    for (size_t k = 0; ok && k < n; k++) ok = PyDict_SetItemString(r->globals, names[k], held[k]) == 0;
+    if (ok) done = PyRun_String(source, Py_file_input, r->globals, r->globals);
     Py_XDECREF(done);
-    r->globals = Py_NewRef(globals);
+    Py_XDECREF(home);
     return done;
+}
+
+static bool tt_py_room_filled(tt_py_room *r) {
+    bool ok = true;
+    for (const tt_py_kept *k = r->kept; ok && k && k->name; k++)
+        if (*k->place) ok = PyDict_SetItemString(r->globals, k->name, *k->place) == 0;
+    if (!ok || !r->late) return ok;
+    PyObject *done = PyRun_String(r->late, Py_file_input, r->globals, r->globals);
+    Py_XDECREF(done);
+    return done;
+}
+
+static bool tt_py_rooms_filled(tt_py_room *rooms, size_t n) {
+    bool ok = true;
+    for (size_t k = 0; ok && k < n; k++) ok = tt_py_room_filled(&rooms[k]);
+    return ok;
 }
 
 static bool tt_py_shell_read(tt_py_shell *s) {
     if (s->make) return true;
+    if (!tt_py_room_filled(s->room)) return false;
     PyObject *own = PyDict_New(), *done = own ? PyRun_String(s->source, Py_file_input, s->room->globals, own) : NULL;
     if (done && !s->make) s->make = Py_XNewRef(PyDict_GetItemString(own, "made__shell"));
     Py_XDECREF(done);
@@ -49,9 +78,11 @@ static PyObject *tt_py_shell_made(tt_py_shell *s, PyObject *held) {
 }
 
 static void *tt_py_shell_once(tt_py_shell *s, void **origin) {
-    PyObject *made = tt_py_shell_made(s, NULL);
-    if (made && !*origin) *origin = Py_NewRef(made);
-    return made;
+    PyObject *made = s->given ? NULL : tt_py_shell_made(s, NULL);
+    if (made && !s->given) s->given = Py_NewRef(made);
+    Py_XDECREF(made);
+    if (s->given && !*origin) *origin = Py_NewRef(s->given);
+    return Py_XNewRef(s->given);
 }
 
 static int tt_py_reach_closed(PyObject *self, tt_py_seer *s) {

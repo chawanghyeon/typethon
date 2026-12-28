@@ -1,0 +1,50 @@
+error[unresolved-attribute]: `Bot` has no field `task`
+  --> hasattr_of_a_field_set_later.py:15:9
+   |
+15 |         self.task = "running"
+   |         ^^^^^^^^^
+   = help: assign `self.task` in `__init__` first, as `None`, because the program asks whether it is set
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> hasattr_of_a_field_set_later.py:15:9
+   |
+15 |         self.task = "running"
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-syntax]: whether Bot has a `task` depends on when it is asked: `__init__` does not set it
+  --> hasattr_of_a_field_set_later.py:18:12
+   |
+18 |         if hasattr(self, "task"):
+   |            ^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.task` in `__init__` first, as `None`, and test that in place of `hasattr`
+
+error[unsupported-syntax]: an `Any` holds a JSON value, so what it has is not known when the program compiles
+  --> hasattr_of_a_field_set_later.py:29:12
+   |
+29 |     return hasattr(value, "items")
+   |            ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test what it holds, as `isinstance(value, dict)`
+
+error[unsupported-syntax]: whether an exception has a `__cause__` is known when the program compiles: it has one
+  --> hasattr_of_a_field_set_later.py:33:12
+   |
+33 |     return hasattr(error, "__cause__")
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `True` for `hasattr(error, '__cause__')`, which is always True (safe fix)
+
+error[unsupported-syntax]: whether Bot has a `task` depends on when it is asked: `__init__` does not set it
+  --> hasattr_of_a_field_set_later.py:40:24
+   |
+40 |     print(bot.state(), getattr(bot, "task", "none"), cat.name, Timer().started)
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.task` in `__init__` first, as `None`, and test that in place of `getattr`
+
+error[unsupported-syntax]: whether Cat has a `started` is known when the program compiles: it has none
+  --> hasattr_of_a_field_set_later.py:41:11
+   |
+41 |     print(hasattr(cat, "started"), is_table(json.loads("{}")))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `False` for `hasattr(cat, 'started')`, which is always False (safe fix)
+
+7 errors

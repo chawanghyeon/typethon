@@ -370,7 +370,7 @@ METHODS_OF_BYTES = """
         pieces: list[bytes] = []
         for piece in ttw__reb_splitg(self.ttw__pid, string, maxsplit):
             if piece is None:
-                raise ReError("split gives a list of bytes, and a group of this pattern took no part in a match")
+                raise ReError("split gives a list of bytes, and a group took no part in a match: use finditer")
             pieces.append(piece)
         return pieces
 

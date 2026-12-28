@@ -138,7 +138,7 @@ def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     evaluated = detached_from(b, receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
     order, keys = argument_order(b, e, written_order(b, e, receiver, args))
     left = [a for a in dict.fromkeys(order) if a not in evaluated]
-    read = partial(shown_operand if target in SHOWING else operand_of, call=call)
+    read = partial(shown_operand if target in (*SHOWING, Intrinsic.ADD_NOTE) else operand_of, call=call)
     made = after_keys(b, left, keys, read) if keys else in_order(b, left, read, call)
     evaluated.update(zip(left, made, strict=True))
     ops = [evaluated[a] for a in args]

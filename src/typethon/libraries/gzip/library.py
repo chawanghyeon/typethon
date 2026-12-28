@@ -12,6 +12,7 @@ LIBRARY = Library(
     host={
         "SYSTEM_BYTE": int(gzip.compress(b"", mtime=0)[9] != 255),
         "STAMPED": int(inspect.signature(gzip.compress).parameters["mtime"].default is None),
+        "OWN_HEADER": int(gzip.compress(b"", 0, mtime=1)[8] == 0),
     },
     same_as={
         "error": ("zlib", "error"),

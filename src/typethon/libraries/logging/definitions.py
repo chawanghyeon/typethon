@@ -113,11 +113,11 @@ class LogRecord:
 
     @property
     def processName(self) -> str:
-        return "MainProcess"
+        return ttw__native_log_running(True)
 
     @property
     def threadName(self) -> str:
-        return "MainThread"
+        return ttw__native_log_running(False)
 
     def getMessage(self) -> str:
         return self.message
@@ -363,6 +363,7 @@ class Sink:
     def __init__(self, made: str, stream: int, path: str, mode: str) -> None:
         self.made: str = made
         self.stream: int = stream
+        self.kept: int = -1
         self.path: str = path
         self.mode: str = mode
         self.level: int = 0
@@ -419,13 +420,14 @@ def move(source: str, target: str) -> None:
     os.rename(source, target)
 
 
-def is_full(number: int, line: str) -> bool:
+def is_full(number: int, record: LogRecord) -> bool:
     size = OUTPUTS[number].tell()
     if size == 0 and KEEPS_EMPTY == 1:
         return False
     path = SINKS[number].path
-    regular = os.path.isfile(path) or not os.path.exists(path)
-    return regular and size + len(line) >= SINKS[number].max_bytes
+    if not os.path.isfile(path) and os.path.exists(path):
+        return False
+    return size + len(shown_by(number, record)) + 1 >= SINKS[number].max_bytes
 
 
 def roll(number: int) -> None:
@@ -439,14 +441,22 @@ def roll(number: int) -> None:
     OUTPUTS[number] = opened(path, SINKS[number].mode)
 
 
-def put_in_file(number: int, line: str) -> None:
+def put_in_file(number: int, record: LogRecord) -> None:
     if number not in OUTPUTS:
         if SINKS[number].closed and SINKS[number].mode == "w":
             return
         OUTPUTS[number] = opened(SINKS[number].path, SINKS[number].mode)
-    if SINKS[number].max_bytes > 0 and is_full(number, line):
+    if SINKS[number].max_bytes > 0 and is_full(number, record):
         roll(number)
+    line = shown_by(number, record) + "\n"
     OUTPUTS[number].write(line)
+
+
+def put_in_stream(kept: int, line: str) -> None:
+    if kept < 0:
+        ttw__native_log_write(line)
+    else:
+        ttw__native_log_put(line, kept)
 
 
 def shown_by(number: int, record: LogRecord) -> str:
@@ -459,13 +469,18 @@ def handle(number: int, record: LogRecord) -> None:
     if made == "NullHandler":
         return
     try:
-        line = shown_by(number, record) + "\n"
         if made == "StreamHandler":
-            ttw__native_log_write(line, SINKS[number].stream == 1)
+            put_in_stream(SINKS[number].kept, shown_by(number, record) + "\n")
         else:
-            put_in_file(number, line)
+            put_in_file(number, record)
     except Exception as e:
-        ttw__native_log_write(f"--- Logging error ---\n{type(e).__name__}: {e}\n", False)
+        ttw__native_log_write(f"--- Logging error ---\n{type(e).__name__}: {e}\n")
+
+
+def is_kind(made: str, kind: str) -> bool:
+    if kind == "StreamHandler":
+        return made != "NullHandler"
+    return kind in ("Handler", made) or (kind == "FileHandler" and made == "RotatingFileHandler")
 
 
 class Handler:
@@ -487,6 +502,10 @@ class Handler:
     def name(self, value: str | None) -> None:
         SINKS[self.ttw__number].name = value
 
+    @property
+    def formatter(self) -> borrow[Formatter | None]:
+        return SINKS[self.ttw__number].formatter
+
     def get_name(self) -> str | None:
         return SINKS[self.ttw__number].name
 
@@ -500,10 +519,7 @@ class Handler:
         return SINKS[self.ttw__number].path
 
     def ttw__is_a(self, kind: str) -> bool:
-        made = SINKS[self.ttw__number].made
-        if kind == "StreamHandler":
-            return made != "NullHandler"
-        return made == kind or (kind == "FileHandler" and made == "RotatingFileHandler")
+        return is_kind(SINKS[self.ttw__number].made, kind)
 
     def setLevel(self, level: int | str) -> None:
         SINKS[self.ttw__number].level = check_level(level)
@@ -549,8 +565,15 @@ def to_file(sink: own[Sink], encoding: str | None, delay: bool) -> Handler:
     return handler
 
 
+def Handler__one_of(handler: Handler, kinds: str) -> bool:
+    return any(is_kind(SINKS[handler.ttw__number].made, kind) for kind in kinds.split())
+
+
 def Handler__on_stream(stream: int) -> Handler:
-    return added(Sink("StreamHandler", stream, "", ""))
+    kept = ttw__native_log_stream() if stream == 1 else -1
+    sink = Sink("StreamHandler", 1 if kept >= 0 else 2, "", "")
+    sink.kept = kept
+    return added(sink)
 
 
 def Handler__on_nothing() -> Handler:
@@ -728,7 +751,7 @@ def record_message(logger: Logger, level: int, message: str, template: str | Non
                 handle(number, record)
         at = next_above(at)
     if found == 0 and level >= 30:
-        ttw__native_log_write(message + "\n", False)
+        ttw__native_log_write(message + "\n")
 
 
 def nearest_above(name: str) -> int:
@@ -842,6 +865,7 @@ __all__ = [
     "Handler__on_nothing",
     "Handler__on_rotating",
     "Handler__on_stream",
+    "Handler__one_of",
     "LogRecord",
     "Logger",
     "Logger__prepared",

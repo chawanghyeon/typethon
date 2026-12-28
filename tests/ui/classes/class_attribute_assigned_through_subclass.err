@@ -1,0 +1,15 @@
+error[invalid-assignment]: `made` is an attribute of `Plugin`, and CPython gives `Loader` one of its own here
+  --> class_attribute_assigned_through_subclass.py:14:9
+   |
+14 |         Loader.made += 10
+   |         ^^^^^^^^^^^
+   = help: assign `Plugin.made`, or define `made` in the body of `Loader` too
+
+error[invalid-assignment]: `made` is an attribute of `Plugin`, and CPython gives `Loader` one of its own here
+  --> class_attribute_assigned_through_subclass.py:19:9
+   |
+19 |         cls.made = 0
+   |         ^^^^^^^^
+   = help: assign `Plugin.made`, or define `made` in the body of `Loader` too
+
+2 errors

@@ -46,6 +46,20 @@ def children() -> None:
     print(empty, list(empty))
 
 
+def scopes() -> None:
+    scope: ChainMap[str, int] = ChainMap({"depth": 0, "top": 1})
+    for depth in range(1, 4):
+        scope = scope.new_child()
+        scope["depth"] = depth
+    while len(scope.maps) > 1:
+        print(scope["depth"], scope["top"], len(scope.maps))
+        scope = scope.parents
+        scope["top"] = scope["top"] + 10
+    print(scope)
+    scope = scope.parents
+    print(scope, len(scope.maps))
+
+
 def other_maps() -> None:
     ordered: OrderedDict[str, int] = OrderedDict()
     ordered["a"] = 1
@@ -62,6 +76,7 @@ def main() -> None:
     reading()
     writing()
     children()
+    scopes()
     other_maps()
 
 

@@ -122,7 +122,8 @@ SNAKE_STEPS = (
 )
 
 DATACLASS_MODEL = "pydantic_dataclass"
-V1, ALWAYS = "pydantic_v1", "pydantic_always"
+V1, ALWAYS, REPLACED = "pydantic_v1", "pydantic_always", "pydantic_replaced"
+POST_INIT, READY = "model_post_init", "$model_ready"
 
 
 @dataclass
@@ -166,6 +167,8 @@ class FieldDecl:
     given: str | None = None
     later: bool = False
     validate_default: bool | None = None
+    aliased: bool = False
+    held: str = ""
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -214,6 +217,7 @@ class Validator:
     raw: bool = False
     wrapper: ast.FunctionDef | None = None
     later: Later | None = None
+    every: bool = False
 
 
 @dataclass
@@ -257,6 +261,7 @@ class ModelDecl:
     shares: tuple[str, ...] = ()
     kind: "ModelKind | None" = None
     methods: frozenset[str] = frozenset()
+    decorated: dict[str, ast.FunctionDef] = field(default_factory=dict)
     diverges: bool = False
 
     @property
@@ -440,8 +445,7 @@ def secret_text(annotation: ast.expr, default: ast.expr) -> bool:
 
 def set_aliases(decl: FieldDecl, values: dict[str, ast.expr]) -> None:
     decl.alias, decl.serialization_alias = aliases_of(values)
-    if "validation_alias" in values and decl.serialization_alias is None:
-        decl.serialization_alias = decl.name
+    decl.aliased = decl.alias is not None or decl.serialization_alias is not None
     choices = choices_of(values)
     decl.choices = choices if len(choices) > 1 else ()
 
@@ -726,11 +730,12 @@ def generated_alias(config: Config, name: str) -> str | None:
 
 
 def with_aliases(decl: FieldDecl, config: Config) -> FieldDecl:
-    if decl.alias is None:
-        decl.alias = generated_alias(config, decl.name)
-    if decl.serialization_alias is None:
-        decl.serialization_alias = decl.alias
-    return decl
+    if config.alias_generator is None:
+        return decl
+    made = generated_alias(config, decl.name)
+    if not decl.aliased:
+        return replace(decl, alias=made, serialization_alias=made)
+    return replace(decl, alias=decl.alias or made, serialization_alias=decl.serialization_alias or made)
 
 
 def served_by(decl: ModelDecl) -> list[SerializerDecl]:

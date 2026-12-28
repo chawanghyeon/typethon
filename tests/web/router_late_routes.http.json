@@ -1,0 +1,8 @@
+[
+  {"method": "GET", "path": "/v1/shop/early"},
+  {"method": "GET", "path": "/v1/shop/late"},
+  {"method": "GET", "path": "/v1/shop/parts/7"},
+  {"method": "GET", "path": "/v1/shop/parts/x"},
+  {"method": "GET", "path": "/v1/own"},
+  {"method": "GET", "path": "/shop/late"}
+]

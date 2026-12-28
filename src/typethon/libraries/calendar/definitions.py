@@ -32,6 +32,14 @@ month_name: list[str] = [
 month_abbr: list[str] = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+class IllegalMonthError(ValueError):
+    def __init__(self, month: int) -> None:
+        self.month: int = month
+
+    def __str__(self) -> str:
+        return f"bad month number {self.month}; must be 1-12"
+
+
 def isleap(year: int) -> bool:
     return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 
@@ -102,7 +110,7 @@ def timegm(given: struct_time) -> int:
 
 def monthrange(year: int, month: int) -> tuple[int, int]:
     if month < 1 or month > 12:
-        raise ValueError(f"bad month number {month}; must be 1-12")
+        raise IllegalMonthError(month)
     return weekday(year, month, 1), days_in_month(year, month)
 
 
@@ -123,6 +131,7 @@ __all__ = [
     "THURSDAY",
     "TUESDAY",
     "WEDNESDAY",
+    "IllegalMonthError",
     "day_abbr",
     "day_name",
     "isleap",

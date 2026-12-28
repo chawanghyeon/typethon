@@ -1,0 +1,10 @@
+error[moved-value]: `options` is used after it was moved
+  --> library_chainmap_parents_shared.py:10:11
+   |
+ 6 |     outer = options.parents
+   |             ------- moved here
+10 |     print(options["level"], "color" in options, len(options))
+   |           ^^^^^^^
+   = help: use it only before this line: a copy would miss the changes made through the result
+
+1 error

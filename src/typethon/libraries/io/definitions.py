@@ -69,6 +69,9 @@ class TextIO:
         for line in lines:
             self.write(line)
 
+    def ttw__redirect(self: inout[Self]) -> ttw__printed:
+        raise UnsupportedOperation("not writable")
+
     def read(self: inout[Self], size: int | None = None) -> str:
         raise UnsupportedOperation(UNSUPPORTED)
 
@@ -210,6 +213,9 @@ class TextIOWrapper(TextIO):
     def write(self: inout[Self], s: str) -> int:
         return self.ttw__handle.write(s)
 
+    def ttw__redirect(self: inout[Self]) -> ttw__printed:
+        return ttw__native_sink_file(self.ttw__handle)
+
     def read(self: inout[Self], size: int | None = None) -> str:
         return self.ttw__handle.read() if size is None else self.ttw__handle.read(size)
 
@@ -298,15 +304,23 @@ def BinaryIO__opened(handle: own[ttw__byte_file]) -> BinaryIO:
     return BufferedReader(ttw__handle=handle)
 
 
+def overlaid(text: str, at: int, s: str) -> str:
+    if at > len(text):
+        return text + "\0" * (at - len(text)) + s
+    return text[:at] + s + text[at + len(s) :]
+
+
 class StringIO(TextIO):
     def __init__(self, initial_value: str = "", newline: str | None = "\n") -> None:
-        if newline is None or newline != "\n":
-            raise NotImplementedError('typethon keeps the text of a StringIO as written, which is newline="\\n"')
+        if newline is None or newline not in ("", "\n"):
+            raise NotImplementedError('a StringIO of typethon takes newline="" or newline="\\n"')
+        self.ttw__universal: bool = newline == ""
         self.ttw__text: str = initial_value
         self.ttw__tail: list[str] = []
         self.ttw__size: int = len(initial_value)
         self.ttw__pos: int = 0
         self.ttw__shut: bool = False
+        self.ttw__late: ttw__printed = ttw__native_sink_none()
 
     def ttw__check(self) -> None:
         if self.ttw__shut:
@@ -316,6 +330,31 @@ class StringIO(TextIO):
         if len(self.ttw__tail) > 0:
             self.ttw__text = self.ttw__text + "".join(self.ttw__tail)
             self.ttw__tail = []
+
+    def ttw__put(self: inout[Self], s: str) -> None:
+        n = len(s)
+        if n == 0:
+            return
+        if self.ttw__pos == self.ttw__size:
+            self.ttw__tail.append(s)
+            self.ttw__size += n
+        else:
+            self.ttw__flat()
+            self.ttw__text = overlaid(self.ttw__text, self.ttw__pos, s)
+            self.ttw__size = len(self.ttw__text)
+        self.ttw__pos += n
+
+    def ttw__take(self: inout[Self]) -> None:
+        self.ttw__check()
+        self.ttw__put(ttw__native_sink_taken(self.ttw__late))
+
+    def ttw__redirect(self: inout[Self]) -> ttw__printed:
+        self.ttw__check()
+        return ttw__native_sink_enter(self.ttw__late)
+
+    def close(self: inout[Self]) -> None:
+        self.ttw__shut = True
+        ttw__native_sink_shut(self.ttw__late)
 
     def readable(self) -> bool:
         self.ttw__check()
@@ -337,11 +376,11 @@ class StringIO(TextIO):
         self.ttw__check()
 
     def tell(self: inout[Self]) -> int:
-        self.ttw__check()
+        self.ttw__take()
         return self.ttw__pos
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
-        self.ttw__check()
+        self.ttw__take()
         if whence == 0:
             if offset < 0:
                 raise ValueError(f"Negative seek position {offset}")
@@ -358,29 +397,19 @@ class StringIO(TextIO):
         return self.ttw__pos
 
     def write(self: inout[Self], s: str) -> int:
-        self.ttw__check()
-        n = len(s)
-        if n == 0:
-            return 0
-        if self.ttw__pos == self.ttw__size:
-            self.ttw__tail.append(s)
-            self.ttw__size += n
-        else:
-            self.ttw__flat()
-            if self.ttw__pos > self.ttw__size:
-                self.ttw__text = self.ttw__text + "\0" * (self.ttw__pos - self.ttw__size) + s
-            else:
-                self.ttw__text = self.ttw__text[: self.ttw__pos] + s + self.ttw__text[self.ttw__pos + n :]
-            self.ttw__size = len(self.ttw__text)
-        self.ttw__pos += n
-        return n
+        self.ttw__take()
+        self.ttw__put(s)
+        return len(s)
 
     def getvalue(self) -> str:
         self.ttw__check()
+        late = ttw__native_sink_seen(self.ttw__late)
+        if late != "":
+            return overlaid(self.ttw__text + "".join(self.ttw__tail), self.ttw__pos, late)
         return self.ttw__text + "".join(self.ttw__tail) if self.ttw__tail else self.ttw__text
 
     def read(self: inout[Self], size: int | None = None) -> str:
-        self.ttw__check()
+        self.ttw__take()
         self.ttw__flat()
         if self.ttw__pos >= self.ttw__size:
             return ""
@@ -391,13 +420,18 @@ class StringIO(TextIO):
         self.ttw__pos = end
         return out
 
+    def ttw__line_end(self) -> int:
+        found = self.ttw__text.find("\n", self.ttw__pos)
+        end = self.ttw__size if found < 0 else found + 1
+        cut = self.ttw__text.find("\r", self.ttw__pos, end) if self.ttw__universal else -1
+        return end if cut < 0 or cut + 1 == found else cut + 1
+
     def readline(self: inout[Self], size: int | None = None) -> str:
-        self.ttw__check()
+        self.ttw__take()
         self.ttw__flat()
         if self.ttw__pos >= self.ttw__size:
             return ""
-        found = self.ttw__text.find("\n", self.ttw__pos)
-        end = self.ttw__size if found < 0 else found + 1
+        end = self.ttw__line_end()
         if size is not None and size >= 0 and self.ttw__pos + size < end:
             end = self.ttw__pos + size
         out = self.ttw__text[self.ttw__pos : end]
@@ -421,7 +455,7 @@ class StringIO(TextIO):
             line = self.readline()
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.ttw__check()
+        self.ttw__take()
         cut = self.ttw__pos if size is None else size
         if cut < 0:
             raise ValueError(f"Negative size value {cut}")

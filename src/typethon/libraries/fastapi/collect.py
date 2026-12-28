@@ -4,6 +4,7 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, restore, span_of
 from typethon.libraries.fastapi.classify import Classifier, path_names_of, route_dependency
+from typethon.libraries.fastapi.factory import made_apps, misses_app, refuse_block, refuse_makers
 from typethon.libraries.fastapi.frontend import Frontends
 from typethon.libraries.fastapi.generators import streaming_of
 from typethon.libraries.fastapi.ids import evaluated_id
@@ -14,8 +15,6 @@ from typethon.libraries.fastapi.names import CANONICAL, SHOWN
 from typethon.libraries.fastapi.options import (
     APP_ADVICE,
     DOCS_OPTIONS,
-    GUARD_ADVICE,
-    SERVED_ONLY,
     app_by_name,
     body_limit,
     docs_options,
@@ -23,7 +22,6 @@ from typethon.libraries.fastapi.options import (
     form_limits,
     refuse_options,
     runtime_slots,
-    served_from,
     url_text,
 )
 from typethon.libraries.fastapi.params import (
@@ -45,18 +43,36 @@ from typethon.libraries.fastapi.rewrite import DEFAULT_STATUS, MEDIA, rewrite_pr
 from typethon.libraries.fastapi.routes import (
     ROUTE_METHODS,
     Declared,
+    Include,
     Pending,
     Responding,
     Router,
     Settings,
     attach,
     check_kinds,
-    combine,
     drop_registrations,
     either_fix,
+    include,
+    place_mounts,
     reject_unknown,
+    routes_of,
 )
 from typethon.libraries.fastapi.security import declare_security
+from typethon.libraries.fastapi.serving import (
+    NEVER_SERVED,
+    QUIET_LEVELS,
+    RUN,
+    SERVE_ADVICE,
+    START,
+    held_guards,
+    kept_state,
+    known_options,
+    runs_in,
+    second_app,
+    serve_options,
+    served_from,
+    write_start,
+)
 from typethon.libraries.fastapi.startup_options import StartupOptions
 from typethon.libraries.fastapi.state import lower_state
 from typethon.libraries.fastapi.tasks import Scheduled
@@ -80,9 +96,7 @@ from typethon.middle.types import JSONV, Type
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
 from typethon.syntax.expressions import int_literal, is_none, named, owner_read
-from typethon.syntax.names import loaded_names
 from typethon.syntax.new_nodes import loaded, recalled
-from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_call, assigned_target, called_statement
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
@@ -154,19 +168,6 @@ APP_SETTINGS = (
     "max_body_size",
     "form_limits",
 )
-SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
-LATE_OPTIONS = ("host", "port")
-IDLE = {"reload": (False,), "workers": (None, 1)}
-NO_RELOAD = "a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here"
-RELOAD_ADVICE = help_only("take `reload` out, and run `typethon serve FILE --reload` while you write the program")
-APP_IN_FUNCTION = (
-    "the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file"
-)
-TOP_ADVICE = help_only(
-    "write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that "
-    "makes it"
-)
-QUIET_LEVELS = ("critical", "error", "warning")
 RESPONSE_CLASSES = (
     "Response",
     "JSONResponse",
@@ -207,6 +208,8 @@ class Scanner(Frontends):
         self.serving: str | None = None
         self.serve: dict[str, object] = {}
         self.late: dict[str, ast.expr] = {}
+        self.runs: dict[ast.Call, set[str]] = {}
+        self.held: list[ast.stmt] = []
         self.dropped: set[str] = set()
         self.module_state: list[ast.stmt] = []
         self.mounted: list[ast.stmt] = []
@@ -218,6 +221,8 @@ class Scanner(Frontends):
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
+        self.runs = runs_in(tree, self.unit)
+        self.held = held_guards(tree, self.unit, self.runs, self.errors)
         for node in tree.body:
             consumed = is_main_guard(node) or makes_web_object(node, self.unit)
             with self.errors.within():
@@ -237,6 +242,7 @@ class Scanner(Frontends):
             return self.call_statement(call)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             self.decorated(node)
+        refuse_block(node, self.routers)
         return is_main_guard(node) and self.main_guard(node)
 
     def app_attribute(self, node: ast.Assign | ast.AnnAssign, target: ast.expr, value: ast.expr | None) -> bool:
@@ -247,7 +253,7 @@ class Scanner(Frontends):
             for key, given in zip(value.keys, value.values, strict=True):
                 self.override(overridden, node, key, given)
         elif isinstance(target, ast.Attribute) and self.app_with(target.value, "state") and value is not None:
-            self.module_state.append(node)
+            self.module_state.append(kept_state(node, bool(self.held)))
         else:
             return False
         return True
@@ -417,7 +423,7 @@ class Scanner(Frontends):
         given = options.get(key)
         if given is None or self.literals.known(given):
             return text_option(options, key, self.literals)
-        app.runtime[key] = given
+        app.runtime[key] = self.at_load(given)
         return ""
 
     def prefix_of(self, options: dict[str, ast.expr]) -> str:
@@ -444,7 +450,7 @@ class Scanner(Frontends):
 
     def url_option(self, app: WebApp, e: ast.expr, key: str) -> str | None:
         if not self.literals.known(e):
-            app.runtime[key] = url_text(e)
+            app.runtime[key] = self.at_load(url_text(e))
             return ""
         value = self.literals.value(e)
         if value is None or isinstance(value, str):
@@ -495,16 +501,7 @@ class Scanner(Frontends):
         reject_unknown(options, INCLUDE_OPTIONS, "`include_router(...)`")
         prefix = self.prefix_of(options)
         included = self.settings_of(options)
-        for p in list(source.pending):
-            if not prefix + p.path:
-                raise error_at(
-                    call,
-                    Code.INVALID_ARGUMENTS,
-                    f"the prefix and the path of `{p.node.name}` are both empty, and a route needs one of them",
-                    help_only("give `include_router` a `prefix`, or the route a path such as `/`"),
-                )
-            merged = combine(included, p.settings)
-            attach(target, Pending(p.node, prefix + p.path, p.methods, p.options, merged, p.at, p.websocket))
+        include(target, Include(source, prefix, included, call))
 
     def method_add_api_route(self, target: Router, call: ast.Call) -> None:
         if len(call.args) != 2:
@@ -651,41 +648,38 @@ class Scanner(Frontends):
         attach(router, Pending(d.node, template, methods, d.options, self.settings_of(d.options), d.at, d.websocket))
 
     def main_guard(self, node: ast.If) -> bool:
+        if self.held:
+            self.start_commands()
+            return True
         steps, through = served_from(node.body, self.unit, self.errors.gone)
         self.dropped |= through
-        local = {a.arg for name in through for a in own_parameters(self.unit.function(name).args)}
-        for statement in steps:
-            call = called_statement(statement)
-            if call is not None and len(steps) == 1 and named(call.func, self.errors.gone):
-                return True
-            if call is None or self.unit.imports.qualified(call.func) != "uvicorn.run":
-                raise error_at(statement, Code.INVALID_ENTRY_POINT, SERVED_ONLY, GUARD_ADVICE)
-            self.serve_options(call, local)
+        call = called_statement(steps[0]) if steps else None
+        if not steps or (len(steps) == 1 and call is not None and named(call.func, self.errors.gone)):
+            return True
+        if call is None or call not in self.runs:
+            raise error_at(steps[0], Code.INVALID_ENTRY_POINT, NEVER_SERVED, SERVE_ADVICE)
+        options, self.serving = serve_options(call), self.app_of(call)
+        self.serve, self.late = known_options(options, self.literals)
         return True
 
-    def apps_beside(self, call: ast.Call) -> set[str]:
-        file = span_of(call).file
-        return {self.renames.get(name, name) for name, site in self.sites.items() if span_of(site).file == file}
+    def start_commands(self) -> None:
+        for call in self.runs:
+            with self.errors.within():
+                options, name = serve_options(call), self.app_of(call)
+                second_app(call, self.serving or name, name)
+                self.serving = name
+                write_start(call, options)
 
-    def serve_options(self, call: ast.Call, local: set[str]) -> None:
-        given = keywords(call)
-        options = {k: v for k, v in given.items() if not (isinstance(v, ast.Constant) and v.value in IDLE.get(k, ()))}
-        if "reload" in options:
-            raise error_at(options["reload"], Code.UNSUPPORTED_SYNTAX, NO_RELOAD, RELOAD_ADVICE)
-        reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
-        first = sole_argument(call, alone=False)
-        if not isinstance(first, ast.Name) or first.id not in self.apps:
-            fix = app_by_name(call, self.errors.top_at(call), self.apps_beside(call)) or APP_ADVICE
-            raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program", fix)
-        self.serving = first.id
-        kinds = {"host": str, "port": int, "log_level": str, "access_log": bool}
-        for key, value in options.items():
-            if key in LATE_OPTIONS and not self.literals.known(value) and not loaded_names(value) & local:
-                self.late[key] = value
-                continue
-            self.serve[key] = self.literals.value(value)
-            if type(self.serve[key]) is not kinds[key]:
-                raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a literal {kinds[key].__name__}")
+    def app_of(self, call: ast.Call) -> str:
+        first, file = sole_argument(call, alone=False), span_of(call).file
+        if named(first, self.apps.keys() - self.runs[call]):
+            return first.id
+        beside = {self.renames.get(name, name) for name, site in self.sites.items() if span_of(site).file == file}
+        fix = app_by_name(call, self.errors.top_at(call), beside) or APP_ADVICE
+        raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program", fix)
+
+    def at_load(self, e: ast.expr) -> ast.expr:
+        return self.startup.argument(e) if self.held else e
 
     def status_of(self, e: ast.expr | None, response_class: str) -> int:
         if e is None:
@@ -811,8 +805,8 @@ class Scanner(Frontends):
         if not isinstance(e, ast.Attribute) or e.attr != "routes":
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, "`callbacks` is `router.routes` of an `APIRouter`")
         router = self.router_of(e.value)
-        self.dropped.update(p.node.name for p in router.pending)
-        return [self.materialize(p, app).route for p in router.pending]
+        self.dropped.update(p.node.name for p in routes_of(router))
+        return [self.materialize(p, app).route for p in routes_of(router)]
 
     def route_name(self, p: Pending) -> str:
         return text_option(p.options, "name", self.literals) or restore(p.node.name, self.renames)
@@ -896,7 +890,7 @@ class Scanner(Frontends):
         app = WebApp(variable=STAND_IN)
         router = Router(app=app)
         for name, given in self.routers.items():
-            for p in given.pending if name not in self.included else ():
+            for p in routes_of(given) if name not in self.included else ():
                 attach(router, p)
         self.apps[STAND_IN], self.routers[STAND_IN] = app, router
 
@@ -912,7 +906,7 @@ class Scanner(Frontends):
         for index, app in enumerate(apps):
             app.index, app.first = index, len(specs)
             router = self.routers[app.variable]
-            for p in router.pending:
+            for p in place_mounts(router, app):
                 if not p.path:
                     continue
                 with self.errors.within():
@@ -934,24 +928,17 @@ class Scanner(Frontends):
             apps=apps,
             ping_ms=self.ping_ms,
             late=self.late,
+            commanded=bool(self.held),
         )
         lowered = WebProgram(server, self.unit, kept, Scheduled(self.unit), module_state=self.module_state)
         lowered.needs = self.needs
         with self.errors.within():
             lowered.life = lifespan_dependencies(specs)
         lowered.urls = {
-            variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in router.pending if p.path]
+            variable: [UrlRoute(self.route_name(p), p.path, p.websocket) for p in routes_of(router) if p.path]
             for variable, router in self.routers.items()
         }
         return lowered
-
-
-def made_apps(tree: ast.Module, unit: Unit) -> list[ast.Call]:
-    return [n for n in walk(tree) if isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI"]
-
-
-def misses_app(errors: Diagnostics) -> bool:
-    return any(d.message == APP_IN_FUNCTION for d in errors.found)
 
 
 def collect_web(
@@ -963,13 +950,12 @@ def collect_web(
     if not made and not misses_app(errors):
         return None
     if made and not any(makes_web_object(node, unit, ("FastAPI",)) for node in tree.body):
-        for call in made:
-            errors.record(error_at(call, Code.INVALID_ENTRY_POINT, APP_IN_FUNCTION, TOP_ADVICE))
+        refuse_makers(tree, unit, errors)
         errors.settle(tree)
     errors.woven = True
     declare_security(tree, unit)
     if "annotations" not in unit.imports.names:
-        validate_annotation_order(tree, errors)
+        validate_annotation_order(errors.tops[-1].text, errors)
     expand_aliases(tree, unit)
     scanner = Scanner(unit, errors, renames or {})
     kept = scanner.run(tree)
@@ -978,15 +964,15 @@ def collect_web(
         scanner.stand_in()
         for function in [n for node in kept for n in walk(node) if isinstance(n, Function)]:
             drop_registrations(function)
-        errors.woven = any(scanner.routers[name].pending for name in scanner.apps)
+        errors.woven = any(routes_of(scanner.routers[name]) for name in scanner.apps)
     program = scanner.program(kept)
     errors.drop_failed()
     with errors.within():
         lower_state(program)
     errors.drop_failed()
-    errors.shown.update(SHOWN | scanner.startup.names)
+    errors.shown.update(SHOWN | scanner.startup.names | {START: RUN})
     errors.homes.update(dict.fromkeys(SHOWN.values(), "fastapi"))
     rewrite_program(program, errors)
-    tree.body = lower_program(program, errors)
+    tree.body = [*lower_program(program, errors), *scanner.held]
     errors.drop_failed()
     return program.server

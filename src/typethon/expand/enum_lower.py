@@ -1,7 +1,7 @@
 import ast
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
@@ -326,11 +326,12 @@ def lift(node: ast.ClassDef, item: ast.FunctionDef, kind: str, lifts: Lifts, err
 
 
 def refuse_text(node: ast.ClassDef, lifts: Lifts) -> None:
-    if lifts.text and not only_enum(node):
+    kind = plain_enum_kind(node)
+    if lifts.text and kind is not None and kind.prints_value:
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
-            "`__str__` of an enum that is also a `str` or `int` changes `print` but not an f-string field in CPython",
+            "`__str__` of a `StrEnum` or an `IntEnum` changes `print` but not an f-string field in CPython",
             help_only("derive from `Enum` alone, or show the member with its `.value`"),
         )
 
@@ -352,7 +353,8 @@ def lower_enum(node: ast.ClassDef, errors: Diagnostics) -> Lowered | None:
     node.body = [*node.body[: is_docstring(node.body[0])], *kept]
     value = lifts.properties.get("value", "")
     tool = ClassTools(lifts.methods, lifts.properties, aliases, lifts.statics, lifts.text, value, shown)
-    vars(node)["class_tools"] = tool
+    written = tuple(aliases.get(target_name(m), target_name(m)) for m in members) if aliases else ()
+    vars(node)["class_tools"] = replace(tool, written=written)
     return Lowered(Info(node.name, len(names), aliases, lifts.statics), lifts.functions)
 
 

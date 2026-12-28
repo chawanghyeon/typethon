@@ -1,6 +1,16 @@
 from typethon.libraries.asyncio import groups, queue
 from typethon.libraries.asyncio.calls import CALLS, REFUSED, STARTS
-from typethon.libraries.asyncio.prelude import GROUPS, HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE, WAITED_ON
+from typethon.libraries.asyncio.prelude import (
+    GROUPS,
+    HANDLES,
+    POP,
+    PREFIX,
+    PUSH,
+    SYNC,
+    SYNC_HANDLE,
+    SYNC_NODE,
+    WAITED_ON,
+)
 from typethon.libraries.asyncio.prelude import NATIVES as WAITING
 from typethon.libraries.asyncio.process_prelude import LISTENING, SPAWNING
 from typethon.libraries.asyncio.stream_prelude import LISTEN, STREAMS_HEADER
@@ -44,6 +54,7 @@ ASYNCIO = Library(
     class_rules={
         **dict.fromkeys(HANDLES, ClassRules(handle=True, uncopied=COPY_RAISES)),
         **dict.fromkeys(WAITED_ON, ClassRules(handle=True, uncopied=COPY_PARTS)),
+        f"{PREFIX}TaskGroup": ClassRules(handle=True, uncopied=COPY_RAISES, keeps_tasks=True),
     },
     hidden={"$sync_handle": SYNC_HANDLE, "$sync_node": SYNC_NODE},
     type_headers={SYNC_HANDLE: (SYNC,), SYNC_NODE: (SYNC,)},

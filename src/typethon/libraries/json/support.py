@@ -6,6 +6,8 @@ from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import zero
 from typethon.libraries.json.codec import Options, dropped, json_functions, read_into
 from typethon.libraries.json.crossing import (
+    FAILURE,
+    FAILURE_DETAILS,
     HANDLERS,
     INFO_FIELD,
     INFO_HELD,
@@ -54,13 +56,19 @@ def called(emitted: Emitted, name: str, argument: str) -> str:
     return f"{c_function(name)}({argument if emitted.lent(name, 1) else f'*{argument}'})"
 
 
-def rejected(prog: Program) -> str:
+def nested(prog: Program) -> str:
+    held = f"&(({ctype(ClassT(FAILURE))} *)tt_raised.data)->f_{FAILURE_DETAILS}"
+    return f"if (tt_raised.data && ({raised_test(prog, (FAILURE,))})) return tt_model_unfold(e, loc, {held});"
+
+
+def rejected(prog: Program, detailed: bool) -> str:
     tests = [
         f'if ({raised_test(prog, (base,))}) return tt_model_reject(e, "{kind}", "{prefix}", loc, node);'
         for base, prefix, kind in HANDLERS
     ]
     params = "tt_errors *e, const tt_loc *loc, tt_json *node"
-    return f"static bool tt_model_raised({params}) {{ {' '.join(tests)} return false; }}"
+    first = [nested(prog)] if detailed else []
+    return f"static bool tt_model_raised({params}) {{ {' '.join([*first, *tests])} return false; }}"
 
 
 def hook_def(hook: str, ct: str, steps: list[str], model: str = "") -> str:
@@ -202,7 +210,7 @@ def json_prelude(detailed: bool) -> list[Part]:
 
 def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
     if not isinstance(t, ClassT):
-        return label(t)
+        return label(t, prog.enums)
     model = models.get(t.name)
     return (model.title if model is not None else None) or prog.shown_as.get(t.name, t.name)
 
@@ -233,7 +241,7 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
     )
     glue = [dumps(t, held.picks) for t in use.dumped] + [loads(t, titled(t, prog, models)) for t in use.loaded]
     details = [Header(DETAILS)] if held.detailed else []
-    helpers = [Header(MODELS), Header(TREE), *details, *held.parts(), rejected(prog), *defs]
+    helpers = [Header(MODELS), Header(TREE), *details, *held.parts(), rejected(prog, held.detailed), *defs]
     return [*json_prelude(held.detailed), *helpers, *json_functions([*use.written, *use.read], models, options), *glue]
 
 

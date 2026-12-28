@@ -3,10 +3,20 @@ from collections.abc import Iterable, Sequence
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Fix,
+    error_at,
+    help_only,
+    replaced,
+    span_of,
+    top_of,
+)
 from typethon.lowering.keywords import (
     Hidden,
     Spread,
+    callee_names,
     keyword_binding,
     loose_params,
     matched_call,
@@ -40,7 +50,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.arguments import Parameters, fixed_parameters
-from typethon.syntax.astutil import placed, side_by_side, source_text, stands_for, write_as
+from typethon.syntax.astutil import operand_text, placed, put_for, side_by_side, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, named_argument
 from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
@@ -122,15 +132,22 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
 def typed_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
     given = cx.arguments.get(e, e.args)
     arity(e, given, len(expected), what)
-    found = []
-    for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
-        got = cx.enter.expr(cx, a, t, mode)
-        held = got.rules.reads_as if isinstance(got, ClassT) and BYTES in (t, present(t)) else ""
-        if held and mode is not Mode.INOUT:
-            given[i] = part_of(a, held, a)
-            got = cx.enter.expr(cx, given[i], t, mode)
-        found.append(require_type(cx, given[i], got, t, (i, what)))
-    return found
+    return [typed_nth(cx, given, i, wanted, what) for i, wanted in enumerate(expected)]
+
+
+def typed_nth(cx: FnCtxt, given: list[ast.expr], i: int, wanted: tuple[Type | None, Mode], what: str) -> Type:
+    got = read_argument(cx, given, i, wanted)
+    return require_type(cx, given[i], got, wanted[0], (i, what))
+
+
+def read_argument(cx: FnCtxt, given: list[ast.expr], i: int, wanted: tuple[Type | None, Mode]) -> Type:
+    t, mode = wanted
+    got = cx.enter.expr(cx, given[i], t, mode)
+    held = got.rules.reads_as if isinstance(got, ClassT) and BYTES in (t, present(t)) else ""
+    if not held or mode is Mode.INOUT:
+        return got
+    given[i] = put_for(part_of(given[i], held, given[i]), given[i])
+    return cx.enter.expr(cx, given[i], t, mode)
 
 
 def strict_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
@@ -147,11 +164,12 @@ def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i:
 def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tuple[int, str]) -> Type:
     i, what = place
     if t is not None and got != t:
-        raise undelivered(cx, a, place, t, got) or error_at(
+        wanted = cx.libraries.asked(t)
+        raise undelivered(cx, a, place, wanted, got) or error_at(
             a,
             Code.INVALID_ARGUMENT_TYPE,
-            f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(t)}, got {show(got)}",
-            value_fix(cx, a, got, t),
+            f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(wanted)}, got {show(got)}",
+            value_fix(cx, a, got, wanted),
         )
     return got
 
@@ -177,7 +195,7 @@ def value_fix(cx: FnCtxt, a: ast.expr, seen: Type, wanted: Type) -> Fix | None:
         held = held_help(cx, a, got) if isinstance(got, OptT) and got.inner == wanted else None
         other = as_builtin(cx, a, got, wanted) or as_sequence(a, got, wanted)
         return fix or held or declared_as(cx, a, got, wanted) or other
-    text = f"{source_text(a)}.value"
+    text = f"{operand_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
 
@@ -233,9 +251,9 @@ def bound_keywords(e: ast.Call, names: list[str], what: str, positional: int | N
     return matched_call(e, Parameters(names, positional, takes_extra=True), what).given
 
 
-def bind_packed(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> None:
+def bind_packed(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: tuple[str, str]) -> None:
     if takes_keywords(params):
-        found = keyword_binding(e, params, what, name or what.strip("`"), Hidden(cx.fresh, cx.taken))
+        found = keyword_binding(e, params, what, names, Hidden(cx.fresh, cx.taken))
     else:
         found = matched_call(e, parameters_of(params), what)
     packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
@@ -255,7 +273,7 @@ def passed_mode(cx: FnCtxt, a: ast.expr, p: Param) -> Mode:
     return p.mode
 
 
-def fill_from_keys(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None) -> None:
+def fill_from_keys(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: tuple[str, str]) -> None:
     given, loose = [kw.value for kw in e.keywords if kw.arg is None], loose_params(e, params)
     if len(given) != 1 or not loose:
         return
@@ -273,9 +291,6 @@ def fill_from_keys(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name
             raise unmade_keyword(cx, value, p, params, what)
         if t.value != JSONV and not takes(p.type, t.value):
             raise unfit_keys(cx, value, p, t.value, what)
-    method = name or what.strip("`")
-    owner = method.removesuffix(".__init__").removesuffix(".__new__")
-    names = (f"{owner}()", f"{method}()")
     spread = Spread(value, partial(read_again, cx, value), partial(default_value, cx, at=e), names)
     spread_over(e, params, loose, spread, Hidden(cx.fresh, cx.taken))
 
@@ -290,15 +305,24 @@ def unfit_keys(cx: FnCtxt, value: ast.expr, p: Param, given: Type, what: str) ->
     return error_at(value, Code.INVALID_ARGUMENT_TYPE, message, advice)
 
 
-def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
+def names_in(cx: FnCtxt, name: str, node: ast.AST) -> tuple[str, str]:
+    return callee_names(name, top_of(cx.errors.tops, span_of(node).file).module)
+
+
+def names_of(cx: FnCtxt, callee: Func) -> tuple[str, str]:
+    name = callee.node.name
+    return names_in(cx, f"{callee.owner}.{name}" if callee.owner else name, callee.node)
+
+
+def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: tuple[str, str]) -> list[ast.expr]:
     spread_arguments(e, partial(starred_type, cx))
     only = set() if takes_keywords(params) else {p.name for p in params if p.only}
     by_name = next((kw for kw in e.keywords if kw.arg in only), None)
     if by_name is not None:
         raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
-    fill_from_keys(cx, e, params, what, name)
+    fill_from_keys(cx, e, params, what, names)
     if any(p.kind is not ParamKind.POSITIONAL for p in params):
-        bind_packed(cx, e, params, what, name)
+        bind_packed(cx, e, params, what, names)
     else:
         bind_arguments(cx, e, [(p.name, p.default) for p in params], what)
     return cx.arguments.get(e, e.args)

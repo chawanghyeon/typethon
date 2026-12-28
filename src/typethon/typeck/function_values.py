@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    INNER_LINE,
     Applicability,
     CompileError,
     Edit,
@@ -15,7 +16,7 @@ from typethon.diagnostics.errors import (
 from typethon.lowering.closures import Lifted, template
 from typethon.middle.callables import callable_of, called_future, gives_future, value_result
 from typethon.middle.contracts import KEEPS, contract_fix
-from typethon.middle.function_names import LAMBDA, nested, shown_name
+from typethon.middle.function_names import FIELD_LOCAL, LAMBDA, MEANT, nested, shown_name
 from typethon.middle.program import Func, FunctionValue, Intrinsic, NestedDef, Param, ParamKind
 from typethon.middle.types import (
     INFERRED,
@@ -37,15 +38,18 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import order_of, placed, source_text, tree_text
+from typethon.syntax.expressions import named
+from typethon.syntax.names import rebound_name, stored_attributes
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
+from typethon.syntax.walk import walk
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.coroutine_values import awaited_body, check_starts_late
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
-from typethon.typeck.lineage import unresolved
+from typethon.typeck.lineage import extending, of_library, unresolved
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
@@ -120,7 +124,7 @@ def defined_instead(cx: FnCtxt, e: FunctionValue) -> Fix | None:
         return None
     body = ast.get_source_segment(source, s.value.body) or tree_text(s.value.body)
     given = f"({body})" if "\n" in body else body
-    written = f"def {name}({tree_text(s.value.args)}):\n{' ' * (s.col_offset + 4)}return {given}"
+    written = f"def {name}({tree_text(s.value.args)}):{INNER_LINE}return {given}"
     where = replace(span_of(s), file=span_of(e).file)
     return Fix(f"write `def {name}(...)`, whose calls give its types", Applicability.SAFE, (Edit(where, written),))
 
@@ -237,6 +241,8 @@ def filling(cx: FnCtxt, e: FunctionValue, func: Func, wanted: FnT) -> FunctionVa
         call = placed(ast.Call(loaded(func.name, e), [loaded(n, e) for n in given], []), e)
         changes = cx.lifted[func.name].changes if func.name in cx.lifted else frozenset[str]()
         node = calling(name, given, call, e)
+        if not func.patterns:
+            vars(node)[MEANT] = func.name
         cx.lifted[name] = Lifted(node, len(e.captures), True, changes)
         settle_names(cx, node)
     value = FunctionValue(name, e.captures, e, e.text, e.unstable)
@@ -260,6 +266,24 @@ def calling(name: str, params: list[str], call: ast.expr, at: ast.expr) -> ast.F
     return placed(node, at)
 
 
+def stores_field(node: ast.FunctionDef, field: str, apart: str) -> bool:
+    return any(a.attr == field and not named(a.value, (apart,)) for a in stored_attributes(node))
+
+
+def set_after_init(cx: FnCtxt, name: str) -> bool:
+    field, owner = name.removeprefix(FIELD_LOCAL), cx.current().owner
+    if field == name:
+        return False
+    kin = set[str]() if owner is None else {owner, *extending(cx, owner)}
+    kin |= {cx.classes[cls].node.name for cls in kin}
+    for func in (f for f in cx.funcs.values() if f.owner in kin or not of_library(f)):
+        other = func.receiver and func.params and func.owner not in kin
+        again = [n for n in walk(func.node) if rebound_name(n) and n.id == name] if func.owner in kin else []
+        if len(again) > 1 or stores_field(func.node, field, func.params[0].name if other else ""):
+            return True
+    return any(stores_field(lifted.node, field, "") for lifted in cx.lifted.values())
+
+
 def owned_capture(cx: FnCtxt, e: FunctionValue, func: Func, name: ast.expr, p: Param) -> None:
     assert isinstance(name, ast.Name)
     if name.id in e.shared and p.mode is Mode.INOUT:
@@ -281,7 +305,7 @@ def owned_capture(cx: FnCtxt, e: FunctionValue, func: Func, name: ast.expr, p: P
             f"hold `{name.id}` to change it",
             help_only(f"move `{name.id}` to the top of the file, as tasks share module values only"),
         )
-    if name.id in e.unstable and name.id in e.shared:
+    if name.id in e.shared and (name.id in e.unstable or set_after_init(cx, name.id)):
         raise error_at(
             name,
             Code.SHARED_REFERENCE,

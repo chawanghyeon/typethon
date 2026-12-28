@@ -1,0 +1,22 @@
+error[unsupported-syntax]: a cached function needs its return type
+ --> decorated_result_left_out.py:6:1
+  |
+6 | def steps(n: int):
+  | ^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `section` needs a return annotation like `-> None`: its decorator takes the type from the annotation
+  --> decorated_result_left_out.py:13:1
+   |
+13 | def section(name: str):
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Iterator[str]` (safe fix)
+
+error[missing-annotation]: function `quiet` needs a return annotation like `-> None`: its decorator takes the type from the annotation
+  --> decorated_result_left_out.py:22:1
+   |
+22 | def quiet():
+   | ^^^^^^^^^^^^
+   = help: write the type it returns: `-> Iterator[None]` (safe fix)
+
+3 errors

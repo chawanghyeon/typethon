@@ -18,11 +18,12 @@ from typethon.syntax.walk import walk
 CLASH = "$clash"
 SPREAD = "$spread"
 CLASH_SOURCE = """
-def ttw__clash(key: str, positional: list[str], named: list[str], what: str) -> bool:
+def ttw__clash(key: str, positional: list[str], named: list[str], names: list[str]) -> bool:
+    what, method = names
     if key in positional:
-        raise TypeError(f"{what} got multiple values for argument '{key}'")
+        raise TypeError(f"{method} got multiple values for argument '{key}'")
     if key in named:
-        raise TypeError(f"__main__.{what} got multiple values for keyword argument '{key}'")
+        raise TypeError(f"{what} got multiple values for keyword argument '{key}'")
     return False
 
 
@@ -39,7 +40,7 @@ def ttw__spread(
     what, method = names
     for key in keys:
         if key in given[1]:
-            raise TypeError(f"__main__.{what} got multiple values for keyword argument '{key}'")
+            raise TypeError(f"{what} got multiple values for keyword argument '{key}'")
     for key in keys:
         if key in given[0]:
             raise TypeError(f"{method} got multiple values for argument '{key}'")
@@ -132,11 +133,15 @@ class Hidden:
     taken: dict[str, Taken]
 
 
+def callee_names(name: str, module: str) -> tuple[str, str]:
+    return f"{module}.{name.removesuffix('.__init__').removesuffix('.__new__')}()", f"{name}()"
+
+
 @dataclass
 class Given:
     positional: list[str]
     named: list[str]
-    what: str
+    names: tuple[str, str]
 
 
 def checked_spread(value: ast.expr, given: Given, hidden: Hidden) -> ast.expr:
@@ -145,7 +150,7 @@ def checked_spread(value: ast.expr, given: Given, hidden: Hidden) -> ast.expr:
         return value
     if not isinstance(value, ast.Name | ast.Attribute):
         raise unnamed_spread(value)
-    names = [constant_list(positional, value), constant_list(named, value), placed(ast.Constant(given.what), value)]
+    names = [constant_list(positional, value), constant_list(named, value), constant_list(list(given.names), value)]
     return items_where(value, lambda key: called(CLASH, [key, *names], value), hidden)
 
 
@@ -228,7 +233,8 @@ def spread_over(e: ast.Call, params: list[Param], loose: list[Param], spread: Sp
     if takes_keywords(params):
         names = [p.name for p in loose]
         filled.append(ast.keyword(None, items_where(spread.read(), lambda key: is_one_of(key, names, at), hidden)))
-    e.keywords = [*(kw for kw in e.keywords if kw.value is not at), *filled]
+    place = next(i for i, kw in enumerate(e.keywords) if kw.value is at)
+    e.keywords = [*e.keywords[:place], *filled, *e.keywords[place + 1 :]]
 
 
 def lists_of(names: list[list[str]], at: ast.AST) -> ast.expr:
@@ -239,7 +245,7 @@ def is_one_of(key: ast.expr, names: list[str], at: ast.AST) -> ast.expr:
     return placed(ast.Compare(key, [ast.In()], [constant_list(names, at)]), at)
 
 
-def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidden: Hidden) -> Bound:
+def keyword_binding(e: ast.Call, params: list[Param], what: str, names: tuple[str, str], hidden: Hidden) -> Bound:
     wanted = parameters_of(params)
     by_position = [n for n in wanted.by_position[: len(e.args)] if n not in wanted.only]
     by_keyword = [kw.arg for kw in e.keywords if kw.arg is not None]
@@ -261,7 +267,7 @@ def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidd
     for kw in found.keywords:
         spreads = kw.arg is None
         keys.append(None if spreads else placed(ast.Constant(kw.arg), kw.value))
-        given = Given(by_position, by_keyword, f"{name}()")
+        given = Given(by_position, by_keyword, names)
         values.append(checked_spread(kw.value, given, hidden) if spreads else kw.value)
     rest = next(p for p in params if p.kind is ParamKind.KWARGS)
     found.given[rest.name] = placed(ast.Dict(keys, values), e)

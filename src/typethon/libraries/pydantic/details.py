@@ -1,7 +1,8 @@
 import ast
 import json
-from collections.abc import Iterable
+from collections.abc import Collection
 
+from typethon.libraries.json.crossing import FAILURE as ERROR
 from typethon.libraries.json.support import DETAILS
 from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
 from typethon.middle.natives import PREFIX, Native, built
@@ -13,12 +14,15 @@ from typethon.syntax.names import attributes_in, names_within
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import Transformer, walk
 
-ERROR = "ValidationError"
 OWN_READS = {"errors", "error_count"}
 READS = {*OWN_READS, "json", "title"}
 INDEX_MARK = "\\x01"
+NOTES_APART = r"\x1d\x1e"
+READERS = {"model_validate", "model_validate_json", "parse_obj", "parse_raw", "validate_json", "validate_python"}
+ADAPTED = "TypeAdapter__"
 NATIVES = {
     "model_detail": (Native((STR, STR, STR, STR, STR), STR, "tt_model_detail", (DETAILS,)),),
+    "model_nested": (Native((STR, STR), STR, "tt_model_nested", (DETAILS,)),),
     "model_caught": (Native((STR, STR), STR, "tt_model_caught", (DETAILS,)),),
     "model_reason": (Native((STR,), STR, "tt_model_reason", (DETAILS,)),),
     "model_errors": (Native((STR, INT, INT), STR, "tt_model_errors", (DETAILS,)),),
@@ -111,8 +115,28 @@ def reads_details(tree: ast.Module) -> bool:
     return bool(attributes_in(tree) & OWN_READS) or any(named(n.value, held) for n in reads)
 
 
-def mark_detailed(tree: ast.Module, decls: Iterable[ModelDecl]) -> bool:
-    detailed = reads_details(tree)
+def checks_in(decl: ModelDecl) -> list[ast.AST]:
+    return [*(v.node for v in decl.validators), *decl.before_models, *decl.model_validators]
+
+
+def nests(tree: ast.Module, decls: Collection[ModelDecl]) -> bool:
+    defined: dict[str, list[ast.AST]] = {}
+    for node in walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            defined.setdefault(node.name, []).append(node)
+    models, waiting, seen = {d.name for d in decls}, [n for d in decls for n in checks_in(d)], set[ast.AST]()
+    while waiting:
+        node = waiting.pop()
+        names, called = {n.id for n in names_within(node)}, attributes_in(node)
+        if names & models or called & READERS or any(name.startswith(ADAPTED) for name in names):
+            return True
+        seen.add(node)
+        waiting += [n for name in names | called for n in defined.get(name, []) if n not in seen]
+    return False
+
+
+def mark_detailed(tree: ast.Module, decls: Collection[ModelDecl]) -> bool:
+    detailed = reads_details(tree) or nests(tree, decls)
     for decl in decls:
         decl.detailed = detailed
         for f in decl.fields:
@@ -124,6 +148,14 @@ def item_loc(f: FieldDecl, where: str, index: str) -> str:
     if f.detailed:
         return f"'{INDEX_MARK}' + str({index})" if f.root else f"{where} + '{INDEX_MARK}' + str({index})"
     return f"str({index})" if f.root else f"{where} + '.' + str({index})"
+
+
+def nested_handler() -> str:
+    return f"except {ERROR} as _caught:"
+
+
+def nested_errors(where: str) -> str:
+    return f'ttw__native_model_nested({where}, _caught.ttw__model_details).split("{NOTES_APART}")'
 
 
 def caught_context(detailed: bool) -> str:

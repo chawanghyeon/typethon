@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from typethon.libraries.itertools.iterators import MODULE, TEE_ONLY, Iterators
 from typethon.middle.library import Forms, Library, defined_in
+from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, called_on, has_keyword
 from typethon.syntax.expressions import int_literal
 from typethon.syntax.new_nodes import called
@@ -17,6 +18,15 @@ SLICED_WHERE_READ = (
 )
 MADE_WHERE_READ = ("enumerate", "map", "filter")
 CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from_iterable([...])`"
+CHECKED = {
+    "combinations": ("taken",),
+    "combinations_with_replacement": ("taken",),
+    "permutations": ("taken_or_all",),
+    "batched": ("batch_size",),
+    "islice": ("islice_stop",),
+}
+CHECKED_BOUNDS = ("islice_bound", "islice_bound", "islice_step")
+CHECKED_KEYWORDS = ("r", "n")
 
 
 def repeated_product(node: ast.Call) -> str | None:
@@ -45,6 +55,21 @@ class ItertoolsForms(Forms):
     def start(self, tree: ast.Module) -> None:
         Iterators(self.program, tree).visit(tree)
 
+    def checked(self, e: ast.expr, check: str, name: str) -> ast.expr:
+        written = int_literal(e)
+        if isinstance(e, ast.Starred) or (written is not None and written > 0):
+            return e
+        self.program.internal((MODULE, check), name)
+        return placed(ast.Call(self.program.definition(e, (MODULE, check)), [e], []), e)
+
+    def check_at_call(self, node: ast.Call, name: str) -> None:
+        checks = CHECKED_BOUNDS if name == "islice" and len(node.args) > 2 else CHECKED.get(name, ())
+        for i, check in enumerate(checks[: len(node.args) - 1], 1):
+            node.args[i] = self.checked(node.args[i], check, name)
+        for given in node.keywords:
+            if checks and given.arg in CHECKED_KEYWORDS:
+                given.value = self.checked(given.value, checks[0], name)
+
     def call(self, node: ast.Call, name: str) -> ast.expr | None:
         if name == "chain" and len(node.args) > MOST_CHAINED:
             return self.program.refused(node, CHAINED)
@@ -54,6 +79,7 @@ class ItertoolsForms(Forms):
             if isinstance(node.args[0], ast.GeneratorExp) or called_name(node.args[0]) in MADE_WHERE_READ:
                 return self.program.refused(node, SLICED_WHERE_READ)
             node.args[0] = listed(node.args[0])
+        self.check_at_call(node, name)
         return None
 
 

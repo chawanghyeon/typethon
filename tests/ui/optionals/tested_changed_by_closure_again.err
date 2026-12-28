@@ -1,0 +1,21 @@
+error[borrow-conflict]: `value` may hold another value here than when it was tested
+  --> tested_changed_by_closure_again.py:21:21
+   |
+20 |             HANDLERS[0](depth - 1)
+   |             ---------------------- it can change here
+21 |         found = len(value)
+   |                     ^^^^^
+   = help: keep what it needs of `value` in a local before that, or test it in between
+
+error[borrow-conflict]: `box.label` may hold another value here than when it was tested
+  --> tested_changed_by_closure_again.py:36:21
+   |
+35 |             HANDLERS[1](depth - 1)
+   |             ---------------------- it can change here
+36 |         found = len(box.label)
+   |                     ^^^^^^^^^
+37 |         box.label = None
+   |         --------- `run` gives it another value here
+   = help: keep what it needs of `box.label` in a local before that, or test it in between
+
+2 errors

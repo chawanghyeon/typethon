@@ -1,0 +1,43 @@
+error[invalid-arguments]: `heappush` takes `heap` by position only
+  --> library_arguments_by_position.py:12:25
+   |
+12 |     heapq.heappush(heap=heap, item=1)
+   |                         ^^^^
+
+error[invalid-arguments]: `heappushpop` takes `item` by position only
+  --> library_arguments_by_position.py:13:40
+   |
+13 |     print(heapq.heappushpop(heap, item=0))
+   |                                        ^
+
+error[invalid-arguments]: `takewhile` takes `predicate` by position only
+  --> library_arguments_by_position.py:14:36
+   |
+14 |     print(list(takewhile(predicate=lambda n: n < 3, xs=[1, 5])))
+   |                                    ^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `chain` takes `first` by position only
+  --> library_arguments_by_position.py:15:28
+   |
+15 |     print(list(chain(first=[1], second=[2])))
+   |                            ^^^
+
+error[invalid-arguments]: `reduce` takes `function` by position only
+  --> library_arguments_by_position.py:16:27
+   |
+16 |     print(reduce(function=operator.add, xs=[1, 2]))
+   |                           ^^^^^^^^^^^^
+
+error[invalid-arguments]: `operator.add` takes `a` by position only
+  --> library_arguments_by_position.py:17:26
+   |
+17 |     print(operator.add(a=1, b=2), unicodedata.category(character="a"), zlib.crc32(b"a", value=1))
+   |                          ^
+
+error[invalid-arguments]: `append` takes `x` by position only
+  --> library_arguments_by_position.py:19:19
+   |
+19 |     line.append(x=2)
+   |                   ^
+
+7 errors

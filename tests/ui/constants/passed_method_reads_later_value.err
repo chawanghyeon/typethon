@@ -1,0 +1,12 @@
+error[forward-reference]: `TEXTS` is defined below this call, which CPython runs when the module loads
+  --> passed_method_reads_later_value.py:26:9
+   |
+ 9 |         return TEXTS[self.key]
+   |                --------------- `Label.text` reads `TEXTS` here
+21 |     return applied(label.text)
+   |            ------------------- `last` calls `<lambda>` here
+26 | LAST = [last([Label("a"), Label("b")])]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define `TEXTS` above it
+
+1 error

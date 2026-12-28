@@ -4,16 +4,17 @@ from dataclasses import dataclass
 @dataclass
 class Pet:
     name: str
+    legs: int
 
 
 class Dog(Pet):
     def __init__(self, name: str) -> None:
-        super().__init__(name)
-        self.tricks: int = 0
+        self.legs: int = 4
+        self.name: str = name
 
 
 def main() -> None:
-    pets: list[Pet] = [Pet("cat"), Dog("rex")]
+    pets: list[Pet] = [Pet("fish", 0), Dog("rex")]
     print(pets)
 
 

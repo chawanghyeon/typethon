@@ -1,0 +1,8 @@
+error[invalid-call]: `given` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_object_of_the_caller.py:14:5
+   |
+14 |     given.name = given.name.strip()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: if the session holds this object, add `session.add(given)` after the change; if not, that stores a new row, so change a copy
+
+1 error

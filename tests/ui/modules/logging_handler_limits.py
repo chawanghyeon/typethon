@@ -7,7 +7,7 @@ class Kept(logging.Handler):
 
 
 def is_file(handler: logging.Handler) -> bool:
-    return isinstance(handler, logging.FileHandler)
+    return isinstance(handler, (logging.FileHandler, str))
 
 
 def main() -> None:

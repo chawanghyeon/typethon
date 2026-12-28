@@ -121,9 +121,9 @@ static int64_t tt_field_slot(tt_str *t, int64_t field, int64_t state, int64_t co
 
 static int64_t tt_field_state(tt_str *t, int64_t field, int64_t state, int line) {
     (void)line;
-    int64_t end = tt_field_read(t, field).root_end, i = field;
+    int64_t end = tt_field_read(t, field).root_end, i = field, w = 0;
     if (end == field) return state + 1;
-    while (i < end && tt_isdigit((unsigned char)t->ptr[i])) i++;
+    while (i < end && tt_decimal(tt_char_at(t, i, &w)) >= 0) i += w;
     return i == end ? -1 : state;
 }
 

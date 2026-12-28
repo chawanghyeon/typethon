@@ -17,18 +17,20 @@ from typethon.codegen.exports import (
     written_params,
 )
 from typethon.codegen.extension import (
+    Spelling,
     class_body,
     dataclass_import,
     dataclass_source,
-    outside_imports,
-    record_sources,
+    record_source,
 )
+from typethon.codegen.python_annotations import outside_imports
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
 from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
 from typethon.middle.types import ClassT, DictT, IterT, ListT, Mode, Type, diverges, show
 
 EXIT = "self, exc_type: object, exc_value: object, traceback: object"
+WRITTEN = Spelling(lambda _: "...")
 
 
 def parameter(p: Param) -> str:
@@ -104,7 +106,7 @@ def calls(init: Func | None, special: list[Func], plain: list[str]) -> list[str]
 def class_stub(prog: Program, t: ClassT) -> str:
     special = list(special_methods(prog, t).values())
     plain = plain_signatures(methods(prog, t), setters(prog, t))
-    return dataclass_source(prog, t, lambda _: "...", calls(initializer(prog, t), special, plain))
+    return dataclass_source(prog, t, WRITTEN, calls(initializer(prog, t), special, plain))
 
 
 def exception_body(thrown: ThrownClass) -> list[str]:
@@ -204,11 +206,7 @@ def stub_source(prog: Program, away: frozenset[str] = frozenset(), listed: list[
     if prog.held_by_python:
         blocks.append("\n".join(f"{name}: Any" for name in prog.held_by_python))
     blocks += exception_stubs(prog, crossing.thrown, shown.exceptions)
-    blocks += [
-        source
-        for name, source in zip(prog.records, record_sources(prog, lambda _: "..."), strict=True)
-        if name in shown.records
-    ]
+    blocks += [record_source(prog, name, WRITTEN) for name in prog.records if name in shown.records]
     blocks += [class_stub(prog, t) for t in shown.classes]
     if shown.funcs:
         blocks.append("\n".join(signature(f, "") for f in shown.funcs))

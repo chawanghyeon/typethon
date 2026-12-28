@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/trace", "headers": {"X-Trace": "a"}},
+  {"method": "GET", "path": "/trace", "headers": {"X_Trace": "b"}},
+  {"method": "GET", "path": "/trace", "headers": {"x_trace": "c"}},
+  {"method": "GET", "path": "/trace", "headers": {"X-Other": "d"}}
+]

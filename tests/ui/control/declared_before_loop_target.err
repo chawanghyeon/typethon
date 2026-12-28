@@ -1,0 +1,22 @@
+error[invalid-assignment]: `line` needs a value
+ --> declared_before_loop_target.py:2:5
+  |
+2 |     line: str
+  |     ^^^^^^^^^
+  = help: take this line out, or write the type where `line` is given its value with `=`
+
+error[invalid-assignment]: `key` needs a value
+  --> declared_before_loop_target.py:10:5
+   |
+10 |     key: str
+   |     ^^^^^^^^
+   = help: take this line out, or write the type where `key` is given its value with `=`
+
+error[invalid-assignment]: `value` needs a value
+  --> declared_before_loop_target.py:11:5
+   |
+11 |     value: str
+   |     ^^^^^^^^^^
+   = help: take this line out, or write the type where `value` is given its value with `=`
+
+3 errors

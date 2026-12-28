@@ -33,12 +33,12 @@ def siftup(heap: inout[list[T]], position: int) -> None:
     siftdown(heap, position, pos)
 
 
-def heappush(heap: inout[list[T]], item: own[T]) -> None:
+def heappush(heap: inout[list[T]], item: own[T], /) -> None:
     heap.append(item)
     siftdown(heap, 0, len(heap) - 1)
 
 
-def heappop(heap: inout[list[T]]) -> T:
+def heappop(heap: inout[list[T]], /) -> T:
     if len(heap) == 0:
         raise IndexError("index out of range")
     last = len(heap) - 1
@@ -49,7 +49,7 @@ def heappop(heap: inout[list[T]]) -> T:
     return smallest
 
 
-def heapreplace(heap: inout[list[T]], item: own[T]) -> T:
+def heapreplace(heap: inout[list[T]], item: own[T], /) -> T:
     if len(heap) == 0:
         raise IndexError("index out of range")
     heap.append(item)
@@ -60,14 +60,14 @@ def heapreplace(heap: inout[list[T]], item: own[T]) -> T:
     return smallest
 
 
-def heappushpop(heap: inout[list[T]], item: own[T]) -> T:
+def heappushpop(heap: inout[list[T]], item: own[T], /) -> T:
     if len(heap) > 0 and heap[0] < item:
         item, heap[0] = heap[0], item
         siftup(heap, 0)
     return item
 
 
-def heapify(x: inout[list[T]]) -> None:
+def heapify(x: inout[list[T]], /) -> None:
     for i in reversed(range(len(x) // 2)):
         siftup(x, i)
 
@@ -88,7 +88,7 @@ def nlargest_key(n: int, iterable: Iterable[T], key: Callable[[T], K]) -> list[T
     return sorted(iterable, key=key, reverse=True)[: max(n, 0)]
 
 
-def merge(first: Sequence[T], second: Sequence[T]) -> Iterator[T]:
+def merge(first: Sequence[T], second: Sequence[T], /) -> Iterator[T]:
     i = 0
     j = 0
     while i < len(first) and j < len(second):

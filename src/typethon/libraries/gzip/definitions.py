@@ -21,6 +21,7 @@ class struct_error(Exception):
 
 SYSTEM_BYTE: int = 0
 STAMPED: int = 0
+OWN_HEADER: int = 0
 PYTHON: Final = 311
 LONGEST: Final = 1 << 60
 
@@ -45,7 +46,8 @@ def stamped(data: bytes, compresslevel: int, stamp: int) -> bytes:
     raw = ttw__native_fs_zlib_deflate(data, compresslevel, 31)
     when = bytes([stamp & 255, (stamp >> 8) & 255, (stamp >> 16) & 255, (stamp >> 24) & 255])
     system = raw[9:10] if stamp == 0 and SYSTEM_BYTE == 1 else b"\xff"
-    return raw[:4] + when + raw[8:9] + system + raw[10:]
+    speed = b"\x00" if compresslevel == 0 and stamp != 0 and OWN_HEADER == 1 else raw[8:9]
+    return raw[:4] + when + speed + system + raw[10:]
 
 
 def number(data: bytes) -> int:

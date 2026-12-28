@@ -14,11 +14,12 @@ struct tt_ws {
     int64_t handle, code;
     void *ctx;
     int app, kind, frag_op;
-    bool started, failed, stopped, opened, rejected, close_sent, finished, gone, dead, eof, lost_taken, ping_out;
+    bool started, failed, stopped, opened, rejected, close_sent, finished, left, gone, dead, eof, lost_taken, ping_out;
     bool frag_open, shut;
     tt_str msg, reason;
     tt_text frag, extra;
-    tt_task *waiter, *task;
+    tt_Awebsocket *first, *last;
+    tt_task *task;
     int64_t ping_due, pong_due, close_due, timer_due;
     uint32_t ping_seq;
     unsigned char ping_data[4];
@@ -97,9 +98,27 @@ static tt_ws *tt_ws_new(tt_hconn *c) {
 }
 
 static void tt_ws_wake(tt_ws *ws) {
-    tt_task *waiting = ws->waiter;
-    ws->waiter = NULL;
-    if (waiting != NULL) tt_task_wake(waiting);
+    if (ws->first != NULL) tt_task_wake(ws->first->task);
+}
+
+static void tt_ws_enqueue(tt_ws *ws, tt_Awebsocket *f, tt_task *task) {
+    if (f->task == NULL) {
+        f->prev = ws->last;
+        if (ws->last != NULL) ws->last->next = f;
+        else ws->first = f;
+        ws->last = f;
+    }
+    f->task = task;
+}
+
+static void tt_ws_dequeue(tt_ws *ws, tt_Awebsocket *f) {
+    if (f->task == NULL) return;
+    if (f->prev != NULL) f->prev->next = f->next;
+    else ws->first = f->next;
+    if (f->next != NULL) f->next->prev = f->prev;
+    else ws->last = f->prev;
+    f->prev = f->next = NULL;
+    f->task = NULL;
 }
 
 static void tt_ws_attend(tt_ws *ws) {
@@ -107,17 +126,22 @@ static void tt_ws_attend(tt_ws *ws) {
 }
 
 static void tt_ws_gone(tt_ws *ws, int64_t code, const char *why, size_t n) {
-    if (!ws->gone) {
-        ws->gone = true;
-        ws->code = code;
-        ws->reason = tt_str_new(why, (int64_t)n);
-    }
+    if (ws->gone) return;
+    ws->gone = true;
+    ws->code = code;
+    ws->reason = tt_str_new(why, (int64_t)n);
     tt_ws_wake(ws);
 }
 
 static bool tt_ws_ready(tt_ws *ws) {
-    if (ws->kind == TT_WSK_NONE && ws->gone && !ws->lost_taken) ws->kind = TT_WSK_LOST;
+    if (ws->kind == TT_WSK_NONE && ws->gone) ws->kind = TT_WSK_LOST;
     return ws->kind != TT_WSK_NONE;
+}
+
+static void tt_ws_next(tt_ws *ws) {
+    if (ws->first == NULL) return;
+    if (tt_ws_ready(ws)) tt_ws_wake(ws);
+    else tt_ws_attend(ws);
 }
 
 static void tt_ws_drain(tt_hconn *c, tt_ws *ws) {
@@ -236,6 +260,7 @@ static int tt_ws_closing(tt_hconn *c, tt_ws *ws, const unsigned char *d, int64_t
         if (!tt_ws_decode(ws, d + 2, n - 2, &reason)) return TT_WSP_FAIL;
     }
     ws->finished = true;
+    ws->left = !ws->close_sent;
     if (!ws->close_sent) tt_ws_send_frame(c, ws, TT_WSO_CLOSE, d, n);
     tt_ws_gone(ws, code, reason.ptr, (size_t)reason.len);
     tt_drop_str(&reason);
@@ -347,9 +372,15 @@ static void tt_ws_access(tt_hconn *c, const char *tail) {
     tt_http_emit(1, &entry);
 }
 
+static void tt_ws_told(tt_hconn *c, int status) {
+    char tail[16];
+    c->keep = false;
+    snprintf(tail, sizeof tail, "%d", status);
+    tt_ws_access(c, tail);
+}
+
 static void tt_ws_answer(tt_hconn *c, int status, const char *text, const tt_str *url) {
     tt_text *o = &c->out;
-    char tail[16];
     tt_http_putf(o, "HTTP/1.1 %d %s\r\nDate: ", status, tt_http_phrase(status));
     tt_http_put(o, tt_http_date());
     tt_http_putf(o, "\r\nConnection: close\r\nContent-Length: %zu\r\n", strlen(text));
@@ -360,16 +391,18 @@ static void tt_ws_answer(tt_hconn *c, int status, const char *text, const tt_str
     }
     tt_http_put(o, "Content-Type: text/plain; charset=utf-8\r\n\r\n");
     tt_http_put(o, text);
-    c->keep = false;
-    snprintf(tail, sizeof tail, "%d", status);
-    tt_ws_access(c, tail);
+    tt_ws_told(c, status);
+}
+
+static void tt_ws_refused(tt_ws *ws) {
+    ws->rejected = true;
+    ws->app = TT_WSA_CLOSED;
+    tt_ws_gone(ws, 1006, "", 0);
 }
 
 static void tt_ws_reject(tt_hconn *c, tt_ws *ws, int status, const char *text, const tt_str *url) {
     tt_ws_answer(c, status, text, url);
-    ws->rejected = true;
-    ws->app = TT_WSA_CLOSED;
-    tt_ws_gone(ws, 1006, "", 0);
+    tt_ws_refused(ws);
 }
 
 static int tt_ws_find(tt_request *r, const char *name, tt_str *value) {
@@ -510,7 +543,10 @@ static bool tt_ws_done(tt_hconn *c, tt_ws *ws) {
 static void tt_ws_free(tt_ws *ws) {
     int64_t at = (ws->handle & 0xFFFFFFFFLL) - 1;
     tt_sleep_cancel(&ws->timer);
-    tt_ws_wake(ws);
+    while (ws->first != NULL) {
+        tt_ws_wake(ws);
+        tt_ws_dequeue(ws, ws->first);
+    }
     tt_drop_bytes(&ws->msg);
     tt_drop_str(&ws->reason);
     tt_free(ws->frag.ptr);
@@ -592,15 +628,20 @@ static bool tt_poll_Awebsocket(tt_Awebsocket *f, tt_task *task) {
     tt_ws *ws = tt_ws_get(f->handle);
     if (ws == NULL) return true;
     tt_ws_pump(ws->conn);
-    if (tt_ws_ready(ws)) return true;
-    ws->waiter = task;
+    if (tt_ws_ready(ws)) {
+        tt_ws_dequeue(ws, f);
+        return true;
+    }
+    tt_ws_enqueue(ws, f, task);
     tt_ws_attend(ws);
     return false;
 }
 
 static void tt_drop_Awebsocket(tt_Awebsocket *f) {
     tt_ws *ws = tt_ws_get(f->handle);
-    if (ws != NULL) ws->waiter = NULL;
+    if (ws == NULL || f->task == NULL) return;
+    tt_ws_dequeue(ws, f);
+    tt_ws_next(ws);
 }
 
 static int64_t tt_web_ws_open(void *request, int line) {
@@ -638,7 +679,16 @@ static bool tt_web_ws_ended(int64_t handle, int line) {
 
 static tt_Awebsocket tt_web_ws_wait(int64_t handle, int line) {
     (void)line;
-    return (tt_Awebsocket){handle};
+    return (tt_Awebsocket){.handle = handle};
+}
+
+static void tt_ws_lost(tt_ws *ws) {
+    if (ws->lost_taken) {
+        ws->code = 1005;
+        tt_drop_str(&ws->reason);
+        ws->reason = tt_no_str();
+    }
+    ws->lost_taken = true;
 }
 
 static int64_t tt_web_ws_take(int64_t handle, int line) {
@@ -648,9 +698,9 @@ static int64_t tt_web_ws_take(int64_t handle, int line) {
     int kind = ws->kind;
     if (kind == TT_WSK_NONE) return 3;
     ws->kind = TT_WSK_NONE;
-    if (kind != TT_WSK_LOST) return kind;
-    ws->lost_taken = true;
-    return 3;
+    if (kind == TT_WSK_LOST) tt_ws_lost(ws);
+    tt_ws_next(ws);
+    return kind;
 }
 
 static tt_str tt_web_ws_text(int64_t handle, int line) {
@@ -752,6 +802,7 @@ static int64_t tt_web_ws_close(int64_t handle, int64_t code, tt_str *reason, int
     }
     if (!tt_ws_code_valid(code) || reason->len > 123) return 3;
     ws->app = TT_WSA_CLOSED;
+    if (ws->left && !ws->shut && !ws->dead) return 0;
     if (ws->gone || ws->dead) return 1;
     tt_ws_close_frame(ws, code, reason->ptr, (size_t)reason->len);
     tt_ws_gone(ws, code, reason->ptr, (size_t)reason->len);
@@ -771,6 +822,22 @@ static void tt_web_ws_refuse(void *request, tt_str *url, int line) {
     if (ws == NULL || ws->app != TT_WSA_NEW) return;
     if (url->len == 0) tt_ws_reject(ws->conn, ws, 400, "Invalid host header", NULL);
     else tt_ws_reject(ws->conn, ws, 307, "", url);
+}
+
+static bool tt_web_ws_reply(void *request, int line) {
+    (void)line;
+    tt_ws *ws = tt_ws_of(request);
+    if (ws == NULL || ws->app != TT_WSA_NEW) return false;
+    tt_hconn *c = ws->conn;
+    size_t start = c->out.len;
+    c->close_req = true;
+    if (!tt_http_frame(c)) {
+        c->out.len = start;
+        return false;
+    }
+    tt_ws_told(c, c->resp.status);
+    tt_ws_refused(ws);
+    return true;
 }
 
 static void tt_web_ws_fail(void *request, tt_exception *e, int line) {

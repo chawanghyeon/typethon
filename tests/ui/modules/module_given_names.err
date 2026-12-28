@@ -1,0 +1,15 @@
+error[invalid-export]: `scaled` is given to Python with its signature, which needs `_positive`, and only the module has that
+  --> module_given_names.py:11:1
+   |
+11 | def scaled(n: Annotated[int, _positive]) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name a public type or function there, or write the value itself in the signature
+
+error[invalid-export]: `named` is given to Python with its signature, which needs `SEEN`, and only the module has that
+  --> module_given_names.py:15:1
+   |
+15 | def named(n: Annotated[int, SEEN]) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name a public type or function there, or write the value itself in the signature
+
+2 errors

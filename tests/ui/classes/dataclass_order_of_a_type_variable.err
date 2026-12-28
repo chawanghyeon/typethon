@@ -1,0 +1,8 @@
+error[unsupported-operator]: unsupported comparison for T
+ --> dataclass_order_of_a_type_variable.py:8:1
+  |
+8 | class Ranked(Generic[T]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: `T` stands for every type; take a concrete type such as `int` in its place
+
+1 error

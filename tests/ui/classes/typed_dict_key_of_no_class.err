@@ -1,0 +1,22 @@
+error[unsupported-syntax]: a TypedDict is written as a class, so its keys are known where the class is read
+ --> typed_dict_key_of_no_class.py:3:8
+  |
+3 | Node = TypedDict("Node", {"__typename": str, "id": int})
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: a class cannot name the key `__typename`: annotate the value as `Any`, or as a `dict`
+
+error[unsupported-syntax]: a TypedDict is written as a class, so its keys are known where the class is read
+ --> typed_dict_key_of_no_class.py:4:8
+  |
+4 | Rule = TypedDict("Rule", {"from": str, "to": str})
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: a class cannot name the key `from`: annotate the value as `Any`, or as a `dict`
+
+error[invalid-index]: `Leaf` has no key `__kind`. Did you mean `_Leaf__kind`?
+  --> typed_dict_key_of_no_class.py:13:19
+   |
+13 |     leaf: Leaf = {"__kind": "oak", "size": 3}
+   |                   ^^^^^^^^
+   = help: rename `__kind`: in a class Python reads a name that starts with `__` as a name of that class alone
+
+3 errors

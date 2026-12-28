@@ -1,7 +1,8 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from enum import Enum
+from itertools import pairwise
 from typing import cast
 
 from typethon.diagnostics.errors import Span
@@ -239,6 +240,7 @@ class Delete(Step):
     place: Place
     span: Span
     explicit: bool = False
+    hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,6 +370,7 @@ class Body:
     arg_count: int
     blocks: list[BasicBlock]
     span: Span
+    asides: set[Local] = field(default_factory=set)
 
     @property
     def ret(self) -> Type:
@@ -620,6 +623,18 @@ def moves_part(body: Body, place: Place, fields: Fields) -> bool:
     return held and all(isinstance(p, Field) for p in place.projection)
 
 
+def ending_at(statements: list[Statement], k: int) -> Local | None:
+    place = node_places(statements[k])[1] if isinstance(statements[k], Drop | Delete) else None
+    ended = any(isinstance(s, Delete) and s.hidden and s.place == place for s in statements[k : k + 2])
+    return None if place is None or not ended else place.local
+
+
+def lasting(blocks: list[BasicBlock], held: Container[Local | None]) -> None:
+    for block in blocks:
+        stated = block.statements
+        block.statements = [s for k, s in enumerate(stated) if ending_at(stated, k) not in held]
+
+
 def whole(place: Place) -> Local | None:
     return place.local if not place.projection else None
 
@@ -635,6 +650,15 @@ def uses_of(node: Statement | Terminator) -> tuple[Local, ...]:
 def span_of_node(node: Statement | Terminator) -> Span:
     assert not isinstance(node, Goto | Resume | Return | Unreachable)
     return node.span
+
+
+def replaced(locals: list[LocalDecl], statements: list[Statement]) -> set[int]:
+    return {
+        k
+        for k, (old, new) in enumerate(pairwise(statements), 1)
+        if isinstance(old, Drop) and isinstance(new, Assign) and isinstance(new.rvalue, Use)
+        if old.flag is None and old.place == new.place and locals[new.place.local].kind is Kind.GLOBAL
+    }
 
 
 def nodes(body: Body) -> list[Node]:

@@ -1,10 +1,3 @@
-error[unsupported-syntax]: `telemetry=...` is not supported in `FastAPI(...)`: OpenTelemetry spans and metrics need the `opentelemetry` packages, which typethon does not have
- --> errors_beside_the_guard.py:4:39
-  |
-4 | app = FastAPI(title="shop", telemetry=True)
-  |                                       ^^^^
-  = help: leave `telemetry=` out
-
 error[unsupported-operator]: unsupported operand types int and str
  --> errors_beside_the_guard.py:9:18
   |
@@ -12,11 +5,17 @@ error[unsupported-operator]: unsupported operand types int and str
   |                  ^^^^^^^
   = help: `+` joins two texts; write the number as one: `str(n)`
 
-error[invalid-entry-point]: the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served
-  --> errors_beside_the_guard.py:17:5
+error[unsupported-syntax]: `workers=...` is not supported in `uvicorn.run(...)` yet
+  --> errors_beside_the_guard.py:15:17
    |
-17 |     print("starting")
+15 |         workers=4,
+   |                 ^
+
+error[invalid-entry-point]: the program makes an app, but nothing it runs starts the server, so no route would ever answer
+  --> errors_beside_the_guard.py:20:5
+   |
+20 |     print("starting")
    |     ^^^^^^^^^^^^^^^^^
-   = help: take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen before it answers in the `lifespan` of the app, and give other commands a program of their own
+   = help: call `uvicorn.run(app)` in the guard or in a function it calls, or take the guard out, so that the built program serves the app
 
 3 errors

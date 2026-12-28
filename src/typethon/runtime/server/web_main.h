@@ -70,6 +70,7 @@ static int tt_web_options(int argc, char **argv, tt_web_table *table) {
 }
 
 static int tt_web_run(tt_web_table *table, tt_app app) {
+    tt_http_ready = tt_resumed = false;
     tt_web_table_used = table;
     tt_web_compile(table);
     tt_web_host = table->host;
@@ -77,5 +78,13 @@ static int tt_web_run(tt_web_table *table, tt_app app) {
     tt_http_log_on = table->info;
     int status = tt_http_serve(table->host, table->port, app);
     tt_web_patterns_drop(table);
+    return status;
+}
+
+static int tt_web_stopped(int status) {
+    if (tt_stop_signal != SIGTERM) return status;
+    tt_out_flush();
+    signal(SIGTERM, SIG_DFL);
+    raise(SIGTERM);
     return status;
 }

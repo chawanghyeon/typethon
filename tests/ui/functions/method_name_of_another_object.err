@@ -1,0 +1,22 @@
+error[unresolved-attribute]: `append` is a method of list[str], so it is called where it is written
+ --> method_name_of_another_object.py:3:12
+  |
+3 |     push = log.append
+  |            ^^^^^^^^^^
+  = help: write `log.append(...)` at each call, which reads `log` again
+
+error[unresolved-attribute]: `startswith` is a method of str, so it is called where it is written
+  --> method_name_of_another_object.py:19:23
+   |
+19 |             matches = line.startswith
+   |                       ^^^^^^^^^^^^^^^
+   = help: write `line.startswith(...)` at each call, which reads `line` again
+
+error[unresolved-attribute]: `startswith` is a method of str, so it is called where it is written
+  --> method_name_of_another_object.py:28:18
+   |
+28 |         begins = line.startswith
+   |                  ^^^^^^^^^^^^^^^
+   = help: write `line.startswith(...)` at each call (unsafe fix)
+
+3 errors

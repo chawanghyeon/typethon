@@ -1,0 +1,13 @@
+[
+  {"method": "GET", "path": "/items/5?name=ann"},
+  {"method": "GET", "path": "/items/-3"},
+  {"method": "GET", "path": "/texts/5"},
+  {"method": "GET", "path": "/texts/a%22b"},
+  {"method": "GET", "path": "/nested/7"},
+  {"method": "GET", "path": "/flags/true"},
+  {"method": "GET", "path": "/first"},
+  {"method": "GET", "path": "/ratio/0.5"},
+  {"method": "GET", "path": "/days/2024-05-01"},
+  {"method": "GET", "path": "/moments/2024-05-01T10:00:00Z"},
+  {"method": "GET", "path": "/links?url=https://example.com/a"}
+]

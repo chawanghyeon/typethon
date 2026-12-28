@@ -1,0 +1,22 @@
+error[unreachable-pattern]: this case can never run: the cases before it match all it matches
+  --> match_case_over_lines.py:13:13
+   |
+13 |             "add"
+   |             ^^^^^
+   = help: remove the case (safe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'keep'`
+  --> match_case_over_lines.py:20:11
+   |
+20 |     match kind:
+   |           ^^^^
+   = help: add `case 'keep':` that raises (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'keep'`
+  --> match_case_over_lines.py:30:11
+   |
+30 |     match kind:
+   |           ^^^^
+   = help: add `case 'keep':` that raises (unsafe fix)
+
+3 errors

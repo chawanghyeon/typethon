@@ -9,6 +9,7 @@ from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import shown_name
 from typethon.middle.near_names import near_fix
 from typethon.middle.program import Enumeration, FnDef, Func, FunctionValue, Var
+from typethon.middle.special import family, reached_types
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -64,7 +65,7 @@ from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.late_fields import late_field
 from typethon.typeck.lineage import PENDING, getter_of, method_named, of_library_class, typed_decl, unbuilt
-from typethon.typeck.missing_members import missing_field, other_spelling
+from typethon.typeck.missing_members import missing_field, no_fields, other_spelling
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import partial_kind
@@ -278,16 +279,28 @@ def bounded_help(name: str, limit: str) -> Fix:
     return help_only(f"`{name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`")
 
 
+def nested_dataclass(cx: FnCtxt, base: ClassT | DynT) -> Type | None:
+    held = [t for name in family(cx.classes, base) for t in cx.classes[name].fields.values()]
+    parts = [p for t in held for p in reached_types(cx.classes, t) if isinstance(p, ClassT) and p.name in cx.classes]
+    return next((p for p in parts if p != JSONV and cx.classes[p.name].dataclass), None)
+
+
+def written_table(cx: FnCtxt, e: ast.Attribute, base: Type) -> Fix:
+    if not isinstance(base, ClassT | DynT) or not cx.classes[base.name].dataclass or not isinstance(e.ctx, ast.Load):
+        return help_only("read the fields by name")
+    nested, text = nested_dataclass(cx, base), f"asdict({source_text(e.value)})"
+    if nested is not None:
+        return help_only(f"read the fields by name, as `{text}` also makes a dict of each {show(nested)} in it")
+    return Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),), (("dataclasses", "asdict"),))
+
+
 def attribute_table(cx: FnCtxt, e: ast.Attribute, base: Type) -> CompileError:
-    text = f"asdict({source_text(e.value)})"
-    written = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),), (("dataclasses", "asdict"),))
-    known = isinstance(base, ClassT | DynT) and cx.classes[base.name].dataclass and isinstance(e.ctx, ast.Load)
     message = f"{show(base)} holds no dict of attributes"
-    return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, written if known else help_only("read the fields by name"))
+    return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, written_table(cx, e, base))
 
 
 def unheld(cx: FnCtxt, e: ast.Attribute, base: Type) -> Fix | None:
-    return called_in_place(cx, e) or other_spelling(e, base, cx.errors.text_at(e))
+    return called_in_place(cx, e) or other_spelling(e, base)
 
 
 def unknown_field(cx: FnCtxt, e: ast.Attribute, base: ClassT | DynT) -> Fix | None:
@@ -305,7 +318,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if isinstance(base, EnumT):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
     if not isinstance(base, ClassT | DynT):
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields", unheld(cx, e, base))
+        raise no_fields(e, base, unheld(cx, e, base))
     fields = cx.classes[base.name].fields
     if getter_of(cx, e, base) is not None:
         constant = e.attr in cx.module.attributes
@@ -362,7 +375,8 @@ def stored_type(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> Typ
         message, advice = CHANGED_IN_PLACE[base]
         raise error_at(e, Code.INVALID_ASSIGNMENT, message, help_only(advice))
     if isinstance(base, TupleT):
-        return base.elems[tuple_index(cx, e, base)]
+        part = base.elems[tuple_index(cx, e, base)]
+        return narrowed_type(cx, e, part) if isinstance(e.ctx, ast.Load) else part
     keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in cx.keyed else None
     item = item_type(base)
     if isinstance(base, SetT | DictT) and keyed is not None and item is not None:

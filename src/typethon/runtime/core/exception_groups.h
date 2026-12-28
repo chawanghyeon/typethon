@@ -16,11 +16,12 @@ static int64_t tt_group_marks;
 #endif
 
 static bool tt_is_group(const tt_exception *e) {
-    return e->error == TT_EXCEPTION_GROUP || e->error == TT_BASE_EXCEPTION_GROUP;
+    return e->error == TT_EXCEPTION_GROUP || e->error == TT_BASE_EXCEPTION_GROUP || e->parts_len;
 }
 
 static bool tt_only_base(tt_error error) {
-    if (error == TT_CANCELLED_ERROR || error == TT_SYSTEM_EXIT || error == TT_GENERATOR_EXIT) return true;
+    if (error == TT_CANCELLED_ERROR || error == TT_GENERATOR_EXIT) return true;
+    if (error == TT_SYSTEM_EXIT || error == TT_KEYBOARD_INTERRUPT) return true;
     if (error == TT_BASE_EXCEPTION || error == TT_PYTHON_ERROR || error == TT_BASE_EXCEPTION_GROUP) return true;
     return TT_USER_BASE_ONLY(error);
 }
@@ -156,8 +157,7 @@ static void tt_group_keep(tt_exception *state, const tt_exception *e) {
 }
 
 static bool tt_group_again(const tt_exception *e, const tt_exception *whole) {
-    if (!tt_is_group(whole) || e->origin != whole->origin) return false;
-    return e->mark == whole->mark || !(e->notes_len || whole->notes_len);
+    return tt_is_group(whole) && e->origin == whole->origin;
 }
 
 static void tt_group_close(tt_exception *state, int line) {
@@ -165,8 +165,12 @@ static void tt_group_close(tt_exception *state, int line) {
     int64_t n = 0, again = 0;
     tt_exception *out = tt_group_room(state->parts_len), *same = tt_group_room(state->parts_len);
     for (int64_t i = 2; i < state->parts_len; i++) {
-        if (tt_group_again(&parts[i], whole)) same[again++] = parts[i];
-        else tt_clone_into(&out[n++], &parts[i]);
+        if (!tt_group_again(&parts[i], whole)) {
+            tt_clone_into(&out[n++], &parts[i]);
+            continue;
+        }
+        if (parts[i].mark == whole->mark) whole = &parts[i];
+        same[again++] = parts[i];
     }
     if (!state->key_int && tt_is_group(whole)) same[again++] = parts[1];
     else if (!state->key_int && !n) tt_clone_into(&out[n++], &parts[1]);

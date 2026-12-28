@@ -24,13 +24,13 @@ def valid_inflate(wbits: int) -> bool:
     return wbits in (0, 16, 32) or plain or raw or wrapped
 
 
-def compress(data: bytes, level: int = -1, wbits: int = 15) -> bytes:
+def compress(data: bytes, /, level: int = -1, wbits: int = 15) -> bytes:
     if level < -1 or level > 9 or not valid_deflate(wbits):
         raise error("Bad compression level")
     return ttw__native_fs_zlib_deflate(data, level, wbits)
 
 
-def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
+def decompress(data: bytes, /, wbits: int = 15, bufsize: int = 16384) -> bytes:
     if bufsize < 0:
         raise ValueError("bufsize must be non-negative")
     if not valid_inflate(wbits):
@@ -45,11 +45,11 @@ def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
     return out
 
 
-def crc32(data: bytes, value: int = 0) -> int:
+def crc32(data: bytes, value: int = 0, /) -> int:
     return ttw__native_fs_zlib_crc32(data, value & 0xFFFFFFFF)
 
 
-def adler32(data: bytes, value: int = 1) -> int:
+def adler32(data: bytes, value: int = 1, /) -> int:
     return ttw__native_fs_zlib_adler32(data, value & 0xFFFFFFFF)
 
 

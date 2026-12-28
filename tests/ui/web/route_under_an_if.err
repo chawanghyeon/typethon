@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `app.mount` stands inside another statement, and only the running program knows whether that part runs
+  --> route_under_an_if.py:10:9
+   |
+10 |         app.mount("/static", StaticFiles(directory="static"), name="static")
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the line beside the one that makes the app, and test the condition inside the route function
+
+error[unsupported-syntax]: `app.get` stands inside another statement, and only the running program knows whether that part runs
+  --> route_under_an_if.py:18:6
+   |
+18 |     @app.get(path)
+   |      ^^^^^^^^^^^^^
+   = help: write the line beside the one that makes the app, and test the condition inside the route function
+
+2 errors

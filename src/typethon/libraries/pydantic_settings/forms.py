@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.json.crossing import flag_masks, flag_words
+from typethon.libraries.pydantic.extra import allows, known_key
 from typethon.libraries.pydantic.fields import SIZED, Config, FieldDecl, FieldOf, Fitted, ModelDecl, core_of, kind_of
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
 from typethon.syntax.annotation_parts import generic_name, union_parts
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import string_literal
-from typethon.syntax.new_nodes import called_method
+from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import flag_value
 
@@ -54,11 +55,24 @@ def _settings_value(raw: str, complex_field: bool, strict: bool, label: str, sou
         return json.dumps(raw)
 
 
-def _settings_extras(dotenv: dict[str, str], known: list[str]) -> list[str]:
-    found: list[str] = []
+def _settings_joined(low: JsonValue, high: JsonValue) -> JsonValue:
+    if not (ttw__native_json_is(low.ttw__tree, "dict") and ttw__native_json_is(high.ttw__tree, "dict")):
+        return JsonValue(ttw__native_json_same(high.ttw__tree))
+    joined = JsonValue(ttw__native_json_same(low.ttw__tree))
+    for i in range(ttw__native_json_size(high.ttw__tree)):
+        name = ttw__native_json_name(high.ttw__tree, i)
+        part = ttw__json_kid(high, i)
+        if ttw__native_json_has(joined.ttw__tree, name):
+            part = _settings_joined(JsonValue(ttw__native_json_item(joined.ttw__tree, name)), part)
+        ttw__native_json_set(joined.ttw__tree, name, part.ttw__tree)
+    return joined
+
+
+def _settings_extras(dotenv: dict[str, str], known: list[str], prefix: str) -> dict[str, str]:
+    found: dict[str, str] = {}
     for key, text in dotenv.items():
-        if text != "" and key not in known:
-            found.append(json.dumps(key) + ": " + json.dumps(text))
+        if text != "" and key not in known and key not in found:
+            found[key.removeprefix(prefix)] = text
     return found
 
 
@@ -92,12 +106,16 @@ class _SettingsSource:
             found = self.find(names[i])
             if found[0]:
                 value = _settings_value(found[1], complex_field, strict, label, found[2])
+                under = self.dotenv.get(names[i] if self.exact else names[i].lower())
+                if complex_field and under is not None:
+                    filed = _settings_value(under, True, strict, label, "DotEnvSettingsSource")
+                    value = json.dumps(_settings_joined(json.loads(filed), json.loads(value)))
                 self.parts.append(json.dumps(keys[i]) + ": " + value)
                 return
 
-    def extras(self: inout[Self], known: list[str]) -> None:
-        for part in _settings_extras(self.dotenv, known):
-            self.parts.append(part)
+    def extras(self: inout[Self], known: list[str], prefix: str) -> None:
+        for key, text in _settings_extras(self.dotenv, known, prefix).items():
+            self.parts.append(json.dumps(key) + ": " + json.dumps(text))
 
     def text(self) -> JsonValue:
         return ttw__json_held("{" + ", ".join(self.parts) + "}")
@@ -120,6 +138,7 @@ def env_files(value: ast.expr) -> tuple[str, ...]:
 @dataclass
 class SettingsConfig(Config):
     extra: str = "forbid"
+    validate_default: bool = True
     env_prefix: str = ""
     env_files: tuple[str, ...] = ()
     case_sensitive: bool = False
@@ -172,11 +191,10 @@ def complexity(f: FieldDecl, models: Container[str]) -> tuple[bool, bool]:
 
 
 def env_choices(decl: ModelDecl, f: FieldDecl) -> list[tuple[str, str]]:
-    if f.choices:
-        return [(name, name) for name in f.choices]
-    if f.alias is not None:
-        return [(f.alias, f.alias)]
-    return [(config_of(decl).env_prefix + f.name, f.name)]
+    config = config_of(decl)
+    aliases = list(f.choices) or ([] if f.alias is None else [f.alias])
+    named = [(config.env_prefix + f.name, f.name)] if config.populate_by_name or not aliases else []
+    return [*((name, name) for name in aliases), *named]
 
 
 def folded(decl: ModelDecl, name: str) -> str:
@@ -201,15 +219,20 @@ def settings_text(decl: ModelDecl, models: Container[str]) -> str:
         f"    _src = _SettingsSource({files!r}, {config.case_sensitive!r}, {config.env_ignore_empty!r})",
     ]
     lines += [add_line(decl, f, i, models) for i, f in enumerate(decl.fields)]
-    if config.extra == "forbid":
+    if config.extra != "ignore":
         known = ["", *(folded(decl, name) for f in decl.fields for name, _ in env_choices(decl, f))]
         known += [f.name for f in decl.fields if config.env_prefix]
-        lines.append(f"    _src.extras({known!r})")
+        prefix = folded(decl, config.env_prefix) if allows(decl) else ""
+        lines.append(f"    _src.extras({known!r}, {prefix!r})")
     return "\n".join([*lines, "    return _src.text()"])
 
 
 def settings_functions(decl: ModelDecl, models: Container[str]) -> list[ast.FunctionDef]:
     return [parsed(settings_text(decl, models), decl.node, ast.FunctionDef)]
+
+
+def joins_sources(f: FieldDecl, value: ast.expr) -> bool:
+    return not f.choices and (kind_of(core_of(f.annotation)[0]) == "dict" or isinstance(value, ast.Dict))
 
 
 def settings_call(node: ast.Call, decl: ModelDecl, field_of: FieldOf, fitted: Fitted) -> ast.expr:
@@ -224,11 +247,16 @@ def settings_call(node: ast.Call, decl: ModelDecl, field_of: FieldOf, fitted: Fi
             shown = kw.arg or "**"
             message = f"`{decl.name}` takes its fields by name; `{shown}` belongs in `model_config`, not in the call"
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
+        if allows(decl) and not known_key(decl, kw.arg):
+            keys.append(placed(ast.Constant(kw.arg), node))
+            values.append(kw.value)
+            continue
         target = field_of(kw)
-        given[next(i for i, f in enumerate(decl.fields) if f is target)] = True
+        given[next(i for i, f in enumerate(decl.fields) if f is target)] = not joins_sources(target, kw.value)
         keys.append(placed(ast.Constant(target.alias or target.name), node))
         values.append(fitted(kw.value, target))
     masks = [placed(ast.Constant(mask), node) for mask in flag_masks(GIVEN, given).values()]
     env = called_method(copied(node.func), ENV_METHOD, [*masks], node)
-    display = [placed(ast.Dict([*keys], values), node)] if keys else []
-    return validated(node, decl.name, [env, *display])
+    if keys:
+        env = called("_settings_joined", [env, placed(ast.Dict([*keys], values), node)], node)
+    return validated(node, decl.name, [env])

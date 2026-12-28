@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.classify import embeds_body, flat_body
-from typethon.libraries.fastapi.generators import streamed_route
+from typethon.libraries.fastapi.generators import streamed_route, take_lead
 from typethon.libraries.fastapi.gzip import GZIP_PRELUDE
-from typethon.libraries.fastapi.handlers import Handling, handler_of, socket_handler_of
+from typethon.libraries.fastapi.handlers import HANDLER, Handling, handler_of, socket_handler_of
 from typethon.libraries.fastapi.inline import Expansion, bound_names, expanded, typed, yielded_name
 from typethon.libraries.fastapi.middleware import (
     CALL,
@@ -18,7 +18,17 @@ from typethon.libraries.fastapi.middleware import (
     streams_live,
 )
 from typethon.libraries.fastapi.names import ENTRY, SOLVED, V, made, w
-from typethon.libraries.fastapi.params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf
+from typethon.libraries.fastapi.params import (
+    ANY,
+    BODY_KINDS,
+    FORM_KINDS,
+    Function,
+    Unit,
+    cache_key,
+    is_file,
+    is_mutable,
+    leaf,
+)
 from typethon.libraries.fastapi.prelude import (
     BASE_PATH,
     EVENTS_PRELUDE,
@@ -33,6 +43,7 @@ from typethon.libraries.fastapi.prelude import (
     URL_PRELUDE,
 )
 from typethon.libraries.fastapi.program import WebProgram, awaited, dependency_type, keyword_arguments, running
+from typethon.libraries.fastapi.serving import CHECKED_PORT, LATE_PORT, SERVE_SOURCE
 from typethon.libraries.fastapi.session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
 from typethon.libraries.fastapi.socket_prelude import SOCKET_PRELUDE
 from typethon.libraries.fastapi.startup import dependency_call, lifespan_function
@@ -55,24 +66,30 @@ from typethon.middle.types import NONE
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import anchor_of, placed, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_within, method_call
+from typethon.syntax.contracts import OWN, contract_of, mode_of
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import keep_names
 from typethon.syntax.made_names import made_name
 from typethon.syntax.names import IDENTIFIER, loaded_names, plain_names, rebound_name
 from typethon.syntax.new_nodes import loaded, with_return
-from typethon.syntax.scopes import ScopeMap
-from typethon.syntax.statements import after_imports, replaced_in
+from typethon.syntax.statements import after_imports
+from typethon.syntax.substitution import renamed_within
 from typethon.syntax.walk import copied, nodes_in, walk
 from typethon.validate.class_shape import merged_order
 
 REQUEST = f"{V}request"
 RESPONSE = f"{V}sub"
 TASKS = f"{V}tasks"
+READY = f"{V}ready"
+READYING = f"{READY}: WebTasks = WebTasks()\n    {READY}, {TASKS} = {TASKS}, {READY}"
 HELD = f"{V}held_tasks"
 SOCKET = f"{V}ws"
 FAILURE = f"{V}e"
 VERDICT = f"{V}verdict"
 SWALLOWED = "a dependency with `yield` caught an exception and did not raise it again"
+STARTED = "Caught handled exception, but response already started."
+UNHANDLED = f'{w("send")}({REQUEST}, {V}made_response(b"Internal Server Error", 500, "text/plain", None))'
+OPENED = "Expected ASGI message 'websocket.send' or 'websocket.close', but got 'websocket.http.response.start'."
 READ_ORDER = (
     (ParamKind.PATH,),
     (ParamKind.QUERY,),
@@ -97,19 +114,10 @@ LAYERED_APP = (
     "    try:\n"
     "        {made} = await {layer}({request})\n"
     "        {send}({request}, {made})\n"
-    "    except Exception as {failure}:\n"
-    "        {outer}\n"
 )
 SOCKET_ENTRY = f"{V}socket_entry"
 MIDDLEWARE_NEEDS = {"SessionMiddleware": "session", "GZipMiddleware": "gzip"}
 LATE_FUNCTIONS = {"host": ("late_host", "str"), "port": ("given_port", "int")}
-CHECKED_PORT = (
-    f"def {V}late_port() -> int:\n"
-    f"    {V}n = {V}given_port()\n"
-    f"    if {V}n < 0 or {V}n > 65535:\n"
-    '        raise OverflowError("bind(): port must be 0-65535.")\n'
-    f"    return {V}n\n"
-)
 LIVE = "live"
 DELIVERS = "delivers"
 
@@ -130,7 +138,7 @@ Step = str | Enter
 def annotation_text(p: RouteParam) -> str:
     node = p.info.node
     assert isinstance(node, ast.arg) and node.annotation is not None
-    return tree_text(node.annotation)
+    return tree_text(contract_of(node.annotation)[1])
 
 
 def can_fail(params: list[RouteParam]) -> bool:
@@ -160,7 +168,8 @@ class RouteWriter:
         self.steps: list[Step] = []
         self.count = 0
         self.cached: dict[str, str] = {}
-        self.embed = False
+        self.files: dict[str, str] = {}
+        self.embed = self.form = False
         self.generated: list[ast.stmt] = []
         self.same: dict[str, str] = {}
         self.kinds: set[ParamKind] = set()
@@ -177,6 +186,7 @@ class RouteWriter:
         flat = flat_body(self.route.params, self.route.dependencies)
         self.spec.reads = bool(flat)
         self.embed = embeds_body(flat, self.program.unit)
+        self.form = bool(flat) and self.body_kind(flat) == "form"
         params = [*self.route_dependencies(), *self.route.params]
         if self.route.websocket:
             self.put(f"{SOCKET}: WebSocket = WebSocket(ttw__handle={w('ws_open')}({REQUEST}))")
@@ -210,16 +220,18 @@ class RouteWriter:
         return layered and (app is program.app or not app.middleware)
 
     def ends(self) -> None:
-        entered = [step for step in self.steps if isinstance(step, Enter)]
-        self.scoped = bool(entered) and not self.route.websocket
-        if not self.scoped:
+        if self.route.websocket:
             return
-        self.holds = bool(self.response_tasks())
+        entered = [step for step in self.steps if isinstance(step, Enter)]
+        given = bool(self.response_tasks())
+        after = given or ParamKind.BACKGROUND in self.kinds or not all(step.early for step in entered)
+        self.late = self.live and after
+        self.scoped = bool(entered) or self.late
+        self.holds = given and self.scoped
         if self.holds:
             self.steps.insert(0, f"{HELD}: list[WebTasks] = []")
-        if self.live and not all(step.early for step in entered):
-            self.program.needs |= {DELIVERS, *([LIVE] if self.program.app.middleware else [])}
-            self.late = True
+        if self.late:
+            note_delivery(self.program)
 
     def repeated(self, values: dict[str, str]) -> dict[str, str]:
         first: dict[str, str] = {}
@@ -245,7 +257,7 @@ class RouteWriter:
                 )
         given = [a for a in fixed_parameters(node.args) if a.arg not in self.same]
         node.args = ast.arguments([], [], None, given, [None] * len(given), None, [])
-        node.body = replaced_in(node.body, ScopeMap(self.same))
+        node.body = renamed_within(node.body, self.same)
         return node
 
     def limited(self) -> bool:
@@ -280,12 +292,18 @@ class RouteWriter:
         handling = Handling(program.unit.models, self.live, program.unit.defs)
         handling.typed = self.untyped_dependencies()
         made = handler_of(node, self.spec, self.index, handling)
-        if handling.streams and program.app.middleware:
-            program.needs.add(LIVE)
+        if handling.streams:
+            note_delivery(program)
         program.inlined |= handling.inlined
         if self.holds:
             self.hold(made)
+        if self.leads:
+            take_lead(made)
         return made
+
+    @property
+    def leads(self) -> bool:
+        return self.spec.stream is not None and ParamKind.RESPONSE in self.kinds
 
     def hold(self, made: Function) -> None:
         [shape] = built(f"def {V}shape({HELD}: inout[list[WebTasks]]) -> None: pass", made)
@@ -322,37 +340,41 @@ class RouteWriter:
     def delivered(self, checked: bool) -> list[ast.stmt]:
         if not self.scoped:
             return []
-        lines = []
-        if checked:
-            lines += [f"if not {w('answered')}({REQUEST}):\n    raise RuntimeError({SWALLOWED!r})"]
+        lines = [f"if not {w('answered')}({REQUEST}):\n    raise RuntimeError({SWALLOWED!r})"] if checked else []
         if self.late:
-            layered = bool(self.program.app.middleware)
-            lines += [f"await {w('settled')}({REQUEST})" if layered else f"{w('deliver')}({REQUEST})"]
+            lines.append(delivery(self.program))
         lines += self.task_lines()
         return [stmt for line in lines for stmt in built(line, self.route.node)]
 
     def task_lines(self) -> list[str]:
         lines = []
         for used, test, tasks in (
-            (ParamKind.BACKGROUND in self.kinds, f"len({TASKS}.order) > 0", TASKS),
+            (ParamKind.BACKGROUND in self.kinds, f"len({TASKS}.order) > 0", READY if self.adds_late() else TASKS),
             (self.holds, f"len({HELD}) > 0", f"{HELD}.pop()"),
         ):
             run = f"{V}run_tasks({tasks})"
             started = f"await {run}" if self.late else f"asyncio.create_task({run})"
-            lines += [f"if {test}:\n    {started}"] if used else []
+            taken = f"\n    {READYING}" if tasks == READY else ""
+            lines += [f"if {test}:{taken}\n    {started}"] if used else []
         return lines
+
+    def adds_late(self) -> bool:
+        entered = [step.dep for step in self.steps if isinstance(step, Enter)]
+        return any(p.kind is ParamKind.BACKGROUND for dep in entered for p in dep.params)
 
     def entered(self, step: Enter, rest: list[Step], ended: bool) -> list[ast.stmt]:
         node = self.program.unit_function(step.dep.func)
         returns = dependency_type(step.dep, self.program.unit)
-        inside = expanded(node, Expansion(step.scope, step.values, step.var, returns), lambda: self.body(rest, ended))
+        entry = Expansion(step.scope, step.values, step.var, returns, self.name("c"))
+        inside = expanded(node, entry, lambda: self.body(rest, ended))
         if step.ok is None:
             return inside
         [test] = built(f"if {step.ok}: pass", self.route.node)
         assert isinstance(test, ast.If)
         test.body = inside
-        var = yielded_name(node, step.scope) or step.var
-        unset = [] if returns == "None" else built(self.unset_text(var, returns, step.dep), self.route.node)
+        var = yielded_name(node, step.scope, step.values) or step.var
+        known = returns == "None" or var in step.values.values()
+        unset = [] if known else built(self.unset_text(var, returns, step.dep), self.route.node)
         test.orelse = [*unset, *self.body(rest, ended)]
         return [test]
 
@@ -412,7 +434,24 @@ class RouteWriter:
         value = f"{w('read')}({REQUEST}, {k})"
         if p.info.default is not None:
             value = f"{value} if {w('given')}({REQUEST}, {k}) else {source_text(p.info.default)}"
-        self.put(f"{var}: {annotation_text(p)} = {value}")
+        stored = f"{var}: {annotation_text(p)} = {value}"
+        if is_file(p.info.type):
+            return self.read_file(p, var, stored)
+        self.put(stored)
+        return var
+
+    def read_file(self, p: RouteParam, var: str, stored: str) -> str:
+        node = p.info.node
+        assert isinstance(node, ast.arg) and node.annotation is not None
+        kept = mode_of(node.annotation) == OWN
+        key = f"{p.info.key} {annotation_text(p)} {p.info.constraints}"
+        held = self.files.get(key)
+        if held is not None:
+            self.put(f"if {w('count')}({REQUEST}) > 0:\n    {stored}")
+            return f"{HIDDEN}copy({held})" if kept else held
+        self.put(stored)
+        if not kept:
+            self.files[key] = var
         return var
 
     def dependency(self, p: RouteParam) -> str:
@@ -426,6 +465,8 @@ class RouteWriter:
         if ok is not None:
             self.put(f"{before}: int = {w('count')}({REQUEST})")
         values = self.solve(used.params)
+        if used.yields:
+            self.files = {key: var for key, var in self.files.items() if var not in values.values()}
         if ok is not None:
             self.put(f"{ok}: bool = {w('count')}({REQUEST}) == {before}")
         key = cache_key(dep)
@@ -440,7 +481,7 @@ class RouteWriter:
         if dep.yields:
             scope = self.name("d")
             self.steps.append(Enter(dep, ok, var, scope, values, self.ends_early(p)))
-            return yielded_name(self.program.unit_function(dep.func), scope) or var
+            return yielded_name(self.program.unit_function(dep.func), scope, values) or var
         call = dependency_call(dep, values)
         if returns == "None":
             self.put(f"if {ok}:\n    {call}" if ok else call)
@@ -468,7 +509,7 @@ class RouteWriter:
         if raises or "RequestValidationError" in self.program.apps[self.spec.app].handlers:
             return (
                 f"raise RequestValidationError(ttw__errors_json={w('errors')}({REQUEST}), "
-                f"ttw__body_json={w('body_json')}({REQUEST}))"
+                f"ttw__body_json={w('body_json')}({REQUEST}, {self.form}))"
             )
         return f"{w('invalid')}({REQUEST})"
 
@@ -493,16 +534,25 @@ class RouteWriter:
     def finish(self, params: list[RouteParam], values: dict[str, str], streams: bool) -> None:
         passed = [p for p in self.route.params if p.name not in {*self.same, self.route.request}]
         given = keyword_arguments(passed, self.handler_values(values))
-        lead = f"{REQUEST}, {HELD}" if self.holds else "" if self.route.websocket else REQUEST
+        kept = [HELD] if self.holds else [f"{HIDDEN}copy({RESPONSE})"] if self.leads else []
+        lead = "" if self.route.websocket else ", ".join([REQUEST, *kept])
         lead += ", " if lead and given else ""
         call = awaited(f"{V}handler{self.index}({lead}{given})", self.route.is_async or streams)
         lines = [call, *([] if self.route.websocket else self.after_call())]
         if can_fail(params):
-            failed = self.failure(any(isinstance(step, Enter) for step in self.steps))
+            failed = self.failure(self.scoped)
             rest = "".join(f"\n    {line}" for text in lines for line in text.split("\n"))
             self.put(f"if {w('count')}({REQUEST}) > 0:\n    {failed}\nelse:{rest}")
         else:
             self.put("\n".join(lines))
+
+
+def note_delivery(program: WebProgram) -> None:
+    program.needs |= {DELIVERS, *([LIVE] if program.app.middleware else [])}
+
+
+def delivery(program: WebProgram) -> str:
+    return f"await {w('settled')}({REQUEST})" if program.app.middleware else f"{w('deliver')}({REQUEST})"
 
 
 def has_sockets(program: WebProgram) -> bool:
@@ -565,10 +615,13 @@ def shared_handlers(found: dict[str, str], unit: Unit) -> dict[str, str]:
     return {name: found[above[0]] for name, above in wanted.items() if len(above) > 1 and "Exception" in orders[name]}
 
 
-def handler_call(program: WebProgram, function: str) -> str:
+def handler_answer(program: WebProgram, function: str) -> str:
     node = program.unit.defs[function]
-    call = awaited(f"{function}({REQUEST}, {FAILURE})", isinstance(node, ast.AsyncFunctionDef))
-    return f"{w('send')}({REQUEST}, {call})"
+    return awaited(f"{function}({REQUEST}, {FAILURE})", isinstance(node, ast.AsyncFunctionDef))
+
+
+def handler_call(program: WebProgram, function: str) -> str:
+    return f"{w('send')}({REQUEST}, {handler_answer(program, function)})"
 
 
 def handler_expressions(program: WebProgram, app: WebApp) -> dict[str, str]:
@@ -637,17 +690,40 @@ def verdict_lines(verdicts: list[str], depth: str) -> list[str]:
     return lines
 
 
+def socket_numbers(app: WebApp) -> list[int]:
+    return [app.first + 1 + i for i, r in enumerate(app.routes) if r.websocket]
+
+
+def socket_answers(program: WebProgram, app: WebApp, depth: str) -> list[str]:
+    lines: list[str] = []
+    for name, expression in exception_handlers(program, app)[0]:
+        lines += [f"{depth}except {name} as {FAILURE}:", f"{depth}    {expression}"]
+        lines += [f"{depth}    if not {w('ws_reply')}({REQUEST}):", f"{depth}        raise RuntimeError({OPENED!r})"]
+    return lines
+
+
+def socket_routes(program: WebProgram, depth: str) -> list[str]:
+    lines = numbered(socket_numbers(program.app), depth)
+    for app in program.apps[1:]:
+        if run := numbered(socket_numbers(app), f"{depth}    "):
+            lines += [f"{depth}try:", *run, *socket_answers(program, app, depth)]
+    return lines
+
+
 def socket_entry_source(program: WebProgram, verdicts: dict[int, list[str]]) -> str:
-    numbers = [i for i, spec in enumerate(program.specs, 1) if spec.route.websocket]
-    lines = [f"async def {SOCKET_ENTRY}({REQUEST}: inout[WebRequest]) -> None:", "    try:"]
-    lines += verdict_lines(verdicts.get(0, []), "        ")
+    lines = verdict_lines(verdicts.get(0, []), "        ")
     lines += [f"        {V}n: int = {w('match')}({REQUEST})"]
     for index in (i for i, found in verdicts.items() if i > 0 and found):
         lines += [f"        if {w('scope')}({REQUEST}) == {index}:"]
         lines += verdict_lines(verdicts[index], "            ")
     lines += [f"        if {V}n == 0:", f"            {w('ws_abort')}({REQUEST}, 1000, '')"]
-    lines += [*numbered(numbers, "        "), *(socket_failures() if numbers else [])]
-    lines += [f"    except Exception as {FAILURE}:", f"        {w('ws_fail')}({REQUEST}, {FAILURE})"]
+    lines += socket_routes(program, "        ")
+    if has_sockets(program):
+        nested = [*lines, *socket_failures(), *socket_answers(program, program.app, "    ")]
+        lines = ["        try:", *(f"    {line}" for line in nested)]
+    head = f"async def {SOCKET_ENTRY}({REQUEST}: inout[WebRequest]) -> None:"
+    lines = [head, "    try:", *lines, f"    except Exception as {FAILURE}:"]
+    lines += [f"        {w('ws_fail')}({REQUEST}, {FAILURE})"]
     return "\n".join(lines) + "\n"
 
 
@@ -667,11 +743,28 @@ def app_source(program: WebProgram, app: WebApp) -> str:
 
 def caught_lines(program: WebProgram, handlers: list[tuple[str, str]], depth: str) -> list[str]:
     lines: list[str] = []
-    test = f"{depth}    if {w('sent')}({REQUEST}):"
-    sent = [test, f"{depth}        raise"] if DELIVERS in program.needs else []
+    again = f"{depth}        raise RuntimeError({STARTED!r}) from {FAILURE}"
+    sent = [f"{depth}    if {w('sent')}({REQUEST}):", again] if DELIVERS in program.needs else []
     for name, expression in handlers:
         lines += [f"{depth}except {name} as {FAILURE}:", *sent, f"{depth}    {expression}"]
     return lines
+
+
+def raised_late(program: WebProgram, app: WebApp) -> list[str]:
+    if DELIVERS not in program.needs:
+        return []
+    function = app.handlers.get("Exception")
+    told = [] if function is None else [f"            {handler_answer(program, function)}"]
+    return [f"        if {w('sent')}({REQUEST}):", *told, "            raise"]
+
+
+def failed_lines(program: WebProgram, app: WebApp, outer: str) -> list[str]:
+    lines = [f"    except Exception as {FAILURE}:", *raised_late(program, app)]
+    if app is program.app or not streams_live(program.app, program.unit, program.server.request_state):
+        return [*lines, f"        {outer}"]
+    note_delivery(program)
+    answer = outer if "Exception" in app.handlers else UNHANDLED
+    return [*lines, f"        {answer}", f"        {delivery(program)}", "        raise"]
 
 
 def guarded_lines(program: WebProgram, run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
@@ -684,7 +777,7 @@ def answered_lines(program: WebProgram, app: WebApp, run: list[str]) -> list[str
     return [
         "    try:",
         *(f"    {line}" for line in guarded_lines(program, run, handlers)),
-        *caught_lines(program, [("Exception", outer)], "    "),
+        *failed_lines(program, app, outer),
     ]
 
 
@@ -696,11 +789,9 @@ def mounted_source(program: WebProgram, app: WebApp, firsts: dict[int, int]) -> 
 
 def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
     handlers, outer = exception_handlers(program, app)
-    return LAYERED_APP.format(
+    text = LAYERED_APP.format(
         guarded="\n".join(guarded_lines(program, route_lines(program, app, "        "), handlers)),
-        outer=outer,
         request=REQUEST,
-        failure=FAILURE,
         n=f"{V}n",
         made=f"{V}made",
         match=w("match"),
@@ -711,6 +802,15 @@ def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
         app=f"{V}app{app.index}",
         layer=layer_name(first),
     )
+    return text + "\n".join(failed_lines(program, app, outer)) + "\n"
+
+
+def inner_lines(program: WebProgram, run: list[str], handlers: list[tuple[str, str]]) -> list[str]:
+    lines = guarded_lines(program, run, handlers)
+    if LIVE not in program.needs or "Exception" not in program.app.handlers:
+        return lines
+    end = [*raised_late(program, program.app), "        raise"]
+    return ["    try:", *(f"    {line}" for line in lines), f"    except Exception as {FAILURE}:", *end]
 
 
 def called_inner(program: WebProgram) -> list[str]:
@@ -730,11 +830,11 @@ def entry_source(program: WebProgram) -> str:
     if not program.app.middleware:
         return "\n".join([head, *answered_lines(program, program.app, run)]) + "\n"
     handlers, outer = exception_handlers(program, program.app)
-    lines = [f"async def {V}inner({REQUEST}: inout[WebRequest]) -> None:", *guarded_lines(program, run, handlers)]
+    lines = [f"async def {V}inner({REQUEST}: inout[WebRequest]) -> None:", *inner_lines(program, run, handlers)]
     lines += [f"async def {CALL}({REQUEST}: inout[WebRequest]) -> WebResponse:", *called_inner(program)]
     lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
     lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
-    return "\n".join([*lines, *caught_lines(program, [("Exception", outer)], "    ")]) + "\n"
+    return "\n".join([*lines, *failed_lines(program, program.app, outer)]) + "\n"
 
 
 def read_around(node: ast.AST) -> set[str]:
@@ -816,6 +916,7 @@ def optional_prelude(program: WebProgram) -> str:
     parts += [SESSION_PRELUDE] if "session" in program.needs else []
     parts += [GZIP_PRELUDE] if "gzip" in program.needs else []
     parts += [URL_PRELUDE] if "urls" in program.needs else []
+    parts += [CHECKED_PORT, SERVE_SOURCE] if program.server.commanded else []
     parts += [source for holder, source in HOLDERS.items() if holder in program.needs]
     return "".join(parts)
 
@@ -859,7 +960,7 @@ def late_functions(server: WebServer, anchor: ast.stmt, errors: Diagnostics) -> 
         name, returns = LATE_FUNCTIONS[key]
         errors.shown[made_name(f"{V}{name}")] = key
         found.append(worked_out(name, returns, value, anchor))
-        found += built(CHECKED_PORT, anchor) if key == "port" else []
+        found += built(CHECKED_PORT + LATE_PORT, anchor) if key == "port" else []
     return found
 
 
@@ -870,6 +971,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         noted_middleware(program)
     generated: list[ast.stmt] = []
     for i, spec in enumerate(program.specs, 1):
+        errors.shown[f"{HANDLER}{i}"] = spec.route.func
         with errors.within():
             generated += RouteWriter(program, spec, i).function()
     with errors.within():
@@ -877,9 +979,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     for app in program.apps:
         generated += runtime_functions(app, anchor)
     generated += late_functions(program.server, anchor, errors)
-    layers: list[ast.stmt] = []
-    layered: set[str] = set()
-    firsts: dict[int, int] = {}
+    layers, layered, firsts = list[ast.stmt](), set[str](), dict[int, int]()
     verdicts: dict[int, list[str]] = {}
     with errors.within():
         layers, layered, firsts = stacked_layers(program.apps, program.unit, anchor)

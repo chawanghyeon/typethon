@@ -97,7 +97,7 @@ def predicate(prop: str) -> str:
 
 
 @cache
-def to_int() -> str:
+def decimal_digits() -> str:
     return table("tt_decimal_zeros", list(decimal_zeros()))
 
 
@@ -112,6 +112,18 @@ def case_changes(kind: str) -> tuple[tuple[int, str], ...]:
     one = getattr(str, kind)
     changed = (c for chars in blocks(64) if "".join(map(one, chars)) != chars for c in chars)
     return tuple((ord(c), one(c)) for c in changed if one(c) != c)
+
+
+def letter_table(name: str, changes: Iterable[tuple[int, int]]) -> str:
+    spans = [[0, 0, 1, 0]]
+    for code, other in changes:
+        first, last, step, by = spans[-1]
+        gap = code - last
+        if by == other - code and (gap == step or (gap == 2 and first == last)):
+            spans[-1] = [first, code, gap, by]
+        else:
+            spans.append([code, code, 1, other - code])
+    return table(name, [value % 2**32 for span in spans for value in span])
 
 
 def c_bytes(text: str) -> str:
@@ -171,7 +183,7 @@ def char_tests(props: tuple[str, ...]) -> list[str]:
 
 def definitions(uses: set[str]) -> list[str]:
     cases = sorted(uses & CASE_MAPS.keys())
-    out = [predicate("isspace"), repr_str(), *map(predicate, sorted(uses & RANGE_PROPS))]
+    out = [predicate("isspace"), repr_str(), decimal_digits(), *map(predicate, sorted(uses & RANGE_PROPS))]
     groups = [method.upper() for method in sorted(uses & (CASE_MAPS.keys() | METHOD_GROUPS))]
     if cases:
         defs, more = case_definitions(cases)
@@ -183,6 +195,5 @@ def definitions(uses: set[str]) -> list[str]:
     if "isidentifier" in uses:
         out += char_tests(IDENTIFIER_TESTS)
     if "int" in uses:
-        out.append(to_int())
         groups.append("INT")
     return [*out, *(f"#define TT_UNICODE_{group}" for group in groups), header(UNICODE)]

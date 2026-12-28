@@ -1,0 +1,25 @@
+error[invalid-format]: unsupported format character '?' (0x663) at index 1
+ --> percent_grammar.py:2:11
+  |
+2 |     print("%\u0663d|" % n)
+  |           ^^^^^^^^^^^^^^^
+
+error[invalid-format]: unsupported format character '?' (0x662) at index 2
+ --> percent_grammar.py:6:11
+  |
+6 |     print("%.\u0662f|" % x)
+  |           ^^^^^^^^^^^^^^^^
+
+error[invalid-format]: incomplete format key
+  --> percent_grammar.py:10:11
+   |
+10 |     print("%(name(s" % values)
+   |           ^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: not all arguments converted during string formatting
+  --> percent_grammar.py:14:11
+   |
+14 |     print("hello" % name)
+   |           ^^^^^^^^^^^^^^
+
+4 errors

@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.errors import inside_library
 from typethon.middle.function_names import public
 from typethon.middle.program import Func, Param, ParamKind, completion
-from typethon.middle.special import ancestry, family, method_of
+from typethon.middle.special import SPECIAL, ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
     STR,
@@ -128,7 +128,8 @@ def made_by_library(cx: FnCtxt, name: str) -> bool:
 
 
 def of_library_class(cx: FnCtxt, name: str) -> bool:
-    return made_by_library(cx, name) or name in cx.errors.shown or inside_library(cx.classes[name].node)
+    outer = cx.errors.shown.get(name, name).partition(".")[0]
+    return made_by_library(cx, name) or outer not in cx.classes or inside_library(cx.classes[name].node)
 
 
 def library_template(cx: FnCtxt, func: Func) -> bool:
@@ -137,6 +138,8 @@ def library_template(cx: FnCtxt, func: Func) -> bool:
 
 
 def class_type(cx: FnCtxt, name: str) -> ClassT | DynT:
+    if name in cx.type_vars:
+        return ParamT(name)
     return DynT(name) if name in cx.open_names else cx.libraries.object_type(name)
 
 
@@ -148,6 +151,13 @@ def stored_function(cx: FnCtxt, recv: Type, attr: str) -> bool:
 
 def made_instance(cx: FnCtxt, t: Type) -> ClassInstance | None:
     return cx.instances.get(t.name) if isinstance(t, ClassT | DynT) else None
+
+
+def seen_as(cx: FnCtxt, got: Type, template: str | None) -> Type:
+    if template is None or not isinstance(got, ClassT | DynT) or got.name not in cx.classes:
+        return got
+    made = [n for n in lineage(cx, got.name) if n in cx.instances and cx.instances[n].template == template]
+    return got if not made or made[0] == got.name else class_type(cx, made[0])
 
 
 def template_of(cx: FnCtxt, t: Type) -> str | None:
@@ -173,6 +183,15 @@ def pending(p: Param) -> bool:
 
 def unresolved(func: Func) -> bool:
     return any(map(pending, func.params))
+
+
+def overrides(cx: FnCtxt, func: Func) -> list[Func]:
+    owner, name = func.owner, func.node.name
+    if owner is None or name in SPECIAL or name == "__init__":
+        return []
+    others = [f for f in cx.funcs.values() if f.node.name == name and f.owner is not None and f.owner != owner]
+    related = [f for f in others if f.owner in lineage(cx, owner) or owner in lineage(cx, f.owner or "")]
+    return [f for f in related if len(f.params) == len(func.params)]
 
 
 def unbuilt(cx: FnCtxt, name: str) -> bool:

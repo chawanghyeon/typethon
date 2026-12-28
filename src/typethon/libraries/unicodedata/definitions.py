@@ -24,71 +24,71 @@ def code_of(character: str, function: str, refusal: str) -> int:
     return ord(character)
 
 
-def category(character: str) -> str:
+def category(character: str, /) -> str:
     return ttw__native_ucd_category(code_of(character, "category", ONLY_ARGUMENT))
 
 
-def bidirectional(character: str) -> str:
+def bidirectional(character: str, /) -> str:
     return ttw__native_ucd_bidirectional(code_of(character, "bidirectional", ONLY_ARGUMENT))
 
 
-def east_asian_width(character: str) -> str:
+def east_asian_width(character: str, /) -> str:
     return ttw__native_ucd_width(code_of(character, "east_asian_width", ONLY_ARGUMENT))
 
 
-def combining(character: str) -> int:
+def combining(character: str, /) -> int:
     return ttw__native_ucd_combining(code_of(character, "combining", ONLY_ARGUMENT))
 
 
-def mirrored(character: str) -> int:
+def mirrored(character: str, /) -> int:
     return ttw__native_ucd_mirrored(code_of(character, "mirrored", ONLY_ARGUMENT))
 
 
-def decimal_or_none(character: str) -> int | None:
+def decimal_or_none(character: str, /) -> int | None:
     found = ttw__native_ucd_decimal(code_of(character, "decimal", FIRST_ARGUMENT))
     return found if found >= 0 else None
 
 
-def decimal_or(character: str, default: int) -> int:
+def decimal_or(character: str, default: int, /) -> int:
     found = ttw__native_ucd_decimal(code_of(character, "decimal", FIRST_ARGUMENT))
     return found if found >= 0 else default
 
 
-def decimal(character: str) -> int:
+def decimal(character: str, /) -> int:
     found = ttw__native_ucd_decimal(code_of(character, "decimal", FIRST_ARGUMENT))
     if found < 0:
         raise ValueError("not a decimal")
     return found
 
 
-def digit_or_none(character: str) -> int | None:
+def digit_or_none(character: str, /) -> int | None:
     found = ttw__native_ucd_digit(code_of(character, "digit", FIRST_ARGUMENT))
     return found if found >= 0 else None
 
 
-def digit_or(character: str, default: int) -> int:
+def digit_or(character: str, default: int, /) -> int:
     found = ttw__native_ucd_digit(code_of(character, "digit", FIRST_ARGUMENT))
     return found if found >= 0 else default
 
 
-def digit(character: str) -> int:
+def digit(character: str, /) -> int:
     found = ttw__native_ucd_digit(code_of(character, "digit", FIRST_ARGUMENT))
     if found < 0:
         raise ValueError("not a digit")
     return found
 
 
-def numeric_or_none(character: str) -> float | None:
+def numeric_or_none(character: str, /) -> float | None:
     found = ttw__native_ucd_numeric(code_of(character, "numeric", FIRST_ARGUMENT))
     return found if found == found else None
 
 
-def numeric_or(character: str, default: float) -> float:
+def numeric_or(character: str, default: float, /) -> float:
     found = ttw__native_ucd_numeric(code_of(character, "numeric", FIRST_ARGUMENT))
     return found if found == found else default
 
 
-def numeric(character: str) -> float:
+def numeric(character: str, /) -> float:
     found = ttw__native_ucd_numeric(code_of(character, "numeric", FIRST_ARGUMENT))
     if found != found:
         raise ValueError("not a numeric character")
@@ -104,17 +104,17 @@ def name_of(code: int) -> str:
     return f"{SYLLABLE}{lead}{vowel}{TAILS.split(' ')[syllable % 28]}"
 
 
-def name_or_none(character: str) -> str | None:
+def name_or_none(character: str, /) -> str | None:
     found = name_of(code_of(character, "name", FIRST_ARGUMENT))
     return found if found != "" else None
 
 
-def name_or(character: str, default: str) -> str:
+def name_or(character: str, default: str, /) -> str:
     found = name_of(code_of(character, "name", FIRST_ARGUMENT))
     return found if found != "" else default
 
 
-def name(character: str) -> str:
+def name(character: str, /) -> str:
     found = name_of(code_of(character, "name", FIRST_ARGUMENT))
     if found == "":
         raise ValueError("no such name")
@@ -163,7 +163,7 @@ def code_named(text: str) -> int:
     return ttw__native_ucd_lookup(upper) if code == -1 else code
 
 
-def lookup(text: str) -> str:
+def lookup(text: str, /) -> str:
     if len(text.encode()) > LONGEST_NAME:
         raise KeyError("name too long")
     code = code_named(text)
@@ -172,7 +172,7 @@ def lookup(text: str) -> str:
     return chr(code)
 
 
-def normalize(form: str, text: str) -> str:
+def normalize(form: str, text: str, /) -> str:
     if text == "":
         return text
     if form not in FORMS:
@@ -180,7 +180,7 @@ def normalize(form: str, text: str) -> str:
     return ttw__native_ucd_normalize(text, "K" in form, form.endswith("C"))
 
 
-def is_normalized(form: str, text: str) -> bool:
+def is_normalized(form: str, text: str, /) -> bool:
     if text == "":
         return True
     if form not in FORMS:

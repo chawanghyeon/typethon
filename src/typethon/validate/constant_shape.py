@@ -5,15 +5,19 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.program import Enumeration
 from typethon.syntax.astutil import order_of, placed, source_text, stands_for
 from typethon.syntax.branches import removed
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import display_items, is_none, named, same_expression, string_literal
-from typethon.syntax.names import free_name
+from typethon.syntax.names import free_name, loaded_names
+from typethon.syntax.rebinding import start
+from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import Constant, attributes_of, is_field, methods_of
+from typethon.validate.exports import bound_by
 from typethon.validate.module import Module
 from typethon.validate.module_values import LITERAL_PARTS, builds_at_start
 
@@ -38,8 +42,21 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
 CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 
 
-def repeated_fix(node: ast.stmt, value: Constant, known: Constant | None, source: str) -> Fix:
-    if known is None or stands_for(node) is not node or not same_expression(known.value, value.value):
+def gives_again(source: str, node: ast.stmt) -> bool:
+    body = written_tree(source).body
+    own = next((s for s in body if start(s) == start(node)), None)
+    value = None if own is None else assigned_value(own)
+    if own is None or value is None:
+        return False
+    names, read = set(bound_by(own)), loaded_names(value)
+    earlier = [s for s in body if start(s) < start(own)]
+    given = [assigned_value(s) for s in earlier if names & set(bound_by(s))]
+    parts = [name for s in earlier for name in bound_by(s) if name in read]
+    return bool(given) and same_expression(given[-1], value) and len(parts) == len(set(parts))
+
+
+def repeated_fix(node: ast.stmt, source: str) -> Fix:
+    if stands_for(node) is not node or not gives_again(source, node):
         return help_only("bind each constant once")
     return Fix("take this one out, as it gives the same value again", Applicability.SAFE, (removed(source, node),))
 
@@ -47,7 +64,7 @@ def repeated_fix(node: ast.stmt, value: Constant, known: Constant | None, source
 def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module, source: str) -> None:
     constants = module.constants
     if name in constants or name in module.values:
-        fix = repeated_fix(node, value, constants.get(name), source)
+        fix = repeated_fix(node, source)
         raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", fix)
     validate_constant_value(value, {*constants, *module.new_types}, "a module constant")
     constants[name] = value

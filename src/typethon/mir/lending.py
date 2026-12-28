@@ -4,7 +4,18 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.errors import Span
 from typethon.middle.program import Func, Intrinsic, Program
 from typethon.middle.special import family, reached_types
-from typethon.middle.types import ClassT, DynT, Mode, OptT, Type, holds_loans, immutable, members_of, required_type
+from typethon.middle.types import (
+    ClassT,
+    DynT,
+    Mode,
+    OptT,
+    Type,
+    UnionT,
+    holds_loans,
+    immutable,
+    members_of,
+    required_type,
+)
 from typethon.mir.body import (
     Aggregate,
     Assign,
@@ -20,6 +31,8 @@ from typethon.mir.body import (
     Use,
     assigns,
     borrow_of,
+    node_operands,
+    nodes,
     rvalue_operands,
 )
 
@@ -73,6 +86,14 @@ def lent_pair(node: Node) -> tuple[int, int] | None:
     return (node.place.local, rv.place.local) if rv is not None and isinstance(node, Assign) else None
 
 
+def handed_on(body: Body, lent: Iterable[int]) -> set[int]:
+    found = set(lent)
+    pairs = [pair for node in nodes(body) if (pair := lent_pair(node)) is not None]
+    while grown := {holder for holder, source in pairs if source in found} - found:
+        found |= grown
+    return found
+
+
 def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]:
     found, size = {0}, 0
     while size < len(found):
@@ -100,6 +121,32 @@ def lent_on(body: Body) -> set[int]:
         return set()
     found = reaching_result(body, lambda s: {s.rvalue.place.local} if isinstance(s.rvalue, Ref) else set())
     return {local for local in found if local == 0 or body.locals[local].ref is not None}
+
+
+def kept_whole(s: Assign) -> bool:
+    wrapped = isinstance(s.rvalue, Aggregate) and isinstance(s.rvalue.ty, OptT | UnionT)
+    return not s.place.projection and (wrapped or isinstance(s.rvalue, Use))
+
+
+def taken_whole(body: Body) -> list[tuple[int, Move]]:
+    return [
+        (s.place.local, op) for s in assigns(body) if kept_whole(s) for op in node_operands(s) if isinstance(op, Move)
+    ]
+
+
+def moved_into(body: Body, held: list[int]) -> list[int]:
+    found, taken = [*held], taken_whole(body)
+    for owner in found:
+        found += [local for local, op in taken if op.place.local == owner and local not in found]
+    return found
+
+
+def given_on(body: Body, at: Span) -> list[int]:
+    return moved_into(body, [local for local, op in taken_whole(body) if op.span == at])
+
+
+def changes_given(body: Body, local: int) -> bool:
+    return any(changes(body, held) for held in moved_into(body, [local]))
 
 
 def changes(body: Body, local: int) -> bool:

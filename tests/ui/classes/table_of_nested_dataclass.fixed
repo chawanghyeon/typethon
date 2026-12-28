@@ -1,0 +1,23 @@
+from dataclasses import dataclass, asdict
+
+
+@dataclass
+class Item:
+    name: str
+    price: int
+
+
+@dataclass
+class Order:
+    items: list[Item]
+    count: int
+
+
+def main() -> None:
+    order = Order([Item("pen", 2)], 3)
+    print(order.__dict__)
+    print(asdict(order.items[0]), vars(order))
+
+
+if __name__ == "__main__":
+    main()

@@ -97,6 +97,7 @@ class BodyBuilder:
     ended: Local | None = None
     delegated: set[ast.stmt] = field(default_factory=set)
     sourced: dict[ast.AST, Callable[[], None]] = field(default_factory=dict)
+    asides: set[Local] = field(default_factory=set)
 
     def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)
@@ -105,9 +106,9 @@ class BodyBuilder:
         if self.locals[local].owns_heap:
             self.push(Drop(Place(local), where))
 
-    def delete(self, local: Local, where: Span, explicit: bool = False) -> None:
+    def delete(self, local: Local, where: Span, explicit: bool = False, hidden: bool = False) -> None:
         self.drop_owned(local, where)
-        self.push(Delete(Place(local), where, explicit))
+        self.push(Delete(Place(local), where, explicit, hidden))
 
     def overwrite(self, dest: Place, op: Operand, t: Type, where: Span) -> None:
         if not is_copy(t):
@@ -215,7 +216,7 @@ class BodyBuilder:
             self.landings = inside
 
     @contextmanager
-    def leaving_with(self, leave: Callable[[], None]) -> Generator[None]:
-        self.exits.append(Exit(leave, len(self.loops), len(self.landings), len(self.handling)))
+    def leaving_with(self, leave: Callable[[], None], passed: int = 0) -> Generator[None]:
+        self.exits.append(Exit(leave, len(self.loops), len(self.landings) - passed, len(self.handling)))
         yield
         self.exits.pop()

@@ -2,7 +2,7 @@ error[invalid-argument-type]: this function of the standard library does not tak
   --> library_names_shown.py
    |
 22 |     print(base64.b64decode([1.5]))
-   |           ----------------------- in `base64.b64decode` called with list[float], bytes, bool
+   |           ----------------------- in `base64.b64decode` called with list[float], bytes | None, bool
 
 error[invalid-argument-type]: argument 1 of `parser.parse_args` must be list[str] | None, got int
   --> library_names_shown.py:18:30

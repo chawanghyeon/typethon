@@ -16,6 +16,7 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <float.h>
+#include <locale.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -179,6 +180,7 @@ static void tt_out_write(int fd) {
 
 static size_t (*tt_out_sink)(const char *p, size_t n);
 static void (*tt_out_emptied)(void);
+static bool (*tt_out_has)(const char *member, int line);
 static bool (*tt_same_origin)(void *a, void *b);
 static void tt_panic(const char *msg, int line);
 static _Noreturn void tt_out_of_memory(void);
@@ -195,15 +197,10 @@ static void tt_out_grow(void) {
     tt_out_size *= 2;
 }
 
-static void tt_out_flush(void) {
-    if (!tt_out_sink) {
-        tt_out_write(1);
-        return;
-    }
+static void tt_out_send(void) {
     size_t n = tt_out_len;
-    if (n == 0) return;
     bool grown = tt_out_buf != tt_out_room;
-    char *pending = grown ? tt_out_buf : malloc(n);
+    char *pending = grown ? tt_out_buf : malloc(n + 1);
     tt_out_len = 0;
     if (!pending) tt_out_of_memory();
     if (!grown) memcpy(pending, tt_out_buf, n);
@@ -215,6 +212,11 @@ static void tt_out_flush(void) {
     memcpy(tt_out_buf, pending + used, kept);
     tt_out_len += kept;
     free(pending);
+}
+
+static void tt_out_flush(void) {
+    if (!tt_out_sink) tt_out_write(1);
+    else if (tt_out_len > 0) tt_out_send();
 }
 
 static _Noreturn void tt_out_of_memory(void) {
@@ -229,24 +231,36 @@ static void tt_out_drain(void) {
     if (tt_out_emptied) tt_out_emptied();
 }
 
-static void tt_out_printed(void) {
-    if (tt_out_sink) tt_out_flush();
-}
-
 typedef struct {
     char *ptr;
     size_t len, cap;
 } tt_text;
 
+typedef struct {
+    tt_text text;
+    int64_t held;
+    bool error, shut;
+} tt_sink;
+
 static tt_text *tt_out_into;
+static tt_sink *tt_out_now;
+
+static void tt_out_printed(void) {
+    if (tt_out_sink && (tt_out_len > 0 || !tt_out_into)) tt_out_send();
+}
+
 static bool tt_out_by_line;
 static void tt_text_put(tt_text *t, const char *p, size_t n);
 
+static bool tt_out_aside(const char *p, size_t n) {
+    if (!tt_out_into && !tt_out_now) return false;
+    if (!tt_out_into && tt_out_now->error) tt_write_error(p, n);
+    else tt_text_put(tt_out_into ? tt_out_into : &tt_out_now->text, p, n);
+    return true;
+}
+
 static void tt_out_put(const char *p, size_t n) {
-    if (tt_out_into) {
-        tt_text_put(tt_out_into, p, n);
-        return;
-    }
+    if (tt_out_aside(p, n)) return;
     bool ends_line = tt_out_by_line && n > 0 && (memchr(p, '\n', n) || memchr(p, '\r', n));
     while (n > 0) {
         if (tt_out_len == tt_out_size && tt_out_sink) tt_out_grow();
@@ -276,7 +290,7 @@ static void tt_out_format(const char *format, ...) {
     tt_out_put(b, (size_t)n);
 }
 
-static void (*tt_exit_hooks[4])(void);
+static void (*tt_exit_hooks[6])(void);
 static int tt_exit_count;
 
 static void tt_on_exit(void (*hook)(void)) {

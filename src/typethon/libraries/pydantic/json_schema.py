@@ -2,7 +2,7 @@ import ast
 import base64
 import inspect
 import re
-from collections.abc import Callable, Generator, Iterable, Mapping, Set
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
@@ -14,7 +14,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.json.crossing import ComputedField, Constraints, Model, ModelField, Serialization, crossing
 from typethon.libraries.pydantic.url_types import is_url, rule_of
-from typethon.middle.program import Program
+from typethon.middle.program import Enumeration, Program
 from typethon.middle.types import (
     BYTES,
     JSONV,
@@ -45,6 +45,7 @@ from typethon.syntax.calls import call_args
 @dataclass(frozen=True)
 class EnumShape:
     values: Mapping[str, object]
+    written: Sequence[object]
     doc: str | None = None
 
 
@@ -359,10 +360,14 @@ def blank_class(name: str) -> ast.ClassDef:
     return ast.ClassDef(name=name, bases=[], keywords=[], body=[], decorator_list=[])
 
 
+def enum_shape(enum: Enumeration) -> EnumShape:
+    return EnumShape(dict(zip(enum.members, enum.values, strict=True)), enum.written_values(), enum.doc)
+
+
 def definitions_of(prog: Program) -> Definitions:
     return Definitions(
         dict(crossing(prog).models),
-        {name: EnumShape(dict(zip(e.members, e.values, strict=True)), e.doc) for name, e in prog.enums.items()},
+        {name: enum_shape(e) for name, e in prog.enums.items()},
         {name: RecordShape(t, tuple(defaults)) for name, (t, defaults) in prog.records.items()},
     )
 
@@ -505,7 +510,7 @@ class SchemaBook:
 
     def enum_def(self, name: str) -> Json:
         shape = self.named.enums[name]
-        values = list(shape.values.values())
+        values = list(shape.written)
         shown = self.documented(shape.doc)
         described = {} if shown.get("description") == PLAIN_ENUM else shown
         return {"title": name, **described, "enum": values, **json_type_of(values)}

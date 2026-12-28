@@ -27,7 +27,7 @@ the limits that change how a program is written.
 |---|---|
 | `itertools` | every function except `chain` and `islice` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; `a, b = tee(xs)` over a list |
 | `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; `partial` takes any function, kept in a name that is called or passed on later, or passed directly to `key=`, `map`, `reduce` or a `Callable[[int], str]`; in a list or a dict write a lambda; no `cached_property` |
-| `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names; no `namedtuple` |
+| `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names, and `cm.new_child()` and `cm.parents` take `cm`: write `scope = scope.parents`; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
 | `fractions` | `Fraction` combines and compares with `int` and `float`; `sum(xs, Fraction(0))` needs its start; the exponent of `**` is an `int` or a `float`; its two numbers are 64-bit `int`s; an extension module takes and returns Python's own `Fraction` |
 | `statistics` | takes a `list[float]`, not a `list[int]`; `mode` and `multimode` take any items |
@@ -110,6 +110,9 @@ if __name__ == "__main__":
   `d["kind"] = x.kind.value` before `json.dumps(d)`. A `set` or `bytes` field is refused: write the dict out.
 - An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
 - `indent=` of `json.dumps` is an `int` or None, and `separators=` is written out, or picked by an `if` expression; with the same test in `indent=` the two go together. `default=` is `str` or the name of a function, not a lambda.
+- `json.loads(text, object_pairs_hook=unique, parse_constant=refuse)` takes functions of the program:
+  `def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]` and `def refuse(text: str) -> Any`. `object_hook=` gets a
+  `dict[str, Any]`, written `own[dict[str, Any]]` when the hook returns it. For exact numbers give `parse_float=str`, not `Decimal`.
 - For a larger shape use a pydantic model and `Model.model_validate_json(text)`.
 
 ## Files
@@ -180,7 +183,9 @@ if __name__ == "__main__":
     main()
 ```
 
-No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come from a typed variable:
+`for row in cur` works, each row an `Any`. With `conn.row_factory = sqlite3.Row` every row of the program is a `sqlite3.Row`:
+`row["name"]` and `dict(row)` work, `fetchone()` is tested for `None` first, and no row is read as a typed tuple. No other
+`row_factory`. Parameters with `None` come from a typed variable:
 `row: tuple[str, float | None] = ("ann", None)`. Values of several types are a `list[Any]`, `tuple[Any, ...]` or `dict[str, Any]`.
 
 ## Programs
@@ -196,7 +201,8 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `sys.argv` is read-only: `args = list(sys.argv)`.
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler
-  classes of your own: subclass `Formatter`.
+  classes of your own: subclass `Formatter`. `isinstance(h, logging.FileHandler)`, `h.level` and `h.baseFilename` work; hand a formatter
+  on with `copy.deepcopy(h.formatter)`.
 - `subprocess`: `errors=` works in `run` and `check_output` only. `text=` is a literal, and a field that holds a
   `Popen(..., text=True)` is typed `subprocess.Popen[str]`. Output that is not captured is empty, not `None`. No
   `executable=`, and `Popen` takes no `preexec_fn`; call `p.stdin.flush()` where the

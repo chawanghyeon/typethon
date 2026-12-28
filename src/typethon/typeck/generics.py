@@ -1,5 +1,6 @@
 import ast
 from dataclasses import dataclass
+from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Note, error_at, help_only, inside_library, span_of
@@ -35,6 +36,8 @@ from typethon.middle.types import (
     may_return,
     parted,
     parts_of,
+    refined_slot,
+    required_type,
     show,
 )
 from typethon.resolve.resolve import defined_before, inline_defaults
@@ -46,17 +49,19 @@ from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
-from typethon.typeck.arguments import arity, bind_call, called_result, passed_mode
+from typethon.typeck.arguments import arity, bind_call, called_result, names_of, passed_mode
 from typethon.typeck.collect import Instance, abstract_name, signature
-from typethon.typeck.dispatch import callback_fix
+from typethon.typeck.dispatch import callback_fix, stand_in
+from typethon.typeck.distinct import kept_apart, require_fit
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
 from typethon.typeck.iteration import dict_view, listed_argument, walked
 from typethon.typeck.library_objects import held_by_library
-from typethon.typeck.lineage import of_library, template_of
+from typethon.typeck.lineage import of_library, seen_as, template_of
 from typethon.typeck.method_values import function_from, plan_of
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import variable_place
+from typethon.typeck.refinements import Given, admits, is_written, settle
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing, require_settled, visible
 from typethon.validate.annotation_names import is_callable
@@ -68,6 +73,7 @@ SIGNATURE = "a `Callable` lists its parameter types and its return type"
 SCANNED: dict[Type, Type] = {STR: STR, BYTES: INT}
 PACKS = {ParamKind.PACKED: 0, ParamKind.KWARGS: 1}
 CONTAINERS = {"list": ListT, "set": SetT, "frozenset": FrozenSetT}
+KNOWN_FUNCTION = 1
 
 
 def shown_args(types: dict[str, Type]) -> str:
@@ -86,9 +92,10 @@ def consumed(parent: ast.AST, node: ast.Name) -> bool:
     return named(parent.func, ("zip",)) or (named(parent.func, CONSUMERS) and parent.args[:1] == [node])
 
 
-def given_arguments(cx: FnCtxt, e: ast.Call, params: list[Param], name: str) -> list[ast.expr]:
-    given = bind_call(cx, e, params, f"`{name}`")
-    arity(e, given, len(params), f"`{name}`")
+def given_arguments(cx: FnCtxt, e: ast.Call, params: list[Param], name: str, names: tuple[str, str]) -> list[ast.expr]:
+    what = f"`{name}`"
+    given = bind_call(cx, e, params, what, names)
+    arity(e, given, len(params), what)
     return given
 
 
@@ -109,7 +116,7 @@ def unread_receiver(e: ast.Call, generic: Func, given: list[ast.expr]) -> None:
 
 def call_generic(cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param]) -> Type:
     what = f"`{generic.name}`"
-    given = given_arguments(cx, e, params, generic.name)
+    given = given_arguments(cx, e, params, generic.name, names_of(cx, generic))
     unread_receiver(e, generic, given)
     got: dict[str, Type] = {}
     generic, done = sibling_chosen(cx, e, generic, params, got)
@@ -118,20 +125,30 @@ def call_generic(cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param]) ->
     call = GenericCall(what, generic.patterns, dict(cx.class_args.get(generic.owner or "", {})), got)
     given[:] = [a if p.name in got else items_read(cx, generic, a, p) for a, p in zip(given, params, strict=True)]
     pairs = list(zip(given, params, strict=True))
-    for a, p in sorted(pairs, key=lambda pair: binding_turn(cx, call.patterns, *pair)):
-        got[p.name] = binding_argument(cx, call, a, p)
+    first = bind_arguments(cx, call, pairs)
     types = {p.name: instance_type(cx, call, a, p) for a, p in pairs}
     for a, p in pairs:
-        if types[p.name] != got[p.name] and (is_none(a) or isinstance(a, ast.IfExp)):
-            lent_argument(cx, a, types[p.name], p)
-        elif types[p.name] != got[p.name]:
-            cx.enter.coerce(cx, a, got[p.name], types[p.name], p.mode)
+        want = types[p.name]
+        if (p.name in first or got[p.name] != want) and passed_as(cx, a, got[p.name], want, p) not in (want, NONE):
+            raise unfit_argument(want, got[p.name], a)
     func = instantiate(cx, generic, call.bound, types, e)
     taken = {p.name: p for p in func.params}
     for a, p in ((a, taken[p.name]) for a, p in pairs):
         if p.mode is Mode.OWN and cx.uses.get(a) is Mode.READ and immutable(p.type):
             cx.uses[a] = Mode.OWN
     return called_result(cx, e, func)
+
+
+def bind_arguments(cx: FnCtxt, call: GenericCall, pairs: list[tuple[ast.expr, Param]]) -> set[str]:
+    fixed = dict(call.bound)
+    turns = sorted((binding_turn(cx, call.patterns, a, p), i) for i, (a, p) in enumerate(pairs))
+    first = [pairs[i] for turn, i in turns if turn <= KNOWN_FUNCTION]
+    flows = {p.name: flow for a, p in first if (flow := binding(cx, call, a, p)) is not None}
+    settle(cx.types, list(flows.values()), call.bound)
+    call.bound.update(fixed)
+    for a, p in (pairs[i] for turn, i in turns if turn >= KNOWN_FUNCTION):
+        call.got[p.name] = later_argument(cx, call, a, p)
+    return set(flows)
 
 
 def binding_turn(cx: FnCtxt, patterns: dict[str, ast.expr], a: ast.expr, p: Param) -> int:
@@ -142,7 +159,7 @@ def binding_turn(cx: FnCtxt, patterns: dict[str, ast.expr], a: ast.expr, p: Para
         return 2
     if not waits(cx, a, pattern):
         return 0
-    return 1 if known_signature(cx, a) is not None else 3
+    return KNOWN_FUNCTION if known_signature(cx, a) is not None else 3
 
 
 def waits(cx: FnCtxt, a: ast.expr, pattern: ast.expr) -> bool:
@@ -151,17 +168,49 @@ def waits(cx: FnCtxt, a: ast.expr, pattern: ast.expr) -> bool:
     return callable_part(pattern) is not None and (known_signature(cx, a) is not None or plan_of(cx, a) is not None)
 
 
-def binding_argument(cx: FnCtxt, call: GenericCall, a: ast.expr, p: Param) -> Type:
+def binding(cx: FnCtxt, call: GenericCall, a: ast.expr, p: Param) -> Given | None:
     pattern = call.patterns.get(p.name)
     if pattern is None:
-        return argument(cx, a, p.type, p, call.what)
+        call.got[p.name] = argument(cx, a, p.type, p, call.what)
+        return None
+    if waits(cx, a, pattern):
+        ann, known = callable_part(pattern), known_signature(cx, a)
+        if ann is None or known is None:
+            return None
+        flow = Given(a, known, False, partial(unify_callable, cx, ann, known, at=a))
+    else:
+        got = call.got[p.name] if p.name in call.got else pattern_argument(cx, a, pattern, p, call.bound)
+        call.got[p.name] = got
+        written = abstract_name(pattern) is None and is_written(a)
+        flow = Given(a, got, written, partial(unify, cx, pattern, based(cx, pattern, got), at=a))
+    flow.bind(call.bound)
+    return flow
+
+
+def based(cx: FnCtxt, pattern: ast.expr, got: Type) -> Type:
+    part = sole_part(pattern)
+    return seen_as(cx, got, None if part is None else generic_name(part))
+
+
+def later_argument(cx: FnCtxt, call: GenericCall, a: ast.expr, p: Param) -> Type:
     if p.kind in PACKS:
         return packed_argument(cx, call, a, p)
+    pattern = call.patterns[p.name]
     if waits(cx, a, pattern):
         return function_argument(cx, a, p, pattern, call.bound)
-    got = call.got[p.name] if p.name in call.got else pattern_argument(cx, a, pattern, p, call.bound)
-    unify(cx, pattern, got, call.bound, a)
-    return got
+    binding(cx, call, a, p)
+    return call.got[p.name]
+
+
+def passed_as(cx: FnCtxt, a: ast.expr, got: Type, want: Type, p: Param) -> Type:
+    slot = want if got == want else required_type(want)
+    refined = got == slot and show(got) != show(slot) and is_written(a) and not inside_library(a)
+    if refined or (got != want and (is_none(a) or isinstance(a, ast.IfExp))):
+        return lent_argument(cx, a, want, p)
+    if not inside_library(a):
+        kept_apart(cx, a, got, want)
+        require_fit(cx, a, got if p.mode is Mode.INOUT else refined_slot(a, got, want), want, p.mode)
+    return want if got == want else cx.enter.coerce(cx, a, stand_in(cx, a, got, want, p.mode), want, p.mode)
 
 
 def packed_argument(cx: FnCtxt, call: GenericCall, a: ast.expr, p: Param) -> Type:
@@ -249,10 +298,20 @@ def pattern_argument(cx: FnCtxt, a: ast.expr, pattern: ast.expr, p: Param, bound
     if given_none(cx, a):
         return NONE
     got = lent_argument(cx, a, listed(cx, a, pattern, bound), p)
-    if isinstance(a, ast.Tuple) and abstract_name(pattern) in ABSTRACT and isinstance(got, TupleT):
-        if got.elems and len(set(got.elems)) == 1:
-            return lent_argument(cx, a, VarTupleT(got.elems[0]), p)
-    return got
+    if abstract_name(pattern) not in ABSTRACT:
+        return got
+    if isinstance(a, ast.Tuple) and isinstance(got, TupleT) and got.elems and len(set(got.elems)) == 1:
+        return lent_argument(cx, a, VarTupleT(item_slot(cx, a, pattern, bound) or got.elems[0]), p)
+    slot = item_slot(cx, a, pattern, bound) if isinstance(a, ast.Set) else None
+    return got if slot is None else lent_argument(cx, a, SetT(slot), p)
+
+
+def item_slot(cx: FnCtxt, a: ast.Tuple | ast.Set, pattern: ast.expr, bound: dict[str, Type]) -> Type | None:
+    ann = unquoted(pattern)
+    if not isinstance(ann, ast.Subscript) or unbound(cx, ann, bound) or any(isinstance(e, ast.Starred) for e in a.elts):
+        return None
+    item = substituted(cx, subscripts(ann)[0], bound, a)
+    return item if all(cx.types[e] == item and admits(cx.types, item, e) for e in a.elts) else None
 
 
 def listed(cx: FnCtxt, a: ast.expr, pattern: ast.expr, bound: dict[str, Type]) -> Type | None:
@@ -281,13 +340,18 @@ def is_lambda(cx: FnCtxt, a: ast.expr) -> bool:
     return isinstance(a, FunctionValue) and a.func in cx.lifted and cx.lifted[a.func].lam
 
 
-def callable_part(pattern: ast.expr) -> ast.Subscript | None:
+def sole_part(pattern: ast.expr) -> ast.expr | None:
     ann = unquoted(pattern)
     parts = union_parts(ann) or (
         subscripts(ann) if isinstance(ann, ast.Subscript) and generic_name(ann) == "Optional" else [ann]
     )
     rest = [part for part in map(unquoted, parts) if not is_none(part)]
-    return rest[0] if len(rest) == 1 and is_callable(rest[0]) else None
+    return rest[0] if len(rest) == 1 else None
+
+
+def callable_part(pattern: ast.expr) -> ast.Subscript | None:
+    part = sole_part(pattern)
+    return part if part is not None and is_callable(part) else None
 
 
 def known_signature(cx: FnCtxt, a: ast.expr) -> FnT | None:
@@ -311,10 +375,7 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
         message = f"`{p.name}` does not take a function"
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message, callback_fix(cx, bound_to))
     params, ret = pair(ann, SIGNATURE)
-    known = known_signature(cx, a)
-    if known is not None:
-        unify_callable(cx, ann, known, bound, a)
-    elif isinstance(params, ast.List) and unbound(cx, ret, bound):
+    if known_signature(cx, a) is None and isinstance(params, ast.List) and unbound(cx, ret, bound):
         taken = [contract_of(unquoted(part)) for part in params.elts]
         given = [(substituted(cx, part, bound, a), Mode(mode or Mode.READ.value)) for mode, part in taken]
         open_result = INFERRED if awaited_part(ret) is None else future_of_call(INFERRED)

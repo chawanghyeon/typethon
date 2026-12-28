@@ -36,6 +36,7 @@ KNOWN = ("StringIO", "BytesIO", UNSUPPORTED, *STANDS_FOR)
 MOVED = ("close", "flush", "seek", "tell", "truncate", "reconfigure")
 PLAIN = {"write", "writelines", "read", "readline", "readlines", *MOVED}
 READERS = {("json", "load"): 0, ("json", "dump"): 1, ("tomllib", "load"): 0}
+KEPT = 9
 Parents = dict[ast.AST, ast.AST]
 
 
@@ -161,7 +162,7 @@ class Scope:
             number = stream_number(node)
             inner = number is not None and stream_number(self.parents[node]) is not None
             if number is not None and not inner and not stays(node, self.parents):
-                stream = called(STREAM_CALL, list(constants_at([number], node)), node)
+                stream = called(STREAM_CALL, list(constants_at([number + KEPT], node)), node)
                 found[node] = (BYTES if number > 2 else TEXT, stream)
         return found
 

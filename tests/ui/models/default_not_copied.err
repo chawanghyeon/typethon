@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> default_not_copied.py:6:9
+  |
+6 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[invalid-argument-type]: cannot show `Door`: CPython prints its address
+  --> default_not_copied.py:16:1
+   |
+16 | class Room(BaseModel):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-copy]: each object takes a copy of the default of `door`, and Door cannot be copied
+  --> default_not_copied.py:20:18
+   |
+20 |     door: Door = opened("front")
+   |                  ^^^^^^^^^^^^^^^
+   = help: write `Field(default_factory=lambda: opened('front'))`, which makes one for each object
+
+error[invalid-copy]: each object takes a copy of the default of `_back`, and Door cannot be copied
+  --> default_not_copied.py:21:39
+   |
+21 |     _back: Door = PrivateAttr(default=opened("back"))
+   |                                       ^^^^^^^^^^^^^^
+   = help: write `PrivateAttr(default_factory=lambda: opened('back'))`, which makes one for each object
+
+4 errors

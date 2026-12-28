@@ -123,12 +123,21 @@ def check_sizes(g: dict[str, str | None], kind: str, ty: str) -> None:
         raise ValueError("precision too big")
 
 
-GIVEN = "given_steps"
+GIVEN, SIZES_FIRST = "given_steps", "sizes_first"
 
 
 def given_field(v: ast.FormattedValue, steps: int) -> ast.FormattedValue:
     vars(v)[GIVEN] = steps
     return v
+
+
+def given_after_sizes(v: ast.FormattedValue) -> ast.FormattedValue:
+    spec = v.format_spec
+    for size in spec.values if isinstance(spec, ast.JoinedStr) else []:
+        if isinstance(size, ast.FormattedValue):
+            given_field(size, int(isinstance(size.value, ast.Call)))
+    vars(v)[SIZES_FIRST] = True
+    return given_field(v, 0)
 
 
 def wrap_field(v: ast.FormattedValue, made: ast.expr) -> None:
@@ -160,4 +169,5 @@ def given_arguments(v: ast.expr) -> list[ast.expr]:
         beside = [a for a in root.args if a is not held] if isinstance(root, ast.Call) else []
         specs += [a for a in beside if isinstance(a, ast.JoinedStr)]
         root = held
-    return [root, *(given for spec in specs for part in spec.values for given in given_arguments(part))]
+    sizes = [given for spec in specs for part in spec.values for given in given_arguments(part)]
+    return [*sizes, root] if SIZES_FIRST in vars(v) else [root, *sizes]

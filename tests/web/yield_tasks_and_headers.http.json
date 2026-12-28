@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/typed?case=a"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/typed?case=b&fail=true"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/typed?case=c&fail=maybe"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/own?case=d"},
+  {"method": "GET", "path": "/log", "delay": 0.3}
+]

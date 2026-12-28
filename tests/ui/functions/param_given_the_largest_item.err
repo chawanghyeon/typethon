@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_given_the_largest_item.py:4:12
+  |
+4 | def judged(value):
+  |            ^^^^^
+  = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `samples` needs a type annotation
+  --> param_given_the_largest_item.py:10:10
+   |
+10 | def best(samples):
+   |          ^^^^^^^
+   = help: write the type its calls pass: `: list[float]` (safe fix)
+
+error[missing-annotation]: parameter `moment` needs a type annotation
+  --> param_given_the_largest_item.py:14:18
+   |
+14 | def start_of_day(moment):
+   |                  ^^^^^^
+   = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `moments` needs a type annotation
+  --> param_given_the_largest_item.py:18:14
+   |
+18 | def last_day(moments):
+   |              ^^^^^^^
+   = help: write the type its calls pass: `: list[datetime]` (safe fix)
+
+4 errors

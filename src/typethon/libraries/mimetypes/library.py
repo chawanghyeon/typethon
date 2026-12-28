@@ -1,5 +1,4 @@
 import mimetypes
-import urllib.parse
 
 from typethon.middle.library import Library, Refusal, defined_in
 
@@ -20,7 +19,6 @@ LIBRARY = Library(
         "SUFFIXES": rows("_suffix_map_default"),
         "ENCODINGS": rows("_encodings_map_default"),
         "KNOWN_FILES": "\n".join(map(str, mimetypes.knownfiles)),
-        "PARAMETER_SCHEMES": "\n".join(filter(None, urllib.parse.uses_params)),
     },
     since={FILE_TYPE: (3, 13)},
     refused={

@@ -2,10 +2,13 @@ import ast
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
+from keyword import iskeyword
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import INNER_LINE, Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.diagnostics.private_names import private_name
 from typethon.middle.natives import indented
+from typethon.middle.near_names import OF_ITS_CLASS
 from typethon.middle.typed_keys import (
     COPY,
     DEL,
@@ -29,7 +32,7 @@ from typethon.middle.typed_keys import (
 from typethon.syntax.annotation_parts import generic_name, immutable, subscripts, takes_type_variables, union_parts
 from typethon.syntax.astutil import placed, relocated, shared_at, tree_text
 from typethon.syntax.declarations import classes_in
-from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.expressions import is_constant, is_none, named, string_literal
 from typethon.syntax.imports import drop_empty_imports
 from typethon.syntax.made_names import parsed
 from typethon.syntax.scopes import hide_locals
@@ -51,6 +54,7 @@ PLAIN_MEMBERS = {"str", "int", "float", "bool", "bytes", "None"}
 METHOD_NAMES = {"keys": KEYS, "values": VALUES, "items": ITEMS, "copy": COPY, "update": UPDATE}
 PICKED = {("get", False): GET, ("get", True): GET_OR, ("pop", False): POP, ("pop", True): POP_OR}
 SHAPE = "a TypedDict body holds only keys like `name: str`"
+AS_CLASS = "write `class Name(TypedDict):` with one `key: type` line for each key"
 WITHOUT = "$ttd_without"
 MUTABLE = "self: inout[Self]"
 
@@ -166,13 +170,22 @@ def functional_pairs(call: ast.Call) -> list[tuple[str, ast.expr]] | None:
     return None
 
 
-def functional_text(name: str, call: ast.Call) -> str | None:
+def unwritable_key(name: str, pairs: list[tuple[str, ast.expr]]) -> str | None:
+    return next((k for k, _ in pairs if not k.isidentifier() or iskeyword(k) or private_name(k, name) != k), None)
+
+
+def functional_fix(statement: ast.stmt, name: str, call: ast.Call) -> Fix:
     total = next((kw.value for kw in call.keywords if kw.arg == "total"), None)
     pairs = functional_pairs(call)
-    if not pairs or not all(k.isidentifier() for k, _ in pairs):
-        return None
-    flag = ", total=False" if isinstance(total, ast.Constant) and total.value is False else ""
-    return "\n".join([f"class {name}(TypedDict{flag}):", *(f"    {k}: {tree_text(v)}" for k, v in pairs)])
+    partial = total is not None and is_constant(total, False)
+    if not pairs or not (partial or total is None or is_constant(total, True)):
+        return help_only(AS_CLASS)
+    key = unwritable_key(name, pairs)
+    if key is not None:
+        return help_only(f"a class cannot name the key `{key}`: annotate the value as `Any`, or as a `dict`")
+    flag = ", total=False" if partial else ""
+    text = INNER_LINE.join([f"class {name}(TypedDict{flag}):", *(f"{k}: {tree_text(v)}" for k, v in pairs)])
+    return Fix("write the TypedDict as a class", Applicability.UNSAFE, (replaced(statement, text),))
 
 
 def assigned_to(tree: ast.Module, call: ast.Call) -> ast.stmt | None:
@@ -183,10 +196,9 @@ def refuse_functional(tree: ast.Module, errors: Diagnostics) -> None:
     for node in [n for n in walk(tree) if isinstance(n, ast.Call) and named(n.func, ("TypedDict",))]:
         statement = assigned_to(tree, node)
         target = statement.targets[0] if isinstance(statement, ast.Assign) else getattr(statement, "target", None)
-        text = functional_text(target.id, node) if isinstance(target, ast.Name) else None
-        fix = help_only("write `class Name(TypedDict):` with one `key: type` line for each key")
-        if statement is not None and text is not None:
-            fix = Fix("write the TypedDict as a class", Applicability.UNSAFE, (replaced(statement, text),))
+        fix = help_only(AS_CLASS)
+        if statement is not None and isinstance(target, ast.Name):
+            fix = functional_fix(statement, target.id, node)
         with errors.within():
             message = "a TypedDict is written as a class, so its keys are known where the class is read"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
@@ -440,7 +452,9 @@ def known_key(text: str, at: ast.AST, decl: TypedDecl) -> TypedKey:
         return key
     close = get_close_matches(text, [k.name for k in decl.keys], 1)
     fix = None
-    if close and isinstance(at, ast.Constant):
+    if close and text.startswith("__") and close[0].endswith(text):
+        fix = help_only(OF_ITS_CLASS.format(name=text))
+    elif close and isinstance(at, ast.Constant):
         fix = Fix(f"use the key `{close[0]}`", Applicability.UNSAFE, (replaced(at, f'"{close[0]}"'),))
     hint = f" Did you mean `{close[0]}`?" if close else ""
     raise error_at(

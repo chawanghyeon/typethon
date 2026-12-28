@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Sequence
+from functools import partial
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
@@ -17,7 +18,7 @@ from typethon.middle.function_names import FIELD_LOCAL, INIT, KEY_LOCAL
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FnDef, Func, Var
 from typethon.middle.shared_copies import copied_items
-from typethon.middle.special import family
+from typethon.middle.special import family, frozen_field
 from typethon.middle.types import (
     JSONV,
     NONE,
@@ -58,12 +59,13 @@ from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.annotations import unassignable
 from typethon.typeck.choices import Again
-from typethon.typeck.conditions import each_branch
+from typethon.typeck.conditions import each_branch, each_leaf
 from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_values import names_owner
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.mixed_displays import stored_as_any
 from typethon.typeck.narrowing import is_opened, kill_paths, path_key
+from typethon.typeck.open_steps import tell_choices
 from typethon.typeck.open_types import (
     awaiting,
     fill_by_assignment,
@@ -206,6 +208,7 @@ def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | Non
     if var is not None and annot is not None and annot != var.type:
         raise redeclared(cx, target, annot, var.type)
     require_replaceable(target, var)
+    tell_choices(cx, value, annot or (var.type if var else None))
     if borrows_slot(cx, target):
         borrow_slot(cx, target, value, annot or (var.type if var else None))
         return
@@ -536,13 +539,12 @@ def learn_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
 
 
 def lent_leaf(cx: FnCtxt, value: ast.expr) -> bool:
-    parts = leaves(value)
-    if any(borrowable(cx, leaf, False) for leaf in parts):
+    if any(each_leaf(cx, value, lambda leaf: borrowable(cx, leaf, False))):
         return True
     return (
-        len(parts) > 1
-        and any(shared_reference(cx, part) for part in parts)
-        and any(made_here(cx, part) for part in parts)
+        isinstance(value, ast.IfExp)
+        and any(each_leaf(cx, value, partial(shared_reference, cx)))
+        and any(each_leaf(cx, value, partial(made_here, cx)))
     )
 
 
@@ -650,15 +652,16 @@ def bind_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type) -> None:
     cx.types[target] = t
 
 
-def frozen_class(cx: FnCtxt, t: Type | None) -> str | None:
+def frozen_class(cx: FnCtxt, place: ast.expr) -> str | None:
+    t, name = owner_type(cx, place), place.attr if isinstance(place, ast.Attribute) else ""
     if not isinstance(t, ClassT | DynT):
         return None
-    return next((n for n in [t.name, *family(cx.classes, t)] if cx.classes[n].frozen), None)
+    return next((n for n in [t.name, *family(cx.classes, t)] if frozen_field(cx.classes, n, name)), None)
 
 
 def require_unfrozen(cx: FnCtxt, e: ast.expr) -> None:
     for node in access_path(e):
-        frozen = frozen_class(cx, owner_type(cx, node))
+        frozen = frozen_class(cx, node)
         if frozen is not None:
             raise error_at(
                 node,

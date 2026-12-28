@@ -1,16 +1,16 @@
 import ast
 from collections import Counter
-from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.libraries.sqlmodel.changes import TERMINALS, Context, Scope, check_changes, session_call, terminal_of
 from typethon.libraries.sqlmodel.query import Query, compile_query
-from typethon.libraries.sqlmodel.tables import Table, function_name
+from typethon.libraries.sqlmodel.tables import function_name
 from typethon.syntax.annotation_parts import type_names
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import called_name, called_on, sole_argument
-from typethon.syntax.expressions import is_literal, listed_items, named, string_literal
-from typethon.syntax.names import is_store, plain_names
+from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.expressions import is_literal, named, string_literal
+from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import assigning, called, called_method, loaded
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_name, assigned_target, assigned_value
@@ -18,9 +18,7 @@ from typethon.syntax.walk import Transformer, copied, own_nodes, visit_items, wa
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
-PICKS = ("first", "one", "one_or_none")
 DDL_CALLS = ("create_all", "drop_all")
-TERMINALS = ("all", *PICKS)
 ECHO = "`echo=True` prints SQL through `logging` with timestamps, which typethon does not reproduce"
 URL = "typethon opens `sqlite:///FILE` urls: a file path, not `sqlite://` or `sqlite:///:memory:`"
 DATABASES = {
@@ -31,23 +29,6 @@ DATABASES = {
     "oracle": "Oracle",
     "mssql": "SQL Server",
 }
-ADD_FIX = help_only("call `session.add(hero)` for each object you change: typethon writes only what is added")
-
-
-@dataclass
-class Context:
-    tables: dict[str, Table]
-    classes: set[str]
-    aliases: set[str]
-
-
-@dataclass
-class Scope:
-    sessions: set[str] = field(default_factory=set)
-    queries: dict[str, Query] = field(default_factory=dict)
-    results: set[str] = field(default_factory=set)
-    models: set[str] = field(default_factory=set)
-    dropped: dict[int, list[ast.stmt]] = field(default_factory=dict)
 
 
 def refuse(node: ast.AST, message: str) -> CompileError:
@@ -61,18 +42,6 @@ def session_aliases(tree: ast.Module) -> set[str]:
         if name is not None and value is not None and "Session" in type_names(value):
             found.add(name)
     return found
-
-
-def session_call(e: ast.AST | None, scope: Scope, attr: str) -> ast.Call | None:
-    receiver = called_on(e, attr) if e is not None else None
-    return e if isinstance(e, ast.Call) and named(receiver, scope.sessions) else None
-
-
-def terminal_of(e: ast.AST, scope: Scope) -> tuple[ast.Call, str] | None:
-    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in TERMINALS:
-        inner = session_call(e.func.value, scope, "exec")
-        return (inner, e.func.attr) if inner is not None else None
-    return None
 
 
 def bind_sessions(n: ast.AST, scope: Scope) -> None:
@@ -122,6 +91,8 @@ def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: S
             scope.sessions.add(a.arg)
         if names & ctx.classes:
             scope.models.add(a.arg)
+        if names & ctx.tables.keys():
+            scope.lent.add(a.arg)
     nodes = own_nodes(ast.Module(body, []))
     bound = Counter(n.id for n in nodes if is_store(n))
     bound.update(a.arg for a in args)
@@ -130,62 +101,6 @@ def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: S
     for n in nodes:
         bind_queries(ctx, n, scope, bound)
     return scope
-
-
-def fetch_kind(e: ast.expr | None, scope: Scope) -> str | None:
-    if session_call(e, scope, "get") is not None:
-        return "one"
-    found = terminal_of(e, scope) if e is not None else None
-    if found is not None:
-        return "many" if found[1] == "all" else "one"
-    return "many" if session_call(e, scope, "exec") is not None else None
-
-
-def fetched_in(body: list[ast.stmt], scope: Scope) -> set[str]:
-    names: set[str] = set()
-    lists = set(scope.results)
-    for n in own_nodes(ast.Module(body, [])):
-        name = assigned_name(n)
-        if name is not None:
-            kind = fetch_kind(assigned_value(n), scope)
-            if kind == "one":
-                names.add(name)
-            elif kind == "many":
-                lists.add(name)
-        elif isinstance(n, ast.For) and isinstance(n.target, ast.Name):
-            if fetch_kind(n.iter, scope) == "many" or (isinstance(n.iter, ast.Name) and n.iter.id in lists):
-                names.add(n.target.id)
-    return names
-
-
-def changed_names(n: ast.AST, fetched: set[str]) -> str | None:
-    stored = [n.target] if isinstance(n, ast.AugAssign) else n.targets if isinstance(n, ast.Assign) else []
-    for t in stored:
-        if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id in fetched:
-            return t.value.id
-    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "sqlmodel_update":
-        if isinstance(n.func.value, ast.Name) and n.func.value.id in fetched:
-            return n.func.value.id
-    return None
-
-
-def handed_over(n: ast.AST, scope: Scope) -> list[str]:
-    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name):
-        if n.func.value.id in scope.sessions and n.func.attr in ("add", "delete", "add_all") and n.args:
-            return plain_names(listed_items(n.args[0]))
-    return []
-
-
-def check_dirty(body: list[ast.stmt], scope: Scope) -> None:
-    fetched = fetched_in(body, scope)
-    if not fetched:
-        return
-    nodes = own_nodes(ast.Module(body, []))
-    given = {name for n in nodes for name in handed_over(n, scope)}
-    for n in nodes:
-        name = changed_names(n, fetched)
-        if name is not None and name not in given:
-            raise error_at(n, Code.INVALID_CALL, f"`{name}` is changed but never given to `session.add`", ADD_FIX)
 
 
 def leading_text(url: ast.expr) -> str:
@@ -238,7 +153,7 @@ class Sites(Transformer):
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         with self.errors.within(node):
             scope = scope_for(self.ctx, own_parameters(node.args), node.body, self.scopes[-1] if self.scopes else None)
-            check_dirty(node.body, scope)
+            check_changes(self.ctx, scope, node.body)
             self.scopes.append(scope)
             try:
                 self.generic_visit(node)
@@ -324,6 +239,17 @@ class Sites(Transformer):
         if made is not None:
             return made
         self.generic_visit(node)
+        return self.unchecked(node)
+
+    def unchecked(self, node: ast.Call) -> ast.expr:
+        table = self.ctx.tables.get(node.func.id) if isinstance(node.func, ast.Name) else None
+        if table is None or not table.validated:
+            return node
+        if any(kw.arg is None for kw in node.keywords):
+            message = f"SQLModel runs no validator where `{table.cls}` is called, so `**` stores unread values"
+            fix = help_only(f"write `{table.cls}.model_validate(...)`, which runs them, or name each field")
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
+        node.func = placed(ast.Attribute(node.func, "model_construct", ast.Load()), node.func)
         return node
 
     def rewritten(self, node: ast.Call) -> ast.expr | None:

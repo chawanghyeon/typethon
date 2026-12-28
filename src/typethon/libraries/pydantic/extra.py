@@ -39,6 +39,10 @@ def extra_store() -> str:
     return f"self.{EXTRA_FIELD} = {EXTRA_FIELD}"
 
 
+def extra_entry(key: str) -> str:
+    return f"self.{EXTRA_FIELD}[{key}]"
+
+
 def known_key(decl: ModelDecl, key: str | None) -> bool:
     return any(f.takes_key(key, decl.config.populate_by_name) for f in decl.fields)
 

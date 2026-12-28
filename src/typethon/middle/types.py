@@ -172,6 +172,7 @@ class ClassRules:
     listed: str = ""
     outside: str = ""
     renumbered: str = ""
+    keeps_tasks: bool = False
 
 
 @dataclass(frozen=True)
@@ -335,6 +336,7 @@ JSON_TWIN = PythonTwin(
     base=True,
 )
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
+SHOWN_AS: dict[Type, str] = {JSONV: "Any", EXCEPTION: "Exception", FILE: "TextIO", BFILE: "BinaryIO"}
 JSON_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
@@ -666,8 +668,8 @@ def shown_name(t: Named) -> str:
         return f"Literal[{', '.join(map(repr, t.values))}]"
     if isinstance(t, NeverT):
         return "NoReturn"
-    if t in (JSONV, EXCEPTION):
-        return "Any" if t == JSONV else "Exception"
+    if t in SHOWN_AS:
+        return SHOWN_AS[t]
     if isinstance(t, ParamT):
         return t.name.partition("$")[0]
     return t.label if isinstance(t, NewT) else t.name

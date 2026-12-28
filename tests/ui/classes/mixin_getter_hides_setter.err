@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `level` has no setter in `Fixed`, so CPython refuses `obj.level = value`, though a base class has one
+  --> mixin_getter_hides_setter.py:20:14
+   |
+20 | class Locked(Fixed, Knob):
+   |              ^^^^^
+   = help: list the base with the setter first, or give both of them one
+
+1 error

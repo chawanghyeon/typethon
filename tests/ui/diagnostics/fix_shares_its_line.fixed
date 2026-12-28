@@ -1,0 +1,43 @@
+from typethon import inout
+from typing import Self
+LOG: list[str] = []
+
+
+class Buffer:
+    def __init__(self) -> None:
+        self.rows: list[str] = []
+
+    def add(self: inout[Self], row: str) -> None:
+        self.rows.append(row)
+
+    def flush(self: inout[Self]) -> str:
+        old, self.rows = self.rows, []; pass
+        return ",".join(old) + f" ({len(self.rows)} left)"
+
+
+def half(n: int) -> float: n_new = float(n); n_new /= 2; return n_new
+
+
+def note(first: str,
+         second: str) -> None: LOG.append(first + second)
+
+
+def last(names: dict[str, str]) -> str:
+    print("last"); return names.get("last").upper()
+
+
+def main() -> None:
+    b = Buffer()
+    b.add("a")
+    b.add("b")
+    print(b.flush(), b.flush())
+    size = 7
+    print(half(size), half(4), size)
+    note("a", "b")
+    note("c", "d")
+    print(LOG)
+    print(last({"last": "z"}))
+
+
+if __name__ == "__main__":
+    main()

@@ -60,6 +60,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/packages/*pkg/*.pyi" = ["ANN401", "F403", "UP036"]
 "src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"tests/run/optionals/compared_with_none.py" = ["E711"]
 "tests/run/modules/library_warnings.py" = ["B028"]
 "tests/run/modules/socket_hosts.py" = ["UP024", "UP041"]
 "src/typethon/libraries/dotenv/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
@@ -85,12 +86,32 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/classes/getattr_of_literal.py" = ["B009", "B010"]
 "tests/run/functions/empty_defaults.py" = ["B006", "UP028"]
 "tests/run/control/expression_statements.py" = ["B015", "B018"]
+"tests/run/modules/import_name_given_again.py" = ["E402", "F811", "I001"]
+"tests/run/projects/import_by_two_paths/main.py" = ["E402", "F811", "I001"]
+"tests/run/projects/import_named_twice/main.py" = ["F811"]
 "tests/run/projects/decided_branches/*.py" = ["ANN001", "ANN201", "F401", "F821", "UP036"]
+"tests/run/strings/format_spec_other_digits.py" = ["F523", "F524"]
+"tests/run/classes/equal_by_identity_first.py" = ["PLW1641"]
+"tests/run/modules/library_deque_remove_compares_once.py" = ["PLW1641"]
+"tests/run/control/assigned_in_assert.py" = ["RUF018"]
+"tests/run/functions/stored_functions_change_fields.py" = ["F841"]
+"tests/run/models/adapter_titles.py" = ["UP042"]
+"tests/run/models/post_init.py" = ["ANN401"]
+"tests/run/models/star_validator_in_child.py" = ["ANN401"]
+"tests/run/modules/http_{headers_without_a_name,negative_read_sizes}.py" = ["ANN401"]
+"tests/run/modules/json_hooks.py" = ["ANN401", "PLW0108"]
+"tests/run/modules/hashing_unknown_names.py" = ["F401"]
+"tests/web/app_from_factory.py" = ["C901"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/strings/percent_mapping.py" = ["UP031"]
+"tests/run/strings/percent_character.py" = ["UP031"]
+"tests/run/strings/template_digits_of_scripts.py" = ["F523", "F524", "UP030", "UP032"]
+"tests/run/strings/percent_keys_and_no_fields.py" = ["F504", "F507", "UP031"]
+"tests/run/strings/percent_values_before_text.py" = ["UP031", "UP032"]
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
 "tests/run/{functions,optionals,models}/{any,before}_*.py" = ["ANN401"]
 "tests/run/strings/format_spec_*.py" = ["UP030", "UP031", "UP032"]
+"tests/run/classes/enum_text_beside_a_type.py" = ["UP030", "UP031", "UP032"]
 "tests/run/classes/special_format.py" = ["UP031", "UP032"]
 "tests/run/modules/library_fractions*.py" = ["UP032", "FURB164"]
 "tests/run/ownership/closing_iterators_first.py" = ["UP028"]
@@ -126,8 +147,48 @@ include = ["tests/packages/awaited/*.py"]
 rules = { invalid-await = "ignore", invalid-context-manager = "ignore" }
 
 [[tool.ty.overrides]]
-include = ["tests/run/classes/dataclass_order_of_a_base.py"]
+include = ["tests/run/classes/dataclass_order_of_a_base.py", "tests/run/classes/plain_subclass_of_dataclass.py"]
 rules = { subclass-of-dataclass-with-order = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/classes/private_names.py"]
+rules = { missing-attribute = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/control/finally_left_inside.py", "tests/run/functions/async_manager_inner_function_by_keyword.py", "tests/run/control/values_end_with_their_statement.py", "tests/run/modules/csv_other_files.py"]
+rules = { deprecated = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/functions/literal_type_vars.py", "tests/run/modules/csv_extras_action.py"]
+rules = { invalid-argument-type = "ignore", unused-type-ignore-comment = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/models/generated_aliases.py", "tests/run/optionals/compared_with_none.py"]
+rules = { unused-type-ignore-comment = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/models/undecorated_override.py"]
+rules = { incompatible-attribute-override = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/modules/configparser_changed_defaults.py"]
+rules = { invalid-assignment = "ignore", missing-attribute = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/modules/hmac_without_digestmod.py"]
+rules = { no-matching-overload = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/modules/import_name_given_again.py"]
+rules = { invalid-argument-type = "ignore", missing-union-attribute = "ignore", not-callable = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/modules/keywords_named_like_parameters.py"]
+rules = { invalid-argument-type = "ignore", parameter-already-assigned = "ignore" }
+
+[[tool.ty.overrides]]
+include = ["tests/run/strings/none_arguments.py"]
+rules = { redundant-condition = "ignore" }
 
 [tool.importlinter]
 root_package = "typethon"
@@ -178,6 +239,7 @@ layers = [
     "python_errors",
     "raised_classes",
     "python_shells",
+    "shell_names",
     "shelves",
     "outside_objects",
     "special_slots",
@@ -193,6 +255,7 @@ layers = [
     "emit_func",
     "unions",
     "python_functions",
+    "python_annotations",
     "python_values",
     "python_visits",
     "callables",
@@ -231,7 +294,10 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.diagnostics"]
 layers = [
+    "printed",
     "errors",
+    "call_tokens",
+    "private_names",
     "codes",
 ]
 
@@ -301,6 +367,7 @@ layers = [
     "library",
     "forms",
     "definitions",
+    "handlers",
 ]
 
 [[tool.importlinter.contracts]]
@@ -366,11 +433,13 @@ layers = [    "library",
     "mounts",
     "rewrite",
     "docs",
-    "options",
-    "routes",
     "security",
     "state",
     "lower",
+    "factory",
+    "serving",
+    "options",
+    "routes",
     "startup",
     "program",
     "classify",
@@ -504,6 +573,7 @@ layers = [    "library",
     "classes",
     "computed",
     "generics",
+    "held_defaults",
     "info",
     "scan",
     "specs",
@@ -547,6 +617,7 @@ layers = [
     "names",
     "crossing",
     "forms",
+    "hooks",
     "calls",
 ]
 
@@ -789,6 +860,7 @@ layers = [
     "library",
     "key_calls",
     "program",
+    "held_classes",
     "bundle",
     "natives",
     "limits",
@@ -813,6 +885,8 @@ layers = [
     "check_bodies",
     "held_values",
     "module_changes",
+    "endings",
+    "load_order",
     "unassigned",
     "borrowck",
     "reaching_loans",
@@ -841,10 +915,10 @@ layers = [
     "sharing",
     "rewrite",
     "chains",
+    "ranges",
     "summaries",
     "lending",
     "drops",
-    "ranges",
     "bounds",
     "dataflow",
     "conflicts",
@@ -862,6 +936,7 @@ layers = [
     "constant_arguments",
     "consteval",
     "project",
+    "repeated_imports",
     "loads",
     "refused",
     "file_names",
@@ -894,7 +969,6 @@ layers = [
     "asyncio",
     "atexit",
     "bytearray",
-    "codecs",
     "collections",
     "collections_abc",
     "configparser",
@@ -954,6 +1028,7 @@ layers = [
     "tomllib",
     "unicodedata",
     "urllib_parse",
+    "codecs",
     "ipaddress",
     "decimal",
     "uuid",
@@ -1240,6 +1315,7 @@ layers = [
     "names",
     "connections",
     "definitions",
+    "options",
     "client",
     "uploads",
     "requests_prelude",
@@ -1298,6 +1374,7 @@ layers = [
     "library",
     "lower",
     "sites",
+    "changes",
     "source",
     "query",
     "tables",
@@ -1501,6 +1578,7 @@ layers = [
     "broken_bodies",
     "collect",
     "instances",
+    "refinements",
     "native_calls",
     "coroutine_values",
     "awaits",
@@ -1519,6 +1597,7 @@ layers = [
     "dispatch",
     "open_fields",
     "any_lending",
+    "none_arguments",
     "places",
     "any_conversions",
     "distinct",
@@ -1529,6 +1608,7 @@ layers = [
     "variables",
     "typed_dict_calls",
     "bare_types",
+    "given_nones",
     "constant_tests",
     "renames",
     "float_starts",
@@ -1573,6 +1653,7 @@ layers = [
     "raised_names",
     "builtin_names",
     "module",
+    "shown_results",
     "generator_types",
     "entry_guard",
     "exception_classes",

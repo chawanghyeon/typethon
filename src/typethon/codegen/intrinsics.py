@@ -25,7 +25,6 @@ from typethon.middle.types import (
     NONE,
     NUMBERS,
     STR,
-    TEXTS,
     BoxFnT,
     DictT,
     FrozenSetT,
@@ -257,8 +256,13 @@ TEXT_OR_BYTES = (
 )
 
 
+def held_or_null(t: Type, arg: str) -> str:
+    return f"({arg}->has ? tt_val_{mangle(t)}({arg}) : NULL)" if isinstance(t, OptT) else arg
+
+
 def by_receiver(template: str, types: list[Type], args: list[str], line: int) -> str:
-    return rendered(template.replace("tt_str_", "tt_bytes_") if types[0] == BYTES else template, types, args, line)
+    given = list(map(held_or_null, types, args))
+    return rendered(template.replace("tt_str_", "tt_bytes_") if types[0] == BYTES else template, types, given, line)
 
 
 def raising_name(t: Type) -> str:
@@ -380,7 +384,7 @@ def translate_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
-    sep = args[1] if len(types) > 1 and types[1] in TEXTS else "NULL"
+    sep = held_or_null(types[1], args[1]) if len(types) > 1 and types[1] != INT else "NULL"
     limit = args[-1] if types[-1] == INT and len(types) > 1 else "-1"
     return f"{text_prefix(types)}{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
 

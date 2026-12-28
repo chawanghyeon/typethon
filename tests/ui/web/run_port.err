@@ -1,7 +1,7 @@
-error[invalid-argument-type]: `port` must be a literal, known at compile time
-  --> run_port.py:15:52
+error[invalid-argument-type]: `os.environ['LEVEL']` must be a literal, known at compile time
+  --> run_port.py:15:43
    |
-15 |     uvicorn.run(app, host=os.environ["HOST"], port=port)
-   |                                                    ^^^^
+15 |     uvicorn.run(app, port=8000, log_level=os.environ["LEVEL"])
+   |                                           ^^^^^^^^^^^^^^^^^^^
 
 1 error

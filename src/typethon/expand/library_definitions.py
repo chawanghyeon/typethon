@@ -4,7 +4,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, span_of
 from typethon.expand.library_imports import collect_imports, redefined
 from typethon.expand.library_source import Source, read
-from typethon.expand.library_uses import Names, Rewriter
+from typethon.expand.library_uses import Names, Rewriter, names_definition
 from typethon.middle.library import QUALIFIER, SIBLINGS, Libraries, Template
 from typethon.syntax.astutil import LOCATED, placed
 from typethon.syntax.names import read_names
@@ -109,8 +109,10 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
     errors.forms.update(names.forms)
     for (module, name), internal in names.internal.items():
         shown = names.display(name)
-        errors.homes[shown] = libraries.imported_from.get((module, shown), module)
-        errors.sources[internal] = f"{errors.homes[shown]}.{shown}"
+        home = libraries.imported_from.get((module, shown), module)
+        errors.sources[internal] = f"{home}.{shown}"
+        if shown not in errors.homes or names_definition(libraries.sources[module], (module, shown)):
+            errors.homes[shown] = home
     errors.library_at = span_of(imports.statements[0][0])
 
 

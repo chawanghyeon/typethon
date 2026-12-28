@@ -1,9 +1,10 @@
 import ast
+import builtins
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.expand.library_imports import Imports, bindings, not_provided
-from typethon.expand.library_source import provided
+from typethon.expand.library_source import provided, read
 from typethon.middle.library import (
     HIDDEN_MARK,
     QUALIFIER,
@@ -19,8 +20,10 @@ from typethon.syntax.calls import visit_arguments
 from typethon.syntax.import_forms import member_path, reads_module
 from typethon.syntax.names import attributes_in, untaken
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.scopes import names_module
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import members
+from typethon.validate.generator_types import yields
 
 
 def identifiers(tree: ast.Module) -> set[str]:
@@ -91,9 +94,14 @@ class Rewriter(Transformer):
 
     def target(self, e: ast.expr) -> Key | None:
         if isinstance(e, ast.Name):
-            return self.imports.names.get(e.id)
+            made = names_module(e) and not hasattr(builtins, e.id)
+            return None if made else self.imports.names.get(e.id)
         module = self.imports.modules.get(member_path(e.value)) if isinstance(e, ast.Attribute) else None
         return (module, e.attr) if isinstance(e, ast.Attribute) and module is not None else None
+
+    def makes_generator(self, key: Key) -> bool:
+        found = read(self.libraries[key[0]], key[0]).defs.get(key[1])
+        return isinstance(found, ast.FunctionDef) and yields(found)
 
     def refused(self, node: ast.expr, text: str) -> ast.expr:
         self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))

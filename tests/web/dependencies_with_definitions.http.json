@@ -1,0 +1,4 @@
+[
+  {"method": "GET", "path": "/both?name=ink&size=3"},
+  {"method": "GET", "path": "/both?name=ink"}
+]

@@ -33,7 +33,7 @@ HAS_PATH = "e->key == TT_PATH_KEY"
 HAS_ERRNO = f"(e->key == TT_ERRNO_KEY || {HAS_PATH})"
 OS_FIELDS = {
     "errno": (INT, HAS_ERRNO, "e->key_int"),
-    "strerror": (STR, HAS_ERRNO, "tt_outside_said(TT_STRERROR(e))"),
+    "strerror": (STR, HAS_ERRNO, "tt_errno_reason(e)"),
     "filename": (STR, HAS_PATH, "tt_copy_str(&e->key_str)"),
 }
 
@@ -81,6 +81,8 @@ def repr_function(prog: Program) -> str:
         "tt_out_text(tt_exception_class_name(e->error)); tt_out_char('('); "
         "if (e->key == TT_GROUP_KEY) { tt_repr_group(e); return; } "
         "if (e->key == TT_STR_KEY) tt_repr_str(&e->key_str); "
+        f"else if {HAS_ERRNO} {{ tt_str why = tt_errno_reason(e); tt_print_int(e->key_int); "
+        'tt_out_text(", "); tt_repr_str(&why); tt_drop_str(&why); } '
         f"else if ({CHAIN_KEYS}) tt_print_str(&e->text); "
         "else if (e->key != TT_NO_ARGS) tt_repr_str(&e->text); tt_out_char(')'); }"
     )
@@ -114,7 +116,7 @@ def os_functions(prog: Program) -> list[str]:
         ct, m = ctype(OptT(t)), mangle(OptT(t))
         out.append(
             f"static {ct} tt_exception_{name}(tt_exception *e, int line) {{ "
-            f"if (!({family})) {{ {missing_attribute(name, ct)} }} "
+            f"if (!({family} || {HAS_ERRNO})) {{ {missing_attribute(name, ct)} }} "
             f"return {held} ? tt_some_{m}({value}) : ({ct}){{0}}; }}"
         )
     return out

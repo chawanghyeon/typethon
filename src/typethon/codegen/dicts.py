@@ -1,4 +1,7 @@
+from collections.abc import Container
+
 from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.comparisons import item_equal
 from typethon.codegen.shown import repr_item
 from typethon.codegen.values import drop, duplicate, live_entry, passed, zero
 from typethon.middle.types import DictT, ListT, OptT, TupleT, Type, dict_fields, immutable, is_copy, or_none, printable
@@ -18,7 +21,7 @@ class DictNames:
         self.drop_value = "" if is_copy(t.value) else drop(t.value, "&v")
 
 
-def index_functions(t: DictT) -> list[str]:
+def index_functions(t: DictT, equal: Container[str]) -> list[str]:
     n = DictNames(t)
     m, ct, k, km, lk, lv, lb = n.m, n.ct, n.k, n.km, n.lk, n.lv, n.lb
     return [
@@ -36,7 +39,7 @@ def index_functions(t: DictT) -> list[str]:
         f"static int64_t tt_probe_{m}({ct} *d, {k} *k) {{ if (!d->nslots) return -1; "
         f"uint64_t mask = (uint64_t)d->nslots - 1; for (uint64_t h = tt_hash_{km}(k) & mask;; h = (h + 1) & mask) "
         f"{{ int64_t e = d->slots[h]; if (e == {EMPTY}) return -1; "
-        f"if (e >= 0 && tt_eq_{km}(&d->keys.data[e], k)) return (int64_t)h; }} }}",
+        f"if (e >= 0 && {item_equal(t.key, equal)}(&d->keys.data[e], k)) return (int64_t)h; }} }}",
         f"static int64_t tt_find_{m}({ct} *d, {k} *k) {{ int64_t h = tt_probe_{m}(d, k); "
         "return h < 0 ? -1 : d->slots[h]; }",
         f"static bool tt_widen_{m}({ct} *d) {{ int64_t n = d->keys.len + 1; "
@@ -185,5 +188,5 @@ def read_functions(t: DictT) -> list[str]:
     return defs
 
 
-def dict_functions(t: DictT) -> list[str]:
-    return [*index_functions(t), *entry_functions(t), *whole_functions(t), *read_functions(t)]
+def dict_functions(t: DictT, equal: Container[str] = ()) -> list[str]:
+    return [*index_functions(t, equal), *entry_functions(t), *whole_functions(t), *read_functions(t)]

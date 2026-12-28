@@ -1,0 +1,22 @@
+error[implicit-truthiness]: typethon does not test whether Level | None is true
+  --> enum_member_that_is_false.py:16:8
+   |
+16 |     if level:
+   |        ^^^^^
+   = help: compare it with what is false: `level not in (None, Level.OFF)` (safe fix)
+
+error[implicit-truthiness]: typethon does not test whether Level is true
+  --> enum_member_that_is_false.py:22:26
+   |
+22 |     return not (loud and level)
+   |                          ^^^^^
+   = help: compare it with what is false: `level != Level.OFF` (safe fix)
+
+error[implicit-truthiness]: typethon does not test whether Tag is true
+  --> enum_member_that_is_false.py:26:41
+   |
+26 |     return [tag.name for tag in tags if tag]
+   |                                         ^^^
+   = help: compare it with what is false: `tag != Tag.NONE` (safe fix)
+
+3 errors

@@ -1,0 +1,7 @@
+error[invalid-return-type]: `shown` can reach its end without returning a value
+ --> fix_would_not_parse.py:1:1
+  |
+1 | def shown(first: int,
+  | ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

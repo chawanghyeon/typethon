@@ -1,8 +1,8 @@
-error[invalid-call]: `hero` is changed but never given to `session.add`
-  --> sqlmodel_unadded.py:13:9
+error[invalid-call]: `hero` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_unadded.py:15:9
    |
-13 |         hero.name = "Spider-Man"
+15 |         hero.name = "Spider-Man"
    |         ^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: call `session.add(hero)` for each object you change: typethon writes only what is added
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
 
 1 error

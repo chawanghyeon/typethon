@@ -910,6 +910,12 @@ static void tt_lend(void *value, void (*drop)(void *)) {
     tt_lents = held;
 }
 
+static void *tt_lent_copy(const void *value, size_t size) {
+    void *copy = memcpy(tt_alloc(size), value, size);
+    tt_lend(copy, tt_free);
+    return copy;
+}
+
 static void tt_lent_back(const tt_lent *oldest) {
     while (tt_lents != oldest) {
         tt_lent *held = tt_lents;

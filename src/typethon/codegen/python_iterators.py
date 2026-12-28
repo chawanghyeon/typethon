@@ -16,6 +16,10 @@ def resting(given: str) -> str:
     return given.replace("tt_py_give", "tt_py_rest", 1)
 
 
+def lapsing(given: str) -> str:
+    return given.replace("tt_py_give", "tt_py_lapse_uses", 1)
+
+
 def within(steps: list[str], whole: bool) -> list[str]:
     if not whole:
         return steps
@@ -48,9 +52,13 @@ def stepped(m: str) -> str:
 def shut(made: IterT) -> str:
     return (
         f"if (w->g.state > 0) {{ tt_close_begin(); {resume_function(made)}(&w->g, true); "
-        f"tt_generator_exit_end(TT_EXIT_IGNORED); }} else tt_drop_{mangle(made)}(&w->g); "
+        f"tt_generator_exit_end(TT_EXIT_IGNORED); }} tt_drop_{mangle(made)}(&w->g); "
         "if (tt_unwinding) tt_py_raise(); "
     )
+
+
+def unstarted(made: IterT) -> str:
+    return f"if (w->g.state == 0) {{ w->running = true; tt_drop_{mangle(made)}(&w->g); }} "
 
 
 def sent(m: str) -> str:
@@ -67,7 +75,7 @@ def thrown(made: IterT, m: str) -> str:
         f"{walked_object(m)} PyObject *value = tt_py_error_given(given, n); if (!value) return NULL; "
         "if (!tt_py_resting(w->running)) { Py_DECREF(value); return NULL; } "
         "if (!w->owner) { tt_py_again(value); Py_DECREF(value); return NULL; } "
-        f"bool begun = w->g.state != 0; if (!begun) {{ w->running = true; tt_drop_{mangle(made)}(&w->g); }} "
+        f"bool begun = w->g.state != 0; {unstarted(made)}"
         f"tt_py_throw_in(value, begun); return tt_py_ended(tt_py_resumed_{m}(w, 2)); }}"
     )
 
@@ -77,9 +85,8 @@ def closing(made: IterT, m: str) -> list[str]:
         sent(m),
         thrown(made, m),
         f"static PyObject *tt_py_close_{m}(PyObject *self, PyObject *unused) {{ (void)unused; {walked_object(m)} "
-        f"if (!tt_py_resting(w->running)) return NULL; if (!w->owner) return Py_NewRef(Py_None); w->running = true; "
-        f"{shut(made)}w->running = false; tt_py_held held = tt_py_hold(); tt_py_walked_{m}(w); tt_py_unhold(held); "
-        "return PyErr_Occurred() ? NULL : Py_NewRef(Py_None); }",
+        "if (!tt_py_resting(w->running)) return NULL; if (!w->owner) return Py_NewRef(Py_None); "
+        f"{unstarted(made)}tt_close_begin(); return tt_py_shut(tt_py_resumed_{m}(w, 2)); }}",
         f"static PyMethodDef tt_py_walk_methods_{m}[] = "
         f'{{{{"close", tt_py_close_{m}, METH_NOARGS, NULL}}, {{"send", tt_py_send_{m}, METH_O, NULL}}, '
         f'{{"throw", (PyCFunction)(void (*)(void))tt_py_throw_{m}, METH_FASTCALL, NULL}}, {{NULL, NULL, 0, NULL}}}};',
@@ -157,10 +164,10 @@ class Kept:
 
     def released(self) -> str:
         if self.held:
-            return f"tt_py_release({self.place}); Py_CLEAR({self.place});"
+            return f"tt_py_lapse({self.place}); Py_CLEAR({self.place});"
         if isinstance(self.param.type, FnT):
             return f"Py_CLEAR({self.place}.origin);"
-        watch = f" tt_py_unwatch(w->w{self.number});" if self.watched else ""
+        watch = f" tt_py_loosen(w->w{self.number}, tt_py_lapse); Py_CLEAR(w->w{self.number});" if self.watched else ""
         return dropped([(self.param.type, f"&{self.place}")]) + watch
 
     def seen(self, visits: Visits) -> str:
@@ -199,14 +206,13 @@ class Walker:
         kept = [k for k in self.given if k.held or k.ref]
         fields, freed = (" ".join(texts) for texts in ([k.declared() for k in kept], [k.released() for k in kept]))
         walk, seen = f"tt_py_walk_{m}", " ".join([*(k.seen(visits) for k in kept), visits.see(made, "&w->g")]).strip()
+        unread = "".join(k.unread(self.func.qualified) for k in kept if k.watched)
         lines = [
             f"typedef struct {{ tt_py_object head; bool owner, running; {fields} {ctype(made)} g; }} {walk};",
             f"static PyTypeObject *tt_py_walker_{m};",
             f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; w->owner = false; "
-            f"{returned} {freed} }}",
-            *within(
-                generator_steps(made, m, seen, "".join(k.unread(self.func.name) for k in kept if k.watched)), self.whole
-            ),
+            f"{lapsing(returned)} {freed} }}",
+            *within(generator_steps(made, m, seen, unread), self.whole),
         ]
         return "\n".join(lines) + "\n"
 
@@ -218,10 +224,10 @@ class Walker:
             "w->owner = true; w->running = false;",
             *(k.stored() for k in self.given if k.held or k.ref),
             f"w->g = {m}({', '.join(k.passed() for k in self.given)});",
-            f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
             *(f"tt_py_rested({k.place});" for k in self.given if k.held),
             *(f"tt_py_loosen(w->w{k.number}, tt_py_rested);" for k in self.given if k.watched),
             resting(returned),
+            f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
             "return tt_py_made(&w->head);",
         ]
 

@@ -60,9 +60,11 @@ static bool tt_py_borrow(tt_py_object *o, bool exclusive) {
 
 static void tt_py_rested(tt_py_object *o) { tt_mark_end(TT_HOLDS, &o->borrows); }
 
+static void tt_py_lapse(tt_py_object *o) { tt_py_unclaim(&o->borrows); }
+
 static void tt_py_release(tt_py_object *o) {
     tt_py_rested(o);
-    tt_py_unclaim(&o->borrows);
+    tt_py_lapse(o);
 }
 
 typedef struct {
@@ -88,9 +90,13 @@ static void tt_py_rest(const tt_py_use *uses, int n) {
     }
 }
 
+static void tt_py_lapse_uses(const tt_py_use *uses, int n) {
+    while (n-- > 0) tt_py_unclaim(uses[n].borrows);
+}
+
 static void tt_py_give(const tt_py_use *uses, int n) {
     tt_py_rest(uses, n);
-    while (n-- > 0) tt_py_unclaim(uses[n].borrows);
+    tt_py_lapse_uses(uses, n);
 }
 
 static bool tt_py_take(const tt_py_use *uses, int n) {
@@ -195,8 +201,9 @@ static bool tt_py_watch(PyObject *held, PyObject *o, bool deep) {
     bool ok = pair && PyList_Append(held, pair) == 0;
     Py_XDECREF(pair);
     if (ours && !ok) tt_py_release((tt_py_object *)o);
-    if (ok && deep && holds) {
-        ok = Py_EnterRecursiveCall(" while reading an argument") == 0;
+    bool within = ok && deep && holds;
+    if (within) ok = Py_EnterRecursiveCall(" while reading an argument") == 0;
+    if (within && ok) {
         for (Py_ssize_t i = 0; ok && i < PyTuple_GET_SIZE(items); i++)
             ok = tt_py_watch(held, PyTuple_GET_ITEM(items, i), true);
         Py_LeaveRecursiveCall();
@@ -260,7 +267,34 @@ static bool tt_py_left_alone(PyObject *callee, PyObject *held) {
     return same;
 }
 
+static struct {
+    PyObject *self, *args, *kw;
+} tt_py_started;
+
+static void tt_py_forget_started(void) {
+    PyObject *args = tt_py_started.args, *kw = tt_py_started.kw;
+    tt_py_started.self = tt_py_started.args = tt_py_started.kw = NULL;
+    if (args) tt_py_let_go(args);
+    if (kw) tt_py_let_go(kw);
+}
+
+static PyObject *tt_py_start_with(PyObject *self, PyObject *args, PyObject *kw) {
+    tt_py_forget_started();
+    if (!self) return NULL;
+    tt_py_started.self = self;
+    tt_py_started.args = Py_NewRef(args);
+    tt_py_started.kw = Py_XNewRef(kw);
+    return self;
+}
+
+static bool tt_py_starts(PyObject *self, PyObject *args, PyObject *kw) {
+    if (tt_py_started.self != self || tt_py_started.args != args || tt_py_started.kw != kw) return false;
+    tt_py_forget_started();
+    return true;
+}
+
 static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
+    if (tt_py_started.self) tt_py_forget_started();
     bool collected = PyType_IS_GC(type);
     tt_py_object *o = collected ? PyObject_GC_New(tt_py_object, type) : (tt_py_object *)PyObject_Malloc(size);
     if (!o) return (tt_py_object *)PyErr_NoMemory();
@@ -278,14 +312,31 @@ static PyObject *tt_py_made(tt_py_object *o) {
 #define TT_PY_SEEN_DEEP 1000
 
 typedef struct tt_py_seer tt_py_seer;
+
+typedef struct {
+    int (*see)(void *at, tt_py_seer *s);
+    void *at;
+} tt_py_later;
+
 struct tt_py_seer {
     int (*at)(tt_py_seer *s, void **place, bool needed);
     visitproc visit;
     void *arg;
     int depth;
+    tt_py_later *later;
+    int64_t len, cap;
 };
 
-static bool tt_py_deeper(tt_py_seer *s) { return s->depth < TT_PY_SEEN_DEEP && ++s->depth; }
+static bool tt_py_deeper(tt_py_seer *s, int (*see)(void *at, tt_py_seer *s), void *at) {
+    if (s->depth < TT_PY_SEEN_DEEP) return ++s->depth;
+    if (s->len == s->cap) {
+        s->cap = s->cap ? s->cap * 2 : 16;
+        s->later = realloc(s->later, (size_t)s->cap * sizeof *s->later);
+        if (!s->later) tt_out_of_memory();
+    }
+    s->later[s->len++] = (tt_py_later){see, at};
+    return false;
+}
 
 static int tt_py_see_object(PyObject *o, tt_py_seer *s) { return o ? s->visit(o, s->arg) : 0; }
 
@@ -303,8 +354,9 @@ static int tt_py_empty_place(tt_py_seer *s, void **place, bool needed) {
     return 0;
 }
 
-static int tt_py_see_exception(tt_exception *e, tt_py_seer *s) {
-    if (!tt_py_deeper(s)) return 0;
+static int tt_py_see_exception(void *at, tt_py_seer *s) {
+    tt_exception *e = at;
+    if (!tt_py_deeper(s, tt_py_see_exception, e)) return 0;
     if (s->at(s, &e->outside, false) || s->at(s, &e->given, false)) return 1;
     int64_t twice = e->cause == e->context;
     if (e->cause && e->cause->shares == twice && tt_py_see_exception(e->cause, s)) return 1;
@@ -315,18 +367,28 @@ static int tt_py_see_exception(tt_exception *e, tt_py_seer *s) {
     return 0;
 }
 
+static int tt_py_see_all(PyObject *self, tt_py_seer s, int (*reach)(PyObject *, tt_py_seer *)) {
+    int stopped = reach(self, &s);
+    while (!stopped && s.len) {
+        tt_py_later next = s.later[--s.len];
+        s.depth = 0;
+        stopped = next.see(next.at, &s);
+    }
+    free(s.later);
+    return stopped;
+}
+
 static int tt_py_traversed(PyObject *self, visitproc visit, void *arg, int (*reach)(PyObject *, tt_py_seer *)) {
     Py_VISIT(Py_TYPE(self));
-    tt_py_seer s = {tt_py_see_place, visit, arg, 0};
-    return ((tt_py_object *)self)->borrows < 0 ? 0 : reach(self, &s);
+    if (((tt_py_object *)self)->borrows < 0) return 0;
+    return tt_py_see_all(self, (tt_py_seer){.at = tt_py_see_place, .visit = visit, .arg = arg}, reach);
 }
 
 static int tt_py_cleared(PyObject *self, int (*reach)(PyObject *, tt_py_seer *)) {
     tt_py_object *o = (tt_py_object *)self;
     if (o->borrows) return 0;
-    tt_py_seer s = {tt_py_empty_place, NULL, NULL, 0};
     o->borrows = -1;
-    reach(self, &s);
+    tt_py_see_all(self, (tt_py_seer){.at = tt_py_empty_place}, reach);
     o->borrows = 0;
     return 0;
 }
@@ -406,6 +468,22 @@ static PyObject *tt_py_returned(PyObject *last) {
     }
     Py_XDECREF(last);
     return NULL;
+}
+
+static PyObject *tt_py_shut(PyObject *made) {
+    if (made) {
+        Py_DECREF(made);
+        PyErr_SetString(PyExc_RuntimeError, TT_EXIT_IGNORED);
+        return NULL;
+    }
+    if (!PyErr_Occurred()) return Py_NewRef(Py_None);
+    bool returned = PyErr_ExceptionMatches(PyExc_StopIteration);
+    if (!returned && !PyErr_ExceptionMatches(PyExc_GeneratorExit)) return NULL;
+    PyObject *raised = tt_py_fetched();
+    bool given = returned && PY_VERSION_HEX >= 0x030D0000;
+    PyObject *value = given ? PyObject_GetAttrString(raised, "value") : Py_NewRef(Py_None);
+    Py_DECREF(raised);
+    return value;
 }
 
 static void tt_py_free(PyObject *o) {
@@ -605,6 +683,65 @@ static PyObject *tt_py_uncopied(PyObject *self) {
     return NULL;
 }
 
+typedef struct {
+    PyObject_HEAD
+    PyObject *field, *given;
+} tt_py_default;
+
+static PyObject *tt_py_default_get(PyObject *self, PyObject *o, PyObject *type) {
+    tt_py_default *d = (tt_py_default *)self;
+    if (o) return Py_TYPE(d->field)->tp_descr_get(d->field, o, type);
+    if (d->given) return Py_NewRef(d->given);
+    return PyErr_Format(PyExc_AttributeError, "type object '%.100s' has no attribute '%U'",
+                        ((PyTypeObject *)type)->tp_name, PyDescr_NAME(d->field));
+}
+
+static int tt_py_default_set(PyObject *self, PyObject *o, PyObject *value) {
+    PyObject *field = ((tt_py_default *)self)->field;
+    return Py_TYPE(field)->tp_descr_set(field, o, value);
+}
+
+static void tt_py_default_free(PyObject *self) {
+    PyTypeObject *kind = Py_TYPE(self);
+    Py_DECREF(((tt_py_default *)self)->field);
+    Py_XDECREF(((tt_py_default *)self)->given);
+    PyObject_Free(self);
+    Py_DECREF(kind);
+}
+
+static bool tt_py_put_default(PyObject *type, PyObject *name, PyObject *given) {
+    static PyObject *kind;
+    static PyType_Slot slots[] = {{Py_tp_descr_get, (void *)tt_py_default_get},
+                                  {Py_tp_descr_set, (void *)tt_py_default_set},
+                                  {Py_tp_dealloc, (void *)tt_py_default_free},
+                                  {0, NULL}};
+    static PyType_Spec spec = {"typethon.field", sizeof(tt_py_default), 0,
+                               Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION, slots};
+    PyObject *field = PyDict_GetItemWithError(((PyTypeObject *)type)->tp_dict, name);
+    if (!field) return !PyErr_Occurred();
+    if (!kind) kind = PyType_FromSpec(&spec);
+    tt_py_default *d = kind ? PyObject_New(tt_py_default, (PyTypeObject *)kind) : NULL;
+    if (!d) return false;
+    d->field = Py_NewRef(field);
+    d->given = Py_XNewRef(given);
+    bool ok = PyObject_SetAttr(type, name, (PyObject *)d) == 0;
+    Py_DECREF(d);
+    return ok;
+}
+
+static bool tt_py_put_defaults(PyObject *from, PyObject *type) {
+    PyObject *fields = PyObject_GetAttrString(from, "__dataclass_fields__");
+    tt_py_walk w = fields ? tt_py_walk_of(fields) : (tt_py_walk){.failed = true};
+    bool ok = fields != NULL;
+    while (ok && tt_py_next_pair(&w)) {
+        PyObject *given = PyDict_GetItemWithError(((PyTypeObject *)from)->tp_dict, w.key);
+        ok = !PyErr_Occurred() && tt_py_put_default(type, w.key, given);
+    }
+    tt_py_walk_stop(&w);
+    Py_XDECREF(fields);
+    return ok;
+}
+
 static const char *const tt_py_described[] = {"__dataclass_fields__", "__dataclass_params__", "__match_args__",
                                               "__annotations__",      "__doc__",              "__replace__"};
 
@@ -619,7 +756,7 @@ static bool tt_py_copy_description(PyObject *from, PyObject *type) {
         Py_XDECREF(v);
         if (bad) return false;
     }
-    return true;
+    return tt_py_put_defaults(from, type);
 }
 
 static void tt_py_unregister(PyObject *modules, PyObject *name) {
@@ -628,9 +765,26 @@ static void tt_py_unregister(PyObject *modules, PyObject *name) {
     tt_py_unhold(raised);
 }
 
-static bool tt_py_globals(PyObject *globals, PyObject *name) {
-    return globals && name && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
-           PyDict_SetItemString(globals, "__name__", name) == 0;
+typedef struct {
+    const char *name;
+    PyObject *held;
+} tt_py_known;
+
+static bool tt_py_globals(PyObject *globals, PyObject *name, const tt_py_known *known) {
+    bool ok = globals && name && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
+              PyDict_SetItemString(globals, "__name__", name) == 0;
+    for (; ok && known && known->name; known++) ok = PyDict_SetItemString(globals, known->name, known->held) == 0;
+    return ok;
+}
+
+static bool tt_py_put_names(PyObject *m, const char *source) {
+    PyObject *read = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
+    bool ok = tt_py_globals(read, name, NULL) && (done = PyRun_String(source, Py_file_input, read, read));
+    ok = ok && PyDict_DelItemString(read, "__builtins__") == 0 && PyDict_Merge(PyModule_GetDict(m), read, 0) == 0;
+    Py_XDECREF(done);
+    Py_XDECREF(name);
+    Py_XDECREF(read);
+    return ok;
 }
 
 static PyObject *tt_py_record(PyObject *cls, PyObject *items) {
@@ -645,10 +799,10 @@ static PyObject *tt_py_read(PyObject *cls, tt_str text) {
     return made;
 }
 
-static bool tt_py_records(PyObject *m, const char *source, const char *const *names, PyObject **out[],
-                          const int *public, size_t n) {
+static bool tt_py_records(PyObject *m, const tt_py_known *known, const char *source, const char *const *names,
+                          PyObject **out[], const int *public, size_t n) {
     PyObject *globals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
-    bool ok = tt_py_globals(globals, name) && (done = PyRun_String(source, Py_file_input, globals, globals));
+    bool ok = tt_py_globals(globals, name, known) && (done = PyRun_String(source, Py_file_input, globals, globals));
     for (size_t k = 0; ok && k < n; k++) {
         PyObject *cls = PyDict_GetItemString(globals, names[k]);
         ok = cls && ((public && !public[k]) || PyModule_AddObjectRef(m, names[k], cls) == 0);
@@ -674,11 +828,10 @@ static bool tt_py_class_constants(PyObject *type, const char *source) {
     return ok;
 }
 
-static bool tt_py_describe(PyObject *m, const char *source, PyTypeObject *const *types, size_t n) {
+static bool tt_py_describe(PyObject *m, const tt_py_known *known, const char *source, PyTypeObject *const *types,
+                           size_t n) {
     PyObject *globals = PyDict_New(), *locals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;
-    bool ok = locals && tt_py_globals(globals, name);
-    for (size_t k = 0; ok && k < n; k++)
-        ok = PyDict_SetItemString(globals, types[k]->tp_name, (PyObject *)types[k]) == 0;
+    bool ok = locals && tt_py_globals(globals, name, known);
     PyObject *modules = PyImport_GetModuleDict();
     int present = ok ? PyDict_Contains(modules, name) : -1;
     ok = present == 1 || (present == 0 && PyDict_SetItem(modules, name, m) == 0);

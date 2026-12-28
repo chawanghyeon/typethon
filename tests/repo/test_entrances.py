@@ -262,6 +262,11 @@ def test_a_text_reaches_c_only_past_the_check_for_a_nul() -> None:
     assert copied == {"tt_known_cstr", "tt_time_format"}, "use `tt_text_cstr`, `tt_path_cstr` or `tt_host_cstr`"
 
 
+def test_a_float_is_read_with_a_point_in_every_locale() -> None:
+    reading = {name for name, f in runtime_functions().items() for called, _ in calls(f.body) if called == "strtod"}
+    assert reading == {"tt_text_float"}, "`strtod` takes the decimal point of the locale: use `tt_text_float`"
+
+
 def bounded(f: Function, size: str) -> bool:
     if re.fullmatch(r"sizeof .*|\d+|[A-Z_]+|tt_io_most\(.*\)", size):
         return True

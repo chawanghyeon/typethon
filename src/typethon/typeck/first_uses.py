@@ -3,10 +3,11 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import CompileError
+from typethon.diagnostics.errors import CompileError, Span
 from typethon.middle.function_names import INIT
 from typethon.middle.types import (
     JSONV,
+    NONE,
     STR,
     DictT,
     ListT,
@@ -247,10 +248,15 @@ def field_place(cx: FnCtxt, field: tuple[str, str]) -> Place:
     return lambda e: isinstance(e, ast.Attribute) and e.attr == field[1] and field_named(cx, e) == field
 
 
+def is_told(cx: FnCtxt, where: Span) -> bool:
+    given = cx.passed_types.get(where, [])
+    return any(t != NONE for t in given) if where in cx.started else bool(given)
+
+
 def learn_field(cx: FnCtxt, e: ast.Attribute) -> None:
     field = field_named(cx, e)
     where = None if field is None else field_start(cx, *field)
-    if field is None or where is None or where in cx.passed_types:
+    if field is None or where is None or is_told(cx, where):
         return
     t = ahead(cx, field_place(cx, field), cx.started.get(where))
     if t is not None:

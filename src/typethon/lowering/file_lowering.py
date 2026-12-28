@@ -1,16 +1,30 @@
 import ast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import STREAM_CALL, starred
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
-from typethon.syntax.new_nodes import called, called_method, joined_text, loaded, store_name, written_to
+from typethon.syntax.new_nodes import (
+    assigning,
+    called,
+    called_method,
+    deleting,
+    joined_text,
+    loaded,
+    store_name,
+    written_to,
+)
+from typethon.syntax.scopes import global_names
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
+PRINTED = {**STREAMS, "print": 7}
+TO_STDOUT = ("$stdout",)
 PRINT_KEYWORDS = ("sep", "end", "file", "flush")
 READ_AGAIN = (ast.Name, ast.Attribute, ast.Constant, ast.UnaryOp, ast.BoolOp, ast.Compare)
 READ_PARTS = (*READ_AGAIN, ast.expr_context, ast.boolop, ast.cmpop, ast.unaryop)
@@ -95,10 +109,32 @@ def read_after(e: ast.expr, name: str) -> ast.expr:
     return copied(e)
 
 
+@dataclass(frozen=True)
+class Writers:
+    reads: Reads
+    rebinds: Callable[[ast.expr], bool]
+    shown: Container[str]
+
+    def reads_late(self, item: ast.expr, receiver: ast.expr, given: Container[str]) -> bool:
+        path = dotted_name(item)
+        if path is None or path.partition(".")[0] in given:
+            return False
+        if self.rebinds(item) or not self.reads.settled(item):
+            return False
+        return isinstance(item, ast.Name) or self.reads.settled(receiver)
+
+    def makes_shown(self, item: ast.expr) -> bool:
+        return isinstance(item, ast.Call) and named(item.func, self.shown)
+
+
 class FileLowering(Transformer):
-    def __init__(self, sys_imported: bool, fresh: Callable[[], str]) -> None:
+    def __init__(
+        self, sys_imported: bool, own_writers: Writers | None, fresh: Callable[[], str], changing: set[str]
+    ) -> None:
         self.sys_imported = sys_imported
+        self.own_writers = own_writers
         self.fresh = fresh
+        self.changing = changing
         self.used: list[set[str]] = []
         self.files: list[set[str]] = []
 
@@ -108,13 +144,13 @@ class FileLowering(Transformer):
         self.generic_visit(node)
         used = self.used.pop()
         self.files.pop()
-        made = [self.stream(node, name) for name in STREAMS if name in used]
+        made = [self.stream(node, name) for name in PRINTED if name in used]
         node.body = [*made, *node.body]
         return node
 
     def stream(self, at: ast.AST, name: str) -> ast.stmt:
         call = placed(
-            ast.Call(func=loaded(STREAM_CALL, at), args=[placed(ast.Constant(STREAMS[name]), at)], keywords=[]), at
+            ast.Call(func=loaded(STREAM_CALL, at), args=[placed(ast.Constant(PRINTED[name]), at)], keywords=[]), at
         )
         return placed(ast.Assign([store_name(hidden_stream(name), at)], call), at)
 
@@ -149,8 +185,9 @@ class FileLowering(Transformer):
         self.generic_visit(node)
         call = node.value
         if isinstance(call, ast.Call) and named(call.func, ("print",)):
+            call.keywords = [kw for kw in call.keywords if kw.arg != "file" or not named(kw.value, TO_STDOUT)]
             flushed = self.flushed(call)
-            return [self.printed(node, call), *flushed]
+            return [*self.printed(node, call), *flushed]
         if isinstance(call, ast.YieldFrom) and self.is_file(call.value):
             return self.yielded_lines(node, call)
         if not isinstance(call, ast.Call):
@@ -171,17 +208,17 @@ class FileLowering(Transformer):
         if "file" in given:
             receiver = read_after(given["file"], "file")
         else:
-            self.used[-1].add("stdout")
-            receiver = loaded(hidden_stream("stdout"), call)
+            self.used[-1].add("print")
+            receiver = loaded(hidden_stream("print"), call)
         flush = method_call(receiver, "flush", [], call)
         if isinstance(flag, ast.Constant):
             return [flush]
         return [placed(ast.If(read_after(flag, "flush"), [flush], []), flag)]
 
-    def printed(self, node: ast.Expr, call: ast.Call) -> ast.stmt:
+    def printed(self, node: ast.Expr, call: ast.Call) -> list[ast.stmt]:
         given = {kw.arg: kw.value for kw in call.keywords}
         if "file" not in given:
-            return node
+            return [node]
         if len(given) != len(call.keywords) or any(k not in PRINT_KEYWORDS for k in given):
             raise error_at(call, Code.INVALID_ARGUMENTS, PRINT_SHAPE)
         if starred(call.args):
@@ -191,8 +228,43 @@ class FileLowering(Transformer):
         for k, value in enumerate(call.args):
             shown = "None" if is_none(value) else value
             parts += [sep, shown] if k else [shown]
+        file = given["file"]
+        if self.own_writers is not None and not self.is_file(file) and not opens_file(file):
+            return self.written_apart(node, file, [*parts, end], self.own_writers)
         text = joined_text([*parts, end], node)
-        return placed(ast.Expr(written_to(given["file"], text, node)), node)
+        return [placed(ast.Expr(written_to(file, text, node)), node)]
+
+    def written_apart(
+        self, node: ast.Expr, receiver: ast.expr, parts: list[str | ast.expr], writers: Writers
+    ) -> list[ast.stmt]:
+        shown: list[ast.stmt] = []
+        ended: list[ast.stmt] = []
+        texts = [joined_text([part], node) for part in parts]
+        given = self.changing | {n.target.id for n in walk(node) if isinstance(n, ast.NamedExpr)}
+        for k, part in enumerate(parts):
+            if isinstance(part, str | ast.Constant) or writers.reads_late(part, receiver, given):
+                continue
+            name = f"$p{self.fresh()}"
+            kept = loaded(name, node)
+            if writers.makes_shown(part):
+                shown.append(assigning(name, part, node))
+                texts[k] = joined_text([kept], node)
+                ended.append(deleting(name, node))
+            else:
+                shown.append(assigning(name, texts[k], node))
+                texts[k] = kept
+        return [*shown, *self.each_written(node, receiver, texts, writers.reads), *ended]
+
+    def each_written(self, node: ast.Expr, receiver: ast.expr, texts: list[ast.expr], reads: Reads) -> list[ast.stmt]:
+        if isinstance(receiver, ast.IfExp):
+            body, other = (self.each_written(node, e, texts, reads) for e in (receiver.body, receiver.orelse))
+            return [placed(ast.If(receiver.test, body, other), node)]
+        if reads.settled(receiver):
+            return [write_call(copied(receiver), copied(text), node) for text in texts]
+        name = f"$p{self.fresh()}"
+        ended = [deleting(name, node)] if isinstance(receiver, ast.Call) else []
+        writes = [write_call(loaded(name, node), copied(text), node) for text in texts]
+        return [assigning(name, receiver, node), *writes, *ended]
 
     def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> list[ast.stmt]:
         if len(call.args) != 1 or call.keywords:
@@ -229,5 +301,7 @@ class FileLowering(Transformer):
         return placed(ast.While(test=placed(ast.Constant(True), node), body=body, orelse=[]), node)
 
 
-def lower_files(func: ast.FunctionDef, sys_imported: bool, fresh: Callable[[], str]) -> None:
-    FileLowering(sys_imported, fresh).visit(func)
+def lower_files(
+    func: ast.FunctionDef, sys_imported: bool, own_writers: Writers | None, fresh: Callable[[], str]
+) -> None:
+    FileLowering(sys_imported, own_writers, fresh, global_names(walk(func), ast.Nonlocal)).visit(func)

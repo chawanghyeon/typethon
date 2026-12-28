@@ -17,13 +17,14 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
+from typethon.diagnostics.private_names import private_name
 from typethon.middle.contracts import DESCRIBE, around, missing_param, type_advice
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.program import ClassTools, Enumeration
 from typethon.middle.special import SPECIAL, UPDATING, Special
 from typethon.middle.types import GROUPS, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
-from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
+from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text, write_as
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.loose_types import loose_annotation
@@ -72,6 +73,8 @@ def changes_self(method: ast.FunctionDef) -> None:
     receiver = method.args.args[0] if method.args.args else None
     if receiver is not None and receiver.annotation is None:
         parts = [loaded(name, receiver) for name in ("inout", "Self")]
+        for part in parts:
+            write_as(part, loaded(receiver.arg, receiver))
         receiver.annotation = placed(ast.Subscript(parts[0], parts[1], ast.Load()), receiver)
 
 
@@ -465,7 +468,7 @@ def refuse_misspelt_initializer(node: ast.ClassDef, protocol: bool) -> None:
             )
 
 
-def validate_class(node: ast.ClassDef, protocol: bool, params: tuple[str, ...]) -> None:
+def validate_class(node: ast.ClassDef, protocol: bool, params: tuple[str, ...], slots_read: bool) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
     if not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has base classes, as in `class Square(Shape):`")
@@ -496,7 +499,7 @@ def validate_class(node: ast.ClassDef, protocol: bool, params: tuple[str, ...]) 
             Code.INVALID_CLASS_DEFINITION,
             "a class with fields needs `@dataclass` or an `__init__` method, either of which fills them",
         )
-    validate_class_body(node, init, params)
+    validate_class_body(node, init, params, slots_read)
 
 
 def slots_item(item: ast.stmt) -> ast.Assign | None:
@@ -534,9 +537,16 @@ def set_through_receiver(method: ast.FunctionDef) -> set[str]:
 SLOTS_KNOWN = "remove it: an object of typethon has only the fields its class sets"
 
 
-def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
+def slots_fix(node: ast.ClassDef, item: ast.Assign, slots_read: bool) -> Fix:
+    if slots_read:
+        return help_only("write the names where `__slots__` is read, and then take it out")
+    gone = deleted_lines(item) if len(node.body) > 1 else replaced(item, "pass")
+    return Fix(SLOTS_KNOWN, Applicability.SAFE, (gone,))
+
+
+def validate_slots(node: ast.ClassDef, item: ast.Assign, slots_read: bool) -> None:
     parts = item.value.elts if isinstance(item.value, ast.Tuple | ast.List) else [item.value]
-    names = {string_literal(p) for p in parts}
+    names = {None if (text := string_literal(p)) is None else private_name(text, node.name) for p in parts}
     if None in names:
         raise error_at(
             item,
@@ -548,7 +558,7 @@ def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
             item,
             Code.INVALID_CLASS_DEFINITION,
             "`__slots__` in a class with a base class is not supported yet",
-            Fix(SLOTS_KNOWN, Applicability.SAFE, (deleted_lines(item),)),
+            slots_fix(node, item, slots_read),
         )
     stored = field_names(node)
     for method in methods_of([node]):
@@ -570,12 +580,12 @@ def field_without_final(ann: ast.expr) -> Fix | None:
     return Fix(f"write `{text}` for a field that `__init__` sets", Applicability.UNSAFE, (replaced(ann, text),))
 
 
-def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDef | None) -> None:
+def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDef | None, slots_read: bool) -> None:
     if isinstance(item, ast.Pass):
         return
     slots = slots_item(item)
     if slots is not None:
-        validate_slots(node, slots)
+        validate_slots(node, slots, slots_read)
         return
     if isinstance(item, ast.FunctionDef):
         validate_method(item, len(node.body) == 1)
@@ -612,13 +622,15 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
     field_info(item)
 
 
-def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None, params: tuple[str, ...] = ()) -> None:
+def validate_class_body(
+    node: ast.ClassDef, init: ast.FunctionDef | None, params: tuple[str, ...] = (), slots_read: bool = False
+) -> None:
     failed: list[CompileError] = []
     for item in node.body:
         try:
             if isinstance(item, ast.FunctionDef):
                 compare_own_class(node.name, params, item)
-            validate_class_item(node, item, init)
+            validate_class_item(node, item, init, slots_read)
         except CompileError as e:
             failed.append(e)
     if failed:

@@ -15,14 +15,15 @@ from typethon.diagnostics.errors import (
     span_of,
     within,
 )
+from typethon.middle.contracts import nameable
 from typethon.middle.function_names import INIT, shown_name
 from typethon.middle.program import FnDef, Func
-from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
+from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges, has_error, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_none
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
-from typethon.typeck.lineage import lineage
+from typethon.typeck.lineage import lineage, overrides, unresolved
 from typethon.typeck.state import FnCtxt, Narrowed
 
 
@@ -67,10 +68,37 @@ def refuse_return(func: Func, s: ast.Return) -> None:
         )
 
 
+def never_comes_back(cx: FnCtxt, func: Func) -> bool:
+    return not comes_back(func.node) and not may_fall_off(func.node.body, cx.never)
+
+
+def given_by_overrides(cx: FnCtxt, func: Func) -> list[Type | None]:
+    copies = [f for f in cx.funcs.values() if span_of(f.node) == span_of(func.node)]
+    others = [f for copy in copies for f in overrides(cx, copy) if not never_comes_back(cx, f)]
+    written = {span_of(f.node): f for f in reversed(others)}
+    for other in written.values():
+        if not unresolved(other):
+            cx.enter.check_aside(cx, other)
+    known = {f.name: not (unresolved(f) or f.unsettled or f.lends) for f in written.values()}
+    found = {f.name: f.ret.result if isinstance(f.ret, CoroT) else f.ret for f in written.values()}
+    return [t if known[name] and (t == NONE or nameable(t)) and not has_error(t) else None for name, t in found.items()]
+
+
+def result_of_overrides(cx: FnCtxt, func: Func) -> Type:
+    found = given_by_overrides(cx, func)
+    shown = {None if t is None else show(t) for t in found}
+    return NONE if len(shown) != 1 or found[0] is None else found[0]
+
+
+def overrides_give(cx: FnCtxt, func: Func) -> bool:
+    return never_comes_back(cx, func) and any(t is None or t != NONE for t in given_by_overrides(cx, func))
+
+
 def result_without_value(cx: FnCtxt, func: Func) -> Type:
-    ends = not comes_back(func.node) and not may_fall_off(func.node.body, cx.never)
-    t = NEVER if ends and func.owner not in cx.open_names else NONE
-    return returning(func, t)
+    if not never_comes_back(cx, func):
+        return returning(func, NONE)
+    t = result_of_overrides(cx, func)
+    return returning(func, NEVER if t == NONE and func.owner not in cx.open_names else t)
 
 
 def returning(func: Func, t: Type) -> Type:

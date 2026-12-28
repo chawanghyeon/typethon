@@ -1,0 +1,6 @@
+[
+  {"method": "POST", "path": "/rest", "headers": {"content-type": "multipart/form-data; boundary=abc"}, "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nid;name\r\n--abc--\r\n"},
+  {"method": "POST", "path": "/again", "headers": {"content-type": "multipart/form-data; boundary=abc"}, "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nid;name\r\n--abc--\r\n"},
+  {"method": "POST", "path": "/rest", "headers": {"content-type": "multipart/form-data; boundary=abc"}, "body": "--abc\r\nContent-Disposition: form-data; name=\"other\"; filename=\"a.txt\"\r\n\r\nid;name\r\n--abc--\r\n"},
+  {"method": "POST", "path": "/many", "headers": {"content-type": "multipart/form-data; boundary=abc"}, "body": "--abc\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.txt\"\r\n\r\none\r\n--abc\r\nContent-Disposition: form-data; name=\"files\"; filename=\"b.txt\"\r\n\r\ntwo\r\n--abc--\r\n"}
+]

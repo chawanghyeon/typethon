@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import IntEnum
-from typing import Final, Self
+from typing import Final, NoReturn, Self
 
 AF_UNSPEC: Final = 0
 AF_UNIX: Final = 1
@@ -67,6 +67,11 @@ class herror(OSError):
     pass
 
 
+def unresolved() -> NoReturn:
+    ttw__native_fs_sock_failure()
+    raise gaierror("unknown name")
+
+
 def gethostname() -> str:
     return ttw__native_fs_uname(1)
 
@@ -76,7 +81,7 @@ def gethostbyname(hostname: str) -> str:
         return "0.0.0.0"
     found = ttw__native_fs_sock_resolve(hostname)
     if found == "":
-        raise gaierror(ttw__native_fs_sock_failure())
+        unresolved()
     return found
 
 
@@ -97,10 +102,10 @@ def getfqdn(name: str = "") -> str:
 def host_entry(name: str, by_address: bool) -> tuple[str, list[str], list[str]]:
     found = ttw__native_fs_sock_host(name, by_address)
     if found == "":
-        unknown = ttw__native_fs_sock_unknown()
-        if unknown == "":
-            raise gaierror(ttw__native_fs_sock_failure())
-        raise herror(unknown)
+        if ttw__native_fs_sock_unknown():
+            ttw__native_fs_sock_failure()
+            raise herror("unknown host")
+        unresolved()
     names, _, addresses = found.partition("\n\n")
     known = names.split("\n")
     return known[0], known[1:], addresses.split("\n")
@@ -136,6 +141,12 @@ def setdefaulttimeout(timeout: int | float | None) -> None:
     ttw__native_fs_sock_limit(seconds)
 
 
+def ascii_host(host: str) -> str:
+    if not host.isascii():
+        raise NotImplementedError("typethon names a host in ASCII only; write the host in its `xn--` form")
+    return host
+
+
 def limit_of(timeout: int | float | None) -> float:
     if timeout is not None and float(timeout) == OMITTED:
         return ttw__native_fs_sock_timeout()
@@ -156,7 +167,7 @@ def checked_flow(caller: str, flow: int) -> int:
 
 def known_code(code: int) -> int:
     if code == UNRESOLVED:
-        raise gaierror(ttw__native_fs_sock_failure())
+        unresolved()
     return code
 
 
@@ -319,6 +330,9 @@ class socket:
         self.ttw__gives_pair("recvfrom")
         if self.ttw__kind != SOCK_DGRAM:
             raise NotImplementedError("a stream gives no address with its bytes; write `recv` in place of `recvfrom`")
+        if bufsize == 0:
+            ttw__native_socket_skip(self.ttw__number, flags)
+            return b"", self.ttw__address()
         data = ttw__native_socket_recv(self.ttw__number, bufsize, flags)
         return data, self.ttw__address()
 
@@ -345,7 +359,7 @@ def create_connection(address: tuple[str, int], timeout: int | float | None = OM
     host, port = address
     number = ttw__native_socket_dial(host, port, limit_of(timeout))
     if number == 0:
-        raise gaierror(ttw__native_fs_sock_failure())
+        unresolved()
     return socket(ttw__number=number)
 
 
@@ -368,7 +382,7 @@ def create_server(
         if failed == 0:
             raise
     if failed != 0:
-        ttw__native_socket_refused(failed, f"{reason} (while attempting to bind on address {address!r})")
+        ttw__native_fs_refuse(failed, f"{reason} (while attempting to bind on address {address!r})")
     server.listen(BACKLOG if backlog is None else backlog)
     return server
 
@@ -380,7 +394,7 @@ def found_addresses(
     service = "" if port is None else str(port)
     found = ttw__native_socket_lookup(name, host is not None, service, family, type, proto, flags)
     if found == "":
-        raise gaierror(ttw__native_fs_sock_failure())
+        unresolved()
     return [line.split("\t") for line in found.split("\n") if line != ""]
 
 

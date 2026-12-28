@@ -240,3 +240,4 @@ class WebServer:
     ping_ms: int = 15000
     raw_bodies: bool = False
     late: dict[str, ast.expr] = field(default_factory=dict)
+    commanded: bool = False

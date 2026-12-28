@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Edit, Span, source_lines
+from typethon.diagnostics.private_names import PRIVATE, written_tree
 from typethon.syntax.annotation_parts import last_name, name_of, present_members
 from typethon.syntax.calls import called_name, calls_within
 from typethon.syntax.declarations import classes_by_name, decorated_by
@@ -245,7 +246,7 @@ def fills_places(function: Method, calls: list[ast.Call], method: bool) -> bool:
 
 
 def packed_at(texts: list[str], source: str, place: Position) -> Packed | None:
-    trees = [ast.parse(text) for text in texts]
+    trees = [written_tree(text) for text in texts]
     callers = Callers(trees)
     home = trees[texts.index(source)]
     for function in every_function([home]):
@@ -259,9 +260,11 @@ def free_to_name(function: Method, spread: Spread | None, names: Passed, reads: 
     given = set() if spread is None else {k.arg for k in spread.call.keywords}
     read = {r.key: r for r in reads}
     free = names.keys() - read.keys()
+    renamed = any(PRIVATE.fullmatch(name) for name in (*names, *read))
     apart = all(names_apart(function, r) for r in reads if r.key in names or r.how not in ("get", "pop"))
     handed = handed_names(names, reads)
-    return apart and free.isdisjoint(read_names(function) | bound_names(function)) and given.isdisjoint(handed)
+    taken = read_names(function) | bound_names(function)
+    return apart and not renamed and free.isdisjoint(taken) and given.isdisjoint(handed)
 
 
 def packed_of(callers: Callers, source: str, home: ast.Module, function: Method, arg: ast.arg) -> Packed | None:

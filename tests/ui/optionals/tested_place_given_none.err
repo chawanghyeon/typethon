@@ -1,0 +1,63 @@
+error[optional-value]: this value is str and never None
+ --> tested_place_given_none.py:2:8
+  |
+2 |     if name is None:
+  |        ^^^^^^^^^^^^
+  = help: write `str | None` for `name`, as the program gives it None (safe fix)
+
+error[invalid-return-type]: `find` must return str, got str | None
+ --> tested_place_given_none.py:8:5
+  |
+8 |     return names.get(key)
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  = help: annotate the result `str | None`, or return another value where this one is None
+
+error[missing-annotation]: field `self.limit` needs a type annotation
+  --> tested_place_given_none.py:13:9
+   |
+13 |         self.limit = 5
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+error[optional-value]: this value is int and never None
+  --> tested_place_given_none.py:16:12
+   |
+16 |         if self.limit is None:
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: annotate the field `limit` with `| None`, as the program gives it None
+
+error[optional-value]: this value is int and never None
+  --> tested_place_given_none.py:22:8
+   |
+22 |     if size is None:
+   |        ^^^^^^^^^^^^
+   = help: leave out `size is None`, which is always False (safe fix)
+
+error[invalid-argument-type]: argument 1 of `greet` must be str, got str | None
+  --> tested_place_given_none.py:29:17
+   |
+29 |     print(greet(names.get("a")))
+   |                 ^^^^^^^^^^^^^^
+   = help: write `str | None` for `name`, as the program gives it None (safe fix)
+
+error[invalid-argument-type]: argument 1 of `greet` must be str, got str | None
+  --> tested_place_given_none.py:30:17
+   |
+30 |     print(greet(names.get("b")))
+   |                 ^^^^^^^^^^^^^^
+   = help: write `str | None` for `name`, as the program gives it None (safe fix)
+
+error[optional-value]: this value is str and never None
+  --> tested_place_given_none.py:33:12
+   |
+33 |         if found is None:
+   |            ^^^^^^^^^^^^^
+   = help: write `str | None` for the result of `find`, as the program gives it None (safe fix)
+
+error[optional-value]: `None` needs a `T | None` type here
+  --> tested_place_given_none.py:39:17
+   |
+39 |     box.limit = None
+   |                 ^^^^
+
+9 errors

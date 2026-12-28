@@ -179,9 +179,9 @@ def predicate_step(signature: str, given: list[str]) -> Step:
     if signature in ("@-='", "@-!='"):
         return Step("key-value", given[1], given[-1], negated)
     if signature == "-" and not is_index(given[0]):
-        return Step("child", given[0])
+        return Step("child", bare_tag(given[0]))
     if signature in (".='", ".!='") or (signature in ("-='", "-!='") and not is_index(given[0])):
-        return Step("text", given[0], given[-1], negated)
+        return Step("text", bare_tag(given[0]) or given[0], given[-1], negated)
     if signature in ("-", "-()", "-()-"):
         return index_step(signature, given)
     raise SyntaxError("invalid predicate")

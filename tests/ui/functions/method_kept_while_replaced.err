@@ -1,0 +1,28 @@
+error[unresolved-attribute]: `append` is a method of list[str], so it is called where it is written
+  --> method_kept_while_replaced.py:15:16
+   |
+15 |         push = self.rows.append
+   |                ^^^^^^^^^^^^^^^^
+   = help: write `self.rows.append(...)` at each call, which reads `self.rows` again
+
+error[unresolved-attribute]: `get` is a method of dict[str, int], so it is called where it is written
+  --> method_kept_while_replaced.py:21:16
+   |
+21 |         look = self.seen.get
+   |                ^^^^^^^^^^^^^
+   = help: write `self.seen.get(...)` at each call, which reads `self.seen` again
+
+error[unresolved-attribute]: `join` is a method of str, so it is called where it is written
+  --> method_kept_while_replaced.py:27:12
+   |
+27 |     join = "-".join
+   |            ^^^^^^^^
+   = help: write `'-'.join(...)` at each call
+
+error[unresolved-attribute]: int has no fields
+  --> method_kept_while_replaced.py:33:12
+   |
+33 |     return n.width
+   |            ^^^^^^^
+
+4 errors

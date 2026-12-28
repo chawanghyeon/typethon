@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.dataclasses.asdict import HIDDEN, lower_asdict
 from typethon.libraries.dataclasses.functions import FUNCTIONS, NO, YES, lower_dataclass_functions
 from typethon.libraries.dataclasses.values import as_dict
@@ -33,7 +33,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed
-from typethon.syntax.new_nodes import part_of
+from typethon.syntax.expressions import is_none
+from typethon.syntax.new_nodes import called, conjunction, is_present, loaded, part_of, tuple_of
 from typethon.syntax.walk import walk
 
 ASDICT_ADVICE = (
@@ -106,17 +107,19 @@ def plain_path(e: ast.expr) -> bool:
 
 def one_answer(site: Site, owner: str, heir: str, name: str) -> bool:
     held, others = site.dataclass_fields(owner), site.dataclass_fields(heir)
-    if name == "is_dataclass":
-        return held is not None or others is None
     return held is None or (name != "replace" and (others is None or list(others) == list(held)))
+
+
+def other_class(first: ast.expr, name: str, owner: str, heir: str) -> CompileError:
+    message = f"`{name}` goes by the class of the object, and this `{owner}` may be a `{heir}`"
+    advice = f"call it in a method of `{owner}`, as `{name}(self)`, where `self` has the class of the object"
+    return error_at(first, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
 
 
 def check_heir(site: Site, first: ast.expr, name: str, owner: str, heir: str) -> None:
     if heir == owner or one_answer(site, owner, heir, name):
         return
-    message = f"`{name}` goes by the class of the object, and this `{owner}` may be a `{heir}`"
-    advice = f"call it in a method of `{owner}`, as `{name}(self)`, where `self` has the class of the object"
-    raise error_at(first, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
+    raise other_class(first, name, owner, heir)
 
 
 def owner_of(site: Site, first: ast.expr, name: str) -> str | None:
@@ -142,9 +145,75 @@ def owner_class(site: Site, e: ast.Call, name: str) -> str:
 
 def is_dataclass(site: Site, e: ast.Call, expected: Type | None) -> Type:
     one_object(e, "is_dataclass")
-    owner = owner_of(site, e.args[0], "is_dataclass")
-    known = owner is not None and site.dataclass_fields(owner) is not None
-    return site.call_instead(e, YES if known else NO, [], [])
+    first = e.args[0]
+    owner = site.named_class(first)
+    if owner is not None or is_none(first):
+        return site.call_instead(e, YES if owner is not None and site.is_dataclass(owner) else NO, [], [])
+    [t] = site.args(e, [(None, Mode.READ)], "`is_dataclass`")
+    if t == NONE:
+        raise error_at(first, Code.INVALID_ARGUMENT_TYPE, "`is_dataclass` takes a value, and this one is always None")
+    names = [name for held in objects_in(t) for name in dataclasses_from(site, held.name, isinstance(held, DynT))]
+    for held in objects_in(t):
+        if isinstance(held, DynT) and not site.is_dataclass(held.name):
+            site.for_each_held(held.name, first, partial(check_tested, site, first, held.name, set(heirs(site, names))))
+    if not names or not holds_other(site, t):
+        site.template(e, f"((void)({{0}}), {'true' if names else 'false'})")
+        return BOOL
+    return site.rewritten_call(e, dataclass_test(site, e, t, names))
+
+
+def objects_in(t: Type) -> list[ClassT | DynT]:
+    if isinstance(t, OptT | UnionT):
+        return [held for part in components(t) for held in objects_in(part)]
+    return [t] if isinstance(t, ClassT | DynT) else []
+
+
+def heirs(site: Site, names: Iterable[str]) -> list[str]:
+    return [found for name in names for found in (name, *heirs(site, site.subclasses(name)))]
+
+
+def dataclasses_from(site: Site, name: str, below: bool) -> list[str]:
+    if site.is_dataclass(name):
+        return [name]
+    return [found for heir in site.subclasses(name) for found in dataclasses_from(site, heir, True)] if below else []
+
+
+def check_tested(site: Site, first: ast.expr, owner: str, tested: set[str], heir: str) -> None:
+    if site.is_dataclass(heir) and heir not in tested:
+        raise other_class(first, "is_dataclass", owner, heir)
+
+
+def holds_other(site: Site, t: Type) -> bool:
+    if isinstance(t, UnionT):
+        return any(holds_other(site, part) for part in t.members)
+    return not isinstance(t, ClassT | DynT) or not site.is_dataclass(t.name)
+
+
+def one_test(e: ast.Call, t: Type, names: list[str], several: bool) -> None:
+    problem = f"whether this {show(t)} is a dataclass takes more than one test"
+    held = {part.name for part in objects_in(t)}
+    below = next((name for name in names if isinstance(t, UnionT) and name not in held), None)
+    if below is not None:
+        advice = help_only(f"test the class above `{below}` with `isinstance` first, and call `is_dataclass` after it")
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, problem, advice)
+    if several and not plain_path(e.args[0]):
+        problem += ", and each would work it out again"
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, problem, help_only("keep the value in a variable first"))
+
+
+def dataclass_test(site: Site, e: ast.Call, t: Type, names: list[str]) -> ast.expr:
+    first, held = e.args[0], t.inner if isinstance(t, OptT) else t
+    tests = [is_present(first, e)] if isinstance(t, OptT) else []
+    if not holds_other(site, held):
+        return conjunction(tests, e)
+    asked = [loaded(name, e) for name in names]
+    given = [tuple_of([*asked], e)] if isinstance(held, UnionT) and len(asked) > 1 else [*asked]
+    one_test(e, held, names, len(tests) + len(given) > 1)
+    plain = plain_path(first)
+    found: list[ast.expr] = [
+        called("isinstance", [site.read_twice(first) if plain else first, one], e) for one in given
+    ]
+    return conjunction([*tests, found[0] if len(found) == 1 else placed(ast.BoolOp(ast.Or(), found), e)], e)
 
 
 def astuple(site: Site, e: ast.Call, expected: Type | None) -> Type:

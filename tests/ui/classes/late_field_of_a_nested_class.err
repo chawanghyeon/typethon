@@ -1,0 +1,21 @@
+error[unresolved-attribute]: `Table.Cursor` has no field `place`
+  --> late_field_of_a_nested_class.py:12:13
+   |
+12 |             self.place = 0
+   |             ^^^^^^^^^^
+   = help: assign `self.place` in `__init__` first (unsafe fix)
+
+error[unresolved-attribute]: `Table.Cursor` has no field `place`
+  --> late_field_of_a_nested_class.py:15:13
+   |
+15 |             self.place += 1
+   |             ^^^^^^^^^^
+   = help: assign `self.place` in `__init__` first
+
+error[unresolved-attribute]: `Table.Cursor` has no field `place`
+  --> late_field_of_a_nested_class.py:16:30
+   |
+16 |             return self.rows[self.place - 1]
+   |                              ^^^^^^^^^^
+
+3 errors

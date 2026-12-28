@@ -5,7 +5,7 @@ from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
-from typethon.syntax.walk import Transformer, Visitor, walk
+from typethon.syntax.walk import Transformer, Visitor, copied, own_nodes, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
@@ -250,6 +250,15 @@ def scopes_in(scope: Scope) -> list[Scope]:
     return [scope, *(s for child in scope.children for s in scopes_in(child))]
 
 
+def names_from_outside(node: Function) -> set[str]:
+    scopes = scopes_in(scope_table(node))
+    return {n.id for s in scopes for n in [*s.reads, *s.rebinds] if holder(s, n.id) is None}
+
+
+def names_rebound(tree: ast.Module) -> set[str]:
+    return {n.id for scope in scopes_in(scope_table(tree)) for n in scope.rebinds}
+
+
 def assignments_of(nodes: Iterable[ast.AST], name: str) -> list[ast.AST]:
     root = Scope(ast.Module([], []))
     for node in nodes:
@@ -319,6 +328,41 @@ class Shadowing(Transformer):
         return None if self.hides(e.id) else e.id
 
 
+class Redefined(Shadowing):
+    def __init__(self, names: Mapping[str, str]) -> None:
+        super().__init__()
+        self.names = names
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        found = self.visible(node, self.names)
+        node.id = node.id if found is None else self.names[found]
+        return node
+
+    def visit_FunctionDef(self, node: Function) -> ast.AST:
+        if not isinstance(node, ast.Lambda) and not self.hidden:
+            node.name = self.names.get(node.name, node.name)
+        return self.scope(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+
+def kept_iterators(nodes: list[ast.AST]) -> set[str]:
+    functions = [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    makers = {f.name for f in functions if any(isinstance(n, ast.Yield | ast.YieldFrom) for n in own_nodes(f))}
+    calls = [(n.targets, n.value.func) for n in nodes if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)]
+    made = [targets for targets, func in calls if isinstance(func, ast.Name) and func.id in makers]
+    return {target.id for targets in made for target in targets if isinstance(target, ast.Name)}
+
+
+def second_copy(body: list[ast.stmt], mark: str) -> list[ast.stmt]:
+    whole = ast.Module(copied(body), [])
+    own = own_nodes(whole)
+    defined = [n.name for n in own if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    names = {name: f"{mark}_{name}" for name in kept_iterators(own)} | {name: f"{name}{mark}" for name in defined}
+    renamer = Redefined(names)
+    return [renamer.visit(s) for s in whole.body]
+
+
 class NameMap(Transformer):
     def __init__(self, names: Mapping[str, str]) -> None:
         self.names = names
@@ -338,6 +382,26 @@ class ScopeMap(NameMap):
         self.generic_visit(node)
         node.name = self.names.get(node.name or "", node.name)
         return node
+
+
+def calls_of_inner(body: list[ast.stmt]) -> list[tuple[ast.Call, ast.arguments]]:
+    calls = {n.func: n for s in body for n in walk(s) if isinstance(n, ast.Call)}
+    found: list[tuple[ast.Call, ast.arguments]] = []
+    for scope in scopes_in(scope_table(ast.Module(body, []))):
+        for func in [n for n in scope.reads if n in calls]:
+            held = holder(scope, func.id)
+            site = None if held is None else held.sites[func.id][0]
+            if isinstance(site, ast.FunctionDef | ast.AsyncFunctionDef):
+                found.append((calls[func], site.args))
+    return found
+
+
+def rename_keywords(body: list[ast.stmt], names: Mapping[str, str]) -> None:
+    for call, args in calls_of_inner(body):
+        params = {a.arg for a in [*args.args, *args.kwonlyargs]}
+        for keyword in call.keywords:
+            if keyword.arg in params:
+                keyword.arg = names.get(keyword.arg or "", keyword.arg)
 
 
 def hide_locals(tree: ast.AST) -> None:

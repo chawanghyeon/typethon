@@ -119,9 +119,23 @@ def exponent_of(data: Sequence[float]) -> int:
 
 
 def mean_square(data: Sequence[float], exponent: int, count: int) -> float:
-    scaled = [math.ldexp(x, -exponent) for x in data]
+    unbounded = exact_sum([x for x in data if not math.isfinite(x)])
+    if unbounded != 0.0:
+        return unbounded
+    first = math.ldexp(data[0], -exponent)
+    scaled = [math.ldexp(x, -exponent) - first for x in data]
     center = exact_sum(scaled) / len(scaled)
     return exact_sum([(x - center) ** 2 for x in scaled]) / count
+
+
+def root_mean_square(data: Sequence[float], count: int) -> float:
+    exponent = exponent_of(data)
+    square = mean_square(data, exponent, count)
+    if math.isfinite(square):
+        return math.ldexp(math.sqrt(square), exponent)
+    if PYTHON >= 313:
+        raise ValueError("inf or nan encountered in data")
+    raise AttributeError("'float' object has no attribute 'numerator'")
 
 
 def pvariance(data: Sequence[float]) -> float:
@@ -141,15 +155,13 @@ def variance(data: Sequence[float]) -> float:
 def pstdev(data: Sequence[float]) -> float:
     if len(data) < 1:
         raise StatisticsError("pstdev requires at least one data point")
-    exponent = exponent_of(data)
-    return math.ldexp(math.sqrt(mean_square(data, exponent, len(data))), exponent)
+    return root_mean_square(data, len(data))
 
 
 def stdev(data: Sequence[float]) -> float:
     if len(data) < 2:
         raise StatisticsError("stdev requires at least two data points")
-    exponent = exponent_of(data)
-    return math.ldexp(math.sqrt(mean_square(data, exponent, len(data) - 1)), exponent)
+    return root_mean_square(data, len(data) - 1)
 
 
 __all__ = [

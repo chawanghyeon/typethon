@@ -15,7 +15,7 @@ static bool tt_sprobe_$m($ct *s, $e *k, int64_t h, int64_t *slot) {
                 return false;
             }
             if (s->live[j] == 2) free = (int64_t)j;
-            else if (s->hashes[j] == h && tt_eq_$em(&s->keys.data[j], k)) {
+            else if (s->hashes[j] == h && $same(&s->keys.data[j], k)) {
                 *slot = (int64_t)j;
                 return true;
             }

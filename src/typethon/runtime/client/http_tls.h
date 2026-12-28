@@ -148,12 +148,15 @@ static void *tt_hc_tls_session(void *ctx, int fd, const char *host, bool verify)
 }
 
 
+#define TT_HC_CUT "UNEXPECTED_EOF_WHILE_READING"
+
 static void tt_hc_tls_said(unsigned long code, char *out, size_t room) {
     const char *why = tt_hc_tls.err_reason(code);
     char detail[160], name[80] = "";
     if (why == NULL) tt_hc_tls.err_text(code, detail, sizeof detail);
     for (size_t i = 0; why != NULL && i + 1 < sizeof name && why[i] != 0; i++)
         name[i] = (char)(why[i] == ' ' ? '_' : why[i] >= 'a' && why[i] <= 'z' ? why[i] - 32 : why[i]);
+    if (strcmp(name, TT_HC_CUT) == 0) why = "EOF occurred in violation of protocol";
     if (why == NULL) snprintf(out, room, "[SSL] %s (_ssl.c:1006)", detail);
     else snprintf(out, room, "[SSL: %s] %s (_ssl.c:1006)", name, why);
 }
@@ -161,7 +164,7 @@ static void tt_hc_tls_said(unsigned long code, char *out, size_t room) {
 static void tt_hc_tls_failed(char *out, size_t room) {
     unsigned long code = tt_hc_tls.err_get();
     if (code != 0) tt_hc_tls_said(code, out, room);
-    if (strstr(out, "unexpected eof while reading") != NULL) out[0] = 0;
+    if (strstr(out, TT_HC_CUT) != NULL) out[0] = 0;
 }
 
 static void tt_hc_tls_describe(void *ssl, char *out, size_t room) {

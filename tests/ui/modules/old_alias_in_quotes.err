@@ -1,0 +1,8 @@
+error[deprecated-alias]: `typing.Dict` is deprecated since Python 3.9 (PEP 585)
+ --> old_alias_in_quotes.py:1:1
+  |
+1 | from typing import Dict, List, Literal
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `dict[...]` (safe fix)
+
+1 error

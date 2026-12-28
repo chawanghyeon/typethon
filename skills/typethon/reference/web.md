@@ -141,6 +141,41 @@ async def add_tag(tag: str, request: Request) -> list[str]:
     return request.app.state.tags
 ```
 
+## An app made in a function
+
+The function is called once, at the top level or as `uvicorn.run(create_app(...))` in the guard. It gives each local one
+value, ends with `return app`, and takes an object that its routes read as `own[...]`. The lines that add routes, routers,
+mounts and middleware stand in no `if`, loop or `try`.
+
+```python
+from typing import Self
+
+from fastapi import FastAPI
+from typethon import inout, own
+
+
+class Store:
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def add(self: inout[Self], name: str) -> int:
+        self.counts[name] = self.counts.get(name, 0) + 1
+        return self.counts[name]
+
+
+def create_app(store: own[Store], title: str = "Shop") -> FastAPI:
+    app = FastAPI(title=title)
+
+    @app.post("/count/{name}")
+    def count(name: str) -> int:
+        return store.add(name)
+
+    return app
+
+
+app = create_app(Store())
+```
+
 ## Limits
 
 - Paths, prefixes and the options of `FastAPI(...)`, routers and `Field(...)` are literals or module constants. The texts
@@ -150,12 +185,15 @@ async def add_tag(tag: str, request: Request) -> list[str]:
   `self`. There is no plain ASGI middleware.
 - A `StreamingResponse` is sent piece by piece when the route itself returns it.
 - `BackgroundTasks` is a route parameter. `background=` is written where the response is returned.
-- `uvicorn.run(app, ...)` stands in the guard or in the function it calls, with nothing beside it. It takes `host`, `port`,
+- `uvicorn.run(app, ...)` stands in the guard or in a function the program calls. It takes `host`, `port`,
   `log_level` and `access_log` and no other option. `host` and `port` may be worked out when the server starts, as
   `port=int(os.getenv("PORT", "8000"))`; the others are literals.
   `reload=False` and `workers=1` change nothing and may stay. The app is the variable, never a text such as `"main:app"`,
-  which `check --fix --unsafe-fixes` replaces by the app and its import. A
-  guard that parses arguments first is refused: the built server takes `--host` and `--port` itself.
+  which `check --fix --unsafe-fixes` replaces by the app and its import.
+  With nothing beside that call, the built server takes `--host` and `--port` itself. A guard that does more, as
+  `args = parser.parse_args()` before `uvicorn.run(app, host=args.host, port=args.port)`, runs as written: the program
+  takes its own arguments, all four options may be expressions, and `typethon serve` does not take it. Put state on the app
+  in the `lifespan` there, not at the top level.
 - Functions that use `TestClient` or `pytest` are left out of the server. Run them with CPython.
 - One process serves HTTP/1.1. Put a proxy in front for TLS.
 - Not supported: `Jinja2Templates`, `run_in_threadpool`, `route_class`, `app.openapi`, `app.routes`, subclasses of `Request`,

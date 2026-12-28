@@ -152,7 +152,7 @@ def ttw__http_raw_pairs(blob: str) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     for line in ttw__http_lines(blob):
         key, colon, value = line.partition(":")
-        pairs.append((key.strip(), value.strip()))
+        pairs.append((key.strip(), value.strip().replace("\r", "\r\n")))
     return pairs
 
 
@@ -439,7 +439,7 @@ def ttw__http_text(content: bytes, encoding: str) -> str:
 
 
 def ttw__http_json(content: bytes) -> Any:
-    return ttw__json_loads(content.removeprefix(b"\xef\xbb\xbf").decode("utf-8"))
+    return ttw__json_loads(ttw__json_text(content))
 """
 
 

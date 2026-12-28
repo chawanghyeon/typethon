@@ -1,0 +1,43 @@
+error[readonly-global]: `note` changes the module value `LOG`
+  --> fixes_keep_the_indentation.py:10:2
+   |
+10 |     LOG.append(word)
+   |     ^^^
+   = help: declare `global LOG` in it (safe fix)
+
+error[readonly-global]: `mark` changes the module value `LOG`
+  --> fixes_keep_the_indentation.py:13:30
+   |
+13 | def mark(text: str) -> None: LOG.append(text)
+   |                              ^^^
+   = help: declare `global LOG` in it (safe fix)
+
+error[invalid-return-type]: `first` can reach its end without returning a value
+  --> fixes_keep_the_indentation.py:24:1
+   |
+24 | def first(words: list[str]) -> str | None:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `return None` as its last line (safe fix)
+
+error[invalid-class-definition]: `level` has a value in the class body, which every object shares, and a method sets it on one
+  --> fixes_keep_the_indentation.py:30:2
+   |
+30 |     level = 1
+   |     ^^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+error[invalid-class-definition]: `level` has a value in the class body, which every object shares, and a method sets it on one
+  --> fixes_keep_the_indentation.py:37:2
+   |
+37 |     level = 1
+   |     ^^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+error[invalid-class-definition]: `ticks` has a value in the class body, which every object shares, and a method sets it on one
+  --> fixes_keep_the_indentation.py:46:2
+   |
+46 |     ticks = 0; rate = 3
+   |     ^^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+6 errors

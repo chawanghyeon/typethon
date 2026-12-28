@@ -1,0 +1,8 @@
+end 2
+guard b []
+guard a []
+entry 1 0
+part door True
+root 1
+writer w 1
+reader r 0

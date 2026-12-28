@@ -1,10 +1,15 @@
 import ast
+import builtins
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from typethon.diagnostics.private_names import written_tree
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.calls import calls_within
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import named
+from typethon.syntax.imports import imported_by, imports_in
 from typethon.syntax.rebinding import FUNCTIONS, Position, end, mentions, outside_texts, renames, start, unused_name
 from typethon.syntax.scopes import Block, Scope, holder, own_parameters, scope_table, within
 from typethon.syntax.walk import walk
@@ -93,23 +98,73 @@ def handed_over(tree: ast.Module, called: str) -> bool:
     return bool(called) and called in given
 
 
-def passed_by_name(tree: ast.Module, function: Block, called: str, name: str) -> tuple[list[ast.AST], bool]:
-    calls = [(last_name(n.func) == called, k) for n in walk(tree) if isinstance(n, ast.Call) for k in n.keywords]
-    passed = [(ours, k) for ours, k in calls if k.arg == name or (ours and k.arg is None)]
-    outside = set(outside_texts(tree))
+def called_by(call: ast.Call) -> str | None:
+    name = last_name(call.func)
+    return last_name(call.args[0]) if name == "partial" and call.args else name
+
+
+def makers(tree: ast.Module, function: Block, called: str) -> set[str]:
+    if not isinstance(function, ast.FunctionDef) or function.name != "__init__":
+        return set()
+    heirs = {called}
+    for node in walk(tree):
+        bases = [b.value if isinstance(b, ast.Subscript) else b for b in getattr(node, "bases", ())]
+        if isinstance(node, ast.ClassDef) and any(last_name(b) in heirs for b in bases):
+            heirs.add(node.name)
+    return {*heirs, "__init__", "cls"}
+
+
+def is_value(tree: ast.Module, function: Block, called: str) -> bool:
+    direct = {n.func for n in calls_within(tree)}
+    reads = (n for n in walk(tree) if isinstance(n, ast.Name | ast.Attribute) and last_name(n) == called)
+    return not called or has_other_decorators(function) or any(n not in direct for n in reads)
+
+
+def variables_called(tree: ast.Module, calls: list[ast.Call]) -> list[ast.Call]:
+    declared = {n.name for n in walk(tree) if defines(n)} | {i.local for i in imports_in(tree)} | {*dir(builtins)}
+    return [n for n in calls if isinstance(n.func, ast.Name) and n.func.id not in declared]
+
+
+def is_quoted(tree: ast.Module, name: str) -> bool:
+    return any(isinstance(n, ast.Constant) and n.value == name for n in walk(tree))
+
+
+def passed_by_name(tree: ast.Module, function: Block, called: str, name: str) -> tuple[list[ast.AST], bool] | None:
+    calls = [(n, k) for n in calls_within(tree) for k in n.keywords if k.arg in (name, None)]
+    ours = [k for n, k in calls if called_by(n) == called]
+    others = [n for n, k in calls if k.arg == name and called_by(n) != called]
+    outside, spread = set(outside_texts(tree)), any(k.arg is None for k in ours)
     alone = sum(takes(n, called, name) for n in walk(tree)) == 1
-    known = [k for ours, k in passed if ours and alone and k.arg is not None and k in outside]
-    certain = len(known) == len(passed) and not has_other_decorators(function) and not handed_over(tree, called)
+    known = [k for k in ours if alone and k.arg is not None and k in outside]
+    made = makers(tree, function, called)
+    held = variables_called(tree, others) if is_value(tree, function, called) else []
+    lost = any(k.arg is not None and k not in known for k in ours) or (spread and (is_quoted(tree, name) or others))
+    if lost or held or any(called_by(n) in made for n in others):
+        return None
+    certain = not spread and not others and not has_other_decorators(function) and not handed_over(tree, called)
     return [name_of_use(k, name) for k in known], certain
 
 
 def reached_by_name(source: str, called: str, name: str) -> bool:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     return handed_over(tree, called) or any(isinstance(n, ast.keyword) and n.arg == name for n in walk(tree))
 
 
+def called_with(source: str, called: str, name: str) -> bool:
+    calls = calls_within(written_tree(source))
+    return any(called_by(n) == called and any(k.arg == name for k in n.keywords) for n in calls)
+
+
+def reads_member(source: str, name: str) -> bool:
+    tree = written_tree(source)
+    imported = [i for n in walk(tree) for i in imported_by(n)]
+    whole = {i.local for i in imported}
+    parts = (n for n in walk(tree) if isinstance(n, ast.Attribute) and n.attr == name)
+    return any(i.name == name and not i.whole for i in imported) or any(named(n.value, whole) for n in parts)
+
+
 def renamed_everywhere(source: str, place: Position, name: str) -> Renaming | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     around = [f for f in walk(tree) if isinstance(f, FUNCTIONS) and start(f) <= place < end(f)]
     if not around:
         return None
@@ -121,7 +176,10 @@ def renamed_everywhere(source: str, place: Position, name: str) -> Renaming | No
         return None
     parameter = any(isinstance(n, ast.arg) for n in uses)
     called = called_as(tree, home.node) if parameter else ""
-    calls, certain = passed_by_name(tree, home.node, called, name) if parameter else ([], True)
+    passed = passed_by_name(tree, home.node, called, name) if parameter else ([], True)
+    if passed is None:
+        return None
+    calls, certain = passed
     found = renames(source, [*written, *calls], name, unused_name(tree, home.node, name, ""))
     return None if found is None else Renaming(found[0], called, found[1], parameter, certain)
 
@@ -135,7 +193,7 @@ def name_defined(source: str, node: ast.AST, name: str) -> ast.AST:
 
 
 def definition_renamed(source: str, name: str) -> Renaming | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     root = scope_table(tree)
     if name not in root.sites:
         return None
@@ -146,5 +204,4 @@ def definition_renamed(source: str, name: str) -> Renaming | None:
         return None
     written = written_uses(tree, uses, name)
     found = None if written is None else renames(source, written, name, unused_name(tree, root.node, name, ""))
-    quoted = any(isinstance(n, ast.Constant) and n.value == name for n in walk(tree))
-    return None if found is None else Renaming(found[0], name, found[1], False, not quoted)
+    return None if found is None else Renaming(found[0], name, found[1], False, not is_quoted(tree, name))

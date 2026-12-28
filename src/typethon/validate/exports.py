@@ -10,8 +10,10 @@ from typethon.diagnostics.errors import (
     Fix,
     error_at,
     help_only,
+    replaced,
     span_of,
 )
+from typethon.syntax.astutil import source_text
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import listed_items, string_literal
 from typethon.syntax.imports import imported_by
@@ -56,14 +58,27 @@ def without_item(items: list[ast.expr], at: int) -> Edit:
     return Edit(whole, "")
 
 
-def unlisted(node: ast.stmt, name: str, message: str) -> CompileError:
+def without_items(value: ast.expr, at: int, gone: Container[str | None]) -> Edit:
+    items = listed_items(value)
+    kept = [source_text(e) for e in items if string_literal(e) not in gone]
+    if isinstance(value, ast.Tuple) and len(kept) == 1:
+        return replaced(value, f"({kept[0]},)")
+    return without_item(items, at) if kept else replaced(value, "[]" if isinstance(value, ast.List) else "()")
+
+
+def unlisted(node: ast.stmt, name: str, message: str, gone: Container[str | None]) -> CompileError:
     found = constant(node)
     items = [] if found is None else listed_items(found[1].value)
     at = next((k for k, e in enumerate(items) if string_literal(e) == name), None)
-    if at is None:
+    if found is None or at is None:
         return error_at(node, Code.INVALID_TOP_LEVEL, message)
-    fix = Fix(f'take "{name}" out of `__all__`', Applicability.UNSAFE, (without_item(items, at),))
-    return error_at(items[at], Code.INVALID_TOP_LEVEL, message, fix)
+    edit = without_items(found[1].value, at, gone)
+    return error_at(
+        items[at],
+        Code.INVALID_TOP_LEVEL,
+        message,
+        Fix(f'take "{name}" out of `__all__`', Applicability.UNSAFE, (edit,)),
+    )
 
 
 def names_in(node: ast.stmt) -> list[str]:
@@ -75,9 +90,10 @@ def names_in(node: ast.stmt) -> list[str]:
 def undefined_exports(tree: ast.Module, taken: Container[str] = ()) -> list[CompileError]:
     bound, problems = {name for stmt in tree.body for name in bound_by(stmt)}, []
     for node in [n for n in tree.body if declares_exports(n)]:
-        for name in [name for name in names_in(node) if name not in bound and name not in taken]:
+        missing = [name for name in names_in(node) if name not in bound and name not in taken]
+        for name in missing:
             message = f"`{name}` in `__all__` is not defined at the top level of the module"
-            problems.append(unlisted(node, name, message))
+            problems.append(unlisted(node, name, message, missing))
     return problems
 
 
@@ -90,4 +106,5 @@ def validate_exports(tree: ast.Module, names: list[str], defined: Container[str]
                 name,
                 f"`{name}` in `__all__` is not a top-level function, class, exception or constant, "
                 "which are what Python can take from a compiled module",
+                (name,),
             )

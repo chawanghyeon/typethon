@@ -1,0 +1,8 @@
+error[implicit-truthiness]: typethon does not test whether Level | None is true
+  --> enum_member_or_another.py:10:12
+   |
+10 |     return level or Level.LOW
+   |            ^^^^^
+   = help: compare it with what is false: `level not in (None, Level.OFF)`
+
+1 error

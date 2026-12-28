@@ -4,6 +4,7 @@ import os
 from typing import NewType
 
 from typethon import inout
+from typethon.libraries.codecs.handlers.definitions import decoded_by, decoder_missing, encoded_by
 from typethon.libraries.pathlib.folders.definitions import entries_of
 from typethon.libraries.pathlib.patterns.definitions import has_wild, wild
 from typethon.libraries.pathlib.texts.definitions import (
@@ -208,7 +209,11 @@ def decoded(raw: bytes, errors: str | None) -> str:
         return raw.decode(errors="ignore")
     if errors == "replace":
         return raw.decode(errors="replace")
-    raise LookupError(f"unknown error handler name '{errors}'")
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        pass
+    decoder_missing(errors)
 
 
 def plain_newlines(text: str, newline: str | None) -> str:
@@ -224,12 +229,8 @@ def Path__read_text(p: Path, encoding: str | None = None, errors: str | None = N
 
 def Path__read_text_coded(p: Path, encoding: str | None, errors: str | None = None, newline: str | None = None) -> str:
     raw = ttw__native_fs_read_bytes(str(p))
-    name = encoding if encoding is not None else "utf-8"
-    if errors == "ignore":
-        return plain_newlines(raw.decode(name, errors="ignore"), newline)
-    if errors == "replace":
-        return plain_newlines(raw.decode(name, errors="replace"), newline)
-    return plain_newlines(raw.decode(name), newline)
+    handler = errors if errors is not None else "strict"
+    return plain_newlines(decoded_by(raw, encoding if encoding is not None else "utf-8", handler), newline)
 
 
 def ended(data: str, newline: str | None) -> str:
@@ -248,15 +249,9 @@ def Path__write_text(
 def Path__write_text_coded(
     p: Path, data: str, encoding: str | None, errors: str | None = None, newline: str | None = None
 ) -> int:
-    name = encoding if encoding is not None else "utf-8"
+    name, handler = encoding if encoding is not None else "utf-8", errors if errors is not None else "strict"
     with open(p, "wb") as f:
-        text = ended(data, newline)
-        if errors == "ignore":
-            f.write(text.encode(name, errors="ignore"))
-        elif errors == "replace":
-            f.write(text.encode(name, errors="replace"))
-        else:
-            f.write(text.encode(name))
+        f.write(encoded_by(ended(data, newline), name, handler))
     return len(data)
 
 

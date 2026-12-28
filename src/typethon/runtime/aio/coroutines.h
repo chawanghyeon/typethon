@@ -1,8 +1,11 @@
 enum { TT_FRAME_DONE = -1, TT_FRAME_TAKEN = -2, TT_FRAME_FAILED = -3 };
 
-typedef struct {
+typedef struct tt_Awebsocket tt_Awebsocket;
+struct tt_Awebsocket {
     int64_t handle;
-} tt_Awebsocket;
+    tt_task *task;
+    tt_Awebsocket *prev, *next;
+};
 
 typedef struct {
     void *conn, *request;
@@ -246,6 +249,7 @@ static bool tt_poll_Ajoin(tt_Ajoin *j, tt_task *task) {
 }
 
 static void tt_join_limit(tt_Ajoin *j, tt_sleep *limit, tt_task *task) {
+    if (TT_PYTHON < 312) limit->met = tt_task_finished(&j->job->task);
     if (limit->due != 0 || limit->expired) return;
     if (tt_task_finished(&j->job->task)) {
         tt_sleep_start(limit, 1e9);

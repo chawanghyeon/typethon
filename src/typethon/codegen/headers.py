@@ -27,6 +27,7 @@ RUNTIME = (
     "objects/template.h",
     "objects/bytes.h",
     "system/outside.h",
+    "system/sinks.h",
     "system/file.h",
 )
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")

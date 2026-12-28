@@ -1,6 +1,6 @@
 # name-conflict
 
-Two definitions share one name, or a definition takes the name of a builtin, a module constant or a field. CPython would let the later one replace the earlier, so the program would not mean what it says.
+Two definitions share one name, a definition takes the name of a builtin, a module constant or a field, or an import takes a name that a line above it reads as another import. CPython would let the later one replace the earlier, so the program would not mean what it says.
 
 ## Rejected
 

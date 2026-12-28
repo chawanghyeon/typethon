@@ -10,7 +10,10 @@ def root(n: int) -> dict[str, int]:
 
 
 def start() -> None:
-    uvicorn.run(app)
+    uvicorn.run(
+        app,
+        workers=4,
+    )
 
 
 if __name__ == "__main__":

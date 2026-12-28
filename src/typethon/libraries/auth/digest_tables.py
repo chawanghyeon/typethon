@@ -1,12 +1,16 @@
 import binascii
+import hashlib
 import math
 from collections.abc import Iterable
 from functools import cache
+
+from typethon.codegen.intrinsics import c_string
 
 ROUND_PRIMES = 80
 IV_PRIMES = 8
 SHA256_ROUNDS = 64
 MD5_ROUNDS = 64
+NO_HASH = "typethon"
 
 
 def primes(count: int) -> list[int]:
@@ -50,6 +54,16 @@ def base64_reading() -> tuple[str, ...]:
     return (f"#define TT_B64_EXCESS {refuses_excess_padding():d}", f"#define TT_B64_READS_ON {reads_on:d}")
 
 
+def key_derivation_refusal() -> tuple[str, ...]:
+    message = NO_HASH
+    try:
+        hashlib.pbkdf2_hmac(NO_HASH, b"", b"", 1)
+    except ValueError as e:
+        message = str(e)
+    lead, name, _ = message.partition(NO_HASH)
+    return (f"#define TT_KDF_REFUSES {c_string(lead)[0]}", f"#define TT_KDF_SHOWS_NAME {bool(name):d}")
+
+
 @cache
 def tables() -> tuple[str, ...]:
     found = primes(ROUND_PRIMES)
@@ -57,6 +71,7 @@ def tables() -> tuple[str, ...]:
     sines = (int(abs(math.sin(i + 1)) * 2**32) for i in range(MD5_ROUNDS))
     return (
         *base64_reading(),
+        *key_derivation_refusal(),
         array("tt_sha256_k", (fraction(p, 3, 32) for p in found[:SHA256_ROUNDS]), 32),
         array("tt_sha256_iv", (fraction(p, 2, 32) for p in first), 32),
         array("tt_sha224_iv", (fraction(p, 2, 64) & 0xFFFFFFFF for p in second), 32),

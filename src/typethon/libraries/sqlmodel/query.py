@@ -202,15 +202,20 @@ class Compiler:
         else:
             self.paging[attr] = one_argument(call)
 
+    def paged(self, name: str) -> ast.expr | None:
+        given = self.paging.get(name)
+        return None if given is None or is_none(given) else given
+
     def text(self) -> str:
         names = ", ".join(self.name(c) for c in self.table.columns)
         sql = f"SELECT {names} FROM {self.table.sql}"
         sql += f" WHERE {' AND '.join(self.where)}" if self.where else ""
         sql += f" ORDER BY {', '.join(self.order)}" if self.order else ""
-        offset = self.paging.get("offset")
-        limit = self.paging.get("limit", minus_one(offset) if offset is not None else None)
+        offset, limit = self.paged("offset"), self.paged("limit")
+        if limit is None and offset is not None:
+            limit = minus_one(offset)
         if limit is not None:
-            sql += " LIMIT ? OFFSET ?" if offset is not None else " LIMIT ?"
+            sql += " LIMIT ifnull(?, -1)" + (" OFFSET ifnull(?, 0)" if offset is not None else "")
             self.param(limit)
             if offset is not None:
                 self.param(offset)

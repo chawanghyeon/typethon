@@ -279,7 +279,7 @@ static $ct tt_concat_$m($ct *a, $ct *b) {
 //// search
 static int64_t tt_find_in_$m($ct *l, $e *v) {
     for (int64_t i = 0; i < l->len; i++)
-        if (tt_eq_$em(&l->data[i], v)) return i;
+        if ($same(&l->data[i], v)) return i;
     return -1;
 }
 static bool tt_in_$m($ct *l, $key) { return tt_find_in_$m(l, $item) >= 0; }
@@ -291,13 +291,13 @@ static int64_t tt_index_$m($ct *l, $key, int line) {
 static int64_t tt_index_in_$m($ct *l, $key, int64_t start, int64_t stop, int line) {
     int64_t a = tt_clamp_index(start, l->len), b = tt_clamp_index(stop, l->len);
     for (int64_t i = a; i < b; i++)
-        if (tt_eq_$em(&l->data[i], $item)) return i;
+        if ($same(&l->data[i], $item)) return i;
     $not_among
     return 0;
 }
 static int64_t tt_count_$m($ct *l, $key) {
     int64_t n = 0;
-    for (int64_t i = 0; i < l->len; i++) n += tt_eq_$em(&l->data[i], $item);
+    for (int64_t i = 0; i < l->len; i++) n += $same(&l->data[i], $item);
     return n;
 }
 static void tt_remove_$m($ct *l, $key, int line) {

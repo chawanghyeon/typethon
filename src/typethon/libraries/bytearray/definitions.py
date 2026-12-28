@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator
 from typing import Final, Self
 
 from typethon import borrow, inout, own
+from typethon.libraries.codecs.handlers.definitions import encoded_by
 
 ESCAPES: Final = 1
 
@@ -36,15 +37,7 @@ def bytearray__of_size(source: int) -> bytearray:
 
 
 def bytearray__of_text(source: str, encoding: str, errors: str = "strict") -> bytearray:
-    if errors == "strict":
-        return holding(source.encode(encoding))
-    if errors == "ignore":
-        return holding(source.encode(encoding, "ignore"))
-    if errors == "replace":
-        return holding(source.encode(encoding, "replace"))
-    if errors == "xmlcharrefreplace":
-        return holding(source.encode(encoding, "xmlcharrefreplace"))
-    raise LookupError(f"unknown error handler name '{errors}'")
+    return holding(encoded_by(source, encoding, errors))
 
 
 def clamped(at: int | None, missing: int, length: int) -> int:

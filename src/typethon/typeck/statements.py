@@ -17,7 +17,16 @@ from typethon.typeck.displays import stmt_Collect, stmt_Steps
 from typethon.typeck.expressions import condition, expr
 from typethon.typeck.function_values import stmt_NestedDef
 from typethon.typeck.loops import stmt_For
-from typethon.typeck.narrowing import doubt_stable, kill_assigned, narrow, stable_keys
+from typethon.typeck.narrowing import (
+    doubt_stable,
+    end_picked,
+    kill_assigned,
+    narrow,
+    run_endings,
+    stable_keys,
+    untouched,
+    verify_untouched,
+)
 from typethon.typeck.never_returns import note_unended
 from typethon.typeck.patterns import check_match
 from typethon.typeck.raising import stmt_Raise, stmt_Try
@@ -69,13 +78,15 @@ def stmt_AnnAssign(cx: FnCtxt, s: ast.AnnAssign) -> None:
     if not isinstance(s.target, ast.Name):
         raise error_at(s, Code.INVALID_ASSIGNMENT, "an annotated assignment needs a plain variable")
     if s.value is None:
-        raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
+        advice = f"take this line out, or write the type where `{s.target.id}` is given its value with `=`"
+        raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value", help_only(advice))
     assign_value(cx, s.target, s.value, declared_type(cx, s))
 
 
 def stmt_Expr(cx: FnCtxt, s: ast.Expr) -> None:
     if isinstance(s.value, ast.Yield):
         check_yield(cx, s.value)
+        end_picked(cx, s.value)
         return
     if s.value in cx.entered:
         expr(cx, s.value, None, Mode.READ)
@@ -107,6 +118,7 @@ def stmt_Assert(cx: FnCtxt, s: ast.Assert) -> None:
 
 def stmt_While(cx: FnCtxt, s: ast.While) -> None:
     assumed = stable_keys(cx, [*s.body, s.test])
+    picked = untouched(cx, [*s.body, s.test])
     kill_assigned(cx, s.body, lent=True)
     kill_assigned(cx, [s.test])
     narrow(cx, assumed)
@@ -115,12 +127,14 @@ def stmt_While(cx: FnCtxt, s: ast.While) -> None:
     if assumed and cx.errors.mark().found > known:
         doubt_stable(cx, s.body)
     exits = check_loop(cx, s.body, when_true, assumed)
+    verify_untouched(cx, [*s.body, s.test], picked)
     after_loop(cx, s, narrowed_block(cx, s.orelse, when_false), exits)
 
 
 def stmt_Break(cx: FnCtxt, s: ast.Break | ast.Continue) -> None:
     if not cx.loops:
         raise error_at(s, Code.INVALID_LOOP, "`break` and `continue` must be inside a loop")
+    run_endings(cx, len(cx.exits))
     leaving = cx.exits[-1]
     (leaving.breaks if isinstance(s, ast.Break) else leaving.continues).append(dict(cx.narrowed))
 

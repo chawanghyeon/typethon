@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_of_int_and_float_shown.py:1:20
+  |
+1 | def row(name: str, value) -> str:
+  |                    ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `width` needs a type annotation
+ --> param_of_int_and_float_shown.py:5:23
+  |
+5 | def styled(name: str, width=0) -> str:
+  |                       ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_of_int_and_float_shown.py:9:10
+  |
+9 | def told(value) -> None:
+  |          ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> param_of_int_and_float_shown.py:13:11
+   |
+13 | def noted(value=None) -> str:
+   |           ^^^^^
+   = help: write the type its calls pass: `: int | float | None` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> param_of_int_and_float_shown.py:17:10
+   |
+17 | def half(value) -> float:
+   |          ^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+5 errors

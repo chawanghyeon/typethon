@@ -11,11 +11,12 @@ from typethon.syntax.statements import assigned_value, is_docstring
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 from typethon.validate.class_defaults import read_values_as_constants, reject_class_defaults
-from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, is_enum, is_record
+from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, class_bases, is_enum, is_record
 from typethon.validate.method_aliases import write_method_aliases
 from typethon.validate.nested_classes import hoist_nested_classes
 
 Shared = dict[tuple[str, str], str]
+Bases = dict[str, list[str]]
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -47,16 +48,26 @@ def has_subclass(tree: ast.Module, name: str) -> bool:
     return any(isinstance(n, ast.ClassDef) and based_on(n, name) for n in walk(tree))
 
 
+def defining_class(name: str, attr: str, classes: dict[str, dict[str, ast.stmt]], bases: Bases) -> str | None:
+    work = [name]
+    for cls in work:
+        if attr in classes.get(cls, {}):
+            return cls
+        work += [base for base in bases.get(cls, []) if base not in work]
+    return None
+
+
 def assigned_through(
-    scope: ast.AST, receiver: tuple[str, str] | None, classes: dict[str, dict[str, ast.stmt]]
+    scope: ast.AST, receiver: tuple[str, str] | None, classes: dict[str, dict[str, ast.stmt]], bases: Bases
 ) -> list[tuple[ast.Attribute, str, bool]]:
     found: list[tuple[ast.Attribute, str, bool]] = []
     for n in own_nodes(scope):
         if not (isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name)):
             continue
         by_receiver = receiver is not None and n.value.id == receiver[0]
-        owner = receiver[1] if by_receiver and receiver is not None else n.value.id
-        if n.attr in classes.get(owner, {}):
+        given = receiver[1] if by_receiver and receiver is not None else n.value.id
+        owner = defining_class(given, n.attr, classes, bases)
+        if owner is not None:
             found.append((n, owner, by_receiver))
     return found
 
@@ -138,6 +149,21 @@ def reject_receiver(node: ast.Attribute, owner: str, receiver: tuple[str, str] |
     )
 
 
+def refused_store(
+    tree: ast.Module, node: ast.Attribute, owner: str, receiver: tuple[str, str] | None
+) -> CompileError | None:
+    assert isinstance(node.value, ast.Name)
+    given = node.value.id if receiver is None else receiver[1]
+    if given != owner:
+        return error_at(
+            node,
+            Code.INVALID_ASSIGNMENT,
+            f"`{node.attr}` is an attribute of `{owner}`, and CPython gives `{given}` one of its own here",
+            help_only(f"assign `{owner}.{node.attr}`, or define `{node.attr}` in the body of `{given}` too"),
+        )
+    return reject_receiver(node, owner, receiver) if receiver is not None and has_subclass(tree, owner) else None
+
+
 def insert_globals(tree: ast.Module, declared: dict[int, list[str]]) -> None:
     for scope in walk(tree):
         if isinstance(scope, FUNCTIONS) and id(scope) in declared:
@@ -172,15 +198,16 @@ def share_assigned_attributes(tree: ast.Module, errors: Diagnostics) -> Shared:
     if not any(classes.values()):
         return {}
     taken = read_names(tree) | definition_names(walk(tree))
-    owners = receivers(tree)
+    owners, bases = receivers(tree), {n.name: class_bases(n) for n in tree.body if isinstance(n, ast.ClassDef)}
     scopes = [(tree, None), *((f, owners.get(id(f))) for f in walk(tree) if isinstance(f, FUNCTIONS))]
     shared: Shared = {}
     names: dict[int, str] = {}
     declared: dict[int, list[str]] = {}
     for scope, receiver in scopes:
-        for node, owner, by_receiver in assigned_through(scope, receiver, classes):
-            if by_receiver and has_subclass(tree, owner):
-                errors.record(reject_receiver(node, owner, receiver))
+        for node, owner, by_receiver in assigned_through(scope, receiver, classes, bases):
+            refused = refused_store(tree, node, owner, receiver if by_receiver else None)
+            if refused is not None:
+                errors.record(refused)
             var = shared.setdefault((owner, node.attr), untaken(f"{owner}__{node.attr}", taken))
             names[id(node)] = var
             if var not in declared.setdefault(id(scope), []):

@@ -1,0 +1,28 @@
+error[forward-reference]: `Entry` is not defined yet where CPython evaluates this annotation
+ --> field_value_read_as_type.py:5:26
+  |
+5 | def newest(entries: list[Entry]) -> str:
+  |                          ^^^^^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[forward-reference]: `date` holds the value of line 12 where CPython evaluates this annotation
+  --> field_value_read_as_type.py:12:11
+   |
+12 |     date: date | None = None
+   |           ^^^^
+   = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[forward-reference]: `date` holds the value of line 17 where CPython evaluates this annotation
+  --> field_value_read_as_type.py:20:26
+   |
+20 |     def until(self, day: date | None) -> str:
+   |                          ^^^^
+   = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
+  --> field_value_read_as_type.py:26:18
+   |
+26 |     date: date = date(2024, 3, 1)
+   |                  ^^^^^^^^^^^^^^^^
+
+4 errors

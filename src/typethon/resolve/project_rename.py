@@ -11,6 +11,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import definition_names
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.names import IDENTIFIER
@@ -30,12 +31,14 @@ from typethon.syntax.walk import children, own_nodes, walk
 from typethon.validate.annotation_names import future_fix
 from typethon.validate.class_shape import ENUM_BASES, constant, declared_alias, is_type_form
 from typethon.validate.exports import declares_exports
+from typethon.validate.imports import IMPORTED_NAMES
 from typethon.validate.type_names import calls_type_var
 
 DOTTED = re.compile(rf"{IDENTIFIER.pattern}(?:\.{IDENTIFIER.pattern})*")
 N = TypeVar("N", bound=ast.AST)
 DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 WRITTEN_TYPES = (int, float, complex, bool, str, bytes, bytearray, list, dict, set, frozenset, tuple, object, type)
+FORMS = {name for name in IMPORTED_NAMES if name.islower()}
 HIDING = (Bound.STORED, Bound.DELETED, Bound.CAUGHT, Bound.CAPTURED, Bound.DEFINED)
 LOADING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.CAPTURED)
 
@@ -153,6 +156,11 @@ def read_at_once(node: ast.AST) -> Iterator[str]:
     for part in children(node):
         if part not in held:
             yield from read_at_once(part)
+
+
+def replaced_names(tree: ast.Module) -> list[str]:
+    imported = {i.local for i in imports_in(tree)}
+    return [*replaced_builtins(tree), *sorted((FORMS & definition_names(tree.body)) - imported)]
 
 
 def replaced_builtins(tree: ast.Module) -> list[str]:

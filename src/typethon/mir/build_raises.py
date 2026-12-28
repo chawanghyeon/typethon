@@ -1,9 +1,10 @@
 import ast
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.exceptions import ancestors
+from typethon.middle.function_names import MATCH_SUBJECT
 from typethon.middle.program import DerivedFn, Intrinsic
 from typethon.middle.special import runs_user_code
 from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind
@@ -13,6 +14,7 @@ from typethon.mir.body import (
     BlockId,
     Call,
     Catch,
+    Delete,
     Downcast,
     Drop,
     Goto,
@@ -88,10 +90,20 @@ def caught_local(b: BodyBuilder, handler: ast.ExceptHandler) -> Local:
     return held
 
 
+def leaving_body(b: BodyBuilder, s: ast.Try) -> AbstractContextManager[None]:
+    return b.leaving_with(partial(build_block, b, s.finalbody or s.orelse), b.prog.scopes[s])
+
+
+def ended_by(b: BodyBuilder, local: Local, where: Span) -> list[Statement]:
+    drop = Drop(Place(local), where)
+    subject = (b.locals[local].name or "").startswith(MATCH_SUBJECT)
+    return [drop, Delete(Place(local), where, True, True)] if subject else [drop]
+
+
 def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
     landing, first, gathered = b.new_block(), len(b.locals), len(b.gathered)
     b.caught_by[landing] = s.handlers
-    inside = b.leaving_with(partial(build_block, b, s.orelse)) if s in b.prog.scopes else nullcontext()
+    inside = leaving_body(b, s) if s in b.prog.scopes else nullcontext()
     with inside:
         b.landings.append(landing)
         b.current = b.jump_to_new([b.current])
@@ -100,7 +112,7 @@ def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
     inner = dict.fromkeys([*b.gathered[gathered:], *range(first, len(b.locals))])
     made = [t for t in inner if b.locals[t].owns_heap and t not in b.behind]
     returned = [0] if b.locals[0].owns_heap and not b.returning else []
-    owned: list[Statement] = [Drop(Place(t), span_of(s)) for t in [*returned, *released(b, made)]]
+    owned = [step for t in [*returned, *released(b, made)] for step in ended_by(b, t, span_of(s))]
     b.current = b.jump_to_new([b.current])
     build_block(b, s.orelse)
     ends, test = [b.current], b.new_block()

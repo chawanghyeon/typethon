@@ -2,10 +2,11 @@ import ast
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TypeGuard
+from typing import TypeGuard, TypeVar, cast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.lowering.stores import bodies_of
 from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
@@ -19,15 +20,17 @@ from typethon.syntax.expressions import compares_identity, is_false, is_none, na
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
 from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded, store_name
-from typethon.syntax.scopes import ScopeMap, assignments_of, bound_names, parameter_names
-from typethon.syntax.statements import replaced_in, yielding
-from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
+from typethon.syntax.scopes import assignments_of, bound_names, parameter_names, second_copy
+from typethon.syntax.statements import only_name, replaced_in, yielding
+from typethon.syntax.substitution import renamed_within
+from typethon.syntax.walk import Transformer, children, copied, nodes_in, own_nodes, walk
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.class_shape import CANCELLED_EXIT, RAISED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
 
+N = TypeVar("N", bound=ast.AST)
 FAILED = "$failed"
 ENTERS = {False: "__enter__", True: "__aenter__"}
 EXITS = {False: "__exit__", True: "__aexit__"}
@@ -270,9 +273,30 @@ def lower_generator(func: ast.FunctionDef) -> GeneratorManager:
     return GeneratorManager(handles_yield(func, point), unit)
 
 
+def entered_once(func: ast.FunctionDef, point: ast.Expr) -> None:
+    nodes = own_nodes(func)
+    if any(isinstance(n, ast.For | ast.AsyncFor | ast.While) and encloses(n.body, point) for n in nodes):
+        raise error_at(
+            point,
+            Code.INVALID_GENERATOR,
+            f"the `yield` of `{func.name}` stands in a loop, and the block of an `async with` runs once",
+            help_only("leave the loop first, with the value kept in a variable, and write the `yield` after it"),
+        )
+    handled = [n.body for n in nodes if isinstance(n, ast.ExceptHandler)]
+    ended = [n.finalbody for n in nodes if isinstance(n, ast.Try)]
+    if any(encloses(body, point) for body in [*handled, *ended]):
+        raise error_at(
+            point,
+            Code.INVALID_GENERATOR,
+            f"the `yield` of `{func.name}` stands in an `except` or a `finally`, and the block of an `async with` runs "
+            "in its caller, which handles no exception of the manager",
+            help_only("keep what the `yield` gives in a variable and write the `yield` after the `try`"),
+        )
+
+
 def checked_async_manager(func: ast.FunctionDef) -> ast.FunctionDef:
     args = func.args
-    yield_statement(func, "asynccontextmanager")
+    entered_once(func, yield_statement(func, "asynccontextmanager"))
     if not is_coroutine(func):
         raise error_at(func, Code.INVALID_ASYNC, f"`{func.name}` is an `@asynccontextmanager`, so it is `async def`")
     if args.vararg or args.kwarg or args.kwonlyargs:
@@ -374,7 +398,7 @@ def stable(body: list[ast.stmt], name: str) -> None:
         raise error_at(
             found[0],
             Code.INVALID_ASSIGNMENT,
-            f"`{name}` holds the manager until the `with` ends, so it is not assigned inside",
+            f"the `with` uses `{name}` again when it ends, so it is not assigned inside",
             help_only("assign the value to another name"),
         )
 
@@ -496,9 +520,17 @@ def stays_bound(body: list[ast.stmt], name: str) -> bool:
     return not assignments_of(body, name)
 
 
+def is_made(value: ast.expr) -> bool:
+    return not isinstance(value, ast.Name | ast.Constant | ast.Starred)
+
+
+def deleted(names: list[str], node: ast.AST) -> list[ast.stmt]:
+    return [deleting(name, node) for name in names]
+
+
 class WithRewriter(Transformer):
     def __init__(
-        self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str], kept: dict[str, str]
+        self, managers: Managers, scopes: dict[ast.Try, int], fresh: Callable[[], str], kept: dict[str, str]
     ) -> None:
         self.managers = managers
         self.kept = kept
@@ -525,6 +557,14 @@ class WithRewriter(Transformer):
         self.kept = outside
         return node
 
+    def marked(self, body: list[N], twins: list[N]) -> list[N]:
+        for node, twin in zip(nodes_in(body), nodes_in(twins), strict=True):
+            if isinstance(node, ast.Try) and node in self.scopes:
+                self.scopes[cast(ast.Try, twin)] = self.scopes[node]
+            elif node in self.managers.entered:
+                self.managers.entered.add(cast(ast.Call, twin))
+        return twins
+
     def visit_Try(self, node: ast.Try) -> ast.Try:
         self.generic_visit(node)
         if not node.finalbody:
@@ -533,9 +573,10 @@ class WithRewriter(Transformer):
         inner: list[ast.stmt] = node.body
         if node.handlers:
             inner = [placed(ast.Try(node.body, node.handlers, node.orelse, []), node)]
-        handler = self.caught(node, [*copied(node.finalbody), self.reraise(node)])
+        again = self.marked(node.finalbody, second_copy(node.finalbody, self.fresh()))
+        handler = self.caught(node, [*again, self.reraise(node)])
         guarded = placed(ast.Try(inner, [handler], [*node.finalbody], []), node)
-        self.scopes.add(guarded)
+        self.scopes[guarded] = 0
         return guarded
 
     def visit_With(self, node: ast.With) -> list[ast.stmt]:
@@ -633,7 +674,7 @@ class WithRewriter(Transformer):
         leave: list[ast.stmt],
     ) -> list[ast.stmt]:
         guarded = placed(ast.Try(body=body, handlers=handlers, orelse=leave, finalbody=[]), node)
-        self.scopes.add(guarded)
+        self.scopes[guarded] = 0
         return [*setup, guarded]
 
     def early_exits(
@@ -651,6 +692,12 @@ class WithRewriter(Transformer):
             found.append(self.caught(node, [stop, *ended(), self.reraise(node)], error))
         return found
 
+    def manager_named(self, node: ast.stmt, call: ast.expr, kept: bool) -> tuple[str, list[ast.stmt]]:
+        if kept and isinstance(call, ast.Name):
+            return call.id, []
+        held = self.hidden()
+        return held, [assigning(held, call, node)]
+
     def class_scope(
         self,
         node: ast.stmt,
@@ -663,10 +710,11 @@ class WithRewriter(Transformer):
         manager = self.managers.classes[asynchronous].get(self.class_name(call), unknown)
         alias = manager.alias and target is not None
         named = not asynchronous and not alias and isinstance(call, ast.Name) and stays_bound(body, call.id)
-        held = target.id if alias and target is not None else call.id if named else self.hidden()
+        entering, made = self.manager_named(node, call, alias or named)
+        held = target.id if alias and target is not None else entering
         if alias:
             stable(body, held)
-        enter = self.method_call(node, held, ENTERS[asynchronous], [], asynchronous)
+        enter = self.method_call(node, entering, ENTERS[asynchronous], [], asynchronous)
         entered = (
             assigning(target.id, enter, node)
             if target is not None and not manager.alias
@@ -677,12 +725,12 @@ class WithRewriter(Transformer):
             return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
 
         def ended() -> list[ast.stmt]:
-            return [deleting(held, node)] if target is None and isinstance(call, ast.Call) else []
+            return [deleting(entering, node)] if isinstance(call, ast.Call) and not alias else []
 
         failed = self.caught(node, [leave(True), *ended(), self.reraise(node)])
         handlers = [*self.early_exits(node, held, manager, ended), failed]
-        setup = [entered] if named else [assigning(held, call, node), entered]
-        return self.scope(node, setup, body, handlers, [leave(False), *ended()])
+        given: list[ast.stmt] = [assigning(held, loaded(entering, call), node)] if alias else []
+        return self.scope(node, [*made, entered, *given], body, handlers, [leave(False), *ended()])
 
     def class_name(self, call: ast.expr) -> str:
         if isinstance(call, ast.Call):
@@ -709,7 +757,10 @@ class WithRewriter(Transformer):
                 raise yields_nothing(target, func.name)
         names = self.local_names(func, target)
         bind = self.bound_parameters(func, call, names)
-        kept = replaced_in(copied(func.body), ScopeMap(names))
+        values = argument_values(func, call).items()
+        lasts = None if target is None else target.id
+        gone = [names[name] for name, value in values if is_made(value) and names[name] != lasts]
+        kept = [*renamed_within(second_copy(func.body, self.fresh()), names), *deleted(gone, node)]
         marker = next(n for s in kept for n in walk(s) if yielding(n))
         arrival = self.arrival(yielded_value(marker), target, node)
         if self.arrives(kept, marker):
@@ -761,19 +812,40 @@ class WithRewriter(Transformer):
     def surrounded(
         self, node: ast.stmt, func: ast.FunctionDef, kept: list[ast.stmt], marker: ast.Expr, inner: list[ast.stmt]
     ) -> list[ast.stmt]:
-        at = next(i for i, s in enumerate(kept) if any(n is marker for n in walk(s)))
         self.expanding.append(func.name)
         try:
-            pre, middle, post = (replaced_in(part, self) for part in (kept[:at], [kept[at]], kept[at + 1 :]))
+            run = replaced_in(kept, self)
         finally:
             self.expanding.pop()
-        spliced = replaced_in(middle, Spliced(marker, inner))
-        if not post:
-            return [*pre, *spliced]
+        return replaced_in(run, Spliced(marker, self.leaving_early(node, run, marker, inner)))
+
+    def leaving_early(
+        self, node: ast.stmt, run: list[ast.stmt], marker: ast.Expr, inner: list[ast.stmt]
+    ) -> list[ast.stmt]:
+        after = self.rest_after(run, marker) if any(leaving(s, False) for s in inner) else []
+        if not after:
+            return inner
+        rest = self.marked(after, second_copy(after, self.fresh()))
+        around = [n for n in nodes_in(run) if isinstance(n, ast.Try) and encloses(n.body, marker)]
+        for outer in around:
+            self.scopes.pop(outer, None)
         handler = self.caught(node, [self.reraise(node)])
-        guarded = placed(ast.Try(body=spliced, handlers=[handler], orelse=post, finalbody=[]), node)
-        self.scopes.add(guarded)
-        return [*pre, guarded]
+        guarded = placed(ast.Try(body=inner, handlers=[handler], orelse=[], finalbody=rest), node)
+        self.scopes[guarded] = len(around)
+        return [guarded]
+
+    def rest_after(self, body: list[ast.stmt], marker: ast.Expr) -> list[ast.stmt]:
+        at = next(i for i, s in enumerate(body) if encloses([s], marker))
+        s, after = body[at], body[at + 1 :]
+        if s is marker:
+            return after
+        if not isinstance(s, ast.Try) or not encloses(s.body, marker):
+            inside = next(block for block in bodies_of(s) if encloses(block, marker))
+            return [*self.rest_after(inside, marker), *after]
+        rest = self.rest_after(s.body, marker)
+        if not rest:
+            return [*s.orelse, *after]
+        return [placed(ast.Try(rest, s.handlers, s.orelse, []), s), *after]
 
     def bound_parameters(self, func: ast.FunctionDef, call: ast.Call, names: dict[str, str]) -> list[ast.stmt]:
         values = argument_values(func, call)
@@ -820,16 +892,18 @@ class WithRewriter(Transformer):
         done = placed(ast.For(target=step_var, iter=loaded(held, node), body=[stop], orelse=[]), node)
         args: list[ast.expr] = [loaded(held, node), loaded(error_name, node)]
         thrown = placed(ast.Call(func=loaded("$throw", node), args=args, keywords=[]), node)
-        after = [] if info.swallows else [self.reraise(node)]
+        arguments = self.kept_arguments(call)
+        gone = [held, *(only_name(s).id for s in arguments)]
+        after = deleted(gone, node) if info.swallows else [self.reraise(node)]
         handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
-        setup = [*self.kept_arguments(call), assigning(held, call, call), started]
-        return self.scope(node, setup, body, [handler], [done])
+        setup = [*arguments, assigning(held, call, call), started]
+        return self.scope(node, setup, body, [handler], [done, *deleted(gone, node)])
 
-    def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
-        kept: list[ast.stmt] = []
+    def kept_arguments(self, call: ast.Call) -> list[ast.Assign]:
+        kept: list[ast.Assign] = []
 
         def keep(value: ast.expr) -> ast.expr:
-            if isinstance(value, ast.Name | ast.Constant | ast.Starred):
+            if not is_made(value):
                 return value
             name = self.hidden()
             kept.append(assigning(name, value, value))
@@ -841,7 +915,7 @@ class WithRewriter(Transformer):
         return kept
 
 
-def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
+def lower_with(func: ast.FunctionDef, managers: Managers, scopes: dict[ast.Try, int], fresh: Callable[[], str]) -> None:
     rewriter, bound = WithRewriter(managers, scopes, fresh, kept_managers(func, managers)), {*bound_names(func)}
     rewriter.makers = called_parameters(func, managers)
     rewriter.stored.update(parameter_names(func.args))

@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot change `spot.x`: `Visited` is a frozen dataclass
+  --> dataclass_frozen_below.py:18:5
+   |
+18 |     spot.x = 3
+   |     ^^^^^^
+   = help: build a new `Visited` with the changed value
+
+1 error

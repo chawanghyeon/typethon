@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.function_names import LAMBDA, nested, shown_name
+from typethon.middle.function_names import FIELD_LOCAL, LAMBDA, nested, shown_name
 from typethon.middle.program import FunctionValue, NestedDef
 from typethon.syntax.astutil import order_of, placed, source_text
 from typethon.syntax.names import read_as
@@ -98,7 +98,7 @@ def child_name(node: ast.FunctionDef | ast.Lambda, closure: Closure, defined: li
         raise error_at(
             node,
             Code.NAME_CONFLICT,
-            f"`{node.name}` is defined twice in `{shown_name(closure.name)}`",
+            f"`{shown_name(node.name)}` is defined twice in `{shown_name(closure.name)}`",
             help_only("give each nested function its own name"),
         )
     defined.append(node)
@@ -122,7 +122,8 @@ def collect(closure: Closure, nest: Nest) -> None:
             raise error_at(
                 node,
                 Code.NAME_CONFLICT,
-                f"`{node.name}` names both a nested function and a variable of `{shown_name(closure.name)}`",
+                f"`{shown_name(node.name)}` names both a nested function and a variable of "
+                f"`{shown_name(closure.name)}`",
                 help_only("rename one"),
             )
 
@@ -227,7 +228,7 @@ class Rewriter(ComprehensionScopes):
             return node
         found = self.nest.target(self.scopes[-1], node.id)
         if isinstance(found, Closure):
-            return self.value(found, node, node.id)
+            return self.value(found, node, shown_name(node.id))
         if found is None and node.id in self.nest.functions:
             return FunctionValue(node.id, [], node, node.id)
         return node
@@ -251,7 +252,7 @@ class Rewriter(ComprehensionScopes):
         return self.value(self.nest.closures[node], node, source_text(node))
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
-        return NestedDef(self.made(self.nest.closures[node], node, node.name))
+        return NestedDef(self.made(self.nest.closures[node], node, shown_name(node.name)))
 
     def visit_Nonlocal(self, node: ast.Nonlocal) -> ast.stmt:
         return placed(ast.Pass(), node)
@@ -284,7 +285,7 @@ def touches(scope: Scope, name: str) -> list[ast.Name]:
 
 def alone(made: Made, nest: Nest, name: str, scope: Scope) -> bool:
     bound = nest.owner(scope)
-    if scope is not bound.scope:
+    if scope is not bound.scope or name.startswith(FIELD_LOCAL):
         return False
     inner, site = made.inner, made.value
     others = any(name in {n for n, _ in c.needs} for c in bound.children if c is not inner)

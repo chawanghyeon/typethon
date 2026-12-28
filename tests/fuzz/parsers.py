@@ -35,7 +35,7 @@ def expected(line: str, got: str, want: str) -> bool:
         return True
     if kind == "format" and OTHER_DIGIT in given and got.startswith("format ValueError "):
         return True
-    if (kind in SPECS and OTHER_DIGIT in given) or got.startswith("tar UnicodeDecodeError"):
+    if got.startswith("tar UnicodeDecodeError"):
         return True
     if kind in SPECS and sys.version_info >= (3, 14) and GROUPED_FRACTION.search(read(given)):
         return True

@@ -1,8 +1,8 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 
-from typethon.middle.function_names import FIELD_LOCAL, KEY_LOCAL
+from typethon.middle.function_names import FIELD_LOCAL, KEY_LOCAL, SWAP_LOCAL
 from typethon.middle.types import NONE, Fields, Kind, OptT, holds_loans, immutable
 from typethon.mir.body import (
     Aggregate,
@@ -61,7 +61,7 @@ def is_empty(value: Rvalue) -> bool:
 
 def pointable(decl: LocalDecl) -> bool:
     owner = decl.ref is None and decl.ty != NONE and not immutable(decl.ty) and not holds_loans(decl.ty)
-    return owner and not (decl.name or "").startswith((FIELD_LOCAL, KEY_LOCAL))
+    return owner and not (decl.name or "").startswith((FIELD_LOCAL, KEY_LOCAL, SWAP_LOCAL))
 
 
 @dataclass
@@ -87,7 +87,15 @@ class Handing:
         return {local for local in found if pointable(self.body.locals[local])}
 
     def takers(self, source: Local) -> set[Local]:
-        return self.named(to for to, p in self.given if p.local == source and moves_whole(self.body, p))
+        given = [to for to, p in self.given if p.local == source and moves_whole(self.body, p)]
+        return self.named(to for to in given if to not in self.body.asides)
+
+    def exchanged(self, named: AbstractSet[Local]) -> set[Local]:
+        steps = [{to, place.local} for to, place in self.given]
+        swapped, found = [step for step in steps if step & self.body.asides], {*named}
+        while grown := {local for step in swapped if step & found for local in step} - found:
+            found |= grown
+        return found
 
     def stored(self, place: Place) -> bool:
         return not movable(self.body, place) and not moves_part(self.body, place, self.fields)
@@ -282,16 +290,30 @@ class Pointed:
         return state
 
 
+def hidden_owners(body: Body) -> dict[Local, set[Local]]:
+    kept = {block.terminator.defined for block in body.blocks}
+    made: dict[Local, set[Local]] = {}
+    for block in body.blocks:
+        for before, node in zip([None, *block.statements], block.statements, strict=False):
+            if not isinstance(node, Assign):
+                continue
+            if not isinstance(before, Drop) or before.place != node.place:
+                kept.add(node.place.local)
+            if isinstance(node.rvalue, Ref) and not node.rvalue.place.projection:
+                made.setdefault(node.place.local, set()).add(node.rvalue.place.local)
+    temps = {local for local, decl in enumerate(body.locals) if decl.kind is Kind.TEMP and decl.ref is None}
+    return {local: owners & temps - kept for local, owners in made.items()}
+
+
 class Handover:
-    def __init__(self, body: Body, made: Mapping[Local, list[Local]]) -> None:
+    def __init__(self, body: Body) -> None:
         self.body = body
-        self.made = made
         self.before: list[Statement] = []
 
     def nodes(self) -> list[Statement | Terminator]:
         return [node for block in self.body.blocks for node in [*block.statements, block.terminator]]
 
-    def unite(self) -> None:
+    def unite(self, hidden: dict[Local, set[Local]]) -> None:
         analysis = Pointed(self.body, some=True)
         entry = solve(self.body, analysis)
         same: dict[Local, Local] = {}
@@ -299,22 +321,25 @@ class Handover:
             states = states_before(self.body, analysis, entry, b)
             for node, state in zip([*block.statements, block.terminator], states, strict=True):
                 for op in self.moved(node):
-                    owners = sorted({owner for local, owner in state or () if local == op.place.local})
-                    if self.one_kind(op.place.local, owners):
-                        same |= dict.fromkeys(owners[1:], same.get(owners[0], owners[0]))
+                    owners = {owner for local, owner in state or () if local == op.place.local}
+                    if owners <= hidden.get(op.place.local, set()) and self.one_kind(owners):
+                        ends = {same.get(owner, owner) for owner in owners}
+                        joined = ends | {owner for owner, end in same.items() if end in ends}
+                        same |= dict.fromkeys(joined, min(ends))
         for block in self.body.blocks if same else []:
             block.statements = [renamed(node, same) for node in block.statements]
             block.terminator = renamed(block.terminator, same)
 
-    def one_kind(self, local: Local, owners: list[Local]) -> bool:
-        hidden = self.made.get(local, [])
-        return len(owners) > 1 and {*owners} <= {*hidden} and len({self.body.locals[o].ty for o in owners}) == 1
+    def one_kind(self, owners: set[Local]) -> bool:
+        types = {self.body.locals[owner].ty for owner in owners}
+        return len(owners) > 1 and len(types) == 1 and not any(map(immutable, types))
 
     def run(self) -> None:
         if not any(map(self.moved, self.nodes())):
             return
-        if any(len(owners) > 1 for owners in self.made.values()):
-            self.unite()
+        hidden = hidden_owners(self.body)
+        if any(len(owners) > 1 for owners in hidden.values()):
+            self.unite(hidden)
         analysis = Pointed(self.body)
         entry = solve(self.body, analysis)
         for b, block in enumerate(self.body.blocks):

@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.rows` needs a type annotation
+ --> field_emptied_with_none.py:3:9
+  |
+3 |         self.rows = []
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: list[int] | None` (safe fix)
+
+error[missing-annotation]: field `self.counts` needs a type annotation
+ --> field_emptied_with_none.py:4:9
+  |
+4 |         self.counts = {}
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: dict[str, int] | None` (safe fix)
+
+2 errors

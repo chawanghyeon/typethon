@@ -18,9 +18,10 @@ def reads_text(name: str) -> bool:
 @cache
 def codec_table() -> str:
     aliases, modules = spellings()
-    found = {key: name for key, name in (aliases | modules).items() if reads_text(name)}
+    found = aliases | modules
     groups = [[key for key, name in found.items() if name == codec] for codec in CODEC_ORDER]
-    groups.append([key for key, name in found.items() if name not in CODEC_ORDER])
+    others = [key for key, name in found.items() if name not in CODEC_ORDER]
+    groups += [[key for key in others if reads_text(found[key]) == wanted] for wanted in (True, False)]
     rows = ", ".join(f'" {" ".join(names)} "' for names in groups)
     return f"static const char *const tt_codec_names[{len(groups)}] = {{{rows}}};"
 

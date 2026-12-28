@@ -163,6 +163,13 @@ static void tt_wait_end(tt_wait w) {
         tt_came;                             \
     })
 
+#define TT_PY_RUNNING(...)                                                    \
+    __extension__({ tt_mark_add(TT_AWAY, NULL);                               \
+        __typeof__(__VA_ARGS__) tt_ran = __VA_ARGS__;                         \
+        tt_mark_end(TT_AWAY, NULL);                                           \
+        tt_ran;                                                               \
+    })
+
 static void tt_py_pass(void);
 static PyObject *tt_py_loading;
 

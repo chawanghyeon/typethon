@@ -158,7 +158,8 @@ class Cutter:
     def unknown_types(self, e: ast.expr) -> list[ast.expr]:
         if not self.hurts(e) and not any(covered(span, whole_span(e)) for span in self.stopped):
             return []
-        return [found for part in type_parts(e) for found in self.unknown_types(part)] or [e]
+        apart = [part for part in type_parts(e) if span_of(part) != span_of(e)]
+        return [found for part in apart for found in self.unknown_types(part)] or [e]
 
     def mend(self, node: ast.stmt) -> None:
         for part in annotated_parts(node):

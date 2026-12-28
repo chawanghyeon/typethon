@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from typethon.libraries.entries import LISTED, arg, entries, entry
+from typethon.libraries.entries import LISTED, Maybe, arg, entries, entry
 from typethon.libraries.random.era import ERA
 from typethon.libraries.random.objects import MEMBERS, lower_random
 from typethon.libraries.random.picks import lower
@@ -24,7 +24,10 @@ RANGE = f"tt_rng_randrange(tt_rng_global(), {{0}}, {{1}}, {{2}}, {ERA}, {{line}}
 RANDOM = "system/random.h"
 TABLE = {
     "random.seed/0": entry(NONE, "tt_rng_reseed(tt_rng_global())"),
-    "random.seed/1": entry(NONE, "tt_rng_seed(tt_rng_global(), {0})", arg("a", INT)),
+    "random.seed/1": replace(
+        entry(NONE, "tt_rng_seed(tt_rng_global(), {0})", arg("a", INT, maybe=True)),
+        given_none=Maybe(NONE, "({0}.has ? tt_rng_seed(tt_rng_global(), {0}.val) : tt_rng_reseed(tt_rng_global()))"),
+    ),
     "random.random": entry(FLOAT, "tt_rng_random(tt_rng_global())"),
     "random.getrandbits": entry(INT, "tt_rng_getrandbits(tt_rng_global(), {0}, {line})", arg("k", INT)),
     "random.randrange/1": entry(INT, "tt_rng_randstop(tt_rng_global(), {0}, {line})", arg("stop", INT)),
@@ -48,9 +51,9 @@ TABLE = {
         FLOAT, "tt_rng_betavariate(tt_rng_global(), {0}, {1}, {line})", arg("alpha", *NUMBER), arg("beta", *NUMBER)
     ),
     "random.randbytes": entry(BYTES, "tt_rng_randbytes(tt_rng_global(), {0}, {line})", COUNT),
-    "random.triangular/0": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), 0.0, 1.0, NAN)"),
-    "random.triangular/1": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, 1.0, NAN)", LOW),
-    "random.triangular/2": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, NAN)", LOW, HIGH),
+    "random.triangular/0": entry(FLOAT, "tt_rng_sloped(tt_rng_global(), 0.0, 1.0, 0.5)"),
+    "random.triangular/1": entry(FLOAT, "tt_rng_sloped(tt_rng_global(), {0}, 1.0, 0.5)", LOW),
+    "random.triangular/2": entry(FLOAT, "tt_rng_sloped(tt_rng_global(), {0}, {1}, 0.5)", LOW, HIGH),
     "random.triangular/3": entry(FLOAT, "tt_rng_triangular(tt_rng_global(), {0}, {1}, {2})", LOW, HIGH, MODE),
     "random.$choose": entry(INT, "tt_rng_choose(tt_rng_global(), {0}, {line})", arg("n", INT)),
     "random.$draws": entry(

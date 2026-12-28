@@ -5,13 +5,13 @@ from typing import TypeGuard
 
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import empty_table
-from typethon.syntax.names import plain_names
-from typethon.syntax.walk import Transformer
+from typethon.syntax.names import attributes_in, plain_names, stored_attributes
+from typethon.syntax.walk import Transformer, walk
 
 FROM_ITERATOR = "from_iterator"
 
-
 LENT = "lent"
+FOLLOWED = "followed"
 
 
 def lend(node: ast.stmt, name: str) -> None:
@@ -20,6 +20,15 @@ def lend(node: ast.stmt, name: str) -> None:
 
 def lent(node: ast.AST) -> str | None:
     return vars(node).get(LENT)
+
+
+def follow(steps: Sequence[ast.stmt]) -> None:
+    for step in steps[1:]:
+        vars(step)[FOLLOWED] = steps[0]
+
+
+def followed(step: ast.stmt) -> ast.stmt | None:
+    return vars(step).get(FOLLOWED)
 
 
 def called_statement(node: ast.stmt) -> ast.Call | None:
@@ -146,6 +155,17 @@ def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
     if handler.type is None:
         return []
     return handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+
+
+def catches_missing(handler: ast.ExceptHandler, name: str) -> bool:
+    caught = plain_names(caught_classes(handler))
+    whole = handler.type is None or "Exception" in caught or "BaseException" in caught
+    return "AttributeError" in caught or (whole and any(n.attr == name for n in stored_attributes(handler)))
+
+
+def asked_by_try(tree: ast.AST, name: str) -> bool:
+    tried = [n for n in walk(tree) if isinstance(n, ast.Try) and any(catches_missing(h, name) for h in n.handlers)]
+    return any(name in attributes_in(s) for held in tried for s in held.body)
 
 
 def assigned_value(node: ast.AST) -> ast.expr | None:

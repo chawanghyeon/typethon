@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TypeVar
 
-from typethon.codegen.exports import exported_names
+from typethon.codegen.c_names import mangle
+from typethon.codegen.exports import Crossing, exported_names
 from typethon.middle.bundle import ModuleFile
-from typethon.middle.program import Program
+from typethon.middle.program import Func, Program
 
 T = TypeVar("T")
 
@@ -28,6 +29,20 @@ class Shelf:
 
     def constant_slots(self, n: int) -> tuple[str, str]:
         return "NULL", "NULL"
+
+    def module(self, name: str) -> str:
+        return "m"
+
+    def functions(self, funcs: list[Func]) -> dict[str, str]:
+        return {f.name: f'PyDict_GetItemString(PyModule_GetDict(m), "{f.name}")' for f in funcs}
+
+    def objects(self, crossing: Crossing, funcs: list[Func]) -> dict[str, str]:
+        return {
+            **{name: f"tt_py_exceptions[{k}]" for k, name in enumerate(self.prog.exceptions)},
+            **{name: f"tt_py_record_{mangle(record)}" for name, (record, _) in self.prog.records.items()},
+            **{t.name: f"(PyObject *)tt_py_type_{mangle(t)}" for t in crossing.classes},
+            **self.functions(funcs),
+        }
 
     def grouped(self, given: list[tuple[str, T]]) -> list[tuple[str, list[T]]]:
         found: dict[str, list[T]] = {}
@@ -71,6 +86,9 @@ class BundleShelf(Shelf):
 
     def constant_names(self, names: list[str]) -> list[str]:
         return [f"constant_{k}" for k in range(len(names))]
+
+    def functions(self, funcs: list[Func]) -> dict[str, str]:
+        return {f.name: f"tt_py_functions[{k}]" for k, f in enumerate(funcs)}
 
     def constant_slots(self, n: int) -> tuple[str, str]:
         slots = ", ".join(f"&tt_py_constants[{k}]" for k in range(n))

@@ -1,0 +1,8 @@
+error[invalid-call]: `__repr__` of `Version` is the one `@dataclass` writes, which `super()` cannot call
+  --> ordered_beside_subclass.py:15:22
+   |
+15 |         return "*" + super().__repr__()
+   |                      ^^^^^^^^^^^^^^^^
+   = help: write `__repr__` in `Version`, or read the fields here
+
+1 error

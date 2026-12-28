@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
-from typethon.libraries.fastapi.answers import HTML, JSON_TYPE, server_of
+from typethon.libraries.fastapi.answers import HTML, JSON_TYPE, STARTED, server_of
 from typethon.libraries.fastapi.openapi.document import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.libraries.fastapi.openapi.pages import oauth2_redirect_page
 from typethon.libraries.fastapi.readers import quoted
@@ -35,6 +35,22 @@ MAIN = """int main(int argc, char **argv) {
     tt_check_allocs();
     if (tt_unwinding) tt_report();
     return status;
+}"""
+SERVE = """STARTED {
+    static tt_web_table table = TABLE;
+    (void)line;
+    if (!tt_loop_claim()) return 0;
+    tt_str host = tt_copy_str(given);
+    tt_web_end_text(&host);
+    table.host = host.ptr;
+    table.port = (int)port;
+    table.info = info;
+    table.access = access;
+    BEFORE
+    int status = tt_web_run(&table, tt_web_app);
+    AFTER
+    tt_drop_str(&host);
+    return tt_web_stopped(status);
 }"""
 
 
@@ -213,7 +229,7 @@ def web_main(prog: Program) -> list[str]:
     m, frame = mangle(entry), ctype(entry)
     lines, given = table(prog, server)
     before, after = "tt_http_sockets = &tt_ws_upgrades; tt_http_class_name = tt_exception_class_name;", ""
-    if INIT in prog.funcs:
+    if INIT in prog.funcs and not server.commanded:
         before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"
     texts, filled, freed = runtime_texts(server)
@@ -242,5 +258,9 @@ def web_main(prog: Program) -> list[str]:
         f"{made if kept else plain}"
         f"job->frame = {c_function(ENTRY)}(&job->request); "
         "job->task.poll = tt_web_poll; job->task.drop = tt_web_done; job->task.frame = job; return &job->task; }",
-        MAIN.replace("TABLE", given).replace("BEFORE", before).replace("AFTER", after),
+        (SERVE if server.commanded else MAIN)
+        .replace("STARTED", STARTED)
+        .replace("TABLE", given)
+        .replace("BEFORE", before)
+        .replace("AFTER", after),
     ]

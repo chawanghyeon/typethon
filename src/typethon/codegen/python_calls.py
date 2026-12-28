@@ -18,7 +18,7 @@ from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_coroutines import Driven
 from typethon.codegen.python_iterators import Kept, Walker
-from typethon.codegen.python_values import dropped, from_python, lent, local_type, to_python, value_of
+from typethon.codegen.python_values import dropped, from_python, lent, local_type, running, to_python, value_of
 from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
@@ -75,7 +75,8 @@ def refilled(p: Param, held: bool) -> bool:
 def refill(p: Param, k: int) -> str:
     if isinstance(p.type, ClassT):
         return f"tt_py_fill_{mangle(p.type)}(given[{k}], &_{k + 1})"
-    given = f"(given[{k}], {to_python(p.type, f'&_{k + 1}')}, was{k})"
+    made = running(p.type, to_python(p.type, f"&_{k + 1}"))
+    given = f"(given[{k}], {made}, was{k})"
     if isinstance(p.type, SetT) and not mirrored(p.type.elem):
         return f"tt_py_change_set{given}"
     return f"tt_py_refill_{runtime_class(p.type)}{given}"
@@ -125,7 +126,8 @@ def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
             f"if (!b{k}) {{ {fail} }}",
             f"{ctype(p.type)} *{local} = &{value_of(p.type, f'b{k}')};",
         ]
-    convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
+    read = from_python(p.type, f"&at{k}", f"given[{k}]", f"&{local}")
+    convert = f"if (!{running(p.type, read)}) {{ {fail} }}"
     if refilled(p, held) and isinstance(p.type, DictT):
         convert = f'if (!tt_py_unordered(&at{k}, "{outside_name(p.type)}", given[{k}])) {{ {fail} }} {convert}'
     if refilled(p, held):
@@ -315,11 +317,14 @@ def spelled_param(p: Param) -> str:
         ast.literal_eval(text)
     except ValueError:
         text = "..."
-    return f"{p.name}={text}"
+    shown = text.encode("ascii", "backslashreplace").decode()
+    return f"{p.name}={shown}"
 
 
 def text_signature(name: str, bound: list[str], params: list[Param], doc: str | None = None) -> str:
     spelled = [p for p in params if not hidden(p.name)]
+    if not all(p.name.isascii() for p in spelled):
+        return doc_text(doc)
     shown = shown_params(spelled, spelled_param)
     return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n{python_doc(doc) or ''}")[0]
 
@@ -359,9 +364,10 @@ def passed_argument(p: Param, k: int, lent: bool) -> str:
 def lent_result(body: Body) -> str:
     decl = body.locals[0]
     if not decl.nullable:
-        return to_python(decl.ty, "r")
+        return running(decl.ty, to_python(decl.ty, "r"))
     assert isinstance(decl.ty, OptT)
-    return f"(r ? {to_python(decl.ty.inner, 'r')} : Py_NewRef(Py_None))"
+    shown = running(decl.ty.inner, to_python(decl.ty.inner, "r"))
+    return f"(r ? {shown} : Py_NewRef(Py_None))"
 
 
 def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None) -> str:
@@ -374,7 +380,7 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
     ]
     watched = watching(func, held, uses)
-    label = func.name.replace(SETTER, "")
+    label = func.qualified.replace(SETTER, "")
     converted, undo = arguments(label, func.params, held, entry.fail, watched)
     taken, given = uses.around([func.name], lasting=isinstance(func.ret, IterT))
     waiting = awaited_first(func.params, held, taken, entry.fail)

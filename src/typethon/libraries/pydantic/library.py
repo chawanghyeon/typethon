@@ -6,7 +6,7 @@ from typethon.libraries.pydantic.crossing import Patterns
 from typethon.libraries.pydantic.email_prelude import NATIVES as MAILBOXES
 from typethon.libraries.pydantic.email_prelude import lower_emails
 from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, email_classes, host_letters
-from typethon.libraries.pydantic.fields import ModelKind, ModelKinds
+from typethon.libraries.pydantic.fields import DEFAULT, ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
 from typethon.libraries.pydantic.raw import INPUT, OUTPUT, READ, given_input, given_output, read_check, read_field
@@ -81,6 +81,8 @@ def lower(tree: ast.Module, expansion: Expansion) -> None:
     expansion.kept[NAME] = models
     expansion.makers |= dict.fromkeys(models.decls, NAME)
     expansion.called |= {f"{d.name}.{m}" for d in models.decls.values() for m in d.read_by_json}
+    made = [(d.name, f) for d in models.decls.values() for f in d.built_defaults]
+    expansion.errors.shown |= {f"{name}.{DEFAULT}{f}": f"{name}.{f}" for name, f in made}
     if models.uses_json:
         expansion.needs.add(ANY)
 

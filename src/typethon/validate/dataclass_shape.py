@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied, walk
@@ -117,6 +118,14 @@ def field_info(item: ast.AnnAssign) -> FieldInfo:
         None if only is None else flag_value(only, "kw_only="),
         True if compare is None else flag_value(compare, "compare="),
         True if shown is None else flag_value(shown, "repr="),
+    )
+
+
+def needs_default(item: ast.AnnAssign) -> CompileError:
+    return error_at(
+        item,
+        Code.INVALID_CLASS_DEFINITION,
+        f"field `{field_name(item)}` needs a default because an earlier field has one, as in CPython",
     )
 
 

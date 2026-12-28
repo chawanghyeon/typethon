@@ -2,8 +2,7 @@ import ast
 from collections.abc import Container
 from typing import TypeVar
 
-from typethon.syntax.annotation_parts import LITERAL, QUOTED, annotated_layer, ends_annotated, name_of
-from typethon.syntax.astutil import parsed_at
+from typethon.syntax.annotation_parts import LITERAL, QUOTED, annotated_layer, ends_annotated, name_of, quoted_at
 from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.imports import imports_in
 from typethon.syntax.statements import assigned_name, assigned_value
@@ -28,7 +27,7 @@ class Unquoting(Transformer):
         if e is None or text is None:
             return e if e is None else self.inside(e)
         try:
-            made = parsed_at(text, e)
+            made = quoted_at(text, e)
         except SyntaxError:
             return e
         if not any(isinstance(n, ast.Attribute) or named(n, known) for n in walk(made)):

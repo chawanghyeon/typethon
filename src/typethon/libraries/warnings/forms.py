@@ -81,7 +81,7 @@ class WarningForms(Transformer):
         self.classes = warning_classes(tree)
         self.callers = callers
         self.errors: Diagnostics = given.errors
-        self.served = given.libraries.serves(tree)
+        self.imported = given.libraries.imported(tree)
         self.within: list[ast.AST] = []
         self.entered: set[int] = set()
         self.matches = False
@@ -97,10 +97,16 @@ class WarningForms(Transformer):
     visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_scope
 
     def visit_With(self, node: ast.With) -> ast.With:
-        for item in reversed(node.items):
+        for at, item in enumerate(node.items, 1):
             call = item.context_expr
             if isinstance(call, ast.Call) and reads_member(call.func, MODULE, CATCH):
-                node.body = [*self.opened(call, item), *node.body]
+                filters, rest = self.opened(call, item), node.items[at:]
+                if filters and rest:
+                    node.items = node.items[:at]
+                    node.body = [placed(ast.With(rest, node.body), rest[0].context_expr)]
+                node.body = [*filters, *node.body]
+                if filters:
+                    break
         self.generic_visit(node)
         return node
 
@@ -132,7 +138,7 @@ class WarningForms(Transformer):
         top = top_of(self.errors.tops, vars(node).get("file"))
         lines = top.text.split("\n")
         text = lines[line - 1].strip() if top.path and 0 < line <= len(lines) else ""
-        module = "main" if self.served and top.module == "__main__" else top.module
+        module = "main" if self.imported and top.module == "__main__" else top.module
         return placed(ast.Tuple(constants_at((top.path or "<stdin>", line, text, module), node), ast.Load()), node)
 
     def category(self, e: ast.expr | None, otherwise: str, at: ast.AST) -> str:

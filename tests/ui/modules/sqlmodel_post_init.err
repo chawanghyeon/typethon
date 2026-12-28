@@ -1,0 +1,7 @@
+error[unsupported-syntax]: SQLModel runs `model_post_init` for a new object of a table and not for a row that it reads
+  --> sqlmodel_post_init.py:12:5
+   |
+12 |     def model_post_init(self: inout[Self], context: Any) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

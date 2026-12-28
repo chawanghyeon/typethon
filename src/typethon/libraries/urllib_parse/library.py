@@ -3,7 +3,8 @@ from urllib.parse import urljoin, urlunsplit
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.library import Library, Phase, Stage, defined_in
+from typethon.middle.library import Forms, Library, Phase, Picked, Stage, Variant, defined_in, internal_name
+from typethon.middle.types import BYTES
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.calls import keyword_values
 from typethon.syntax.expressions import is_false, string_literal
@@ -16,6 +17,7 @@ QUOTING = ("quote", "quote_plus")
 QUOTED = "write `quote_via=quote`, with `from urllib.parse import quote`"
 PAIRS = "give a list with one pair for each value, as `[(k, v) for k, vs in query.items() for v in vs]`"
 WITH_BYTES = "work with the bytes of `unquote_to_bytes(text)` to keep the ones that are no text"
+VALUE = internal_name(MODULE, "quoted_value")
 
 
 def sequences_given(call: ast.Call) -> bool:
@@ -44,6 +46,13 @@ def decoding_given(call: ast.Call) -> bool:
     return "encoding" in given or handler is not None
 
 
+class ParseForms(Forms):
+    def call(self, node: ast.Call, name: str) -> ast.expr | None:
+        if name == "urlencode":
+            self.program.definition(node.func, (MODULE, "quoted_value__bytes"))
+        return None
+
+
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
@@ -56,5 +65,7 @@ LIBRARY = Library(
         "unquote": (("unquote__decoded", decoding_given),),
         "unquote_plus": (("unquote_plus__decoded", decoding_given),),
     },
+    variants={VALUE: (Variant(f"{VALUE}__bytes", 0, "value", Picked.TYPE, (BYTES,)),)},
+    forms=ParseForms,
     stages=(Stage(Phase.WRITTEN, lambda tree, given: whole_imports(tree, ("urllib",), MODULES)),),
 )

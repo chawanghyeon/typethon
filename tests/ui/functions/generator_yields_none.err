@@ -1,0 +1,22 @@
+error[missing-annotation]: function `numbers` needs a return annotation
+ --> generator_yields_none.py:1:1
+  |
+1 | def numbers(texts: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Iterator[int | None]` (safe fix)
+
+error[missing-annotation]: function `gaps` needs a return annotation
+ --> generator_yields_none.py:9:1
+  |
+9 | def gaps(texts: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Iterator[str | None]` (safe fix)
+
+error[missing-annotation]: function `found` needs a return annotation
+  --> generator_yields_none.py:15:1
+   |
+15 | def found(names: list[str], ages: dict[str, int]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Iterator[int | None]` (safe fix)
+
+3 errors

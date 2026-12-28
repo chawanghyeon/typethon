@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot assign BinaryIO to `f` of type TextIO
+ --> file_of_another_kind.py:8:10
+  |
+8 |     with open(path, "rb") as f:
+  |          ^^^^^^^^^^^^^^^^
+  = help: a variable keeps one type; name the new value `f_file` (safe fix)
+
+1 error

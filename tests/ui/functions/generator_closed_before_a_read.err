@@ -1,0 +1,36 @@
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_closed_before_a_read.py:15:5
+   |
+15 |     it.close()
+   |     ^^^^^^^^^^
+   = help: write `del it` after its last use, in the function that made the generator
+
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_closed_before_a_read.py:23:9
+   |
+23 |         it.close()
+   |         ^^^^^^^^^^
+   = help: write `del it` after its last use, in the function that made the generator
+
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_closed_before_a_read.py:24:5
+   |
+24 |     it.close()
+   |     ^^^^^^^^^^
+   = help: write `del it` (unsafe fix)
+
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_closed_before_a_read.py:30:9
+   |
+30 |         it.close()
+   |         ^^^^^^^^^^
+   = help: write `del it` after its last use, in the function that made the generator
+
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_closed_before_a_read.py:37:9
+   |
+37 |         it.close()
+   |         ^^^^^^^^^^
+   = help: write `del it` (unsafe fix)
+
+5 errors

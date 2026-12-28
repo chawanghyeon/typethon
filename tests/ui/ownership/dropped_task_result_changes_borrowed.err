@@ -1,0 +1,39 @@
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> dropped_task_result_changes_borrowed.py:29:5
+   |
+12 |         ITEMS.clear()
+   |         ----- `Guard.__del__` changes `ITEMS` here
+29 |     tasks.clear()
+   |     ^^^^^^^^^^^^^
+   = help: copy what it needs of `ITEMS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> dropped_task_result_changes_borrowed.py:37:5
+   |
+12 |         ITEMS.clear()
+   |         ----- `Guard.__del__` changes `ITEMS` here
+37 |     del tasks["a"]
+   |     ^^^^^^^^^^^^^^
+   = help: copy what it needs of `ITEMS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> dropped_task_result_changes_borrowed.py:45:33
+   |
+12 |         ITEMS.clear()
+   |         ----- `Guard.__del__` changes `ITEMS` here
+21 | async def pause() -> None:
+   | -------------------------- `pause` runs `Guard.__del__` here
+45 |     other = asyncio.create_task(pause())
+   |                                 ^^^^^^^
+   = help: copy what it needs of `ITEMS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> dropped_task_result_changes_borrowed.py:53:30
+   |
+12 |         ITEMS.clear()
+   |         ----- `Guard.__del__` changes `ITEMS` here
+53 |         await asyncio.gather(make(False), make(True))
+   |                              ^^^^^^^^^^^
+   = help: copy what it needs of `ITEMS` into a local first
+
+4 errors

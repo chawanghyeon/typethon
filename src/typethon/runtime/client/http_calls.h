@@ -269,8 +269,9 @@ static tt_str tt_net_final_url(int64_t handle, int line) {
     tt_net_req *r = tt_net_of(handle);
     tt_net_buf out = {NULL, 0, 0};
     if (r->url.host != NULL) {
-        tt_net_origin(&r->url, &out);
+        tt_net_place(&r->url, &out, r->client->style);
         tt_net_put_text(&out, r->url.target);
+        if (r->url.fragment != NULL) tt_net_put_text(&out, r->url.fragment);
     }
     tt_str url = tt_outside_str(out.ptr ? out.ptr : "", out.len, line);
     tt_net_clear(&out);

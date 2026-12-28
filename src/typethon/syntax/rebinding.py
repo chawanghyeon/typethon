@@ -5,11 +5,12 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, count, pairwise
 
-from typethon.syntax.astutil import source_text
+from typethon.diagnostics.private_names import read_at, written_tree
+from typethon.syntax.astutil import COMPOUND, source_text
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path, leaves
 from typethon.syntax.imports import imports_in
-from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside
+from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside, parameter_names
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import children, copied, walk
 
@@ -41,7 +42,7 @@ class Bound:
     later: Sequence[ast.stmt] = ()
 
 
-def start(node: ast.expr | ast.stmt | ast.arg) -> Position:
+def start(node: ast.expr | ast.stmt | ast.arg | ast.pattern) -> Position:
     return node.lineno, node.col_offset
 
 
@@ -50,7 +51,7 @@ def end(node: ast.expr | ast.stmt) -> Position:
 
 
 def is_written(source: str, e: ast.expr) -> bool:
-    found = (n for n in outside_texts(ast.parse(source)) if isinstance(n, ast.expr) and type(n) is type(e))
+    found = (n for n in outside_texts(written_tree(source)) if isinstance(n, ast.expr) and type(n) is type(e))
     return any(start(n) == start(e) and end(n) == end(e) for n in found)
 
 
@@ -71,7 +72,7 @@ def path_to(node: ast.AST, place: Position) -> list[Step]:
 
 
 def statement_at(source: str, place: Position) -> ast.stmt | None:
-    path = path_to(ast.parse(source), place)
+    path = path_to(written_tree(source), place)
     return path[-1].stmt if path else None
 
 
@@ -122,9 +123,9 @@ def fields_renamed(text: str, name: str, new: str) -> str:
     return out
 
 
-def reads_as(text: str, wanted: ast.expr) -> bool:
+def reads_as(source: str, at: ast.expr, text: str, wanted: ast.expr) -> bool:
     try:
-        made = ast.parse(f"({text})", mode="eval").body
+        made = read_at(source, at.lineno, f"({text})")
     except SyntaxError:
         return False
     return ast.dump(made) == ast.dump(wanted)
@@ -132,7 +133,7 @@ def reads_as(text: str, wanted: ast.expr) -> bool:
 
 def text_renamed(source: str, node: ast.JoinedStr, name: str, new: str) -> str | None:
     text = fields_renamed(ast.get_source_segment(source, node) or "", name, new)
-    return text if reads_as(text, renamed(node, name, new)) else None
+    return text if reads_as(source, node, text, renamed(node, name, new)) else None
 
 
 def outside_texts(node: ast.AST) -> Iterator[ast.AST]:
@@ -210,6 +211,20 @@ def read_later(path: list[Step], left: list[ast.Name], name: str) -> bool:
     return not all(bound_before_use(step.block[step.index + 1 :], name) for step in path[:-1])
 
 
+def last_used(source: str, place: Position, name: str) -> bool:
+    path = function_path(ast.parse(source), place)
+    if not path or not isinstance(path[-1].stmt, ast.Expr) or start(path[-1].stmt) != place:
+        return False
+    function, last = path[0].parent, path[-1]
+    given = isinstance(function, FUNCTIONS) and name in parameter_names(function.args)
+    if given or held_elsewhere(function, [], name):
+        return False
+    left = [n for n in mentions(function, name) if start(n) > end(last.stmt)]
+    carried = any(carried_around(step.parent, set(), name) for step in path)
+    after = bound_before_use(last.block[last.index + 1 :], name)
+    return after and not carried and not read_later(path, left, name)
+
+
 def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:
     last, function = path[-1], path[0].parent
     bound = bound_at(last, name)
@@ -238,24 +253,44 @@ def renames(source: str, nodes: list[ast.AST], name: str, new: str) -> Renames |
 
 
 def rebound(source: str, place: Position, name: str, word: str) -> Renames | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     path = function_path(tree, place)
     moved = moved_names(path, name) if path else None
     return None if moved is None else renames(source, moved, name, unused_name(tree, path[0].parent, name, word))
 
 
-def restarted(source: str, place: Position, name: str, word: str) -> tuple[Renames, Position] | None:
-    tree = ast.parse(source)
+def read_before(source: str, place: Position, name: str) -> bool:
+    path = function_path(ast.parse(source), place)
+    held = mentions(path[0].parent, name) if path else []
+    return any(isinstance(n.ctx, ast.Load) and start(n) < place for n in held)
+
+
+def restarted(source: str, place: Position, name: str, word: str) -> tuple[Renames, ast.stmt] | None:
+    tree = written_tree(source)
     path = function_path(tree, place)
     if not path or held_elsewhere(path[0].parent, path[0].block, name):
         return None
     body = path[0].block[is_docstring(path[0].block[0]) :]
     found = renames(source, written_in(body, name), name, unused_name(tree, path[0].parent, name, word))
-    return None if found is None else (found, start(body[0]))
+    return None if found is None else (found, body[0])
+
+
+def stands_alone(text: str) -> bool:
+    try:
+        ast.parse(text, mode="eval")
+    except SyntaxError:
+        return False
+    return True
+
+
+def whole_text(source: str, e: ast.expr) -> str:
+    text = ast.get_source_segment(source, e) or ""
+    bare = isinstance(e, ast.Tuple) and bool(e.elts) and start(e) == start(e.elts[0])
+    return f"({text})" if bare or isinstance(e, COMPOUND) or not stands_alone(text) else text
 
 
 def filled_when_none(source: str, place: Position, name: str) -> tuple[ast.If, str, Renames] | None:
-    tree = ast.parse(source)
+    tree = written_tree(source)
     path = function_path(tree, place)
     test = path[-2].stmt if len(path) > 1 else None
     given = path[-1].stmt if path else None
@@ -267,7 +302,7 @@ def filled_when_none(source: str, place: Position, name: str) -> tuple[ast.If, s
         return None
     new = unused_name(tree, path[0].parent, name, "new")
     found = renames(source, written_in(tail, name), name, new)
-    value = ast.get_source_segment(source, given.value) or ""
+    value = whole_text(source, given.value)
     looped = any(carried_around(step.parent, names_of([test, *tail], name), name) for step in path)
     return None if found is None or looped else (test, f"{new} = {value} if {name} is None else {name}", found)
 
@@ -277,7 +312,7 @@ def names_of(stmts: Sequence[ast.AST], name: str) -> set[ast.Name]:
 
 
 def changed_or_kept(source: str, place: Position, name: str) -> bool:
-    path = function_path(ast.parse(source), place)
+    path = function_path(written_tree(source), place)
     return any(changes(n, name) or keeps(n, name) for n in walk(path[0].parent)) if path else False
 
 

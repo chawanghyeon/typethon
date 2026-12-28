@@ -1,0 +1,15 @@
+error[deprecated-alias]: `typing.Dict` is deprecated since Python 3.9 (PEP 585)
+ --> alias_in_a_quoted_annotation.py:2:1
+  |
+2 | from typing import Dict, List, Optional
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `dict[...]` (safe fix)
+
+error[deprecated-alias]: `typing.Tuple` is deprecated since Python 3.9 (PEP 585)
+  --> alias_in_a_quoted_annotation.py:20:26
+   |
+20 | def pairs(count: int) -> "list[typing.Tuple[int, int]]":
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `tuple[...]` (safe fix)
+
+2 errors

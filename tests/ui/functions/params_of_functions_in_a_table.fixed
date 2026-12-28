@@ -1,0 +1,30 @@
+def doubled(x: int) -> int:
+    return x + x
+
+
+def squared(x: int) -> int:
+    return x * x
+
+
+def shout(text: str) -> str:
+    return text.upper() + "!"
+
+
+def whisper(text: str) -> str:
+    return text.lower()
+
+
+VOICES = {"loud": shout, "soft": whisper}
+
+
+def main() -> None:
+    actions = {"double": doubled, "square": squared}
+    for name, action in actions.items():
+        print(name, action(4))
+    print(actions["square"](5))
+    voice = VOICES["loud"]
+    print(voice("Hey"), VOICES["soft"]("Hey"))
+
+
+if __name__ == "__main__":
+    main()

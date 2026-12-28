@@ -168,6 +168,68 @@ def test_a_class_may_have_the_name_of_a_type_of_another_file(tmp_path: Path, mon
     assert (got.stdout, got.stderr) == (want.stdout, "")
 
 
+HINTS = """from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import ClassVar, Literal, NamedTuple
+
+
+class Point(NamedTuple):
+    x: int
+    y: float = 0.5
+
+
+class Bill(NamedTuple):
+    price: Decimal
+    at: Point
+    where: Path | None = None
+    kind: Literal["sent", "paid"] = "sent"
+
+
+class Box:
+    def __init__(self, n: int) -> None:
+        self.n: int = n
+
+    def __repr__(self) -> str:
+        return f"Box({self.n})"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Box) and self.n == other.n
+
+
+@dataclass
+class Item:
+    KIND: ClassVar[str] = "item"
+    name: str
+    at: Point
+    box: Box
+    LIMIT: ClassVar[int] = 3
+    PLAIN = 1
+    tags: tuple[str, ...] = field(default=(), kw_only=True)
+
+
+def bill(text: str) -> Bill:
+    return Bill(Decimal(text), Point(1))
+
+
+def item(name: str) -> Item:
+    return Item(name, Point(1), Box(2), tags=(Item.KIND,))
+"""
+HINTS_CALLER = """import dataclasses, typing
+import mod
+print(mod.bill("1.50"), mod.item("a"), [f.name for f in dataclasses.fields(mod.Item)], mod.Item.__match_args__)
+for made in (mod.Point, mod.Bill, mod.Item):
+    print(list(made.__annotations__), typing.get_type_hints(made))
+print(typing.get_type_hints(mod.Bill)["at"] is mod.Point, typing.get_type_hints(mod.Item)["box"] is mod.Box)
+"""
+
+
+@pytest.mark.parametrize("opening", ["", "from __future__ import annotations\n\n"])
+def test_the_type_hints_of_a_class_are_the_ones_cpython_gives(tmp_path: Path, opening: str) -> None:
+    got, want = both(tmp_path, opening + HINTS, HINTS_CALLER)
+    assert got == want
+
+
 DOCS = '''"""The docs of the module.
 
   Indented.

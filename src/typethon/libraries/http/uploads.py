@@ -182,19 +182,19 @@ class HttpPart:
 
 
 def ttw__http_item(value: inout[HttpT]) -> tuple[str, bytes, str]:
-    return "", value.getvalue()[value.tell():], ""
+    return "\1", value.getvalue()[value.tell():], ""
 
 
 def ttw__http_item_bytes(value: bytes) -> tuple[str, bytes, str]:
-    return "", value, ""
+    return "\1", value, ""
 
 
 def ttw__http_item_text(value: str) -> tuple[str, bytes, str]:
-    return "", value.encode(), ""
+    return "\1", value.encode(), ""
 
 
 def ttw__http_item_either(value: bytes | str) -> tuple[str, bytes, str]:
-    return "", ttw__http_content_either(value), ""
+    return "\1", ttw__http_content_either(value), ""
 
 
 def ttw__http_file(name: str | None) -> str:
@@ -261,7 +261,8 @@ def ttw__http_multipart(fields: list[tuple[str, str]], parts: list[HttpPart]) ->
     for part in parts:
         head = f'--{boundary}\r\nContent-Disposition: form-data; name="{ttw__http_quoted(part.name)}"'
         if part.file != "\0":
-            head += f'; filename="{ttw__http_quoted(part.file or part.name)}"'
+            file = part.name if part.file == "\1" else part.file
+            head += f'; filename="{ttw__http_quoted(file)}"'
         if part.kind != "":
             head += f"\r\nContent-Type: {part.kind}"
         body += head.encode() + b"\r\n\r\n" + part.content + b"\r\n"

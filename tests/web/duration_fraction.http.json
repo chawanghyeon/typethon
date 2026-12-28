@@ -1,0 +1,8 @@
+[
+  {"method": "POST", "path": "/wait", "json": {"span": "PT0.1234567H"}},
+  {"method": "POST", "path": "/wait", "json": {"span": "P0.12345678D"}},
+  {"method": "POST", "path": "/wait", "json": {"span": "PT1.0000009S"}},
+  {"method": "POST", "path": "/wait", "json": {"span": "-PT0.0000019M"}},
+  {"method": "POST", "path": "/echo", "json": {"span": "-PT0.1234567H"}},
+  {"method": "POST", "path": "/echo", "json": {"span": "-P1DT0.5S"}}
+]

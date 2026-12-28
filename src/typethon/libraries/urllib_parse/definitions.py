@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from typing import Final, TypeVar
 
+from typethon.libraries.codecs.handlers.definitions import decoded_by
 from typethon.libraries.ipaddress.words.definitions import HEX_LETTERS, AddressValueError, address_parts
 
 T = TypeVar("T")
@@ -152,21 +153,6 @@ def unquote_plus(string: str) -> str:
     return unquote(string.replace("+", " "))
 
 
-def decoded(data: bytes, encoding: str, errors: str) -> str:
-    if errors == "strict":
-        return data.decode(encoding)
-    if errors == "ignore":
-        return data.decode(encoding, errors="ignore")
-    if errors == "replace":
-        return data.decode(encoding, errors="replace")
-    try:
-        return data.decode(encoding)
-    except UnicodeDecodeError:
-        if errors in ("backslashreplace", "surrogateescape", "surrogatepass", "xmlcharrefreplace", "namereplace"):
-            raise NotImplementedError(f"typethon decodes with strict, ignore or replace, not '{errors}'") from None
-        raise LookupError(f"unknown error handler name '{errors}'") from None
-
-
 def run_end(string: str, start: int) -> int:
     ascii_run = string[start] < "\x80"
     i = start
@@ -185,7 +171,7 @@ def unquote__decoded(string: str, encoding: str | None = "utf-8", errors: str | 
     while start < len(string):
         end = run_end(string, start)
         part = string[start:end]
-        out.append(decoded(unquote_to_bytes(part), codec, handler) if part[0] < "\x80" else part)
+        out.append(decoded_by(unquote_to_bytes(part), codec, handler) if part[0] < "\x80" else part)
         start = end
     return "".join(out)
 
@@ -235,29 +221,41 @@ def parse_qs(
     return result
 
 
+def quoted_value(value: T, safe: str, as_plus: bool) -> str:
+    return quote_plus(str(value), safe) if as_plus else quote(str(value), safe)
+
+
+def quoted_value__bytes(value: bytes, safe: str, as_plus: bool) -> str:
+    if not as_plus:
+        return quote_from_bytes(value, safe)
+    return quote_from_bytes(value, safe + " ").replace(" ", "+")
+
+
 def urlencode(query: Sequence[tuple[str, T]], doseq: bool = False, safe: str = "") -> str:
-    return "&".join([quote_plus(key, safe) + "=" + quote_plus(str(value), safe) for key, value in query])
+    return "&".join([quote_plus(key, safe) + "=" + quoted_value(value, safe, True) for key, value in query])
 
 
 def urlencode__mapping(query: dict[str, T], doseq: bool = False, safe: str = "") -> str:
     parts: list[str] = []
     for key, value in query.items():
-        parts.append(quote_plus(str(key), safe) + "=" + quote_plus(str(value), safe))
+        parts.append(quote_plus(str(key), safe) + "=" + quoted_value(value, safe, True))
     return "&".join(parts)
 
 
 def urlencode__quoted(
     query: Sequence[tuple[str, T]], doseq: bool = False, safe: str = "", *, quote_via: Callable[[str, str], str]
 ) -> str:
-    return "&".join([quote_via(key, safe) + "=" + quote_via(str(value), safe) for key, value in query])
+    as_plus = quote_via(" ", safe) == "+"
+    return "&".join([quote_via(key, safe) + "=" + quoted_value(value, safe, as_plus) for key, value in query])
 
 
 def urlencode__quoted__mapping(
     query: dict[str, T], doseq: bool = False, safe: str = "", *, quote_via: Callable[[str, str], str]
 ) -> str:
+    as_plus = quote_via(" ", safe) == "+"
     parts: list[str] = []
     for key, value in query.items():
-        parts.append(quote_via(str(key), safe) + "=" + quote_via(str(value), safe))
+        parts.append(quote_via(str(key), safe) + "=" + quoted_value(value, safe, as_plus))
     return "&".join(parts)
 
 
@@ -625,7 +623,7 @@ def check_netloc(netloc: str) -> None:
     if "[" in netloc and "]" in netloc:
         check_bracketed(netloc)
     if not netloc.isascii() and any(c in CHANGED_MARKS for c in netloc):
-        raise ValueError(f"netloc {netloc!r} contains invalid characters under NFKC normalization")
+        raise ValueError(f"netloc '{netloc}' contains invalid characters under NFKC normalization")
 
 
 def urlsplit(url: str, scheme: str = "", allow_fragments: bool = True) -> SplitResult:

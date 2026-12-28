@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/run/false"},
+  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/run/true"},
+  {"method": "GET", "path": "/log", "delay": 0.5}
+]

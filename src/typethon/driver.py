@@ -22,6 +22,7 @@ from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import Crossing, exported
 from typethon.codegen.extension import extension_source
 from typethon.codegen.headers import CProgram
+from typethon.codegen.python_shells import check_shells
 from typethon.codegen.stub import stub_source
 from typethon.codegen.unlisted import check_unlisted
 from typethon.diagnostics.codes import Code
@@ -67,8 +68,10 @@ from typethon.mir.build import build as build_mir
 from typethon.mir.check_bodies import check_borrows
 from typethon.mir.copies import implicit_copies
 from typethon.mir.drops import elaborate_drops
+from typethon.mir.endings import order_endings
 from typethon.mir.module_starts import split_start
 from typethon.mir.ranges import remove_proved_checks
+from typethon.mir.summaries import Summaries
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
 from typethon.resolve.refused import check_with_python
@@ -126,15 +129,22 @@ def deep(stage: Callable[[], T]) -> T:
     return results[0]
 
 
+def whole(source: str, origin: Origin | None) -> ast.Module:
+    return Project(source, origin, LIBRARIES).joined(Diagnostics()).tree
+
+
 def serves(source: str, origin: Origin | None = None) -> bool:
-    project = Project(source, origin, LIBRARIES)
-    return deep(lambda: LIBRARIES.serves(project.joined(Diagnostics()).tree))
+    return deep(lambda: LIBRARIES.serves(whole(source, origin)))
+
+
+def commands(source: str, origin: Origin | None = None) -> bool:
+    return deep(lambda: LIBRARIES.commands(whole(source, origin)))
 
 
 def expand(tree: ast.Module, given: Expansion) -> None:
     errors = given.errors
     unquote_annotations(tree)
-    name_imports_apart(tree, errors, LIBRARIES.sources)
+    name_imports_apart(tree, errors, LIBRARIES)
     read_tracebacks(tree, errors)
     write_open_modes(tree)
     LIBRARIES.run(Phase.WRITTEN, tree, given)
@@ -196,12 +206,12 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     prog = check_types(module, lowered, resolved, fresh, errors)
     prog.written, prog.docs, prog.files = written, docs, errors.tops
     prog.kept = dict(given.kept)
-    prog.serves, prog.imported = serving, not executable
+    prog.serves, prog.guarded, prog.imported = serving, module.guard, not executable
     prog.stored, prog.held_by_python = stores.found, given.held_by_python
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
-    prog.renames, prog.bundle = joined.renames, joined.bundle
+    prog.renames, prog.unfolded, prog.bundle = joined.renames, joined.unfolded, joined.bundle
     given_names = {name: text for name, text in errors.shown.items() if "." in text} | errors.sources
     given_names |= {name: f"{module}.{name}" for name, module in LIBRARIES.error_homes.items()}
     known = {*prog.exceptions, *(base for name in prog.exceptions for base in prog.exceptions.bases_of(name))}
@@ -214,11 +224,18 @@ def named_in_python(text: str) -> str:
     return text if text in LIBRARIES.whole_names else text.rpartition(".")[2]
 
 
+def unfolded(project: Project, errors: Diagnostics) -> Joined:
+    joined = project.joined(errors)
+    if project.executable:
+        joined.unfolded = LIBRARIES.unfold(joined.tree, joined.renames)
+    return joined
+
+
 def front_end(project: Project, errors: Diagnostics) -> Program:
     errors.homes.update(LIBRARIES.homes)
     errors.origins.update(LIBRARIES.origins)
     errors.modules = LIBRARIES.standing
-    joined = project.joined(errors)
+    joined = unfolded(project, errors)
     errors.served = LIBRARIES.serves(joined.tree)
     items = Items(joined.tree, errors)
     errors.keeper = items
@@ -236,11 +253,11 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
             pass
         if items.failures() == before:
             raise errors.failure()
-        joined = project.joined(errors)
+        joined = unfolded(project, errors)
         joined.tree.body = items.rest(joined.tree.body)
 
 
-def accepted(project: Project) -> tuple[Program, list[Body]]:
+def accepted(project: Project) -> tuple[Program, list[Body], Summaries]:
     errors = Diagnostics()
     with written_names_only(project.text):
         prog = front_end(project, errors)
@@ -249,20 +266,24 @@ def accepted(project: Project) -> tuple[Program, list[Body]]:
         whole = prog.with_definitions()
         bodies = build_mir(whole, failed)
         implicit_copies(bodies, whole.fields())
-        check_borrows(bodies, whole, errors)
+        summaries = check_borrows(bodies, whole, errors)
         bodies = [body for body in bodies if body.name in prog.funcs]
+        if project.executable and not errors.found:
+            order_endings(prog, bodies, errors)
         if not project.executable and not errors.found:
             crossing = Crossing(prog, exported(prog), errors, boxed_closures(bodies))
             check_unlisted(prog, bodies, crossing, errors)
+            if not errors.found:
+                check_shells(prog, crossing, errors, LIBRARIES.pure)
         if not errors.found:
             check_with_python(errors)
         errors.finish()
-    return prog, bodies
+    return prog, bodies, summaries
 
 
 def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
-    prog, bodies = accepted(Project(source, origin, LIBRARIES, executable))
-    remove_proved_checks(bodies, prog.fields())
+    prog, bodies, summaries = accepted(Project(source, origin, LIBRARIES, executable))
+    remove_proved_checks(bodies, summaries)
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 

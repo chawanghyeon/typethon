@@ -5,7 +5,8 @@ import pytest
 from support.native import expected_file, origin_of
 
 from typethon import driver
-from typethon.diagnostics.errors import CompileError, Diagnostics, render_text
+from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.diagnostics.printed import render_text
 from typethon.middle.function_names import INIT
 from typethon.middle.program import Func, Program
 from typethon.mir import check_bodies
@@ -45,9 +46,9 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
         counted.front_ends += 1
         return front_end(project, errors)
 
-    def borrow_checked(bodies: list[Body], prog: Program, errors: Diagnostics) -> None:
+    def borrow_checked(bodies: list[Body], prog: Program, errors: Diagnostics) -> Summaries:
         counted.borrow_checks += 1
-        check_borrows(bodies, prog, errors)
+        return check_borrows(bodies, prog, errors)
 
     def passed(forms: list[BodyForm], summaries: Summaries, prog: Program, errors: Diagnostics) -> None:
         counted.passes += 1

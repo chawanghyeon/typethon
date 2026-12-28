@@ -14,6 +14,7 @@ from typethon.libraries.email.coding.definitions import (
     unquoted_word,
 )
 from typethon.libraries.email.dates.definitions import date_text, days_before, is_real_date, read_date, zone_text
+from typethon.libraries.http.options.definitions import option_texts, percent_decoded
 
 PYTHON: int = 0
 FOLDING: int = 0
@@ -388,25 +389,6 @@ def percent_text(text: str) -> str:
     return percent_bytes(text.encode("utf-8"))
 
 
-def option_texts(text: str) -> list[str]:
-    out: list[str] = []
-    start = 0
-    quoted = False
-    escape = False
-    for at, letter in enumerate(text):
-        if escape:
-            escape = False
-        elif letter == "\\":
-            escape = quoted
-        elif letter == '"':
-            quoted = not quoted
-        elif letter == ";" and not quoted:
-            out.append(text[start:at].strip())
-            start = at + 1
-    out.append(text[start:].strip())
-    return out
-
-
 def unescaped(text: str) -> str:
     out: list[str] = []
     escape = False
@@ -423,21 +405,6 @@ def option_value(text: str) -> str:
     if len(text) > 1 and text.startswith('"') and text.endswith('"'):
         return unescaped(text[1 : len(text) - 1])
     return text
-
-
-def percent_decoded(text: str) -> str:
-    parts = text.split("'", 2)
-    if len(parts) < 3:
-        return text
-    pieces = parts[2].split("%")
-    out: list[bytes] = [pieces[0].encode("utf-8")]
-    for piece in pieces[1:]:
-        try:
-            out.append(bytes([int(piece[:2], 16)]))
-            out.append(piece[2:].encode("utf-8"))
-        except ValueError:
-            out.append(b"%" + piece.encode("utf-8"))
-    return b"".join(out).decode("utf-8" if parts[0] == "" else parts[0], "replace")
 
 
 def read_options(texts: list[str]) -> list[tuple[str, str]]:

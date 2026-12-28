@@ -1,0 +1,14 @@
+error[unresolved-attribute]: `Shape` has no field `__slots__`
+ --> slots_read_by_a_method.py:8:26
+  |
+8 |         return ", ".join(self.__slots__)
+  |                          ^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: `__slots__` in a class with a base class is not supported yet
+  --> slots_read_by_a_method.py:12:5
+   |
+12 |     __slots__ = ("width",)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the names where `__slots__` is read, and then take it out
+
+2 errors

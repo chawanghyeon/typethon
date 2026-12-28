@@ -148,12 +148,18 @@ static bool tt_fail_expected(tt_errors *e, const char *type, const tt_loc *loc, 
     return false;
 }
 
+static void tt_put_tag(tt_text *out, const tt_json *tag) {
+    if (tag->kind == TT_JSON_STR) tt_text_put(out, tag->ptr, (size_t)tag->len);
+    else if (tag->kind == TT_JSON_NULL || tag->kind == TT_JSON_BOOL)
+        tt_json_puts(out, tag->kind == TT_JSON_NULL ? "None" : tag->b ? "True" : "False");
+    else tt_json_put_node(out, tag, true);
+}
+
 static bool tt_fail_tag(tt_errors *e, const tt_loc *loc, tt_json *input, const char *key, tt_json *tag, const char *expected) {
     tt_text ctx = {0}, found = {0};
     tt_json_puts(&ctx, "{\"discriminator\":");
     tt_json_quote(&ctx, key);
-    if (tag && tag->kind == TT_JSON_STR) tt_text_put(&found, tag->ptr, (size_t)tag->len);
-    else if (tag) tt_json_put_node(&found, tag, true);
+    if (tag) tt_put_tag(&found, tag);
     tt_text_put(&found, "", 1);
     if (tag) {
         tt_json_puts(&ctx, ",\"tag\":");

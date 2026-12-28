@@ -183,3 +183,72 @@ for made in (Strict, Never):
 def test_an_item_that_did_not_change_stays_the_object_it_was(tmp_path: Path, module: str, caller: str) -> None:
     got, want = both(tmp_path, module, caller)
     assert got == want
+
+
+NUMBERS = """from typethon import inout
+
+
+def added(xs: inout[set[int]], n: int) -> int:
+    xs.add(n)
+    return sum(xs)
+"""
+NUMBERS_CALLER = """import mod
+
+
+class Odd(int):
+    def __int__(self):
+        return 1000
+
+
+class Raises(int):
+    def __int__(self):
+        raise KeyError("asked")
+
+
+for one in (Odd(5), Raises(5), Odd(2**70 // 2**60), True):
+    xs = {one, 7}
+    print(mod.added(xs, 9), sorted(map(int.__repr__, xs)), any(x is one for x in xs))
+"""
+
+
+def test_an_int_subclass_in_a_set_is_not_asked_for_its_int(tmp_path: Path) -> None:
+    got, want = both(tmp_path, NUMBERS, NUMBERS_CALLER)
+    assert got == want
+
+
+UNEQUAL = """from decimal import Decimal
+
+from typethon import inout
+
+
+def count(d: inout[dict[Decimal, int]], key: Decimal) -> None:
+    d[key] = d.get(key, 0) + 1
+
+
+def grow(xs: inout[list[Decimal]], x: Decimal) -> None:
+    xs.append(x)
+
+
+def add(s: inout[set[Decimal]], x: Decimal) -> None:
+    s.add(x)
+"""
+UNEQUAL_CALLER = """from decimal import Decimal
+
+import mod
+
+nan, other, one = Decimal("NaN"), Decimal("NaN"), Decimal("1.00")
+d = {one: 1, nan: 2, other: 4, Decimal(3): 3}
+mod.count(d, Decimal(1))
+print(d, nan in d, other in d, list(d)[0] is one)
+xs = [nan, one]
+mod.grow(xs, Decimal(7))
+print(xs, xs[0] is nan, xs[1] is one)
+s = {nan, other, one}
+mod.add(s, Decimal(1))
+print(len(s), nan in s, other in s, one in s)
+"""
+
+
+def test_an_item_that_is_not_equal_to_itself_stays_the_same_object(tmp_path: Path) -> None:
+    got, want = both(tmp_path, UNEQUAL, UNEQUAL_CALLER)
+    assert got == want

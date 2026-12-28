@@ -1,5 +1,5 @@
 from typethon.codegen.c_names import c_function, c_name, table_name
-from typethon.codegen.comparisons import user_equality
+from typethon.codegen.comparisons import same_or_equal, user_equality
 from typethon.codegen.shown import shown_functions
 from typethon.codegen.values import declared_type
 from typethon.middle.program import Func, Program
@@ -57,7 +57,7 @@ def vtable_types(prog: Program, bodies: dict[str, Body]) -> tuple[list[str], lis
 
 def head(prog: Program, cls: str) -> str:
     c = c_name(cls)
-    eq = f"tt_ve_{c}" if prog.classes[cls].dataclass or cls in user_equality(prog) else "NULL"
+    eq = f"tt_ve_{c}" if prog.classes[cls].by_fields or cls in user_equality(prog) else "NULL"
     ident = prog.class_ranges()[cls][0]
     name = prog.shown_as.get(cls, cls.partition("[")[0]).encode()
     text = "".join(f"\\{b:03o}" for b in name)
@@ -85,6 +85,10 @@ def level(prog: Program, cls: str) -> str:
 
 def boxed_classes(prog: Program) -> list[str]:
     return sorted({cls for cls, _ in prog.boxings})
+
+
+def boxed_as(prog: Program, target: str) -> list[str]:
+    return [cls for cls in boxed_classes(prog) if target in ancestry(prog.classes, cls)]
 
 
 def thunk(cls: str, func: Func, body: Body, callee: str) -> str:
@@ -126,8 +130,7 @@ def box_thrown(prog: Program, name: str) -> list[str]:
     cases = " ".join(
         f"case {numbers[cls][0]}: {{ tt_C_{c} x = *(tt_C_{c} *)v.data; tt_free(v.data); "
         f"tt_throw_C_{c}(x, line); break; }}"
-        for cls, target in sorted(prog.boxings)
-        if name in prog.chain(target)
+        for cls in boxed_as(prog, name)
         for c in [c_name(cls)]
     )
     return [f"static void tt_throw_{v[3:]}({v} v, int line) {{ switch (((const tt_vt *)v.vt)->cls) {{ {cases} }} }}"]
@@ -142,6 +145,7 @@ def box_functions(prog: Program, name: str) -> list[str]:
         f"static void tt_repr_{v[3:]}({v} *p) {{ {h} h->repr(p->data); }}",
         f"static void tt_print_{v[3:]}({v} *p) {{ {h} h->str(p->data); }}",
         box_equal(prog, name),
+        *([same_or_equal(DynT(name))] if name in user_equality(prog) else []),
         *box_thrown(prog, name),
         *shown_functions(DynT(name)),
     ]
@@ -155,7 +159,7 @@ def table_function(prog: Program, cls: str, target: str) -> str:
 
 def cast_function(prog: Program, target: str) -> str:
     t, numbers = c_name(target), prog.class_ranges()
-    held = [cls for cls in boxed_classes(prog) if target in ancestry(prog.classes, cls)]
+    held = boxed_as(prog, target)
     start = f"static const tt_vt_{t} *tt_dyn_as_{t}(const tt_vt *vt)"
     if not prog.classes[target].protocol and not any(prog.classes[cls].protocols for cls in held):
         return f"{start} {{ return (const tt_vt_{t} *)vt; }}"

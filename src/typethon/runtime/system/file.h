@@ -11,7 +11,8 @@ typedef struct {
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
     bool readable, writable, closed, loaded, stalls, raw, returns, binary, append, plain, iterating, piped, both;
-    bool headed, exact;
+    bool headed, exact, prints, apart;
+    tt_printed late;
     tt_str name;
     int64_t codec;
     tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
@@ -29,12 +30,18 @@ typedef tt_file tt_bfile;
 
 static tt_file tt_std_stream(int64_t which) {
     tt_file f = {0};
+    f.apart = which > 8;
+    which %= 9;
     f.binary = which > 2;
+    f.prints = which > 5;
     which %= 3;
     f.kind = which == 0 ? TT_FILE_STDIN : which == 1 ? TT_FILE_STDOUT : TT_FILE_STDERR;
     f.fp = which == 0 ? stdin : NULL;
     f.readable = which == 0;
     f.writable = which != 0;
+#ifndef TT_MODULE
+    if (f.apart && f.kind == TT_FILE_STDOUT) f.late.at = tt_sink_held(tt_out_now);
+#endif
     return f;
 }
 
@@ -51,14 +58,26 @@ static int tt_file_sent(tt_file *f) {
     return why;
 }
 
+static bool tt_file_late(tt_file *f, int line);
+
+static void tt_file_left(tt_file *f) {
+    tt_suspended kept = tt_close_begin();
+    tt_unwinding = false;
+    (void)tt_file_late(f, 0);
+    tt_close_end(kept);
+    tt_sink_shut(&f->late, 0);
+}
+
 static void tt_drop_file(tt_file *f) {
     if (f->kind == TT_FILE_DISK && f->fp) {
+        if (f->late.at) tt_file_left(f);
         if (f->both) (void)tt_file_sent(f);
         TT_WAITED(fclose(f->fp));
     }
     tt_free(f->data);
     tt_free(f->ahead.ptr);
     if (f->name.ptr) tt_drop_str(&f->name);
+    tt_drop_printed(&f->late);
     *f = (tt_file){0};
 }
 
@@ -117,6 +136,32 @@ static void tt_raise_os_paths(int e, tt_str *path, tt_str *second, int line) {
     else if (path) TT_GIVE("(iss#)", e, strerror(e), path->ptr, path->len);
     else TT_GIVE("(is)", e, strerror(e));
 }
+
+static tt_str tt_past_errno(tt_str said) {
+    char *end = memchr(said.ptr, ']', (size_t)said.len);
+    return end ? tt_str_view(end + 2, said.len - (end + 2 - said.ptr)) : said;
+}
+
+static tt_str tt_errno_reason(tt_exception *e) {
+    if (e->key != TT_ERRNO_KEY || e->outside) return tt_outside_said(TT_STRERROR(e));
+    tt_str why = tt_past_errno(e->text);
+    return tt_copy_str(&why);
+}
+
+static void tt_raise_numbered(tt_error error, int code, tt_str why, int line) {
+    if (tt_unwinding) return;
+    tt_text said = {0};
+    char head[32];
+    int n = snprintf(head, sizeof head, "[Errno %d] ", code);
+    tt_text_put(&said, head, (size_t)n);
+    tt_text_put(&said, why.ptr, (size_t)why.len);
+    tt_raise_text(error, &said, said.len, line);
+    tt_raised.key = TT_ERRNO_KEY;
+    tt_raised.key_int = code;
+    TT_GIVE("(is#)", code, why.ptr, why.len);
+}
+
+static void tt_fs_refuse(int code, tt_str *why, int line) { tt_raise_numbered(tt_errno_kind(code), code, *why, line); }
 
 static void tt_raise_os(int e, tt_str *path, int line) { tt_raise_os_paths(e, path, NULL, line); }
 
@@ -213,17 +258,26 @@ static tt_file tt_bfile_open(tt_str *path, char mode, int line) {
     return f;
 }
 
-static bool tt_file_usable(tt_file *f, const char *binary_text, int line) {
+static bool tt_file_open_yet(tt_file *f, const char *why, int line) {
     if (!f->closed && f->kind != TT_FILE_NONE) return true;
-    tt_raise(TT_VALUE_ERROR, f->binary ? binary_text : "I/O operation on closed file.", line);
+    tt_raise(TT_VALUE_ERROR, why, line);
     return false;
 }
 
+static bool tt_file_usable(tt_file *f, const char *binary_text, int line) {
+    const char *why = f->binary ? binary_text : "I/O operation on closed file.";
+    return tt_file_open_yet(f, why, line) && tt_file_late(f, line);
+}
+
+static bool tt_file_queried(tt_file *f, int line) { return tt_file_open_yet(f, "I/O operation on closed file", line); }
+
+static bool tt_file_lets(bool lets, const char *lacking, int line) {
+    if (!lets) tt_raise(TT_UNSUPPORTED_OPERATION, lacking, line);
+    return lets;
+}
+
 static bool tt_file_reading(tt_file *f, const char *binary_text, int line) {
-    if (!tt_file_usable(f, binary_text, line)) return false;
-    if (f->readable) return true;
-    tt_raise(TT_UNSUPPORTED_OPERATION, "not readable", line);
-    return false;
+    return tt_file_usable(f, binary_text, line) && tt_file_lets(f->readable, "not readable", line);
 }
 
 static int64_t tt_universal_newlines(char *s, int64_t n) {
@@ -679,7 +733,7 @@ static int64_t tt_file_truncate(tt_file *f, bool here, int64_t size, int line) {
 }
 
 static int64_t tt_file_descriptor(tt_file *f, int line) {
-    if (!tt_file_usable(f, "I/O operation on closed file", line)) return -1;
+    if (!tt_file_queried(f, line)) return -1;
     return f->kind == TT_FILE_DISK ? fileno(f->fp) : f->kind - TT_FILE_STDIN;
 }
 
@@ -689,15 +743,15 @@ static bool tt_file_terminal(tt_file *f, int line) {
 }
 
 static void tt_file_enter(tt_file *f, int line) {
-    (void)tt_file_usable(f, "I/O operation on closed file.", line);
+    (void)tt_file_open_yet(f, "I/O operation on closed file.", line);
 }
 
 static bool tt_file_reads(tt_file *f, int line) {
-    return tt_file_usable(f, "I/O operation on closed file", line) && f->readable;
+    return f->readable && tt_file_queried(f, line);
 }
 
 static bool tt_file_writes(tt_file *f, int line) {
-    return tt_file_usable(f, "I/O operation on closed file", line) && f->writable;
+    return f->writable && tt_file_queried(f, line);
 }
 
 static bool tt_file_seeks(tt_file *f, int line) {
@@ -731,14 +785,41 @@ static bool tt_file_put(tt_file *f, tt_str *s, int line) {
     return put;
 }
 
+static bool tt_file_late(tt_file *f, int line) {
+    if (f->kind != TT_FILE_DISK || !f->late.at) return true;
+    tt_str said = tt_sink_taken(&f->late, line);
+    if (!tt_unwinding && said.len && !tt_file_put(f, &said, line)) tt_raise_os(errno, NULL, line);
+    tt_drop_str(&said);
+    return !tt_unwinding;
+}
+
+static bool tt_file_out(tt_file *f, const char *method, int line) {
+    return f->prints || !tt_out_has || tt_out_into || tt_out_has(method, line);
+}
+
+static bool tt_file_writing(tt_file *f, const char *binary_text, int line) {
+    return tt_file_usable(f, binary_text, line) && tt_file_lets(f->writable, "not writable", line);
+}
+
+static tt_printed tt_sink_file(tt_file *f, int line) {
+    if (!tt_file_writing(f, "write to closed file", line)) return (tt_printed){0};
+    if (f->kind == TT_FILE_STDERR && !f->late.at) tt_sink_stderr(&f->late);
+    if (f->kind != TT_FILE_STDOUT) return tt_sink_enter(&f->late, line);
+    tt_printed was = tt_sink_was(line);
+#ifndef TT_MODULE
+    tt_sink_to(f->late.at);
+#endif
+    return was;
+}
+
 static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
-    if (!tt_file_usable(f, "write to closed file", line)) return 0;
-    if (!f->writable) {
-        tt_raise(TT_UNSUPPORTED_OPERATION, "not writable", line);
-        return 0;
-    }
+    if (!tt_file_writing(f, "write to closed file", line)) return 0;
     if (f->kind == TT_FILE_STDOUT) {
+        if (!tt_file_out(f, "write", line)) return 0;
+        tt_sink *around = tt_out_now;
+        if (f->apart) tt_out_now = f->late.at;
         tt_out_put(s->ptr, (size_t)s->len);
+        tt_out_now = around;
         tt_out_printed();
     } else if (f->kind == TT_FILE_STDERR) {
         tt_write_error(s->ptr, (size_t)s->len);
@@ -751,6 +832,10 @@ static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
 
 static void tt_file_close(tt_file *f, int line) {
     if (f->closed || f->kind == TT_FILE_NONE) return;
+    if (f->kind == TT_FILE_DISK) {
+        (void)tt_file_late(f, line);
+        tt_sink_shut(&f->late, line);
+    }
     int why = f->both ? tt_file_sent(f) : 0;
     f->closed = true;
     FILE *fp = f->kind == TT_FILE_DISK ? f->fp : NULL;
@@ -760,13 +845,13 @@ static void tt_file_close(tt_file *f, int line) {
     f->data = NULL;
     f->ahead = (tt_text){0};
     if (fp && TT_WAITED(fclose(fp)) != 0 && !why) why = errno;
-    if (why) tt_raise_os(why, NULL, line);
+    if (why && !tt_unwinding) tt_raise_os(why, NULL, line);
 }
 
 static void tt_file_flush(tt_file *f, int line) {
     if (!tt_file_usable(f, "flush of closed file", line)) return;
     f->iterating = false;
-    if (f->kind == TT_FILE_STDOUT) tt_out_drain();
+    if (f->kind == TT_FILE_STDOUT && tt_file_out(f, "flush", line)) tt_out_drain();
     else if (f->kind == TT_FILE_DISK) tt_file_emptied(f, line);
 }
 

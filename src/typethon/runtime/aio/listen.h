@@ -129,7 +129,7 @@ static void tt_server_refused(tt_server *s, struct sockaddr *address, int code) 
                         : snprintf(said, sizeof said, ": [errno %d] %s", code, strerror(code));
     for (int i = 0; i < n; i++) said[i] = (char)tt_tolower((unsigned char)said[i]);
     tt_text_put(&t, said, (size_t)n);
-    tt_fault_set(&s->fault, tt_errno_kind(code), t.ptr, t.len);
+    tt_fault_set(&s->fault, tt_errno_kind(code), code, t.ptr, t.len);
     tt_free(t.ptr);
 }
 
@@ -163,7 +163,7 @@ static void tt_server_unbound(tt_server *s) {
         if (a->ai_next) tt_text_put(&t, ", ", 2);
     }
     tt_text_put(&t, "]", 1);
-    tt_fault_set(&s->fault, TT_O_S_ERROR, t.ptr, t.len);
+    tt_fault_set(&s->fault, TT_O_S_ERROR, 0, t.ptr, t.len);
     tt_free(t.ptr);
 }
 

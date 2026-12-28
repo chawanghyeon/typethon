@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.seen` needs a type annotation
+  --> int_starts_in_a_tuple.py:10:20
+   |
+10 |         self.high, self.seen = 0, 0
+   |                    ^^^^^^^^^
+   = help: write the type it holds in the class body: `seen: int` (safe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> int_starts_in_a_tuple.py:13:9
+   |
+13 |         self.high += v
+   |         ^^^^^^^^^^^^^^
+   = help: start it as a float: `0.0` (unsafe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> int_starts_in_a_tuple.py:20:9
+   |
+20 |         total += x
+   |         ^^^^^^^^^^
+   = help: start it as a float: `total, squares, count = 0.0, 0, 0` (unsafe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> int_starts_in_a_tuple.py:21:9
+   |
+21 |         squares += x * x
+   |         ^^^^^^^^^^^^^^^^
+   = help: start it as a float: `total, squares, count = 0, 0.0, 0` (unsafe fix)
+
+4 errors

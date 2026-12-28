@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
+from typethon.middle.function_names import WRITTEN_IN
 from typethon.middle.program import Class, Func, Intrinsic
 from typethon.middle.types import (
     BFILE,
@@ -169,7 +170,12 @@ ITEMS = "__items__"
 ARGS_TEXT, ARGS_FORM = "$args_text", "$args_form"
 ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)
 ANY_ARGUMENTS = "any_arguments"
+MADE_AGAIN = "made_again"
+CALLS_AGAIN = "calls its `__init__` in CPython with the values of `args`, which are not the ones it takes"
+EXTENDS = "extends"
 CLASS_CONSTANT = "class_constant"
+CLASS_ANNOTATED = "class_annotated"
+ANSWERS_OTHERS = "answers_others"
 SETTER = "$set_"
 
 
@@ -183,7 +189,7 @@ def shown_by_class(funcs: dict[str, Func], classes: dict[str, Class], cls: str, 
     if classes[cls].thrown and kind != "eq":
         return True
     needed = {"str": "__repr__", "repr": "__repr__", "eq": "__eq__"}[kind]
-    generated = classes[cls].dataclass and (kind != "eq" or classes[cls].eq)
+    generated = classes[cls].by_fields and (kind != "eq" or classes[cls].eq)
     return generated or method_of(funcs, cls, needed) is not None
 
 
@@ -201,6 +207,18 @@ def ancestry(classes: dict[str, Class], name: str) -> list[str]:
     while (base := classes[chain[-1]].base) is not None:
         chain.append(base)
     return [*chain, *sorted(classes[name].protocols)]
+
+
+def nearest_dataclass(classes: Mapping[str, Class], name: str | None) -> Class | None:
+    found = classes.get(name or "")
+    while found is not None and not found.dataclass:
+        found = classes.get(found.base or "")
+    return found
+
+
+def frozen_field(classes: Mapping[str, Class], name: str, field: str) -> bool:
+    cls, above = classes[name], nearest_dataclass(classes, name)
+    return cls.frozen and (cls.dataclass or above is None or field in above.fields)
 
 
 def family(classes: dict[str, Class], t: ClassT | DynT) -> list[str]:
@@ -221,6 +239,16 @@ def reached_types(classes: dict[str, Class], t: Type) -> Iterator[Type]:
             if name not in seen and name in classes:
                 seen.add(name)
                 work += [ClassT(name), *classes[name].fields.values()]
+
+
+def ended_types(classes: dict[str, Class], t: Type) -> Iterator[Type]:
+    work, seen = [t], set[Type]()
+    while work:
+        for part in reached_types(classes, work.pop()):
+            if part not in seen:
+                seen.add(part)
+                yield part
+                work += [part.result, EXCEPTION] if isinstance(part, TaskT) else []
 
 
 def reached_classes(classes: dict[str, Class], t: Type) -> list[str]:
@@ -244,5 +272,15 @@ def uncopied(funcs: dict[str, Func], classes: dict[str, Class], rules: Mapping[s
     raises = any(part in (FILE, BFILE) or isinstance(part, TaskT) for part in parts)
     if raises or runs_user_code(funcs, classes, t, ("__reduce__",)):
         return COPY_RAISES
+    held = [classes[part.name].node for part in parts if isinstance(part, ClassT) and part.name in classes]
+    if EXCEPTION not in parts and any(vars(node).get(MADE_AGAIN) for node in held):
+        return CALLS_AGAIN
     found = [rules.get(part.name.partition("[")[0]) for part in parts if isinstance(part, ClassT)]
     return next((r.uncopied for r in found if r is not None and r.uncopied), "")
+
+
+def stands_in(cls: ast.ClassDef, path: str) -> None:
+    vars(cls)[QUALIFIED] = path
+    for item in cls.body:
+        if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+            vars(item)[WRITTEN_IN] = path

@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `self` while `rows` borrows it
+  --> read_again_after_replaced.py:18:9
+   |
+18 |         self.clear()
+   |         ^^^^^^^^^^^^
+   = help: finish with `rows` first and read it again after this, or copy what you need of it into a local
+
+error[unresolved-attribute]: `append` is a method of list[str], so it is called where it is written
+  --> read_again_after_replaced.py:22:16
+   |
+22 |         push = self.rows.append
+   |                ^^^^^^^^^^^^^^^^
+   = help: write `self.rows.append(...)` at each call, which reads `self.rows` again
+
+error[borrow-conflict]: cannot change `rows` while `first` borrows it
+  --> read_again_after_replaced.py:34:5
+   |
+34 |     turn(rows)
+   |     ^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+3 errors

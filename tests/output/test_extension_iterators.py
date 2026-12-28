@@ -332,3 +332,87 @@ def test_closing_a_generator_runs_its_handler_and_a_stop_inside_it_is_the_cause(
     got, want = both(tmp_path, CLOSING, CLOSED)
     assert got == want
     assert sanitized_lines(CLOSING, CLOSED, tmp_path / "again") == want.splitlines()
+
+
+STUBBORN = """from collections.abc import Generator, Iterator
+
+
+def stubborn(n: int) -> Iterator[str]:
+    kept = ["k"] * n
+    for i in range(n):
+        try:
+            yield f"at {i}"
+        except GeneratorExit:
+            print("ignored", len(kept))
+            yield f"again {i}"
+    print("end")
+
+
+def over(n: int) -> Iterator[str]:
+    yield "over"
+    yield from stubborn(n)
+
+
+def result(n: int) -> Generator[int, None, list[str]]:
+    try:
+        yield n
+    except GeneratorExit:
+        return ["closed"] * n
+    return ["ended"]
+
+
+def named(text: str) -> Iterator[int]:
+    try:
+        yield 1
+    except GeneratorExit:
+        raise GeneratorExit(text)
+"""
+GOES_ON = """import gc
+import sys
+
+import mod
+
+sys.unraisablehook = lambda told: print("unraisable", type(told.exc_value).__name__, told.exc_value)
+
+
+def tried(call):
+    try:
+        print(call())
+    except RuntimeError as e:
+        print("RuntimeError", e)
+
+
+steps = mod.stubborn(3)
+print(next(steps))
+tried(steps.close)
+print("goes on", next(steps, "over"))
+print(list(steps), steps.close())
+steps = mod.stubborn(2)
+print(next(steps))
+tried(steps.close)
+del steps
+gc.collect()
+steps = mod.stubborn(2)
+print(next(steps))
+del steps
+gc.collect()
+steps = mod.over(2)
+print(next(steps), next(steps))
+tried(steps.close)
+print(list(steps))
+for steps in (mod.result(2), mod.named("text")):
+    print(next(steps))
+    tried(steps.close)
+    print(steps.close(), list(steps))
+steps = mod.result(2)
+print(next(steps))
+del steps
+gc.collect()
+print(mod.result(1).close(), mod.stubborn(1).close())
+"""
+
+
+def test_a_generator_that_yields_when_it_is_closed_goes_on(tmp_path: Path) -> None:
+    got, want = both(tmp_path, STUBBORN, GOES_ON)
+    assert got == want
+    assert sanitized_lines(STUBBORN, GOES_ON, tmp_path / "again") == want.splitlines()

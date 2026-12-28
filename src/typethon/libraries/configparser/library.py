@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.library import Forms, Library, Rewriting, defined_in
+from typethon.middle.library import Forms, Library, Rewriting, defined_in, internal_name
+from typethon.middle.types import EnumT
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import call_args
 from typethon.syntax.expressions import is_none, named
@@ -68,5 +69,6 @@ LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     forms=ConfigparserForms,
+    marks=(EnumT(internal_name(MODULE, "Unset")),),
     same_as={name: ("io", name) for name in ("TextIO", "TextIOWrapper", "text_lines")},
 )

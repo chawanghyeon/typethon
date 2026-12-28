@@ -5,7 +5,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import (
     BODY_KINDS,
+    CONSTRAINT_OPTIONS,
     DEPENDS,
+    DIGIT_OPTIONS,
     FORM_KINDS,
     GUESSED,
     MARKERS,
@@ -41,9 +43,9 @@ from typethon.libraries.fastapi.params import (
 from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam, Security
 from typethon.libraries.json.crossing import ModelField
 from typethon.libraries.pydantic.types import expand
-from typethon.middle.types import ClassT, OptT, Type
+from typethon.middle.types import BYTES, ClassT, ListT, OptT, Type, required_type, show
 from typethon.syntax.astutil import source_text
-from typethon.syntax.expressions import is_ellipsis
+from typethon.syntax.expressions import is_ellipsis, is_none
 from typethon.syntax.new_nodes import loaded
 
 
@@ -152,6 +154,7 @@ class Classifier:
         kind = self.kind(arg, t, chosen)
         options = {**limits, **({} if chosen is None else chosen.options)}
         check_options(chosen.name if chosen else kind.value, kind, options)
+        check_sizes(required_type(t), kind, options)
         if kind not in BODY_KINDS and not is_scalar(t) and not (chosen is not None and self.is_model(t)):
             raise error_at(
                 base,
@@ -234,6 +237,20 @@ class Classifier:
         if flat_body(found.params, []):
             raise error_at(given, Code.UNSUPPORTED_SYNTAX, "a function that overrides a dependency reads no body")
         return found
+
+
+def check_sizes(t: Type, kind: ParamKind, options: dict[str, ast.expr]) -> None:
+    if not is_file(t) and not (kind is ParamKind.FILE and t in (BYTES, ListT(BYTES))):
+        return
+    sizes = ("min_length", "max_length") if isinstance(t, ListT) or t == BYTES else ()
+    for name in (*CONSTRAINT_OPTIONS, *DIGIT_OPTIONS):
+        if name not in sizes and name in options and not is_none(options[name]):
+            raise error_at(
+                options[name],
+                Code.INVALID_ARGUMENTS,
+                f"`{name}` does not apply to {show(t)}",
+                help_only("test it in the function, and raise `HTTPException(status_code=422)` there"),
+            )
 
 
 def check_ends(target: Callee, params: list[RouteParam]) -> None:

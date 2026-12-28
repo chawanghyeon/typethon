@@ -43,11 +43,15 @@ static char *tt_sock_sought(tt_str *name, const char *call, int line) {
     return whole;
 }
 
+static const char *tt_sock_meant(const char *name) {
+    return strcmp(name, "<broadcast>") == 0 ? "255.255.255.255" : name;
+}
+
 static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
     char host[INET6_ADDRSTRLEN], *c = tt_sock_sought(name, "gethostbyname", line);
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = AF_INET}, *found = NULL;
-    tt_sock_unresolved = TT_WAITED(getaddrinfo(c, NULL, &wanted, &found));
+    tt_sock_unresolved = TT_WAITED(getaddrinfo(tt_sock_meant(c), NULL, &wanted, &found));
     tt_free(c);
     if (tt_sock_unresolved) return tt_no_str();
     tt_sock_address(found->ai_addr, host, sizeof host);
@@ -55,11 +59,18 @@ static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
     return tt_outside_cstr(host, line);
 }
 
-static tt_str tt_fs_sock_failure(int line) {
-    (void)line;
-    char said[200];
-    snprintf(said, sizeof said, "[Errno %d] %s", tt_sock_unresolved, gai_strerror(tt_sock_unresolved));
-    return tt_outside_said(said);
+#ifndef TT_GAI_ERROR
+#define TT_GAI_ERROR TT_O_S_ERROR
+#endif
+#ifndef TT_HOST_ERROR
+#define TT_HOST_ERROR TT_O_S_ERROR
+#endif
+
+static void tt_fs_sock_failure(int line) {
+    int code = tt_sock_unresolved ? tt_sock_unresolved : tt_sock_unknown;
+    tt_str why = tt_outside_said(tt_sock_unresolved ? gai_strerror(code) : hstrerror(code));
+    tt_raise_numbered(tt_sock_unresolved ? TT_GAI_ERROR : TT_HOST_ERROR, code, why, line);
+    tt_drop_str(&why);
 }
 
 static struct hostent *tt_sock_known_as(struct sockaddr *address) {
@@ -88,7 +99,7 @@ static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = by_address ? AF_UNSPEC : AF_INET}, *found = NULL;
     struct hostent *host = NULL;
-    tt_sock_unresolved = by_address || *c ? TT_WAITED(getaddrinfo(c, NULL, &wanted, &found)) : 0;
+    tt_sock_unresolved = by_address || *c ? TT_WAITED(getaddrinfo(tt_sock_meant(c), NULL, &wanted, &found)) : 0;
     if (!tt_sock_unresolved) {
         host = by_address ? tt_sock_known_as(found->ai_addr) : gethostbyname(c);
         tt_sock_unknown = host ? 0 : h_errno;
@@ -104,11 +115,9 @@ static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
     return tt_outside_text(&all, line);
 }
 
-static tt_str tt_fs_sock_unknown(int line) {
+static bool tt_fs_sock_unknown(int line) {
     (void)line;
-    char said[200];
-    snprintf(said, sizeof said, "[Errno %d] %s", tt_sock_unknown, hstrerror(tt_sock_unknown));
-    return tt_sock_unresolved ? tt_no_str() : tt_outside_said(said);
+    return !tt_sock_unresolved;
 }
 
 static tt_bytes tt_fs_sock_aton(tt_str *text, int line) {
@@ -167,4 +176,9 @@ static void tt_sock_wait(int fd, double seconds) {
     if (seconds > 0 && most.tv_sec == 0 && most.tv_usec == 0) most.tv_usec = 1;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most);
+}
+
+static bool tt_sock_spoiled(bool late, int line) {
+    if (late) tt_raise(TT_O_S_ERROR, "cannot read from timed out object", line);
+    return late;
 }

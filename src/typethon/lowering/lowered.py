@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.lowering.async_loops import Rebound
 from typethon.lowering.closures import Lifted
 from typethon.lowering.contexts import Managers
+from typethon.lowering.file_lowering import Writers
 from typethon.lowering.inherit import Copies
 from typethon.lowering.patterns import ClassPatterns, Matched
 from typethon.lowering.unpacking import Reads
@@ -22,6 +23,7 @@ class Scope:
     reads: Reads
     managers: Managers
     sys_imported: bool
+    own_writers: Writers | None
     rewrites: list[FunctionRewrite]
     rebound: Rebound
 
@@ -52,5 +54,5 @@ class Lowered:
     lone: set[ast.expr] = field(default_factory=set)
     truncated: set[ast.FormattedValue] = field(default_factory=set)
     scope: Scope | None = None
-    scopes: set[ast.Try] = field(default_factory=set)
+    scopes: dict[ast.Try, int] = field(default_factory=dict)
     twins: Twins = field(default_factory=dict)

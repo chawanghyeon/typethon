@@ -262,12 +262,8 @@ static double tt_rng_expovariate(int64_t *st, double lambd, int era, int line) {
     return -log(1.0 - u) / lambd;
 }
 
-static double tt_rng_triangular(int64_t *st, double low, double high, double mode) {
-    double u = tt_rng_random(st), c = 0.5, spare;
-    if (!isnan(mode)) {
-        if (high == low) return low;
-        c = (mode - low) / (high - low);
-    }
+static double tt_rng_sloped(int64_t *st, double low, double high, double c) {
+    double u = tt_rng_random(st), spare;
     if (u > c) {
         u = 1.0 - u;
         c = 1.0 - c;
@@ -276,6 +272,12 @@ static double tt_rng_triangular(int64_t *st, double low, double high, double mod
         high = spare;
     }
     return low + (high - low) * sqrt(u * c);
+}
+
+static double tt_rng_triangular(int64_t *st, double low, double high, double mode) {
+    bool flat = high - low == 0.0;
+    double drawn = tt_rng_sloped(st, low, high, flat ? 0.5 : (mode - low) / (high - low));
+    return flat ? low : drawn;
 }
 
 static double tt_rng_gamma_small(int64_t *st, double alpha) {

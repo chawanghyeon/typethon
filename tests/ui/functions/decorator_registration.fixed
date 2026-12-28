@@ -4,7 +4,7 @@ from collections.abc import Callable
 HANDLERS: list[Callable[[int], int]] = []
 
 
-def register(func: own[own[Callable[[int], int]]]) -> Callable[[int], int]:
+def register(func: own[Callable[[int], int]]) -> Callable[[int], int]:
     count = len(HANDLERS)
     HANDLERS.append(func)
     print(count)

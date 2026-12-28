@@ -1,0 +1,29 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> nested_import_of_a_builtin_name.py:8:9
+  |
+8 |         from math import pow
+  |         ^^^^^^^^^^^^^^^^^^^^
+  = help: write `import math` at the top of the file and `math.pow` here, as other code of the file reads the builtin `pow`
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> nested_import_of_a_builtin_name.py:10:9
+   |
+10 |         from math import pow
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = help: write `import math` at the top of the file and `math.pow` here, as other code of the file reads the builtin `pow`
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> nested_import_of_a_builtin_name.py:17:9
+   |
+17 |         from math import sqrt
+   |         ^^^^^^^^^^^^^^^^^^^^^
+   = help: move it to the top of the file (safe fix)
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> nested_import_of_a_builtin_name.py:19:9
+   |
+19 |         from math import sqrt
+   |         ^^^^^^^^^^^^^^^^^^^^^
+   = help: move it to the top of the file (safe fix)
+
+4 errors

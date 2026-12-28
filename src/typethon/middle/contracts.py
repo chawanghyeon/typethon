@@ -15,10 +15,12 @@ from typethon.diagnostics.errors import (
     Span,
     error_at,
     help_only,
-    inserted,
     inside_library,
+    line_before,
+    of_file,
     replaced,
     span_of,
+    top_of,
     written_after,
     written_result,
 )
@@ -47,7 +49,6 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import annotation_members, present_members, subscripts, unquoted
 from typethon.syntax.astutil import source_text
-from typethon.syntax.branches import first_line
 from typethon.syntax.calls import gives_stream
 from typethon.syntax.contracts import BORROW, INOUT, OWN, written_contract
 from typethon.syntax.expressions import is_none, named
@@ -111,7 +112,17 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
 
     used = dict.fromkeys(PLAIN_WORD.findall(named(plain)))
     needs = (*dict.fromkeys(whole), *((homes[name], name) for name in used if name in homes))
+    own = [name for _, name in needs if name in top_of(errors.tops, edit.span.file).functions]
+    if own:
+        message = f"rename the program's own `{own[0]}`, then write {what} with the `{own[0]}` of `{homes[own[0]]}`"
+        return help_only(message)
     return Fix(message, Applicability.SAFE, (replace(edit, content=named(edit.content)),), needs)
+
+
+def with_none(annotation: ast.expr) -> str:
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return repr(f"{annotation.value} | None").replace("'", '"')
+    return f"{source_text(annotation)} | None"
 
 
 def in_signature(errors: Diagnostics, func: Func, t: Type) -> str:
@@ -278,13 +289,8 @@ def declared_change(function: ast.FunctionDef | ast.AsyncFunctionDef, names: lis
     body, listed = function.body, ", ".join(names)
     first, written = body[is_docstring(body[0]) and len(body) > 1], declaring(body, names)
     said = f"declare `global {listed}` in it"
-    if first.lineno == function.lineno:
-        return help_only(said)
-    if written is not None:
-        edit = written_after(written, f", {listed}")
-    else:
-        edit = inserted(first_line(first), f"{' ' * first.col_offset}global {listed}\n")
-    return Fix(said, Applicability.SAFE, (replace(edit, span=replace(edit.span, file=file)),))
+    edit = line_before(first, f"global {listed}") if written is None else written_after(written, f", {listed}")
+    return Fix(said, Applicability.SAFE, (of_file(edit, file),))
 
 
 def contract_passed(errors: Diagnostics, e: ast.Name) -> CompileError:

@@ -49,7 +49,7 @@ def opened(cx: FnCtxt, cls: str, field: str, value: ast.expr) -> bool:
 def learn(cx: FnCtxt, cls: str, field: str, t: Type) -> None:
     if written_class(cx, cls):
         where = field_start(cx, cls, field)
-        if where not in cx.started or isinstance(t, PARTIALS[type(cx.started[where])][0]):
+        if where not in cx.started or t == NONE or isinstance(t, PARTIALS[type(cx.started[where])][0]):
             cx.passed_types.setdefault(where, []).append(PRIMS[t.name] if isinstance(t, LitT) else t)
 
 

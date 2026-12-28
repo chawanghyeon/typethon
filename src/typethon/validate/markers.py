@@ -265,17 +265,21 @@ def marked_methods(node: ast.ClassDef, derived: bool, protocol: bool, inherited:
     return own
 
 
-def hides_setter(node: ast.ClassDef, inherited: set[str]) -> None:
-    own = members(node)
-    for item in own.values():
-        setter = SETTER + item.name
-        if decorated_by(item, "property") and setter in inherited and setter not in own:
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{item.name}` has no setter here, so CPython refuses `obj.{item.name} = value`, "
-                "though a base class has one",
-            )
+def hides_setter(node: ast.ClassDef, mro: list[ast.ClassDef]) -> None:
+    order, seen = [node, *mro], set[str]()
+    for at, cls in enumerate(order if len(node.bases) > 1 else [node]):
+        own, above = members(cls), inherited_names(order[at + 1 :])
+        for name in [n for n in own if n not in seen]:
+            if decorated_by(own[name], "property") and SETTER + name in above - own.keys():
+                where = "here" if cls is node else f"in `{cls.name}`"
+                raise error_at(
+                    own[name] if cls is node else node.bases[0],
+                    Code.INVALID_CLASS_DEFINITION,
+                    f"`{name}` has no setter {where}, so CPython refuses `obj.{name} = value`, "
+                    "though a base class has one",
+                    None if cls is node else help_only("list the base with the setter first, or give both of them one"),
+                )
+        seen |= own.keys()
 
 
 def reject_stub_super(node: ast.ClassDef, mro: list[ast.ClassDef], markers: Markers) -> None:
@@ -306,7 +310,7 @@ def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: M
     derived = mark is not None or any(cls.name in markers.abstract for cls in mro)
     inherited = inherited_names(mro)
     own = marked_methods(node, derived, protocol, inherited, markers)
-    hides_setter(node, inherited)
+    hides_setter(node, mro)
     reject_stub_super(node, mro, markers)
     left = abstract_left(mro, own, markers)
     if derived:

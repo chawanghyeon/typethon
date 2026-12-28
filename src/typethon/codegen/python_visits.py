@@ -5,6 +5,7 @@ from typethon.codegen.c_names import c_name, ctype, mangle
 from typethon.codegen.callables import block_name, boxed_closures, captured_types, free_name
 from typethon.codegen.generators import locals_of, suspensions
 from typethon.codegen.values import live_entry, variants
+from typethon.codegen.vtables import boxed_as
 from typethon.middle.program import Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import EXCEPTION, BoxFnT, ClassT, DictT, DynT, IterT, ListT, OptT, TupleT, Type, UnionT
@@ -54,8 +55,9 @@ class Visits:
         name = f"tt_see_{mangle(t)}"
         if t not in self.made:
             self.made[t] = ""
-            head = f"static int {name}({ctype(t)} *p, {SEER})"
-            self.made[t] = f"{head} {{ if (!tt_py_deeper(s)) return 0; {self.parts(t)} s->depth--; return 0; }}"
+            head = f"static int {name}(void *at, {SEER}) {{ {ctype(t)} *p = at;"
+            deeper = f"if (!tt_py_deeper(s, {name}, p)) return 0;"
+            self.made[t] = f"{head} {deeper} {self.parts(t)} s->depth--; return 0; }}"
         return seen(f"{name}({at}, s)")
 
     def parts(self, t: Type) -> str:
@@ -92,7 +94,7 @@ class Visits:
         numbers = self.prog.class_ranges()
         cases = [
             f"case {numbers[name][0]}: {self.see(ClassT(name), f'(tt_C_{c_name(name)} *)p->data')} break;"
-            for name in sorted({cls for cls, target in self.prog.boxings if t.name in self.prog.chain(target)})
+            for name in boxed_as(self.prog, t.name)
             if self.holds(ClassT(name))
         ]
         return f"if (p->vt) switch (((const tt_vt *)p->vt)->cls) {{ {' '.join(cases)} default: break; }}"

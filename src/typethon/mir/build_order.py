@@ -1,6 +1,6 @@
 import ast
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.program import Bindings, CallTarget, FnDef
@@ -22,7 +22,7 @@ from typethon.mir.build_places import (
     waiting_on,
 )
 from typethon.mir.build_state import BodyBuilder
-from typethon.syntax.astutil import E, takes_receiver_last
+from typethon.syntax.astutil import E, given_for, takes_receiver_last
 from typethon.syntax.calls import call_args
 from typethon.syntax.expressions import access_path, impure, is_place, leaves
 from typethon.syntax.walk import walk
@@ -44,12 +44,14 @@ def may_overlap(one: ast.expr, other: ast.expr, bindings: Bindings) -> bool:
     return True
 
 
-def in_order(b: BodyBuilder, parts: list[ast.expr], read: Reader, call: int | None = None) -> list[Operand]:
+def in_order(
+    b: BodyBuilder, parts: list[ast.expr], read: Reader, call: int | None = None, after: Sequence[ast.expr] = ()
+) -> list[Operand]:
     made: dict[int, Operand] = {}
     guards: list[Keep] = []
-    crossing = crossing_parts(b, parts)
+    crossing = crossing_parts(b, [*parts, *after])
     for i, part in enumerate(parts):
-        later = parts[i + 1 :] if part in crossing else []
+        later = [*parts[i + 1 :], *after] if part in crossing else []
         if later and taken_last(b, part, later):
             guards.append(waiting_on(b, part))
         elif part in crossing and changed_beside(b, part, parts, later):
@@ -72,8 +74,33 @@ def defaults_in_order(
     return [given[name] for name in names if given[name] not in written]
 
 
+def taken_beside(b: BodyBuilder, packed: ast.expr, given: list[ast.expr]) -> bool:
+    key, inside = b.prog.bindings.key, {*walk(packed)}
+    taken = {key(n) for n in inside if isinstance(n, ast.Name) and takes(b, n)}
+    beside = [n for part in given for n in walk(part) if isinstance(n, ast.Name) and n not in inside]
+    return any(key(n) in taken for n in beside)
+
+
+def made_early(b: BodyBuilder, packed: ast.expr, given: list[ast.expr]) -> bool:
+    if impure(packed):
+        return not taken_beside(b, packed, given)
+    return not any(isinstance(n, ast.Name) and takes(b, n) for n in walk(packed))
+
+
+def written_parts(b: BodyBuilder, given: list[ast.expr], args: list[ast.expr]) -> list[ast.expr]:
+    packed = [a for a in args if a not in given]
+    if packed and any(map(impure, given)):
+        early = [a for a in packed if made_early(b, a, given)]
+        holder = {part: a for a in early for part in walk(a)} | {a: a for a in args}
+        parts = [part.value if isinstance(part, ast.Starred) else part for part in given]
+        given = [*dict.fromkeys(holder.get(part, part) for part in parts)]
+    return [a for a in given if a in args]
+
+
 def written_order(b: BodyBuilder, e: ast.Call, receiver: list[ast.expr], args: list[ast.expr]) -> list[ast.expr]:
-    written = [a for a in [e.func, *receiver, *call_args(e)] if a in args]
+    known = {given_for(a): a for a in args}
+    given = [known.get(given_for(part), part) for part in [e.func, *receiver, *call_args(e)]]
+    written = written_parts(b, given, args)
     target = b.prog.calls[e]
     order = [*written, *defaults_in_order(b, target, args, written)]
     params = b.prog.funcs[target.name].params if isinstance(target, FnDef) and target.name in b.prog.funcs else []
@@ -165,6 +192,10 @@ def changed_in(b: BodyBuilder, parts: list[ast.expr]) -> list[ast.expr]:
     return [n for n in inside if b.prog.uses.get(n) is Mode.INOUT]
 
 
+def given_in(parts: list[ast.expr]) -> list[ast.expr]:
+    return [n.target for part in parts for n in walk(part) if isinstance(n, ast.NamedExpr)]
+
+
 def changed_beside(b: BodyBuilder, part: ast.expr, parts: list[ast.expr], later: list[ast.expr]) -> bool:
     prog, t = b.prog, type_of(b, part)
     remade = enclosed(b, part) or part in prog.value_reads or part in b.given
@@ -173,13 +204,13 @@ def changed_beside(b: BodyBuilder, part: ast.expr, parts: list[ast.expr], later:
     if part in prog.lookups and lent_empty(t):
         return False
     beside = [p for p in parts if p is not part and (prog.uses.get(p) is Mode.INOUT or takes(b, p))]
-    changed = [*beside, *changed_in(b, later)]
+    changed = [*beside, *changed_in(b, later), *given_in(later)]
     return any(overlaps_any(b, source, changed) for leaf in leaves(part) for source in lent_sources(b, leaf))
 
 
 def lent_sources(b: BodyBuilder, e: ast.expr) -> list[ast.expr]:
     if e not in b.prog.lookups:
-        return [e] if is_stored(b, e) else []
+        return [e.target if isinstance(e, ast.NamedExpr) else e] if is_stored(b, e) else []
     call = lender(b, e)
     given = [*([call.func.value] if isinstance(call.func, ast.Attribute) else []), *call_args(call)]
     return [source for part in given for leaf in leaves(part) for source in lent_sources(b, leaf)]

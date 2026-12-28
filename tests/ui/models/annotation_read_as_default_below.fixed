@@ -1,0 +1,22 @@
+from datetime import date
+
+from pydantic import BaseModel
+
+
+class Entry(BaseModel):
+    name: str = "a"
+
+
+VisitDate = date
+
+
+class Visit(Entry):
+    date: VisitDate | None = None
+
+
+def main() -> None:
+    print(Visit())
+
+
+if __name__ == "__main__":
+    main()

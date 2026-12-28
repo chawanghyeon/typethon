@@ -79,6 +79,17 @@ def check_shadowed(decl: ModelDecl, taken: Container[str]) -> None:
     raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, named_apart(decl, first.id, parts, taken))
 
 
+def without_schema(decl: ModelDecl, name: str) -> tuple[str, Fix]:
+    if name == "UploadFile":
+        message = "a model that a form fills holds no `UploadFile` yet"
+        return message, help_only("take the file and each field as parameters of the route, the fields with `Form()`")
+    message = (
+        f"`{name}` is a class pydantic has no schema for, so `{decl.name}` needs "
+        "`arbitrary_types_allowed=True` to hold it"
+    )
+    return message, help_only("add it to `model_config`")
+
+
 def check_types(decl: ModelDecl, plain: set[str], taken: Container[str]) -> None:
     check_shadowed(decl, taken)
     if decl.config.arbitrary_types_allowed or not plain:
@@ -86,11 +97,7 @@ def check_types(decl: ModelDecl, plain: set[str], taken: Container[str]) -> None
     for f in decl.fields:
         for part in walk(f.annotation):
             if named(part, plain):
-                message = (
-                    f"`{part.id}` is a class pydantic has no schema for, so `{decl.name}` needs "
-                    "`arbitrary_types_allowed=True` to hold it"
-                )
-                raise error_at(f.node, Code.INVALID_CLASS_DEFINITION, message, help_only("add it to `model_config`"))
+                raise error_at(f.node, Code.INVALID_CLASS_DEFINITION, *without_schema(decl, part.id))
 
 
 def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:

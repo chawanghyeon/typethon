@@ -26,7 +26,7 @@ class deque(Generic[T]):
     def maxlen(self) -> int | None:
         return self.ttw__limit
 
-    def append(self: inout[Self], x: own[T]) -> None:
+    def append(self: inout[Self], x: own[T], /) -> None:
         limit = self.ttw__limit
         if limit is not None and len(self.ttw__items) >= limit:
             if limit == 0:
@@ -34,7 +34,7 @@ class deque(Generic[T]):
             self.ttw__items.pop(0)
         self.ttw__items.append(x)
 
-    def appendleft(self: inout[Self], x: own[T]) -> None:
+    def appendleft(self: inout[Self], x: own[T], /) -> None:
         limit = self.ttw__limit
         if limit is not None and len(self.ttw__items) >= limit:
             if limit == 0:
@@ -52,18 +52,23 @@ class deque(Generic[T]):
             raise IndexError("pop from an empty deque")
         return self.ttw__items.pop(0)
 
-    def extend(self: inout[Self], items: Iterable[T]) -> None:
+    def extend(self: inout[Self], items: Iterable[T], /) -> None:
         for x in items:
             self.append(x)
 
-    def extendleft(self: inout[Self], items: Iterable[T]) -> None:
+    def extendleft(self: inout[Self], items: Iterable[T], /) -> None:
         for x in items:
             self.appendleft(x)
+
+    def copy(self) -> Self:
+        twin: deque[T] = deque(maxlen=self.ttw__limit)
+        twin.ttw__items = self.ttw__items.copy()
+        return twin
 
     def clear(self: inout[Self]) -> None:
         self.ttw__items.clear()
 
-    def rotate(self: inout[Self], n: int = 1) -> None:
+    def rotate(self: inout[Self], n: int = 1, /) -> None:
         size = len(self.ttw__items)
         if size == 0:
             return
@@ -80,25 +85,27 @@ class deque(Generic[T]):
     def reverse(self: inout[Self]) -> None:
         self.ttw__items.reverse()
 
-    def count(self, x: T) -> int:
+    def count(self, x: T, /) -> int:
         return self.ttw__items.count(x)
 
-    def index(self, x: T) -> int:
+    def index(self, x: T, /) -> int:
         for i in range(len(self.ttw__items)):
             if self.ttw__items[i] == x:
                 return i
         raise ValueError("deque.index(x): x not in deque" if PYTHON >= 314 else f"{x!r} is not in deque")
 
-    def insert(self: inout[Self], index: int, x: own[T]) -> None:
+    def insert(self: inout[Self], index: int, x: own[T], /) -> None:
         limit = self.ttw__limit
         if limit is not None and len(self.ttw__items) >= limit:
             raise IndexError("deque already at its maximum size")
         self.ttw__items.insert(index, x)
 
-    def remove(self: inout[Self], x: T) -> None:
-        if x not in self.ttw__items:
-            raise ValueError("deque.remove(x): x not in deque")
-        self.ttw__items.remove(x)
+    def remove(self: inout[Self], x: T, /) -> None:
+        for i in range(len(self.ttw__items)):
+            if self.ttw__items[i] == x:
+                del self.ttw__items[i]
+                return
+        raise ValueError("deque.remove(x): x not in deque")
 
     def __len__(self) -> int:
         return len(self.ttw__items)
@@ -588,20 +595,20 @@ class ChainMap(Generic[K, V]):
     def clear(self: inout[Self]) -> None:
         self.maps[0].clear()
 
-    def new_child(self: own[Self]) -> Self:
-        self.maps.insert(0, {})
+    def new_child(self: own[Self], m: own[dict[K, V] | None] = None) -> Self:
+        if m is None:
+            self.maps.insert(0, {})
+        else:
+            self.maps.insert(0, m)
         return self
 
     @property
-    def parents(self) -> Self:
-        rest: ChainMap[K, V] = ChainMap()
-        rest.maps = []
-        for i in range(1, len(self.maps)):
-            copied: dict[K, V] = {key: value for key, value in self.maps[i].items()}
-            rest.maps.append(copied)
-        if len(rest.maps) == 0:
-            rest.maps.append({})
-        return rest
+    def parents(self: own[Self]) -> Self:
+        if len(self.maps) < 2:
+            self.maps = [{}]
+        else:
+            self.maps.pop(0)
+        return self
 
     def __eq__(self, other: Self) -> bool:
         if len(self) != len(other):
@@ -716,6 +723,11 @@ class defaultdict(Generic[K, V]):
 
     def __eq__(self, other: Self) -> bool:
         return self.ttw__data == other.ttw__data
+
+    def copy(self) -> Self:
+        twin: Self = defaultdict()
+        twin.ttw__data = self.ttw__data.copy()
+        return twin
 
     def clear(self: inout[Self]) -> None:
         self.ttw__data.clear()

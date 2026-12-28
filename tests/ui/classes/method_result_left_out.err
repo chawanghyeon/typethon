@@ -1,0 +1,22 @@
+error[missing-annotation]: function `area` needs a return annotation like `-> None`: each subclass overrides it with the same signature
+ --> method_result_left_out.py:9:5
+  |
+9 |     def area(self): ...
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: function `__enter__` needs a return annotation like `-> None`: a `with` reads the type of `__enter__` from its annotation
+  --> method_result_left_out.py:32:5
+   |
+32 |     def __enter__(self):
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `__next__` needs a return annotation like `-> None`: a loop reads the type of its items from it
+  --> method_result_left_out.py:46:5
+   |
+46 |     def __next__(self: inout[Self]):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+3 errors

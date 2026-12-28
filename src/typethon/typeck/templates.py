@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.lowering.builtin_lowering import FORMATTED
+from typethon.lowering.templates import UNREAD_VALUES, reads_values
 from typethon.middle.natives import built
 from typethon.middle.special import FORMAT
 from typethon.middle.types import (
@@ -42,7 +43,7 @@ from typethon.syntax.astutil import LOCATED, source_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.made_names import MADE, made_name
-from typethon.syntax.new_nodes import called, constants_at
+from typethon.syntax.new_nodes import called, constants_at, joined_text
 from typethon.syntax.walk import walk
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.collect import signature
@@ -282,14 +283,18 @@ def refused_kind(cx: FnCtxt, t: Type, given: Given) -> tuple[str, Fix | None] | 
 
 
 def require_template_value(cx: FnCtxt, t: Type, given: Given) -> None:
-    refused = refused_kind(cx, t.inner if isinstance(t, OptT) else t, given)
+    held = t.inner if isinstance(t, OptT) else t
+    refused = refused_kind(cx, held, given)
     if refused is not None:
         raise error_at(given.node, Code.INVALID_FORMAT, *refused)
-    require_shown(cx, t, given.node, Code.INVALID_FORMAT)
+    formatted = not given.percent and method_named(cx, held, FORMAT) is not None
+    if not formatted:
+        require_shown(cx, t, given.node, Code.INVALID_FORMAT)
     hidden = plain_class(cx, t, given.node, "repr")
     if hidden is not None:
         message = f"a template may ask for the `repr` of `{hidden}`, where CPython prints its address"
-        raise error_at(given.node, Code.INVALID_FORMAT, message, text_fix(given))
+        fix = help_only("add `@dataclass`, or define `__repr__`") if formatted else text_fix(given)
+        raise error_at(given.node, Code.INVALID_FORMAT, message, fix)
 
 
 def raw_type(cx: FnCtxt, e: ast.expr) -> Type:
@@ -553,13 +558,17 @@ def reject_constant_path(template: ast.expr, method: str) -> None:
         )
 
 
+def read_by_text(cx: FnCtxt, e: ast.expr, template: ast.expr, v: Values) -> Type:
+    return rewritten_call(cx, e, joined_text([template, *v.given], e))
+
+
 def template_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
     if f.attr not in TEMPLATE_METHODS or recv != STR or distinct_of(cx, recv) is not None:
         return None
     reject_constant_path(f.value, f.attr)
     v = format_values(cx, e) if f.attr == "format" else map_values(cx, e)
     if any(generic_in(cx, t) for t in v.types):
-        return STR
+        return read_by_text(cx, e, f.value, v)
     name = format_function(cx, v, e)
     return rewritten_call(cx, e, called(name, [f.value, *constants_at([0, 0], e), *v.given], e))
 
@@ -571,6 +580,9 @@ def percent_call(cx: FnCtxt, e: ast.BinOp, left: Type) -> Type | None:
     if left != STR or distinct_of(cx, left) is not None:
         return None
     v = percent_values(cx, e.right)
+    template = string_literal(e.left)
+    if template is not None and v.fixed and not v.mapping and not reads_values(template):
+        raise error_at(e, Code.INVALID_FORMAT, UNREAD_VALUES)
     if any(generic_in(cx, t) for t in v.types):
-        return STR
+        return read_by_text(cx, e, e.left, v)
     return rewritten_call(cx, e, called(percent_function(cx, v, e), [e.left, *v.given], e))

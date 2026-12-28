@@ -14,7 +14,7 @@ typedef struct {
 
 struct tt_taskgroup {
     tt_syncobj *owner;
-    tt_task *parent;
+    tt_tie parent;
     tt_members live, failed, ended;
     int64_t count, errors;
     bool entered, exiting, aborting, cancels;
@@ -53,6 +53,7 @@ static void tt_members_free(tt_members *list) {
 
 static void tt_taskgroup_drop(void *extra) {
     tt_taskgroup *g = extra;
+    tt_tie_end(&g->parent);
     tt_members_free(&g->live);
     tt_members_free(&g->failed);
     tt_members_free(&g->ended);
@@ -92,10 +93,10 @@ static bool tt_taskgroup_done(void *frame, tt_task *self) {
     g->count--;
     if (failed) g->errors++;
     if (g->count == 0) tt_sync_rouse(g->owner, 0);
-    if (failed && !g->aborting && g->parent && !tt_task_finished(g->parent)) {
+    if (failed && !g->aborting && g->parent.task && !tt_task_finished(g->parent.task)) {
         tt_taskgroup_stop(g);
         g->cancels = true;
-        tt_task_cancel(g->parent);
+        tt_task_cancel(g->parent.task);
     }
     return true;
 }
@@ -107,11 +108,11 @@ static void tt_taskgroup_enter(tt_sync *h, int line) {
         return;
     }
     g->entered = true;
-    g->parent = tt_current;
+    tt_tie_start(&g->parent, tt_current);
 }
 
 static void tt_taskgroup_uncancel(tt_taskgroup *g) {
-    if (g->cancels) tt_uncancel(g->parent, 0);
+    if (g->cancels && g->parent.task) tt_uncancel(g->parent.task, 0);
     g->cancels = false;
 }
 
@@ -131,8 +132,8 @@ static bool tt_taskgroup_abort(tt_sync *h, int line) {
 static void tt_taskgroup_leave(tt_sync *h, int line) {
     tt_taskgroup *g = h->obj->extra;
     if (TT_PYTHON >= 313) tt_taskgroup_uncancel(g);
-    else if (g->cancels) g->parent->leaked++;
-    g->parent = NULL;
+    else if (g->cancels && g->parent.task) g->parent.task->leaked++;
+    tt_tie_end(&g->parent);
 }
 
 static int64_t tt_taskgroup_count(tt_sync *h, int line) {

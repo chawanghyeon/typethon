@@ -1,0 +1,36 @@
+error[unsupported-syntax]: whether Options has a `scale` is known when the program compiles: it has none
+  --> fixes_keep_the_parentheses.py:11:12
+   |
+11 |     return getattr(opts, "scale", opts.base + 1) * 10
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `(opts.base + 1)` (safe fix)
+
+error[unsupported-syntax]: whether Options has a `used` is known when the program compiles: it has none
+  --> fixes_keep_the_parentheses.py:15:18
+   |
+15 |     return 100 - getattr(opts, "used", opts.base - 1)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `(opts.base - 1)` (safe fix)
+
+error[invalid-copy]: int values are copied automatically
+  --> fixes_keep_the_parentheses.py:19:12
+   |
+19 |     return copy.copy(a + b) * 2
+   |            ^^^^^^^^^^^^^^^^
+   = help: use `a + b` itself (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types Any and Any
+  --> fixes_keep_the_parentheses.py:31:9
+   |
+31 |         result["ok"] &= value > 3
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `ok: bool`, which checks the value (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types Any and Any
+  --> fixes_keep_the_parentheses.py:32:9
+   |
+32 |         result["big"] |= value > 50
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `big: bool`, which checks the value (unsafe fix)
+
+5 errors

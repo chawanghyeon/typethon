@@ -1,6 +1,6 @@
 from functools import partial
 
-from typethon.codegen.c_names import c_function, mangle
+from typethon.codegen.c_names import c_function
 from typethon.codegen.extension import Given, extension_source, first_steps, module_table, things_made
 from typethon.codegen.headers import BUNDLE, CProgram, header
 from typethon.codegen.python_calls import method_row
@@ -39,7 +39,8 @@ def steps(given: Given, file: ModuleFile, numbers: dict[str, int]) -> list[str]:
             found.append(part_run(given, starts[file.name, segment]))
         if segment < len(file.imports):
             found.append(f"tt_py_run_file(tt_py_files, &tt_py_files[{numbers[file.imports[segment][1]]}])")
-    return [*found, *handed_on(given.prog, file, numbers)]
+    filled = [f"({call} || (tt_py_pass(), false))" for call in given.shells.filled(file.name)]
+    return [*found, *filled, *handed_on(given.prog, file, numbers)]
 
 
 def handed_on(prog: Program, file: ModuleFile, numbers: dict[str, int]) -> list[str]:
@@ -67,17 +68,6 @@ def file_row(prog: Program, file: ModuleFile, k: int, numbers: dict[str, int]) -
         f".reached = (const int[]){{{listed}}}, .count = {len(reached)}, .shown = {len(shown)}, "
         f".package = {str(file.left).lower()}}},"
     )
-
-
-def objects_shown(given: Given) -> dict[str, str]:
-    prog = given.prog
-    return {
-        **{name: f"tt_py_exceptions[{k}]" for k, name in enumerate(prog.exceptions)},
-        **{name: f"tt_py_record_{mangle(record)}" for name, (record, _) in prog.records.items()},
-        **{t.name: f"(PyObject *)tt_py_type_{mangle(t)}" for t in given.crossing.classes},
-        **{name: f"tt_py_constants[{k}]" for k, name in enumerate(prog.constants)},
-        **{f.name: f"tt_py_functions[{k}]" for k, f in enumerate(given.funcs)},
-    }
 
 
 def names_shown(given: Given, shelf: BundleShelf, objects: dict[str, str]) -> dict[tuple[str, str], str]:
@@ -112,7 +102,8 @@ def bundle_init(given: Given) -> list[str]:
     files = list(prog.bundle.files.values())
     numbers = {file.name: k for k, file in enumerate(files)}
     functions, making = functions_made(given, shelf)
-    objects = objects_shown(given)
+    objects = shelf.objects(given.crossing, given.funcs)
+    objects |= {name: f"tt_py_constants[{k}]" for k, name in enumerate(prog.constants)}
     names = names_shown(given, shelf, objects).items()
     shown = [f'tt_py_show({shelf.module(at)}, "{local}", {objects[name]})' for (at, local), name in names]
     lines = [header(BUNDLE), f"static tt_py_file tt_py_files[{len(files)}];", *functions]
@@ -133,7 +124,8 @@ def bundle_init(given: Given) -> list[str]:
         *first_steps(given.name, prog, given.crossing),
         f"if (!m || !tt_py_modules_made(tt_py_files, {len(files)}) || "
         f"{things_made(prog, given.crossing, given.funcs, shelf)}"
-        f"{making}{given.shells(shelf)}{''.join(f' || !{call}' for call in shown)}) {{ Py_XDECREF(m); return NULL; }}",
+        f"{making}{given.shells.made([])}{''.join(f' || !{call}' for call in shown)}) "
+        "{ Py_XDECREF(m); return NULL; }",
         *loaded_first(given),
         "return made = Py_NewRef(m); }",
     ]

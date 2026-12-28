@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import NoReturn, Self, TypeVar
+from typing import Final, NoReturn, Self, TypeVar
 
 from typethon import inout, own
 
 T = TypeVar("T")
 
+PYTHON: Final = 311
+
 QUOTE_MINIMAL = 0
 QUOTE_ALL = 1
 QUOTE_NONNUMERIC = 2
 QUOTE_NONE = 3
-UNSET = -9223372036854775807
 FIELD_LIMIT: list[int] = [131072]
 
 
@@ -19,10 +20,13 @@ class Error(Exception):
     pass
 
 
-def field_size_limit(new_limit: int = UNSET) -> int:
+def field_size_limit() -> int:
+    return FIELD_LIMIT[0]
+
+
+def field_size_limit__to(new_limit: int) -> int:
     old = FIELD_LIMIT[0]
-    if new_limit != UNSET:
-        FIELD_LIMIT[0] = new_limit
+    FIELD_LIMIT[0] = new_limit
     return old
 
 
@@ -337,10 +341,11 @@ def DictWriter(  # noqa: PLR0913
     restval: str = "",
     extrasaction: str = "raise",
 ) -> Writer:
-    if extrasaction != "raise" and extrasaction != "ignore":
-        raise ValueError(f"extrasaction ({extrasaction}) must be 'raise' or 'ignore'")
+    action = extrasaction.lower() if PYTHON >= 312 else extrasaction
+    if action.lower() not in ("raise", "ignore"):
+        raise ValueError(f"extrasaction ({action}) must be 'raise' or 'ignore'")
     dialect = Dialect(delimiter, quotechar, quoting, doublequote, False, lineterminator)
-    return Writer(dialect, fieldnames, restval, extrasaction == "ignore")
+    return Writer(dialect, fieldnames, restval, action != "raise")
 
 
 def has_special(field: str, d: Dialect) -> bool:
@@ -376,13 +381,6 @@ def writer__row(w: Writer, items: list[str]) -> str:
     return w.dialect.delimiter.join(out) + w.dialect.lineterminator
 
 
-def writer__rows(w: Writer, rows: list[list[str]]) -> str:
-    out: list[str] = []
-    for row in rows:
-        out.append(writer__row(w, row))
-    return "".join(out)
-
-
 def writer__header(w: Writer) -> str:
     return writer__row(w, w.fieldnames)
 
@@ -405,13 +403,6 @@ def writer__dict(w: Writer, row: dict[str, str]) -> str:
     return writer__row(w, items)
 
 
-def writer__dicts(w: Writer, rows: list[dict[str, str]]) -> str:
-    out: list[str] = []
-    for row in rows:
-        out.append(writer__dict(w, row))
-    return "".join(out)
-
-
 __all__ = [
     "QUOTE_ALL",
     "QUOTE_MINIMAL",
@@ -426,8 +417,6 @@ __all__ = [
     "writer",
     "writer__cell",
     "writer__dict",
-    "writer__dicts",
     "writer__header",
     "writer__row",
-    "writer__rows",
 ]

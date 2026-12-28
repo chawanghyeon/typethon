@@ -1,0 +1,14 @@
+def main() -> None:
+    unit = 3
+    def scaled(n: int) -> int:
+        return n * unit
+    print(scaled(4))
+    if unit > 2:
+        def raised(n: int) -> int:
+            return n + unit
+        print(raised(1))
+    print("end")
+
+
+if __name__ == "__main__":
+    main()

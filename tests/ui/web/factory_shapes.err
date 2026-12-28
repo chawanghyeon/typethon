@@ -1,0 +1,70 @@
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+ --> factory_shapes.py:9:11
+  |
+8 | async def make_later() -> FastAPI:
+  | ---------------------------------- `make_later` is not a plain `def`, so its lines do not run once from the first to the last
+9 |     app = FastAPI()
+  |           ^^^^^^^^^
+  = help: leave out `async`, `yield`, the decorators, `*args` and `**kwargs` of the function that makes the app
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:14:11
+   |
+14 |     app = FastAPI()
+   |           ^^^^^^^^^
+17 |     return FastAPI(title="slow")
+   |     ---------------------------- `make_either` does not end with the app that one of its own lines makes
+   = help: make it with `app = FastAPI(...)`, not under an `if`, write `-> FastAPI` and end with `return app`, the one `return`
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:17:12
+   |
+17 |     return FastAPI(title="slow")
+   |            ^^^^^^^^^^^^^^^^^^^^^
+   |     ---------------------------- `make_either` does not end with the app that one of its own lines makes
+   = help: make it with `app = FastAPI(...)`, not under an `if`, write `-> FastAPI` and end with `return app`, the one `return`
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:21:11
+   |
+21 |     app = FastAPI()
+   |           ^^^^^^^^^
+24 |     class Paths:
+   |     ------------ CPython names the class `Paths` after `make_with_class`, which holds it
+   = help: move the class to the top level of the file
+
+error[name-conflict]: `root` is defined twice in `make_with_class`
+  --> factory_shapes.py:29:5
+   |
+29 |     def root() -> str:
+   |     ^^^^^^^^^^^^^^^^^^
+   = help: give each nested function its own name
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:36:11
+   |
+36 |     app = FastAPI()
+   |           ^^^^^^^^^
+38 |     name = os.getenv("NAME", name)
+   |     ---- `name` is given a value again here, and a route would read only the last one
+   = help: give each value a name of its own
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:48:11
+   |
+48 |     app = FastAPI()
+   |           ^^^^^^^^^
+53 |         nonlocal visits
+   |         --------------- a function gives a local of `make_counting` another value here, while requests that wait may read it
+   = help: keep the value in a field of an object, and change the field
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_shapes.py:62:11
+   |
+60 | def make_global() -> FastAPI:
+   | ----------------------------- `make_global` gives the module value `VISITS` a value
+62 |     app = FastAPI()
+   |           ^^^^^^^^^
+   = help: assign `VISITS` at the top level, where the other values stand
+
+8 errors

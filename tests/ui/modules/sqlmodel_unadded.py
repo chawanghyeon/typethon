@@ -1,3 +1,5 @@
+import tempfile
+
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 
@@ -15,9 +17,15 @@ def rename(session: Session) -> None:
 
 
 def main() -> None:
-    engine = create_engine("sqlite:///heroes.db")
-    with Session(engine) as session:
-        rename(session)
+    with tempfile.TemporaryDirectory() as folder:
+        engine = create_engine(f"sqlite:///{folder}/heroes.db")
+        SQLModel.metadata.create_all(engine)
+        with Session(engine) as session:
+            session.add(Hero(name="Spider-Boy"))
+            session.commit()
+            rename(session)
+        with Session(engine) as session:
+            print([hero.name for hero in session.exec(select(Hero)).all()])
 
 
 if __name__ == "__main__":

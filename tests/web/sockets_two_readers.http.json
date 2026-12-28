@@ -1,0 +1,4 @@
+[
+  {"method": "GET", "path": "/run"},
+  {"method": "GET", "path": "/log", "until": "[\"first got one\",\"second got two\",\"third left 1000\",\"fourth left 1005\",\"all done\"]"}
+]

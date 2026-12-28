@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Applicability, Fix, error_at, written_result
 from typethon.libraries.functools.partials import left_over, partial_call
 from typethon.middle.function_names import public
 from typethon.middle.library import Forms, Rewriting
@@ -16,6 +16,7 @@ from typethon.syntax.made_names import MADE
 from typethon.syntax.names import texts_in
 from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied, walk
+from typethon.validate.shown_results import WRITE_RESULT, outside_types, shown_result
 
 MODULE = "functools"
 CACHE = "cache"
@@ -25,6 +26,7 @@ KEY_TYPES = ("int", "str", "bool")
 VALUE_TYPES = ("int", "float", "str", "bool")
 LRU_SIZE = 128
 UNFIT = 0
+UNWRITTEN = "needs its return type"
 CACHE_ADVICE = {
     CACHE: "write `@cache` without a call",
     LRU_CACHE: "write `@lru_cache` or `@lru_cache(maxsize=n)` with `n` a literal above 0, or `None`",
@@ -57,11 +59,13 @@ def guessed_return(node: ast.FunctionDef) -> ast.expr | None:
 
 def cache_problem(node: ast.FunctionDef) -> str | None:
     if node.args.args == [] and only_positional(node.args):
-        return None if node.returns is not None else "needs its return type"
+        return None if node.returns is not None else UNWRITTEN
     if not plain_parameters(node):
         return "takes positional parameters without defaults"
     if not all(named(p.annotation, KEY_TYPES) for p in node.args.args):
         return "takes only `int`, `str` and `bool` parameters, which can be keys of its table"
+    if node.returns is None:
+        return UNWRITTEN
     if not named(node.returns, VALUE_TYPES):
         return "of parameters returns an `int`, `float`, `str` or `bool`, which its table keeps by value"
     return None
@@ -164,7 +168,8 @@ class FunctoolsForms(Forms):
             reason = "that Python calls returns a value that never changes: CPython gives every caller the same object"
         if reason is not None:
             text = f"a cached function {reason}"
-            self.program.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))
+            fix = self.result_fix(node) if reason == UNWRITTEN else None
+            self.program.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text, fix))
         if reason is not None or found[0][0] == UNFIT:
             node.decorator_list = []
             return [node]
@@ -172,6 +177,12 @@ class FunctoolsForms(Forms):
         memo = self.program.internal((MODULE, f"memo_{node.name}"), node.name) if node.args.args else once
         body = self.program.internal((MODULE, f"body_{node.name}"), node.name)
         return cached_function(node, memo, body, found[0][0])
+
+    def result_fix(self, node: ast.FunctionDef) -> Fix:
+        shown = shown_result(node, outside_types(node, None, self.defined))
+        if shown is None:
+            return WRITE_RESULT
+        return Fix(f"write the type it returns: `-> {shown}`", Applicability.SAFE, (written_result(node, shown),))
 
     def partial(self, node: ast.Call) -> ast.expr:
         function = node.args[0] if node.args else None

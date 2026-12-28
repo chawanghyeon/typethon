@@ -98,6 +98,9 @@ class _hashlib_HASH:
     def update(self: inout[Self], data: bytes) -> None:
         self.ttw__data += data
 
+    def copy(self) -> Self:
+        return _hashlib_HASH(self.ttw__name, self.ttw__digest_size, self.ttw__block_size, self.ttw__data)
+
     def digest(self) -> bytes:
         return ttw__native_hash(self.ttw__name, self.ttw__data)
 
@@ -121,6 +124,10 @@ class _hashlib_BLAKE2:
 {SIZES}
     def update(self: inout[Self], data: bytes) -> None:
         self.ttw__data += data
+
+    def copy(self) -> Self:
+        name, size, block, key = self.ttw__name, self.ttw__digest_size, self.ttw__block_size, self.ttw__key
+        return _hashlib_BLAKE2(name, size, block, key, self.ttw__salt, self.ttw__person, self.ttw__data)
 
     def digest(self) -> bytes:
         size, key, salt = self.ttw__digest_size, self.ttw__key, self.ttw__salt
@@ -156,6 +163,10 @@ class _hmac_HMAC:
     def update(self: inout[Self], msg: bytes) -> None:
         self.ttw__data += msg
 
+    def copy(self) -> Self:
+        given, key, data = self.ttw__digest_name, self.ttw__key, self.ttw__data
+        return _hmac_HMAC(self.name, given, key, data, self.digest_size, self.block_size)
+
     def digest(self) -> bytes:
         return ttw__native_hmac(self.ttw__digest_name, self.ttw__key, self.ttw__data)
 
@@ -163,11 +174,12 @@ class _hmac_HMAC:
         return self.digest().hex()
 
 
-def _hmac_new(key: bytes, msg: bytes = b"", digestmod: str = "") -> _hmac_HMAC:
+def _hmac_new(key: bytes, msg: bytes | None = None, digestmod: str = "") -> _hmac_HMAC:
     if digestmod == "":
-        raise TypeError("Missing required parameter 'digestmod'.")
+        raise TypeError("Missing required argument 'digestmod'.")
     name = ttw__native_digest_name(digestmod)
-    return _hmac_HMAC("hmac-" + name, name, key, msg, ttw__native_size(name), ttw__native_block(name))
+    data = b"" if msg is None else msg
+    return _hmac_HMAC("hmac-" + name, name, key, data, ttw__native_size(name), ttw__native_block(name))
 
 
 def _hmac_digest(key: bytes, msg: bytes, digest: str) -> bytes:
@@ -205,8 +217,8 @@ def _secrets_compare_digest(a: typethon_T, b: typethon_T) -> bool:
 """
 
 BASE64_SOURCE = """
-def _base64_b64encode(s: bytes, altchars: bytes = b"+/") -> bytes:
-    return ttw__native_b64_encode(s, altchars)
+def _base64_b64encode(s: bytes, altchars: bytes | None = None) -> bytes:
+    return ttw__native_b64_encode(s, b"+/" if altchars is None else altchars)
 
 
 def _base64_standard_b64encode(s: bytes) -> bytes:
@@ -217,8 +229,8 @@ def _base64_urlsafe_b64encode(s: bytes) -> bytes:
     return ttw__native_b64_encode(s, b"-_")
 
 
-def _base64_b64decode(s: typethon_T, altchars: bytes = b"+/", validate: bool = False) -> bytes:
-    return ttw__native_b64_decode(s, altchars, validate)
+def _base64_b64decode(s: typethon_T, altchars: bytes | None = None, validate: bool = False) -> bytes:
+    return ttw__native_b64_decode(s, b"+/" if altchars is None else altchars, validate)
 
 
 def _base64_standard_b64decode(s: typethon_T) -> bytes:

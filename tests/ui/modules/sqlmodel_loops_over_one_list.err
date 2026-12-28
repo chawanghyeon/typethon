@@ -1,0 +1,29 @@
+error[invalid-call]: `hero` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_loops_over_one_list.py:15:9
+   |
+15 |         hero.age += 1
+   |         ^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `hero` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_loops_over_one_list.py:26:9
+   |
+26 |         hero.age += 10
+   |         ^^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `hero` is changed, and a path from there to the next `exec` does not give it to `session.add`
+  --> sqlmodel_loops_over_one_list.py:36:9
+   |
+36 |         hero.age += 100
+   |         ^^^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `hero` is changed, and a path from there to the next `exec` does not give it to `session.add`
+  --> sqlmodel_loops_over_one_list.py:46:9
+   |
+46 |         hero.age += 1000
+   |         ^^^^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+4 errors

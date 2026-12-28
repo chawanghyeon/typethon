@@ -1,0 +1,22 @@
+error[readonly-parameter]: this keeps `rows`, which the caller only lends
+ --> copy_beside_a_name_copy.py:8:38
+  |
+8 |         self.rows: list[list[int]] = rows
+  |                                      ^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[move-out-of-borrow]: cannot move out of loop variable `row`
+  --> copy_beside_a_name_copy.py:13:24
+   |
+13 |             out.append(row)
+   |                        ^^^
+   = help: copy it: `row.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> copy_beside_a_name_copy.py:24:21
+   |
+24 |         pile.append(sheets[0])
+   |                     ^^^^^^^^^
+   = help: copy it: `copy.deepcopy(sheets[0])` (unsafe fix)
+
+3 errors

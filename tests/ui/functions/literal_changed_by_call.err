@@ -1,0 +1,29 @@
+error[non-exhaustive-match]: the cases do not cover `'done'`
+  --> literal_changed_by_call.py:33:15
+   |
+33 |         match STATE.mode:
+   |               ^^^^^^^^^^
+   = help: add `case 'done':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'done'`
+  --> literal_changed_by_call.py:42:15
+   |
+42 |         match STATE.mode:
+   |               ^^^^^^^^^^
+   = help: add `case 'done':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `1`
+  --> literal_changed_by_call.py:55:19
+   |
+55 |             match LEVEL:
+   |                   ^^^^^
+   = help: add `case 1:` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'used'`
+  --> literal_changed_by_call.py:71:15
+   |
+71 |         match mode:
+   |               ^^^^
+   = help: add `case 'used':` that does nothing (unsafe fix)
+
+4 errors

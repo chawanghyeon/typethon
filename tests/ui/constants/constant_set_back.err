@@ -1,0 +1,43 @@
+error[name-conflict]: `RETRIES` is already a module constant
+ --> constant_set_back.py:2:1
+  |
+2 | RETRIES = 5
+  | ^^^^^^^^^^^
+  = help: bind each constant once
+
+error[name-conflict]: `RETRIES` is already a module constant
+ --> constant_set_back.py:3:1
+  |
+3 | RETRIES = 3
+  | ^^^^^^^^^^^
+  = help: bind each constant once
+
+error[name-conflict]: `LEVEL` is already a module constant
+ --> constant_set_back.py:5:1
+  |
+5 | LEVEL = 2
+  | ^^^^^^^^^
+  = help: bind each constant once
+
+error[name-conflict]: `LEVEL` is already a module constant
+ --> constant_set_back.py:6:1
+  |
+6 | LEVEL = 2
+  | ^^^^^^^^^
+  = help: take this one out, as it gives the same value again (safe fix)
+
+error[name-conflict]: `STEP` is already a module constant
+ --> constant_set_back.py:9:1
+  |
+9 | STEP = 3
+  | ^^^^^^^^
+  = help: bind each constant once
+
+error[name-conflict]: `WIDE` is already a module constant
+  --> constant_set_back.py:10:1
+   |
+10 | WIDE = STEP * 2
+   | ^^^^^^^^^^^^^^^
+   = help: bind each constant once
+
+6 errors

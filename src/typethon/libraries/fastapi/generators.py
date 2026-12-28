@@ -3,7 +3,7 @@ import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.libraries.fastapi.names import intrinsic_call
+from typethon.libraries.fastapi.names import intrinsic_call, made
 from typethon.libraries.fastapi.params import Function, Unit, leaf
 from typethon.libraries.fastapi.stream import collected
 from typethon.libraries.fastapi.web_model import RouteSpec, Streaming
@@ -24,6 +24,8 @@ EVENT_CLASS = "ServerSentEvent"
 EVENT = "$sse_event"
 GEN = "$gen"
 PART = "$part"
+LEAD = "$lead"
+SENDS = (made("send"), made("respond"))
 ENDING = "a route that yields takes `response_class` `StreamingResponse`, a subclass of it or `EventSourceResponse`"
 
 
@@ -185,3 +187,19 @@ def streamed_handler(node: Function, spec: RouteSpec, index: int, ping_ms: int) 
 
 def streamed_route(node: Function, spec: RouteSpec, index: int, ping_ms: int) -> tuple[Function, Function]:
     return generator_copy(node, spec, index), streamed_handler(node, spec, index, ping_ms)
+
+
+class Led(Transformer):
+    def __init__(self, request: str) -> None:
+        self.request = request
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:
+        if not isinstance(node.value, ast.Call) or called_name(node.value) not in SENDS:
+            return node
+        lead = intrinsic_call("lead", [loaded(self.request, node), loaded(LEAD, node)], node)
+        return [node, placed(ast.Expr(lead), node)]
+
+
+def take_lead(handler: Function) -> None:
+    handler.body = replaced_in(handler.body, Led(handler.args.args[0].arg))
+    handler.args.args.append(placed(ast.arg(LEAD, parsed_at("own[WebResponse]", handler)), handler))

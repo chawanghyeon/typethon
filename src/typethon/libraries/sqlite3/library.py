@@ -4,7 +4,17 @@ from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import TREE
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
-from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NAMES, NATIVES, SQLITE, SQLITE_ANY, H
+from typethon.libraries.sqlite3.prelude import (
+    CONNECTION,
+    CURSOR,
+    NAMES,
+    NATIVES,
+    ROW,
+    ROW_CURSOR,
+    SQLITE,
+    SQLITE_ANY,
+    H,
+)
 from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.types import COPY_RAISES, ClassRules
 
@@ -35,7 +45,8 @@ SQLITE3 = Library(
         Header(SQLITE_ANY, needs=(SQLITE, TREE), late=True),
     ),
     class_rules={
-        CURSOR: ClassRules(lends=True, uncopied=COPY_RAISES),
+        **dict.fromkeys((CURSOR, ROW_CURSOR), ClassRules(lends=True, uncopied=COPY_RAISES)),
+        ROW: ClassRules(uncopied=COPY_RAISES),
         CONNECTION: ClassRules(uncopied=COPY_RAISES),
     },
     hidden={"$sqlite_handle": H},

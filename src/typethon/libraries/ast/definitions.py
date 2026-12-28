@@ -60,10 +60,10 @@ def based(digits: str, base: int) -> int:
             continue
         place = SIXTEEN.find(ch)
         if place < 0 or place >= base:
-            return -1
-        if value > (9223372036854775807 - place) // base:
+            return 1
+        if value < (place + base - 2 - 9223372036854775807) // base:
             raise ValueError(f"{HELD}: its numbers with a base prefix have 64 bits")
-        value = value * base + place
+        value = value * base - place
     return value
 
 
@@ -85,6 +85,7 @@ class Reader:
         self.ttw__at: int = 0
         self.opened: list[str] = []
         self.lines: list[int] = []
+        self.signs: int = 0
         self.out: list[str] = []
 
     def peek(self) -> str:
@@ -203,9 +204,11 @@ class Reader:
         sign = len(self.out)
         self.out.append("")
         self.ttw__at += 1
+        self.signs += 1
+        counted = self.signs
         self.value()
         given = "".join(self.out[sign:])
-        if given == "" or given[0] not in "0123456789I":
+        if self.signs > counted or given == "" or given[0] not in "0123456789I":
             raise ValueError(self.malformed("UnaryOp"))
         if minus and given != "0":
             self.out[sign] = "-"
@@ -323,9 +326,9 @@ class Reader:
         self.ttw__at = word_end(self.text, start)
         digits = self.text[start : self.ttw__at]
         value = based(digits, base)
-        if digits == "" or digits.endswith("_") or "__" in digits or value < 0:
+        if digits == "" or digits.endswith("_") or "__" in digits or value > 0:
             raise SyntaxError(self.where(f"invalid {kind} literal"))
-        return str(value)
+        return str(value).lstrip("-")
 
     def word(self: inout[Self]) -> None:
         end = word_end(self.text, self.ttw__at)
@@ -424,7 +427,7 @@ class Reader:
     def hexadecimal(self: inout[Self], code: str) -> str:
         width = 2 if code == "x" else 4 if code == "u" else 8
         digits = self.text[self.ttw__at + 1 : self.ttw__at + 1 + width]
-        value = based(digits, 16)
+        value = -based(digits, 16)
         if len(digits) < width or "_" in digits or value < 0:
             raise SyntaxError(self.where(f"(unicode error) truncated \\{code}{'X' * width} escape"))
         if value > 1114111:

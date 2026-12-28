@@ -1,5 +1,6 @@
 import ast
 import codecs
+import sys
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
@@ -10,9 +11,10 @@ from typethon.middle.program import Extern, Gather, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, JSONV, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, string_literal
-from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments, value_fix
+from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments, typed_nth, value_fix
 from typethon.typeck.iteration import dict_view, listed_argument, looped_argument
 from typethon.typeck.method_calls import receive
+from typethon.typeck.none_arguments import read_or_default, read_or_none
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import typed_first
 
@@ -25,7 +27,8 @@ CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
 CODED = {"encode": Intrinsic.ENCODE_CODED, "decode": Intrinsic.DECODE_CODED}
 NAMED_CODECS = {"encode": Intrinsic.ENCODE_NAMED, "decode": Intrinsic.DECODE_NAMED}
 SPLITS = ("split", "rsplit")
-SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
+SPLIT_PARAMS = ("sep", "maxsplit")
+WHOLE = (0, sys.maxsize)
 STR_OPTIONAL: dict[str, tuple[list[Type], Intrinsic, Intrinsic]] = {
     **{name: ([], Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
     **{name: ([INT], Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
@@ -138,8 +141,19 @@ def str_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type)
 
 def text_optional(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
     required, full, short = STR_OPTIONAL[name]
+    if not required and len(e.args) == 1:
+        return stripped(cx, e, name, text)
     given = len(e.args) > len(required)
     typed_arguments(cx, e, [(p, Mode.READ) for p in [*required, text][: len(required) + given]], f"`{name}`")
+    cx.calls[e] = full if given else short
+    return text
+
+
+def stripped(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
+    _, full, short = STR_OPTIONAL[name]
+    given = cx.arguments[e] = [a for a in e.args if not is_none(a)]
+    if given:
+        read_or_none(cx, given, 0, text, f"`{name}`")
     cx.calls[e] = full if given else short
     return text
 
@@ -191,8 +205,12 @@ def text_ranged(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
         )
     if texts:
         affix(cx, e.args[0], name in AFFIXES, what, text)
-    for i, a in enumerate(e.args[texts:], texts):
-        typed_argument(cx, a, (INT, Mode.READ), i, what)
+    given = cx.arguments[e] = list(e.args)
+    for i in range(texts, len(given)):
+        if texts:
+            read_or_default(cx, given, i, WHOLE[i - texts], what)
+        else:
+            typed_argument(cx, given[i], (INT, Mode.READ), i, what)
     return text if ret == STR else ret
 
 
@@ -209,10 +227,17 @@ def affix(cx: FnCtxt, a: ast.expr, several: bool, what: str, text: Type) -> None
 def split_text(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
     if len(e.args) > len(SPLIT_PARAMS):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most 2 arguments, got {len(e.args)}")
-    given = bound_keywords(e, [p for p, _ in SPLIT_PARAMS], f"`{name}`")
-    passed = [(given[p], text if t == STR else t) for p, t in SPLIT_PARAMS if p in given and not is_none(given[p])]
-    cx.arguments[e] = [a for a, _ in passed]
-    typed_arguments(cx, e, [(t, Mode.READ) for _, t in passed], f"`{name}`")
+    what = f"`{name}`"
+    given = bound_keywords(e, list(SPLIT_PARAMS), what)
+    if "sep" in given and is_none(given["sep"]):
+        del given["sep"]
+    names = [p for p in SPLIT_PARAMS if p in given]
+    passed = cx.arguments[e] = [given[p] for p in names]
+    for i, p in enumerate(names):
+        if p == "sep":
+            read_or_none(cx, passed, i, text, what)
+        else:
+            typed_nth(cx, passed, i, (INT, Mode.READ), what)
     cx.calls[e] = Intrinsic(name)
     return ListT(text)
 

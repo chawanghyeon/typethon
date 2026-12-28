@@ -1,0 +1,22 @@
+[
+  {"method": "GET", "path": "/trace"},
+  {"method": "GET", "path": "/trace", "headers": {"Trace-Id": "abc", "Span": "7"}},
+  {"method": "GET", "path": "/trace", "headers": {"Span": "7"}},
+  {"method": "GET", "path": "/needed"},
+  {"method": "GET", "path": "/needed", "headers": {"Trace-Id": "abc"}},
+  {"method": "GET", "path": "/visit"},
+  {"method": "GET", "path": "/visit", "headers": {"Cookie": "other=1"}},
+  {"method": "GET", "path": "/visit", "headers": {"Cookie": "session_id=s1"}},
+  {"method": "GET", "path": "/page"},
+  {"method": "GET", "path": "/page?offset=5"},
+  {"method": "GET", "path": "/page?limit=5"},
+  {"method": "GET", "path": "/page?other=5"},
+  {"method": "GET", "path": "/login", "headers": {"Tok": "a", "Tries": "2"}},
+  {"method": "GET", "path": "/login", "headers": {"Auth-Token": "b", "Retry-Count": "3"}},
+  {"method": "GET", "path": "/login", "headers": {"Tok": "c", "Retry-Count": "many"}},
+  {"method": "GET", "path": "/login"},
+  {"method": "GET", "path": "/query?auth_token=d&tries=4"},
+  {"method": "GET", "path": "/query?tok=e&auth_token=f"},
+  {"method": "POST", "path": "/form", "form": {"auth_token": "g"}},
+  {"method": "POST", "path": "/form", "form": {"other": "h"}}
+]

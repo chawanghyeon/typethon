@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, span_of
 from typethon.middle.near_names import near_fix
 from typethon.middle.program import Func, Intrinsic
 from typethon.middle.types import (
@@ -11,6 +11,7 @@ from typethon.middle.types import (
     NONE,
     STR,
     AsyncIterT,
+    BoxFnT,
     ClassT,
     DictT,
     EnumT,
@@ -32,12 +33,13 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import part_of
+from typethon.syntax.rebinding import last_used
 from typethon.typeck.any_lending import lent_any
 from typethon.typeck.any_paths import any_call
 from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.awaits import async_iter_call, task_call
 from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_static
-from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
+from typethon.typeck.copying import check_shallow_copy, copied, require_own_items, require_owned_copy
 from typethon.typeck.distinct import distinct_method, distinct_of
 from typethon.typeck.enum_calls import lifted_method
 from typethon.typeck.exception_values import native_method, reads_tested
@@ -122,11 +124,17 @@ def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     return None if static is None else invoke_static(cx, e, f, static_copy(cx, e, f, static))
 
 
-def generator_method(e: ast.Call, f: ast.Attribute) -> CompileError:
-    text = source_text(f.value)
-    if f.attr == "close" and isinstance(f.value, ast.Name):
+def closed_by_hand(cx: FnCtxt, e: ast.Call, name: ast.Name) -> CompileError:
+    text, source, at = source_text(name), cx.errors.text_at(e), span_of(e)
+    fix = help_only(f"write `del {text}` after its last use, in the function that made the generator")
+    if source and last_used(source, (at.line, at.col), text):
         fix = Fix(f"write `del {text}`", Applicability.UNSAFE, (replaced(e, f"del {text}"),))
-        return error_at(e, Code.INVALID_GENERATOR, "a generator closes when its variable ends or is deleted", fix)
+    return error_at(e, Code.INVALID_GENERATOR, "a generator closes when its variable ends or is deleted", fix)
+
+
+def generator_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> CompileError:
+    if f.attr == "close" and isinstance(f.value, ast.Name):
+        return closed_by_hand(cx, e, f.value)
     return error_at(
         f,
         Code.INVALID_GENERATOR,
@@ -141,7 +149,7 @@ def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> T
     if isinstance(recv, AsyncIterT):
         return async_iter_call(cx, e, f, recv)
     if isinstance(recv, IterT):
-        raise generator_method(e, f)
+        raise generator_method(cx, e, f)
     if stored_function(cx, recv, f.attr):
         return call_field(cx, e, f)
     if isinstance(recv, NamedT) and f.attr in RECORD_METHODS:
@@ -194,6 +202,30 @@ def field_object(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type 
     return called_object(cx, e, f)
 
 
+def called_property(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    held = present(cx.enter.expr(cx, f, None, Mode.READ))
+    if isinstance(held, BoxFnT) and f.attr in cx.module.attributes:
+        raise error_at(
+            e,
+            Code.INVALID_CALL,
+            f"`{f.attr}` is a function in the class body, which CPython calls with the object as its first argument",
+            help_only("define it with `def` in the class"),
+        )
+    if isinstance(held, BoxFnT):
+        return call_field(cx, e, f)
+    if held is not None and method_named(cx, held, "__call__") is not None:
+        return called_object(cx, e, f)
+    fix = Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),))
+    raise error_at(e, Code.INVALID_CALL, f"`{f.attr}` is a property", fix)
+
+
+def called_member(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
+    if callee.decorator == "property":
+        return called_property(cx, e, f)
+    require_own_items(cx, e, f, recv)
+    return user_method(cx, e, f, variant(cx, e, callee), recv)
+
+
 def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     learn_added(cx, e, f)
     filled = fill_partial(cx, e, f)
@@ -215,15 +247,8 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     typed = library_method(cx, e, f.attr, recv, callee)
     if typed is not None:
         return typed
-    if callee is not None and callee.decorator == "property":
-        raise error_at(
-            e,
-            Code.INVALID_CALL,
-            f"`{f.attr}` is a property",
-            Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
-        )
     if callee is not None:
-        return user_method(cx, e, f, variant(cx, e, callee), recv)
+        return called_member(cx, e, f, callee, recv)
     if isinstance(recv, ClassT) and recv.rules.reads_as and f.attr in BYTES_METHODS:
         f.value, recv = part_of(f.value, recv.rules.reads_as, f.value), BYTES
         cx.enter.expr(cx, f.value, None, Mode.READ)
@@ -278,7 +303,7 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         whole = None if e.args or e.keywords else lent_any(cx, f.value, recv)
         if isinstance(whole, ast.Call):
             return rewritten_call(cx, e, whole)
-        check_shallow_copy(e, f, recv)
+        check_shallow_copy(cx, e, f, recv)
         typed_arguments(cx, e, [], "`copy`")
         return recv
     owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]

@@ -1,5 +1,6 @@
 import ast
 import sys
+from dataclasses import replace
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.program import Intrinsic
@@ -22,6 +23,7 @@ from typethon.mir.body import (
     indexed,
     node_places,
     projected,
+    replaced,
 )
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.statements import unpacks_iterator
@@ -101,6 +103,13 @@ def check_bounds(b: BodyBuilder, items: Place, index: Index) -> None:
     b.assert_holds(inside, lambda: f"{held.text} in range", message, where, "IndexError")
 
 
+def within_reach(b: BodyBuilder, place: Place) -> Place:
+    for items, index in indexed(place):
+        check_bounds(b, items, index)
+    steps = [replace(step, checked=False) if isinstance(step, Index) else step for step in place.projection]
+    return Place(place.local, tuple(steps))
+
+
 def check_node_bounds(b: BodyBuilder, node: Statement | Terminator) -> None:
     reads, written = node_places(node)
     for place in [*reads, *([] if written is None else [written])]:
@@ -114,8 +123,10 @@ def check_all_bounds(b: BodyBuilder) -> None:
         statements, term, b.current = block.statements, block.terminator, number
         b.landings = [b.landing_of[number]] if number in b.landing_of else []
         block.statements = []
-        for stmt in statements:
-            check_node_bounds(b, stmt)
+        stored = replaced(b.locals, statements)
+        for k, stmt in enumerate(statements):
+            if k not in stored:
+                check_node_bounds(b, statements[k + 1] if k + 1 in stored else stmt)
             b.push(stmt)
         check_node_bounds(b, term)
         b.blocks[b.current].terminator = term

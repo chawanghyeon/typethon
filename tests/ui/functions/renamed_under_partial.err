@@ -1,0 +1,8 @@
+error[name-conflict]: `list` is already a name
+ --> renamed_under_partial.py:4:23
+  |
+4 | def total(start: int, list: list[int]) -> int:
+  |                       ^^^^^^^^^^^^^^^
+  = help: name it `list_`, also where a call passes it by name (unsafe fix)
+
+1 error

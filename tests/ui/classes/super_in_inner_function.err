@@ -1,0 +1,8 @@
+error[invalid-call]: `super()` takes its object from the function, lambda or generator it stands in, and this one is inside the method, where CPython finds none or another
+  --> super_in_inner_function.py:15:20
+   |
+15 |             return super().size()
+   |                    ^^^^^^^
+   = help: write `super(Doubled, self)` (unsafe fix)
+
+1 error

@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `append` is a method of list[str], so it is called where it is written
+ --> method_name_alone_in_its_block.py:4:16
+  |
+4 |         push = out.append
+  |                ^^^^^^^^^^
+  = help: write `out.append(...)` at each call (unsafe fix)
+
+1 error

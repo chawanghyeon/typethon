@@ -53,12 +53,12 @@ static void tt_key_error_str(tt_str *k, int line) {
     tt_keep(&tt_raised.key_str, *k, line);
 }
 
-#ifdef TT_UNICODE_INT
 static int tt_decimal(uint32_t c) {
     int64_t lo = tt_lower_bound(tt_decimal_zeros, TT_LEN(tt_decimal_zeros), 1, c + 1);
     return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1;
 }
 
+#ifdef TT_UNICODE_INT
 static bool tt_number_space(uint32_t c) { return c < 0x80 ? tt_isspace((int)c) : tt_is_space(c); }
 
 static tt_shown tt_str_number(tt_str *s) {
@@ -101,6 +101,17 @@ static int64_t tt_base_prefix(tt_str *s, int64_t b, int64_t e, int64_t *base) {
     return b + w + 1;
 }
 
+#define TT_INT_DIGITS 4300
+
+static bool tt_too_long(int64_t digits, int64_t base, int line) {
+    if (digits <= TT_INT_DIGITS || (base & (base - 1)) == 0) return false;
+    char msg[176];
+    snprintf(msg, sizeof msg, "Exceeds the limit (%d digits) for integer string conversion: value has %lld digits; "
+             "use sys.set_int_max_str_digits() to increase the limit", TT_INT_DIGITS, (long long)digits);
+    tt_raise(TT_VALUE_ERROR, msg, line);
+    return true;
+}
+
 static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
     if (given != 0 && (given < 2 || given > 36)) {
         tt_raise(TT_VALUE_ERROR, "int() base must be >= 2 and <= 36, or 0", line);
@@ -114,7 +125,8 @@ static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
         b++;
     }
     int64_t first = tt_base_prefix(s, b, e, &base);
-    bool prefixed = first > b, digit = prefixed, any = false, zero_led = false, big = false;
+    bool prefixed = first > b, digit = prefixed, zero_led = false, big = false;
+    int64_t digits = 0;
     base = base ? base : 10;
     uint64_t limit = neg ? 9223372036854775808ULL : 9223372036854775807ULL, v = 0;
     for (b = first; b < e; b += w) {
@@ -125,15 +137,17 @@ static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
         }
         int d = tt_digit_value(c);
         if (d >= base) {
-            tt_bad_literal(number, given, line);
+            if (c == '_' || !digit || !tt_too_long(digits, base, line)) tt_bad_literal(number, given, line);
             return 0;
         }
         big = big || v > (limit - (uint64_t)d) / (uint64_t)base;
-        zero_led |= !any && d == 0 && given == 0 && !prefixed;
+        zero_led |= !digits && d == 0 && given == 0 && !prefixed;
         if (!big) v = v * (uint64_t)base + (uint64_t)d;
-        digit = any = true;
+        digit = true;
+        digits++;
     }
-    if (!any || (zero_led && v != 0)) {
+    if (tt_too_long(digits, base, line)) return 0;
+    if (!digits || (zero_led && v != 0)) {
         tt_bad_literal(number, given, line);
         return 0;
     }
@@ -237,7 +251,7 @@ static double tt_parse_float(tt_shown number, int line) {
     }
     p[n] = 0;
     ok = ok && tt_float_syntax(p);
-    double v = ok ? strtod(p, NULL) : 0.0;
+    double v = ok ? tt_text_float(p) : 0.0;
     if (!ok) tt_raise_repr(TT_VALUE_ERROR, "could not convert string to float: ", number, INT64_MAX, line);
     tt_free(p);
     return v;

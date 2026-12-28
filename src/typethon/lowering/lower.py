@@ -3,7 +3,7 @@ from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only, span_of
-from typethon.lowering.async_loops import lower_async_loops, rebound_in
+from typethon.lowering.async_loops import Rebound, lower_async_loops, rebound_in
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
 from typethon.lowering.class_attributes import AttributeReads, lower_class_attributes
@@ -13,7 +13,7 @@ from typethon.lowering.contexts import Managers, collect_managers, lower_with
 from typethon.lowering.dataclass_init import add_initializer, add_orderings, prepare_dataclasses
 from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.except_groups import lower_groups
-from typethon.lowering.file_lowering import lower_files
+from typethon.lowering.file_lowering import Writers, lower_files
 from typethon.lowering.generator_loops import GeneratorLoops
 from typethon.lowering.generator_values import GeneratorValues
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
@@ -23,11 +23,12 @@ from typethon.lowering.iterator_classes import lower_iterators
 from typethon.lowering.key_arguments import KeyRewriter
 from typethon.lowering.lowered import Lowered, Scope
 from typethon.lowering.map_calls import MapRewriter
-from typethon.lowering.patterns import ClassPatterns, MatchRewriter, match_args
+from typethon.lowering.patterns import ClassPatterns, MatchRewriter, matched_names
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import (
     JoinedLoops,
     NestedTargets,
+    Reads,
     SpreadCalls,
     StarRewriter,
     UnpackedItems,
@@ -37,10 +38,11 @@ from typethon.lowering.updates import lower_updates
 from typethon.middle.function_names import CLASS_METHOD
 from typethon.middle.library import Lowering
 from typethon.middle.program import completion
+from typethon.middle.special import SHOWN_BY
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.annotation_parts import generic_params
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import in_library, placed
 from typethon.syntax.calls import empty_table, starred
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import loaded_names
@@ -51,6 +53,7 @@ from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.class_shape import MATCHED, field_names, initializer, method_decorator, methods_of
+from typethon.validate.function_rules import declared_global
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
 from typethon.validate.type_names import is_generic
@@ -162,10 +165,11 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     if "iter" not in scope.defined | local_names(func):
         IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
     JoinedLoops(fresh, lowered.taken, scope.reads).rewrite(func)
-    NestedTargets(fresh, func).visit(func)
+    elsewhere = scope.rebound.names - (local_names(func) - declared_global(func))
+    NestedTargets(fresh, func, elsewhere).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_async_loops(func, scope.rebound, fresh)
-    lower_files(func, scope.sys_imported, fresh)
+    lower_files(func, scope.sys_imported, scope.own_writers, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.reads).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     runs = (scope.defined | scope.methods | callable_names(func)) - scope.yielding
@@ -221,6 +225,13 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
     return {f"{cls.name}.{m.name}": copied(m) for m in methods_of([cls]) if is_generic(m, free)}
 
 
+def own_writers(module: Module, reads: Reads, rebound: Rebound) -> Writers | None:
+    if not any(m.name == "write" and not in_library(m) for m in methods_of(module.classes)):
+        return None
+    shown = {c.name for c in module.classes if any(m.name in SHOWN_BY for m in methods_of([c]))}
+    return Writers(reads, rebound.reads, shown)
+
+
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered(errors.text_at)
     lower_groups(module, fresh, errors)
@@ -229,7 +240,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lower_updates(module, errors)
     lower_class_attributes(module, errors)
     prepare_dataclasses(module.classes)
-    add_orderings(module.classes, errors)
+    add_orderings(module, errors)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
     written = [m for m in methods_of(module.classes) if m not in lowered.copies]
     lowered.copies |= {m: note for m in written if (note := completion(m)) is not None}
@@ -254,16 +265,17 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
                 lower_constructor(cls, init, lowered)
     module.settle(errors)
     records = {name: declared_fields(c) for name, c in module.records.items()}
-    known = {c.name: match_args(c) for c in module.classes} | records
+    known = matched_names(module.classes) | records
     for cls in module.classes:
         cls.body = [item for item in cls.body if not (isinstance(item, ast.FunctionDef) and item.name == MATCHED)]
     classes = ClassPatterns(known, lowered.class_tests, (*BUILTIN_CLASSES, *module.libraries.types))
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     functions = [f for _, f in named_functions(module)]
-    reads = reads_among(module.classes, functions)
+    reads = reads_among(module.classes, functions, module.records.values())
     given = Lowering(functions, module.imported, module.executable, lowered.twins)
     rewrites = module.libraries.rewrites(given)
+    rebound = rebound_in([*functions, *managers.inlined.values()], reads.getters)
     lowered.scope = Scope(
         classes,
         BUILTINS | defined,
@@ -273,8 +285,9 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
         reads,
         managers,
         "sys" in module.imported,
+        own_writers(module, reads, rebound),
         rewrites,
-        rebound_in([*functions, *managers.inlined.values()], reads.getters),
+        rebound,
     )
     for name, func in named_functions(module):
         with errors.within(func):

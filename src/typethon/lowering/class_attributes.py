@@ -6,7 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.base_parts import reject_overridden_reads
 from typethon.lowering.inherit import built_fields
-from typethon.middle.special import CLASS_CONSTANT
+from typethon.middle.special import CLASS_ANNOTATED, CLASS_CONSTANT
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_defaults, inline_value, resolve_constants
 from typethon.syntax.astutil import placed
@@ -18,6 +18,7 @@ from typethon.syntax.new_nodes import loaded, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import (
     Constant,
+    attribute_wrapper,
     attributes_of,
     class_bases,
     initializer,
@@ -64,6 +65,12 @@ def getter(name: str, value: ast.expr, annotation: ast.expr, item: ast.stmt) -> 
 def lending_getter(name: str, shared: str, item: ast.stmt) -> ast.FunctionDef:
     made = getter(name, loaded(shared, item), placed(ast.Constant(None), item), item)
     lend_unwritten(made)
+    return made
+
+
+def as_annotated(made: ast.FunctionDef, item: ast.stmt, constant: Constant) -> ast.FunctionDef:
+    if isinstance(item, ast.AnnAssign) and attribute_wrapper(item.annotation) == "ClassVar":
+        vars(made)[CLASS_ANNOTATED] = constant.annotation is not None
     return made
 
 
@@ -132,7 +139,7 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
                 raise conflict(item, cls.name, name, base.uses[name])
             shared = module.shared.get((cls.name, name))
             if shared is not None and lends_value(constant):
-                cls.body[i] = lending_getter(name, shared, item)
+                cls.body[i] = as_annotated(lending_getter(name, shared, item), item, constant)
                 own.types[name] = placed(copied(constant.annotation or ast.Constant(None)), item)
                 continue
             written = inline_value(copied(constant.value), scope)
@@ -145,7 +152,8 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             declared = constant.annotation or above or annotation_of(value, item)
             own.types[name] = declared
             returned = value if shared is None else loaded(shared, item)
-            made = cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
+            read = getter(name, returned, placed(copied(declared), item), item)
+            made = cls.body[i] = as_annotated(read, item, constant)
             vars(made)[CLASS_CONSTANT] = value, shared
     for k, item in enumerate(cls.body if folded else []):
         if isinstance(item, ast.FunctionDef) and k not in folded:

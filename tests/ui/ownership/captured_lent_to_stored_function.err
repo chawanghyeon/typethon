@@ -1,0 +1,8 @@
+error[borrow-conflict]: this can run `run` again, which changes `cells` while it is still borrowed here
+  --> captured_lent_to_stored_function.py:13:22
+   |
+13 |             total += HANDLERS[0](depth - 1)
+   |                      ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `cells` into a local first
+
+1 error

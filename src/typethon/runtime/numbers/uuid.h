@@ -74,18 +74,23 @@ static bool tt_uuid_trim(const char **p, const char **e, const char *chars) {
     return cut;
 }
 
-static int64_t tt_uuid_clean(const tt_str *s, char *out) {
-    int64_t k = 0;
-    for (int64_t i = 0; i < s->len;) {
-        if (s->len - i >= 4 && memcmp(s->ptr + i, "urn:", 4) == 0) i += 4;
-        else if (s->len - i >= 5 && memcmp(s->ptr + i, "uuid:", 5) == 0) i += 5;
-        else if (s->ptr[i] == '-') i++;
-        else out[k++] = s->ptr[i++];
+static int64_t tt_uuid_without(char *text, int64_t n, const char *word) {
+    int64_t size = (int64_t)strlen(word), k = 0;
+    for (int64_t i = 0; i < n;) {
+        if (n - i >= size && memcmp(text + i, word, (size_t)size) == 0) i += size;
+        else text[k++] = text[i++];
     }
-    const char *p = out, *e = out + k;
+    return k;
+}
+
+static int64_t tt_uuid_clean(const tt_str *s, char *out) {
+    if (s->len) memcpy(out, s->ptr, (size_t)s->len);
+    int64_t n = tt_uuid_without(out, tt_uuid_without(out, s->len, "urn:"), "uuid:");
+    const char *p = out, *e = out + n;
     tt_uuid_trim(&p, &e, "{}");
-    memmove(out, p, (size_t)(e - p));
-    return e - p;
+    n = e - p;
+    memmove(out, p, (size_t)n);
+    return tt_uuid_without(out, n, "-");
 }
 
 static void tt_hex_number(tt_str *s, uint8_t out[16], int line);

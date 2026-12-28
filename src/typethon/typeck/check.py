@@ -57,8 +57,8 @@ from typethon.typeck.instances import (
 )
 from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, of_any_type, unresolved
-from typethon.typeck.loops import iterator_of
 from typethon.typeck.named_calls import invoke
+from typethon.typeck.narrowing import iterator_of
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import report_loose, unfilled, uninferred
 from typethon.typeck.places import learn_late
@@ -493,7 +493,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.aliases = []
     cx.narrowed = {}
     cx.killed = []
-    cx.exits = []
+    cx.exits, cx.endings = [], []
     inlined = inline_constants(func.node, cx.free[func.node], cx.constant_values)
     cx.declared = {e: cx.constant_types[name] for e, name in inlined.items() if name in cx.constant_types}
     cx.frozen |= frozen_displays(func.node)

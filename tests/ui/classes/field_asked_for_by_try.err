@@ -1,0 +1,34 @@
+error[readonly-parameter]: this keeps `rows`, which the caller only lends
+ --> field_asked_for_by_try.py:8:32
+  |
+8 |         self.rows: list[int] = rows
+  |                                ^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[unresolved-attribute]: `Report` has no field `most`
+  --> field_asked_for_by_try.py:12:20
+   |
+12 |             return self.most
+   |                    ^^^^^^^^^
+
+error[unresolved-attribute]: `Report` has no field `most`
+  --> field_asked_for_by_try.py:14:13
+   |
+14 |             self.most = 10
+   |             ^^^^^^^^^
+   = help: assign `self.most` in `__init__` first, as `None`, because the program asks whether it is set
+
+error[unresolved-attribute]: `Report` has no field `most`
+  --> field_asked_for_by_try.py:16:20
+   |
+16 |             return self.most
+   |                    ^^^^^^^^^
+
+error[unbound-variable]: field `self.title` is not assigned in `__init__`
+  --> field_asked_for_by_try.py:20:5
+   |
+20 |     title: str | None
+   |     ^^^^^^^^^^^^^^^^^
+   = help: assign `self.title` in `__init__`
+
+5 errors

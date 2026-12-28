@@ -1,18 +1,18 @@
 import ast
-import json
 import re
-import unicodedata
+import warnings
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from enum import StrEnum
-from io import StringIO
-from os.path import abspath
+from enum import Enum, StrEnum
+from itertools import chain, count
 from pathlib import Path
-from tokenize import OP, generate_tokens
+from symtable import symtable
 from typing import Protocol, TypeVar
 
+from typethon.diagnostics.call_tokens import argument_end, params_end
 from typethon.diagnostics.codes import Code
+from typethon.diagnostics.private_names import as_spelled, class_at, written_tree
 
 Statement = TypeVar("Statement", bound=ast.stmt)
 
@@ -61,11 +61,23 @@ class Note:
     inherited: bool = False
 
 
+class Fit(Enum):
+    AS_GIVEN = "as given"
+    AFTER_PARAMS = "after the parameters"
+    LAST_ARGUMENT = "after the last argument"
+    LINE_BEFORE = "a line before"
+    LINE_AFTER = "a line after"
+    WHOLE_LINES = "whole lines"
+
+
+NEXT_LINE, INNER_LINE = "\0", "\0\0"
+
+
 @dataclass(frozen=True)
 class Edit:
     span: Span
     content: str
-    after_params: bool = False
+    fit: Fit = Fit.AS_GIVEN
 
 
 @dataclass(frozen=True)
@@ -78,9 +90,16 @@ class Fix:
 
 
 LISTED = ", "
+COPY = ("copy", "")
+DEEP_COPY = re.compile(r"(?<![\w.])copy(?=\.deepcopy\()")
+FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+DEFINING = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+UNBINDING = (ast.alias, ast.keyword)
 ANNOTATED = ": "
 GIVES = " -> "
 CONTRACT = ("inout[", "own[")
+SAID_ONCE = (ANNOTATED, GIVES, *CONTRACT, "borrow[")
+Placing = tuple[int, int, int, str]
 
 
 @dataclass(frozen=True)
@@ -92,6 +111,7 @@ class FileTop:
     lists: tuple[tuple[str, int, int], ...] = ()
     path: str = ""
     module: str = "__main__"
+    functions: frozenset[str] = frozenset()
 
     def spelling(self, module: str, name: str) -> str | None:
         held = dict(self.modules).get(module)
@@ -127,9 +147,11 @@ class CompileError(Exception):
         return CompileError(*(replace(d, fix=d.fix or fix) for d in self.diagnostics), files=self.files)
 
 
+INSIDE = "inside"
+QUOTES = frozenset("'\"")
+OPENS_TEXT = re.compile(r"\b(?:f|rf|fr)['\"]", re.IGNORECASE)
 FILE_START = Span(1, 0, 1, 0)
 LIBRARY_LINE = 1 << 24
-OPENING, CLOSING = ("(", "[", "{"), (")", "]", "}")
 
 
 def inside_library(node: ast.AST) -> bool:
@@ -164,21 +186,172 @@ def top_of(tops: dict[int, FileTop], file: int | None) -> FileTop:
 
 
 def after_params(text: str, line: int, col: int) -> tuple[int, int]:
-    rest = text.encode().splitlines(keepends=True)[line - 1 :]
-    rest[0] = b" " * col + rest[0][col:]
-    depth = 0
-    for token in generate_tokens(StringIO(b"".join(rest).decode()).readline):
-        depth += (token.string in OPENING) - (token.string in CLOSING) if token.type == OP else 0
-        if token.type == OP and token.string == ")" and depth == 0:
-            return line + token.end[0] - 1, len(token.line[: token.end[1]].encode())
-    raise InternalError("a function has no parameter list")
+    place = params_end(text, (line, col))
+    if place is None:
+        raise InternalError("a function has no parameter list")
+    return place
 
 
-def settled_place(edit: Edit, tops: dict[int, FileTop]) -> Edit:
-    if not edit.after_params or edit.span.line <= 0:
+def last_argument(edit: Edit, text: str) -> Edit | None:
+    span = edit.span
+    found = argument_end(text, (span.line, span.col), (span.end_line, span.end_col))
+    return None if found is None else Edit(Span(*found[0], *found[0], span.file), f"{found[1]}{edit.content}")
+
+
+@dataclass(frozen=True)
+class Spot:
+    line: str
+    before: str
+    after: str
+    text: str
+
+    @property
+    def margin(self) -> str:
+        return self.line[: len(self.line) - len(self.line.lstrip())]
+
+    @property
+    def level(self) -> str:
+        return "\t" if re.search(r"^ *\t", self.margin or self.text, re.MULTILINE) else "    "
+
+    @property
+    def follows(self) -> bool:
+        return bool(self.before.strip())
+
+    @property
+    def inside(self) -> bool:
+        head = self.before.rstrip()
+        closed = "lambda" not in head and all(head.count(a) == head.count(b) for a, b in ("()", "[]", "{}"))
+        return self.follows and not (closed and head.endswith((":", ";")))
+
+    @property
+    def gap(self) -> int:
+        return len(self.after) - len(self.after.lstrip(" \t;"))
+
+    @property
+    def followed(self) -> bool:
+        return self.after[self.gap :][:1] not in ("", "#")
+
+    @property
+    def own_margin(self) -> str | None:
+        head = self.before.strip()
+        if not head or head.endswith(":"):
+            return f"{self.margin}{self.level if head else ''}"
+        return self.margin if holds_simple(head) else None
+
+    def written(self, content: str, margin: str | None = None) -> str:
+        around = self.margin if margin is None else margin
+        inner = content.replace(INNER_LINE, f"\n{around}{self.level}")
+        return inner.replace(NEXT_LINE, f"\n{around}")
+
+
+def holds_simple(text: str) -> bool:
+    try:
+        return not any(hasattr(statement, "body") for statement in ast.parse(text).body)
+    except SyntaxError:
+        return False
+
+
+def spot_of(text: str, span: Span) -> Spot:
+    lines = source_lines(text)
+    if not text or span.end_line > len(lines):
+        return Spot(" " * span.col, "", "", "")
+    line, end = lines[span.line - 1], lines[span.end_line - 1].encode()[span.end_col :]
+    before = line.encode()[: span.col].decode(errors="ignore")
+    return Spot(line, before, end.decode(errors="ignore"), text)
+
+
+def before_statement(edit: Edit, spot: Spot) -> Edit | None:
+    line, col, file = edit.span.line, edit.span.col, edit.span.file
+    if spot.follows:
+        return Edit(Span(line, col, line, col, file), f"{edit.content.replace(NEXT_LINE, '; ')}; ")
+    if re.match(r"\s*elif\b", spot.line):
+        return None
+    return Edit(Span(line, 0, line, 0, file), f"{spot.margin}{spot.written(edit.content)}\n")
+
+
+def after_statement(edit: Edit, spot: Spot) -> Edit | None:
+    line, col = edit.span.end_line, edit.span.end_col
+    col += 0 if spot.follows or spot.followed else len(spot.after.encode())
+    text = f"; {edit.content.replace(NEXT_LINE, '; ')}" if spot.follows else spot.written(f"{NEXT_LINE}{edit.content}")
+    return Edit(Span(line, col, line, col, edit.span.file), text)
+
+
+def whole_lines(edit: Edit, spot: Spot) -> Edit | None:
+    span = edit.span
+    if not spot.follows and not spot.followed:
+        lines = Span(span.line, 0, span.end_line + 1, 0, span.file)
+        return Edit(lines, f"{spot.written(edit.content)}\n" if edit.content else "")
+    if edit.content:
+        return None
+    return Edit(replace(span, end_col=span.end_col + spot.gap), "") if spot.followed else Edit(span, "pass")
+
+
+def on_own_lines(edit: Edit, spot: Spot, margin: str) -> Edit:
+    span, text = edit.span, spot.written(edit.content, margin)
+    if spot.follows:
+        head = spot.before.rstrip().removesuffix(";")
+        span, text = replace(span, col=len(head.encode())), f"\n{margin}{text}"
+    if spot.followed:
+        span, text = replace(span, end_col=span.end_col + spot.gap), f"{text}\n{margin}"
+    return Edit(span, text)
+
+
+def as_given(edit: Edit, spot: Spot) -> Edit | None:
+    if INNER_LINE not in edit.content:
+        return Edit(edit.span, spot.written(edit.content))
+    margin = spot.own_margin
+    return None if margin is None else on_own_lines(edit, spot, margin)
+
+
+FITTED = {
+    Fit.AS_GIVEN: as_given,
+    Fit.LINE_BEFORE: before_statement,
+    Fit.LINE_AFTER: after_statement,
+    Fit.WHOLE_LINES: whole_lines,
+}
+
+
+def laid_out(edit: Edit, text: str) -> Edit | None:
+    if edit.fit is Fit.AS_GIVEN and NEXT_LINE not in edit.content:
+        return edit
+    spot = spot_of(text, edit.span)
+    beside = INNER_LINE in edit.content and (spot.follows or spot.followed)
+    if spot.inside or (beside and edit.fit is not Fit.AS_GIVEN):
+        return None
+    return FITTED[edit.fit](edit, spot)
+
+
+def settled_place(edit: Edit, tops: dict[int, FileTop]) -> Edit | None:
+    if edit.span.line <= 0:
         return at_top(edit, tops)
-    line, col = after_params(top_of(tops, edit.span.file).text, edit.span.line, edit.span.col)
+    text = top_of(tops, edit.span.file).text
+    if edit.fit is Fit.LAST_ARGUMENT:
+        return last_argument(edit, text)
+    if edit.fit is not Fit.AFTER_PARAMS:
+        return laid_out(edit, text)
+    line, col = after_params(text, edit.span.line, edit.span.col)
     return Edit(Span(line, col, line, col, edit.span.file), edit.content)
+
+
+def texts_around(text: str, span: Span) -> list[str]:
+    first, last = (span.line, span.col), (span.end_line, span.end_col)
+    texts = [n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.JoinedStr)]
+    held = [n for n in texts if (n.lineno, n.col_offset) < first and last < (n.end_lineno or 0, n.end_col_offset or 0)]
+    return [ast.get_source_segment(text, n) or "" for n in held]
+
+
+def quoted_apart(edit: Edit, tops: dict[int, FileTop]) -> Edit | None:
+    text, content = top_of(tops, edit.span.file).text, edit.content
+    lines = source_lines(text)[max(edit.span.line - 1, 0) : edit.span.end_line]
+    if QUOTES.isdisjoint(content) or not any(map(OPENS_TEXT.search, lines)):
+        return edit
+    ends = {t[-1] for t in texts_around(text, edit.span) if t and t[-3:] != t[-1] * 3}
+    if ends.isdisjoint(QUOTES.intersection(content)):
+        return edit
+    if QUOTES <= ends or QUOTES.issubset(content) or "\\" in content:
+        return None
+    used, other = ('"', "'") if '"' in content else ("'", '"')
+    return replace(edit, content=content.replace(used, other))
 
 
 def at_top(edit: Edit, tops: dict[int, FileTop]) -> Edit:
@@ -213,6 +386,42 @@ def spelled(edit: Edit, needs: Sequence[tuple[str, str]], tops: dict[int, FileTo
     top = top_of(tops, edit.span.file)
     names = {name or module: top.spelling(module, name) or name or module for module, name in needs}
     return replace(edit, content=PLAIN_WORD.sub(lambda m: names.get(m.group(), m.group()), edit.content))
+
+
+def bound_around(text: str, word: str, line: int) -> bool:
+    tree = ast.parse(text)
+    functions = [n for n in ast.walk(tree) if isinstance(n, FUNCTION)]
+    around = [f for f in functions if f.lineno <= line <= (f.end_lineno or line)]
+    inside = [n for f in around for n in ast.walk(f) if n is not f]
+    apart = [n for s in tree.body for n in ([s] if isinstance(s, DEFINING) else ast.walk(s))]
+    named = [vars(n).get("arg", vars(n).get("name")) for n in [*inside, *apart] if not isinstance(n, UNBINDING)]
+    listed = [n for n in [*inside, *apart] if isinstance(n, ast.Import | ast.ImportFrom)]
+    named += [a.asname or a.name for n in listed for a in n.names if isinstance(n, ast.ImportFrom) or a.name != COPY[0]]
+    stored = [n.id for n in [*inside, *apart] if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)]
+    return word in named or word in stored
+
+
+def copying(edits: list[Edit], file: int | None, top: FileTop) -> list[Edit]:
+    lines = [e.span.line for e in edits if DEEP_COPY.search(e.content)]
+    if not lines:
+        return edits
+    held = [local for module, local in top.modules if module == COPY[0]]
+    made = chain(["copy", "copy_module"], (f"copy_module_{k}" for k in count(2)))
+    word = next(w for w in chain(held, made) if not any(bound_around(top.text, w, line) for line in lines))
+    named = [replace(e, content=DEEP_COPY.sub(word, e.content)) for e in edits]
+    line = import_line(*COPY) if word == COPY[0] else f"{import_line(*COPY)} as {word}"
+    return named if word in held else [*named, Edit(Span(top.line, 0, top.line, 0, file), f"{line}\n")]
+
+
+def with_imports(
+    edits: list[Edit], home: int | None, needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]
+) -> list[Edit]:
+    files = list(dict.fromkeys(e.span.file for e in edits)) or [home]
+    if COPY not in needs or not any(DEEP_COPY.search(e.content) for e in edits):
+        return [*edits, *import_edits(files, needs, tops)]
+    parts = [(file, [e for e in edits if e.span.file == file]) for file in files]
+    copied = [e for file, own in parts for e in copying(own, file, top_of(tops, file))]
+    return [*copied, *import_edits(files, [need for need in needs if need != COPY], tops)]
 
 
 @dataclass(frozen=True)
@@ -279,20 +488,30 @@ class Diagnostics:
     def spelled_twice(self) -> dict[str, str]:
         return {name: self.shown[name] for name in self.renames.values() if name in self.shown}
 
-    def said(self, text: str) -> str:
-        return restore(reworded(WORD, text, self.spelled_twice()), self.renames)
+    def spelled_at(self, span: Span, text: str) -> str:
+        return as_spelled(text, class_at(top_of(self.tops, span.file).text, span.line))
+
+    def said(self, span: Span, text: str) -> str:
+        return self.spelled_at(span, restore(reworded(WORD, text, self.spelled_twice()), self.renames))
+
+    def settled_fix(self, fix: Fix, at: Span) -> Fix:
+        message, instead = (self.said(at, text) for text in (fix.message, fix.instead))
+        placed = [in_file(e, at.file, self.renames) for e in fix.edits]
+        placed = [replace(e, content=self.spelled_at(e.span, e.content)) for e in placed]
+        settled = [settled_place(e, self.tops) for e in placed]
+        apart = [quoted_apart(spelled(e, fix.needs, self.tops), self.tops) for e in settled if e is not None]
+        edits = [e for e in apart if e is not None]
+        if len(edits) < len(settled):
+            return help_only(message)
+        edits = with_imports(edits, at.file, fix.needs, self.tops)
+        return Fix(message, fix.applicability, tuple(edits), instead=instead)
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
-        home = d.span.file if d.span.file is not None else file
-        notes = tuple(replace(n, span=placed_in(n.span, home), message=self.said(n.message)) for n in d.notes)
-        fix = d.fix
-        if fix is not None:
-            edits = [settled_place(in_file(e, home, self.renames), self.tops) for e in fix.edits]
-            edits = [spelled(e, fix.needs, self.tops) for e in edits]
-            edits += import_edits(list(dict.fromkeys(e.span.file for e in edits)) or [home], fix.needs, self.tops)
-            message, instead = (self.said(text) for text in (fix.message, fix.instead))
-            fix = Fix(message, fix.applicability, tuple(edits), instead=instead)
-        return Diagnostic(d.code, self.said(d.message), placed_in(d.span, home), notes, fix)
+        at = placed_in(d.span, file)
+        placed = [replace(n, span=placed_in(n.span, at.file)) for n in d.notes]
+        notes = tuple(replace(n, message=self.said(n.span, n.message)) for n in placed)
+        fix = None if d.fix is None else self.settled_fix(d.fix, at)
+        return Diagnostic(d.code, self.said(at, d.message), at, notes, fix)
 
     def text_at(self, node: ast.AST) -> str:
         return self.top_at(node).text
@@ -301,7 +520,7 @@ class Diagnostics:
         return top_of(self.tops, getattr(node, "file", None))
 
     def written_nodes(self) -> list[ast.AST]:
-        return [n for top in self.tops.values() for n in ast.walk(ast.parse(top.text))]
+        return [n for top in self.tops.values() for n in ast.walk(written_tree(top.text))]
 
     def entry(self) -> str:
         return Path(self.tops[-1].path or "main.py").stem
@@ -399,7 +618,8 @@ class Diagnostics:
 
     def failure(self) -> CompileError:
         order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))
-        return CompileError(*agreed(order), files=self.files)
+        texts = [f.text for f in self.files] or [top_of(self.tops, None).text]
+        return CompileError(*readable(texts, agreed(order)), files=self.files)
 
     def abort_if_errors(self) -> None:
         if self.raised:
@@ -531,7 +751,7 @@ def inserted(line: int, text: str, col: int = 0) -> Edit:
 
 
 def written_result(node: ast.AST, text: str) -> Edit:
-    return Edit(span_of(node), f"{GIVES}{text}", after_params=True)
+    return Edit(span_of(node), f"{GIVES}{text}", Fit.AFTER_PARAMS)
 
 
 def written_before(node: ast.AST, text: str) -> Edit:
@@ -544,13 +764,42 @@ def written_after(node: ast.AST, text: str) -> Edit:
     return Edit(Span(span.end_line, span.end_col, span.end_line, span.end_col, span.file), text)
 
 
+def argument_added(call: ast.Call, text: str) -> Edit:
+    return Edit(span_of(call), text, Fit.LAST_ARGUMENT)
+
+
+def in_quotes(text: str) -> str:
+    return f"'{text}'" if '"' in text else f'"{text}"'
+
+
 def replaced(node: ast.AST, text: str) -> Edit:
-    return Edit(span_of(node), text)
+    around: tuple[str, str] | None = vars(node).get(INSIDE)
+    return Edit(span_of(node), text if around is None else in_quotes(text.join(around)))
+
+
+def whole_statement(node: ast.AST) -> Span:
+    span = span_of(node)
+    return replace(span, line=min([span.line, *(d.lineno for d in getattr(node, "decorator_list", []))]))
+
+
+def line_before(node: ast.AST, text: str) -> Edit:
+    return Edit(whole_statement(node), text, Fit.LINE_BEFORE)
+
+
+def line_after(node: ast.AST, text: str) -> Edit:
+    return Edit(whole_statement(node), text, Fit.LINE_AFTER)
+
+
+def lines_replaced(node: ast.AST, text: str) -> Edit:
+    return Edit(whole_statement(node), text, Fit.WHOLE_LINES)
 
 
 def deleted_lines(node: ast.AST) -> Edit:
-    span = span_of(node)
-    return Edit(Span(span.line, 0, span.end_line + 1, 0, span.file), "")
+    return lines_replaced(node, "")
+
+
+def of_file(edit: Edit, file: int | None) -> Edit:
+    return replace(edit, span=replace(edit.span, file=file))
 
 
 def already_named(node: ast.AST, name: str, kind: str, fix: Fix | None = None) -> CompileError:
@@ -579,87 +828,14 @@ def source_lines(source: str) -> list[str]:
     return re.split(r"\r\n|\r|\n", source)
 
 
-def char_column(lines: list[str], line: int, col: int) -> int:
-    if not 1 <= line <= len(lines):
-        return col + 1
-    return len(lines[line - 1].encode()[:col].decode(errors="ignore")) + 1
-
-
 def byte_column(lines: list[str], line: int, column: int) -> int:
     if not 1 <= line <= len(lines):
         return column - 1
     return len(lines[line - 1][: column - 1].encode())
 
 
-def width(text: str) -> int:
-    return sum(4 if c == "\t" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
-
-
-def shown(text: str) -> str:
-    return text.replace("\t", "    ")
-
-
-@dataclass(frozen=True)
-class Label:
-    span: Span
-    mark: str
-    message: str
-
-
-def underline(label: Label, text: str, lines: list[str]) -> str:
-    start = char_column(lines, label.span.line, label.span.col) - 1
-    end = (
-        len(text)
-        if label.span.end_line > label.span.line
-        else char_column(lines, label.span.line, label.span.end_col) - 1
-    )
-    marks = label.mark * max(width(text[start:end]), 1)
-    return " " * width(text[:start]) + marks + (f" {label.message}" if label.message else "")
-
-
-def snippet(labels: list[Label], lines: list[str], gutter: int) -> list[str]:
-    shown_lines = sorted({label.span.line for label in labels if 1 <= label.span.line <= len(lines)})
-    out = [f"{' ' * gutter} |"]
-    for line in shown_lines:
-        text = lines[line - 1]
-        out.append(f"{line:>{gutter}} | {shown(text)}".rstrip())
-        out += [f"{' ' * gutter} | {underline(label, text, lines)}" for label in labels if label.span.line == line]
-    return out if shown_lines else []
-
-
 def file_slot(span: Span) -> int:
     return -1 if span.file is None else span.file
-
-
-def sources_of(source: str, path: str, files: Sequence[SourceFile]) -> list[SourceFile]:
-    return list(files) or [SourceFile(path, source)]
-
-
-def elsewhere(labels: list[Label], home: Span, sources: list[SourceFile], gutter: int) -> list[str]:
-    out: list[str] = []
-    slots = dict.fromkeys(file_slot(label.span) for label in labels if file_slot(label.span) != file_slot(home))
-    for slot in slots:
-        group = [label for label in labels if file_slot(label.span) == slot]
-        lines = source_lines(sources[slot].text)
-        first = group[0].span
-        where = f"{sources[slot].path}:{first.line}:{char_column(lines, first.line, first.col)}"
-        out += [f"{' ' * gutter}::: {where}", *snippet(group, lines, gutter)]
-    return out
-
-
-def block(d: Diagnostic, sources: list[SourceFile]) -> str:
-    here = sources[file_slot(d.span)]
-    lines = source_lines(here.text)
-    labels = [Label(d.span, "^", ""), *(Label(n.span, "-", n.message) for n in d.notes)]
-    gutter = len(str(max(label.span.line for label in labels)))
-    where = f"{here.path}:{d.span.line}:{char_column(lines, d.span.line, d.span.col)}" if d.span.line else here.path
-    own = [label for label in labels if file_slot(label.span) == file_slot(d.span)]
-    out = [f"error[{d.code}]: {d.message}", f"{' ' * gutter}--> {where}", *snippet(own, lines, gutter)]
-    out += elsewhere(labels, d.span, sources, gutter)
-    if d.fix is not None:
-        kind = f" ({d.fix.applicability} fix)" if d.fix.edits and d.fix.applicability != Applicability.DISPLAY else ""
-        out.append(f"{' ' * gutter} = help: {d.fix.message}{kind}")
-    return "\n".join(out) + "\n"
 
 
 def position(source: str, starts: list[int], line: int, col: int) -> int:
@@ -675,10 +851,15 @@ def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 def repeats_once(content: str) -> bool:
-    return content.endswith("\n") or content.startswith((LISTED, ANNOTATED, GIVES))
+    return content.endswith(("\n", "; ")) or content.startswith((LISTED, ANNOTATED, GIVES))
 
 
-def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[int, int, int, str]:
+def clashes(a: Placing, b: Placing) -> bool:
+    both = a[:3] == b[:3] and a[3].startswith(SAID_ONCE) and b[3].startswith(SAID_ONCE)
+    return (a[0] == b[0] and overlaps(a[1:3], b[1:3])) or (both and not (a == b and repeats_once(a[3])))
+
+
+def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> Placing:
     slot, span = file_slot(edit.span), edit.span
     begin = position(texts[slot], starts[slot], span.line, span.col)
     return slot, begin, position(texts[slot], starts[slot], span.end_line, span.end_col), edit.content
@@ -689,78 +870,97 @@ def fixable(d: Diagnostic, unsafe: bool) -> bool:
     return d.fix is not None and d.fix.applicability in allowed and bool(d.fix.edits)
 
 
-def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool) -> tuple[list[str], int]:
+def fitting(
+    texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
+) -> tuple[list[Placing], list[Diagnostic], list[Diagnostic]]:
     starts = [[0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))] for text in texts]
-    taken: list[tuple[int, int, int, str]] = []
-    count = 0
+    taken, used, left = list[Placing](), list[Diagnostic](), list[Diagnostic]()
+    made: set[frozenset[Placing]] = set()
     for d in diagnostics:
         if d.fix is None or not fixable(d, unsafe):
             continue
         ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
-        if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):
+        if frozenset(ranges) in made:
+            used.append(d)
+            continue
+        if any(clashes(r, t) for r in ranges for t in taken):
+            left.append(d)
             continue
         taken += [r for r in ranges if r not in taken or not repeats_once(r[3])]
-        count += 1
+        made.add(frozenset(ranges))
+        used.append(d)
+    return taken, used, left
+
+
+def comes_first(content: str) -> bool:
+    return content.startswith("from __future__ ")
+
+
+def with_edits(texts: list[str], taken: list[Placing]) -> list[str]:
     out = list(texts)
-    for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (*r[1][1:3], r[0]), reverse=True):
+    order = sorted(enumerate(taken), key=lambda r: (*r[1][1:3], not comes_first(r[1][3]), r[0]), reverse=True)
+    for _, (slot, start, end, content) in order:
         out[slot] = out[slot][:start] + content + out[slot][end:]
-    return out, count
+    return out
 
 
-def distinct(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> list[tuple[Diagnostic, list[SourceFile]]]:
-    placed: dict[tuple[object, ...], tuple[Diagnostic, list[SourceFile]]] = {}
-    for d, sources in found:
-        path = abspath(sources[file_slot(d.span)].path)
-        placed.setdefault((path, replace(d.span, file=None), d.code, d.message), (d, sources))
-    return list(placed.values())
+def can_be_read(text: str) -> bool:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            symtable(text, "fix", "exec")
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return False
+    return True
 
 
-def text_of(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> str:
-    count = len(found)
-    return "\n".join(block(d, sources) for d, sources in found) + f"\n{count} error{'s' * (count != 1)}\n"
+def breaks(texts: list[str], fixed: list[str]) -> bool:
+    changed = [(old, new) for old, new in zip(texts, fixed, strict=True) if old != new]
+    return any(not can_be_read(new) and can_be_read(old) for old, new in changed)
 
 
-def render_text(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
-    sources = sources_of(source, path, files)
-    return text_of([(d, sources) for d in diagnostics])
+def break_together(texts: list[str], used: list[Diagnostic], unsafe: bool) -> bool:
+    return breaks(texts, with_edits(texts, fitting(texts, used, unsafe)[0]))
 
 
-def location(lines: list[str], line: int, col: int) -> dict[str, int]:
-    return {"line": line, "column": char_column(lines, line, col)}
+def breaking_alone(texts: list[str], used: list[Diagnostic]) -> list[Diagnostic]:
+    if not break_together(texts, used, True):
+        return []
+    if len(used) == 1:
+        return used
+    half = len(used) // 2
+    return [*breaking_alone(texts, used[:half]), *breaking_alone(texts, used[half:])]
 
 
-def spanned(span: Span, sources: list[SourceFile], named: bool) -> dict[str, object]:
-    other = sources[file_slot(span)]
-    lines = source_lines(other.text)
-    owner = {"file": other.path} if named else {}
-    return {
-        **owner,
-        "start": location(lines, span.line, span.col),
-        "end": location(lines, span.end_line, span.end_col),
-    }
+def breaking(texts: list[str], diagnostics: list[Diagnostic]) -> list[Diagnostic]:
+    each: dict[tuple[Edit, ...], Diagnostic] = {}
+    for d in diagnostics:
+        if d.fix is not None:
+            each.setdefault(d.fix.edits, d)
+    found, left = list[Diagnostic](), list(each.values())
+    while left:
+        _, used, left = fitting(texts, left, True)
+        found += breaking_alone(texts, used)
+    return found
 
 
-def fix_json(fix: Fix, sources: list[SourceFile]) -> dict[str, object]:
-    edits = [{**spanned(e.span, sources, len(sources) > 1), "content": e.content} for e in fix.edits]
-    return {"message": fix.message, "applicability": str(fix.applicability), "edits": edits}
+def readable(texts: list[str], diagnostics: list[Diagnostic]) -> list[Diagnostic]:
+    refused = {d.fix.edits for d in breaking(texts, diagnostics) if d.fix is not None} if texts[-1] else set()
+    return [
+        replace(d, fix=help_only(d.fix.message)) if d.fix is not None and d.fix.edits in refused else d
+        for d in diagnostics
+    ]
 
 
-def diagnostic_json(d: Diagnostic, sources: list[SourceFile]) -> dict[str, object]:
-    many = len(sources) > 1
-    return {
-        "code": str(d.code),
-        "message": d.message,
-        "file": sources[file_slot(d.span)].path,
-        **spanned(d.span, sources, False),
-        "notes": [{"message": n.message, **spanned(n.span, sources, many)} for n in d.notes],
-        "fix": None if d.fix is None else fix_json(d.fix, sources),
-    }
+def fitting_together(texts: list[str], used: list[Diagnostic], unsafe: bool) -> list[Diagnostic]:
+    if len(used) < 2 or not break_together(texts, used, unsafe):
+        return used
+    half = len(used) // 2
+    first = fitting_together(texts, used[:half], unsafe)
+    both = [*first, *fitting_together(texts, used[half:], unsafe)]
+    return first if break_together(texts, both, unsafe) else both
 
 
-def json_of(found: Sequence[tuple[Diagnostic, list[SourceFile]]]) -> str:
-    return json.dumps([diagnostic_json(d, sources) for d, sources in found], indent=2, ensure_ascii=False) + "\n"
-
-
-def render_json(diagnostics: list[Diagnostic], source: str, path: str, files: Sequence[SourceFile] = ()) -> str:
-    sources = sources_of(source, path, files)
-    return json_of([(d, sources) for d in diagnostics])
+def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool) -> tuple[list[str], int]:
+    used = fitting_together(texts, fitting(texts, diagnostics, unsafe)[1], unsafe)
+    return with_edits(texts, fitting(texts, used, unsafe)[0]), len(used)

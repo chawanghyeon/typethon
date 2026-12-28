@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/homes", "json": {"pet": {"type": "cat", "lives": 9}}},
+  {"method": "POST", "path": "/homes", "json": {"pet": {"type": "dog", "tricks": ["sit"]}}},
+  {"method": "POST", "path": "/homes", "json": {"pet": {"type": "bird"}}},
+  {"method": "POST", "path": "/homes", "json": {"pet": {"lives": 9}}},
+  {"method": "POST", "path": "/homes", "json": {"pet": {"kind": "cat", "lives": 9}}}
+]

@@ -169,6 +169,11 @@ def from_python(t: Type, at: str, o: str, out: str) -> str:
     return f"{known or 'tt_py_into_' + crossing_name(t)}({at}, {o}, {out})"
 
 
+def running(t: Type, crossing: str) -> str:
+    plain = t in FROM_PYTHON and twin_of(t) is None
+    return crossing if plain else f"TT_PY_RUNNING({crossing})"
+
+
 def refined_header(types: list[Type]) -> list[str]:
     found = [r for t in types for r in refinements(t) if isinstance(r, LitT) or r.twin is None]
     names = sorted({"Literal" if isinstance(r, LitT) else "NewType" for r in found})

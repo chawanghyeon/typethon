@@ -1,0 +1,8 @@
+error[unsupported-operator]: CPython compares `Colored` objects by the fields of `Tag` alone, whose `==` they inherit
+  --> eq_false_below_dataclass.py:15:11
+   |
+15 |     print(Colored("sky", "blue") == Colored("sky", "grey"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: remove `eq=False` to compare fields
+
+1 error

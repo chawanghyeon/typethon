@@ -1,0 +1,15 @@
+error[non-exhaustive-match]: the cases do not cover `'done'`
+  --> literal_changed_by_inner_function.py:17:19
+   |
+17 |             match mode:
+   |                   ^^^^
+   = help: add `case 'done':` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `'done'`
+  --> literal_changed_by_inner_function.py:34:15
+   |
+34 |         match mode:
+   |               ^^^^
+   = help: add `case 'done':` that does nothing (unsafe fix)
+
+2 errors

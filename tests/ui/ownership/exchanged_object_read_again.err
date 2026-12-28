@@ -1,0 +1,10 @@
+error[moved-value]: `made` is used after it was moved
+  --> exchanged_object_read_again.py:22:17
+   |
+21 |     card, box.held = box.held, card
+   |                                ---- moved here
+22 |     print(card, made)
+   |                 ^^^^
+   = help: keep a copy: `copy.deepcopy(card)` (unsafe fix)
+
+1 error

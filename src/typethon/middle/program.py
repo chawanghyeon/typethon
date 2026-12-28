@@ -8,7 +8,8 @@ from typethon.diagnostics.errors import FileTop, Fix, Note, Span
 from typethon.middle.bundle import Bundle
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
-from typethon.middle.function_names import CLASS_METHOD, INIT, SUPER, public
+from typethon.middle.function_names import CLASS_METHOD, INIT, SUPER, public, written_path
+from typethon.middle.held_classes import boxed_classes
 from typethon.middle.limits import Limit
 from typethon.middle.types import (
     FLOAT,
@@ -36,7 +37,6 @@ from typethon.middle.types import (
     Type,
     UnionT,
     diverges,
-    embedded,
 )
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 from typethon.syntax.scopes import SLOT
@@ -60,6 +60,9 @@ class Taking(Enum):
     READS = "reads"
     REST = "rest"
     EVERY_KEY = "every key"
+
+
+Unfolded = dict[tuple[int | None, int], dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -520,6 +523,7 @@ class DerivedFn:
     types: tuple[Type, ...] = ()
     runs: bool = False
     words: tuple[str, ...] = ()
+    reaches: tuple[str, ...] = ()
 
 
 Native = Extern | Inline | DerivedFn
@@ -740,6 +744,10 @@ class Func:
         )
         return self.receiver and self.params[0].mode is not Mode.OWN and plain
 
+    @property
+    def qualified(self) -> str:
+        return written_path(self.name, self.node)
+
 
 @dataclass
 class Class:
@@ -758,33 +766,15 @@ class Class:
     order: bool = False
     uncompared: set[str] = field(default_factory=set)
     unshown: set[str] = field(default_factory=set)
+    read_only: set[str] = field(default_factory=set)
     typed: bool = False
     protocol: bool = False
     protocols: set[str] = field(default_factory=set)
+    dataclass_above: bool = False
 
-
-def held_classes(t: Type) -> list[tuple[str, bool]]:
-    if isinstance(t, ClassT):
-        return [(t.name, False)]
-    if isinstance(t, OptT) and isinstance(t.inner, ClassT):
-        return [(t.inner.name, True)]
-    return [edge for part in embedded(t) for edge in held_classes(part)]
-
-
-def boxed_classes(classes: dict[str, Class]) -> set[str]:
-    edges = {name: [e for t in c.fields.values() for e in held_classes(t)] for name, c in classes.items()}
-
-    def reaches(start: str) -> set[str]:
-        seen: set[str] = set()
-        work = [target for target, _ in edges[start]]
-        while work:
-            name = work.pop()
-            if name not in seen:
-                seen.add(name)
-                work += [target for target, _ in edges[name]]
-        return seen
-
-    return {name for name in classes if name in reaches(name)}
+    @property
+    def by_fields(self) -> bool:
+        return self.dataclass or self.dataclass_above
 
 
 @dataclass(frozen=True)
@@ -796,6 +786,7 @@ class ClassTools:
     text: str = ""
     value: str = ""
     shown: tuple[str, ...] = ()
+    written: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -811,6 +802,10 @@ class Enumeration:
 
     def value_type(self) -> Type:
         return STR if isinstance(self.values[0], str) else INT
+
+    def written_values(self) -> tuple[int | str, ...]:
+        held = dict(zip(self.members, self.values, strict=True))
+        return tuple(held[name] for name in self.tools.written) or self.values
 
     def stands_for(self, expected: Type | None) -> bool:
         return self.prints_value and expected == self.value_type()
@@ -887,7 +882,7 @@ class Program:
     opened: set[ast.expr] = field(default_factory=set)
     taken_in: set[ast.expr] = field(default_factory=set)
     json_calls: dict[ast.expr, Intrinsic | Extern | DerivedFn] = field(default_factory=dict)
-    scopes: set[ast.Try] = field(default_factory=set)
+    scopes: dict[ast.Try, int] = field(default_factory=dict)
     lent_items: set[ast.expr] = field(default_factory=set)
     taken_slices: set[ast.expr] = field(default_factory=set)
     recut: set[ast.expr] = field(default_factory=set)
@@ -944,6 +939,7 @@ class Program:
     hooks: tuple[str, ...] = ()
     shown_as: dict[str, str] = field(default_factory=dict)
     serves: bool = False
+    guarded: bool = False
     imported: bool = False
     stored: dict[Span, Stored] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)
@@ -951,6 +947,9 @@ class Program:
     files: dict[int, FileTop] = field(default_factory=dict)
     docs: dict[str, str | None] = field(default_factory=dict)
     renames: dict[str, str] = field(default_factory=dict)
+    unfolded: Unfolded = field(default_factory=dict)
+    ending: dict[str, int] = field(default_factory=dict)
+    emptied: set[str] = field(default_factory=set)
     class_names: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
     bundle: Bundle = field(default_factory=Bundle)
@@ -972,7 +971,7 @@ class Program:
         return [name for name, held in self.classes.items() if held.protocol or name in bases]
 
     def boxed(self) -> set[str]:
-        return boxed_classes(self.classes)
+        return boxed_classes(self.fields())
 
     def thrown_into(self) -> set[str]:
         thrown = [self.types[call.args[0]] for call, target in self.calls.items() if target is Intrinsic.THROW]

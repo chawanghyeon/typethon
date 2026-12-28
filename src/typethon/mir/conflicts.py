@@ -6,6 +6,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    NEXT_LINE,
     Applicability,
     CompileError,
     Edit,
@@ -14,10 +15,12 @@ from typethon.diagnostics.errors import (
     deleted_lines,
     error_in,
     help_only,
+    line_after,
+    line_before,
+    of_file,
     replaced,
     span_of,
     within,
-    written_after,
 )
 from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.program import Intrinsic
@@ -42,7 +45,8 @@ from typethon.mir.body import (
 )
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.expressions import IMPURE, access_path, impure, named, same_expression, takes_slice
+from typethon.syntax.call_effects import QUIET_BUILTINS, QUIET_METHODS
+from typethon.syntax.expressions import IMPURE, access_path, changes_part, impure, named, same_expression, takes_slice
 from typethon.syntax.names import loaded_names
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import Stored, is_block
@@ -73,6 +77,8 @@ class Conflict:
     kind: Access
     span: Span
     movable: bool
+    refills: list[Span]
+    reorders: list[Span]
 
 
 READS = (Access.READ, Access.SHARED, Access.RESERVE)
@@ -114,7 +120,8 @@ ADVICE = {
     Kind.VIEW: "finish with the list `{name}` first, or fill it with copies",
     Kind.GATHER: "finish with the list `{name}` first, or fill it with copies",
 }
-REORDERING = ("insert", "pop", "popitem", "remove", "clear", "sort", "reverse")
+GROWING = frozenset({"append", "extend", "add", "setdefault"}) | QUIET_METHODS
+SHIFTING = ("insert", "pop", "popitem", "remove", "clear", "sort", "reverse")
 OTHER_ADVICE = "work out one of the two in a variable first"
 WAITING = (Kind.INDEXED, Kind.UPDATE, Kind.TEMP)
 ONE_LINE = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return)
@@ -159,13 +166,11 @@ def read_back(func: ast.AST, stored: Stored, name: str) -> Fix | None:
     if shares_line(func, stmt):
         return None
     named = {id(key): ast.Name(text, ast.Load()) for key, text in zip(keys, unused_names(func, len(keys)), strict=True)}
-    indent = " " * stmt.col_offset
-    start = Span(stmt.lineno, stmt.col_offset, stmt.lineno, stmt.col_offset, span_of(stmt).file)
-    first = "".join(f"{named[id(key)].id} = {source_text(key)}\n{indent}" for key in keys)
+    first = NEXT_LINE.join(f"{named[id(key)].id} = {source_text(key)}" for key in keys)
     line = f"{name} = {source_text(settled_place(stored.target, named))}{'[-1]' if stored.appended else ''}"
-    edits = [Edit(start, first)] if keys else []
+    edits = [line_before(stmt, first)] if keys else []
     edits += [Edit(span_of(key), named[id(key)].id) for key in keys]
-    edits.append(written_after(stmt, f"\n{indent}{line}"))
+    edits.append(line_after(stmt, line))
     return Fix(f"go on with the stored one: `{line}`", Applicability.SAFE, tuple(edits))
 
 
@@ -184,8 +189,7 @@ def moved_before(func: ast.AST, stmt: ast.stmt, key: ast.expr, name: str) -> tup
     apart = [call for call in calls if not within(call, at) and not within(at, call)]
     if shares_line(func, stmt) or apart or not isinstance(stmt, ONE_LINE):
         return ()
-    start = Span(stmt.lineno, stmt.col_offset, stmt.lineno, stmt.col_offset, at.file)
-    return Edit(start, f"{name} = {source_text(key)}\n{' ' * stmt.col_offset}"), Edit(at, name)
+    return of_file(line_before(stmt, f"{name} = {source_text(key)}"), at.file), Edit(at, name)
 
 
 def key_first(body: Body, func: ast.AST, holder: Local, span: Span, movable: bool) -> Fix | None:
@@ -243,6 +247,16 @@ def statement_blocks(func: ast.AST) -> list[list[ast.stmt]]:
     return [held for n in walk(func) for _, held in ast.iter_fields(n) if is_block(held)]
 
 
+def gives_another(name: str, run: list[ast.stmt], conflict: Conflict) -> bool:
+    first, *later = run
+    parts = [n for n in walk(first) if isinstance(n, ast.Attribute | ast.Subscript)]
+    picked = any(isinstance(n, ast.Subscript) for n in parts)
+    calls = [*conflict.refills, *(conflict.reorders if picked else [])]
+    if any(changes_part(n) and any(same_expression(n, p) for p in parts) for s in later for n in walk(s)):
+        return True
+    return any(name in bound_names(s) or any(within(call, span_of(s)) for call in calls) for s in later)
+
+
 def read_again(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix | None:
     name = body.locals[loan.holder].name
     if body.locals[loan.holder].kind is not Kind.BORROW or name is None or conflict.kind not in AGAIN:
@@ -251,7 +265,8 @@ def read_again(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix
         at = next((i for i, s in enumerate(block) if within(conflict.span, span_of(s))), len(block))
         made = [i for i, s in enumerate(block[:at]) if isinstance(s, ast.Assign) and named(s.targets[0], (name,))]
         if made and at < len(block) and isinstance(block[at], ONE_LINE) and not shares_line(func, block[at]):
-            return read_after(name, block[made[-1] : at + 1], AGAIN[conflict.kind])
+            run = block[made[-1] : at + 1]
+            return None if gives_another(name, run, conflict) else read_after(name, run, AGAIN[conflict.kind])
     return None
 
 
@@ -260,10 +275,19 @@ def kept_place(e: ast.expr) -> bool:
     return len(path) > 1 and isinstance(path[0], ast.Name) and not impure(e) and same_expression(stands_for(e), e)
 
 
-def reorders(node: ast.AST) -> bool:
+def shifts_items(node: ast.AST) -> bool:
     if isinstance(node, ast.Call):
-        return isinstance(node.func, ast.Attribute) and node.func.attr in REORDERING
-    return isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and not isinstance(node.ctx, ast.Load)
+        return isinstance(node.func, ast.Attribute) and node.func.attr in SHIFTING
+    return takes_slice(node) and not isinstance(node.ctx, ast.Load)
+
+
+def reorders(node: ast.AST, roots: set[str]) -> bool:
+    if not isinstance(node, ast.Call):
+        return takes_slice(node) and not isinstance(node.ctx, ast.Load)
+    method = node.func if isinstance(node.func, ast.Attribute) else None
+    quiet = named(node.func, QUIET_BUILTINS) if method is None else method.attr in GROWING
+    handed = [*node.args, *(k.value for k in node.keywords), *([] if method is None else [method.value])]
+    return not quiet and any(named(access_path(e)[0], roots) for e in handed)
 
 
 def read_after(name: str, run: list[ast.stmt], sure: Applicability) -> Fix | None:
@@ -273,12 +297,19 @@ def read_after(name: str, run: list[ast.stmt], sure: Applicability) -> Fix | Non
     held = [n for n in walk(stmt) if named(n, (name,))]
     if not kept_place(place) or loaded_names(place) & set().union(*map(bound_names, run)):
         return None
-    if sure is Applicability.UNSAFE and (held or any(map(reorders, walk(stmt)))):
+    roots = {n.id for n in access_path(place)[:1] if isinstance(n, ast.Name)}
+    moving = any(reorders(n, roots) for s in run[1:] for n in walk(s))
+    if sure is Applicability.UNSAFE and (held or moving):
         return None
     line, unused = source_text(first), all(name not in loaded_names(s) for s in run[1:-1])
     edits = [*([deleted_lines(first)] if unused else []), *(replaced(n, source_text(place)) for n in held)]
-    edits.append(written_after(stmt, f"\n{' ' * stmt.col_offset}{line}"))
+    edits.append(line_after(stmt, line))
     return Fix(f"read `{name}` after this statement: `{line}`", sure, tuple(edits))
+
+
+def written_once(func: ast.AST, stmts: tuple[ast.stmt, ...]) -> bool:
+    spans = [span_of(n) for n in walk(func) if isinstance(n, ast.stmt)]
+    return all(spans.count(span_of(s)) == 1 for s in stmts)
 
 
 def taken_first(func: ast.AST, span: Span) -> Fix | None:
@@ -288,6 +319,8 @@ def taken_first(func: ast.AST, span: Span) -> Fix | None:
         name, place = first.targets[0], then.targets[0]
         taken = kept_place(first.value) and same_expression(first.value, place)
         if not isinstance(name, ast.Name) or not taken or impure(then.value):
+            continue
+        if name.id in loaded_names(then) or not written_once(func, (first, then)):
             continue
         value = source_text(then.value)
         line = f"{name.id}, {source_text(place)} = {source_text(place)}, {value}"

@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import ASYNC_SOURCE
-from typethon.middle.special import reached_types
+from typethon.middle.special import ended_types
 from typethon.middle.types import BoxFnT, ClassT, Type
 from typethon.mir.body import Drop, Local, Place
 from typethon.mir.build_state import BodyBuilder
@@ -15,11 +15,13 @@ def keep_scope(b: BodyBuilder, target: ast.expr | None) -> None:
 
 
 def released(b: BodyBuilder, owned: list[Local]) -> list[Local]:
-    return release_order(owned, b.locals, b.blocks)
+    loops = {local for name, local in b.vars.items() if name.startswith(ASYNC_SOURCE)}.intersection(owned)
+    kept = [local for local in owned if local not in loops]
+    return [*sorted(loops, reverse=True), *release_order(kept, b.locals, b.blocks)]
 
 
 def ends_with_code(b: BodyBuilder, t: Type) -> bool:
-    parts = list(reached_types(b.prog.classes, t)) if b.finalizing else []
+    parts = list(ended_types(b.prog.classes, t)) if b.finalizing else []
     named = {f"{part.name}.__del__" for part in parts if isinstance(part, ClassT)}
     return not named.isdisjoint(b.prog.funcs) or any(isinstance(part, BoxFnT) for part in parts)
 

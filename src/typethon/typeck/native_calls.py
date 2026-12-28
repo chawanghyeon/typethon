@@ -6,13 +6,15 @@ from typethon.diagnostics.errors import CompileError, InternalError, error_at, h
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import ANY_METHOD
 from typethon.middle.limits import Limit
-from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
+from typethon.middle.natives import COPIED, COUNTED, PREFIX, UNPACKED, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
-from typethon.middle.special import generated_from_fields
+from typethon.middle.special import ancestry, generated_from_fields, nearest_dataclass
 from typethon.middle.types import (
     BOOL,
     INT,
     JSONV,
+    TEXTS,
+    ClassT,
     FnT,
     Mode,
     OpaqueT,
@@ -42,8 +44,9 @@ from typethon.typeck.arguments import (
 from typethon.typeck.awaits import spawned, waited
 from typethon.typeck.builtin_calls import typed_builtin
 from typethon.typeck.distinct import named_here, read_as_base
-from typethon.typeck.iteration import listed_over
+from typethon.typeck.iteration import in_a_list, listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
+from typethon.typeck.lineage import of_library_class
 from typethon.typeck.method_calls import base_type, receive
 from typethon.typeck.narrowing import any_held
 from typethon.typeck.places import is_variable_place
@@ -110,7 +113,8 @@ class LibrarySite:
     def derive(
         self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = (), words: tuple[str, ...] = ()
     ) -> None:
-        self.cx.calls[e] = DerivedFn(name, given, types, self.cx.libraries.derived[name].runs, words)
+        derived = self.cx.libraries.derived[name]
+        self.cx.calls[e] = DerivedFn(name, given, types, derived.runs, words, derived.reaches)
 
     def cross(self, t: Type, node: ast.expr) -> None:
         self.cx.crossed.setdefault(t, node)
@@ -128,7 +132,7 @@ class LibrarySite:
         e.func, e.args, e.keywords = loaded(name, e.func), args, keywords
         return native_call(self.cx, e, None) if calls_hidden(e, PREFIX) else self.cx.enter.call(self.cx, e)
 
-    def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type:
+    def rewritten_call(self, e: ast.expr, call: ast.expr) -> Type:
         return rewritten_call(self.cx, e, call)
 
     def held_by_library(self, e: ast.expr) -> ast.expr:
@@ -172,6 +176,10 @@ class LibrarySite:
     def names_exception(self, e: ast.Name) -> bool:
         return e.id in self.cx.exceptions and not self.local(e.id)
 
+    def is_dataclass(self, name: str) -> bool:
+        held = [self.cx.classes[c] for c in ancestry(self.cx.classes, name)] if name in self.cx.classes else []
+        return any(c.dataclass and not c.typed for c in held)
+
     def dataclass_fields(self, name: str) -> Mapping[str, Type] | None:
         found = self.cx.classes.get(name)
         return found.fields if found is not None and found.dataclass else None
@@ -190,8 +198,7 @@ class LibrarySite:
         found = self.cx.classes.get(name)
         if found is None or found.thrown or not generated_from_fields(self.cx.funcs, name, "repr"):
             return None
-        while found is not None and not found.dataclass:
-            found = self.cx.classes.get(found.base or "")
+        found = nearest_dataclass(self.cx.classes, name)
         return None if found is None else tuple(f for f in found.fields if f not in found.unshown)
 
     def is_typed_dict(self, name: str) -> bool:
@@ -213,10 +220,9 @@ class LibrarySite:
 
 def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:
     assert isinstance(e.func, ast.Name)
-    if e.func.id == COPIED:
-        return copied_value(cx, e)
-    if e.func.id == COUNTED:
-        return counted_parts(cx, e)
+    own = OWN_CALLS.get(e.func.id)
+    if own is not None:
+        return own(cx, e)
     rewritten = cx.libraries.functions.get(e.func.id)
     if rewritten is not None:
         return rewritten(LibrarySite(cx), e, expected)
@@ -249,11 +255,32 @@ def counted_parts(cx: FnCtxt, e: ast.Call) -> Type:
     return BOOL
 
 
+def by_position(cx: FnCtxt, t: Type) -> bool:
+    if isinstance(t, ClassT):
+        return t == JSONV or (t.name in cx.classes and of_library_class(cx, t.name))
+    return of_any_length(t) or parted(t) or t in TEXTS
+
+
+def counted_items(cx: FnCtxt, e: ast.Call) -> Type:
+    source = e.args[0]
+    t = base_type(cx, held_by_library(cx, source))
+    if loopable(cx, t) and not by_position(cx, t):
+        raise error_at(source, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)}", in_a_list(source, t))
+    return typed_builtin(cx, e, "len")
+
+
 def copied_value(cx: FnCtxt, e: ast.Call) -> Type:
     shape = None if any_held(cx, e.args[0]) is None else JSONV
     [t] = typed_arguments(cx, e, [(shape, Mode.READ)], "copy")
     cx.calls[e] = Intrinsic.COPY
     return t
+
+
+OWN_CALLS: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
+    COPIED: copied_value,
+    COUNTED: counted_parts,
+    UNPACKED: counted_items,
+}
 
 
 def names_variable(cx: FnCtxt, f: ast.Attribute) -> bool:

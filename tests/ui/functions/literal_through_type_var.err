@@ -1,0 +1,36 @@
+error[invalid-assignment]: this is list[Literal['a', 'b']], which does not fit list[str]
+  --> literal_through_type_var.py:35:10
+   |
+35 |     push(kinds, text)
+   |          ^^^^^
+   = help: declare the variable list[str], as the call may store any value of that type in it
+
+error[invalid-assignment]: this is list[Literal['a', 'b']], which does not fit list[str]
+  --> literal_through_type_var.py:39:10
+   |
+39 |     push(kinds, "c")
+   |          ^^^^^
+   = help: declare the variable list[str], as the call may store any value of that type in it
+
+error[invalid-argument-type]: `rank` is Callable[[Literal['a', 'b']], int], but this parameter takes Callable[[str], int]
+  --> literal_through_type_var.py:43:20
+   |
+43 |     return applied(rank, text)
+   |                    ^^^^
+   = help: write the parameter `Callable[[Literal['a', 'b']], int]`
+
+error[invalid-assignment]: this is list[UserId], which does not fit list[int]
+  --> literal_through_type_var.py:47:10
+   |
+47 |     push(ids, number)
+   |          ^^^
+   = help: declare the variable list[int], as the call may store any value of that type in it
+
+error[invalid-assignment]: this is Callable[[Literal['a', 'b']], int], which does not fit Callable[[str], int]
+  --> literal_through_type_var.py:51:17
+   |
+51 |     rule = Rule(rank, text)
+   |                 ^^^^
+   = help: take Callable[[Literal['a', 'b']], int] there, or give it a value made as Callable[[str], int], whose parts are checked
+
+5 errors

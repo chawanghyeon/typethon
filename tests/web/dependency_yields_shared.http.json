@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/run"},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"task before the yield\",\"task handler\",\"close\"]"},
+  {"method": "GET", "path": "/mark"},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"end of /mark\"]"}
+]

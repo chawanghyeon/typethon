@@ -1,0 +1,8 @@
+error[invalid-except]: a bare `except:` names no exception
+  --> bare_except_and_an_exit.py:13:5
+   |
+13 |     except:  # also an exit
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `except BaseException:`, which catches the same; `except Exception:` catches no exit or Ctrl-C (safe fix)
+
+1 error

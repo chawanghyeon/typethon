@@ -62,8 +62,8 @@ static int tt_shortest_digits(double ax, char digits[TT_DIGITS], int *count) {
         return (int)k + *count - 1;
     }
     for (int p = 1;; p++) {
-        snprintf(buf, sizeof buf, "%.*e", p - 1, ax);
-        double near = strtod(buf, NULL);
+        tt_plain_point(buf, snprintf(buf, sizeof buf, "%.*e", p - 1, ax));
+        double near = tt_text_float(buf);
         int exponent = atoi(strchr(buf, 'e') + 1);
         long long m = 0;
         for (char *c = buf; *c != 'e'; c++)
@@ -71,7 +71,7 @@ static int tt_shortest_digits(double ax, char digits[TT_DIGITS], int *count) {
         if (near != ax) {
             m += near < ax ? 1 : -1;
             snprintf(buf, sizeof buf, "%llde%d", m, exponent - (p - 1));
-            if (strtod(buf, NULL) != ax) continue;
+            if (tt_text_float(buf) != ax) continue;
         }
         int n = snprintf(digits, TT_DIGITS, "%lld", m);
         exponent += n - p;
@@ -193,8 +193,8 @@ static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char con
     snprintf(fmt, sizeof fmt, "%%%s%s.%lld%c", head, alt ? "#" : "", (long long)digits, conv);
     int n = snprintf(NULL, 0, fmt, x);
     tt_str s = tt_str_alloc(tt_size(n, 1, 3), n);
-    snprintf(s.ptr, (size_t)n + 1, fmt, x);
-    s.len = n;
+    n = tt_plain_point(s.ptr, snprintf(s.ptr, (size_t)n + 1, fmt, x));
+    s.len = s.chars = n;
     return s;
 }
 

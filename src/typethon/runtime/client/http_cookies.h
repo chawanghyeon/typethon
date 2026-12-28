@@ -1,10 +1,5 @@
 #include <time.h>
 
-typedef struct {
-    const char *ptr;
-    int64_t len;
-} tt_net_text;
-
 typedef struct tt_net_cookie tt_net_cookie;
 struct tt_net_cookie {
     char *name, *value, *domain, *path;
@@ -85,20 +80,10 @@ static void tt_net_cookie_put(tt_net_cookie **jar, tt_net_cookie *made, bool kee
     *at = made;
 }
 
-static tt_net_text tt_net_trim(const char *p, int64_t n) {
-    while (n > 0 && tt_isspace((unsigned char)p[0])) p++, n--;
-    while (n > 0 && tt_isspace((unsigned char)p[n - 1])) n--;
-    return (tt_net_text){p, n};
-}
-
 static tt_net_text tt_net_attribute(const char *p, int64_t n, tt_net_text *value) {
     const char *equals = n > 0 ? memchr(p, '=', (size_t)n) : NULL;
     *value = equals != NULL ? tt_net_trim(equals + 1, p + n - equals - 1) : (tt_net_text){NULL, 0};
     return tt_net_trim(p, equals != NULL ? equals - p : n);
-}
-
-static bool tt_net_named(tt_net_text word, const char *name) {
-    return word.len == (int64_t)strlen(name) && strncasecmp(word.ptr, name, (size_t)word.len) == 0;
 }
 
 static int64_t tt_net_days(int64_t year, int month, int day) {

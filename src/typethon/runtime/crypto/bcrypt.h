@@ -96,14 +96,21 @@ static void tt_bc_encode(char *out, const unsigned char *data, size_t len) {
 
 static const unsigned char *tt_bc_raw(const tt_bytes *s) { return (const unsigned char *)s->ptr; }
 
+static const unsigned char *tt_bc_cost(const unsigned char *p, const unsigned char *end, unsigned *cost) {
+    const unsigned char *from = p + (p < end && *p == '+');
+    *cost = 0;
+    for (p = from; p < end && *p >= '0' && *p <= '9' && *cost < 100; p++) *cost = *cost * 10 + (unsigned)(*p - '0');
+    return p > from && p < end && *p == '$' ? p + 1 : NULL;
+}
+
 static bool tt_bc_parse(tt_bytes *s, tt_bc_setting *out) {
     const unsigned char *p = tt_bc_raw(s);
-    if (s->len < 29 || p[0] != '$' || p[1] != '2' || p[3] != '$' || p[6] != '$') return false;
+    if (s->len < 4 || p[0] != '$' || p[1] != '2' || p[3] != '$') return false;
     if (p[2] == 0 || strchr("abxy", p[2]) == NULL) return false;
-    if (p[4] < '0' || p[4] > '9' || p[5] < '0' || p[5] > '9') return false;
     out->minor = (char)p[2];
-    out->cost = (unsigned)(p[4] - '0') * 10 + (unsigned)(p[5] - '0');
-    return out->cost >= 4 && out->cost <= 31 && tt_bc_decode(out->salt, 16, p + 7);
+    const unsigned char *end = p + s->len, *salt = tt_bc_cost(p + 4, end, &out->cost);
+    if (salt == NULL || end - salt < 22) return false;
+    return out->cost >= 4 && out->cost <= 31 && tt_bc_decode(out->salt, 16, salt);
 }
 
 static void tt_bc_heading(char *out, char minor, unsigned cost) {
@@ -152,7 +159,7 @@ static tt_bytes tt_bcrypt_hash(tt_bytes *password, tt_bytes *setting, int line) 
 
 static tt_bytes tt_bcrypt_salt(tt_bytes *raw, int64_t rounds, tt_bytes *prefix, int line) {
     if (prefix->len != 2 || prefix->ptr[0] != '2' || (prefix->ptr[1] != 'a' && prefix->ptr[1] != 'b')) {
-        tt_raise(TT_VALUE_ERROR, "Invalid prefix", line);
+        tt_raise(TT_VALUE_ERROR, "Supported prefixes are b'2a' or b'2b'", line);
         return tt_no_str();
     }
     if (rounds < 4 || rounds > 31 || raw->len != 16) {

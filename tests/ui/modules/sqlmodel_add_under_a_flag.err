@@ -1,0 +1,15 @@
+error[invalid-call]: `hero` is changed, and a path from there to the end of the function does not give it to `session.add`
+  --> sqlmodel_add_under_a_flag.py:18:9
+   |
+18 |         hero.name = name
+   |         ^^^^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `hero` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_add_under_a_flag.py:29:5
+   |
+29 |     hero.age += 1
+   |     ^^^^^^^^^^^^^
+   = help: add `session.add(hero)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+2 errors

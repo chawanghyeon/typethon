@@ -6,11 +6,14 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.unpacking import Reads, compared
+from typethon.middle.function_names import MATCH_SUBJECT
+from typethon.syntax.annotation_parts import named_base
 from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import impure
+from typethon.syntax.expressions import impure, leaves
 from typethon.syntax.names import read_names
-from typethon.syntax.new_nodes import assigning, called, conjunction, loaded, store_name
+from typethon.syntax.new_nodes import assigning, called, conjunction, deleting, loaded, store_name
 from typethon.syntax.scopes import (
     Bound,
     Comprehension,
@@ -31,6 +34,7 @@ UNSUPPORTED_PATTERNS = {
     "MatchStar": "a starred pattern is not supported yet; a tuple pattern lists every item",
 }
 Binding = tuple[str, ast.expr, ast.pattern]
+Matching = dict[str, list[str] | None]
 
 
 @dataclass(frozen=True)
@@ -50,7 +54,7 @@ def attribute(at: Callable[[], ast.expr], name: str, node: ast.AST) -> ast.expr:
 
 @dataclass
 class ClassPatterns:
-    match_args: dict[str, list[str] | None]
+    match_args: Matching
     tests: set[ast.Call]
     builtin: tuple[str, ...]
 
@@ -173,39 +177,56 @@ class MatchRewriter(Transformer):
         self.matches = matches
         self.classes = classes
         self.apart = set[str]()
+        self.caught = False
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
         if any(isinstance(n, ast.Match) for n in walk(node)):
             self.apart |= read_apart(node) | declared_global(node)
+            self.caught |= bool(declared_global(node)) or any(isinstance(n, ast.Try) for n in walk(node))
         return self.generic_visit(node)
+
+    def binds_first(self, case: ast.match_case) -> bool:
+        if case.guard is None or not self.caught:
+            return False
+        computed = any(isinstance(n, ast.BinOp | ast.Subscript) for n in walk(case.guard))
+        return computed or not self.reads.settled(case.guard)
+
+    def gives_new(self, e: ast.expr) -> bool:
+        built = all(called_name(leaf) in self.classes.match_args for leaf in leaves(e))
+        return built or isinstance(e, ast.Call | ast.Await)
 
     def visit_Match(self, node: ast.Match) -> list[ast.stmt]:
         self.generic_visit(node)
         before: list[ast.stmt] = []
+        made = self.gives_new(node.subject)
         guards = [case.guard for case in node.cases if case.guard is not None]
         inner = set[str]().union(*(names for g in guards for names in bound_in(g)))
         read = read_names(node.subject)
         changed = any(changes_subject(case, read) for case in node.cases)
         apart = changed or any(impure(g) for g in guards) or not inner.isdisjoint(read)
         if apart or not self.reads.repeatable(node.subject):
-            temp = f"$m{self.fresh()}"
+            temp = f"{MATCH_SUBJECT}{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
+        first = [self.binds_first(case) for case in node.cases]
         lowering = PatternLowering(node.subject, self.classes)
-        arms = [arm(lowering, case) for case in node.cases]
+        arms = [arm(lowering, case, made) for case in node.cases]
         orelse: list[ast.stmt] = []
         if len(arms) > 1 and node.cases[-1].guard is None:
             orelse = arms.pop()[1]
         ifs = [placed(ast.If(test, body, []), test) for test, body in arms]
-        after = [*([test] for test in ifs[1:]), orelse]
-        for outer, case, rest in zip(ifs, node.cases, after, strict=False):
-            outer.orelse = [*missed(lowering, case, self.apart), *rest]
-        chain = ifs[0]
-        ast.fix_missing_locations(chain)
-        kept = {id(n) for n in walk(chain)}
+        early = [missed(lowering, c, self.apart) if bound else [] for c, bound in zip(node.cases, first, strict=True)]
+        after = [*([*given, test] for given, test in zip(early[1:], ifs[1:], strict=False)), orelse]
+        for outer, case, bound, rest in zip(ifs, node.cases, first, after, strict=False):
+            outer.orelse = rest if bound else [*missed(lowering, case, self.apart), *rest]
+        chain = [*early[0], ifs[0]]
+        for s in chain:
+            ast.fix_missing_locations(s)
+        kept = {id(n) for n in walk(ifs[0])}
         subject = next((c for c in lowering.copies if id(c) in kept), None)
-        self.matches[chain] = Matched(node, subject, ifs[-1] if orelse else None)
-        return [*before, chain]
+        head = next(s for s in chain if isinstance(s, ast.If))
+        self.matches[head] = Matched(node, subject, ifs[-1] if orelse else None)
+        return [*before, *chain]
 
 
 def changes_subject(case: ast.match_case, read: set[str]) -> bool:
@@ -241,20 +262,29 @@ def missed(lowering: PatternLowering, case: ast.match_case, apart: set[str]) -> 
     return [placed(ast.If(conjunction(tests, case.pattern), stores, []), case.pattern)] if tests else stores
 
 
-def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list[ast.stmt]]:
+def arm(lowering: PatternLowering, case: ast.match_case, made: bool) -> tuple[ast.expr, list[ast.stmt]]:
     tests, binds = lowering.lower(case.pattern, lowering.access)
     if case.guard is not None:
         tests.append(Replaced({name: value for name, value, _ in binds}).visit(case.guard))
     read = read_names(lowering.subject)
     last = sorted(binds, key=lambda bound: bound[0] in read)
-    stores = [assigning(name, value, node) for name, value, node in last]
+    stores: list[ast.stmt] = [assigning(name, value, node) for name, value, node in last]
+    if made and isinstance(lowering.subject, ast.Name):
+        stores.append(deleting(lowering.subject.id, case.pattern))
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
 
-def match_args(cls: ast.ClassDef) -> list[str] | None:
+def match_args(cls: ast.ClassDef, above: Matching) -> list[str] | None:
     written = next((m.body[0] for m in methods_of([cls]) if m.name == MATCHED), None)
     if isinstance(written, ast.Return) and isinstance(written.value, ast.Tuple):
         return [e.value for e in written.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
     if not cls.decorator_list:
-        return None
+        return above.get(named_base(cls.bases[0]) or "") if cls.bases else None
     return [field_name(item) for item in cls.body if is_field(item) and not is_keyword_only(item)]
+
+
+def matched_names(classes: list[ast.ClassDef]) -> Matching:
+    found: Matching = {}
+    for cls in classes:
+        found[cls.name] = match_args(cls, found)
+    return found

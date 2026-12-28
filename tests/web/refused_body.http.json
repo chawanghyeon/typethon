@@ -1,0 +1,17 @@
+[
+  {"method": "POST", "path": "/orders", "form": {"name": "pen", "amount": "3"}},
+  {"method": "POST", "path": "/orders", "form": {"name": "pen", "amount": "three"}},
+  {"method": "POST", "path": "/orders", "form": {"name": "a b&c", "amount": "x", "note": "ünused"}},
+  {"method": "POST", "path": "/orders", "body": "name=x&amount=q&name=pen", "headers": {"content-type": "application/x-www-form-urlencoded"}},
+  {"method": "POST", "path": "/orders", "body": "", "headers": {"content-type": "application/x-www-form-urlencoded"}},
+  {"method": "POST", "path": "/orders", "json": {"name": "pen"}},
+  {"method": "POST", "path": "/login", "form": {"name": "Ann", "age": "old"}},
+  {"method": "POST", "path": "/start/three", "json": {"size": 1}},
+  {"method": "POST", "path": "/start/3?dry=maybe", "body": "plain text", "headers": {"content-type": "text/plain"}},
+  {"method": "POST", "path": "/start/three"},
+  {"method": "POST", "path": "/step/three", "json": {"size": 1}},
+  {"method": "POST", "path": "/step/3", "json": {"size": "big"}},
+  {"method": "POST", "path": "/step/3", "body": "{\"size\": ", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/step/3", "body": "size", "headers": {"content-type": "text/plain"}},
+  {"method": "POST", "path": "/step/3"}
+]

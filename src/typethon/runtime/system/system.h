@@ -208,15 +208,86 @@ static tt_str tt_time_stamp(tt_str *format, int64_t seconds, int line) {
 
 static tt_str tt_time_strftime(tt_str *format, int line) { return tt_time_stamp(format, (int64_t)time(NULL), line); }
 
-static void tt_log_write(tt_str *text, bool to_stdout, int line) {
+#ifdef TT_MODULE
+static PyObject *tt_py_running(bool process) {
+    PyObject *loaded = process ? PyDict_GetItemString(PyImport_GetModuleDict(), "multiprocessing") : NULL;
+    PyObject *module = process ? Py_XNewRef(loaded) : PyImport_ImportModule("threading");
+    PyObject *one = module ? PyObject_CallMethod(module, process ? "current_process" : "current_thread", NULL) : NULL;
+    PyObject *name = one ? PyObject_GetAttrString(one, "name") : NULL;
+    Py_XDECREF(one);
+    Py_XDECREF(module);
+    return name;
+}
+#endif
+
+static tt_str tt_log_running(bool process, int line) {
     (void)line;
-    if (to_stdout) {
-        tt_text *was = tt_capture(NULL);
-        tt_print_str(text);
-        tt_capture(was);
-        tt_out_printed();
-        return;
-    }
+    const char *text = process ? "MainProcess" : "MainThread";
+#ifdef TT_MODULE
+    tt_call kept = tt_leave_begin();
+    PyObject *name = tt_py_running(process);
+    const char *said = name ? PyUnicode_AsUTF8(name) : NULL;
+    PyErr_Clear();
+    if (said) text = said;
+    tt_str r = tt_str_new(text, (int64_t)strlen(text));
+    Py_XDECREF(name);
+    tt_leave_end(kept);
+    return r;
+#else
+    return tt_str_new(text, (int64_t)strlen(text));
+#endif
+}
+
+static void tt_log_write(tt_str *text, int line) {
+    (void)line;
     tt_out_flush();
     tt_write_error(text->ptr, (size_t)text->len);
+}
+
+static tt_printed *tt_log_streams;
+static int64_t tt_log_count;
+
+#ifndef TT_MODULE
+static void tt_log_last(void) {
+    while (tt_log_count) tt_drop_printed(&tt_log_streams[--tt_log_count]);
+}
+#endif
+
+static int64_t tt_log_stream(int line) {
+    void *out = tt_sink_now(line);
+#ifdef TT_MODULE
+    if (!out || out == Py_None) return -1;
+#else
+    tt_on_exit(tt_log_last);
+#endif
+    for (int64_t i = 0; i < tt_log_count; i++)
+        if (tt_log_streams[i].at == out) return i;
+    tt_printed *wider = realloc(tt_log_streams, (size_t)(tt_log_count + 1) * sizeof *wider);
+    if (!wider) tt_out_of_memory();
+    tt_log_streams = wider;
+    tt_log_streams[tt_log_count].at = tt_sink_held(out);
+    return tt_log_count++;
+}
+
+static void tt_log_put(tt_str *text, int64_t stream, int line) {
+    (void)line;
+    void *out = tt_log_streams[stream].at;
+#ifdef TT_MODULE
+    tt_call kept = tt_leave_begin();
+    PyObject *said = PyUnicode_FromStringAndSize(text->ptr, (Py_ssize_t)text->len);
+    PyObject *done = said ? PyObject_CallMethod(out, "write", "O", said) : NULL;
+    if (done && PyObject_HasAttrString(out, "flush")) Py_SETREF(done, PyObject_CallMethod(out, "flush", NULL));
+    Py_XDECREF(done);
+    Py_XDECREF(said);
+    tt_leave_end(kept);
+    if (!done) tt_py_pass();
+#else
+    tt_text *was = tt_capture(NULL);
+    tt_sink *around = tt_out_now;
+    tt_out_now = out;
+    tt_print_str(text);
+    tt_out_now = around;
+    tt_capture(was);
+    tt_out_printed();
+#endif
 }

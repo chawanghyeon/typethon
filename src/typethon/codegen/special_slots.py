@@ -12,8 +12,8 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
-from typethon.codegen.python_iterators import generator_steps, resting, walker_steps, within
-from typethon.codegen.python_values import to_python, value_of
+from typethon.codegen.python_iterators import generator_steps, lapsing, resting, walker_steps, within
+from typethon.codegen.python_values import running, to_python, value_of
 from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program
 from typethon.middle.special import BACKWARD, BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
@@ -85,7 +85,7 @@ def special_entry(func: Func) -> Entry:
     if name in OPERATORS:
         return Entry(plain.head, plain.bind, fail="return tt_py_unfit();")
     if name == "__exit__":
-        return Entry(plain.head, f'if (!tt_py_leaving("{func.name}", args, nargs, kw, given)) return NULL;')
+        return Entry(plain.head, f'if (!tt_py_leaving("{func.qualified}", args, nargs, kw, given)) return NULL;')
     return plain
 
 
@@ -151,7 +151,7 @@ class Slots:
         return self.uses.around(f"{cls}.{method}" for cls in classes for method in shows)
 
     def shown(self) -> None:
-        if not self.prog.classes[self.type.name].dataclass or "__repr__" in self.funcs:
+        if not self.prog.classes[self.type.name].by_fields or "__repr__" in self.funcs:
             return
         if self.holds_function():
             self.shown_by_python()
@@ -168,8 +168,13 @@ class Slots:
     def holds_function(self) -> bool:
         return any(isinstance(t, BoxFnT) for t in reached_types(self.prog.classes, self.type))
 
+    def fields_without(self, left: set[str]) -> dict[str, Type]:
+        fields = shown_fields(self.prog.classes[self.type.name])
+        return {name: t for name, t in fields.items() if name not in left}
+
     def shown_by_python(self) -> None:
-        names = ", ".join(f'"{name}"' for name in shown_fields(self.prog.classes[self.type.name]))
+        left = self.prog.classes[self.type.name].unshown
+        names = ", ".join(f'"{name}"' for name in self.fields_without(left))
         body = (
             f"static const char *const names[] = {{{names}}}; "
             f'return tt_py_shown(self, "{self.type.name}", names, {self.shown_items()});'
@@ -177,12 +182,12 @@ class Slots:
         self.slot("tp_repr", "PyObject *", "PyObject *self", body)
 
     def shown_items(self) -> str:
-        return self.field_items("items", shown_fields(self.prog.classes[self.type.name]))
+        return self.field_items("items", self.fields_without(self.prog.classes[self.type.name].unshown))
 
     def field_items(self, label: str, fields: dict[str, Type]) -> str:
         name, value = f"tt_py_{label}_{self.name}", value_of(self.type, "self")
         items = " ".join(
-            f"if (ok) {{ PyObject *v = {to_python(ft, f'&{value}.f_{field}')}; ok = v != NULL; "
+            f"if (ok) {{ PyObject *v = {running(ft, to_python(ft, f'&{value}.f_{field}'))}; ok = v != NULL; "
             f"if (ok) PyTuple_SET_ITEM(items, {k}, v); }}"
             for k, (field, ft) in enumerate(fields.items())
         )
@@ -249,7 +254,8 @@ class Slots:
     def equal(self) -> str:
         if "__eq__" in self.funcs:
             return self.asked("__eq__", "&other", 1)
-        if not self.prog.classes[self.type.name].dataclass:
+        held = self.prog.classes[self.type.name]
+        if not (held.by_fields and held.eq):
             return ""
         same = f"tt_py_same_{self.name}"
         taken, given = self.generated("__eq__")
@@ -281,16 +287,19 @@ class Slots:
 
     def hashed(self) -> None:
         cls = self.prog.classes[self.type.name]
-        if cls.dataclass and cls.frozen:
+        generated = cls.by_fields and cls.eq
+        if generated and cls.frozen:
             self.hash_of_fields()
-        elif cls.dataclass or "__eq__" in self.funcs:
+        elif generated or "__eq__" in self.funcs:
             self.table["tp_hash"] = "PyObject_HashNotImplemented"
         elif "tp_richcompare" in self.table:
             self.table["tp_hash"] = "tt_py_identity"
 
     def hash_of_fields(self) -> None:
+        fields = self.fields_without(self.prog.classes[self.type.name].uncompared)
+        items = self.field_items("hashed", fields)
         body = (
-            f"PyObject *items = {self.shown_items()}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
+            f"PyObject *items = {items}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
             "Py_XDECREF(items); return h;"
         )
         self.slot("tp_hash", "Py_hash_t ", "PyObject *self", body)
@@ -322,8 +331,8 @@ def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: st
         f"{walk} *w = ({walk} *)tt_py_alloc(tt_py_walker_{m}, sizeof *w); "
         f"if (!w) {{ {given} tt_py_release(o); return NULL; }} w->owner = (tt_py_object *)Py_NewRef(self); "
         f"{start} tt_py_rested(o); {resting(given)} return tt_py_made(&w->head); }}",
-        f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; {given} "
-        "tt_py_release(w->owner); Py_CLEAR(w->owner); }",
+        f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; {lapsing(given)} "
+        "tt_py_lapse(w->owner); Py_CLEAR(w->owner); }",
     ]
 
 

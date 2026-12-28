@@ -54,7 +54,7 @@ error[missing-annotation]: parameter `x` needs a type annotation
    |            ^
    = help: write the type its calls pass: `: int` (safe fix)
 
-error[unresolved-attribute]: list[str] has no fields
+error[unresolved-attribute]: `append` is a method of list[str], so it is called where it is written
   --> types_from_family.py:53:11
    |
 53 |     add = out.append

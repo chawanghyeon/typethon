@@ -1,0 +1,43 @@
+error[invalid-index]: `Card` has no key `page`. Did you mean `pages`?
+  --> key_edit_inside_a_text.py:10:40
+   |
+10 |     return f"{card['title']} has {card['page']} pages"
+   |                                        ^^^^^^
+   = help: use the key `pages` (unsafe fix)
+
+error[invalid-index]: `Card` has no key `titel`. Did you mean `title`?
+  --> key_edit_inside_a_text.py:14:20
+   |
+14 |     return f'{card["titel"]} is a title'
+   |                    ^^^^^^^
+   = help: use the key `title` (unsafe fix)
+
+error[invalid-index]: `Card` has no key `page`. Did you mean `pages`?
+  --> key_edit_inside_a_text.py:18:42
+   |
+18 |     return f"""{card["title"]} has {card["page"]} pages"""
+   |                                          ^^^^^^
+   = help: use the key `pages` (unsafe fix)
+
+error[invalid-index]: `Card` has no key `page`. Did you mean `pages`?
+  --> key_edit_inside_a_text.py:22:17
+   |
+22 |     return card["page"]
+   |                 ^^^^^^
+   = help: use the key `pages` (unsafe fix)
+
+error[unresolved-attribute]: dict[str, int] has no fields
+  --> key_edit_inside_a_text.py:26:15
+   |
+26 |     return f'{found.size}'
+   |               ^^^^^^^^^^
+   = help: it is a key: `found['size']` (unsafe fix)
+
+error[unresolved-attribute]: dict[str, int] has no fields
+  --> key_edit_inside_a_text.py:30:15
+   |
+30 |     return f"{found.size}"
+   |               ^^^^^^^^^^
+   = help: it is a key: `found['size']` (unsafe fix)
+
+6 errors

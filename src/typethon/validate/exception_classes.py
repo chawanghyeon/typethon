@@ -5,14 +5,15 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
+from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT, MADE_AGAIN
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import impure, is_none, named, string_literal
 from typethon.syntax.made_names import parsed
+from typethon.syntax.names import own_stores
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring, replaced_in
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 from typethon.validate.class_shape import class_bases, initializer, type_annotations
 from typethon.validate.exception_bases import StandIns, check_exception_bases, check_shown_key
 from typethon.validate.exception_dataclasses import write_exception_dataclasses
@@ -171,6 +172,22 @@ def exception_bases(tree: ast.Module, known: Iterable[str]) -> dict[str, ast.Cla
     return found
 
 
+def values_given(call: ast.Call, taken: list[str] | None) -> list[ast.expr | None]:
+    named_values = {kw.arg: kw.value for kw in call.keywords}
+    later = [] if taken is None else taken[len(call.args) :]
+    return [*call.args, *(named_values.get(name) for name in later)]
+
+
+def parameters(init: ast.FunctionDef) -> list[str]:
+    return [a.arg for a in init.args.args[1:]]
+
+
+def called_again(init: ast.FunctionDef, kept: tuple[str | None, ...]) -> bool:
+    taken, optional = parameters(init), len(init.args.defaults)
+    only_named = any(default is None for default in init.args.kw_defaults)
+    return not only_named and len(taken) - optional <= len(kept) and [*kept] == taken[: len(kept)]
+
+
 @dataclass
 class Thrown:
     bases: dict[str, str] = field(default_factory=dict)
@@ -181,6 +198,34 @@ class Thrown:
     methods: dict[str, set[str]] = field(default_factory=dict)
     overrides: dict[str, str] = field(default_factory=dict)
     kept: int = 0
+    carried: dict[str, tuple[list[str], tuple[str | None, ...]] | None] = field(default_factory=dict)
+    remade: set[str] = field(default_factory=set)
+
+    def carries(self, init: ast.FunctionDef, call: ast.Call, base: str) -> tuple[str | None, ...]:
+        taken, above = self.carried.get(base) or (None, None)
+        own = {*parameters(init)} - own_stores(init)
+        given = [a.id if isinstance(a, ast.Name) and a.id in own else None for a in values_given(call, taken)]
+        if taken is None or above is None:
+            return tuple(given)
+        held = dict(zip(taken, given, strict=False))
+        return tuple(None if name is None else held.get(name) for name in above)
+
+    def note_copies(self, node: ast.ClassDef, base: str) -> None:
+        init = initializer(node)
+        if node.lineno < 1:
+            self.carried[node.name] = None
+            return
+        if init is None:
+            self.carried |= {node.name: self.carried[base]} if base in self.carried else {}
+            self.remade |= {node.name} if base in self.remade else set()
+            return
+        calls = [n for n in own_nodes(init) if isinstance(n, ast.Call) and base_initializer(n)]
+        if not calls or init.args.vararg is not None or (base in self.carried and self.carried[base] is None):
+            self.carried[node.name] = None
+            return
+        found = [self.carries(init, call, base) for call in calls]
+        self.carried[node.name] = parameters(init), found[0]
+        self.remade |= set() if all(called_again(init, kept) for kept in found) else {node.name}
 
     def takes_text(self, init: ast.FunctionDef) -> None:
         init.args.args += [placed(ast.arg(name, text_name(init)), init) for name in ARGS_HIDDEN]
@@ -205,7 +250,7 @@ class Thrown:
         call = found[0].value if found else None
         branched = BranchedCalls(receiver, lambda call: self.told(init, call, node.name))
         if base in self.bases:
-            self.initialize_base(node, init, call, base)
+            self.initialize_base(node, init, base)
         elif isinstance(call, ast.Call):
             at = init.body.index(found[0])
             later = replaced_in(init.body[at + 1 :], branched)
@@ -216,22 +261,26 @@ class Thrown:
             init.body[:0] = stored(receiver, {name: loaded(name, init) for name in ARGS_HIDDEN}, init)
             self.texted.add(node.name)
 
-    def initialize_base(self, node: ast.ClassDef, init: ast.FunctionDef, call: ast.expr | None, base: str) -> None:
-        if not isinstance(call, ast.Call):
+    def initialize_base(self, node: ast.ClassDef, init: ast.FunctionDef, base: str) -> None:
+        calls = [n.value for n in own_nodes(init) if isinstance(n, ast.Expr) and base_initializer(n.value)]
+        if not calls:
             raise error_at(
                 init,
                 Code.INVALID_CLASS_DEFINITION,
                 f"`{node.name}.__init__` leaves the fields of `{base}` unset",
                 help_only("call `super().__init__(...)` first"),
             )
-        if base in self.bare:
-            texts = self.passed(init, call, node.name in self.keyed)
-            call.args = []
-            give(call, texts)
-        elif base in self.texted:
+        if base in self.texted and base not in self.bare:
             self.takes_text(init)
-            give(call, {name: loaded(name, call) for name in ARGS_HIDDEN})
             self.texted.add(node.name)
+        for call in calls:
+            assert isinstance(call, ast.Call)
+            if base in self.bare:
+                texts = self.passed(init, call, node.name in self.keyed)
+                call.args = []
+                give(call, texts)
+            elif base in self.texted:
+                give(call, {name: loaded(name, call) for name in ARGS_HIDDEN})
 
     def declare(self, node: ast.ClassDef, bases: list[str]) -> None:
         base, *others = bases
@@ -240,6 +289,8 @@ class Thrown:
         inherited = self.methods.get(base, set())
         self.methods[node.name] = own | inherited
         self.overrides |= {node.name: min(own & inherited)} if own & inherited else {}
+        self.note_copies(node, base)
+        vars(node)[MADE_AGAIN] = node.name in self.remade
         init = initializer(node)
         if base not in self.bases:
             node.bases = []
@@ -322,7 +373,7 @@ def lower_exception_classes(tree: ast.Module, known: Mapping[str, tuple[str, ...
     spelled, thrown = annotated_names(tree), Thrown()
     found = exception_bases(tree, known)
     write_kept_texts(found)
-    write_exception_dataclasses(found)
+    write_exception_dataclasses(found, errors)
     stand_ins = StandIns({**known, **{name: tuple(class_bases(node)) for name, node in found.items()}})
     for name, node in found.items():
         bases, written = class_bases(node), node.bases

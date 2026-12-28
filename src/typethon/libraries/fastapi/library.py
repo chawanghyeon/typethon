@@ -5,18 +5,20 @@ from itertools import pairwise
 from typethon.diagnostics.errors import Diagnostics, Fix, help_only
 from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS
-from typethon.libraries.fastapi.calls import check_of, encode
-from typethon.libraries.fastapi.collect import collect_web, made_apps, misses_app
+from typethon.libraries.fastapi.calls import check_of, encode, plain
+from typethon.libraries.fastapi.collect import collect_web
 from typethon.libraries.fastapi.dataclasses import routed_dataclasses
+from typethon.libraries.fastapi.factory import made_apps, misses_app, unfold_makers
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
-from typethon.libraries.fastapi.main import LIFESPAN, entries, web_main
+from typethon.libraries.fastapi.main import ENTRY, INNER, LIFESPAN, REQUEST, entries, web_main
 from typethon.libraries.fastapi.names import SOLVED, V
-from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
+from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_FORMS, WEB_STREAM, WEBSOCKET
 from typethon.libraries.fastapi.options import app_by_name
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
 from typethon.libraries.fastapi.security import CLASSES
+from typethon.libraries.fastapi.serving import commands, runs_in
 from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
 from typethon.libraries.filesystem.library import SOCKETS
@@ -43,16 +45,16 @@ from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules
 from typethon.syntax.imports import imports_in
 from typethon.syntax.made_names import made_name
-from typethon.syntax.walk import walk
 
 NAME, SERVED_BY = "fastapi", "uvicorn"
+STARTED = (ENTRY, INNER, LIFESPAN, REQUEST)
 NO_APP = "`uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`"
 APP_IMPORT = help_only(
     "import the app where the program starts, as `from package.app import app`, and write `uvicorn.run(app)` in the "
     'guard; a text such as `"package.app:app"` does not bring that file into the program'
 )
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
-SERVER = (*HTTP, "server/form.h", WEB, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
+SERVER = (*HTTP, "server/form.h", WEB, WEB_FORMS, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
 NEEDS = {"server/http.h": SOCKETS, "server/form.h": TREE, WEBSOCKET: DIGEST, SEND: DIGEST}
 
 
@@ -75,8 +77,7 @@ def is_app(tree: ast.Module) -> bool:
 
 
 def app_import(tree: ast.Module, errors: Diagnostics) -> Fix:
-    imports = unit_of(tree).imports
-    runs = [n for n in walk(tree) if isinstance(n, ast.Call) and imports.qualified(n.func) == "uvicorn.run"]
+    runs = [*runs_in(tree, unit_of(tree))]
     return (app_by_name(runs[0], errors.top_at(runs[0])) if len(runs) == 1 else None) or APP_IMPORT
 
 
@@ -117,8 +118,11 @@ def finish(prog: Program, expansion: Expansion) -> None:
 LIBRARY = Library(
     NAME,
     natives=NATIVES,
-    derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
-    functions={f"{PREFIX}web_encode": encode},
+    derived={
+        f"web_{kind}": Derived(emit, check_of(kind), runs=True, reaches=STARTED if kind == "serve" else ())
+        for kind, emit in EMITTERS.items()
+    },
+    functions={f"{PREFIX}web_encode": encode, f"{PREFIX}web_plain": plain},
     variants={"WebHeaders.get": (Variant("WebHeaders.$get_or", 1, "default"),)},
     calls_into=((HANDLER, made_name(f"{V}{SOLVED}")), "FastAPI"),
     writes=(
@@ -145,6 +149,8 @@ LIBRARY = Library(
         Stage(Phase.PROGRAMS, collect),
     ),
     finish=finish,
+    unfolds=unfold_makers,
     serves=is_app,
+    commands=commands,
     literal_calls=parameter_markers,
 )

@@ -15,7 +15,7 @@ static int64_t tt_bytearray_item(tt_bytes *b, int64_t i, int line) {
 }
 
 static void tt_bytearray_store(tt_bytes *b, int64_t i, int64_t v, int line) {
-    if (!tt_check_index(&i, b->len, "bytearray index out of range", line) || !tt_bytearray_byte(v, line)) return;
+    if (!tt_bytearray_byte(v, line) || !tt_check_index(&i, b->len, "bytearray index out of range", line)) return;
     if (tt_bytearray_own(b)) b->ptr[i] = (char)v;
 }
 

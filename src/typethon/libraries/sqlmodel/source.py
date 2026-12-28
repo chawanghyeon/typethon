@@ -45,7 +45,7 @@ class Session:
         self.ttw__conn.rollback()
 
     def flush(self) -> None:
-        pass
+        self.ttw__conn.ttw__settle()
 
     def close(self: inout[Self]) -> None:
         self.ttw__conn.close()
@@ -80,15 +80,16 @@ def by_key(t: Table) -> str:
     return f"{t.sql}.{t.key.sql} = ?"
 
 
-def lookup(t: Table, arg: str) -> str:
+def lookup(t: Table, arg: str, run: str = "execute") -> str:
     sql = f"SELECT {selected(t)} FROM {t.sql} WHERE {by_key(t)}"
-    return f"session.ttw__conn.execute({sql!r}, ({arg},)).fetchall()"
+    return f"session.ttw__conn.{run}({sql!r}, ({arg},)).fetchall()"
 
 
 def made_from(t: Table) -> list[str]:
     parts = [f"bool(row[{i}])" if c.kind == "bool" else f"row[{i}]" for i, c in enumerate(t.columns)]
     given = ", ".join(f"{c.name}={p}" for c, p in zip(t.columns, parts, strict=True))
-    return [f"held = {t.cls}({given})", f"held.{STORED} = True"]
+    made = f"{t.cls}.model_construct" if t.validated else t.cls
+    return [f"held = {made}({given})", f"held.{STORED} = True"]
 
 
 def insert_lines(t: Table) -> list[str]:
@@ -101,8 +102,9 @@ def insert_lines(t: Table) -> list[str]:
         sql = f"{verb} ({names}) VALUES ({marks})" if rest else f"{verb} DEFAULT VALUES"
         args = f", {values_of(rest, 'self')}" if rest else ""
         key = t.key.name
-        lines += [f"    if self.{key} is None:", f"        cur = session.ttw__conn.execute({sql!r}{args})"]
-        lines += [f"        self.{key} = cur.lastrowid", f"        self.{STORED} = True", "        return"]
+        lines += [f"    if self.{key} is None:", f"        cur = session.ttw__conn.ttw__later({sql!r}{args})"]
+        lines += [f"        self.{key} = cur.lastrowid", f"        self.{STORED} = self.{key} is not None"]
+        lines.append("        return")
     return lines
 
 
@@ -112,7 +114,7 @@ def update_lines(t: Table) -> list[str]:
         if not c.primary:
             sql = f"UPDATE {t.sql} SET {c.sql}=? WHERE {by_key(t)}"
             lines += [f"    if old[{i}] != {value_of(c, 'self')}:"]
-            lines += [f"        session.ttw__conn.execute({sql!r}, ({value_of(c, 'self')}, self.{t.key.name},))"]
+            lines += [f"        session.ttw__conn.ttw__later({sql!r}, ({value_of(c, 'self')}, self.{t.key.name},))"]
     return lines
 
 
@@ -120,14 +122,16 @@ def add_method(t: Table) -> list[str]:
     names = ", ".join(c.sql for c in t.columns)
     marks = ", ".join("?" for _ in t.columns)
     insert = f"INSERT INTO {t.sql} ({names}) VALUES ({marks})"
-    update = [f"stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "if stored:"]
+    key = f"self.{t.key.name}"
+    update = [f"stored: {row_hint(t)} = {lookup(t, key, 'ttw__later')}", "if stored:"]
     return [
         f"def ttw__sql_add(self: inout[Self], {SESSION}) -> None:",
         *insert_lines(t),
         f"    if self.{STORED}:",
         *indented([*update, "    old = stored[0]", *update_lines(t), "    return"], 2),
-        f"    session.ttw__conn.execute({insert!r}, {values_of(t.columns, 'self')})",
-        f"    self.{STORED} = True",
+        f"    cur = session.ttw__conn.ttw__later({insert!r}, {values_of(t.columns, 'self')})",
+        "    if cur.lastrowid is not None:",
+        f"        self.{STORED} = True",
     ]
 
 
@@ -147,7 +151,7 @@ def delete_method(t: Table) -> list[str]:
     sql = f"DELETE FROM {t.sql} WHERE {by_key(t)}"
     return [
         f"def ttw__sql_delete(self, {SESSION}) -> None:",
-        f"    session.ttw__conn.execute({sql!r}, (self.{t.key.name},))",
+        f"    session.ttw__conn.ttw__later({sql!r}, (self.{t.key.name},))",
     ]
 
 

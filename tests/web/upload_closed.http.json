@@ -1,0 +1,4 @@
+[
+  {"method": "POST", "path": "/closed", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--XX--\r\n"},
+  {"method": "POST", "path": "/moved", "headers": {"content-type": "multipart/form-data; boundary=XX"}, "body": "--XX\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.txt\"\r\n\r\nhello\r\n--XX\r\nContent-Disposition: form-data; name=\"files\"; filename=\"b.txt\"\r\n\r\nyou\r\n--XX--\r\n"}
+]

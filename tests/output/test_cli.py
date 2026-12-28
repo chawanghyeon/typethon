@@ -13,6 +13,7 @@ from typethon import driver
 from typethon.cli import main
 from typethon.codegen.headers import CProgram
 from typethon.diagnostics.codes import Code, explanation, summary
+from typethon.diagnostics.errors import Applicability, Diagnostic, Edit, Fix, Span, apply_fixes_to
 
 VALID = "def main() -> None:\n    print(1)\n" + GUARD
 
@@ -125,6 +126,24 @@ def test_fix_writes_the_contract_of_every_function_on_the_way_to_a_change(tmp_pa
         "def filled(stack: inout[Stack]) -> borrow[Stack]:",
     ]
     assert fixed.count("from typethon import inout\n") == fixed.count("from typing import Self\n") == 1
+
+
+@pytest.mark.parametrize(
+    "line, first, second",
+    [("code@ = 1\n", ": float", ": str"), ("def f()@: ...\n", " -> int", " -> str"), ("code: @T]\n", "inout[", "own[")],
+)
+def test_a_place_gets_one_type_in_a_round_of_fixes(line: str, first: str, second: str) -> None:
+    place = Span(1, line.index("@"), 1, line.index("@"))
+    fixes = [Fix(text, Applicability.SAFE, (Edit(place, text),)) for text in (first, second, first)]
+    found = [Diagnostic(Code.MISSING_ANNOTATION, fix.message, place, (), fix) for fix in fixes]
+    assert apply_fixes_to([line.replace("@", "")], found, unsafe=False) == ([line.replace("@", first)], 2)
+
+
+def test_a_future_import_stands_before_the_other_lines_of_its_round() -> None:
+    place, lines = Span(1, 0, 1, 0), ["from typethon import own\n", "from __future__ import annotations\n"]
+    fixes = [Fix(line, Applicability.SAFE, (Edit(place, line),)) for line in lines]
+    found = [Diagnostic(Code.MISSING_IMPORT, fix.message, place, (), fix) for fix in fixes]
+    assert apply_fixes_to(["code = 1\n"], found, unsafe=False) == ([f"{lines[1]}{lines[0]}code = 1\n"], 2)
 
 
 def test_explain_prints_the_explanation_of_a_code(capsys: pytest.CaptureFixture[str]) -> None:

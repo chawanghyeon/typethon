@@ -1,0 +1,22 @@
+error[invalid-call]: SQLModel gives `hero` its stored values back at `rollback`, and typethon keeps the changed ones
+  --> sqlmodel_read_after_rollback.py:17:20
+   |
+17 |     print(hero.id, hero.age)
+   |                    ^^^^
+   = help: write `session.refresh(hero)` after the rollback
+
+error[invalid-call]: SQLModel gives `hero` its stored values back at `rollback`, and typethon keeps the changed ones
+  --> sqlmodel_read_after_rollback.py:28:12
+   |
+28 |     return hero.name
+   |            ^^^^
+   = help: write `session.refresh(hero)` after the rollback
+
+error[invalid-call]: SQLModel gives `heroes` its stored values back at `rollback`, and typethon keeps the changed ones
+  --> sqlmodel_read_after_rollback.py:37:33
+   |
+37 |     print([hero.age for hero in heroes])
+   |                                 ^^^^^^
+   = help: query `heroes` again after the rollback
+
+3 errors

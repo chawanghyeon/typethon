@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/shapes", "json": {"name": "a", "corner": "{\"x\": 1}"}},
+  {"method": "POST", "path": "/shapes", "json": {"name": "a", "corner": "{\"x\": 10, \"label\": \"long\"}"}},
+  {"method": "POST", "path": "/shapes", "json": {"name": 5, "corner": "{\"x\": \"q\"}"}},
+  {"method": "POST", "path": "/shapes", "json": {"name": "a", "corner": "{"}},
+  {"method": "POST", "path": "/rows", "json": [{"name": "a", "corner": "{\"x\": 1}"}, {"name": "b", "corner": "{}"}]}
+]

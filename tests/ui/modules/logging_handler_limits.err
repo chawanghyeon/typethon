@@ -5,12 +5,12 @@ error[unsupported-syntax]: loggers share a handler, so no class of the program c
   |            ^^^^^^^^^^^^^^^
   = help: write a subclass of `logging.Formatter`, whose `format` receives each record
 
-error[unsupported-syntax]: typethon has one handler type, so `isinstance` cannot tell a file handler from a stream handler
+error[unsupported-syntax]: typethon has one handler type, so beside a handler class `isinstance` names only handler classes of `logging`
   --> logging_handler_limits.py:10:32
    |
-10 |     return isinstance(handler, logging.FileHandler)
-   |                                ^^^^^^^^^^^^^^^^^^^
-   = help: keep the handler in a variable of its own where it is made
+10 |     return isinstance(handler, (logging.FileHandler, str))
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test the other classes in an `isinstance` of their own
 
 error[unsupported-syntax]: a traceback is written to stderr only, and this program logs to a file, where CPython would write it too
   --> logging_handler_limits.py:19:9

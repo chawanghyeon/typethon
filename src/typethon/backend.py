@@ -12,7 +12,8 @@ from pathlib import Path
 from platform import machine
 
 from typethon import driver
-from typethon.diagnostics.errors import CompileError, render_text
+from typethon.diagnostics.errors import CompileError
+from typethon.diagnostics.printed import render_text
 from typethon.manifest import EXTENSION, Module, bundles, files_read, found, listed_paths, settings
 from typethon.metadata import Metadata, metadata
 from typethon.shipped import LISTING, listing

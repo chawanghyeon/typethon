@@ -8,17 +8,8 @@ from pathlib import Path
 
 from typethon import driver, serve
 from typethon.diagnostics.codes import Code, explanation, summary
-from typethon.diagnostics.errors import (
-    CompileError,
-    InternalError,
-    UsageError,
-    distinct,
-    json_of,
-    render_json,
-    render_text,
-    sources_of,
-    text_of,
-)
+from typethon.diagnostics.errors import CompileError, InternalError, UsageError
+from typethon.diagnostics.printed import distinct, json_of, render_json, render_text, sources_of, text_of
 from typethon.fixing import fix_targets, left_alone
 from typethon.resolve.project import script
 from typethon.targets import file_target, folder_targets, text_in
@@ -165,6 +156,9 @@ def serve_file(args: argparse.Namespace, source: str) -> int:
     origin = script(args.file)
     if not driver.serves(source, origin):
         raise UsageError(f"'{args.file}' has no module-level `app = FastAPI(...)` for `typethon serve` to run")
+    if driver.commands(source, origin):
+        built = f"build it with `typethon build {args.file}` and start the result with its own arguments"
+        raise UsageError(f"the guard of '{args.file}' does more than start the server: {built}")
     options = ["--host", args.host, "--port", str(args.port), *(["--no-access-log"] if args.no_access_log else [])]
     if args.timeout_graceful_shutdown is not None:
         options.append(f"--timeout-graceful-shutdown={args.timeout_graceful_shutdown}")

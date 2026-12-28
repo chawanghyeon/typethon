@@ -69,6 +69,12 @@ def reading_use(source: ast.expr, t: Type) -> Mode:
     return Mode.INOUT if isinstance(source, ast.Name) else Mode.OWN
 
 
+def in_a_list(source: ast.expr, t: Type) -> Fix:
+    text = f"list({source_text(source)})"
+    how = Applicability.SAFE if isinstance(t, DictT | SetT) else Applicability.UNSAFE
+    return Fix(f"write `{text}`, whose items are unpacked", how, (replaced(source, text),))
+
+
 def unlisted(e: ast.Call, message: str) -> CompileError:
     text = f"list({source_text(e)})"
     advice = Fix(f"write `{text}` to hold the items in a list", Applicability.UNSAFE, (replaced(e, text),))

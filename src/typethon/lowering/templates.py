@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.format_spec import given_field
+from typethon.middle.format_spec import given_after_sizes, given_field
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import keyword_values, sole_argument, starred
 from typethon.syntax.expressions import int_literal, string_literal
@@ -14,11 +14,10 @@ from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import Transformer, copied
 
 FIELD_PATH = re.compile(r"\.([^.\[]+)|\[([^\]]+)\]")
-PRINTF = re.compile(
-    r"%(?:\((?P<key>[^)]*)\))?(?P<flags>[-+ #0]*)(?P<width>\*|\d+)?(?:\.(?P<prec>\*|\d*))?[hlL]?(?P<type>.?)",
-    re.DOTALL,
-)
+PRINTF = re.compile(r"(?P<flags>[-+ #0]*)(?P<width>\*|[0-9]+)?(?:\.(?P<prec>\*|[0-9]*))?[hlL]?(?P<type>.?)", re.DOTALL)
 PRINTF_TYPES = "diouxXeEfFgGcrsa%"
+BY_VALUE = {"a", "c"}
+UNREAD_VALUES = "not all arguments converted during string formatting"
 ORDER_HELP = "store each argument in a variable first, or write an f-string"
 Field = Callable[[str, str, str | None], ast.FormattedValue]
 
@@ -30,6 +29,20 @@ class Printed:
     prec: ast.expr | str | None
     kind: str
     value: ast.expr
+
+
+@dataclass(frozen=True)
+class Percent:
+    start: int
+    end: int
+    key: str | None
+    flags: str
+    width: str
+    prec: str | None
+    kind: str
+
+    def stars(self) -> int:
+        return [self.width, self.prec].count("*")
 
 
 def piece(text: str, node: ast.AST) -> ast.Constant:
@@ -62,7 +75,7 @@ def field_path(value: ast.expr, path: str, node: ast.AST) -> ast.expr:
         if attr:
             value = ast.Attribute(value, attr, ast.Load())
         else:
-            value = ast.Subscript(value, ast.Constant(int(key) if key.isdigit() else key), ast.Load())
+            value = ast.Subscript(value, ast.Constant(int(key) if key.isdecimal() else key), ast.Load())
         value = placed(value, node)
     return value
 
@@ -97,7 +110,7 @@ def conversion_of(node: ast.Call, conversion: str | None) -> int:
 
 def field_head(name: str) -> tuple[str, bool]:
     first = re.split(r"[.\[]", name, maxsplit=1)[0]
-    return first, first == "" or first.isdigit()
+    return first, first == "" or first.isdecimal()
 
 
 def read_in_order(node: ast.expr, read: list[ast.expr], given: list[ast.expr]) -> None:
@@ -225,7 +238,7 @@ def width_parts(field: Printed, middle: str, node: ast.AST) -> list[ast.expr]:
 
 def printed(field: Printed, node: ast.AST) -> ast.FormattedValue:
     flags, kind = field.flags, field.kind
-    if kind in "ca":
+    if kind in BY_VALUE:
         raise error_at(node, Code.INVALID_FORMAT, f"`%{kind}` is not supported; write an f-string")
     if kind in "diuoxX" and field.prec is not None:
         raise error_at(node, Code.INVALID_FORMAT, f"`%{kind}` takes no precision here; write an f-string")
@@ -248,17 +261,17 @@ def star_size(node: ast.AST, size: ast.expr) -> tuple[ast.expr | str, bool]:
     return size, False
 
 
-def written_field(m: re.Match[str], node: ast.AST, values: Iterator[ast.expr]) -> Printed:
-    flags: str = m["flags"]
-    width: ast.expr | str = m["width"] or ""
-    prec: ast.expr | str | None = m["prec"]
+def written_field(m: Percent, node: ast.AST, values: Iterator[ast.expr]) -> Printed:
+    flags = m.flags
+    width: ast.expr | str = m.width
+    prec: ast.expr | str | None = m.prec
     if width == "*":
         width, negative = star_size(node, next(values))
         flags += "-" if negative else ""
     if prec == "*":
         prec, negative = star_size(node, next(values))
         prec = "0" if negative else prec
-    return Printed(flags, width, prec, m["type"], next(values))
+    return Printed(flags, width, prec, m.kind, next(values))
 
 
 def keyed_values(node: ast.BinOp, keys: list[str | None]) -> list[ast.expr]:
@@ -299,39 +312,74 @@ def printf_values(node: ast.BinOp, count: int, lone: set[ast.expr]) -> list[ast.
     if len(values) < count:
         raise error_at(node, Code.INVALID_FORMAT, "not enough arguments for format string")
     if len(values) > count:
-        raise error_at(node, Code.INVALID_FORMAT, "not all arguments converted during string formatting")
+        raise error_at(node, Code.INVALID_FORMAT, UNREAD_VALUES)
     return values
 
 
-def printf_match(m: re.Match[str], node: ast.AST) -> re.Match[str]:
-    if m["type"] == "":
+def key_end(text: str, at: int, node: ast.AST) -> int:
+    depth = 1
+    for i in range(at, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if depth == 0:
+            return i
+    raise error_at(node, Code.INVALID_FORMAT, "incomplete format key")
+
+
+def percent_at(text: str, start: int, node: ast.AST) -> Percent:
+    keyed = text.startswith("(", start + 1)
+    closed = key_end(text, start + 2, node) if keyed else start
+    m = PRINTF.match(text, closed + 1)
+    assert m is not None
+    key = text[start + 2 : closed] if keyed else None
+    return Percent(start, m.end(), key, m["flags"], m["width"] or "", m["prec"], m["type"])
+
+
+def percent_fields(text: str, node: ast.AST) -> Iterator[Percent]:
+    start = text.find("%")
+    while start >= 0:
+        field = percent_at(text, start, node)
+        yield known_percent(field, node)
+        start = text.find("%", field.end)
+
+
+def known_percent(m: Percent, node: ast.AST) -> Percent:
+    if m.kind == "":
         raise error_at(node, Code.INVALID_FORMAT, "incomplete format")
-    if m["type"] not in PRINTF_TYPES or (m["type"] == "%" and m[0] != "%%"):
-        code = ord(m["type"])
-        message = f"unsupported format character '{m['type']}' (0x{code:x}) at index {m.end() - 1}"
+    if m.kind not in PRINTF_TYPES or (m.kind == "%" and m.end - m.start != 2):
+        seen = m.kind if m.kind.isascii() and m.kind.isprintable() else "?"
+        message = f"unsupported format character '{seen}' (0x{ord(m.kind):x}) at index {m.end - 1}"
         raise error_at(node, Code.INVALID_FORMAT, message)
-    if m["key"] is not None and "*" in (m["width"], m["prec"]):
+    if m.key is not None and m.stars():
         raise error_at(node, Code.INVALID_FORMAT, "a `%(name)s` field takes no `*`; write an f-string")
     return m
 
 
+def built_first(right: ast.expr, fields: list[Percent]) -> bool:
+    plain = all(m.kind in "sr" and not m.stars() for m in fields)
+    return isinstance(right, ast.Dict) or (isinstance(right, ast.Tuple) and not plain)
+
+
+def reads_values(text: str) -> bool:
+    return "%" in text.replace("%%", "")
+
+
 def printf(node: ast.BinOp, text: str, lone: set[ast.expr], numbers: set[ast.FormattedValue]) -> ast.JoinedStr:
-    found = [printf_match(m, node) for m in PRINTF.finditer(text)]
-    fields = [m for m in found if m["type"] != "%"]
-    if any(m["key"] is not None for m in fields):
-        values = keyed_values(node, [m["key"] for m in fields])
+    found = list(percent_fields(text, node))
+    fields = [m for m in found if m.kind != "%"]
+    if any(m.key is not None for m in fields):
+        values = keyed_values(node, [m.key for m in fields])
     else:
-        values = printf_values(node, sum(1 + [m["width"], m["prec"]].count("*") for m in fields), lone)
+        values = printf_values(node, sum(1 + m.stars() for m in fields), lone)
     source = iter(values)
     made = [printed(written_field(m, node, source), node) for m in fields]
-    numbers.update(v for v, m in zip(made, fields, strict=True) if m["type"] in "diu")
-    built_first = isinstance(node.right, ast.Tuple | ast.Dict) and any(m["type"] not in "sr" for m in fields)
-    given = iter([given_field(v, 0) for v in made] if built_first else made)
+    numbers.update(v for v, m in zip(made, fields, strict=True) if m.kind in "diu")
+    first = built_first(node.right, fields)
+    given = iter([given_after_sizes(v) for v in made] if first else made)
     parts: list[ast.expr] = []
     at = 0
     for m in found:
-        parts += [piece(text[at : m.start()], node), piece("%", node) if m["type"] == "%" else next(given)]
-        at = m.end()
+        parts += [piece(text[at : m.start], node), piece("%", node) if m.kind == "%" else next(given)]
+        at = m.end
     return joined([*parts, piece(text[at:], node)], node)
 
 
@@ -352,6 +400,8 @@ class TemplateRewriter(Transformer):
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         self.generic_visit(node)
-        if isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
-            return printf(node, node.left.value, self.lone, self.truncated)
-        return node
+        text = string_literal(node.left) if isinstance(node.op, ast.Mod) else None
+        if text is None or not (reads_values(text) or isinstance(node.right, ast.Tuple)):
+            return node
+        by_value = any(m.kind in BY_VALUE for m in percent_fields(text, node))
+        return node if by_value else printf(node, text, self.lone, self.truncated)

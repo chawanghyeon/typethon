@@ -1,0 +1,36 @@
+error[missing-annotation]: field `self.text` needs a type annotation
+ --> argument_after_the_last_one.py:3:9
+  |
+3 |         self.text = text
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, Note]]
+ --> argument_after_the_last_one.py:8:23
+  |
+8 |     for name, note in sorted([(name, note) for name, note in notes.items()]):
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, Note]]
+  --> argument_after_the_last_one.py:14:33
+   |
+14 |     return [name for name, _ in sorted((notes.items()))]
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, Note]]
+  --> argument_after_the_last_one.py:18:13
+   |
+18 |     pairs = sorted(
+   |             ^^^^^^^
+   = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> argument_after_the_last_one.py:26:12
+   |
+26 |     return sum((prices))
+   |            ^^^^^^^^^^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+5 errors

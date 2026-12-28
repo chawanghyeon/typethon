@@ -3,20 +3,20 @@ error[invalid-assignment]: Path is not a str in CPython
    |
 11 |     print(f(p))
    |             ^
-   = help: write `str(p)` (safe fix)
+   = help: write `str(p)` (unsafe fix)
 
 error[invalid-assignment]: Path is not a str in CPython
   --> path_given_as_text.py:12:14
    |
 12 |     s: str = p
    |              ^
-   = help: write `str(p)` (safe fix)
+   = help: write `str(p)` (unsafe fix)
 
 error[invalid-assignment]: Path is not a str in CPython
   --> path_given_as_text.py:14:22
    |
 14 |     xs: list[str] = [p]
    |                      ^
-   = help: write `str(p)` (safe fix)
+   = help: write `str(p)` (unsafe fix)
 
 3 errors

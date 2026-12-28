@@ -1,0 +1,8 @@
+error[invalid-argument-type]: whether this Shape is a dataclass takes more than one test, and each would work it out again
+  --> is_dataclass_of_a_call.py:24:24
+   |
+24 |     print(is_dataclass(made(1)), Strip(2).length)
+   |                        ^^^^^^^
+   = help: keep the value in a variable first
+
+1 error

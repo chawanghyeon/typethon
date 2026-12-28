@@ -6,7 +6,8 @@ REQUEST = ClassT("WebRequest")
 STREAM = CoroT("$future_stream", NONE, native="Astream")
 INNER = CoroT("$future_inner", NONE, native="Astream", framed=True)
 SOCKET = CoroT("$future_ws", NONE, native="Awebsocket")
-WEB, WEBSOCKET, WEB_STREAM = "server/web.h", "server/websocket.h", "server/webstream.h"
+WEB, WEB_FORMS, WEBSOCKET = "server/web.h", "server/web_forms.h", "server/websocket.h"
+WEB_STREAM = "server/webstream.h"
 EVENTS, SEND = "server/sse.h", "server/send.h"
 SIGNATURES: dict[str, Signatures] = {
     WEB: {
@@ -19,7 +20,6 @@ SIGNATURES: dict[str, Signatures] = {
         "refused": ((REQUEST,), STR),
         "count": ((REQUEST,), INT),
         "errors": ((REQUEST,), STR),
-        "body_json": ((REQUEST,), STR),
         "invalid": ((REQUEST,), NONE),
         "http_response": ((REQUEST, AS_INT, STR, STR), NONE),
         "server_error": ((REQUEST, EXCEPTION), NONE),
@@ -37,6 +37,9 @@ SIGNATURES: dict[str, Signatures] = {
         "reply_status": ((REQUEST,), INT),
         "reply_body": ((REQUEST,), BYTES),
         "reply_clear": ((REQUEST,), NONE),
+    },
+    WEB_FORMS: {
+        "body_json": ((REQUEST, BOOL), STR),
     },
     WEBSOCKET: {
         "ws_open": ((REQUEST,), INT),
@@ -57,6 +60,7 @@ SIGNATURES: dict[str, Signatures] = {
         "ws_ctx": ((INT,), INT),
         "ws_is": ((REQUEST,), BOOL),
         "ws_refuse": ((REQUEST, STR), NONE),
+        "ws_reply": ((REQUEST,), BOOL),
         "ws_fail": ((REQUEST, EXCEPTION), NONE),
     },
     WEB_STREAM: {

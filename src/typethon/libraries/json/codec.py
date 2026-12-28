@@ -1,7 +1,7 @@
 import ast
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from typethon.codegen.c_definitions import prototype
 from typethon.codegen.c_names import c_function, c_name, ctype, mangle
@@ -28,9 +28,10 @@ from typethon.libraries.json.names import (
     codec,
     define,
     dropped,
-    expected_text,
+    expected,
     label,
     lent_name,
+    none_fits,
     put,
     read_head,
     reader,
@@ -348,7 +349,7 @@ class Codec:
         return f"{FILTERS_HELD} if (tt_dump_step({EACH_ITEM})) {{ {items} }} {FILTERS_BACK}"
 
     def defs_literal(self, t: LitT) -> list[str]:
-        fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'
+        fail = expected("literal_error", t.values)
         if t.name == "int":
             tests = " || ".join(f"v == {constant(v)}" for v in t.values)
             found = (
@@ -469,10 +470,10 @@ class Codec:
         blocks = " ".join(self.element_block(i, element) for i, element in enumerate(parts))
         cleanup = released([(element, f"&r.f{i}") for i, element in enumerate(parts)])
         read = (
-            f"{list_guard('TT_ET_TUPLE')} tt_v_floor(e, TT_LAX); {ctype(t)} r = {{0}}; bool ok = true, "
-            f"got[{max(n, 1)}] = {{false}}; "
-            f"{blocks} if (node->len > {n}) {{ tt_fail_tuple_long(e, loc, node, {n}, node->len); ok = false; }} "
-            f"if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
+            f"{list_guard('TT_ET_TUPLE')} "
+            f"if (node->len > {n}) return tt_fail_tuple_long(e, loc, node, {n}, node->len); "
+            f"tt_v_floor(e, TT_LAX); {ctype(t)} r = {{0}}; bool ok = true, got[{max(n, 1)}] = {{false}}; "
+            f"{blocks} if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
         )
         items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(parts))
         return codec(t, read, f"{LIST_OPEN} {self.each_item(items)} {LIST_CLOSE}")
@@ -484,7 +485,7 @@ class Codec:
         choice = member_choice(i, ct)
         return (
             "{ tt_errors t = {0}; t.json_mode = e->json_mode; t.held = e->held; t.objects = e->objects; "
-            f"tt_loc at = {{loc, {c_string(label(member))[0]}, 0}}; "
+            f"tt_loc at = {{loc, {c_string(label(member, self.enums))[0]}, 0}}; "
             f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
             f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
             f"tt_errors_drop(&t); tt_errors_drop(&fail); return true; }} "
@@ -500,7 +501,7 @@ class Codec:
             f"{past_int(t)}int best = -1, rank = 0; int64_t fields = 0; {ctype(t)} result = {{0}}; "
             f"tt_errors fail = {{0}}; fail.json_mode = e->json_mode; {blocks} "
             "if (best >= 0) { *out = result; tt_v_floor(e, rank); if (fields) e->fields = tt_v_fields(e, fields - 1); "
-            "tt_errors_drop(&fail); return true; } tt_errors_merge(e, &fail); return false;"
+            f"tt_errors_drop(&fail); return true; }} {none_fits(t)}"
         )
         chosen = variants(t, lambda member, name: f"{writer(member)}(out, &v->{name});", "v->tag")
         return codec(t, read, chosen)
@@ -510,7 +511,7 @@ class Codec:
         if enum.data:
             raise self.fail(f"`{t.name}` has tuple, float or `__init__` values, which JSON does not read as one number")
         kind = "literal_error" if t.name in self.literals else "enum"
-        fail = f'return tt_fail_expected(e, "{kind}", loc, node, {c_string(expected_text(enum.values))[0]});'
+        fail = expected(kind, enum.written_values())
         if isinstance(enum.values[0], int):
             return self.int_enum(t, enum, fail)
         return self.str_enum(t, enum, fail)
@@ -737,13 +738,19 @@ class Codec:
     def defs_open(self, t: DynT) -> list[str]:
         base = ClassT(t.name)
         model, m, ct = self.model(base), c_name(t.name), ctype(base)
-        names = [(f.name, ctype(f.type)) for f in model.fields]
+        names = [(f.name, ctype(f.type)) for f in [*model.fields, *model.privates]]
         names += [(word, "int64_t") for word in flag_words(SET_FIELD, len(model.fields)) if model.tracked]
         names += [(EXTRA_FIELD, ctype(EXTRAS))] * (model.extra == "allow")
         held = ", ".join(f".f_{name} = *({of} *)((char *)v->data + v->vt->o_{name})" for name, of in names)
         read = f"{ct} r; if (!{reader(base)}(node, &r, e, loc)) return false; *out = tt_box_{m}_as_{m}(r); return true;"
-        shown = f"{ct} held = {{{held}}}; {writer(base)}(out, &held);"
-        return codec(t, read, shown)
+        shown = f"{ct} held = {{{held}}};"
+        if not model.computed or model.serializer is not None:
+            return codec(t, read, f"{shown} {writer(base)}(out, &held);")
+        own = [(c, f"o->vt->m_{c.name}", self.computed[model.name, c.name]) for c in model.computed]
+        computed = [replace(c, call=f"({slot} ? {slot}(o->data) : {of_base}(v))") for c, slot, of_base in own]
+        name, text = f"tt_json_open_{mangle(base)}", self.model_text(replace(model, computed=computed), None)
+        whole = f"static void {name}(tt_text *out, {ct} *v, {ctype(t)} *o) {{ {text} }}"
+        return [whole, *codec(t, read, f"{shown} {name}(out, &held, v);")]
 
     def field_write(self, model: Model, f: ModelField | ComputedField, comma: str) -> str:
         alias, name = (put(f"{json.dumps(k, ensure_ascii=False)}:") for k in (f.shown_key, f.name))
@@ -751,7 +758,7 @@ class Codec:
         if isinstance(f, ComputedField):
             text, none = f"{comma} {key} {writer(f.type)}(out, &got);", none_test(f.type, "got")
             text = text if none is None else f"if (!((tt_dump_flags & TT_DUMP_PRESENT) && {none})) {{ {text} }}"
-            value = asked(f.type, f"{self.computed[model.name, f.name]}(v)")
+            value = asked(f.type, f.call or f"{self.computed[model.name, f.name]}(v)")
             text = f"{{ {value} {text} {dropped(f.type, '&got')} }}"
         else:
             text = f"{comma} {key} {self.field_value(model, f)}"
@@ -781,7 +788,7 @@ class Codec:
         if model.tracked:
             word, bit = flag_of(SET_FIELD, model.fields.index(f))
             tests.append(f"((tt_dump_flags & TT_DUMP_GIVEN) && !(v->f_{word} & INT64_C({bit})))")
-        if self.drops_defaults and not f.required and f.serializer is None:
+        if self.drops_defaults and not f.required and (f.serializer is None or f.serializer.inner):
             tests.append(f"((tt_dump_flags & TT_DUMP_CHANGED) && {self.same_as_default(model, f)}(v))")
         return tests
 
@@ -926,7 +933,7 @@ class Codec:
         keys = self.tag_keys(t, key)
         gets = [f"tag = tt_json_get(node, {', '.join(map(str, c_string(k)))});" for k in keys]
         quoted = c_string(" | ".join(f"'{k}'" for k in keys))[0]
-        expected = c_string(", ".join(f"'{name}'" for _, names in tags for name in names))[0]
+        expected = c_string(", ".join(repr(name) for _, names in tags for name in names))[0]
         branches = " ".join(self.tagged_branch(t, i, name) for i, names in tags for name in names)
         return (
             f"{whole}if (node->kind != TT_JSON_OBJECT) "
@@ -982,8 +989,7 @@ class Codec:
 
 
 def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[Part]:
-    options = options or Options()
-    codec = Codec(models, options)
+    codec = Codec(models, options := options or Options())
     for t in types:
         codec.add(t)
     for t, c in options.constrained:

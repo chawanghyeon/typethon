@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.params import DEPENDS, Function, Unit, unit_of
 from typethon.libraries.fastapi.routes import ROUTE_METHODS
-from typethon.libraries.pydantic.imports import MODEL_IMPORT, as_model, is_maker
+from typethon.libraries.pydantic.imports import MODEL_IMPORT, as_model, is_maker, with_one_root
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import dotted_name
@@ -146,4 +146,5 @@ def routed_dataclasses(tree: ast.Module, errors: Diagnostics) -> None:
             as_model(node, name, KIND)
             converted += 1
     if converted:
+        with_one_root(tree)
         import_models(tree, unit)

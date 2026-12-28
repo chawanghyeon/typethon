@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `factory=True` has uvicorn import the file again and call the function, which a compiled server cannot
+  --> run_factory.py:19:51
+   |
+19 |     uvicorn.run("run_factory:create_app", factory=True)
+   |                                                   ^^^^
+   = help: write `app = create_app()` with your function at the top level, and `uvicorn.run(app)`
+
+1 error

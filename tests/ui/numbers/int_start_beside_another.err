@@ -1,0 +1,15 @@
+error[invalid-assignment]: this would change the type from int to float
+  --> int_start_beside_another.py:11:9
+   |
+11 |         self.total += v
+   |         ^^^^^^^^^^^^^^^
+   = help: start it as a float: `0.0` (unsafe fix)
+
+error[invalid-assignment]: this would change the type from int to float
+  --> int_start_beside_another.py:22:9
+   |
+22 |         total += x
+   |         ^^^^^^^^^^
+   = help: start it as a float: `total, count = 0.0, 0` (unsafe fix)
+
+2 errors

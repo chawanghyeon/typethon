@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot change `items` while `first` borrows it
+  --> borrow_read_after_call_raises.py:29:9
+   |
+29 |         items.clear()
+   |         ^^^^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: cannot change `items` while `first` borrows it
+  --> borrow_read_after_call_raises.py:39:9
+   |
+39 |         items.clear()
+   |         ^^^^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+2 errors

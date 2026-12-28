@@ -89,7 +89,7 @@ class Unfolding(Transformer):
         self.members = members
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if node.id not in self.members or not isinstance(node.ctx, ast.Load):
+        if node.id not in self.members or not isinstance(node.ctx, ast.Load) or names_module(node):
             return node
         member = self.members[node.id]
         owner = module_named(self.module, node)

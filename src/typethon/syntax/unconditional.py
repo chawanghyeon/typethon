@@ -1,6 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import source_lines
+from typethon.diagnostics.private_names import written_tree
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.call_effects import Effects
 from typethon.syntax.calls import steps_of
@@ -18,12 +19,14 @@ from typethon.syntax.rebinding import (
     start,
     statement_at,
     taken_names,
+    whole_text,
 )
 from typethon.syntax.scopes import Comprehension, binder_name
-from typethon.syntax.statements import assigned_targets
+from typethon.syntax.statements import assigned_name, assigned_targets
 from typethon.syntax.walk import children, walk
 
 STATEMENTS = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return, ast.If, ast.For, ast.Raise, ast.With)
+RAISED_BY_NONE = ("AttributeError", "TypeError", "AssertionError")
 Placed = tuple[ast.stmt, str]
 
 
@@ -97,10 +100,24 @@ def is_asserted(tree: ast.Module, e: ast.expr, line: str) -> bool:
     return isinstance(above, ast.Assert) and tree_text(above) == line
 
 
+def catching(step: Step) -> list[ast.expr]:
+    held = step.parent
+    if isinstance(held, ast.With | ast.AsyncWith):
+        return [item.context_expr for item in held.items]
+    if not isinstance(held, ast.Try | ast.TryStar) or step.block is not held.body:
+        return []
+    return [handler.type for handler in held.handlers if handler.type is not None]
+
+
+def none_is_caught(tree: ast.Module, e: ast.expr) -> bool:
+    found = [part for step in function_path(tree, start(e)) for part in catching(step)]
+    return any(isinstance(n, ast.Name) and n.id in RAISED_BY_NONE for part in found for n in walk(part))
+
+
 def asserted_before(source: str, e: ast.expr) -> Placed | None:
     found = held_before(source, e) if dotted_name(e) is not None else None
-    tree, line = ast.parse(source), f"assert {tree_text(e)} is not None"
-    if found is None or is_asserted(tree, e, line) or changed_first(tree, e):
+    tree, line = written_tree(source), f"assert {tree_text(e)} is not None"
+    if found is None or is_asserted(tree, e, line) or changed_first(tree, e) or none_is_caught(tree, e):
         return None
     return found[0], f"{found[1]}{line}\n"
 
@@ -110,15 +127,33 @@ def is_stored(held: ast.stmt, e: ast.expr) -> bool:
     return any(isinstance(n, ast.expr) and (start(n), end(n)) == (start(e), end(e)) for n in kept)
 
 
-def named_before(source: str, e: ast.expr) -> tuple[ast.stmt, str, str] | None:
+def kept_before(source: str, e: ast.expr, base: str) -> tuple[ast.stmt, str, str] | None:
     found = held_before(source, e) if isinstance(e, ast.Call | ast.Subscript | ast.Attribute) else None
     if found is None or is_stored(found[0], e) or steps_before(found[0], e):
         return None
-    tree, (held, indent) = ast.parse(source), found
+    tree, (held, indent) = written_tree(source), found
+    if none_is_caught(tree, e):
+        return None
     path = function_path(tree, start(e))
-    name = untaken("found", taken_names(tree, path[0].parent if path else tree))
-    given = f"{indent}{name} = {ast.get_source_segment(source, e)}\n"
-    return held, name, f"{given}{indent}assert {name} is not None\n"
+    name = untaken(base, taken_names(tree, path[0].parent if path else tree))
+    return held, name, f"{indent}{name} = {whole_text(source, e)}\n"
+
+
+def named_before(source: str, e: ast.expr) -> tuple[ast.stmt, str, str] | None:
+    found = kept_before(source, e, "found")
+    if found is None:
+        return None
+    held, name, line = found
+    indent = line.removesuffix(line.lstrip())
+    return held, name, f"{line}{indent}assert {name} is not None\n"
+
+
+def owner_before(source: str, e: ast.expr, owner: ast.expr) -> tuple[ast.stmt, str, str] | None:
+    found = kept_before(source, owner, "whole")
+    held = None if found is None else found[0]
+    if not isinstance(held, ast.Assign | ast.AnnAssign) or held.value is None or assigned_name(held) is None:
+        return None
+    return found if (start(held.value), end(held.value)) == (start(e), end(e)) else None
 
 
 def assigned_plainly(function: ast.AST, name: str, place: Position) -> bool:
@@ -135,7 +170,7 @@ def first_mention(path: list[Step], name: str) -> ast.stmt | None:
 
 
 def started_as_none(source: str, place: Position, name: str) -> tuple[Placed, Placed] | None:
-    path = function_path(ast.parse(source), place)
+    path = function_path(written_tree(source), place)
     first = first_mention(path, name) if path else None
     if first is None or not assigned_plainly(path[0].parent, name, place):
         return None

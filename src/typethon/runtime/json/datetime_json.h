@@ -1,5 +1,6 @@
 #define TT_DT_EXTRA "unexpected extra characters at the end of the input"
 #define TT_DT_SHORT "input is too short"
+#define TT_DT_MINUTES 6
 #define TT_DT_NOT_DAYS "\"day\" identifier in duration not correctly formatted"
 
 static void tt_dt_put_json(tt_text *out, const char *b, int k) {
@@ -10,7 +11,12 @@ static void tt_dt_put_json(tt_text *out, const char *b, int k) {
 
 static int tt_dt_zone_json(char *b, size_t n, int64_t aware, int64_t off) {
     if (!aware) return 0;
-    return off == 0 && !tt_json_jsonable() ? snprintf(b, n, "Z") : tt_dt_off_text(b, off, ":");
+    if (!tt_json_jsonable()) off = (off + (off < 0 ? -TT_DT_US_SEC : TT_DT_US_SEC) / 2) / TT_DT_US_SEC * TT_DT_US_SEC;
+    if (off == 0 && !tt_json_jsonable()) return snprintf(b, n, "Z");
+    int k = tt_dt_off_text(b, off, ":");
+    if (tt_json_jsonable() || k <= TT_DT_MINUTES) return k;
+    b[TT_DT_MINUTES] = '\0';
+    return TT_DT_MINUTES;
 }
 
 static int tt_dt_json_time(char *b, size_t n, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t aware, int64_t off) {
@@ -105,7 +111,9 @@ static const char *tt_dt_sp_zone(const char *s, int64_t n, int64_t at, tt_dt_par
         r->off = 0;
         return tt_dt_ends(pos, n);
     }
-    if (s[at] != '+' && s[at] != '-') return "invalid timezone sign";
+    bool dash = n - at >= 3 && memcmp(s + at, "\xe2\x88\x92", 3) == 0, minus = dash || s[at] == '-';
+    if (!minus && s[at] != '+') return "invalid timezone sign";
+    if (dash) pos = at + 3;
     const char *why = tt_dt_sp_num(s, n, pos, 2, &hh, "invalid timezone hour");
     if (why) return why;
     pos += 2;
@@ -116,7 +124,7 @@ static const char *tt_dt_sp_zone(const char *s, int64_t n, int64_t at, tt_dt_par
     if (mm > 59) return "timezone minute value is outside expected range of 0-59";
     if (hh > 23) return "timezone offset must be less than 24 hours";
     r->aware = 1;
-    r->off = (hh * 3600 + mm * 60) * TT_DT_US_SEC * (s[at] == '-' ? -1 : 1);
+    r->off = (hh * 3600 + mm * 60) * TT_DT_US_SEC * (minus ? -1 : 1);
     return tt_dt_ends(pos, n);
 }
 
@@ -148,7 +156,7 @@ static const char *tt_dt_sp_clock_at(const char *s, int64_t n, int64_t at, tt_dt
 static const char *tt_dt_sp_time(const char *s, int64_t n, tt_dt_parts *r) { return tt_dt_sp_clock_at(s, n, 0, r); }
 
 static bool tt_dt_sp_number(const char *s, int64_t n, double *out) {
-    int64_t i = n > 0 && s[0] == '-';
+    int64_t i = n > 0 && (s[0] == '-' || s[0] == '+');
     int64_t digits = 0;
     for (; i < n && s[i] >= '0' && s[i] <= '9'; i++) digits++;
     if (i < n && s[i] == '.') {
@@ -158,7 +166,7 @@ static bool tt_dt_sp_number(const char *s, int64_t n, double *out) {
     char b[64];
     memcpy(b, s, (size_t)n);
     b[n] = '\0';
-    *out = strtod(b, NULL);
+    *out = tt_text_float(b);
     return true;
 }
 
@@ -221,6 +229,20 @@ static int64_t tt_dt_unit(char unit, bool time) {
     return days * TT_DT_US_DAY;
 }
 
+static double tt_dt_share(const char *s, int64_t n, int64_t *pos) {
+    double part = 0, tens = 1;
+    for (++*pos; *pos < n && tt_isdigit((unsigned char)s[*pos]); ++*pos) {
+        part = part * 10 + (s[*pos] - '0');
+        tens *= 10;
+    }
+    return isfinite(tens) ? part / tens : 0;
+}
+
+static tt_dt_wide tt_dt_scaled(double share, int64_t scale) {
+    double secs = share * (double)(scale / TT_DT_US_SEC), full = trunc(secs);
+    return (tt_dt_wide)full * TT_DT_US_SEC + (tt_dt_wide)round((secs - full) * 1e6);
+}
+
 static const char *tt_dt_sp_period(const char *s, int64_t n, int64_t pos, tt_dt_wide *total) {
     bool time = false, dotted = false;
     for (; pos < n; pos++) {
@@ -229,15 +251,16 @@ static const char *tt_dt_sp_period(const char *s, int64_t n, int64_t pos, tt_dt_
             time = true;
             continue;
         }
-        int64_t whole, part = 0;
+        int64_t whole;
+        double share = 0;
         const char *why = tt_dt_sp_count(s, n, &pos, &whole);
         if (why) return why;
         if (dotted) return "quantity fraction invalid in duration";
         dotted = pos < n && (s[pos] == '.' || s[pos] == ',');
-        if (dotted) tt_dt_fraction(s, n, &pos, &part);
+        if (dotted) share = tt_dt_share(s, n, &pos);
         int64_t scale = pos < n ? tt_dt_unit(s[pos], time) : 0;
         if (scale == 0) return time ? "quantity invalid in time part of duration" : "quantity invalid in date part of duration";
-        *total += (tt_dt_wide)whole * scale + (tt_dt_wide)part * scale / 1000000;
+        *total += (tt_dt_wide)whole * scale + tt_dt_scaled(share, scale);
     }
     return pos < 3 ? TT_DT_SHORT : NULL;
 }
@@ -295,7 +318,7 @@ static bool tt_dt_json_type(tt_errors *e, const char *type, const tt_loc *loc, t
 
 static double tt_dt_json_number(const tt_json *node) {
     if (node->kind != TT_JSON_INT) return node->f;
-    return node->big ? strtod(node->ptr, NULL) : (double)node->i;
+    return node->big ? tt_json_strtod(node->ptr, node->len) : (double)node->i;
 }
 
 static bool tt_dt_json_numeric(const tt_json *node, tt_errors *e) {

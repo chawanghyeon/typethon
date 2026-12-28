@@ -10,17 +10,18 @@ from typethon.diagnostics.errors import (
     deleted_lines,
     error_at,
     help_only,
+    line_after,
     replaced,
     span_of,
-    written_after,
 )
 from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import BINARY, RETURNS_SELF, UPDATING
 from typethon.syntax.annotation_parts import named_base, unquoted
 from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.expressions import is_none, named
+from typethon.syntax.expressions import is_none, named, same_expression
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
+from typethon.validate.class_defaults import classes_below
 from typethon.validate.class_shape import members, methods_of
 from typethon.validate.module import Module
 
@@ -31,11 +32,8 @@ DEF = len("def ")
 
 def ending_fix(method: ast.FunctionDef, receiver: str) -> Fix:
     assert method.returns is not None
-    first, written = method.body[0], f"return {receiver}"
-    beside = first.lineno == span_of(method.returns).end_line
-    before = "; " if beside else "\n" + " " * first.col_offset
-    edit = written_after(method.body[-1], before + written)
-    return Fix(f"write `{written}` at the end", Applicability.UNSAFE, (edit,))
+    written = f"return {receiver}"
+    return Fix(f"write `{written}` at the end", Applicability.UNSAFE, (line_after(method.body[-1], written),))
 
 
 def check_receiver(method: ast.FunctionDef, receiver: ast.arg) -> None:
@@ -80,12 +78,23 @@ def calls_base(value: ast.expr, name: str) -> bool:
     return isinstance(base, ast.Call) and named(base.func, ("super",))
 
 
-def new_object_fix(method: ast.FunctionDef, cls: ast.ClassDef) -> Fix:
+def relatives(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
+    above = [c for c in classes if any(below is cls for below in classes_below(c, classes))]
+    return [*above, *classes_below(cls, classes)]
+
+
+def does_the_same(a: ast.FunctionDef, b: ast.FunctionDef) -> bool:
+    names = [[p.arg for p in m.args.args] for m in (a, b)]
+    return names[0] == names[1] and same_expression(a.body, b.body)
+
+
+def new_object_fix(method: ast.FunctionDef, cls: ast.ClassDef, classes: list[ast.ClassDef]) -> Fix:
     plain = PLAIN.get(method.name)
-    if plain is None:
+    other = None if plain is None else members(cls).get(plain)
+    near = any({plain, method.name} & set(members(c)) for c in relatives(cls, classes))
+    if plain is None or near or (other is not None and not does_the_same(other, method)):
         return help_only("write a method with a name of its own, and call it")
     advice = f"an augmented assignment calls `{plain}` where a class has no `{method.name}`"
-    other = members(cls).get(plain)
     if other is None:
         start = method.col_offset + DEF
         name = Span(method.lineno, start, method.lineno, start + len(method.name), span_of(method).file)
@@ -95,7 +104,8 @@ def new_object_fix(method: ast.FunctionDef, cls: ast.ClassDef) -> Fix:
     return Fix(f"leave it out: {advice}", Applicability.UNSAFE, (deleted_lines(method),))
 
 
-def check_returned(method: ast.FunctionDef, cls: ast.ClassDef, node: ast.Return, receiver: str) -> None:
+def check_returned(method: ast.FunctionDef, cls: ast.ClassDef, node: ast.Return, classes: list[ast.ClassDef]) -> None:
+    receiver = method.args.args[0].arg
     value, written = node.value, f"return {receiver}"
     if named(value, (receiver,)):
         return
@@ -118,17 +128,17 @@ def check_returned(method: ast.FunctionDef, cls: ast.ClassDef, node: ast.Return,
         node,
         Code.INVALID_RETURN_TYPE,
         f"`{method.name}` changes the object and returns `{receiver}`, not another object",
-        new_object_fix(method, cls),
+        new_object_fix(method, cls, classes),
     )
 
 
-def lower_update(method: ast.FunctionDef, cls: ast.ClassDef) -> None:
+def lower_update(method: ast.FunctionDef, cls: ast.ClassDef, classes: list[ast.ClassDef]) -> None:
     receiver = method.args.args[0]
     check_receiver(method, receiver)
     check_result(method, cls, receiver.arg)
     returned = [n for n in own_nodes(method) if isinstance(n, ast.Return)]
     for node in returned:
-        check_returned(method, cls, node, receiver.arg)
+        check_returned(method, cls, node, classes)
     if may_fall_off(method.body):
         raise error_at(
             method,
@@ -148,5 +158,5 @@ def lower_updates(module: Module, errors: Diagnostics) -> None:
         for method in methods_of([cls]):
             if method.name in UPDATING.values():
                 with errors.within():
-                    lower_update(method, cls)
+                    lower_update(method, cls, module.classes)
     module.settle(errors)

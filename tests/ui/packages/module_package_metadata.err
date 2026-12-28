@@ -1,0 +1,29 @@
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+ --> module_package_metadata.py:5:9
+  |
+5 | TWICE = Mark("first")
+  |         ^^^^^^^^^^^^^
+  = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[name-conflict]: `TWICE` is already a module-level name
+ --> module_package_metadata.py:6:1
+  |
+6 | TWICE = Mark("second")
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = help: bind each module-level name once
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_metadata.py:10:14
+   |
+10 |     BRANCH = Mark("a")
+   |              ^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+error[package-object]: an object of a Python package cannot be kept, passed or returned
+  --> module_package_metadata.py:12:14
+   |
+12 |     BRANCH = Mark("b")
+   |              ^^^^^^^^^
+   = help: go on in the same expression, give the result a type that typethon has, as `n: int = ...`, or do this in a Python file and take the numbers and texts from it
+
+4 errors

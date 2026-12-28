@@ -1,10 +1,11 @@
 from dataclasses import dataclass
 
-from typethon.middle.types import ClassT, ClosureT, DynT, Fields, FnT, IterT, holds_loans, parted
+from typethon.middle.types import ClassT, ClosureT, DynT, Fields, FnT, IterT, holds_loans, immutable, parted
 from typethon.mir.body import (
     BasicBlock,
     Body,
     Copy,
+    Delete,
     Deref,
     Downcast,
     Field,
@@ -111,6 +112,13 @@ def lenders(decls: list[LocalDecl], blocks: list[BasicBlock], changing: bool = F
             if holder is not None and carries(decls[holder]):
                 found.setdefault(holder, []).extend(lent_places(decls, node, changing))
     return found
+
+
+def held_by_names(body: Body) -> set[Local]:
+    ending = {s.place.local for block in body.blocks for s in block.statements if isinstance(s, Delete) and s.hidden}
+    lent = lenders(body.locals, body.blocks) if ending else {}
+    named = [i for i in lent if (body.locals[i].name or "").isidentifier() and not immutable(body.locals[i].ty)]
+    return ending & {source for i in named for source in reached_from(i, lent) - {i}}
 
 
 def reached_from(start: Local, lent: Lent) -> set[Local]:

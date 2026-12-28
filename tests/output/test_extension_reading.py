@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from support.native import both
 from support.sanitized_module import sanitized_lines
 
 MODULE = """from dataclasses import dataclass
@@ -292,3 +293,37 @@ print(later.numbers({2, 1}), isinstance(kept, later.Item), flush=True)
 def test_a_second_interpreter_of_the_process_cannot_share_the_module(tmp_path: Path) -> None:
     said = "module mod does not support loading in subinterpreters"
     assert sanitized_lines(MODULE, INSIDE, tmp_path) == ["[1, 2]", *[said] * 4, "[1, 2] True"]
+
+
+ASKED = """from collections.abc import Callable
+from typing import Any
+
+
+def each(xs: list[Any], f: Callable[[int], int]) -> int:
+    return f(len(xs))
+"""
+DEPTHS = """import mod
+
+
+def depth(n=0):
+    try:
+        return depth(n + 1)
+    except RecursionError:
+        return n
+
+
+inside = [1]
+inside.append(inside)
+before = depth()
+for _ in range(300):
+    try:
+        mod.each(inside, abs)
+    except RecursionError:
+        pass
+print(depth() == before)
+"""
+
+
+def test_a_refused_argument_leaves_the_recursion_limit_as_it_was(tmp_path: Path) -> None:
+    got, want = both(tmp_path, ASKED, DEPTHS)
+    assert got == want

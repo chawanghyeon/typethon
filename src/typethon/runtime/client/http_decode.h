@@ -7,6 +7,11 @@ typedef struct {
 } tt_net_buf;
 
 typedef struct {
+    const char *ptr;
+    int64_t len;
+} tt_net_text;
+
+typedef struct {
     int mode, state;
     int64_t left;
 } tt_net_frame;
@@ -74,6 +79,16 @@ static char *tt_net_take_text(tt_net_buf *b) {
 }
 
 static size_t tt_net_line_size(const char *line, const char *end) { return end ? (size_t)(end - line) : strlen(line); }
+
+static tt_net_text tt_net_trim(const char *p, int64_t n) {
+    while (n > 0 && tt_isspace((unsigned char)p[0])) p++, n--;
+    while (n > 0 && tt_isspace((unsigned char)p[n - 1])) n--;
+    return (tt_net_text){p, n};
+}
+
+static bool tt_net_named(tt_net_text word, const char *name) {
+    return word.len == (int64_t)strlen(name) && strncasecmp(word.ptr, name, (size_t)word.len) == 0;
+}
 
 static bool tt_net_find_header(const char *blob, const char *name, const char **value, int64_t *len) {
     size_t n = strlen(name);
@@ -188,9 +203,14 @@ static int tt_net_inflate_by(int rule, const tt_net_buf *in, int window, tt_net_
     return tt_net_inflate(in, window, rule == TT_ND_MEMBERS && window == 31, out, why, room);
 }
 
+static bool tt_net_zipped(tt_net_text word, bool members) {
+    return tt_net_named(word, "gzip") || (members && tt_net_named(word, "x-gzip"));
+}
+
 static int tt_net_decode_one(const char *name, int64_t n, int rule, tt_net_buf *body, char *why, size_t room) {
-    bool gzip = tt_net_has_word(name, n, "gzip");
-    bool deflate = tt_net_has_word(name, n, "deflate");
+    tt_net_text word = tt_net_trim(name, n);
+    bool gzip = tt_net_zipped(word, rule == TT_ND_MEMBERS);
+    bool deflate = tt_net_named(word, "deflate");
     if (!gzip && !deflate) return Z_OK;
     tt_net_buf out = {NULL, 0, 0};
     int rc = tt_net_inflate_by(rule, body, gzip ? 31 : 15, &out, why, room);
@@ -303,8 +323,7 @@ static bool tt_net_status_line(const char *p, int64_t n, tt_net_head *h) {
 
 static bool tt_net_header_line(const char *p, int64_t n, tt_net_buf *out) {
     const char *colon = memchr(p, ':', (size_t)n);
-    if (colon == NULL || colon == p) return false;
-    if (memchr(p, 0, (size_t)n) != NULL || memchr(p, '\r', (size_t)n) != NULL) return false;
+    if (colon == NULL || colon == p || *p == ' ' || *p == '\t') return false;
     const char *v = colon + 1;
     const char *end = p + n;
     while (v < end && (*v == ' ' || *v == '\t')) v++;
@@ -316,17 +335,38 @@ static bool tt_net_header_line(const char *p, int64_t n, tt_net_buf *out) {
     return true;
 }
 
-static bool tt_net_parse_head(const char *p, int64_t n, tt_net_head *h) {
+static int64_t tt_net_line_len(const char *line, const char *eol) {
+    return eol - line - (eol > line && eol[-1] == '\r');
+}
+
+static bool tt_net_blank(const char *line, const char *end) {
+    return line >= end || *line == '\n' || (*line == '\r' && line + 1 < end && line[1] == '\n');
+}
+
+static bool tt_net_line_add(tt_net_buf *whole, const char *p, int64_t n, bool spaced) {
+    if (memchr(p, 0, (size_t)n) != NULL || memchr(p, '\r', (size_t)n) != NULL) return false;
+    int64_t from = 0;
+    if (whole->len > 0) {
+        while (spaced && from < n && (p[from] == ' ' || p[from] == '\t')) from++;
+        tt_net_put(whole, spaced ? " " : "\r", 1);
+    }
+    tt_net_put(whole, p + from, n - from);
+    return true;
+}
+
+static bool tt_net_parse_head(const char *p, int64_t n, tt_net_head *h, bool spaced) {
     const char *end = p + n;
     const char *eol = memchr(p, '\n', (size_t)n);
-    if (eol == NULL || eol == p || eol[-1] != '\r' || !tt_net_status_line(p, eol - 1 - p, h)) return false;
-    const char *line = eol + 1;
-    while (line < end) {
-        eol = memchr(line, '\n', (size_t)(end - line));
-        if (eol == NULL || eol == line || eol[-1] != '\r') break;
-        if (eol - 1 == line) return true;
-        if (!tt_net_header_line(line, eol - 1 - line, &h->headers)) return false;
-        line = eol + 1;
+    bool read = eol != NULL && tt_net_status_line(p, tt_net_line_len(p, eol), h);
+    while (read && !tt_net_blank(eol + 1, end)) {
+        tt_net_buf whole = {NULL, 0, 0};
+        do {
+            const char *line = eol + 1;
+            eol = memchr(line, '\n', (size_t)(end - line));
+            read = eol != NULL && tt_net_line_add(&whole, line, tt_net_line_len(line, eol), spaced);
+        } while (read && eol + 1 < end && (eol[1] == ' ' || eol[1] == '\t'));
+        read = read && tt_net_header_line(whole.ptr, whole.len, &h->headers);
+        tt_net_clear(&whole);
     }
-    return true;
+    return read;
 }

@@ -3,10 +3,12 @@ import re
 import tokenize
 
 from typethon.diagnostics.errors import Edit, Span, deleted_lines, replaced, source_lines
-from typethon.syntax.flow import has_yield, may_fall_off
-from typethon.syntax.rebinding import Step, end, path_to, start
-from typethon.syntax.scopes import bound_names
-from typethon.syntax.walk import walk
+from typethon.syntax.expressions import is_none
+from typethon.syntax.flow import has_yield, may_fall_off, stops_while
+from typethon.syntax.names import names_within
+from typethon.syntax.rebinding import Step, end, function_path, path_to, start
+from typethon.syntax.scopes import bound_in, bound_names, global_names
+from typethon.syntax.walk import own_nodes, walk
 
 TEXT_TOKENS = ("STRING", "FSTRING_MIDDLE")
 CHAINED = re.compile(r"\s*(else|elif)\b")
@@ -152,3 +154,31 @@ def without_condition(source: str, held: ast.comprehension, test: ast.expr) -> E
     if line != last or test.lineno != line or text.split() != [b"if"]:
         return None
     return Edit(Span(line, first, line, stop, getattr(test, "file", None)), "")
+
+
+def gives_value(func: ast.AST) -> bool:
+    if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef) or has_yield(own_nodes(func)):
+        return False
+    written = func.returns
+    if written is not None:
+        return not is_none(written.right if isinstance(written, ast.BinOp) else written)
+    return any(isinstance(n, ast.Return) and n.value is not None for n in own_nodes(func))
+
+
+def left_unset(func: ast.AST, match: ast.Match) -> bool:
+    given = [bound_names(case) for case in match.cases if may_fall_off(case.body)]
+    names = names_within(func)
+    before = {n.id for n in names if isinstance(n.ctx, ast.Store) and start(n) < start(match)}
+    known = before | bound_in(func)[1] | global_names(own_nodes(func))
+    after = {n.id for n in names if isinstance(n.ctx, ast.Load) and start(n) >= end(match)}
+    return bool(given) and bool(set.intersection(*given) & after - known)
+
+
+def goes_on_after(source: str, subject: ast.expr) -> bool:
+    tree = ast.parse(source)
+    path = function_path(tree, start(subject)) or path_to(tree, start(subject))
+    if not path or not isinstance(path[-1].stmt, ast.Match) or left_unset(path[0].parent, path[-1].stmt):
+        return False
+    loops = any(isinstance(step.parent, ast.While) and stops_while(step.parent) for step in path)
+    ends = any(not may_fall_off(step.block[step.index + 1 :]) for step in path)
+    return loops or ends or not gives_value(path[0].parent)

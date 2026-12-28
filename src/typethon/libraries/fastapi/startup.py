@@ -64,7 +64,7 @@ def started_dependencies(
         return [*built(call if returns == "None" else f"{stored} = {call}", anchor), *following()]
     node = program.unit_function(dep.func)
     scope, var = f"{V}ld{index}", f"{V}lv{index}"
-    held = yielded_name(node, scope) or var
+    held = yielded_name(node, scope, values) or var
 
     def later() -> list[ast.stmt]:
         save = [] if returns == "None" else built(f"{stored} = {held}", anchor)

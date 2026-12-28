@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `sizes` needs a type annotation
+  --> param_of_two_tuples_or_lists.py:19:12
+   |
+19 | def spread(sizes) -> int:
+   |            ^^^^^
+   = help: write the type its calls pass: `: tuple[int, ...]` (safe fix)
+
+error[missing-annotation]: parameter `shapes` needs a type annotation
+  --> param_of_two_tuples_or_lists.py:26:11
+   |
+26 | def total(shapes) -> int:
+   |           ^^^^^^
+   = help: write the type its calls pass: `: list[Shape]` (safe fix)
+
+2 errors

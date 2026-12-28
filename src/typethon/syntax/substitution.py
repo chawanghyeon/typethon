@@ -7,16 +7,18 @@ from typethon.syntax.scopes import (
     Comprehension,
     ComprehensionScopes,
     Function,
+    ScopeMap,
     comprehension_targets,
     names_module,
     parameter_names,
+    rename_keywords,
     scope_table,
     visit_item,
 )
 from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import copied
 
-HIDING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.DEFINED)
+HIDING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.CAPTURED, Bound.DEFINED)
 
 
 def scope_names(node: Function) -> set[str]:
@@ -39,17 +41,19 @@ class Replaced(ComprehensionScopes):
         return any(name in names for names in self.hidden)
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.Lambda:
+        names = scope_names(node)
         node.args = self.visit(node.args)
-        self.hidden.append(scope_names(node))
+        self.hidden.append(names)
         node.body = self.visit(node.body)
         self.leave()
         return node
 
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
+        names = scope_names(node)
         node.args = self.visit(node.args)
         node.decorator_list = [self.visit(d) for d in node.decorator_list]
         node.returns = self.visit(node.returns) if node.returns else None
-        self.hidden.append(scope_names(node))
+        self.hidden.append(names)
         node.body = replaced_in(node.body, self)
         self.leave()
         return node
@@ -67,6 +71,11 @@ class Replaced(ComprehensionScopes):
 
 def renamed(old: str, new: str) -> Replaced:
     return Replaced({old: ast.Name(new, ast.Load())})
+
+
+def renamed_within(body: list[ast.stmt], names: Mapping[str, str]) -> list[ast.stmt]:
+    rename_keywords(body, names)
+    return replaced_in(body, ScopeMap(names))
 
 
 def own_targets(e: Comprehension, fresh: Callable[[], str]) -> None:

@@ -1,0 +1,66 @@
+error[missing-annotation]: parameter `title` needs a type annotation
+ --> factory_calls.py:8:18
+  |
+8 | def make_untyped(title) -> FastAPI:
+  |                  ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+ --> factory_calls.py:9:11
+  |
+8 | def make_untyped(title) -> FastAPI:
+  |                  ----- `title` has no type
+9 |     app = FastAPI(title=title)
+  |           ^^^^^^^^^^^^^^^^^^^^
+  = help: write its type after the name, as `title: TYPE`
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_calls.py:14:11
+   |
+13 | def make_changing(names: inout[list[str]]) -> FastAPI:
+   |                   ----------------------- `names` goes back to the caller after the call, while the routes go on with it
+14 |     app = FastAPI()
+   |           ^^^^^^^^^
+   = help: write `own[...]` in place of `inout[...]`: declare it `own[...]`, so the caller hands it over
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_calls.py:20:11
+   |
+19 | def make_with_default(title: str = os.getenv("TITLE", "shop")) -> FastAPI:
+   |                                    -------------------------- CPython works out this default of `title` where the `def` stands, not where it is called
+20 |     app = FastAPI(title=title)
+   |           ^^^^^^^^^^^^^^^^^^^^
+   = help: give `title` its value in the call
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_calls.py:25:11
+   |
+25 |     app = FastAPI(title=title)
+   |           ^^^^^^^^^^^^^^^^^^^^
+38 | titled = make_titled("shop", "again")
+   |          ---------------------------- the arguments of this call do not fit the parameters of `make_titled`
+   = help: write one argument for each parameter, without `*` and `**`
+
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+  --> factory_calls.py:30:11
+   |
+30 |     app = FastAPI()
+   |           ^^^^^^^^^
+40 | second = make_twice()
+   |          ---------- `make_twice` is used again here, and each call would make an app of its own
+   = help: write `app = make_twice(...)` at the top level, above the guard, and use `app` in every other place
+
+error[readonly-global]: `names` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
+  --> factory_calls.py:36:26
+   |
+36 | changing = make_changing(names)
+   |                          ^^^^^
+   = help: pass `names` to the function as an `inout[...]` parameter, or keep it in an object
+
+error[invalid-arguments]: `make_titled` takes 1 argument(s), got 2
+  --> factory_calls.py:38:10
+   |
+38 | titled = make_titled("shop", "again")
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+8 errors

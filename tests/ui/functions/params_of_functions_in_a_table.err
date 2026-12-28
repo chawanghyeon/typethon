@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> params_of_functions_in_a_table.py:1:13
+  |
+1 | def doubled(x):
+  |             ^
+  = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> params_of_functions_in_a_table.py:5:13
+  |
+5 | def squared(x):
+  |             ^
+  = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> params_of_functions_in_a_table.py:9:11
+  |
+9 | def shout(text):
+  |           ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> params_of_functions_in_a_table.py:13:13
+   |
+13 | def whisper(text):
+   |             ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+4 errors

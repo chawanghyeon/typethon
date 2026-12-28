@@ -7,7 +7,8 @@ from support import cache
 from support.native import build_beside, expected_file, runs_as_cpython
 
 from typethon import driver
-from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to, render_text
+from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to
+from typethon.diagnostics.printed import render_text
 from typethon.fixing import FIX_ROUNDS
 
 CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))

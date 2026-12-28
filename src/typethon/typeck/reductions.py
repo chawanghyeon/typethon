@@ -1,11 +1,20 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
+from typethon.diagnostics.errors import (
+    Applicability,
+    Fix,
+    argument_added,
+    error_at,
+    help_only,
+    written_after,
+    written_before,
+)
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.middle.conversions import REDUCIBLE
 from typethon.middle.program import Gather, Intrinsic, Keyed
 from typethon.middle.shared_copies import copied_items
+from typethon.middle.special import family
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -15,6 +24,9 @@ from typethon.middle.types import (
     OF_LIBRARY,
     ORDER_KINDS,
     ORDERED,
+    ClassT,
+    DictT,
+    DynT,
     Kind,
     ListT,
     Mode,
@@ -31,12 +43,13 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
 from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
-from typethon.typeck.lineage import orders_by_user
+from typethon.typeck.lineage import made_by_library, method_named, orders_by_user
+from typethon.typeck.method_calls import base_type
 from typethon.typeck.places import gathers_lent, is_variable_place
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
@@ -52,10 +65,17 @@ KEYED_TARGETS = {
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 
 
-def still_held(cx: FnCtxt, source: ast.expr) -> bool:
+def viewed_table(source: ast.expr) -> ast.expr:
     written = stands_for(source)
-    viewed = method_call(written if isinstance(written, ast.expr) else source)
-    holder = viewed[1].value if viewed is not None and viewed[1].attr in ("items", "values") else source
+    viewed = method_call(written) if isinstance(written, ast.expr) else None
+    if viewed is None or viewed[1].attr not in ("items", "values"):
+        return source
+    read = method_call(source.generators[0].iter if isinstance(source, ast.ListComp) else source)
+    return viewed[1].value if read is None or read[1].attr != viewed[1].attr else read[1].value
+
+
+def still_held(cx: FnCtxt, source: ast.expr) -> bool:
+    holder = viewed_table(source)
     return is_variable_place(cx, holder) or lent_value(cx, holder) or isinstance(source, ast.GeneratorExp)
 
 
@@ -115,7 +135,7 @@ def extreme(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 def start_fix(e: ast.Call, start: str) -> Fix:
     items = e.args[0]
     alone = end(items) == end(e)
-    edits = [written_after(items, f", {start})" if alone else f", {start}")]
+    edits = [written_after(items, f", {start})") if alone else argument_added(e, start)]
     if alone:
         edits.append(written_before(items, "("))
     return Fix(f"give the start: `{start}`", Applicability.UNSAFE, tuple(edits))
@@ -137,7 +157,8 @@ def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
     return elem
 
 
-PICKED = "give `key=` a function that returns a number or a text of each item, or keep the best item in a loop"
+KEY_OF_ITEM = "give `key=` a function that returns a number or a text of each item"
+PICKED = f"{KEY_OF_ITEM}, or keep the best item in a loop"
 CANNOT_CHANGE = f"{prim_names(ORDERED)}, {OF_LIBRARY}, or a tuple of them"
 
 
@@ -202,26 +223,59 @@ def key_help(cx: FnCtxt, keys: ast.ListComp, elem: Type) -> Fix | None:
     return Fix("; ".join(fix.message for fix in made), Applicability.UNSAFE, edits)
 
 
-def by_first(e: ast.Call, items: Type) -> Fix | None:
+def sorted_whole(listed: ast.expr) -> ast.expr | None:
+    if not isinstance(listed, ast.ListComp):
+        return listed
+    made, loop = listed.elt, listed.generators[0]
+    if len(listed.generators) > 1 or not isinstance(made, ast.Tuple) or not isinstance(loop.target, ast.Tuple):
+        return None
+    return loop.iter if same_expression(made.elts[:1], loop.target.elts[:1]) else None
+
+
+def keys_differ(cx: FnCtxt, table: ast.expr) -> bool:
+    t = base_type(cx, table)
+    if not isinstance(t, ClassT | DynT) or t == JSONV:
+        return isinstance(t, DictT) or t == JSONV
+    return made_by_library(cx, t.name) or (t.name in cx.classes and cx.classes[t.name].typed)
+
+
+def by_first(cx: FnCtxt, e: ast.Call, items: Type) -> Fix | None:
     pair = items.elem if isinstance(items, ListT) else None
-    listed = e.args[0]
-    method = method_call(listed.generators[0].iter if isinstance(listed, ast.ListComp) else listed)
+    read = sorted_whole(e.args[0])
+    method = None if read is None else method_call(read)
     if method is None or method[1].attr != "items" or any(kw.arg == "key" for kw in e.keywords):
         return None
     if not isinstance(pair, TupleT) or not ordered(pair.elems[0]):
         return None
+    if not keys_differ(cx, method[1].value):
+        return help_only(KEY_OF_ITEM)
     advice = "the keys differ, so CPython compares only them: `key=lambda item: item[0]`"
-    return Fix(advice, Applicability.SAFE, (written_after(method[0], ", key=lambda item: item[0]"),))
+    return Fix(advice, Applicability.SAFE, (argument_added(e, "key=lambda item: item[0]"),))
+
+
+def reject_mixed_order(cx: FnCtxt, e: ast.Call, items: Type, what: str) -> None:
+    held = items.elem if isinstance(items, ListT) else None
+    if not isinstance(held, DynT) or method_named(cx, held, "__lt__") is None:
+        return
+    below = [f"`{name}`" for name in family(cx.classes, held) if name != held.name]
+    if below:
+        raise error_at(
+            e,
+            Code.SUBCLASS_AS_BASE,
+            f"`{what}` compares objects of one class, and a {show(items)} may also hold a {' or a '.join(below)}",
+            help_only("give a `key=` that reads the fields to order by"),
+        )
 
 
 def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
+    reject_mixed_order(cx, e, items, what)
     by_user = isinstance(items, ListT) and orders_by_user(cx, items.elem)
     if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
         raise error_at(
             e,
             Code.INVALID_ARGUMENT_TYPE,
             f"`{what}` orders items that are {ORDER_KINDS}, and objects of a class with `__lt__`; got {show(items)}",
-            by_first(e, items) if what == "sorted" else None,
+            by_first(cx, e, items) if what == "sorted" else None,
         )
     cx.arguments[e] = [*operands, sort_keywords(cx, e, what)]
 

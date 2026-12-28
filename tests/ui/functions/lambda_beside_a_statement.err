@@ -1,0 +1,15 @@
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+ --> lambda_beside_a_statement.py:2:24
+  |
+2 |     unit = 3; scaled = lambda n: n * unit; print(scaled(4))
+  |                        ^^^^^^^^^^^^^^^^^^
+  = help: write `def scaled(...)`, whose calls give its types (safe fix)
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+ --> lambda_beside_a_statement.py:3:27
+  |
+3 |     if unit > 2: raised = lambda n: n + unit; print(raised(1))
+  |                           ^^^^^^^^^^^^^^^^^^
+  = help: write `def raised(...)`, whose calls give its types (safe fix)
+
+2 errors

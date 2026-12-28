@@ -11,8 +11,8 @@ async def root() -> dict[str, str]:
     return {"hello": "world"}
 
 
-def main(port: int = 8000) -> None:
-    uvicorn.run(app, host=os.environ["HOST"], port=port)
+def main() -> None:
+    uvicorn.run(app, port=8000, log_level=os.environ["LEVEL"])
 
 
 if __name__ == "__main__":

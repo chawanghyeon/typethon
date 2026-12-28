@@ -5,23 +5,17 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, FileTop, Fix, error_at, help_only, replaced
-from typethon.libraries.fastapi.params import Literals, Unit, flag, length, text_option
+from typethon.libraries.fastapi.params import Literals, flag, length, text_option
 from typethon.libraries.fastapi.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
 from typethon.resolve.file_names import SCRIPT
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import bound_within
-from typethon.syntax.statements import called_statement, is_docstring
 from typethon.syntax.walk import copied, own_nodes
 
-SERVED_ONLY = "the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served"
-GUARD_ADVICE = help_only(
-    "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
-    "before it answers in the `lifespan` of the app, and give other commands a program of their own"
-)
 APP_ADVICE = help_only(
     "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
     'file defines it; a text such as `"main:app"` names it only while CPython runs'
@@ -130,19 +124,6 @@ def file_returns(node: ast.FunctionDef | ast.AsyncFunctionDef, response_class: a
             made = ast.Call(copied(response_class), [found.value], [])
             found.value = placed(made, found.value)
     node.returns = copied(response_class)
-
-
-def served_from(body: list[ast.stmt], unit: Unit, gone: Collection[str]) -> tuple[list[ast.stmt], set[str]]:
-    through: set[str] = set()
-    while True:
-        steps = [s for s in body if not is_docstring(s) and not isinstance(s, ast.Pass)]
-        call = called_statement(steps[0]) if len(steps) == 1 else None
-        name = called_name(call) if call is not None else None
-        called = unit.defs.get(name) if name is not None and name not in {*through, *gone} else None
-        if not isinstance(called, ast.FunctionDef):
-            return steps, through
-        through.add(called.name)
-        body = called.body
 
 
 def taken_in(text: str) -> set[str]:

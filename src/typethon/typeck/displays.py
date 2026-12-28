@@ -60,7 +60,7 @@ from typethon.typeck.any_paths import looped_any
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
-from typethon.typeck.conditions import each_branch
+from typethon.typeck.conditions import each_branch, each_leaf
 from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
 from typethon.typeck.joins import optional_of, sides, value_joined
@@ -280,7 +280,8 @@ def gathered(cx: FnCtxt, e: ast.expr, made: tuple[str, ast.stmt, Gather], elem: 
 
 
 def stmt_Steps(cx: FnCtxt, s: Steps) -> None:
-    block(cx, s.body)
+    end = block(cx, s.body)
+    cx.narrowed = cx.narrowed if end is None else end
 
 
 def spread(cx: FnCtxt, e: ast.List | ast.Set | ast.Dict, elem: Type | None, mode: Gather) -> Type:
@@ -422,11 +423,13 @@ def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
     return item_value(cx, s.value, prior) if lent is None else lent
 
 
+def stays_lent(cx: FnCtxt, part: ast.expr) -> bool:
+    return not looped_any(cx, part) and lendable_part(cx, part) and not is_opened(cx, part)
+
+
 def lent_item(cx: FnCtxt, s: Collect, value: ast.expr) -> Type | None:
     parts = leaves(value)
-    if any(looped_any(cx, p) for p in parts) or not all(
-        p in cx.lending and lendable_part(cx, p) and not is_opened(cx, p) for p in parts
-    ):
+    if not cx.lending.issuperset(parts) or not all(each_leaf(cx, value, partial(stays_lent, cx))):
         return None
     if any(dies_with_item(cx, s, p) for p in parts):
         return copied_out(cx, s, value)
@@ -516,7 +519,8 @@ def infer_List(cx: FnCtxt, e: ast.List, expected: Type | None, use: Mode) -> Typ
 
 
 def borrows_every_item(cx: FnCtxt, e: ast.List) -> bool:
-    return e in cx.viewable and bool(e.elts) and all(lendable_part(cx, part) for part in all_leaves(e.elts))
+    lent = (each_leaf(cx, item, partial(lendable_part, cx)) for item in e.elts)
+    return e in cx.viewable and bool(e.elts) and all(map(all, lent))
 
 
 def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Type:

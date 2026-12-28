@@ -1,0 +1,26 @@
+error[missing-annotation]: field `self.cache` needs a type annotation
+  --> method_reads_later_value.py:13:9
+   |
+13 |         self.cache = Cache()
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: Cache` (safe fix)
+
+error[forward-reference]: `TABLE` is defined below `KNOWN`, but CPython builds `KNOWN` when the module loads
+  --> method_reads_later_value.py:21:9
+   |
+21 | KNOWN = [cache.get("known")]
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = help: define `TABLE` above `KNOWN`
+
+error[forward-reference]: `TABLE` is defined below this call, which CPython runs when the module loads
+  --> method_reads_later_value.py:23:9
+   |
+ 3 |         return TABLE[key]
+   |                ---------- `Cache.get` reads `TABLE` here
+16 |         return self.cache.get("first")
+   |                ----------------------- `Holder.first` calls `Cache.get` here
+23 | HELD = [Holder().first()]
+   |         ^^^^^^^^^^^^^^^^
+   = help: define `TABLE` above it
+
+3 errors

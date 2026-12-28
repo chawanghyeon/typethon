@@ -168,18 +168,26 @@ static bool tt_md_named(const char *names, tt_str *name) {
     return false;
 }
 
-static void tt_md_unknown(tt_str *name, int line) {
-    bool provided = false;
-    for (size_t i = 0; i < sizeof tt_md_missing / sizeof tt_md_missing[0]; i++) provided |= tt_md_named(tt_md_missing[i], name);
-    const char *lead = provided ? "typethon provides no hash algorithm " : "unsupported hash type ";
-    tt_raise_named(provided ? TT_NOT_IMPLEMENTED_ERROR : TT_VALUE_ERROR, lead, name, line);
+static void tt_md_unknown(tt_str *name, const char *lead, bool shown, int line) {
+    tt_str none = tt_no_str();
+    for (size_t i = 0; i < sizeof tt_md_missing / sizeof tt_md_missing[0]; i++) {
+        if (!tt_md_named(tt_md_missing[i], name)) continue;
+        tt_raise_named(TT_NOT_IMPLEMENTED_ERROR, "typethon provides no hash algorithm ", name, line);
+        return;
+    }
+    tt_raise_named(TT_VALUE_ERROR, lead, shown ? name : &none, line);
+}
+
+static const tt_md_algo *tt_md_known(tt_str *name) {
+    for (size_t i = 0; i < sizeof tt_md_algos / sizeof tt_md_algos[0]; i++)
+        if (tt_md_named(tt_md_algos[i].names, name)) return &tt_md_algos[i];
+    return NULL;
 }
 
 static const tt_md_algo *tt_md_find(tt_str *name, int line) {
-    for (size_t i = 0; i < sizeof tt_md_algos / sizeof tt_md_algos[0]; i++)
-        if (tt_md_named(tt_md_algos[i].names, name)) return &tt_md_algos[i];
-    tt_md_unknown(name, line);
-    return NULL;
+    const tt_md_algo *found = tt_md_known(name);
+    if (!found) tt_md_unknown(name, "unsupported hash type ", true, line);
+    return found;
 }
 
 static tt_bytes tt_md_result(const tt_md_algo *a, const unsigned char *out) {
@@ -229,8 +237,11 @@ static tt_bytes tt_digest_hmac(tt_str *name, tt_bytes *key, tt_bytes *msg, int l
 
 static tt_bytes tt_digest_pbkdf2(tt_str *name, tt_bytes *pw, tt_bytes *salt, int64_t rounds, int64_t want, bool given,
                                  int line) {
-    const tt_md_algo *kdf = tt_md_find(name, line);
-    if (!kdf) return tt_no_str();
+    const tt_md_algo *kdf = tt_md_known(name);
+    if (!kdf) {
+        tt_md_unknown(name, TT_KDF_REFUSES, TT_KDF_SHOWS_NAME, line);
+        return tt_no_str();
+    }
     if (rounds < 1 || (given && want < 1)) {
         tt_raise(TT_VALUE_ERROR, rounds < 1 ? "iteration value must be greater than 0." : "key length must be greater than 0.", line);
         return tt_no_str();

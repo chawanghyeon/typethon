@@ -1,0 +1,24 @@
+from typethon import inout
+from typing import Self
+import os; pass
+
+
+class Counter:
+    def __init__(self, start: int) -> None:
+        self.count: int = start
+        self.steps: int = 0; pass
+
+    def add(self: inout[Self], amount: int) -> int:
+        self.count += amount
+        self.steps += 1
+        return self.count
+
+
+def main() -> None:
+    counter = Counter(5)
+    print(counter.add(2), counter.add(3), os.sep)
+    print(counter.count, counter.steps)
+
+
+if __name__ == "__main__":
+    main()

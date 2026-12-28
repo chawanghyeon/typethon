@@ -94,7 +94,7 @@ static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject *was_items) {
     if (!made) return false;
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(was_items); i++) {
         PyObject *item = PyTuple_GET_ITEM(was_items, i);
-        if (!tt_py_plain(item) && !PyTuple_CheckExact(item)) return tt_py_change_set(o, made, was_items);
+        if (!PyLong_CheckExact(item) && !PyTuple_CheckExact(item)) return tt_py_change_set(o, made, was_items);
     }
     PySetObject *a = (PySetObject *)o, *b = (PySetObject *)made, was = *a;
     a->fill = b->fill;

@@ -55,7 +55,7 @@ class Iterators(Transformer):
         if isinstance(call.func, ast.Attribute) and call.func.attr in self.methods:
             return True
         key = self.program.target(call.func)
-        return named(call.func, self.functions) or (key is not None and key[0] == MODULE and key != TEE)
+        return named(call.func, self.functions) or (key is not None and self.program.makes_generator(key))
 
     def source(self, e: ast.expr) -> ast.expr | None:
         if isinstance(e, ast.Name):

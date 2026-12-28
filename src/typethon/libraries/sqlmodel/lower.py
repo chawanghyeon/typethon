@@ -3,22 +3,27 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.libraries.sqlmodel.sites import Context, Sites, session_aliases
+from typethon.libraries.sqlmodel.changes import Context, added_names, changing_methods
+from typethon.libraries.sqlmodel.sites import Sites, session_aliases
 from typethon.libraries.sqlmodel.source import create_function, method_nodes, prelude_nodes, table_functions
 from typethon.libraries.sqlmodel.tables import SqlField, Table, build_table, ordered
+from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import called_name
-from typethon.syntax.declarations import annotated_fields, classes_in
+from typethon.syntax.declarations import annotated_fields, classes_in, functions_by_name
 from typethon.syntax.expressions import bool_literal, named, string_literal
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import imports_in, loads_from, table_of
+from typethon.syntax.new_nodes import subscripted
 from typethon.syntax.statements import after_imports
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import walk
+from typethon.validate.class_shape import members
 
 MODULE = "sqlmodel"
 SAME_FIELD = (MODULE, "pydantic")
 NAMES = ("Field", "Session", "SQLModel", "create_engine", "select", "col", "and_", "or_", "desc", "asc")
+VALIDATORS = ("field_validator", "model_validator")
 FLAGS = {"primary_key": "primary", "index": "index", "unique": "unique"}
 HELP = help_only(f"`from sqlmodel import` takes {', '.join(NAMES)}")
 ROW_ONLY = "SQLModel's `{}` is not supported: a column is its type, with `Field(primary_key=True)`, `index`, `unique`"
@@ -28,6 +33,8 @@ ROW_ONLY = "SQLModel's `{}` is not supported: a column is its type, with `Field(
 class Info:
     fields: dict[str, SqlField]
     table: bool
+    validators: dict[str, ast.FunctionDef]
+    hook: ast.FunctionDef | None = None
 
 
 def refuse(node: ast.AST, message: str) -> CompileError:
@@ -109,9 +116,26 @@ def field_value(call: ast.Call, found: SqlField) -> ast.expr | None:
     return call
 
 
+def take_metadata(item: ast.AnnAssign, found: SqlField) -> None:
+    kind, given = annotated_parts(item.annotation)
+    kept: list[ast.expr] = []
+    for part in given:
+        if not isinstance(part, ast.Call) or called_name(part) != "Field":
+            found.constrained = found.constrained or string_literal(part) is None
+            kept.append(part)
+        elif (left := field_value(part, found)) is part:
+            kept.append(part)
+        elif item.value is None:
+            item.value = left
+    found.annotation = kind
+    if given:
+        item.annotation = subscripted("Annotated", placed(ast.Tuple([kind, *kept], ast.Load()), kind)) if kept else kind
+
+
 def field_of(item: ast.AnnAssign) -> SqlField:
     assert isinstance(item.target, ast.Name)
     found = SqlField(item.target.id, item.annotation)
+    take_metadata(item, found)
     if isinstance(item.value, ast.Call) and called_name(item.value) == "Field":
         item.value = field_value(item.value, found)
     return found
@@ -145,28 +169,55 @@ def is_model(node: ast.ClassDef, infos: dict[str, Info]) -> bool:
     return any(isinstance(b, ast.Name) and (b.id == "SQLModel" or b.id in infos) for b in node.bases)
 
 
+def validators_in(node: ast.ClassDef) -> dict[str, ast.FunctionDef]:
+    methods = [m for m in node.body if isinstance(m, ast.FunctionDef)]
+    return {m.name: m for m in methods if any(called_name(d) in VALIDATORS for d in m.decorator_list)}
+
+
+def check_skippable(node: ast.ClassDef, validators: dict[str, ast.FunctionDef]) -> None:
+    for method in validators.values():
+        taken = [a for a in method.args.args[1:2] if named(a.annotation, ("Any",))]
+        if taken and any(called_name(d) == "field_validator" for d in method.decorator_list):
+            message = (
+                f"`{method.name}` takes `Any`, and SQLModel runs no validator where the table class `{node.name}` is "
+                "called or read from a row, which typethon cannot leave out for one that takes `Any`"
+            )
+            fix = help_only(f"write the type of the field at `{taken[0].arg}`")
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
+
+
 def lower_class(node: ast.ClassDef, infos: dict[str, Info], tables: dict[str, Table]) -> None:
     table = class_options(node)
     name = table_name(node)
     own = [field_of(i) for i in annotated_fields(node)]
     fields: dict[str, SqlField] = {}
+    hook = members(node).get("model_post_init")
+    validators: dict[str, ast.FunctionDef] = {}
     for base in node.bases:
         if named(base, infos):
             if infos[base.id].table:
                 raise refuse(base, "a table class is not extended: share fields through a class without `table=True`")
             fields.update(infos[base.id].fields)
+            hook = hook or infos[base.id].hook
+            validators |= infos[base.id].validators
         elif isinstance(base, ast.Name) and base.id == "SQLModel":
             base.id = "BaseModel"
     fields.update({f.name: f for f in own})
-    infos[node.name] = Info(fields, table)
+    validators |= validators_in(node)
+    infos[node.name] = Info(fields, table, validators, hook)
     if table:
+        if hook is not None:
+            message = "SQLModel runs `model_post_init` for a new object of a table and not for a row that it reads"
+            raise refuse(hook, message)
         constrained = next((f for f in fields.values() if f.constrained), None)
         if constrained is not None:
             message = (
                 f"`{constrained.name}` has limits: a table model does not check its values, as SQLModel's does not"
             )
             raise refuse(node, message)
+        check_skippable(node, validators)
         tables[node.name] = build_table(node, name, list(fields.values()))
+        tables[node.name].validated = bool(validators)
 
 
 def lower_classes(tree: ast.Module, errors: Diagnostics) -> tuple[dict[str, Info], dict[str, Table]]:
@@ -217,8 +268,12 @@ def lower_sqlmodel(tree: ast.Module, errors: Diagnostics) -> None:
     infos, tables = lower_classes(tree, errors)
     errors.settle(tree)
     tables = without_cycles(tree, tables, errors)
-    classes = {node.name for node in classes_in(tree.body, infos)}
-    sites = Sites(Context(tables, classes, session_aliases(tree)), errors)
+    models = classes_in(tree.body, infos)
+    functions, changing = functions_by_name(tree.body), changing_methods(models)
+    adding = {name: added_names(function) for name, function in functions.items()}
+    ctx = Context(tables, {node.name for node in models}, session_aliases(tree), functions, changing, adding)
+    errors.shown["SqlEngine"] = "Engine"
+    sites = Sites(ctx, errors)
     sites.lower(tree)
     errors.settle(tree)
     tables = without_cycles(tree, tables, errors)

@@ -50,7 +50,7 @@ struct tt_task {
     struct tt_gather *gathering;
     tt_task *joined;
     tt_wnode *wait;
-    struct tt_deadline *deadlines;
+    struct tt_tie *ties;
     tt_task *wait_next, *wait_prev;
     tt_task *live_next, *live_prev;
     void *context;
@@ -90,7 +90,7 @@ typedef struct {
     bool entered;
     int32_t cancels, leaked;
     int64_t slot;
-    bool apart;
+    bool apart, met;
     void *context;
 } tt_sleep;
 
@@ -130,15 +130,19 @@ typedef struct tt_gather {
     bool exceptions, cancelled;
 } tt_gather;
 
-typedef struct tt_deadline tt_deadline;
-struct tt_deadline {
+typedef struct tt_tie tt_tie;
+struct tt_tie {
+    tt_task *task;
+    tt_tie *outer;
+};
+
+typedef struct {
     tt_task alarm;
     tt_sleep timer;
-    tt_task *owner;
-    tt_deadline *outer;
+    tt_tie owner;
     int32_t cancels;
     bool expired;
-};
+} tt_deadline;
 
 typedef struct {
     int pipe[2];
@@ -367,7 +371,9 @@ static void tt_timer_add(tt_sleep *s, tt_task *task) {
 }
 
 static void tt_timer_fire(void) {
+    tt_sleep *due = tt_timers[0].sleep;
     tt_task *task = tt_timers[0].task;
+    if (TT_PYTHON < 312 && due) due->met = task->state == TT_TASK_READY;
     tt_timer_remove(0);
     task->regs--;
     tt_task_notify(task);

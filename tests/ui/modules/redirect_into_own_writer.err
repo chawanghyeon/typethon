@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `redirect_stdout` takes an `io.StringIO` or an open text file, got Lines
+  --> redirect_into_own_writer.py:21:26
+   |
+21 |     with redirect_stdout(out):
+   |                          ^^^
+   = help: redirect into `buf = io.StringIO()` and hand the text on after the `with`, as in `out.write(buf.getvalue())`, or write `print(..., file=out)` where the text is printed
+
+1 error

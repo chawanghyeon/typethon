@@ -3,33 +3,64 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, replaced, span_of
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.types import FLOAT, INT
+from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named
 from typethon.syntax.rebinding import function_path, path_to, start
+from typethon.syntax.statements import assigned_targets, paired
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import converted_fix, signed_literal
 from typethon.typeck.state import FnCtxt
 
-
-def written_as_float(s: ast.Assign | ast.AnnAssign) -> list[Edit]:
-    fix = None if s.value is None or signed_literal(s.value) is None else converted_fix(s.value, INT, FLOAT)
-    kind = s.annotation if isinstance(s, ast.AnnAssign) and named(s.annotation, ("int",)) else None
-    typed = [] if kind is None else [replaced(kind, "float")]
-    return [] if fix is None or (kind is None and isinstance(s, ast.AnnAssign)) else [*typed, *fix.edits]
+Store = ast.Assign | ast.AnnAssign
 
 
-def stores_of(target: ast.expr, name: str) -> bool:
-    if isinstance(target, ast.Attribute):
-        return target.attr == name and named(target.value, ("self",))
-    return named(target, (name,))
+def written_together(s: ast.Assign, target: str, value: str) -> list[Edit]:
+    if not all(isinstance(t, ast.Name | ast.Attribute) for t in s.targets):
+        return []
+    places = [tree_text(t) for t in s.targets]
+    values = [value if place == target else tree_text(s.value) for place in places]
+    return [replaced(s, f"{', '.join(places)} = {', '.join(values)}")]
 
 
-def started_in(scope: ast.AST, name: str, inside: bool) -> list[Edit]:
-    nodes = walk(scope) if inside else own_nodes(scope)
-    given = [n for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign)]
-    held = [s for s in given if stores_of(s.targets[0] if isinstance(s, ast.Assign) else s.target, name)]
-    return [edit for s in held for edit in written_as_float(s)]
+def is_whole(s: Store) -> bool:
+    return s.value is not None and signed_literal(s.value) is not None
+
+
+def written_as_float(s: Store, target: str) -> list[Edit]:
+    fix = None if s.value is None else converted_fix(s.value, INT, FLOAT)
+    edits = [] if fix is None else list(fix.edits)
+    if isinstance(s, ast.AnnAssign):
+        return [replaced(s.annotation, "float"), *edits] if named(s.annotation, ("int",)) else []
+    if not is_whole(s):
+        return []
+    return written_together(s, target, edits[0].content) if len(s.targets) > 1 else edits
+
+
+def own_part(s: Store, place: str) -> Store:
+    pairs = paired(s.targets[0], s.value) if isinstance(s, ast.Assign) and len(s.targets) == 1 else None
+    own = [(target, value) for target, value in pairs or [] if tree_text(target) == place]
+    return placed(ast.Assign([own[0][0]], own[0][1]), s) if len(own) == 1 else s
+
+
+def says_float(s: Store) -> bool:
+    return isinstance(s, ast.AnnAssign) and s.value is None and named(s.annotation, ("float",))
+
+
+def started_in(scope: ast.AST, target: ast.Name | ast.Attribute) -> list[Edit]:
+    field, place = isinstance(target, ast.Attribute), tree_text(target)
+    body = scope.body if isinstance(scope, ast.ClassDef) else []
+    declared = {s: target.attr for s in body} if isinstance(target, ast.Attribute) else {}
+    given = [n for n in (walk(scope) if field else own_nodes(scope)) if isinstance(n, ast.Assign | ast.AnnAssign)]
+    parts = [own_part(s, place) for s in given if not says_float(s)]
+    held = [s for s in parts if declared.get(s, place) in map(tree_text, assigned_targets(s))]
+    held.sort(key=start)
+    made = [(s, written_as_float(s, place)) for s in held]
+    if any(not edits and (s is held[0] or isinstance(s, ast.AnnAssign) or is_whole(s)) for s, edits in made):
+        return []
+    return [edit for _, edits in made for edit in edits]
 
 
 def class_around(target: ast.Attribute, tree: ast.Module) -> ast.ClassDef | None:
@@ -41,13 +72,13 @@ def starts_as_float(cx: FnCtxt, target: ast.expr) -> Fix | None:
     text = cx.errors.text_at(target)
     if not text or not isinstance(target, ast.Name | ast.Attribute):
         return None
-    tree = ast.parse(text)
+    tree = written_tree(text)
     if isinstance(target, ast.Attribute):
         scope = class_around(target, tree)
-        edits = [] if scope is None else started_in(scope, target.attr, True)
+        edits = [] if scope is None else started_in(scope, target)
     else:
         path = function_path(tree, start(target))
-        edits = started_in(path[0].parent, target.id, False) if path else []
+        edits = started_in(path[0].parent, target) if path else []
     file = span_of(target).file
     made = tuple(replace(edit, span=replace(edit.span, file=file)) for edit in edits)
     return Fix(f"start it as a float: `{made[-1].content}`", Applicability.UNSAFE, made) if made else None

@@ -256,3 +256,68 @@ print(mod.Slot(mod.Slot(abs))(-3))
 def test_a_long_chain_of_objects_is_freed_without_deep_recursion(tmp_path: Path) -> None:
     got, want = both(tmp_path, CHAIN, CHAIN_CALLER)
     assert got == want
+
+
+LINKS = """from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+from typethon import own
+
+
+@dataclass
+class Link:
+    after: Link | None
+    calls: list[Callable[[int], int]]
+
+
+def chained(n: int, f: own[Callable[[int], int]]) -> Link:
+    head = Link(None, [f])
+    for _ in range(n):
+        head = Link(head, [])
+    return head
+
+
+def last(link: Link, n: int) -> int:
+    while link.after is not None:
+        link = link.after
+    return link.calls[0](n)
+
+
+def waiting(n: int, f: own[Callable[[int], int]]) -> Iterator[int]:
+    link = chained(n, f)
+    yield n
+    yield last(link, n)
+"""
+LINKS_CALLER = """import gc
+import weakref
+
+import mod
+
+
+class Owner:
+    def answer(self, n):
+        return n + 1
+
+
+for n in (0, 10, 900, 1500, 3000):
+    for keeps in (False, True):
+        owner = Owner()
+        owner.link = mod.chained(n, owner.answer)
+        owner.steps = mod.waiting(n, owner.answer)
+        print(next(owner.steps))
+        gc.collect()
+        if keeps:
+            print(mod.last(owner.link, n), next(owner.steps))
+        seen = weakref.ref(owner)
+        del owner
+        gc.collect()
+        print(n, seen() is None)
+"""
+
+
+def test_a_callable_at_the_end_of_a_long_chain_of_links_is_found(tmp_path: Path) -> None:
+    got, want = both(tmp_path, LINKS, LINKS_CALLER)
+    assert got == want
+    assert sanitized_lines(LINKS, LINKS_CALLER, tmp_path / "address") == want.splitlines()

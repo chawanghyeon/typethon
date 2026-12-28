@@ -1,6 +1,6 @@
 # non-exhaustive-match
 
-Every value of the subject must reach a `case`, as in Rust: list the missing enum members, `None`, `True` or `False`, or end with `case _:`. A case with a guard covers nothing, because its guard may be false.
+Every value of the subject must reach a `case`, as in Rust: list the missing enum members, `None`, `True` or `False`, or end with `case _:`. The fix adds each missing case with `pass`, as Python goes on after the `match`, or with `raise NotImplementedError` where the function would then end without its result. A case with a guard covers nothing, because its guard may be false.
 
 ## Rejected
 

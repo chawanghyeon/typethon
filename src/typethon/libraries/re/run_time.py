@@ -151,7 +151,7 @@ class RePattern:
                 a = spans[at + 2 * k]
                 b = spans[at + 2 * k + 1]
                 if a < 0 or b < 0:
-                    raise ReError("split gives a list of str, and a group of this pattern took no part in a match")
+                    raise ReError("split gives a list of str, and a group took no part in a match: use finditer")
                 pieces.append(string[a:b])
             at += 2 * count + 3
         pieces.append(string[last:])

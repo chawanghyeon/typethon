@@ -1,0 +1,8 @@
+error[invalid-class-definition]: a model that a form fills holds no `UploadFile` yet
+  --> file_in_form_model.py:12:5
+   |
+12 |     cover: UploadFile
+   |     ^^^^^^^^^^^^^^^^^
+   = help: take the file and each field as parameters of the route, the fields with `Form()`
+
+1 error

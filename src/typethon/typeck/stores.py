@@ -1,11 +1,13 @@
 import ast
+from functools import partial
 from typing import cast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only
-from typethon.middle.function_names import INIT
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only
+from typethon.lowering.unpacking import one_by_one
+from typethon.middle.function_names import INIT, LOCALS, PART_LOCAL
 from typethon.middle.library import Twins
-from typethon.middle.program import Destructure, Func, Once, Rewrite, Var
+from typethon.middle.program import Destructure, Func, Once, Rewrite, Steps, Var
 from typethon.middle.special import BINARY, SETTER, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
@@ -39,11 +41,12 @@ from typethon.middle.types import (
     wrapped_by,
 )
 from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.branches import removed
 from typethon.syntax.calls import empty_set
-from typethon.syntax.expressions import access_path, all_leaves, impure, is_place, same_expression
+from typethon.syntax.expressions import access_path, impure, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
-from typethon.syntax.new_nodes import called_method
-from typethon.syntax.statements import unpacks_iterator
+from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.statements import paired, unpack_iterator, unpacks_iterator
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, unassignable, wrong_count
 from typethon.typeck.any_paths import any_parts, item_change_within
@@ -68,9 +71,11 @@ from typethon.typeck.assignments import (
     starts_as_none,
     writable_place,
 )
+from typethon.typeck.conditions import each_leaf
+from typethon.typeck.displays import stmt_Steps
 from typethon.typeck.distinct import kept_apart, read_beside
 from typethon.typeck.expressions import expr
-from typethon.typeck.iteration import listed_over, loopable
+from typethon.typeck.iteration import in_a_list, listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
 from typethon.typeck.method_calls import operator_call, sliced_call
@@ -91,10 +96,10 @@ from typethon.typeck.renames import rebinding, turned_float
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.turned_rows import named_columns
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
-from typethon.typeck.variables import named_variable, variable
+from typethon.typeck.variables import named_variable, variable, visible
 from typethon.validate.syntax import index_names, stored_roots
 
-DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
+DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN, Kind.BORROW, Kind.VIEW)
 
 
 def typed_augmented(cx: FnCtxt, target: ast.expr) -> None:
@@ -125,23 +130,69 @@ def is_field_path(e: ast.expr) -> bool:
     return isinstance(e, ast.Attribute) and all(isinstance(p, ast.Attribute | ast.Name) for p in access_path(e))
 
 
-def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
-    if isinstance(s.targets[0], ast.Tuple) and is_swap(cx, s):
+def held_apart(cx: FnCtxt, target: ast.Tuple, value: ast.expr, node: ast.AST) -> list[ast.stmt]:
+    first = next(i for i, part in enumerate(target.elts) if stored_by_method(cx, part))
+    names = {part: f"{PART_LOCAL}{cx.fresh()}" for part in target.elts[first:]}
+    parts: list[ast.expr] = [store_name(names[part], part) if part in names else part for part in target.elts]
+    if unpacks_iterator(target.elts):
+        unpack_iterator(parts)
+    held = placed(ast.Assign([placed(ast.Tuple(parts, ast.Store()), target)], value), node)
+    return [held, *(placed(ast.Assign([part], loaded(name, part)), part) for part, name in names.items())]
+
+
+def stored_by_method(cx: FnCtxt, part: ast.expr) -> bool:
+    return isinstance(part, ast.Attribute) and set_by_method(cx, part)
+
+
+def changing_names(cx: FnCtxt, values: list[ast.expr]) -> set[str]:
+    beside = cx.current().name.partition(LOCALS)[0] + LOCALS
+    inner = {n for name, lifted in cx.lifted.items() if name.startswith(beside) for n in lifted.changes}
+    named = {e.id: visible(cx, e) for e in values if isinstance(e, ast.Name)}
+    return inner | {name for name, var in named.items() if var is not None and var.kind is Kind.GLOBAL}
+
+
+def store_in_turn(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    pairs = paired(target, s.value)
+    if pairs is None:
+        body = held_apart(cx, target, s.value, s)
+    else:
+        body = one_by_one(pairs, cx.fresh, changing_names(cx, [value for _, value in pairs]))
+    object.__setattr__(s, "__class__", Steps)
+    steps = cast(Steps, s)
+    steps.body = body
+    del vars(steps)["targets"], vars(steps)["value"]
+    stmt_Steps(cx, steps)
+
+
+def assign_tuple(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    if any(stored_by_method(cx, part) for part in target.elts):
+        store_in_turn(cx, s, target)
+    elif is_swap(cx, s):
         swap(cx, s)
-        return
-    if isinstance(s.targets[0], ast.Tuple) and takes(cx, s, s.targets[0]):
-        take(cx, s, s.targets[0])
-        return
+    elif takes(cx, s, target):
+        take(cx, s, target)
+    else:
+        unpack(cx, s, target)
+
+
+def empty_kind(e: ast.expr) -> str:
+    if isinstance(e, ast.Call):
+        return source_text(e.func)
+    return "list" if isinstance(e, ast.List) else "dict"
+
+
+def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
     if isinstance(s.targets[0], ast.Tuple):
-        unpack(cx, s, s.targets[0])
+        assign_tuple(cx, s, s.targets[0])
         return
     learn_store(cx, s.targets[0], s.value)
     if set_property(cx, s.targets[0], s.value):
         return
     assign_value(cx, s.targets[0], s.value, None)
     chain = cx.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
-    if chain is not None and not immutable(cx.types[s.value]):
-        text, shared = source_text(chain), show(cx.types[s.value])
+    given = cx.types.get(s.value)
+    if chain is not None and (given is None or not immutable(given)):
+        text, shared = source_text(chain), empty_kind(s.value) if given is None else show(given)
         raise error_at(
             chain,
             Code.SHARED_REFERENCE,
@@ -261,7 +312,7 @@ def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
         isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0])
         for e in value.elts[1:]
     )
-    return calm and any(lendable_part(cx, part) for part in all_leaves(value.elts))
+    return calm and any(any(each_leaf(cx, item, partial(lendable_part, cx))) for item in value.elts)
 
 
 def is_part(cx: FnCtxt, e: ast.expr, first: ast.expr) -> bool:
@@ -335,7 +386,8 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         expr(cx, s.value, t, Mode.READ)
     elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
     if len(elems) != len(target.elts):
-        raise wrong_count(s, t, len(target.elts))
+        listed = in_a_list(s.value, t) if loopable(cx, t) and not parted(t) else None
+        raise wrong_count(s, t, len(target.elts)).advised(listed)
     values = s.value.elts if isinstance(s.value, ast.Tuple) and len(s.value.elts) == len(elems) else target.elts
     bind_parts(cx, target, values, elems)
     cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
@@ -643,7 +695,7 @@ def deleted_name(cx: FnCtxt, target: ast.Name, s: ast.Delete) -> None:
     if var is None:
         message = f"`{target.id}` is not a variable of this function, so `del` finds nothing"
         whole = cx.current().name == INIT and len(s.targets) == 1
-        fix = Fix("take it out", Applicability.UNSAFE, (deleted_lines(s),)) if whole else None
+        fix = Fix("take it out", Applicability.UNSAFE, (removed(cx.errors.text_at(s), s),)) if whole else None
         raise error_at(target, Code.UNRESOLVED_REFERENCE, message, fix)
     if var.kind not in DELETABLE and not target.id.startswith("$"):
         what = f"{var.kind.value} `{target.id}`"

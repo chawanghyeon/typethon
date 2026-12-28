@@ -11,7 +11,8 @@ from typethon.libraries.email.coding.definitions import (
     base64_length,
     quoted_body,
 )
-from typethon.libraries.email.folding.definitions import option_texts, percent_bytes, percent_decoded
+from typethon.libraries.email.folding.definitions import percent_bytes
+from typethon.libraries.http.options.definitions import option_texts, percent_decoded
 
 DIGITS: Final = 1000000000
 

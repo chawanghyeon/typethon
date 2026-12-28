@@ -1,0 +1,7 @@
+error[invalid-class-definition]: field `path` needs a default because an earlier field has one, as in CPython
+  --> dataclass_exception_default_order.py:11:5
+   |
+11 |     path: str
+   |     ^^^^^^^^^
+
+1 error

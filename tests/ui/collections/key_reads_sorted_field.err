@@ -1,0 +1,15 @@
+error[borrow-conflict]: the key reads `self`, which CPython empties while `sort` runs
+  --> key_reads_sorted_field.py:15:71
+   |
+15 |         self.names.sort(key=lambda name: self.rank.get(name, 0) + len(self.names))
+   |                                                                       ^^^^
+   = help: use `sorted`
+
+error[borrow-conflict]: the key reads `self`, which CPython empties while `sort` runs
+  --> key_reads_sorted_field.py:18:42
+   |
+18 |         self.names.sort(key=lambda name: self.points(name))
+   |                                          ^^^^
+   = help: use `sorted`
+
+2 errors

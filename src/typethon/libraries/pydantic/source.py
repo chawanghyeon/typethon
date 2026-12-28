@@ -9,13 +9,23 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.crossing import HANDLERS, flag_of, flag_words, pydantic_version
 from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.details import NATIVES as DETAILS
-from typethon.libraries.pydantic.details import caught_context, error_context, item_loc, reason_context
-from typethon.libraries.pydantic.extra import EXTRA_FIELD, allows, extra_parameter, extra_store
+from typethon.libraries.pydantic.details import (
+    NOTES_APART,
+    caught_context,
+    error_context,
+    item_loc,
+    nested_errors,
+    nested_handler,
+    reason_context,
+)
+from typethon.libraries.pydantic.extra import EXTRA_FIELD, allows, extra_entry, extra_parameter, extra_store
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
     DATACLASS_MODEL,
     DEFAULT,
     DIGIT_KEYS,
+    POST_INIT,
+    READY,
     SERIALIZE,
     SIZED,
     UNCHANGING,
@@ -46,8 +56,9 @@ from typethon.syntax.expressions import named
 from typethon.syntax.made_names import parsed as parsed_module
 from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.scopes import hide_locals
-from typethon.syntax.statements import is_docstring, replaced_in
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.statements import replaced_in
+from typethon.syntax.walk import Transformer, walk
+from typethon.validate.class_shape import members
 
 HELPER_ERROR = """
 def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
@@ -95,7 +106,6 @@ NATIVES = {
     "model_trim": (Native((STR,), STR, "tt_trimmed"),),
     **DETAILS,
 }
-NOTES_APART = r"\x1d\x1e"
 SET_FIELD = "$model_set"
 S = TypeVar("S", bound=ast.stmt)
 
@@ -334,6 +344,8 @@ def validated_field(owner: str, v: Validator, f: FieldDecl) -> str:
 
 def validator_lines(assigned: str, f: FieldDecl, mark: str, shown: str) -> list[str]:
     lines = [f"if len(_errors) == {mark}:", "    try:", f"        {assigned}"]
+    if f.detailed:
+        lines += [f"    {nested_handler()}", f"        _errors.extend({nested_errors(where_text(f))})"]
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
         lines += [f"    except {exception} as _caught:", f"        {error_call(f, kind, message, shown)}"]
@@ -512,30 +524,29 @@ def title_text(decl: ModelDecl) -> str:
     return repr(decl.config.title or decl.name)
 
 
+def given_whole(decl: ModelDecl) -> tuple[list[str], str, str]:
+    if not decl.root:
+        return given_lines(decl), "'{' + ', '.join([_shown[_key] for _key in _order]) + '}'", "'dict'"
+    f = decl.fields[0]
+    shown = "_given0" if changes(decl, f) else f"repr(self.{f.name})"
+    if f.filled is None:
+        raw = bool(raw_validators(decl, f.name))
+        return [], shown, "ttw__native_json_kind(_raw0_0.ttw__tree)" if raw else given_text(f)
+    given = was_marked(GIVEN, 0)
+    kind = f"{given_text(f)} if {given} else 'PydanticUndefinedType'"
+    return [], f"{shown} if {given} else 'PydanticUndefined'", kind
+
+
 def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
-    title = title_text(decl)
-    handlers = []
+    title, (noted, shown, given) = title_text(decl), given_whole(decl)
+    handlers = [f"{nested_handler()}\n    _model_failed({title}, {nested_errors(repr(''))})"] if decl.detailed else []
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
-        shown = "'{' + ', '.join([_shown[_key] for _key in _order]) + '}'"
         context = caught_context(decl.detailed)
-        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict'{context})])"
-        handlers.append("\n".join([f"except {exception} as _caught:", *indented([*given_lines(decl), call])]))
-    text = "try:\n    pass\n" + "\n".join(handlers)
-    node = parsed(text, method, ast.Try)
-    node.body = inline_body(method)
-    return node
-
-
-def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
-    body = [s for s in copied(method.body) if not is_docstring(s)]
-    if body and isinstance(body[-1], ast.Return):
-        body.pop()
-    for node in body:
-        if any(isinstance(n, ast.Return) for n in walk(node)):
-            message = "a model validator returns `self` only as its last statement"
-            raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
-    return body or [ast.Pass()]
+        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, {given}{context})])"
+        handlers.append("\n".join([f"except {exception} as _caught:", *indented([*noted, call])]))
+    text = f"try:\n    self.{method.name}()\n" + "\n".join(handlers)
+    return parsed(text, method, ast.Try)
 
 
 def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
@@ -546,7 +557,32 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
 def field_parameter(decl: ModelDecl, f: FieldDecl) -> str:
     if raw_validators(decl, f.name):
         return f"{f.name}: own[JsonValue]"
-    return f"{f.name}: {parameter_type(f.annotation, UNCHANGING)}"
+    typed, default = f"{f.name}: {parameter_type(f.annotation, UNCHANGING)}", f.default
+    value = default.operand if isinstance(default, ast.UnaryOp) else default
+    if default is None or needs_given(decl) or not isinstance(value, ast.Constant) or not simple_default(f, value):
+        return typed
+    return f"{typed} = {tree_text(default)}"
+
+
+def private_stores(decl: ModelDecl) -> list[ast.stmt]:
+    stored: list[str] = []
+    for p in decl.privates:
+        if p.filled is not None:
+            made = tree_text(p.filled) if decl.type_vars else default_text(decl, p, p.filled)
+            stored.append(f"self.{p.name} = {made}")
+    return statements(stored, decl.node)
+
+
+def model_steps(decl: ModelDecl, checks: list[ast.stmt], raw: bool) -> list[ast.stmt]:
+    privates = private_stores(decl)
+    after: list[ast.stmt] = [model_failure(decl, m) for m in decl.model_validators]
+    if not raw:
+        return [*checks, *privates, *after]
+    if not privates:
+        return unchecked([*checks, *after], decl)
+    shown = [f'_given{i} = ""' for i, f in enumerate(decl.fields) if after and changes(decl, f)]
+    first = [*statements(shown, decl.node), *unchecked(checks, decl, last=False)]
+    return [*first, *privates, *unchecked(after, decl)]
 
 
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
@@ -567,23 +603,23 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     stored += [extra_store()] if allows(decl) else []
     marked = zip(flag_words(SET_FIELD, len(decl.fields)), words, strict=True) if decl.tracked else []
     stored += [f"self.{word} = {passed}" for word, passed in marked]
-    stored += [f"self.{p.name} = {tree_text(p.filled)}" for p in decl.privates if p.filled is not None]
     body = statements(stored, decl.node)
     checks = [s for i, f in enumerate(decl.fields) for s in statements(noted_lines(decl, f, i), f.node)]
     if checks:
         checks = [*statements(["_errors: list[str] = []"], decl.node), *checks]
         checks += statements([f"if _errors:\n    _model_failed({title_text(decl)}, _errors)"], decl.node)
-    checks += [model_failure(decl, m) for m in decl.model_validators]
-    function.body = [*body, *unchecked(checks, decl.node)] if raw else [*body, *checks]
+    function.body = [*body, *model_steps(decl, checks, raw)]
     return function
 
 
-def unchecked(checks: list[ast.stmt], at: ast.AST) -> list[ast.stmt]:
+def unchecked(checks: list[ast.stmt], decl: ModelDecl, last: bool = True) -> list[ast.stmt]:
     if not checks:
         return []
-    [guard] = statements(["if not $model_raw:\n    pass"], at)
+    [guard] = statements(["if not $model_raw:\n    pass"], decl.node)
     assert isinstance(guard, ast.If)
     guard.body = checks
+    if last and any(m.name == READY for m in decl.model_validators):
+        guard.orelse = statements([f"self.{POST_INIT}(None)"], decl.node)
     return [guard]
 
 
@@ -608,6 +644,15 @@ def shown_functions(decl: ModelDecl) -> list[str]:
         f"def __str__(self) -> str:\n    return {shown}",
         f"def __repr__(self) -> str:\n    return {title} + '(' + {joined(', ')} + ')'",
     ]
+
+
+def written_shown(decl: ModelDecl) -> list[str]:
+    plain, full = shown_functions(decl)
+    if "__repr__" in members(decl.node):
+        full = ""
+    elif "__repr__" in decl.methods and not vars(decl.node).get(DATACLASS_MODEL):
+        full = "def __repr__(self) -> str:\n    return super().__repr__()"
+    return [text for text in ("" if "__str__" in decl.methods else plain, full) if text]
 
 
 class NewValue(Transformer):
@@ -640,7 +685,7 @@ def setter_function(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDe
 def setter_functions(decl: ModelDecl) -> list[ast.FunctionDef]:
     if not decl.config.validate_assignment:
         return []
-    rechecked = [*decl.before_models, *decl.model_validators]
+    rechecked = [*decl.before_models, *(m for m in decl.model_validators if m.name != READY)]
     if rechecked:
         message = (
             "`validate_assignment` runs the `model_validator` again after each assignment, which typethon does not"
@@ -674,6 +719,7 @@ def fields_set_text(decl: ModelDecl) -> str:
     lines = ["@property", "def model_fields_set(self) -> set[str]:", "    found: set[str] = set()"]
     for i, f in enumerate(decl.fields):
         lines += [f"    if self.{was_marked(SET_FIELD, i)}:", f"        found.add({f.name!r})"]
+    lines += ["    for _key in self.model_extra:", "        found.add(_key)"] if allows(decl) else []
     return "\n".join([*lines, "    return found"])
 
 
@@ -687,9 +733,27 @@ def update_lines(decl: ModelDecl) -> list[str]:
     return lines
 
 
+def updated_extras(decl: ModelDecl) -> list[str]:
+    if not allows(decl):
+        return []
+    unknown = " and ".join(f"_key != {f.name!r}" for f in decl.fields) or "True"
+    stored = f"{extra_entry('_key')} = update[_key]"
+    return ["    for _key in update.keys():", f"        if {unknown}:", f"            {stored}"]
+
+
+def extra_updates(decl: ModelDecl, keys: set[str]) -> list[ast.FunctionDef]:
+    texts = [
+        f"def {FILL_FIELD}{key}(self: own[Self], value: own[JsonValue]) -> Self:\n"
+        f"    {extra_entry(repr(key))} = value\n    return self"
+        for key in sorted(keys)
+        if allows(decl) and key.isidentifier()
+    ]
+    return [parsed(text, decl.node, ast.FunctionDef) for text in texts]
+
+
 def updated_text(decl: ModelDecl) -> str:
     head = f"def {FILL_GIVEN}(self: own[Self], update: JsonValue) -> Self:"
-    return "\n".join([head, *update_lines(decl), "    return self"])
+    return "\n".join([head, *update_lines(decl), *updated_extras(decl), "    return self"])
 
 
 def sqlmodel_update_text(decl: ModelDecl) -> str:
@@ -732,7 +796,7 @@ def method_functions(
     decl: ModelDecl, used: set[str], updates: set[str], diverges: bool, mutated: Container[str]
 ) -> list[ast.FunctionDef]:
     texts = [
-        *shown_functions(decl),
+        *written_shown(decl),
         *default_functions(decl),
         *serializer_functions(decl),
         *json_functions(decl, used, diverges),

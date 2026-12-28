@@ -1,0 +1,10 @@
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+ --> factory_never_called.py:5:11
+  |
+4 | def create_app(title: str = "Shop") -> FastAPI:
+  | ----------------------------------------------- nothing calls `create_app`
+5 |     api = FastAPI(title=title)
+  |           ^^^^^^^^^^^^^^^^^^^^
+  = help: write `app = create_app()` after the function (unsafe fix)
+
+1 error

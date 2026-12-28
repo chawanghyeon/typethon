@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.key_calls import defaulted_get
@@ -67,6 +68,7 @@ from typethon.syntax.expressions import access_path, impure, is_none
 from typethon.syntax.walk import walk
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)
+Split = ast.If | ast.IfExp | ast.Assert
 
 
 def owner_of(target: ast.expr) -> ast.expr | None:
@@ -265,10 +267,10 @@ def ends_of_parts(b: BodyBuilder, e: ast.BoolOp) -> tuple[list[BlockId], list[Bl
     return ([b.current], decided) if both else (decided, [b.current])
 
 
-def split(b: BodyBuilder, s: ast.If | ast.IfExp, held: Callable[[], None], missed: Callable[[], None]) -> None:
-    whole = isinstance(s, ast.If)
+def split(b: BodyBuilder, s: Split, held: Callable[[], None], missed: Callable[[], None]) -> None:
+    whole = not isinstance(s, ast.IfExp)
     if not binds_late(s.test):
-        cond = condition(b, s) if isinstance(s, ast.If) else truth_of(b, s.test)
+        cond = truth_of(b, s.test) if isinstance(s, ast.IfExp) else condition(b, s)
         b.diamond(cond, held, missed, span_of(s))
         return
     ends, scope, done = ends_of(b, s.test), b.scope, list[BlockId]()
@@ -412,15 +414,25 @@ def write_none(b: BodyBuilder, e: ast.expr, dest: Place, t: Type, where: Span) -
     b.push(Assign(dest, Aggregate(t, ()), where))
 
 
+def call_lender(b: BodyBuilder, call: ast.expr, held: Place, where: Span) -> None:
+    named, made = b.locals[held.local], len(b.locals)
+    if named.name is None:
+        b.enter.expression(b, call, held)
+        return
+    b.locals.append(replace(named, kind=Kind.TEMP, origin=call, name=None))
+    b.enter.expression(b, call, Place(made))
+    b.push(Assign(held, Ref(Place(made, (Deref(),)), lent_kind(b, held)), where))
+
+
 def borrow_stored(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:
     if value not in b.prog.lookups:
         b.push(Assign(held, Ref(place_of(b, value), lent_kind(b, held)), where))
     elif isinstance(value, ast.Await):
-        b.enter.expression(b, value, held)
+        call_lender(b, value, held, where)
     elif defaulted_get(value, b.prog.calls):
         lookup_default(b, value, held, where)
     elif isinstance(b.prog.calls[lender(b, value)], FnDef):
-        b.enter.expression(b, lender(b, value), held)
+        call_lender(b, lender(b, value), held, where)
     elif isinstance(table_of(b, value).value, OptT):
         lookup_optional(b, value, held, where)
     else:
@@ -526,7 +538,7 @@ def place_of(b: BodyBuilder, e: ast.expr) -> Place:
         return narrowed_place(b, e, base.project(Field(e.attr if index is None else str(index))))
     d = b.prog.types[e.value]
     if isinstance(d, TupleT):
-        return base.project(Field(str(b.prog.tuple_indexes[e])))
+        return narrowed_place(b, e, base.project(Field(str(b.prog.tuple_indexes[e]))))
     index = b.temp(INT, e.slice)
     b.locals[index].element = e
     if isinstance(d, DictT | SetT):
@@ -541,7 +553,7 @@ def place_of(b: BodyBuilder, e: ast.expr) -> Place:
     return base.project(Index(index, e.lineno))
 
 
-def narrowed_place(b: BodyBuilder, e: ast.Name | ast.Attribute, place: Place) -> Place:
+def narrowed_place(b: BodyBuilder, e: ast.Name | ast.Attribute | ast.Subscript, place: Place) -> Place:
     declared = b.prog.unwrapped.get(e)
     if declared is None:
         return place

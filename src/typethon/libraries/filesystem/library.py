@@ -1,8 +1,8 @@
 from typethon.libraries.entries import SYSTEM
-from typethon.middle.library import Header, Library
+from typethon.middle.library import ErrorNumber, Header, Library, internal_name
 from typethon.middle.limits import AS_GROUP, AS_INT, AS_SIGNED, AS_SYSTEM, AS_USER, AS_WORD, Waits
 from typethon.middle.natives import Natives, Signatures, native_table
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR
+from typethon.middle.types import BOOL, BYTES, FILE, FLOAT, INT, NEVER, NONE, STR, Prim
 
 FILES = "system/fs.h"
 PROCESS, SOCKETS = "system/process.h", "system/sockets.h"
@@ -55,7 +55,7 @@ FILE_CALLS: Signatures = {
     "fs_fd_size": ((AS_INT,), INT),
     "fs_fd_truncate": ((AS_INT, INT), NONE),
     "fs_fd_close": ((AS_INT,), NONE),
-    "fs_float_bits": ((FLOAT, INT), INT),
+    "fs_float_bits": ((FLOAT, INT, BOOL), INT),
     "fs_bits_float": ((INT, INT), FLOAT),
     "fs_uname": ((INT,), STR),
     "fs_username": ((), Waits(STR)),
@@ -67,9 +67,16 @@ FILE_CALLS: Signatures = {
     "fs_tty_restore": ((AS_INT,), Waits(NONE)),
     "fs_clock": ((), INT),
     "fs_local_part": ((INT, INT), INT),
-    "fs_redirect_begin": ((), NONE),
-    "fs_redirect_taken": ((), STR),
-    "fs_redirect_end": ((), STR),
+}
+PRINTED = Prim("printed")
+SINK_CALLS: Signatures = {
+    "sink_none": ((), PRINTED),
+    "sink_enter": ((PRINTED,), Waits(PRINTED)),
+    "sink_file": ((FILE,), Waits(PRINTED)),
+    "sink_leave": ((PRINTED,), Waits(NONE)),
+    "sink_seen": ((PRINTED,), Waits(STR)),
+    "sink_taken": ((PRINTED,), Waits(STR)),
+    "sink_shut": ((PRINTED,), NONE),
 }
 ZLIB_CALLS: Signatures = {
     "fs_zlib_deflate": ((BYTES, AS_INT, AS_INT), BYTES),
@@ -96,8 +103,8 @@ PROCESS_CALLS: Signatures = {
 }
 SOCKET_CALLS: Signatures = {
     "fs_sock_resolve": ((AS_SYSTEM,), Waits(STR)),
-    "fs_sock_failure": ((), STR),
-    "fs_sock_unknown": ((), STR),
+    "fs_sock_failure": ((), NONE),
+    "fs_sock_unknown": ((), BOOL),
     "fs_sock_host": ((AS_SYSTEM, BOOL), Waits(STR)),
     "fs_sock_limit": ((FLOAT,), NONE),
     "fs_sock_timeout": ((), FLOAT),
@@ -106,11 +113,30 @@ SOCKET_CALLS: Signatures = {
     "fs_sock_pton": ((AS_SIGNED, AS_SYSTEM), BYTES),
     "fs_sock_ntop": ((AS_SIGNED, BYTES), STR),
 }
+LOOKUP_ERRORS = {
+    "TT_GAI_ERROR": internal_name("socket", "gaierror"),
+    "TT_HOST_ERROR": internal_name("socket", "herror"),
+}
+
+
+def lookup_errors(number: ErrorNumber) -> list[str]:
+    known = {macro: number(name) for macro, name in LOOKUP_ERRORS.items()}
+    return [f"#define {macro} {code}" for macro, code in known.items() if code.startswith("(")]
+
+
 NATIVES: Natives = {
+    **native_table({"fs_refuse": ((AS_INT, STR), NEVER)}),
+    **native_table(SINK_CALLS),
     **native_table(FILE_CALLS, (FILES,)),
     **native_table(ZLIB_CALLS, (GZIP,)),
     **native_table(PROCESS_CALLS, (PROCESS,)),
     **native_table(SOCKET_CALLS, (SOCKETS,)),
 }
-HEADERS = (Header(SYSTEM), Header(FILES), Header(PROCESS, needs=(FILES,)), Header(SOCKETS), Header(GZIP, link=("-lz",)))
+HEADERS = (
+    Header(SYSTEM),
+    Header(FILES),
+    Header(PROCESS, needs=(FILES,)),
+    Header(SOCKETS, before=lookup_errors),
+    Header(GZIP, link=("-lz",)),
+)
 LIBRARY = Library(name="filesystem", natives=NATIVES, headers=HEADERS)

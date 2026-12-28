@@ -7,7 +7,7 @@ from typethon.lowering.contexts import leaving
 from typethon.middle.types import BASE_GROUP, CATCH_ALL, GROUP_CLOSE, GROUP_KEEP, GROUP_OPEN, GROUP_TAKE
 from typethon.syntax.astutil import placed
 from typethon.syntax.flow import may_fall_off
-from typethon.syntax.new_nodes import assigning, called, loaded
+from typethon.syntax.new_nodes import assigning, called, deleting, loaded
 from typethon.syntax.walk import Transformer
 from typethon.validate.class_shape import methods_of
 from typethon.validate.module import Module
@@ -53,7 +53,7 @@ class GroupRewriter(Transformer):
         opened = assigning(state, called(GROUP_OPEN, [loaded(caught, node)], node), node)
         alone = len(node.handlers) == 1
         clauses = [self.clause(handler, state, alone) for handler in node.handlers]
-        body = [opened, *clauses, step(GROUP_CLOSE, [loaded(state, node)], node)]
+        body = [opened, *clauses, step(GROUP_CLOSE, [loaded(state, node)], node), deleting(state, node)]
         if not any(may_fall_off(handler.body) for handler in node.handlers):
             body.append(again(node))
         return placed(ast.Try(node.body, [caught_all(caught, body, node)], node.orelse, node.finalbody), node)

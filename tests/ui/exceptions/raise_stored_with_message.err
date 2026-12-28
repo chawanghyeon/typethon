@@ -1,0 +1,15 @@
+error[invalid-copy]: copying list[Doubled] calls its `__init__` in CPython with the values of `args`, which are not the ones it takes
+  --> raise_stored_with_message.py:28:14
+   |
+28 |     others = copy.deepcopy(held.others)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass the object itself to the code that needs it
+
+error[move-out-of-borrow]: `raise` takes the exception, and `held.error` stays in its owner; raise a copy
+  --> raise_stored_with_message.py:31:15
+   |
+31 |         raise held.error
+   |               ^^^^^^^^^^
+   = help: raise a new exception with the same text
+
+2 errors

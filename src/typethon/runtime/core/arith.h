@@ -168,12 +168,39 @@ static bool tt_in_units(double ax, int64_t digits, uint64_t *units) {
     return whole < 1000000000000000000ULL;
 }
 
+static double tt_text_float(const char *text) {
+    char *end;
+    double r = strtod(text, &end);
+    const char *dot = strchr(text, '.');
+    if (!*end || !dot) return r;
+    const char *point = localeconv()->decimal_point;
+    size_t head = (size_t)(dot - text), wide = strlen(point), rest = strlen(dot);
+    char *local = tt_alloc((size_t)tt_size(0, (int64_t)(head + wide + rest), 1));
+    memcpy(local, text, head);
+    memcpy(local + head, point, wide);
+    memcpy(local + head + wide, dot + 1, rest);
+    r = strtod(local, NULL);
+    tt_free(local);
+    return r;
+}
+
+static int tt_plain_point(char *text, int n) {
+    if (strchr(text, '.')) return n;
+    const struct lconv *shown = localeconv();
+    size_t wide = strlen(shown->decimal_point);
+    char *at = strstr(text, shown->decimal_point);
+    if (!at) return n;
+    *at = '.';
+    memmove(at + 1, at + wide, strlen(at + wide) + 1);
+    return n - (int)wide + 1;
+}
+
 static double tt_round_digits(double x, int64_t n, int line) {
     if (!isfinite(x) || x == 0 || n > 400) return x;
     uint64_t units;
     if (tt_in_units(fabs(x), n, &units) && units < 1ULL << 53) return copysign((double)units / (double)tt_ten_to(n), x);
     char exact[64];
-    snprintf(exact, sizeof exact, "%.40e", x);
+    tt_plain_point(exact, snprintf(exact, sizeof exact, "%.40e", x));
     char *digits = exact + (x < 0), *e = strchr(exact, 'e');
     int64_t kept = atoi(e + 1) + 1 + (n < -400 ? -400 : n);
     if (kept >= 17) return x;
@@ -181,8 +208,8 @@ static double tt_round_digits(double x, int64_t n, int line) {
         return copysign(0.0, x);
     char buf[64];
     if (kept == 0) snprintf(buf, sizeof buf, "%se%d", x < 0 ? "-1" : "1", atoi(e + 1) + 1);
-    else snprintf(buf, sizeof buf, "%.*e", (int)kept - 1, x);
-    double r = strtod(buf, NULL);
+    else tt_plain_point(buf, snprintf(buf, sizeof buf, "%.*e", (int)kept - 1, x));
+    double r = tt_text_float(buf);
     if (isinf(r)) tt_raise(TT_OVERFLOW_ERROR, "rounded value too large to represent", line);
     return r;
 }

@@ -3,22 +3,18 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import FunctionValue
-from typethon.middle.types import EXCEPTION, ClassT, DynT, Mode, Type, show
-from typethon.syntax.astutil import placed, source_text
+from typethon.middle.types import EXCEPTION, JSONV, ClassT, DynT, Mode, Type, present, show
+from typethon.syntax.astutil import operand_text, placed, source_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named, string_literal
-from typethon.syntax.names import stored_attributes
-from typethon.typeck.constant_tests import enclosed, quiet, without_test
+from typethon.syntax.names import is_dunder
+from typethon.syntax.walk import walk
+from typethon.typeck.constant_tests import quiet, without_test
 from typethon.typeck.exception_values import OWNERS
-from typethon.typeck.lineage import ancestor_classes, method_named
+from typethon.typeck.late_fields import asked_name
+from typethon.typeck.lineage import ancestor_classes, extending, lineage, method_named, of_library_class
 from typethon.typeck.places import function_attribute
 from typethon.typeck.state import FnCtxt
-
-
-def asked_name(e: ast.Call) -> str | None:
-    counts = {"hasattr": 2, "getattr": 3}
-    asked = next((n for name, n in counts.items() if calls_builtin(e, name)), 0)
-    return string_literal(e.args[1]) if asked and len(e.args) == asked and not e.keywords else None
 
 
 def has_member(cx: FnCtxt, e: ast.Call, name: str) -> bool:
@@ -61,26 +57,52 @@ def enclosing(e: ast.Call, text: str) -> str:
     return f"({text})" if len(e.args) == 3 else text
 
 
-def without_name(cx: FnCtxt, e: ast.Call, name: str, held: bool) -> Fix | None:
+def stores_name(n: ast.AST, name: str) -> bool:
+    if isinstance(n, ast.Call) and calls_builtin(n, "setattr") and len(n.args) > 1:
+        return string_literal(n.args[1]) in (name, None)
+    return isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and n.attr == name
+
+
+def on_itself(n: ast.AST) -> bool:
+    return isinstance(n, ast.Attribute) and named(n.value, ("self",))
+
+
+def whole_class(cx: FnCtxt, t: Type) -> str | None:
+    if not isinstance(t, ClassT | DynT) or t.name not in cx.classes:
+        return None
+    above = lineage(cx, t.name)
+    return None if any(of_library_class(cx, c) or c in cx.module.thrown.bases for c in above) else t.name
+
+
+def set_later(cx: FnCtxt, t: Type, name: str) -> bool:
+    cls = whole_class(cx, t)
+    if cls is None or is_dunder(name):
+        return False
+    family = {cx.errors.show(c) for c in (*lineage(cx, cls), *extending(cx, cls))}
+    nodes = cx.errors.written_nodes()
+    others = [c for c in nodes if isinstance(c, ast.ClassDef) and c.name not in family]
+    apart = {n for c in others for n in walk(c) if on_itself(n)}
+    return any(stores_name(n, name) for n in nodes if n not in apart)
+
+
+def lacks_name(cx: FnCtxt, t: Type, name: str) -> Fix | None:
+    if whole_class(cx, t) is not None and not is_dunder(name):
+        return None
+    return help_only(f"typethon has no `{name}` here, though CPython may have one: write the code without the test")
+
+
+def without_name(cx: FnCtxt, e: ast.Call, t: Type, name: str, held: bool) -> Fix | None:
     if not quiet(e.args[0]):
         return None
+    unsure = None if held else lacks_name(cx, t, name)
+    if unsure is not None:
+        return unsure
     if len(e.args) == 2:
         return without_test(cx, e, held)
-    text = f"{source_text(e.args[0])}.{name}" if held else source_text(e.args[2])
+    text = f"{operand_text(e.args[0])}.{name}" if held else operand_text(e.args[2])
     if held and not quiet(e.args[2]):
         return help_only(f"write `{text}`, after `{source_text(e.args[2])}` if what that does is needed")
-    return Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text if held else enclosed(e.args[2])),))
-
-
-def set_late(cx: FnCtxt, t: Type, name: str) -> bool:
-    if not isinstance(t, ClassT | DynT):
-        return False
-    family = {t.name, *(c for c in cx.classes if t.name in ancestor_classes(cx, c))}
-    for func in cx.funcs.values():
-        own = (func.params[0].name,) if func.receiver and func.owner not in family else ()
-        if any(n.attr == name and not named(n.value, own) for n in stored_attributes(func.node)):
-            return True
-    return False
+    return Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
 
 
 def asked_early(e: ast.Call, t: Type, name: str) -> CompileError:
@@ -94,15 +116,19 @@ def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
     if name is None or not name.isidentifier():
         return
     t = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    if present(t) == JSONV:
+        message = "an `Any` holds a JSON value, so what it has is not known when the program compiles"
+        asked = help_only(f"test what it holds, as `isinstance({source_text(e.args[0])}, dict)`")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, message, asked)
     held = has_member(cx, e, name)
     if isinstance(e.args[0], FunctionValue) and not held:
         raise function_attribute(e, e.args[0], name)
     lower = [] if held else subclasses_with(cx, t, name)
     if len(lower) > 1:
         return
-    if not held and not lower and set_late(cx, t, name):
+    if not held and not lower and set_later(cx, t, name):
         raise asked_early(e, t, name)
-    fix = tested(cx, e, name, lower[0]) if lower else without_name(cx, e, name, held)
+    fix = tested(cx, e, name, lower[0]) if lower else without_name(cx, e, t, name, held)
     what = "an exception" if t == EXCEPTION else show(t)
     known = f"only `{cx.errors.show(lower[0])}` has one" if lower else "it has one" if held else "it has none"
     message = f"whether {what} has a `{name}` is known when the program compiles: {known}"

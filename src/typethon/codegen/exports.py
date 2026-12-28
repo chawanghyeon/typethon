@@ -9,11 +9,28 @@ from functools import partial
 
 from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    error_at,
+    help_only,
+    replaced,
+)
 from typethon.middle.callables import gives_future
-from typethon.middle.function_names import public
+from typethon.middle.function_names import MEANT, public
 from typethon.middle.program import Class, Func, Param, Program
-from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SETTER, SHOWN_BY, SPECIAL
+from typethon.middle.special import (
+    ANSWERS_OTHERS,
+    ANY_ARGUMENTS,
+    ARGS_HIDDEN,
+    ENTERING,
+    SETTER,
+    SHOWN_BY,
+    SPECIAL,
+    frozen_field,
+)
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -77,6 +94,10 @@ def twin_of(t: Type) -> PythonTwin | None:
     if isinstance(t, NewT):
         return t.twin
     return t.rules.twin if isinstance(t, ClassT | OpaqueT) else None
+
+
+def twins_of(types: Iterable[Type]) -> list[tuple[Type, PythonTwin]]:
+    return [(t, twin) for t in types if (twin := twin_of(t)) is not None]
 
 
 def named_outside(text: str, types: Iterable[Type]) -> str:
@@ -193,8 +214,26 @@ def special_methods(prog: Program, t: ClassT) -> dict[str, Func]:
     return {name: f for name, f in own.items() if name in SPECIAL or name in ENTERING}
 
 
+def reject_other_answers(t: ClassT, found: dict[str, Func]) -> None:
+    for f in found.values():
+        written = vars(f.node).get(ANSWERS_OTHERS)
+        if written is None:
+            continue
+        text = "return NotImplemented"
+        advice = f"write `{text}` for an object of another class"
+        edits = (replaced(written, text),) if isinstance(written, ast.Raise) else ()
+        raise error_at(
+            written,
+            Code.INVALID_EXPORT,
+            f"Python may compare a `{t.name}` with any object, and this does not run for one of another class, as the "
+            "module answers `NotImplemented` for it",
+            Fix(advice, Applicability.UNSAFE, edits) if edits else help_only(advice),
+        )
+
+
 def check_special(prog: Program, t: ClassT) -> None:
     found = special_methods(prog, t)
+    reject_other_answers(t, found)
     if "__del__" in found:
         raise error_at(
             found["__del__"].node,
@@ -235,9 +274,9 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
 
 
 def setters(prog: Program, t: ClassT) -> dict[str, Func]:
-    head, frozen = f"{t.name}.{SETTER}", prog.classes[t.name].frozen
-    found = {} if frozen else prog.funcs
-    return {name.removeprefix(head): f for name, f in found.items() if name.startswith(head)}
+    head, kept = f"{t.name}.{SETTER}", prog.classes[t.name].read_only
+    named = {name.removeprefix(head): f for name, f in prog.funcs.items() if name.startswith(head)}
+    return {name: f for name, f in named.items() if name not in kept and not frozen_field(prog.classes, t.name, name)}
 
 
 class PlainValues(Transformer):
@@ -516,6 +555,10 @@ def given_fields(names: list[str], fields: list[str]) -> list[str]:
     return fields if len(names) == len(fields) else []
 
 
+def uncaptured(func: Func) -> Func:
+    return replace(func, params=[p for p in func.params if not p.captured])
+
+
 class Crossing:
     def __init__(
         self,
@@ -527,6 +570,7 @@ class Crossing:
         self.prog, self.errors = prog, errors
         self.given: set[FnT] = set()
         self.shown: list[ClosureT] = []
+        self.meant: dict[str, Func] = {}
         self.types: list[Type] = []
         self.entered: set[str] = set()
         self.thrown: dict[str, ThrownClass] = {}
@@ -557,10 +601,15 @@ class Crossing:
         while left := [t for t in closures if t.sig in self.given and t not in self.shown]:
             self.shown += left
             for t in left:
-                func = self.prog.funcs[t.func]
+                func, meant = self.prog.funcs[t.func], self.meant_by(t)
                 with self.apart():
-                    own = replace(func, params=[p for p in func.params if not p.captured])
-                    self.visit_all(self.passed(own), func.node)
+                    self.visit_all(self.passed(uncaptured(func)), func.node)
+                if meant is not None and self.crosses(partial(self.passed, meant), meant.node, False):
+                    self.meant[t.func] = meant
+
+    def meant_by(self, t: ClosureT) -> Func | None:
+        func = self.prog.funcs.get(vars(self.prog.funcs[t.func].node).get(MEANT, ""))
+        return func and uncaptured(func)
 
     def give(self, types: Iterable[Type]) -> None:
         self.given |= {sig for t in types for sig in functions_in(t)}
@@ -583,7 +632,7 @@ class Crossing:
 
     @property
     def twins(self) -> list[tuple[Type, PythonTwin]]:
-        return [(t, twin) for t in self.types if (twin := twin_of(t)) is not None]
+        return twins_of(self.types)
 
     def visit(self, t: Type, node: ast.AST) -> None:
         reject_running(t, node)

@@ -4,11 +4,12 @@ from collections.abc import Callable
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import starts
 from typethon.middle.program import Collect, Func, FunctionValue, InstanceOf, NestedDef, Program, Steps, Var
-from typethon.middle.types import NONE, Kind, Mode, NeverT, diverges, immutable, is_copy, lent_empty
+from typethon.middle.types import BOOL, NONE, Kind, Mode, NeverT, diverges, immutable, is_copy, lent_empty
 from typethon.mir.body import (
     Assign,
     BasicBlock,
     Body,
+    Constant,
     Copy,
     Deref,
     Drop,
@@ -53,6 +54,7 @@ from typethon.mir.build_exprs import (
 from typethon.mir.build_loops import stmt_Break, stmt_Continue, stmt_While
 from typethon.mir.build_places import (
     address,
+    binds_late,
     borrow,
     branches,
     condition,
@@ -135,7 +137,7 @@ def build_body(prog: Program, func: Func) -> Body:
     if b.unwind is not None:
         left = kept if prog.bundle.several and starts(func.name) else drops
         b.blocks[b.unwind] = BasicBlock(list(left), Resume())
-    return Body(func.name, b.locals, len(func.params), b.blocks, span_of(node))
+    return Body(func.name, b.locals, len(func.params), b.blocks, span_of(node), b.asides)
 
 
 def stay_open(b: BodyBuilder, where: Span) -> None:
@@ -196,17 +198,23 @@ def always(b: BodyBuilder, e: ast.expr) -> bool:
 
 
 def stmt_Assert(b: BodyBuilder, s: ast.Assert) -> None:
-    cond = condition(b, s)
-    if s.msg is None:
-        b.assert_that(cond, f"assertion failed: {source_text(s.test)}", span_of(s))
+    if s.msg is None and not binds_late(s.test):
+        b.assert_that(condition(b, s), assertion_text(s), span_of(s))
         return
-    message = s.msg
+    split(b, s, lambda: None, lambda: fail(b, s))
 
-    def fail() -> None:
-        b.emit_call(Raise("AssertionError"), [operand_of(b, message)], None, None, span_of(s))
+
+def assertion_text(s: ast.Assert) -> str:
+    return f"assertion failed: {source_text(s.test)}"
+
+
+def fail(b: BodyBuilder, s: ast.Assert) -> None:
+    if s.msg is None:
+        b.assert_that(Constant(False, BOOL), assertion_text(s), span_of(s))
+    else:
+        b.emit_call(Raise("AssertionError"), [operand_of(b, s.msg)], None, None, span_of(s))
         end_statement(b, s)
-
-    b.diamond(cond, lambda: None, fail, span_of(s))
+    b.dead_end()
 
 
 def give_none(b: BodyBuilder, e: ast.expr) -> None:
@@ -222,15 +230,12 @@ def give_none(b: BodyBuilder, e: ast.expr) -> None:
         temp_place(b, e)
 
 
-def stmt_Return(b: BodyBuilder, s: ast.Return) -> None:
+def returned_value(b: BodyBuilder, s: ast.Return) -> None:
     if b.func.returned == NONE:
         if s.value is not None:
             give_none(b, s.value)
     elif s.value is not None and diverges(b.prog.types[s.value]):
         give_none(b, s.value)
-        end_statement(b, s)
-        b.dead_end()
-        return
     elif s.value in b.prog.nothing:
         give_none(b, s.value)
         write_none(b, s.value, Place(0), b.func.returned, span_of(s))
@@ -239,9 +244,25 @@ def stmt_Return(b: BodyBuilder, s: ast.Return) -> None:
     elif s.value is not None:
         b.overwrite(Place(0), value_of(b, s.value), b.func.returned, span_of(s))
     end_statement(b, s)
+
+
+def leave_function(b: BodyBuilder) -> None:
     outer, b.returning = b.returning, True
     leave_scopes(b, 0)
     b.returning = outer
+
+
+def stmt_Return(b: BodyBuilder, s: ast.Return) -> None:
+    if b.func.owner is not None and b.func.node.name == "__init__":
+        leave_function(b)
+        with b.landing_at(0):
+            returned_value(b, s)
+    else:
+        returned_value(b, s)
+        if b.func.returned != NONE and s.value is not None and diverges(b.prog.types[s.value]):
+            b.dead_end()
+            return
+        leave_function(b)
     b.returns.append(b.current)
     b.current = b.new_block()
 

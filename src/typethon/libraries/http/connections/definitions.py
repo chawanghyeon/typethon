@@ -18,9 +18,17 @@ from typethon.libraries.http.definitions import (
     ResponseNotReady,
     UnknownProtocol,
     header_pairs,
+    read_size,
     responses,
 )
-from typethon.libraries.socket.definitions import IPPROTO_TCP, OMITTED, TCP_NODELAY, create_connection, socket
+from typethon.libraries.socket.definitions import (
+    IPPROTO_TCP,
+    OMITTED,
+    TCP_NODELAY,
+    ascii_host,
+    create_connection,
+    socket,
+)
 from typethon.libraries.ssl.definitions import SSLContext, create_default_context
 from typethon.libraries.urllib_parse.definitions import urlsplit
 
@@ -61,9 +69,20 @@ class LineTooLong(HTTPException):
     pass
 
 
-class WireBody:
-    def __init__(self, number: int) -> None:
+class Unread:
+    def __init__(self, number: int, mark: int) -> None:
         self.number: int = number
+        self.mark: int = mark
+
+    def __del__(self) -> None:
+        ttw__native_socket_close(self.mark)
+
+
+class WireBody:
+    def __init__(self, number: int, mark: int) -> None:
+        self.number: int = number
+        self.mark: int = mark
+        self.head: bool = False
         self.chunked: bool = False
         self.chunk: int = UNKNOWN
         self.left: int = UNKNOWN
@@ -76,6 +95,7 @@ class WireBody:
     def finish(self: inout[Self]) -> None:
         self.ended = True
         ttw__native_socket_close(self.number)
+        ttw__native_socket_close(self.mark)
 
     def is_open(self) -> bool:
         return ttw__native_socket_fd(self.number) >= 0
@@ -140,9 +160,7 @@ class WireBody:
         except ValueError:
             self.finish()
             raise IncompleteRead(b"") from None
-        if size < UNKNOWN:
-            raise ValueError("read length must be non-negative or -1")
-        if size == UNKNOWN:
+        if read_size(size) == UNKNOWN:
             size = ENDLESS
         if size == 0:
             self.skip_trailers()
@@ -159,8 +177,8 @@ class WireBody:
                 left = self.next_chunk()
                 if left < 0:
                     break
-                size = left if most < 0 else min(left, wanted)
-                found.append(self.exactly(size))
+                size = min(left, wanted)
+                found.append(self.exactly(read_size(size)))
                 self.chunk = left - size
                 wanted -= size
                 if wanted == 0:
@@ -169,11 +187,19 @@ class WireBody:
             raise IncompleteRead(b"".join(found)) from e
         return b"".join(found)
 
+    def line_chunk(self: inout[Self]) -> int:
+        try:
+            return self.next_chunk()
+        except IncompleteRead as e:
+            if self.is_open():
+                raise IncompleteRead(b"") from e
+        return UNKNOWN
+
     def chunked_line(self: inout[Self], most: int) -> bytes:
         found: list[bytes] = []
         size = 0
         while most < 0 or size < most:
-            left = self.next_chunk()
+            left = self.line_chunk()
             if left < 0:
                 break
             part = ttw__native_socket_take(self.number, left if most < 0 else min(left, most - size), True)
@@ -197,8 +223,9 @@ class WireBody:
         return data
 
     def part(self: inout[Self], size: int, by_line: bool) -> bytes:
-        most = self.left if self.left >= 0 and (size < 0 or size > self.left) else size
-        data = ttw__native_socket_take(self.number, most, by_line)
+        clipped = self.left >= 0 and (size > self.left or (by_line and size < 0))
+        most = self.left if clipped else size
+        data = ttw__native_socket_take(self.number, most if by_line else read_size(most), by_line)
         if data == b"" and most != 0:
             self.finish()
         elif self.left >= 0:
@@ -211,11 +238,11 @@ class WireBody:
         if act == "close":
             self.finish()
             self.shut = True
-        if act in ("close", "look") or not self.is_open():
+        if act in ("close", "look") or not self.is_open() or (self.head and act == "line"):
             return b""
         if self.chunked:
-            return self.chunked_line(size) if act == "line" else self.chunks(size)
-        if act == "read" and size < 0:
+            return self.chunked_line(size) if act == "line" else self.chunks(ENDLESS if act == "all" else size)
+        if act == "all" or (self.head and act == "read"):
             return self.whole()
         return self.part(size, act == "line")
 
@@ -272,7 +299,8 @@ def read_answer(wire: own[WireBody], method: str) -> tuple[HTTPResponse, bool]:
     chunked = headers.ttw__get__text("transfer-encoding", "").lower() == "chunked"
     left = body_length(headers, status, method)
     closes = will_close(headers, old) or (left < 0 and not chunked)
-    wire.chunked = chunked and method != "HEAD"
+    wire.head = method == "HEAD"
+    wire.chunked = chunked and not wire.head
     wire.left = left
     answer = HTTPResponse(
         ttw__status=status,
@@ -331,9 +359,7 @@ def host_line(url: str, host: str, port: int, usual: int) -> bytes:
         shown = without_zone(host if host.startswith("[") else f"[{host}]") if ":" in host else host
         if port != usual:
             shown = f"{shown}:{port}"
-    if not shown.isascii():
-        raise NotImplementedError("typethon names a host in ASCII only; write the host in its `xn--` form")
-    return field("Host", shown)
+    return field("Host", ascii_host(shown))
 
 
 def is_field_name(name: bytes) -> bool:
@@ -422,7 +448,7 @@ class HTTPConnection:
         self.sock: socket | None = None
         self.ttw__state: str = IDLE
         self.ttw__method: str = ""
-        self.ttw__pending: int = 0
+        self.ttw__pending: Unread = Unread(0, 0)
 
     def connect(self: inout[Self]) -> None:
         made = create_connection((self.host, self.port), self.timeout)
@@ -432,8 +458,8 @@ class HTTPConnection:
     def close(self: inout[Self]) -> None:
         self.ttw__state = IDLE
         self.sock = None
-        ttw__native_socket_close(self.ttw__pending)
-        self.ttw__pending = 0
+        ttw__native_socket_close(self.ttw__pending.number)
+        self.ttw__pending = Unread(0, 0)
 
     def send(self: inout[Self], data: bytes) -> None:
         if self.sock is None:
@@ -474,11 +500,11 @@ class HTTPConnection:
         return ttw__native_socket_share(self.sock.ttw__number)
 
     def getresponse(self: inout[Self]) -> HTTPResponse:
-        if self.ttw__state != SENT or ttw__native_socket_fd(self.ttw__pending) >= 0:
+        if self.ttw__state != SENT or ttw__native_socket_fd(self.ttw__pending.mark) >= 0:
             raise ResponseNotReady(self.ttw__state)
-        number = self.ttw__shared_number()
+        pending = Unread(self.ttw__shared_number(), self.ttw__shared_number())
         try:
-            answer, closes = read_answer(WireBody(number), self.ttw__method)
+            answer, closes = read_answer(WireBody(pending.number, pending.mark), self.ttw__method)
         except ConnectionError:
             self.close()
             raise
@@ -486,7 +512,7 @@ class HTTPConnection:
         if closes:
             self.close()
         else:
-            self.ttw__pending = number
+            self.ttw__pending = pending
         return answer
 
 

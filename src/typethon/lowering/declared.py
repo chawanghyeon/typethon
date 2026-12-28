@@ -14,7 +14,8 @@ def own_scope(func: ast.FunctionDef) -> Iterator[ast.AST]:
     while pending:
         node = pending.pop()
         yield node
-        pending += [child for child in children(node) if not isinstance(child, SCOPES)]
+        own = node.target if isinstance(node, ast.comprehension) else None
+        pending += [child for child in children(node) if child is not own and not isinstance(child, SCOPES)]
 
 
 def position(node: ast.AST) -> tuple[int, int]:

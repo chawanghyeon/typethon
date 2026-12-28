@@ -1,0 +1,36 @@
+error[non-exhaustive-match]: the cases do not cover `Light.AMBER`
+  --> match_missing_goes_on.py:15:11
+   |
+15 |     match light:
+   |           ^^^^^
+   = help: add `case Light.AMBER:` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `Light.AMBER`
+  --> match_missing_goes_on.py:25:11
+   |
+25 |     match light:
+   |           ^^^^^
+   = help: add `case Light.AMBER:` that raises (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `Light.RED`
+  --> match_missing_goes_on.py:34:11
+   |
+34 |     match light:
+   |           ^^^^^
+   = help: add `case Light.RED:` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `Light.AMBER`
+  --> match_missing_goes_on.py:41:11
+   |
+41 |     match light:
+   |           ^^^^^
+   = help: add `case Light.AMBER:` that does nothing (unsafe fix)
+
+error[non-exhaustive-match]: the cases do not cover `Light.RED`
+  --> match_missing_goes_on.py:49:15
+   |
+49 |         match light:
+   |               ^^^^^
+   = help: add `case Light.RED:` that does nothing (unsafe fix)
+
+5 errors

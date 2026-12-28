@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> exchanged_item_of_list.py:19:12
+   |
+19 |     card = shelf[0]
+   |            ^^^^^^^^
+   = help: copy it: `copy.deepcopy(shelf[0])` (unsafe fix)
+
+1 error

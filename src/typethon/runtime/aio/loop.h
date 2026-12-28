@@ -64,20 +64,28 @@ static void tt_task_raise_stopped(tt_task *task, int line) {
     tt_task_release(task);
 }
 
-static void tt_deadlines_forget(tt_task *task) {
-    while (task->deadlines) {
-        tt_deadline *d = task->deadlines;
-        task->deadlines = d->outer;
-        d->owner = NULL;
-        d->outer = NULL;
-    }
+static void tt_tie_start(tt_tie *tie, tt_task *task) {
+    *tie = (tt_tie){task, task->ties};
+    task->ties = tie;
+}
+
+static void tt_tie_end(tt_tie *tie) {
+    if (!tie->task) return;
+    tt_tie **at = &tie->task->ties;
+    while (*at != tie) at = &(*at)->outer;
+    *at = tie->outer;
+    *tie = (tt_tie){0};
+}
+
+static void tt_ties_forget(tt_task *task) {
+    while (task->ties) tt_tie_end(task->ties);
 }
 
 static void tt_task_finish(tt_task *task, int32_t state) {
     task->state = state;
     tt_live_remove(task);
     tt_task_purge(task);
-    tt_deadlines_forget(task);
+    tt_ties_forget(task);
     tt_wake_waiters(task);
 }
 
@@ -89,7 +97,7 @@ static void tt_task_cancel_now(tt_task *task) {
     task->cancelling = false;
     tt_wake_waiters(task);
     tt_task_drop(task);
-    tt_deadlines_forget(task);
+    tt_ties_forget(task);
 }
 
 static bool tt_gather_poll(tt_gather *g) { return g->pending == 0 || g->failed != NULL; }
@@ -137,7 +145,7 @@ static bool tt_limit_poll(tt_sleep *limit, tt_task *task) {
         limit->cancels = tt_task_cancels(task);
         limit->leaked = task->leaked;
     }
-    if (!limit->expired && tt_sleep_poll(limit, task)) {
+    if (!limit->met && !limit->expired && tt_sleep_poll(limit, task)) {
         limit->expired = true;
         tt_task_interrupt(task);
     }
@@ -154,7 +162,10 @@ static void tt_limit_apart(tt_sleep *limit) {
 }
 
 static bool tt_limit_left(tt_sleep *limit, bool done) {
-    if (TT_PYTHON < 312) tt_limit_swap(limit);
+    if (TT_PYTHON >= 312) return done;
+    tt_limit_swap(limit);
+    if (limit->met && !done) tt_task_wake(tt_current);
+    limit->met = false;
     return done;
 }
 
@@ -177,27 +188,22 @@ static bool tt_deadline_fire(void *frame, tt_task *self) {
     tt_deadline *d = frame;
     (void)self;
     d->expired = true;
-    if (d->owner) tt_task_cancel(d->owner);
+    if (d->owner.task) tt_task_cancel(d->owner.task);
     return true;
 }
 
 static tt_deadline *tt_deadline_start(tt_sleep timer, tt_task *owner) {
     tt_deadline *d = tt_alloc(sizeof(tt_deadline));
-    *d = (tt_deadline){.timer = timer, .owner = owner, .outer = owner->deadlines, .cancels = tt_task_cancels(owner)};
+    *d = (tt_deadline){.timer = timer, .cancels = tt_task_cancels(owner)};
     d->alarm = (tt_task){.poll = tt_deadline_fire, .frame = d, .state = TT_TASK_WAITING, .alarm = true};
-    owner->deadlines = d;
+    tt_tie_start(&d->owner, owner);
     if (d->timer.due != TT_PAUSED) tt_sleep_poll(&d->timer, &d->alarm);
     return d;
 }
 
 static bool tt_deadline_end(tt_deadline *d) {
-    bool converts = false;
-    if (d->owner) {
-        tt_deadline **at = &d->owner->deadlines;
-        while (*at != d) at = &(*at)->outer;
-        *at = d->outer;
-        converts = d->expired && tt_uncancel(d->owner, d->cancels);
-    }
+    bool converts = d->owner.task && d->expired && tt_uncancel(d->owner.task, d->cancels);
+    tt_tie_end(&d->owner);
     tt_sleep_cancel(&d->timer);
     if (d->alarm.state == TT_TASK_READY) tt_ready_discard(&d->alarm, 1);
     tt_free(d);

@@ -11,7 +11,7 @@ from typethon.syntax.expressions import is_none, is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import ancestor_classes, method_named, of_library
-from typethon.typeck.narrowing import forget, narrow
+from typethon.typeck.narrowing import end_made, forget, narrow
 from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.state import FnCtxt
 
@@ -96,6 +96,7 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     t = user_method(cx, call, f, callee, recv)
     cx.types[call], cx.uses[call] = t, Mode.OWN
     cx.receivers.add(call)
+    end_made(cx, call)
     return call, t
 
 

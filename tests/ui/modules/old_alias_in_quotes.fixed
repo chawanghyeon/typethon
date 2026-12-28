@@ -1,0 +1,18 @@
+from typing import Literal
+
+
+def total(rows: "list[int]", seen: "dict[str, list[int]]") -> "list[int]":
+    return [sum(rows), *seen["all"]]
+
+
+def kind(name: Literal["List", "Dict"]) -> str:
+    return name
+
+
+def main() -> None:
+    seen: dict[str, list[int]] = {"all": [4]}
+    print(total([1, 2, 3], seen), kind("List"))
+
+
+if __name__ == "__main__":
+    main()

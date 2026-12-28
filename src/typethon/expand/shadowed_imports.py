@@ -2,6 +2,8 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.middle.library import Libraries
+from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import Imported, imports_in
 from typethon.syntax.names import plain_names, untaken
 from typethon.syntax.scopes import (
@@ -9,9 +11,11 @@ from typethon.syntax.scopes import (
     ComprehensionScopes,
     Function,
     comprehension_targets,
+    names_module,
     scope_table,
 )
 from typethon.syntax.walk import walk
+from typethon.validate.imports import provided_modules
 
 
 def bound_inside(tree: ast.Module) -> set[str]:
@@ -36,7 +40,8 @@ class ImportNames(ComprehensionScopes):
         self.hidden.pop()
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
-        if isinstance(node.ctx, ast.Load) and not any(node.id in names for names in self.hidden):
+        hidden = names_module(node) or any(node.id in names for names in self.hidden)
+        if isinstance(node.ctx, ast.Load) and not hidden:
             node.id = self.names.get(node.id, node.id)
         return node
 
@@ -67,9 +72,15 @@ def may_move(i: Imported, sources: Container[str]) -> bool:
     return "." not in i.path if i.whole else i.absolute and i.module in sources
 
 
-def name_imports_apart(tree: ast.Module, errors: Diagnostics, sources: Container[str]) -> None:
-    clashing = bound_inside(tree)
-    found = [i for i in imports_in(tree) if i.path in clashing and may_move(i, sources)]
+def spelled_as_modules(tree: ast.Module, libraries: Libraries) -> set[str]:
+    renamed = {i.path for i in imports_in(tree) if i.renamed and i.path != i.module.partition(".")[0]}
+    modules = {module.partition(".")[0] for module in provided_modules(libraries)} if renamed else set()
+    return renamed & modules - defined_names(tree)
+
+
+def name_imports_apart(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
+    clashing = bound_inside(tree) | spelled_as_modules(tree, libraries)
+    found = [i for i in imports_in(tree) if i.path in clashing and may_move(i, libraries.sources)]
     taken = clashing | set(plain_names(walk(tree)))
     names = {i.path: untaken(f"{i.path}_module", taken) for i in found}
     if not names:

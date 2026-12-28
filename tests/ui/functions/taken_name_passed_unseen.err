@@ -1,0 +1,22 @@
+error[name-conflict]: `list` is already a name
+ --> taken_name_passed_unseen.py:4:23
+  |
+4 | def total(start: int, list: list[int]) -> int:
+  |                       ^^^^^^^^^^^^^^^
+  = help: choose another variable name
+
+error[name-conflict]: `str` is already a name
+ --> taken_name_passed_unseen.py:8:11
+  |
+8 | def shown(str: str) -> str:
+  |           ^^^^^^^^
+  = help: choose another variable name
+
+error[name-conflict]: `dict` is already a name
+  --> taken_name_passed_unseen.py:13:24
+   |
+13 |     def __init__(self, dict: dict[str, int]) -> None:
+   |                        ^^^^^^^^^^^^^^^^^^^^
+   = help: choose another variable name
+
+3 errors

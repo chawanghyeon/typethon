@@ -21,5 +21,6 @@ error[invalid-assignment]: cannot unpack set[str] into 2 targets
   |
 7 |     key, value = {"a", "b"}
   |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `list({'a', 'b'})`, whose items are unpacked (safe fix)
 
 4 errors

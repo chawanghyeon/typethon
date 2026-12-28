@@ -875,3 +875,85 @@ print(mod.Missed("x", date(2020, 5, 6)).args)
 def test_the_args_of_an_exception_are_the_values_it_was_given(tmp_path: Path) -> None:
     got, want = both(tmp_path, VALUED, VALUED_CALLS)
     assert got == want
+
+
+HANDED_DOWN = """from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+
+class Animal:
+    def __init__(self, name: str) -> None:
+        self.name: str = name
+
+    def speak(self, times: int) -> str:
+        return self.name * times
+
+    def steps(self, n: int) -> Iterator[int]:
+        yield n
+
+    @staticmethod
+    def kind(n: int) -> int:
+        return n
+
+
+class Dog(Animal):
+    def fetch(self) -> str:
+        return "ball " + self.name
+
+
+class Loud:
+    def shout(self, word: str) -> str:
+        return word.upper()
+
+
+class Puppy(Dog, Loud):
+    def __init__(self, name: str, age: int) -> None:
+        super().__init__(name)
+        self.age: int = age
+
+
+@dataclass
+class Size:
+    w: int
+
+
+class Small(Size):
+    def double(self) -> int:
+        return self.w * 2
+
+
+@dataclass
+class Bag:
+    name: str
+    items: list[int] = field(default_factory=list)
+
+
+class Sack(Bag):
+    def count(self) -> int:
+        return len(self.items)
+
+
+@dataclass
+class Wide(Size):
+    h: int
+"""
+WRONG_CALLS = [
+    "mod.Dog()",
+    "mod.Dog('a', 2)",
+    "mod.Puppy('a')",
+    "mod.Dog('d').speak()",
+    "mod.Dog('d').steps()",
+    "mod.Puppy('p', 1).speak(1, times=2)",
+    "mod.Puppy('p', 1).fetch(1)",
+    "mod.Puppy('p', 1).shout()",
+    "mod.Puppy.kind(1, 2)",
+    "mod.Small()",
+    "mod.Small(1).double(1)",
+    "mod.Sack()",
+    "mod.Wide(1)",
+]
+
+
+def test_a_wrong_call_of_an_inherited_method_names_the_class_that_defines_it(tmp_path: Path) -> None:
+    got, want = both(tmp_path, HANDED_DOWN, reported(WRONG_CALLS))
+    assert got == want

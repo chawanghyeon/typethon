@@ -1,0 +1,15 @@
+error[optional-value]: this value is re.Match | None
+ --> none_caught_as_an_error.py:6:16
+  |
+6 |         return re.search(r"\d{4}", text).group(0)
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: check `is not None` first
+
+error[unresolved-attribute]: `upper` needs a str, got str | None
+  --> none_caught_as_an_error.py:15:20
+   |
+15 |             return found.upper()
+   |                    ^^^^^^^^^^^
+   = help: check `is not None` first
+
+2 errors

@@ -88,12 +88,15 @@ def raiser(c: ThrownClass, uses: ModuleUses) -> str:
 def catcher(c: ThrownClass) -> str:
     m, ct = mangle(c.type), ctype(c.type)
     read = f"{ct} v; if (!tt_py_into_{m}(NULL, o, &v)) return false; tt_throw_{m}(v, 0); return true;"
-    fresh = " ".join(
-        f"{ctype(ft)} v_{name}; {reading(c, name, ft, f'&v_{name}', 'tt_drop_raised();')} "
-        f"{dropped([(ft, f'&v->f_{name}')])} v->f_{name} = v_{name};"
-        for name, ft in c.fields.items()
+    fields = list(c.fields.items())
+    held = [(ft, f"&v_{name}") for name, ft in fields]
+    came = " ".join(
+        f"{ctype(ft)} v_{name}; {reading(c, name, ft, f'&v_{name}', f'{dropped(held[:k])} Py_DECREF(kept);')}"
+        for k, (name, ft) in enumerate(fields)
     )
-    kept = f'{ct} *v = tt_py_raise_kept(o, "{c.type.name}"); if (!v) return false; {fresh} return true;'
+    fresh = " ".join(f"{dropped([(ft, f'&v->f_{name}')])} v->f_{name} = v_{name};" for name, ft in fields)
+    found = f'PyObject *kept = tt_py_kept_of(o, "{c.type.name}"); if (!kept) return false;'
+    kept = f"{found} {came} {ct} *v = tt_py_raise_kept(kept); (void)v; {fresh} return true;"
     return f"static bool tt_py_catch_{m}(PyObject *o) {{ {read if c.whole else kept} }}"
 
 

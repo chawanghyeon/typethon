@@ -2,7 +2,7 @@ import ast
 import signal
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.middle.limits import AS_INT
+from typethon.middle.limits import AS_INT, Waits
 from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, NONE
 from typethon.syntax.astutil import placed
@@ -21,7 +21,7 @@ from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
 SIGNALS = "system/signals.h"
-NATIVES = native_table({"signal_set": ((AS_INT, BOOL), NONE), "signal_raise": ((AS_INT,), NONE)}, (SIGNALS,))
+NATIVES = native_table({"signal_set": ((AS_INT, BOOL), Waits(NONE)), "signal_raise": ((AS_INT,), NONE)}, (SIGNALS,))
 NUMBERS = {s.name: s.value for s in signal.Signals}
 CHOICES = {"SIG_IGN": True, "SIG_DFL": False}
 STATEMENT = "`signal.signal` is written as a statement, with a signal and `signal.SIG_IGN` or `signal.SIG_DFL`"

@@ -1,0 +1,5 @@
+ann ['note 0']
+rename ann!
+out nobody
+rename nobody
+State(user=None, seen=['note 0', 'note 1'])

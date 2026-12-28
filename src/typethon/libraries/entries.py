@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 
@@ -10,6 +10,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import CText, Derived, DerivedCall, Site
 from typethon.middle.limits import Limit
 from typethon.middle.types import INT, STR, EnumT, ListT, Mode, OptT, Type, shares, show
+from typethon.syntax.expressions import is_none, leaves
 
 LISTED = "list"
 Kind = Type | str
@@ -23,6 +24,14 @@ class Arg:
     mode: Mode = Mode.READ
     limit: Limit | None = None
     passed: bool = False
+    maybe: bool = False
+
+
+@dataclass(frozen=True)
+class Maybe:
+    ret: Type
+    c: str
+    helper: Callable[[], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +45,7 @@ class Entry:
     helper: Callable[[], str] | None = None
     includes: tuple[str, ...] = ()
     waits: bool = False
+    given_none: Maybe | None = None
 
 
 def arg(
@@ -44,12 +54,13 @@ def arg(
     default: str | None = None,
     mode: Mode = Mode.READ,
     limit: Limit | None = None,
+    maybe: bool = False,
 ) -> Arg:
-    return Arg(name, kinds, default, mode, limit)
+    return Arg(name, kinds, default, mode, limit, maybe=maybe)
 
 
-def passed(name: str, default: str | None = None) -> Arg:
-    return Arg(name, (STR,), default, passed=True)
+def passed(name: str, default: str | None = None, maybe: bool = False) -> Arg:
+    return Arg(name, (STR,), default, passed=True, maybe=maybe)
 
 
 def waiting(made: Entry) -> Entry:
@@ -64,7 +75,15 @@ def default_of(a: Arg) -> ast.expr | None:
     return None if a.default is None else ast.parse(a.default, mode="eval").body
 
 
+def none_form(e: Entry, types: Sequence[Type]) -> Maybe | None:
+    held = any(a.maybe and isinstance(t, OptT) for a, t in zip(e.args, types, strict=True))
+    return e.given_none if held else None
+
+
 def result(e: Entry, types: list[Type]) -> Type:
+    maybe = none_form(e, types)
+    if maybe is not None:
+        return maybe.ret
     if isinstance(e.ret, str):
         listed = next(t for t in types if isinstance(t, ListT))
         return listed.elem if e.ret == "item" else listed
@@ -72,11 +91,13 @@ def result(e: Entry, types: list[Type]) -> Type:
 
 
 def written(entry: Entry, call: DerivedCall) -> CText:
-    c = entry.c if isinstance(entry.c, str) else entry.c[call.types[0]]
+    maybe = none_form(entry, call.types)
+    c = maybe.c if maybe is not None else entry.c if isinstance(entry.c, str) else entry.c[call.types[0]]
     listed = next((t for t in call.types if isinstance(t, ListT)), INT)
     limits = [a.limit for a in entry.args]
     text = c.format(*map(narrowed, call.args, limits), m=mangle(listed), line=call.line)
-    definitions = () if entry.helper is None else (entry.helper(),)
+    helpers = (entry.helper, None if maybe is None else maybe.helper)
+    definitions = tuple(helper() for helper in helpers if helper is not None)
     return CText(text, definitions, entry.includes, limits=tuple(limits))
 
 
@@ -95,11 +116,13 @@ def typed(key: str, entry: Entry, site: Site, e: ast.Call, expected: Type | None
 
 
 def argument(site: Site, a: ast.expr, p: Arg, i: int, what: str) -> Type:
-    got = site.expr(a, only_type(p), p.mode)
+    only = only_type(p)
+    absent = p.maybe and any(map(is_none, leaves(a)))
+    got = site.expr(a, OptT(only) if absent and only is not None else only, p.mode)
     if isinstance(got, EnumT) and INT in p.kinds:
         return site.typed_argument(a, INT, p.mode, i, what)
-    if isinstance(got, OptT) and got.inner == only_type(p):
-        return site.typed_argument(a, got.inner, p.mode, i, what)
+    if isinstance(got, OptT) and got.inner == only:
+        return got if p.maybe else site.typed_argument(a, got.inner, p.mode, i, what)
     if not any(isinstance(got, ListT) if isinstance(k, str) else got == k for k in p.kinds):
         wanted = " or ".join("a list" if isinstance(k, str) else show(k) for k in p.kinds)
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {wanted}, got {show(got)}")

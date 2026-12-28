@@ -154,6 +154,12 @@ def lower_pairs() -> list[tuple[int, int]]:
 
 
 @cache
+def case_folds() -> tuple[tuple[int, int], ...]:
+    folded = ((c, min((low, *EXTRA_CASES.get(low, ())))) for c, low in enumerate(lowered(False)))
+    return tuple((c, letter) for c, letter in folded if letter != c)
+
+
+@cache
 def case_partners() -> list[tuple[int, int]]:
     spread = lowered_from(False)
     found: list[tuple[int, int]] = []

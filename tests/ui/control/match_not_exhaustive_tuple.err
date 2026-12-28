@@ -3,6 +3,6 @@ error[non-exhaustive-match]: the cases do not cover `(True, _)`
   |
 4 |     match t:
   |           ^
-  = help: add `case (True, _):` that raises (unsafe fix)
+  = help: add `case (True, _):` that does nothing (unsafe fix)
 
 1 error

@@ -1,4 +1,4 @@
-error[invalid-assignment]: cannot assign file to `f` of type bfile
+error[invalid-assignment]: cannot assign TextIO to `f` of type BinaryIO
  --> loop_variable_of_two_types.py:8:10
   |
 8 |     with open(path) as f:

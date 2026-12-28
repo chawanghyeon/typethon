@@ -74,11 +74,25 @@ def own_fields(node: ast.ClassDef) -> list[ast.AnnAssign]:
     ]
 
 
+def base_class(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> ast.ClassDef | None:
+    only = node.bases[0] if len(node.bases) == 1 else None
+    return classes.get(only.id) if isinstance(only, ast.Name) else None
+
+
+def is_record(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> bool:
+    seen: list[ast.ClassDef] = []
+    above: ast.ClassDef | None = node
+    while above is not None and above not in seen and not decorated(above):
+        seen.append(above)
+        above = base_class(above, classes)
+    return above is not None and decorated(above)
+
+
 def field_items(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> list[ast.AnnAssign] | None:
-    own = own_fields(node)
+    own = own_fields(node) if decorated(node) else []
     if not node.bases:
         return own
-    base = classes.get(node.bases[0].id) if len(node.bases) == 1 and isinstance(node.bases[0], ast.Name) else None
+    base = base_class(node, classes)
     inherited = None if base is None else field_items(base, classes)
     if inherited is None:
         return None
@@ -128,7 +142,7 @@ class FieldTables(Transformer):
         if not is_field_table(node):
             return node
         owner = self.classes.get(node.value.id) if isinstance(node.value, ast.Name) else None
-        items = field_items(owner, self.classes) if owner is not None and decorated(owner) else None
+        items = field_items(owner, self.classes) if owner is not None and is_record(owner, self.classes) else None
         if items and reads_names(self.parents[node], node):
             names = placed(ast.List(constants_at([tree_text(i.target) for i in items], node), ast.Load()), node)
             write_as(names, node)
@@ -162,7 +176,7 @@ def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:
     body: list[ast.stmt] = []
     for node in tree.body:
         body.append(node)
-        if isinstance(node, ast.ClassDef) and decorated(node):
+        if isinstance(node, ast.ClassDef) and is_record(node, classes):
             items = field_items(node, classes)
             source = "" if items is None else class_source(node, items, enums, wanted)
             body += source_at(source, node) if source else []

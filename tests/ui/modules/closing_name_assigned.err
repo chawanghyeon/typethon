@@ -1,0 +1,22 @@
+error[invalid-assignment]: the `with` uses `r` again when it ends, so it is not assigned inside
+  --> closing_name_assigned.py:18:9
+   |
+18 |         r = Res("b")
+   |         ^
+   = help: assign the value to another name
+
+error[invalid-assignment]: the `with` uses `kept` again when it ends, so it is not assigned inside
+  --> closing_name_assigned.py:24:9
+   |
+24 |         kept = Res("d")
+   |         ^^^^
+   = help: assign the value to another name
+
+error[invalid-assignment]: the `with` uses `one` again when it ends, so it is not assigned inside
+  --> closing_name_assigned.py:30:14
+   |
+30 |         with closing(Res("f")) as one:
+   |              ^^^^^^^^^^^^^^^^^
+   = help: assign the value to another name
+
+3 errors

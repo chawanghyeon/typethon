@@ -9,8 +9,9 @@ from typethon.middle.types import BOOL, BYTES, INT, STR, Mode, TupleT, Type, sho
 from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
-from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
+from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments, typed_nth
 from typethon.typeck.method_calls import receive
+from typethon.typeck.none_arguments import read_or_default
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import (
     codec_call,
@@ -50,6 +51,7 @@ BYTES_STATICS: dict[str, tuple[list[Type], CallTarget]] = {
     "maketrans": ([BYTES, BYTES], Extern("tt_bytes_maketrans")),
 }
 HEX_ARGUMENTS = ["sep", "bytes_per_sep"]
+SAME_BYTES = bytes(range(256))
 
 
 def bytes_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
@@ -112,8 +114,10 @@ def bytes_translate(cx: FnCtxt, e: ast.Call) -> Type:
     given = bound_keywords(e, ["table", "delete"], what)
     table, drop = given["table"], given.get("delete") or placed(ast.Constant(b""), e)
     plain = is_none(table)
-    cx.arguments[e] = [drop] if plain else [table, drop]
-    typed_arguments(cx, e, [(BYTES, Mode.READ)] * len(cx.arguments[e]), what)
+    passed = cx.arguments[e] = [drop] if plain else [table, drop]
+    if not plain:
+        read_or_default(cx, passed, 0, SAME_BYTES, what)
+    typed_nth(cx, passed, len(passed) - 1, (BYTES, Mode.READ), what)
     cx.calls[e] = Extern("tt_bytes_without" if plain else "tt_bytes_translate")
     return BYTES
 

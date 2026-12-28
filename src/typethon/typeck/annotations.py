@@ -58,6 +58,7 @@ from typethon.middle.types import (
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
 from typethon.syntax.annotation_parts import (
+    GIVEN,
     annotated_parts,
     awaited_part,
     generic_name,
@@ -460,7 +461,7 @@ def resolved_union(cx: FnCtxt, node: ast.expr, parts: list[ast.expr]) -> Type:
     members: list[Type] = []
     for part in parts:
         t = NONE if is_none(part) else resolve(cx, part)
-        given += isinstance(t, OptT) and isinstance(part, ast.Name) and part.id in cx.type_args
+        given += isinstance(t, OptT) and (GIVEN in vars(part) or named(part, cx.type_args))
         nones += isinstance(t, OptT)
         t = t.inner if isinstance(t, OptT) else t
         members += t.declared() if isinstance(t, UnionT) else [] if t == NONE else [t]

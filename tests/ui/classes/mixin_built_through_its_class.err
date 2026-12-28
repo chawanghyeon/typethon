@@ -1,0 +1,22 @@
+error[unresolved-attribute]: unknown method `corners`
+  --> mixin_built_through_its_class.py:10:36
+   |
+10 |         return f"{self.name} with {self.corners()} corners"
+   |                                    ^^^^^^^^^^^^
+   = help: `Square`, which extends `Shape`, defines `corners`; declare it in `Shape` too, as an `@abstractmethod` of a class that extends `ABC`
+
+error[unresolved-attribute]: unknown method `whom`
+  --> mixin_built_through_its_class.py:20:27
+   |
+20 |         return "hello " + self.whom()
+   |                           ^^^^^^^^^
+   = help: `Named`, which extends `Greeting`, defines `whom`; declare it in `Greeting` too, as an `@abstractmethod` of a class that extends `ABC`
+
+error[unresolved-attribute]: unknown method `kind`
+  --> mixin_built_through_its_class.py:30:26
+   |
+30 |         return "step " + self.kind()
+   |                          ^^^^^^^^^
+   = help: declare it in `Step` as an `@abstractmethod`, as the classes that extend `Step` define it (safe fix)
+
+3 errors

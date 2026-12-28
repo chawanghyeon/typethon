@@ -1,0 +1,8 @@
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> module_comparison_of_others.py:16:12
+   |
+16 |         if self is other:
+   |            ^^^^^^^^^^^^^
+   = help: compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`
+
+1 error

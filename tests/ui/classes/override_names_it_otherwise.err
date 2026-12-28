@@ -1,0 +1,10 @@
+error[subclass-as-base]: `Shown.apply` takes or returns other types than `Step.apply`, so a call on `Step` cannot reach it
+  --> override_names_it_otherwise.py:17:9
+   |
+10 |     def apply(self, lines: list[str]) -> None:
+   |     ------------------------------------------ `Shown.apply` is declared here
+17 |         step.apply(rows)
+   |         ^^^^^^^^^^^^^^^^
+   = help: write the same contract in both (safe fix)
+
+1 error

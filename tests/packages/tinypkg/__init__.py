@@ -215,6 +215,10 @@ def hint(f, name):
     return repr(typing.get_type_hints(f, include_extras=True)[name])
 
 
+def mark_of(f, name):
+    return typing.get_type_hints(f, include_extras=True)[name].__metadata__[0]
+
+
 class Mark:
     def __init__(self, text):
         self.text = text

@@ -311,8 +311,8 @@ def holds_archive(data: bytes) -> bool:
     if PYTHON < 314 or (found.entries == 0 and found.size == 0 and found.offset == 0):
         return True
     at = found.at - found.size
-    fits = found.disk == found.first_disk and found.size >= 46 and at >= 0
-    return fits and at + 46 <= len(data) and data[at : at + 4] == ENTRY_MARK
+    whole = found.disk == found.first_disk and found.size >= 46 and at >= 0
+    return whole and at + 46 <= len(data) and data[at : at + 4] == ENTRY_MARK
 
 
 def is_zipfile(filename: str) -> bool:
@@ -638,7 +638,7 @@ class ZipFile:
             return self.ttw__tail[self.ttw__written[header]][at : at + size]
         if header < 0:
             if self.filename is not None:
-                raise OSError("[Errno 22] Invalid argument")
+                ttw__native_fs_refuse(22, "Invalid argument")
             raise ValueError(f"negative seek value {header}")
         start = header + at
         return self.ttw__data[start : start + size]
@@ -696,7 +696,11 @@ class ZipFile:
                 ttw__native_fs_mkdir(target, 0o777)
             return target
         held = self.ttw__opened(member, f"{member!r}", pwd)
-        ttw__native_fs_write_bytes(target, held.read())
+        data = b""
+        try:
+            data = held.read()
+        finally:
+            ttw__native_fs_write_bytes(target, data)
         return target
 
     def extractall(self, path: str | None = None, members: list[str] | None = None, pwd: bytes | None = None) -> None:
@@ -766,6 +770,8 @@ class ZipFile:
         compresslevel: int | None = None,
     ) -> None:
         info = ZipInfo(zinfo_or_arcname, writing_time())
+        if info.filename == "" and PYTHON < 312:
+            raise IndexError("string index out of range")
         info.compress_type = self.compression
         info.ttw__compress_level = self.compresslevel
         info.external_attr = 0o40775 << 16 | 0x10 if info.is_dir() else 0o600 << 16

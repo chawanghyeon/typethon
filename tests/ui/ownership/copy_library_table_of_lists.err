@@ -1,0 +1,29 @@
+error[shared-reference]: `.copy()` copies only the outer defaultdict[str, list[int]] in CPython
+ --> copy_library_table_of_lists.py:7:12
+  |
+7 |     twin = groups.copy()
+  |            ^^^^^^^^^^^
+  = help: use `copy.deepcopy(groups)` (unsafe fix)
+
+error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `deque` called with list[list[int]], int | None)
+ --> copy_library_table_of_lists.py:9:30
+  |
+9 |     rows: deque[list[int]] = deque([[1], [2]])
+  |                              ^^^^^^^^^^^^^^^^^
+  = help: loop over the list itself, and do in the loop what this call does
+
+error[shared-reference]: `.copy()` copies only the outer deque[list[int]] in CPython
+  --> copy_library_table_of_lists.py:10:14
+   |
+10 |     others = rows.copy()
+   |              ^^^^^^^^^
+   = help: use `copy.deepcopy(rows)` (unsafe fix)
+
+error[invalid-copy]: the ChainMap[str, int] of typethon has no `.copy()`
+  --> copy_library_table_of_lists.py:13:12
+   |
+13 |     more = names.copy()
+   |            ^^^^^^^^^^
+   = help: use `copy.deepcopy(names)` (unsafe fix)
+
+4 errors

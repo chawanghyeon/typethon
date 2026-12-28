@@ -235,9 +235,15 @@ static void tt_py_let_go(PyObject *o) {
     tt_py_take_back(kept);
 }
 
+static tt_py_reader tt_py_reader_of(tt_error code) {
+    return code >= TT_USER && tt_py_user_readers ? tt_py_user_readers[code - TT_USER] : NULL;
+}
+
 static tt_error tt_py_code_of(PyObject *type, bool whole) {
-    for (int k = 0; tt_py_user_errors[k]; k++)
-        if (type == tt_py_user_errors[k] && (whole || !tt_py_adopted[k])) return (tt_error)(TT_USER + k);
+    for (int k = 0; tt_py_user_errors[k]; k++) {
+        tt_error code = (tt_error)(TT_USER + k);
+        if (type == tt_py_user_errors[k] && (whole || !tt_py_reader_of(code))) return code;
+    }
     for (int k = 0; k < TT_PYTHON_ERROR; k++)
         if (type == tt_py_error_type((tt_error)k, false)) return (tt_error)k;
     return TT_PYTHON_ERROR;
@@ -251,14 +257,6 @@ static tt_error tt_py_code(PyObject *value, bool whole) {
         if (code != TT_PYTHON_ERROR) return code;
     }
     return TT_PYTHON_ERROR;
-}
-
-static bool tt_py_is_also(PyObject *o, tt_error error) {
-    if (error == TT_PYTHON_ERROR) return false;
-    int64_t k = (int64_t)error - TT_USER;
-    if (k >= 0 && tt_py_user_readers && tt_py_user_readers[k]) return false;
-    PyObject *type = tt_py_error_type(error, false);
-    return type && PyErr_GivenExceptionMatches(o, type);
 }
 
 static PyObject *tt_py_spelled(PyObject *text) {
@@ -360,13 +358,13 @@ static bool tt_py_find_group(void) {
 static tt_exception tt_py_read_part(PyObject *value);
 
 static void tt_py_tell_group(PyObject *value) {
-    PyObject *message = tt_py_ask(value, "message");
-    PyObject *given = tt_py_ask(value, "exceptions");
-    int64_t n = given && PyTuple_Check(given) ? PyTuple_GET_SIZE(given) : 0;
+    PyBaseExceptionGroupObject *group = (PyBaseExceptionGroupObject *)value;
+    PyObject *given = Py_NewRef(group->excs);
+    int64_t n = PyTuple_GET_SIZE(given);
     tt_exception whole = tt_take();
     whole.key = TT_GROUP_KEY;
     tt_keep(&whole.key_str, tt_no_str(), 0);
-    if (message) tt_py_tell_str(&whole.key_str, message);
+    tt_py_tell_str(&whole.key_str, group->msg);
     if (n) whole.parts = tt_group_room(n);
     while (whole.parts_len < n) {
         tt_exception told = tt_py_read_part(PyTuple_GET_ITEM(given, whole.parts_len));
@@ -374,12 +372,21 @@ static void tt_py_tell_group(PyObject *value) {
     }
     tt_raised = whole;
     tt_unwinding = true;
-    Py_XDECREF(message);
     Py_XDECREF(given);
 }
 
+static PyObject *tt_py_said_while_handled(PyObject *value) {
+    PyObject *handled = PyErr_GetHandledException();
+    PyErr_SetHandledException(value);
+    PyObject *said = PyObject_Str(value);
+    PyErr_SetHandledException(handled);
+    Py_XDECREF(handled);
+    return said;
+}
+
 static void tt_py_told(PyObject *value, tt_error code) {
-    PyObject *shown = code == TT_PYTHON_ERROR ? NULL : PyObject_Str(value), *said = shown ? tt_py_spelled(shown) : NULL;
+    PyObject *shown = code == TT_PYTHON_ERROR ? NULL : tt_py_said_while_handled(value);
+    PyObject *said = shown ? tt_py_spelled(shown) : NULL;
     if (!shown) PyErr_Clear();
     tt_raise_str(code, said ? tt_str_view(PyBytes_AS_STRING(said), PyBytes_GET_SIZE(said)) : tt_no_str(), 0);
     Py_XDECREF(shown);
@@ -494,16 +501,12 @@ static void tt_py_read_links(PyObject *value) {
     Py_XDECREF(context);
 }
 
-static tt_error tt_py_tell(PyObject *value, tt_error code) {
-    tt_py_reader read = code >= TT_USER && tt_py_user_readers ? tt_py_user_readers[code - TT_USER] : NULL;
+static tt_error tt_py_tell(PyObject *value, tt_error code, PyObject **unread) {
+    tt_py_reader read = tt_py_reader_of(code);
     if (read && !read(value)) {
         PyObject *wrong = tt_py_fetched();
-        if (tt_py_adopted[code - TT_USER]) {
-            Py_DECREF(wrong);
-        } else {
-            PyException_SetContext(wrong, value);
-            value = wrong;
-        }
+        if (unread) *unread = wrong;
+        else Py_DECREF(wrong);
         code = tt_py_code(value, false);
         read = NULL;
     }
@@ -512,8 +515,8 @@ static tt_error tt_py_tell(PyObject *value, tt_error code) {
     return code;
 }
 
-static void tt_py_tell_whole(PyObject *value, tt_error code) {
-    code = tt_py_tell(value, code);
+static void tt_py_tell_whole(PyObject *value, tt_error code, PyObject **unread) {
+    code = tt_py_tell(value, code, unread);
     tt_release_link(&tt_raised.context);
     if (code == TT_PYTHON_ERROR) return;
     tt_py_read_links(tt_raised.outside);
@@ -522,24 +525,77 @@ static void tt_py_tell_whole(PyObject *value, tt_error code) {
 
 static tt_exception tt_py_read_part(PyObject *value) {
     tt_unwinding = false;
-    tt_py_tell_whole(Py_NewRef(value), tt_py_code(value, true));
+    tt_py_tell_whole(Py_NewRef(value), tt_py_code(value, true), NULL);
     tt_unwinding = true;
     return tt_take();
 }
 
-static void tt_py_pass_as(PyObject *value, tt_error code) {
+static tt_exception tt_py_told_as(PyObject *value, tt_error code, PyObject **unread) {
     tt_call kept = tt_call_aside();
-    tt_py_tell_whole(value, code);
+    tt_py_tell_whole(value, code, unread);
     tt_exception told = tt_raised;
     tt_raised = (tt_exception){0};
     tt_unwinding = false;
     tt_call_back(kept);
+    return told;
+}
+
+static void tt_py_pass_as(PyObject *value, tt_error code) {
+    tt_exception told = tt_py_told_as(value, code, NULL);
     tt_drop_raised();
     tt_raised = told;
     tt_unwinding = true;
 }
 
 static void tt_py_pass_value(PyObject *value) { tt_py_pass_as(value, tt_py_code(value, true)); }
+
+static void tt_py_swap(tt_exception *e, tt_exception *told) {
+    tt_exception was = *e;
+    e->error = told->error;
+    e->data = told->data;
+    e->drop = told->drop;
+    e->clone = told->clone;
+    e->shown = told->shown;
+    told->data = was.data;
+    told->drop = was.drop;
+    told->clone = was.clone;
+    if (e != &tt_raised) return;
+    e->text = told->text;
+    e->key = told->key;
+    e->key_int = told->key_int;
+    e->key_str = told->key_str;
+    told->text = was.text;
+    told->key = was.key;
+    told->key_str = was.key_str;
+    if (!told->parts_len) return;
+    e->parts = told->parts;
+    e->parts_len = told->parts_len;
+    told->parts = was.parts;
+    told->parts_len = was.parts_len;
+}
+
+static bool tt_py_tell_again(tt_exception *e, tt_error error) {
+    PyObject *value = (PyObject *)e->outside, *wrong = NULL;
+    tt_exception told = tt_py_told_as(Py_NewRef(value), error, &wrong);
+    if (!wrong) tt_py_swap(e, &told);
+    tt_drop_exception(&told);
+    if (wrong && e == &tt_raised && !tt_py_adopted[error - TT_USER]) {
+        PyException_SetContext(wrong, Py_NewRef(value));
+        tt_py_pass_value(wrong);
+        return false;
+    }
+    Py_XDECREF(wrong);
+    return !wrong;
+}
+
+static bool tt_py_is_also(const tt_exception *e, tt_error error) {
+    PyObject *type = error == TT_PYTHON_ERROR ? NULL : tt_py_error_type(error, false);
+    if (!type || !PyErr_GivenExceptionMatches((PyObject *)e->outside, type)) return false;
+    bool reads = tt_py_reader_of(error) != NULL;
+    if (e != &tt_raised && reads && e->data) return false;
+    if (!reads && (e != &tt_raised || !tt_py_reader_of(e->error))) return true;
+    return tt_py_tell_again((tt_exception *)e, error);
+}
 
 static void tt_py_pass(void) { tt_py_pass_value(tt_py_fetched()); }
 
@@ -560,18 +616,28 @@ static bool tt_py_same_callable(void *a, void *b) {
     return same == Py_True;
 }
 
+static bool tt_py_stdout_has(const char *member, int line) {
+    PyObject *held = PySys_GetObject("stdout");
+    if (held && held != Py_None) return true;
+    if (held) tt_raise_said(TT_ATTRIBUTE_ERROR, line, "'NoneType' object has no attribute '%s'", member);
+    else tt_raise(TT_ATTRIBUTE_ERROR, "module 'sys' has no attribute 'stdout'", line);
+    return false;
+}
+
 static size_t tt_py_write(const char *p, size_t n) {
     if (tt_unwinding) return n;
     tt_call kept = tt_leave_begin();
     Py_ssize_t used = 0;
     PyObject *text = PyUnicode_DecodeUTF8Stateful(p, (Py_ssize_t)n, NULL, &used);
     PyObject *out = text ? Py_XNewRef(PySys_GetObject("stdout")) : NULL;
-    bool skip = text && (!out || out == Py_None || PyUnicode_GET_LENGTH(text) == 0);
-    PyObject *r = skip ? Py_NewRef(Py_None) : text && out ? PyObject_CallMethod(out, "write", "O", text) : NULL;
+    bool lost = text && !out, cut = text && n > 0 && PyUnicode_GET_LENGTH(text) == 0;
+    bool skip = lost || cut || out == Py_None;
+    PyObject *r = skip ? Py_NewRef(Py_None) : text ? PyObject_CallMethod(out, "write", "O", text) : NULL;
     Py_XDECREF(out);
     Py_XDECREF(text);
     Py_XDECREF(r);
     tt_leave_end(kept);
+    if (lost) tt_raise(TT_RUNTIME_ERROR, "lost sys.stdout", 0);
     if (r) return (size_t)used;
     tt_py_pass_as(tt_py_fetched(), TT_PYTHON_ERROR);
     return n;
@@ -712,36 +778,57 @@ static void tt_py_forget_raised(PyObject *capsule) {
 
 static PyObject *tt_py_raised_values(void) {
     static PyObject *values;
-    PyObject *type = values ? NULL : tt_py_attribute("weakref", "WeakKeyDictionary", true);
-    if (type) values = PyObject_CallNoArgs(type);
-    Py_XDECREF(type);
+    if (!values) values = PyDict_New();
     return values;
 }
 
 static bool tt_py_keep_raised(PyObject *o, const tt_exception *e) {
-    PyObject *values = tt_py_raised_values();
+    PyObject *values = tt_py_raised_values(), *key = PyLong_FromVoidPtr(o), *left = NULL;
+    PyObject *ends = tt_py_attribute("weakref", "finalize", true), *pop = NULL;
     tt_exception *kept = tt_clone_node(e);
     tt_release_chain(kept);
     PyObject *capsule = PyCapsule_New(kept, NULL, tt_py_forget_raised);
     if (!capsule) tt_release_link(&kept);
-    bool ok = capsule && values && PyObject_SetItem(values, o, capsule) == 0;
+    if (values && key && ends && capsule) pop = PyObject_GetAttrString(values, "pop");
+    if (pop) left = PyObject_CallFunctionObjArgs(ends, o, pop, key, Py_None, NULL);
+    bool ok = left && PyObject_SetItem(values, key, capsule) == 0;
+    Py_XDECREF(left);
+    Py_XDECREF(pop);
     Py_XDECREF(capsule);
+    Py_XDECREF(ends);
+    Py_XDECREF(key);
     return ok;
 }
 
-static void *tt_py_raise_kept(PyObject *o, const char *name) {
-    PyObject *values = tt_py_raised_values(), *capsule = values ? PyObject_GetItem(values, o) : NULL;
-    if (capsule) {
-        tt_reraise(PyCapsule_GetPointer(capsule, NULL));
-        Py_DECREF(capsule);
-        return tt_raised.data;
-    }
+static PyObject *tt_py_kept_of(PyObject *o, const char *name) {
+    PyObject *values = tt_py_raised_values(), *key = PyLong_FromVoidPtr(o);
+    PyObject *capsule = values && key ? PyObject_GetItem(values, key) : NULL;
+    Py_XDECREF(key);
+    if (capsule) return capsule;
     PyErr_Format(PyExc_TypeError, "%s has a field that Python cannot give, so the module takes back only one it raised itself", name);
     return NULL;
 }
 
+static void *tt_py_raise_kept(PyObject *capsule) {
+    tt_reraise(PyCapsule_GetPointer(capsule, NULL));
+    Py_DECREF(capsule);
+    return tt_raised.data;
+}
+
+static PyObject *tt_py_derived(PyObject *from, PyObject *parts) {
+    PyObject *o = PyObject_CallMethod(from, "derive", "(O)", parts), *trace = NULL;
+    if (o && !PyObject_TypeCheck(o, (PyTypeObject *)PyExc_BaseExceptionGroup)) {
+        PyErr_SetString(PyExc_TypeError, "derive must return an instance of BaseExceptionGroup");
+        Py_CLEAR(o);
+    }
+    if (o) trace = PyException_GetTraceback(from);
+    if (trace) PyException_SetTraceback(o, trace);
+    Py_XDECREF(trace);
+    return o;
+}
+
 static PyObject *tt_py_grouped(PyObject *type, tt_exception *e) {
-    PyObject *message = tt_py_from_utf8(e->key_str), *parts = PyList_New(0), *o = NULL, *trace = NULL;
+    PyObject *message = tt_py_from_utf8(e->key_str), *parts = PyList_New(0), *o = NULL;
     bool ok = message && parts;
     for (int64_t i = 0; ok && i < e->parts_len; i++) {
         PyObject *part = tt_py_chained(&e->parts[i]);
@@ -749,11 +836,8 @@ static PyObject *tt_py_grouped(PyObject *type, tt_exception *e) {
         Py_XDECREF(part);
     }
     if (ok && e->key_int) Py_SETREF(parts, PyList_AsTuple(parts));
-    if (ok && parts && e->given) o = PyObject_CallMethod((PyObject *)e->given, "derive", "O", parts);
+    if (ok && parts && e->given) o = tt_py_derived((PyObject *)e->given, parts);
     else if (ok && parts) o = PyObject_CallFunctionObjArgs(type, message, parts, NULL);
-    if (o && e->given) trace = PyException_GetTraceback((PyObject *)e->given);
-    if (trace) PyException_SetTraceback(o, trace);
-    Py_XDECREF(trace);
     Py_XDECREF(message);
     Py_XDECREF(parts);
     return o;
@@ -801,6 +885,11 @@ static PyObject *tt_py_given_link(tt_exception *node, int64_t base) {
 static PyObject *tt_py_with_links(tt_exception *e, int64_t base) {
     PyObject *o = tt_py_alone(e), *cause = NULL, *context = NULL;
     if (!o || o == e->outside) return o;
+    if (!PyExceptionInstance_Check(o)) {
+        PyErr_Format(PyExc_TypeError, "exceptions must derive from BaseException, not %.200s", Py_TYPE(o)->tp_name);
+        Py_DECREF(o);
+        return NULL;
+    }
     bool same = e->cause && e->context && e->cause->serial == e->context->serial, ok = tt_py_noted(o, e);
     if (ok && e->cause) ok = (cause = tt_py_given_link(e->cause, base)) != NULL;
     if (ok && e->context) ok = (context = same ? Py_NewRef(cause) : tt_py_given_link(e->context, base)) != NULL;

@@ -33,6 +33,8 @@ SHOWN_BY = (
     "http.client",
     "urllib.parse",
     "pwdlib.hashers.bcrypt",
+    "sqlite3",
+    "ssl",
 )
 DEFINED = re.compile(r"^\s*(?:async def|def|class) ([A-Za-z_]\w*)", re.MULTILINE)
 WORD = re.compile(r"[$A-Za-z_][\w$]*")

@@ -100,9 +100,6 @@ class $cls:
 
     def __len__(self) -> int:
         return len(self.ttw__held())
-
-    def ttw__shown(self) -> str:
-        return ", ".join([repr(cookie) for cookie in self.ttw__held()])
 $more
 """
 
@@ -118,7 +115,8 @@ REQUESTS_MORE = r"""
             yield cookie
 
     def __repr__(self) -> str:
-        return f"<RequestsCookieJar[{self.ttw__shown()}]>"
+        shown = ", ".join([repr(cookie) for cookie in self.ttw__held()])
+        return f"<RequestsCookieJar[{shown}]>"
 """
 
 HTTPX_MORE = r"""
@@ -134,7 +132,8 @@ HTTPX_MORE = r"""
             yield cookie.name
 
     def __repr__(self) -> str:
-        return f"<Cookies[{self.ttw__shown()}]>"
+        shown = ", ".join([f"<Cookie {held.name}={held.value} for {held.domain} />" for held in self.ttw__held()])
+        return f"<Cookies[{shown}]>"
 """
 
 HEADER_PUT = r"""

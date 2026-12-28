@@ -1,7 +1,7 @@
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.comparisons import class_less
 from typethon.codegen.error_codes import exception_code
-from typethon.codegen.shown import shown_fields
+from typethon.codegen.shown import holds_text, shown_fields
 from typethon.codegen.values import drop, owner_functions
 from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Func, Program
@@ -56,7 +56,7 @@ def class_shown(prog: Program, name: str) -> list[str]:
     c = prog.classes[name]
     t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
-    fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown]
+    fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown and holds_text(ft)]
     written = prog.class_names.get(name, name.partition("[")[0])
     if c.thrown:
         shown = f'tt_out_text("{written}"); tt_repr_args(&p->f_{ARGS_TEXT}, &p->f_{ARGS_FORM});'

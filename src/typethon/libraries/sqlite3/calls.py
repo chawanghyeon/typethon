@@ -34,9 +34,12 @@ PACK, PACKS = "sqlite_pack", "sqlite_packs"
 ONE, ALL, MANY = "sqlite_one", "sqlite_all", "sqlite_many"
 PREPARED = {
     "SqliteConnection.execute": PACK,
+    "SqliteConnection.$later": PACK,
     "SqliteCursor.execute": PACK,
+    "SqliteRowCursor.execute": PACK,
     "SqliteConnection.executemany": PACKS,
     "SqliteCursor.executemany": PACKS,
+    "SqliteRowCursor.executemany": PACKS,
 }
 CELLS = "int, float, bool, str, bytes or None"
 TYPED_ROW = help_only("a tuple with `None` takes its type from a variable, as `row: tuple[str, int | None] = ...`")

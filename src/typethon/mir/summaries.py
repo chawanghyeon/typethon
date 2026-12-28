@@ -4,7 +4,7 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.callables import called_future
-from typethon.middle.function_names import starts
+from typethon.middle.function_names import shown_name, starts
 from typethon.middle.program import (
     ONCE,
     DerivedFn,
@@ -17,9 +17,19 @@ from typethon.middle.program import (
     Param,
     Program,
 )
-from typethon.middle.special import MOVING, SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
+from typethon.middle.special import (
+    MOVING,
+    SHOWING,
+    SHOWN_BY,
+    SPECIAL,
+    ended_types,
+    family,
+    reached_classes,
+    reached_types,
+)
 from typethon.middle.types import (
     CATCH_ALL,
+    NONE,
     TEXTS,
     AsyncIterT,
     BoxFnT,
@@ -32,6 +42,7 @@ from typethon.middle.types import (
     Kind,
     Mode,
     OptT,
+    TaskT,
     Type,
     UnionT,
     components,
@@ -44,6 +55,7 @@ from typethon.mir.body import (
     Body,
     Call,
     Catch,
+    Constant,
     Copy,
     Deref,
     Downcast,
@@ -78,6 +90,8 @@ from typethon.mir.lending import (
     LentChange,
     Roots,
     changes,
+    changes_given,
+    given_on,
     lending_params,
     lent_by_signature,
     lent_on,
@@ -88,11 +102,13 @@ from typethon.mir.loans import lenders, reached_from
 from typethon.syntax.flow import suspended_tries
 
 Slot = tuple[str, str]
+Captured = dict[int, set[tuple[str, int]]]
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
 Made = tuple[str, list[Param], tuple[Operand, ...]]
 RUNNABLE = FnT | ClosureT | IterT | CoroT
 QUIET = Inline | NewException | Raise | Make | Catch
+KEPT = Constant(None, NONE)
 
 
 @dataclass
@@ -210,6 +226,8 @@ class Summaries:
         self.values = function_values(bodies)
         self.deleting = {name.removesuffix(".__del__") for name in self.special if name.endswith(".__del__")}
         self.finalized: dict[Type, list[str]] = {}
+        self.left: list[str] = []
+        self.left = self.left_by_tasks(bodies)
         self.idle: dict[str, set[int]] = {}
         self.lent: dict[str, dict[int, list[Place]]] = {}
         self.made: dict[str, dict[int, list[Aggregate]]] = {}
@@ -273,7 +291,7 @@ class Summaries:
         ]
         given = [body.locals[local].ty for body, node in spawns for local in places_in(node.args)]
         closed_later = {name for name, func in self.prog.funcs.items() if isinstance(func.ret, AsyncIterT)}
-        return closed_later.union(self.resumed([t for t in given if isinstance(t, CoroT)]))
+        return closed_later.union(self.resumed([t for t in given if isinstance(t, CoroT)]), self.left)
 
     def reached_calls(self, start: Iterable[str]) -> set[str]:
         found = set(start)
@@ -326,12 +344,24 @@ class Summaries:
     def finalizes(self, body: Body) -> bool:
         return bool(self.deleting) and any(self.finalizers(decl.ty) for decl in body.locals if decl.owns_heap)
 
+    def left_by_tasks(self, bodies: list[Body]) -> list[str]:
+        held = {t for body in bodies for decl in body.locals for t in spread(decl.ty)} if self.deleting else set()
+        left = sorted({name for t in held if isinstance(t, TaskT) for name in self.finalizers(t)})
+        self.finalized.clear()
+        return left
+
+    def keeps_tasks(self, t: Type) -> bool:
+        if isinstance(t, ClassT):
+            rules = self.prog.class_rules.get(t.name)
+            return rules is not None and rules.keeps_tasks
+        return isinstance(t, AsyncIterT) or (isinstance(t, CoroT) and t.builtin)
+
     def finalizers(self, t: Type) -> list[str]:
         if t in self.finalized or not self.deleting:
             return self.finalized.get(t, [])
         found, pending, seen = [], [t], set()
         while pending:
-            for part in reached_types(self.prog.classes, pending.pop()):
+            for part in ended_types(self.prog.classes, pending.pop()):
                 if part in seen:
                     continue
                 seen.add(part)
@@ -339,8 +369,8 @@ class Summaries:
                     found.append(f"{part.name}.__del__")
                 if isinstance(part, BoxFnT):
                     pending += [p.type for func in self.called_through(part) for p in self.captures(func)]
-        self.finalized[t] = found
-        return found
+        self.finalized[t] = [*found, *(self.left if any(map(self.keeps_tasks, seen)) else [])]
+        return self.finalized[t]
 
     def captures(self, func: str) -> list[Param]:
         return [p for p in self.prog.funcs[func].params if p.captured]
@@ -386,13 +416,22 @@ class Summaries:
         reached = {found for local in holders for found in reached_from(local, self.lent[body.name])}
         return [rv for local in sorted(reached) for rv in made.get(local, ())]
 
+    def runs(self, body: Body, node: Node) -> list[tuple[list[str], tuple[Operand, ...]]]:
+        if not isinstance(node, Call):
+            return []
+        if isinstance(node.callee, FnDef):
+            return [(self.overrides(node.callee), node.args)]
+        called = node.args[0] if node.callee is Intrinsic.CALL else KEPT
+        if not isinstance(called, Copy | Move):
+            return []
+        names = self.called_through(place_type(body, called.place, self.fields))
+        return [([name], (*(KEPT for _ in self.captures(name)), *node.args[1:])) for name in names]
+
     def given_to(self, body: Body, node: Node, params: dict[str, set[int]]) -> list[Place]:
-        called = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
-        if isinstance(node, Call) and isinstance(node.callee, FnDef):
-            called.append((self.overrides(node.callee), node.args))
+        carried = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
         return [
             place
-            for names, operands in called
+            for names, operands in [*carried, *self.runs(body, node)]
             for i, place in self.given_places(operands)
             if any(i in params.get(name, ()) for name in names)
         ]
@@ -487,15 +526,10 @@ class Summaries:
 
     def coroutine_calls(self, body: Body, node: Node) -> list[Made]:
         rv = node.rvalue if isinstance(node, Assign) else None
-        found: list[Made] = []
-        if isinstance(rv, Aggregate) and rv.func is not None:
-            found = [(rv.func, self.captures(rv.func), rv.operands)]
-        elif isinstance(node, Call) and isinstance(node.callee, FnDef):
-            found = [(node.callee.name, self.prog.funcs[node.callee.name].params, node.args)]
-        elif isinstance(node, Call) and node.callee is Intrinsic.CALL and isinstance(node.args[0], Copy | Move):
-            names = self.called_through(place_type(body, node.args[0].place, self.fields))
-            found = [(name, self.prog.funcs[name].params[len(self.captures(name)) :], node.args[1:]) for name in names]
-        return [made for made in found if self.prog.funcs[made[0]].coroutine]
+        func = rv.func if isinstance(rv, Aggregate) else None
+        made = self.runs(body, node) if func is None or not isinstance(rv, Aggregate) else [([func], rv.operands)]
+        calls = [(name, self.prog.funcs[name].params, given) for names, given in made for name in names]
+        return [call for call in calls if self.prog.funcs[call[0]].coroutine]
 
     def share(self, bodies: list[Body]) -> None:
         making = [(body, [made for n in nodes(body) for made in self.coroutine_calls(body, n)]) for body in bodies]
@@ -628,11 +662,18 @@ class Summaries:
         )
         if not isinstance(node.callee, Intrinsic | Extern | DerivedFn):
             return shown
-        hooked = isinstance(node.callee, DerivedFn) and node.callee.runs
+        derived = node.callee if isinstance(node.callee, DerivedFn) else None
+        started = [] if derived is None else [name for name in derived.reaches if name in self.prog.funcs]
+        hooks = self.hooks if derived is not None and derived.runs else []
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
         ended = self.implied([t for t in types if t not in boxed], node.callee in MOVING)
-        return [*self.resumed(types), *stored, *shown, *ended, *(self.hooks if hooked else [])]
+        swept = self.left if self.makes_handle(body, node) else []
+        return [*self.resumed(types), *stored, *shown, *ended, *swept, *started, *hooks]
+
+    def makes_handle(self, body: Body, node: Call) -> bool:
+        made = None if node.written is None else place_type(body, node.written, self.fields)
+        return node.callee in (Intrinsic.SPAWN, Intrinsic.PREPARE) or called_future(made) is not None
 
     def resumed(self, types: list[Type]) -> list[str]:
         waiting = [t for t in types if called_future(t) is not None]
@@ -655,6 +696,26 @@ class Summaries:
         names = [f"{name}.{method}" for name in family(self.prog.classes, DynT(owner))]
         return [name for name in names if name in self.prog.funcs]
 
+    def changed_later(self, body: Body, at: Span) -> str | None:
+        held = given_on(body, at)
+        given = [
+            (name, i + 1)
+            for node in nodes(body)
+            if isinstance(node, Call) and isinstance(node.callee, FnDef)
+            for i, op in enumerate(node.args)
+            if isinstance(op, Move) and op.place.local in held
+            for name in self.overrides(node.callee)
+        ]
+        changer = next((name for name, i in given if name in self.bodies and changes_given(self.bodies[name], i)), None)
+        if changer is not None and self.prog.funcs[changer].node.lineno < 1:
+            return "use it only before this line: a copy would miss the changes made through the result"
+        if changer is not None:
+            named = shown_name(changer)
+            return f"`{named}` changes it, which a copy would lose; return it there, or take it as `inout[...]`"
+        names = [(body.locals[local].name or "$", local) for local in held]
+        later = next((n for n, local in names if not n.startswith("$") and changes(body, local)), None)
+        return None if later is None else f"`{later}` is changed, which a copy would lose; go on with `{later}`"
+
     def at(self, body: Body, node: Node) -> Effect:
         return self.union(self.callees(body, node))
 
@@ -664,12 +725,12 @@ class Summaries:
         effect.include(Effect(set(), set(), stores, empties))
         return effect
 
-    def captured_params(self) -> dict[str, dict[int, set[str]]]:
-        found: dict[str, dict[int, set[str]]] = {}
+    def captured_params(self) -> dict[str, Captured]:
+        found: dict[str, Captured] = {}
         for value in self.values:
             for i, p in enumerate(self.prog.funcs[value.func].params, 1):
                 if value.owned and p.captured and p.mode is Mode.INOUT:
-                    found.setdefault(value.func, {})[i] = {value.func}
+                    found.setdefault(value.func, {})[i] = {(value.func, i)}
         pending = list(found)
         while pending:
             body = self.bodies.get(pending.pop())
@@ -677,12 +738,11 @@ class Summaries:
         return found
 
     def handed(self, body: Body) -> list[tuple[list[str], tuple[Operand, ...]]]:
-        calls = [node for node in nodes(body) if isinstance(node, Call)]
-        direct = [(self.overrides(node.callee), node.args) for node in calls if isinstance(node.callee, FnDef)]
+        called = [run for node in nodes(body) for run in self.runs(body, node)]
         made = [rv for found in self.made[body.name].values() for rv in found]
-        return [*direct, *(([rv.func], rv.operands) for rv in made if rv.func is not None)]
+        return [*called, *(([rv.func], rv.operands) for rv in made if rv.func is not None)]
 
-    def passed_on(self, body: Body, found: dict[str, dict[int, set[str]]]) -> list[str]:
+    def passed_on(self, body: Body, found: dict[str, Captured]) -> list[str]:
         grown = []
         for names, operands in self.handed(body):
             for i, op in enumerate(operands, 1):
@@ -694,10 +754,18 @@ class Summaries:
         return grown
 
     def holding(
-        self, body: Body, place: Place, held: dict[int, set[str]], seen: frozenset[int] = frozenset()
-    ) -> set[str]:
+        self, body: Body, place: Place, held: Captured, seen: frozenset[int] = frozenset()
+    ) -> set[tuple[str, int]]:
         if place.local in seen or not set(place.projection) <= {Deref()}:
             return set()
         sources = self.lent_to(body, place)
         found = [self.holding(body, source, held, seen | {place.local}) for source in sources]
         return held.get(place.local, set()).union(*found)
+
+    def entered_again(self, body: Body, node: Node) -> Captured:
+        held = self.captured.get(body.name)
+        if held is None or not isinstance(node, Call | Drop):
+            return {}
+        run = self.reached_calls(self.callees(body, node))
+        again = {local: {(func, i) for func, i in params if func in run} for local, params in held.items()}
+        return {local: found for local, found in again.items() if found}

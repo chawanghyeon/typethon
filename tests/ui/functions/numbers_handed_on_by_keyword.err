@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `method` needs a type annotation
+ --> numbers_handed_on_by_keyword.py:5:10
+  |
+5 | def send(method, url, **kwargs):
+  |          ^^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `url` needs a type annotation
+ --> numbers_handed_on_by_keyword.py:5:18
+  |
+5 | def send(method, url, **kwargs):
+  |                  ^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+ --> numbers_handed_on_by_keyword.py:5:25
+  |
+5 | def send(method, url, **kwargs):
+  |                         ^^^^^^
+  = help: write the type of options that differ in type: `: Any` (safe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> numbers_handed_on_by_keyword.py:10:36
+   |
+10 | def tried(method: str, url: str, **kwargs) -> str:
+   |                                    ^^^^^^
+   = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> numbers_handed_on_by_keyword.py:16:21
+   |
+16 | def get(url: str, **kwargs) -> str:
+   |                     ^^^^^^
+   = help: write the type of options that differ in type: `: Any` (safe fix)
+
+5 errors

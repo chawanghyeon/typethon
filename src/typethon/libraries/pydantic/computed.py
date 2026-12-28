@@ -3,7 +3,7 @@ import inspect
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.libraries.pydantic.fields import ComputedDecl, flag_setting, text_setting
+from typethon.libraries.pydantic.fields import REPLACED, ComputedDecl, flag_setting, text_setting
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import keyword_items
 
@@ -35,7 +35,7 @@ def computed_decl(item: ast.FunctionDef, call: ast.Call | None) -> ComputedDecl:
         same_return_type(item, given["return_type"])
     shown = flag_setting(given, "repr") if "repr" in given else True
     description = text_setting(given, "description")
-    doc = ast.get_docstring(item, clean=False)
+    doc = ast.get_docstring(vars(item).get(REPLACED, item), clean=False)
     if description is None and doc:
         description = inspect.cleandoc(doc)
     return ComputedDecl(item.name, text_setting(given, "alias"), shown, text_setting(given, "title"), description)

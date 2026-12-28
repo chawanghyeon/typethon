@@ -1,16 +1,18 @@
 import ast
-from collections.abc import Container
+from collections.abc import Container, Iterator
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import parsed_at, tree_text
+from typethon.diagnostics.errors import INSIDE, error_at, help_only, in_quotes
+from typethon.syntax.astutil import parsed_at, side_by_side, tree_text
 from typethon.syntax.expressions import is_ellipsis, is_none, named, string_literal
-from typethon.syntax.walk import walk
+from typethon.syntax.scopes import NameMap
+from typethon.syntax.walk import children, walk
 
 ANNOTATED = "Annotated"
 LITERAL = "Literal"
 QUOTED = "quoted"
+GIVEN = "given"
 AWAITED = {"Awaitable": 1, "Coroutine": 3}
 
 
@@ -60,6 +62,11 @@ def unannotated(ann: ast.expr | None) -> ast.expr | None:
 
 def carries_metadata(ann: ast.expr) -> bool:
     return any(isinstance(part, ast.expr) and ends_annotated(part) for part in walk(ann))
+
+
+def metadata_in(e: ast.AST) -> list[ast.expr]:
+    layers = [annotated_layer(n) for n in walk(e) if isinstance(n, ast.Subscript) and ends_annotated(n)]
+    return [part for _, added in layers for part in added]
 
 
 def plain_type(ann: ast.expr) -> ast.expr:
@@ -128,12 +135,44 @@ def parametrized(name: str, separator: str = ", ") -> str:
     return f"{tree_text(e.value)}[{separator.join(map(displayed, subscripts(e)))}]"
 
 
+def quoted_at(text: str, at: ast.expr) -> ast.expr:
+    made, encoded = parsed_at(text, at), text.encode()
+    outer: tuple[str, str] | None = vars(at).get(INSIDE)
+    lead, tail = ("", "") if outer is None else (f"{outer[0]}'", f"'{outer[1]}")
+    for node, written in side_by_side(made, ast.parse(text, mode="eval").body):
+        if node is not made and isinstance(written, ast.expr) and "\n" not in text:
+            before, after = encoded[: written.col_offset], encoded[written.end_col_offset :]
+            vars(node)[INSIDE] = (lead + before.decode(), after.decode() + tail)
+    if outer is not None:
+        vars(made)[INSIDE] = outer
+    return made
+
+
+def quoted_parts(ann: ast.expr) -> Iterator[ast.Constant]:
+    kind = name_of(ann.value) if isinstance(ann, ast.Subscript) else ""
+    if isinstance(ann, ast.Constant) and isinstance(ann.value, str):
+        yield ann
+    elif kind != LITERAL:
+        parts = annotated_layer(ann)[:1] if ends_annotated(ann) else children(ann)
+        yield from (q for part in parts if isinstance(part, ast.expr) for q in quoted_parts(part))
+
+
+def renamed_inside(quoted: ast.Constant, name: str, new: str) -> str | None:
+    try:
+        made = ast.parse(str(quoted.value), mode="eval").body
+    except SyntaxError:
+        return None
+    if not any(named(n, (name,)) for n in walk(made)):
+        return None
+    return in_quotes(tree_text(NameMap({name: new}).visit(made)))
+
+
 def unquoted(e: ast.expr) -> ast.expr:
     text = string_literal(e)
     if text is None:
         return e
     try:
-        return parsed_at(text, e)
+        return quoted_at(text, e)
     except SyntaxError:
         raise error_at(e, Code.INVALID_TYPE_FORM, f"the quoted type `{text}` is not a valid expression") from None
 

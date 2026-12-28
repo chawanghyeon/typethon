@@ -35,7 +35,7 @@ from typethon.syntax.expressions import is_constant, is_place, listed_items, nam
 from typethon.syntax.new_nodes import called_method, loaded, store_name
 from typethon.typeck.annotations import narrowed_fix
 from typethon.typeck.any_paths import any_rows
-from typethon.typeck.blocks import block, check_loop, poison
+from typethon.typeck.blocks import after_loop, block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import (
@@ -48,14 +48,14 @@ from typethon.typeck.iteration import (
     listed_over,
     unlisted,
 )
-from typethon.typeck.library_objects import looping_keys
+from typethon.typeck.library_objects import held_by_library, looping_keys
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
-from typethon.typeck.narrowing import kill_paths
+from typethon.typeck.narrowing import end_picked, iterator_of, kill_paths, untouched, verify_untouched
 from typethon.typeck.never_returns import recover
 from typethon.typeck.places import called_function
 from typethon.typeck.renames import named_by_type
-from typethon.typeck.state import FnCtxt
+from typethon.typeck.state import FnCtxt, LoopExits
 from typethon.typeck.turned_rows import turns_rows
 from typethon.typeck.variables import declare, variable
 
@@ -84,10 +84,6 @@ def taken_items(by: Taken, item: Type) -> CompileError:
     )
 
 
-def iterator_of(it: ast.expr) -> ast.expr:
-    return vars(it).get("iterated_by", it)
-
-
 def may_be_none(cx: FnCtxt, target: ast.expr) -> bool:
     var = variable(cx, target)[1] if isinstance(target, ast.Name) else None
     return var is not None and var.kind is not Kind.LOOP and (var.type == NONE or isinstance(var.type, OptT))
@@ -113,12 +109,15 @@ def stmt_For(cx: FnCtxt, s: ast.For) -> None:
         recover(cx, e)
         poison(cx, s.target)
         keyed = False
+    end_picked(cx, s)
+    picked = untouched(cx, s.body)
     if keyed:
-        keyed_loop(cx, s)
+        exits = keyed_loop(cx, s)
     else:
-        check_loop(cx, s.body)
+        exits = check_loop(cx, s.body)
+    verify_untouched(cx, s.body, picked)
     cx.delegated = cx.for_loops[s].source if s in cx.for_loops else None
-    block(cx, s.orelse)
+    after_loop(cx, s, block(cx, s.orelse), exits)
 
 
 def heading(cx: FnCtxt, s: ast.For) -> None:
@@ -167,12 +166,13 @@ def tuple_loop(cx: FnCtxt, s: ast.For, target: ast.Tuple) -> None:
         loop_var(cx, name, kind, elem)
 
 
-def keyed_loop(cx: FnCtxt, s: ast.For) -> None:
+def keyed_loop(cx: FnCtxt, s: ast.For) -> LoopExits:
     keys = looping_keys(cx, s)
     cx.key_loops += [] if keys is None else [keys]
-    check_loop(cx, s.body)
+    exits = check_loop(cx, s.body)
     if keys is not None:
         cx.key_loops.pop()
+    return exits
 
 
 def rest_of(cx: FnCtxt, target: ast.Tuple) -> Taken | None:
@@ -255,7 +255,7 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
     if view is not None and view[1].attr == "items":
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
     if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")) and not turns_rows(it):
-        raise unlisted(it, f"`{what}` reads the items of `{source_text(it.func)}(...)` from a list")
+        raise unlisted(it, f"`{what}` reads the items of `{source_text(it)}` from a list")
     kind, elem, how, shown = loop_over(cx, it, rest)
     if how not in PARTS:
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
@@ -268,7 +268,7 @@ def loop_source(cx: FnCtxt, s: ast.For) -> tuple[ast.expr, bool]:
     if not calls_builtin(it, "reversed"):
         return it, False
     if len(it.args) != 1 or it.keywords:
-        raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, str or range(...)")
+        raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, dict, str or range(...)")
     source = it.args[0]
     if is_place(source) and base_type(cx, source) == JSONV:
         s.iter = placed(ast.Call(it.func, [listed_over(cx, source, JSONV, "reversed")], []), it)
@@ -299,10 +299,15 @@ def fresh_list(cx: FnCtxt, it: ast.expr) -> bool:
     return callee is not None and not callee.lends
 
 
+def reversible(cx: FnCtxt, it: ast.expr, loop: ForLoop) -> bool:
+    if loop.view is None and loop.kind is not LoopKind.ITEMS:
+        return loop.kind in (LoopKind.RANGE, LoopKind.STR) or isinstance(cx.types.get(loop.source), ListT)
+    return iterator_of(it) is it or held_by_library(cx, it) is not it
+
+
 def record_loop(cx: FnCtxt, s: ast.For, loop: ForLoop) -> None:
-    listed = isinstance(cx.types.get(loop.source), ListT) and loop.view is None
-    if loop.backward and loop.kind not in (LoopKind.RANGE, LoopKind.STR) and not listed:
-        raise error_at(s.iter, Code.INVALID_ARGUMENTS, "`reversed` takes a list, a str or range(...)")
+    if loop.backward and isinstance(s.iter, ast.Call) and not reversible(cx, s.iter.args[0], loop):
+        raise error_at(s.iter, Code.INVALID_ARGUMENTS, "`reversed` takes a list, a dict, a str or range(...)")
     cx.for_loops[s] = loop
 
 

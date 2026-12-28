@@ -309,6 +309,10 @@ def _time_sizes(token: str, data: str, at: int) -> list[int]:
     return _time_number_sizes(kind, data, at)
 
 
+def _time_same_letter(a: str, b: str) -> bool:
+    return a.lower() == b.lower() or a.upper() == b.upper()
+
+
 def _time_match(tokens: list[str], first: int, data: str, start: int, found: inout[dict[str, str]]) -> int:
     at = start
     for i in range(first, len(tokens)):
@@ -321,7 +325,7 @@ def _time_match(tokens: list[str], first: int, data: str, start: int, found: ino
                         found[token[1:]] = data[at : at + size]
                     return end
             return -1
-        if data[at : at + 1].lower() != token.lower():
+        if not _time_same_letter(data[at : at + 1], token):
             return -1
         at += 1
     return at
@@ -371,7 +375,7 @@ def _time_unique(tokens: list[str], format: str) -> None:
     for token in tokens:
         if len(token) == 2:
             if token in seen:
-                raise ValueError(f"redefinition of group name {token[1:]!r} in format '{format}'")
+                raise Exception(f"redefinition of group name {token[1:]!r} in format '{format}'")
             seen.add(token)
 """
 DATES = """

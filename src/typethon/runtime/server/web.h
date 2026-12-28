@@ -549,17 +549,6 @@ static tt_str tt_web_errors(void *request, int line) {
     return tt_text_take(&out);
 }
 
-static tt_str tt_web_body_json(void *request, int line) {
-    (void)line;
-    tt_web_ctx *c = tt_web_of(request);
-    tt_text out = {0};
-    tt_str *text = &c->request->body;
-    if (c->body) tt_json_put_node(&out, c->body, true);
-    else if (text->len > 0 && c->errors.count > 0) tt_json_put_str(&out, text->ptr, text->len);
-    else tt_json_puts(&out, "null");
-    return tt_text_take(&out);
-}
-
 static void tt_web_invalid(void *request, int line) {
     tt_web_ctx *c = tt_web_of(request);
     tt_text out = {0};
@@ -585,13 +574,16 @@ static int64_t tt_web_matching(tt_pairs *pairs, const char *key, tt_json *found,
     return n;
 }
 
+static tt_json tt_web_kept(tt_web_ctx *c, tt_str text) {
+    *tt_pairs_add(&c->decoded) = (tt_pair){tt_no_str(), text};
+    return tt_v_text_node(&text);
+}
+
 static tt_json tt_web_header_node(tt_web_ctx *c, tt_str *value) {
     bool plain = true;
     for (int64_t i = 0; i < value->len; i++) plain = plain && (unsigned char)value->ptr[i] < 0x80;
     if (plain) return tt_v_text_node(value);
-    tt_str text = tt_latin1_str(value->ptr, value->len);
-    *tt_pairs_add(&c->decoded) = (tt_pair){tt_no_str(), text};
-    return tt_v_text_node(&text);
+    return tt_web_kept(c, tt_latin1_str(value->ptr, value->len));
 }
 
 static bool tt_web_same_name(const char *a, int64_t an, const char *b, int64_t bn) {
@@ -672,49 +664,22 @@ static int64_t tt_web_forms(tt_web_ctx *c, const char *key, tt_json *found, bool
     return n;
 }
 
-static int64_t tt_web_files(tt_web_ctx *c, const char *key, tt_form_item **found) {
-    int64_t n = 0;
-    TT_WEB_NAMED(c, key, i) {
-        tt_form_item *it = &c->form.items[i];
-        if (it->is_file && tt_web_blank(it)) continue;
-        if (found) found[n] = it;
-        n++;
-    }
-    return n;
-}
-
-static bool tt_web_file(tt_web_ctx *c, const char *key, tt_form_item **found) {
-    int64_t last = -1;
-    TT_WEB_NAMED(c, key, i) last = i;
-    if (last < 0 || tt_web_blank(&c->form.items[last])) return false;
-    if (found) *found = &c->form.items[last];
-    return true;
-}
-
-static tt_bytes tt_web_file_bytes(const tt_form_item *it) {
-    const tt_str *held = it->is_file ? &it->data : &it->text;
-    return tt_bytes_new(held->ptr, held->len);
-}
-
-static bool tt_web_not_file(tt_errors *e, const tt_loc *loc, tt_str *text) {
-    const char *msg = "Value error, Expected UploadFile, received: <class 'str'>";
-    tt_json input = tt_v_text_node(text);
-    tt_errors_add(e, "value_error", loc, tt_str_view(msg, (int64_t)strlen(msg)), &input, tt_ascii_view("{\"error\":{}}", 12));
-    return false;
-}
-
 typedef struct {
     const char *key;
     bool many;
     const char *field;
+    bool again;
 } tt_web_name;
 
-static bool tt_web_named(const tt_web_name *names, int64_t n, const tt_json *key, bool fold) {
+static bool tt_web_spelled(const tt_json *key, const char *name, bool fold) {
+    tt_str text = tt_str_view(key->ptr, key->len);
+    return fold ? tt_web_same_name(text.ptr, text.len, name, (int64_t)strlen(name)) : tt_web_same(&text, name);
+}
+
+static bool tt_web_named(const tt_web_name *names, const bool *left, int64_t n, const tt_json *key, bool fold) {
     for (int64_t i = 0; i < n; i++) {
-        tt_str text = tt_str_view(key->ptr, key->len);
-        bool wire = fold ? tt_web_same_name(key->ptr, key->len, names[i].key, (int64_t)strlen(names[i].key))
-                         : tt_web_same(&text, names[i].key);
-        if (wire || tt_web_same(&text, names[i].field)) return true;
+        bool named = tt_web_spelled(key, names[i].key, fold) || tt_web_spelled(key, names[i].field, fold);
+        if (named && !left[i]) return true;
     }
     return false;
 }
@@ -780,9 +745,13 @@ static bool tt_web_object(tt_web_ctx *c, int in, const tt_web_name *names, int64
     *found = (tt_json){.kind = TT_JSON_OBJECT};
     found->names = tt_json_new(&c->doc, size);
     found->items = tt_json_new(&c->doc, size);
-    for (int64_t i = 0; i < count; i++) {
-        int64_t k = tt_web_texts(c, in, names[i].key, NULL, names[i].many);
+    bool *left = tt_json_new(&c->doc, (size_t)tt_size(0, count + 1, 1));
+    for (int64_t i = 0, had = 0; i < count; i++) {
+        had = names[i].again ? had : 0;
+        left[i] = had > 0;
+        int64_t k = left[i] ? 0 : tt_web_texts(c, in, names[i].key, NULL, names[i].many);
         if (k == 0) continue;
+        had = k;
         tt_json *value = &found->items[n];
         if (names[i].many) {
             *value = (tt_json){.kind = TT_JSON_LIST, .len = k};
@@ -795,7 +764,7 @@ static bool tt_web_object(tt_web_ctx *c, int in, const tt_web_name *names, int64
     for (int64_t i = 0; i < more; i++) {
         tt_json key = tt_web_extra_name(c, in, i);
         bool empty = count == 0 && in == TT_IN_FORM && c->form.items[i].is_file && tt_web_blank(&c->form.items[i]);
-        if (empty || tt_web_named(names, count, &key, in == TT_IN_HEADER)) continue;
+        if (empty || tt_web_named(names, left, count, &key, in == TT_IN_HEADER)) continue;
         found->items[n] = tt_web_extra_value(c, in, i);
         found->names[n++] = key;
     }

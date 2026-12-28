@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/mixed"},
+  {"method": "GET", "path": "/mixed?n=two"},
+  {"method": "GET", "path": "/mixed?n=2"},
+  {"method": "POST", "path": "/step", "json": {"size": 2}},
+  {"method": "POST", "path": "/step", "json": {"size": "auto"}},
+  {"method": "POST", "path": "/step", "json": {"size": 3}},
+  {"method": "POST", "path": "/step", "json": {"size": "none"}}
+]

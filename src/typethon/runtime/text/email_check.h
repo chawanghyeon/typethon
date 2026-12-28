@@ -379,11 +379,26 @@ static bool tt_eml_mailbox(tt_es local) {
     return false;
 }
 
+static bool tt_eml_composed(tt_eml *x, tt_split *r, bool *ascii) {
+    tt_text text = {0};
+    tt_eml_put_es(&text, r->local);
+    tt_str given = tt_str_view(text.ptr, (int64_t)text.len), made = tt_ucd_normalize(&given, false, true, 0);
+    bool same = made.len == given.len && memcmp(made.ptr, given.ptr, text.len) == 0;
+    if (!same) r->local = tt_eml_decode(x, made.ptr, made.len);
+    tt_drop_str(&made);
+    tt_free(text.ptr);
+    if (same) return true;
+    tt_eml_text(&x->why, "After Unicode normalization: ");
+    if (!tt_eml_local(x, r->local, r->quoted, ascii)) return false;
+    x->why.len = 0;
+    return true;
+}
+
 static bool tt_eml_address(tt_eml *x, tt_es email, tt_text *normalized, tt_text *name_out, tt_es *name_in) {
     tt_split r = {0};
     if (!tt_eml_split(x, email, &r)) return false;
     bool ascii;
-    if (!tt_eml_local(x, r.local, r.quoted, &ascii)) return false;
+    if (!tt_eml_local(x, r.local, r.quoted, &ascii) || (!ascii && !tt_eml_composed(x, &r, &ascii))) return false;
     if (r.quoted) return tt_eml_fail(x, "Quoting the part before the @-sign is not allowed here.");
     uint32_t *lowered = tt_eml_cps(x, r.local.n);
     for (int64_t i = 0; i < r.local.n; i++) lowered[i] = r.local.p[i];

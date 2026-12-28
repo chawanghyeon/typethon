@@ -76,6 +76,12 @@ class Answered:
             return without_condition(self.source, held, e) if answer and e in held.ifs else None
         return self.branch(held, answer) if getattr(held, "test", None) is e else None
 
+    def is_only_test(self, e: ast.expr) -> bool:
+        held = self.parents.get(e)
+        if held is None or type(stands_for(held)) is not type(held):
+            return False
+        return self.is_only_test(held) if isinstance(held, ast.BoolOp) else self.only_tested(e)
+
     def branch(self, held: ast.AST, answer: bool) -> Edit | None:
         if isinstance(held, ast.IfExp):
             return replaced(held, enclosed(held.body if answer else held.orelse))
@@ -113,6 +119,11 @@ def without_test(cx: FnCtxt, e: ast.expr, answer: bool, sure: bool = True) -> Fi
     if not quiet(e) or not is_written(source, e):
         return help_only(f"leave out `{text}`, which is always {answer}")
     return answered_fix(cx, e, answer, Answered(cx.current().node, source).edit(e, answer), sure)
+
+
+def stands_as_test(cx: FnCtxt, e: ast.expr) -> bool:
+    source = cx.errors.text_at(e)
+    return is_written(source, e) and not varies(cx, e) and Answered(cx.current().node, source).is_only_test(e)
 
 
 def tested_place(e: ast.expr) -> ast.expr:

@@ -199,7 +199,8 @@ static void tt_dt_pad(int64_t v, int width, char fill) {
     tt_out_put(shown.ptr, (size_t)shown.len);
 }
 
-static void tt_dt_clock12(const tt_dt_parts *p) { tt_dt_pad(p->hour % 12 == 0 ? 12 : p->hour % 12, 2, '0'); }
+static void tt_dt_clock12(const tt_dt_parts *p, char fill) { tt_dt_pad(p->hour % 12 == 0 ? 12 : p->hour % 12, 2, fill); }
+static const char *tt_dt_half(const tt_dt_parts *p) { return p->hour < 12 ? "AM" : "PM"; }
 
 static int64_t tt_dt_yday(const tt_dt_parts *p) { return tt_dt_ymd2ord(p->year, p->month, p->day) - tt_dt_before_year(p->year) - 1; }
 
@@ -226,9 +227,13 @@ static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     case 'm': tt_dt_pad(p->month, 2, '0'); break;
     case 'y': tt_dt_pad(p->year % 100, 2, '0'); break;
     case 'Y': tt_dt_pad(p->year, 4, '0'); break;
+    case 'C': tt_dt_pad(p->year / 100, 2, '0'); break;
     case 'H': tt_dt_pad(p->hour, 2, '0'); break;
-    case 'I': tt_dt_clock12(p); break;
-    case 'p': tt_out_text(p->hour < 12 ? "AM" : "PM"); break;
+    case 'k': tt_dt_pad(p->hour, 2, ' '); break;
+    case 'I': tt_dt_clock12(p, '0'); break;
+    case 'l': tt_dt_clock12(p, ' '); break;
+    case 'p': tt_out_text(tt_dt_half(p)); break;
+    case 'r': tt_dt_clock12(p, '0'); tt_out_format(":%02lld:%02lld %s", (long long)p->minute, (long long)p->second, tt_dt_half(p)); break;
     case 'M': tt_dt_pad(p->minute, 2, '0'); break;
     case 'S': tt_dt_pad(p->second, 2, '0'); break;
     case 'f': tt_dt_pad(p->us, 6, '0'); break;
@@ -236,7 +241,11 @@ static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     case 'U': tt_dt_pad((yday + 7 - (wd + 1) % 7) / 7, 2, '0'); break;
     case 'W': tt_dt_pad((yday + 7 - wd) / 7, 2, '0'); break;
     case 'G': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f0, 4, '0'); break;
+    case 'g': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f0 % 100, 2, '0'); break;
     case 'V': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f1, 2, '0'); break;
+#ifdef __APPLE__
+    case 'v': tt_out_format("%2lld-%.3s-%04lld", (long long)p->day, tt_dt_months[p->month - 1], (long long)p->year); break;
+#endif
     case 'z': k = tt_dt_tz_text(b, (int)p->aware, p->off, ""); tt_out_put(b, (size_t)k); break;
     case 'Z': k = tt_dt_zone_name(b, sizeof b, p); tt_out_put(b, (size_t)k); break;
     case 'c': tt_out_format("%.3s %.3s %2lld %02lld:%02lld:%02lld %04lld", tt_dt_days[wd], tt_dt_months[p->month - 1], (long long)p->day, (long long)p->hour, (long long)p->minute, (long long)p->second, (long long)p->year); break;
@@ -476,6 +485,19 @@ static const tt_dt_field tt_dt_fields[10] = {
 
 static bool tt_dt_match(tt_dt_scan *s, const char *f, const char *p);
 
+static uint32_t tt_dt_char(const char *p, int64_t *w) {
+    *w = tt_utf8_width((unsigned char)*p);
+    return tt_utf8_decode(p, *w);
+}
+
+static bool tt_dt_space_at(const char *p, int64_t *w) { return tt_is_space(tt_dt_char(p, w)); }
+
+static uint32_t tt_dt_folded(uint32_t c) {
+    int64_t rows = TT_LEN(tt_dt_letters) / 4, i = tt_lower_bound(tt_dt_letters + 1, rows, 4, c);
+    const uint32_t *row = tt_dt_letters + 4 * i;
+    return i < rows && c >= row[0] && (c - row[0]) % row[2] == 0 ? c + row[3] : c;
+}
+
 static bool tt_dt_name(const char **p, const char *end, const char *const *names, int count, bool abbreviated, int64_t *out) {
     for (int i = 0; i < count; i++) {
         size_t len = abbreviated ? 3 : strlen(names[i]);
@@ -555,10 +577,11 @@ static bool tt_dt_match_zone(tt_dt_scan *s, const char *f, const char *p) {
 
 static bool tt_dt_match_space(tt_dt_scan *s, const char *f, const char *p) {
     const char *q = p;
-    while (f < s->stop && tt_isspace((unsigned char)*f)) f++;
-    while (q < s->end && tt_isspace((unsigned char)*q)) q++;
+    int64_t w;
+    while (f < s->stop && tt_dt_space_at(f, &w)) f += w;
+    while (q < s->end && tt_dt_space_at(q, &w)) q += w;
     for (; q > p; q--)
-        if (tt_dt_match(s, f, q)) return true;
+        if ((q == s->end || ((unsigned char)*q & 0xC0) != 0x80) && tt_dt_match(s, f, q)) return true;
     return false;
 }
 
@@ -569,10 +592,12 @@ static bool tt_dt_match_field(tt_dt_scan *s, char c, const char *f, const char *
 }
 
 static bool tt_dt_match(tt_dt_scan *s, const char *f, const char *p) {
-    for (; f < s->stop; f++, p++) {
-        if (tt_isspace((unsigned char)*f)) return tt_dt_match_space(s, f, p);
+    int64_t w, taken;
+    for (; f < s->stop; f += w, p += taken) {
+        uint32_t wanted = tt_dt_char(f, &w);
+        if (tt_is_space(wanted)) return tt_dt_match_space(s, f, p);
         if (*f == '%' && f[1] != '%') return tt_dt_match_field(s, f[1], f + 2, p);
-        if (p == s->end || tt_tolower((unsigned char)*p) != tt_tolower((unsigned char)*f)) return false;
+        if (p == s->end || tt_dt_folded(tt_dt_char(p, &taken)) != tt_dt_folded(wanted)) return false;
         f += *f == '%';
     }
     s->at = p;
@@ -589,6 +614,16 @@ static void tt_dt_quoted(const char *head, const char *p, size_t n, const char *
     tt_dt_refuse(&t, line);
 }
 
+static void tt_dt_twice(char c, tt_str *fmt, int line) {
+    char head[48];
+    snprintf(head, sizeof head, "redefinition of group name '%c' in format '", c);
+    tt_text t = {0};
+    tt_text_put(&t, head, strlen(head));
+    tt_text_put(&t, fmt->ptr, (size_t)fmt->len);
+    tt_text_put(&t, "'", 1);
+    tt_raise_whole(TT_EXCEPTION, &t, line);
+}
+
 static bool tt_dt_format_ok(tt_str *fmt, int line) {
     const char *stop = fmt->ptr + fmt->len, *again = NULL;
     bool seen[128] = {false};
@@ -598,16 +633,17 @@ static bool tt_dt_format_ok(tt_str *fmt, int line) {
             tt_dt_quoted("stray %", "", 0, " in format '", fmt, line);
             return false;
         }
-        size_t n = 1;
-        while (f + n < stop && ((unsigned char)f[n] & 0xC0) == 0x80) n++;
+        int64_t n;
+        bool space = tt_dt_space_at(f, &n);
         if (n > 1 || !*f || !strchr("YymdHIMSjpbBaAfz%", *f)) {
-            tt_dt_quoted("'", tt_isspace((unsigned char)*f) ? "%" : f, n, "' is a bad directive in format '", fmt, line);
+            size_t shown = space ? 1 : (size_t)n;
+            tt_dt_quoted("'", space ? "%" : f, shown, "' is a bad directive in format '", fmt, line);
             return false;
         }
-        if (*f != '%' && seen[(unsigned char)*f]) again = f;
+        if (*f != '%' && seen[(unsigned char)*f] && !again) again = f;
         seen[(unsigned char)*f] = true;
     }
-    if (again) tt_dt_quoted("redefinition of group name '", again, 1, "' in format '", fmt, line);
+    if (again) tt_dt_twice(*again, fmt, line);
     return again == NULL;
 }
 

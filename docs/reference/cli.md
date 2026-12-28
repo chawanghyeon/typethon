@@ -34,7 +34,7 @@ extension module. It leaves out hidden folders, virtual environments, `node_modu
 as `rustc --explain` does, and `typethon explain` lists every code. C that the compiler rejects is a compiler bug: it is reported as an internal compiler error with exit code 101, as
 rustc reports one, and so is an error that names a variable the compiler made rather than one in the program.
 
-A program with a module-level `app = FastAPI(...)` is a server, and needs no `main` and no guard. `serve FILE
+A program with a module-level `app = FastAPI(...)`, or `app = create_app()` of a function that makes one, is a server, and needs no `main` and no guard. `serve FILE
 [--host H] [--port P] [--reload] [--no-access-log] [--timeout-graceful-shutdown SECONDS]` builds it into a temporary
 folder and runs it as `uvicorn FILE:app` does, on `127.0.0.1:8000` unless told otherwise; `--reload` builds again and
 restarts the server when a `.py` file in the folder the program's imports start from changes (the file's folder, or the folder above its package), as uvicorn's
@@ -47,6 +47,13 @@ shutdown lines to stderr, runs the app's `lifespan` or its `on_event` handlers b
 after it is told to stop with SIGINT or SIGTERM, and exits with uvicorn's code 3 when
 start-up raises or when it cannot bind its address, with the message
 `[Errno N] error while attempting to bind on address ('H', P): address already in use`.
+
+A guard that does more than call `uvicorn.run(app)` makes an ordinary program that starts its server itself: it may
+parse its command line, print, or run another command, and `uvicorn.run(app, host=args.host, port=args.port)` stands in
+any function. The built program then takes only the arguments it reads, and `typethon serve` refuses it. The four options
+may be any expression there. The server runs until SIGINT, after which `uvicorn.run` returns and the program goes on, as
+in CPython; SIGTERM ends the server and then the program by that signal, and a start-up or an address that fails ends the
+program with code 3. What the top level puts into `app.state` is refused in such a program, and belongs in the `lifespan`.
 
 A server that is told to stop takes no new connection and waits for the requests that run. As in uvicorn, that wait has no
 end unless `--timeout-graceful-shutdown` gives it one, after which the running requests are cancelled and the app's

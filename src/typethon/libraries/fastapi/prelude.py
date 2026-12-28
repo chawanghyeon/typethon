@@ -190,24 +190,31 @@ class UploadFile:
         self.content_type: str | None = ttw__content_type
         self.ttw__data: bytes = ttw__data
         self.ttw__at: int = 0
+        self.ttw__closed: bool = False
 
     @property
     def size(self) -> int:
         return len(self.ttw__data)
 
+    def ttw__open(self) -> None:
+        if self.ttw__closed:
+            raise ValueError("I/O operation on closed file.")
+
     async def read(self: inout[Self], size: int = -1) -> bytes:
+        self.ttw__open()
         end = len(self.ttw__data) if size < 0 else min(self.ttw__at + size, len(self.ttw__data))
         part = self.ttw__data[self.ttw__at : end]
         self.ttw__at = max(self.ttw__at, end)
         return part
 
     async def seek(self: inout[Self], offset: int) -> None:
+        self.ttw__open()
         if offset < 0:
             raise ValueError(f"negative seek value {offset}")
         self.ttw__at = offset
 
-    async def close(self) -> None:
-        return
+    async def close(self: inout[Self]) -> None:
+        self.ttw__closed = True
 
 
 def ttw__pairs(request: WebRequest, kind: int) -> dict[str, str]:
@@ -229,8 +236,8 @@ class HTTPException(Exception):
         self.ttw__starlette: bool = starlette
 
     @property
-    def detail(self) -> str:
-        return ttw__native_json_plain(ttw__native_json_tree(self.ttw__detail_json))
+    def detail(self) -> JsonValue:
+        return ttw__json_held(self.ttw__detail_json)
 
 
 class RequestValidationError(Exception):
@@ -253,6 +260,12 @@ def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
             ttw__sendable(name)
             ttw__sendable(value)
     ttw__native_web_http_response(request, exc.status_code, exc.ttw__detail_json, ttw__native_web_json(exc.headers))
+
+
+def ttw__text_as_key(text: str, none: str) -> str:
+    if text.startswith('"'):
+        return text
+    return '"' + (none if text == "null" else text) + '"'
 
 
 def ttw__refused(request: WebRequest, matched: int) -> HTTPException:

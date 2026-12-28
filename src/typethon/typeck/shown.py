@@ -13,12 +13,18 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import CLASS_PATH, is_type_call
 
 
+def compares_apart(cx: FnCtxt, name: str, base: str) -> bool:
+    own = cx.funcs.get(f"{name}.__eq__")
+    if cx.funcs.get(f"{base}.__eq__") is None:
+        return own is not None and shown_by_class(cx.funcs, cx.classes, base, "eq")
+    return own is None or own.node not in cx.copies
+
+
 def one_equality(cx: FnCtxt, t: Type, node: ast.expr) -> None:
     if not isinstance(t, DynT):
         return
     for name in family(cx.classes, t):
-        own = cx.funcs.get(f"{name}.__eq__")
-        if name != t.name and (own is None or own.node not in cx.copies):
+        if name != t.name and compares_apart(cx, name, t.name):
             raise error_at(
                 node,
                 Code.SUBCLASS_AS_BASE,
@@ -46,6 +52,12 @@ def has_equality(cx: FnCtxt, t: Type, node: ast.expr) -> bool:
     return runs_unasked(cx, method_named(cx, t, "__eq__"), node) is not None
 
 
+def compared_as_base(cx: FnCtxt, t: DynT, node: ast.expr) -> None:
+    one_equality(cx, t, node)
+    if method_named(cx, t, "__eq__") is not None:
+        cx.virtual.setdefault((t.name, "__eq__"), node)
+
+
 def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
     work, seen = [(t, kind)], set()
     while work:
@@ -60,9 +72,8 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
         work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
         if isinstance(t, DynT):
             cx.shown_dyn.setdefault((t.name, kind), node)
-            if kind == "eq" and method_named(cx, t, "__eq__") is not None:
-                one_equality(cx, t, node)
-                cx.virtual.setdefault((t.name, "__eq__"), node)
+            if kind == "eq":
+                compared_as_base(cx, t, node)
         named = isinstance(t, ClassT) or (isinstance(t, DynT) and not cx.classes[t.name].protocol)
         if named and isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
             seen.add((t.name, kind))

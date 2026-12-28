@@ -1,16 +1,18 @@
 import ast
 import re
 
-from typethon.middle.special import QUALIFIED
+from typethon.diagnostics.private_names import as_spelled
+from typethon.middle.special import QUALIFIED, stands_in
 from typethon.resolve.nested_imports import Renaming
 from typethon.resolve.project_rename import unused
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_literal
 from typethon.syntax.imports import imports_in
+from typethon.syntax.names import own_stores
 from typethon.syntax.scopes import Scope, binder_name, bound_names, holder, names_inside, scope_table, scopes_in
 from typethon.syntax.statements import assigned_value, is_docstring
-from typethon.syntax.walk import Transformer, own_nodes, walk
+from typethon.syntax.walk import Transformer, walk
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 KEPT = "kept_in_function"
@@ -62,7 +64,7 @@ def place_for(tree: ast.Module, cls: ast.ClassDef, top: int) -> int:
 def names_defined(node: ast.stmt) -> set[str]:
     if isinstance(node, (*FUNCTIONS, ast.ClassDef)):
         return {node.name}
-    return {n.id for n in own_nodes(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return own_stores(node)
 
 
 class Quoted(Transformer):
@@ -113,7 +115,9 @@ def qualified(scope: Scope) -> str:
     known = vars(node).get(QUALIFIED)
     if known is not None or around is None or isinstance(around.node, ast.Module):
         return known or node.name
-    return f"{qualified(around)}.{'' if isinstance(around.node, ast.ClassDef) else '<locals>.'}{node.name}"
+    if isinstance(around.node, ast.ClassDef):
+        return f"{qualified(around)}.{as_spelled(node.name, around.node.name)}"
+    return f"{qualified(around)}.<locals>.{node.name}"
 
 
 def raise_classes(tree: ast.Module, executable: bool) -> dict[str, str]:
@@ -125,7 +129,7 @@ def raise_classes(tree: ast.Module, executable: bool) -> dict[str, str]:
         cls, around = scope.node, scope.parent
         assert isinstance(cls, ast.ClassDef) and around is not None and isinstance(around.node, FUNCTIONS)
         name = cls.name
-        vars(cls)[QUALIFIED] = qualified(scope)
+        stands_in(cls, qualified(scope))
         imported = {i.local for i in imports_in(tree)}
         shared = sum(binder_name(n) == name for n in walk(tree)) > 1 or name in bound_names(tree) | imported
         elsewhere = names_inside(tree) | imported | {n.id for n in walk(tree) if isinstance(n, ast.Name)}

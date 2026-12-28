@@ -1,0 +1,35 @@
+error[optional-value]: this value is int and never None
+ --> only_none_in_a_display.py:2:12
+  |
+2 |     here = n in (None,)
+  |            ^^^^^^^^^^^^
+  = help: write `False` for `n in (None,)`, which is always False (safe fix)
+
+error[optional-value]: this value is str and never None
+ --> only_none_in_a_display.py:3:12
+  |
+3 |     gone = name not in [None, None]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `True` for `name not in [None, None]`, which is always True (safe fix)
+
+error[optional-value]: this value is float and never None
+ --> only_none_in_a_display.py:4:8
+  |
+4 |     if rate in (None,):
+  |        ^^^^^^^^^^^^^^^
+  = help: leave out `rate in (None,)`, which is always False (safe fix)
+
+error[optional-value]: this value is int and never None
+  --> only_none_in_a_display.py:10:34
+   |
+10 |     return [v for v in values if v not in (None,)]
+   |                                  ^^^^^^^^^^^^^^^^
+   = help: leave out `v not in (None,)`, which is always True (safe fix)
+
+error[optional-value]: `None` needs a `T | None` type here
+  --> only_none_in_a_display.py:14:12
+   |
+14 |     return None in (None, part)
+   |            ^^^^
+
+5 errors

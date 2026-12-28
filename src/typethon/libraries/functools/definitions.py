@@ -9,7 +9,7 @@ T = TypeVar("T")
 V = TypeVar("V")
 
 
-def reduce(function: Callable[[T, T], T], xs: Iterable[T]) -> T:
+def reduce(function: Callable[[T, T], T], xs: Iterable[T], /) -> T:
     total: list[T] = []
     for x in xs:
         if len(total) == 0:
@@ -21,7 +21,7 @@ def reduce(function: Callable[[T, T], T], xs: Iterable[T]) -> T:
     return total.pop()
 
 
-def reduce_with_initial(function: Callable[[V, T], V], xs: Iterable[T], initial: own[V]) -> V:
+def reduce_with_initial(function: Callable[[V, T], V], xs: Iterable[T], /, initial: own[V]) -> V:
     total = initial
     for x in xs:
         total = function(total, x)

@@ -14,7 +14,7 @@ from typethon.libraries.email.dates.definitions import (
     read_date,
     whole_seconds,
 )
-from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus, header_pairs
+from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus, header_pairs, read_size
 from typethon.libraries.mimetypes.definitions import guess_type
 from typethon.libraries.urllib_parse.definitions import quote, unquote, urlsplit
 
@@ -47,11 +47,11 @@ class SocketReader:
     def __init__(self, number: int) -> None:
         self.ttw__number: int = number
 
-    def read(self, size: int = -1) -> bytes:
-        return ttw__native_httpd_read(self.ttw__number, size, False)
+    def read(self, size: int | None = -1) -> bytes:
+        return ttw__native_httpd_read(self.ttw__number, read_size(size), False)
 
-    def readline(self, size: int = -1) -> bytes:
-        return ttw__native_httpd_read(self.ttw__number, size, True)
+    def readline(self, size: int | None = -1) -> bytes:
+        return ttw__native_httpd_read(self.ttw__number, -1 if size is None else size, True)
 
     def readlines(self) -> list[bytes]:
         return [line for line in self]

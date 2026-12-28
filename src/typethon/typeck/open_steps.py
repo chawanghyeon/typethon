@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
 from typethon.middle.library import Known, Told
 from typethon.middle.natives import PREFIX
-from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, Type, show
+from typethon.middle.types import BOOL, NONE, Mode, OpaqueT, OptT, Type, show
 from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import called_name, calls_hidden
 from typethon.syntax.expressions import access_path
@@ -148,6 +148,15 @@ def leads_open(cx: FnCtxt, e: ast.expr) -> Type | None:
         return cx.libraries.type_outside(e) or leads_open(cx, e.func)
     held = visible(cx, e) if isinstance(e, ast.Name) else None
     return held.type if held is not None and is_open(held.type) else None
+
+
+def tell_choices(cx: FnCtxt, e: ast.expr, expected: Type | None) -> None:
+    if not isinstance(e, ast.IfExp) or expected is None:
+        return
+    if isinstance(e.test, ast.NamedExpr) and leads_open(cx, e.test.value) is not None:
+        cx.hints[e.test] = expected if isinstance(expected, OptT) else OptT(expected)
+    for branch in (e.body, e.orelse):
+        tell_choices(cx, branch, expected)
 
 
 def open_compare(cx: FnCtxt, e: ast.Compare) -> Type | None:

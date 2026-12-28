@@ -95,7 +95,10 @@ LIBRARY = Library(
         Header(BYTES_JSON, needs=(MODELS,), late=True),
     ),
     type_headers={JSONV: (WRITE,), JSON_TREE: (ANY_HEADER,)},
-    variants={"$json_loads": (Variant("$json_loads_bytes", 0, "text", Picked.TYPE, (BYTES,)),)},
+    variants={
+        "$json_loads": (Variant("$json_loads_bytes", 0, "text", Picked.TYPE, (BYTES,)),),
+        "$json_given_text": (Variant("$json_given_bytes", 0, "text", Picked.TYPE, (BYTES,)),),
+    },
     errors=Errors(
         {DECODE_ERROR: ("ValueError",)},
         after="AttributeError",

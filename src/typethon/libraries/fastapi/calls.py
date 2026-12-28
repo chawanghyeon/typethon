@@ -3,10 +3,13 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.diagnostics.errors import Code, InternalError, error_at, help_only
+from typethon.libraries.json.calls import NATIVE_KINDS
+from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import CallCheck, Site
 from typethon.middle.types import (
     BOOL,
     BYTES,
+    INT,
     JSONV,
     NONE,
     STR,
@@ -17,11 +20,17 @@ from typethon.middle.types import (
     ListT,
     Mode,
     OptT,
+    ParamT,
+    SetT,
     Type,
     UnionT,
+    components,
     json_native,
+    members_of,
+    present,
     show,
 )
+from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import int_literal, string_literal
 
 RESPONSE = ClassT("WebResponse")
@@ -154,6 +163,39 @@ def written(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
     return STR
 
 
+def key(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
+    t = described(site, e.args[0], ())
+    held = [m for m in members_of(present(t) or t) if m != JSONV]
+    if any((isinstance(m, ClassT | DynT) and not is_url(m)) or components(m) for m in held):
+        message = f"a key of a JSON object is a text, a number, a date, a URL or an enum, got {show(t)}"
+        raise error_at(e.args[0], Code.INVALID_KEY_TYPE, message)
+    handed(site, e, name, [e.args[0]])
+    return STR
+
+
+def unwritten(site: Site, t: Type) -> Type | None:
+    if isinstance(t, ParamT):
+        return None
+    if isinstance(t, SetT | DynT) or (t != BYTES and site.alone(t)):
+        return t
+    return next((found for part in components(t) if (found := unwritten(site, part)) is not None), None)
+
+
+def plain(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.freeze(e.args[0])
+    [t] = site.args(e, [(None, Mode.READ)], "json")
+    found = unwritten(site, t)
+    if found is not None:
+        raise error_at(
+            e.args[0],
+            Code.INVALID_ARGUMENT_TYPE,
+            f"this JSON takes {NATIVE_KINDS}, not {show(found)}",
+            help_only(f"write `jsonable_encoder({source_text(e.args[0])})`, from `fastapi.encoders`"),
+        )
+    site.derive(e, "web_json")
+    return STR
+
+
 def dumped(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
     value, annotation, lenient = e.args
     model = model_of(site, annotation)
@@ -183,6 +225,8 @@ def request_json(name: str, site: Site, e: ast.Call, expected: Type | None) -> T
 
 def encoded(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
     [t] = site.args(e, [(None, Mode.READ)], "encoded")
+    if t == JSONV:
+        t = site.expr(e.args[0], STR, Mode.READ)
     if t not in (STR, BYTES):
         raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"the content is str or bytes, got {show(t)}")
     site.derive(e, name)
@@ -204,11 +248,17 @@ def message_json(name: str, site: Site, e: ast.Call, expected: Type | None) -> T
 
 def encode(site: Site, e: ast.Call, expected: Type | None) -> Type:
     [t] = site.args(e, [(None, Mode.READ)], "encode")
-    if json_native(t) or not site.json_objects(t):
+    if unwritten(site, t) is None and (json_native(t) or not site.json_objects(t)):
         site.intrinsic(e, "copy")
         return t
     site.derive(e, TO_ANY)
     return JSONV
+
+
+def serve(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.args(e, [(STR, Mode.READ), (INT, Mode.READ), (BOOL, Mode.READ), (BOOL, Mode.READ)], "`uvicorn.run`")
+    site.derive(e, name)
+    return INT
 
 
 CHECKS: dict[str, Callable[[str, Site, ast.Call, Type | None], Type]] = {
@@ -219,8 +269,13 @@ CHECKS: dict[str, Callable[[str, Site, ast.Call, Type | None], Type]] = {
     "text": text,
     "empty": empty,
     "send": send,
+    "lead": send,
+    "serve": serve,
     "merge": merge,
     "json": written,
+    "key": key,
+    "dump_key": key,
+    "fielded_key": key,
     "dump": dumped,
     "fielded": dumped,
     "line_typed": typed_line,

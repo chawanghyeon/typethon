@@ -15,9 +15,9 @@ def caught(handler: ast.ExceptHandler, outside: Container[ast.expr] = ()) -> lis
             Code.INVALID_EXCEPT,
             "a bare `except:` names no exception",
             Fix(
-                "catch `Exception`, as CPython's bare `except:` also catches `KeyboardInterrupt`",
-                Applicability.UNSAFE,
-                (inserted(handler.lineno, " Exception", handler.col_offset + len("except")),),
+                "write `except BaseException:`, which catches the same; `except Exception:` catches no exit or Ctrl-C",
+                Applicability.SAFE,
+                (inserted(handler.lineno, " BaseException", handler.col_offset + len("except")),),
             ),
         )
     names = [n for n in caught_classes(handler) if n not in outside]

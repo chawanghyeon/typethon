@@ -7,11 +7,13 @@ from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
     Diagnostic,
+    Edit,
+    Fit,
     Fix,
     Span,
     error_in,
     help_only,
-    written_after,
+    span_of,
 )
 from typethon.middle.function_names import shown_name
 from typethon.middle.program import Func
@@ -25,10 +27,13 @@ ENDING = help_only("end every path in a `raise` or a call that never returns, or
 def none_at_end(func: Func) -> Fix | None:
     result = func.returned
     node = func.node
-    if not isinstance(result, OptT) or node.end_lineno in (None, node.lineno):
+    header = node.lineno if node.returns is None else node.returns.end_lineno
+    first = min(node.body, key=lambda s: s.col_offset)
+    if not isinstance(result, OptT) or first.lineno == header:
         return None
-    line = f"\n{' ' * node.body[0].col_offset}return None"
-    return Fix("write `return None` as its last line", Applicability.SAFE, (written_after(node, line),))
+    whole = replace(span_of(node), line=first.lineno, col=0)
+    edit = Edit(whole, "return None", Fit.LINE_AFTER)
+    return Fix("write `return None` as its last line", Applicability.SAFE, (edit,))
 
 
 def open_end(func: Func, end: MissingReturn) -> CompileError:

@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from enum import Enum
 from typing import Final, Self
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 from typethon.libraries.io.definitions import TextIO
 
 DEFAULTSECT: Final = "DEFAULT"
 MAX_INTERPOLATION_DEPTH: Final = 10
 MAX_INDENT: Final = 9223372036854775807
-UNSET: Final = "\x00typethon-unset"
-UNSET_INT: Final = -9223372036854775807
-UNSET_FLOAT: Final = -1.7976931348623157e308
 SEPARATOR: Final = "\x00"
 NAME_TRIED: Final = " A-b_C d.E\xdf "
+
+
+class Unset(Enum):
+    FALLBACK = "no fallback is given"
 
 
 class Error(Exception):
@@ -32,6 +34,7 @@ class NoSectionError(Error):
     def __init__(self, section: str) -> None:
         super().__init__(f"No section: {section!r}")
         self.section: str = section
+        self.ttw__args_text = section
 
 
 class DuplicateSectionError(Error):
@@ -48,6 +51,8 @@ class DuplicateSectionError(Error):
         self.section: str = section
         self.source: str | None = source
         self.lineno: int | None = lineno
+        self.ttw__args_text = f"({section!r}, {source!r}, {lineno!r})"
+        self.ttw__args_form = "*"
 
 
 class DuplicateOptionError(Error):
@@ -65,6 +70,8 @@ class DuplicateOptionError(Error):
         self.option: str = option
         self.source: str | None = source
         self.lineno: int | None = lineno
+        self.ttw__args_text = f"({section!r}, {option!r}, {source!r}, {lineno!r})"
+        self.ttw__args_form = "*"
 
 
 class NoOptionError(Error):
@@ -72,6 +79,8 @@ class NoOptionError(Error):
         super().__init__(f"No option {option!r} in section: {section!r}")
         self.option: str = option
         self.section: str = section
+        self.ttw__args_text = f"({option!r}, {section!r})"
+        self.ttw__args_form = "*"
 
 
 class InterpolationError(Error):
@@ -79,6 +88,8 @@ class InterpolationError(Error):
         super().__init__(msg)
         self.option: str = option
         self.section: str = section
+        self.ttw__args_text = f"({option!r}, {section!r}, {msg!r})"
+        self.ttw__args_form = "*"
 
 
 class InterpolationMissingOptionError(InterpolationError):
@@ -90,6 +101,7 @@ class InterpolationMissingOptionError(InterpolationError):
             f"{reference!r} which is not a valid option name. Raw value: {rawval!r}",
         )
         self.reference: str = reference
+        self.ttw__args_text = f"({option!r}, {section!r}, {rawval!r}, {reference!r})"
 
 
 class InterpolationSyntaxError(InterpolationError):
@@ -105,12 +117,14 @@ class InterpolationDepthError(InterpolationError):
             f"an interpolation key which cannot be substituted in {MAX_INTERPOLATION_DEPTH} steps. "
             f"Raw value: {rawval!r}",
         )
+        self.ttw__args_text = f"({option!r}, {section!r}, {rawval!r})"
 
 
 class ParsingError(Error):
     def __init__(self, source: str) -> None:
         super().__init__(f"Source contains parsing errors: {source!r}")
         self.source: str = source
+        self.ttw__args_text = source
         self.errors: list[tuple[int, str]] = []
 
     def append(self: inout[Self], lineno: int, line: str) -> None:
@@ -124,6 +138,8 @@ class MissingSectionHeaderError(ParsingError):
         self.message = f"File contains no section headers.\nfile: {filename!r}, line: {lineno}\n{line!r}"
         self.lineno: int = lineno
         self.line: str = line
+        self.ttw__args_text = f"({filename!r}, {lineno}, {line!r})"
+        self.ttw__args_form = "*"
 
 
 class Expansion:
@@ -417,16 +433,22 @@ class RawConfigParser:
             self.ttw__inline = list(inline_comment_prefixes)
         if defaults is not None:
             for key in defaults:
-                self.ttw__base[self.optionxform(key)] = defaults[key]
+                name = self.optionxform(key)
+                if strict and name in self.ttw__base and self.ttw__reads_defaults():
+                    raise DuplicateOptionError(default_section, name, "<dict>")
+                self.ttw__base[name] = defaults[key]
 
     def ttw__cooked(self) -> bool:
+        return False
+
+    def ttw__reads_defaults(self) -> bool:
         return False
 
     def optionxform(self, optionstr: str) -> str:
         return optionstr.lower()
 
-    def defaults(self) -> dict[str, str]:
-        return self.ttw__base.copy()
+    def defaults(self) -> borrow[dict[str, str]]:
+        return self.ttw__base
 
     def sections(self) -> list[str]:
         return [name for name in self.ttw__data]
@@ -477,16 +499,22 @@ class RawConfigParser:
         return fallback
 
     def get(
-        self, section: str, option: str, *, raw: bool = False, vars: dict[str, str] | None = None, fallback: str = UNSET
+        self,
+        section: str,
+        option: str,
+        *,
+        raw: bool = False,
+        vars: dict[str, str] | None = None,
+        fallback: str | Unset = Unset.FALLBACK,
     ) -> str:
         if section != self.default_section and section not in self.ttw__data:
-            if fallback != UNSET:
+            if not isinstance(fallback, Unset):
                 return fallback
             raise NoSectionError(section)
         values = self.ttw__unified(section, vars)
         key = self.optionxform(option)
         if key not in values:
-            if fallback != UNSET:
+            if not isinstance(fallback, Unset):
                 return fallback
             raise NoOptionError(key, section)
         text = values[key]
@@ -501,12 +529,12 @@ class RawConfigParser:
         *,
         raw: bool = False,
         vars: dict[str, str] | None = None,
-        fallback: int = UNSET_INT,
+        fallback: int | Unset = Unset.FALLBACK,
     ) -> int:
         try:
             text = self.get(section, option, raw=raw, vars=vars)
         except (NoSectionError, NoOptionError):
-            if fallback != UNSET_INT:
+            if not isinstance(fallback, Unset):
                 return fallback
             raise
         return int(text)
@@ -518,12 +546,12 @@ class RawConfigParser:
         *,
         raw: bool = False,
         vars: dict[str, str] | None = None,
-        fallback: float = UNSET_FLOAT,
+        fallback: float | Unset = Unset.FALLBACK,
     ) -> float:
         try:
             text = self.get(section, option, raw=raw, vars=vars)
         except (NoSectionError, NoOptionError):
-            if fallback != UNSET_FLOAT:
+            if not isinstance(fallback, Unset):
                 return fallback
             raise
         return float(text)
@@ -535,12 +563,12 @@ class RawConfigParser:
         *,
         raw: bool = False,
         vars: dict[str, str] | None = None,
-        fallback: bool | None = None,
+        fallback: bool | Unset = Unset.FALLBACK,
     ) -> bool:
         try:
             text = self.get(section, option, raw=raw, vars=vars)
         except (NoSectionError, NoOptionError):
-            if fallback is not None:
+            if not isinstance(fallback, Unset):
                 return fallback
             raise
         return to_boolean(text)
@@ -581,7 +609,7 @@ class RawConfigParser:
         else:
             self.ttw__data[section][option] = value
 
-    def set(self: inout[Self], section: str, option: str, value: str = "") -> None:
+    def set(self: inout[Self], section: str, option: str, value: str) -> None:
         if self.ttw__cooked() and value != "":
             check_interpolation(value)
         if section == "" or section == self.default_section:
@@ -697,6 +725,9 @@ class RawConfigParser:
                 added.add(section + SEPARATOR + key)
                 self.set(section, key, dictionary[section][name])
 
+    def write(self, fp: inout[TextIO], space_around_delimiters: bool = True) -> None:
+        fp.write(self.ttw__format_ini(space_around_delimiters))
+
     def ttw__join_pending(self: inout[Self], rd: Reading) -> None:
         for at in rd.pending:
             joined = "\n".join(rd.pending[at]).rstrip()
@@ -796,6 +827,9 @@ class RawConfigParser:
 class ConfigParser(RawConfigParser):
     def ttw__cooked(self) -> bool:
         return self.ttw__expands
+
+    def ttw__reads_defaults(self) -> bool:
+        return True
 
 
 __all__ = [

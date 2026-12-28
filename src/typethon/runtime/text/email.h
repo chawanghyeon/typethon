@@ -357,6 +357,62 @@ static bool tt_eml_scan(tt_eml *x, tt_es s, bool (*valid)(uint32_t), const char 
     return false;
 }
 
+#define TT_EML_OPEN 64
+#define TT_EML_BESIDE 128
+#define TT_EML_LEFT 256
+#define TT_EML_RIGHT 512
+#define TT_EML_ARABIC_DIGIT 1024
+#define TT_EML_DIGIT 2048
+#define TT_EML_MARK 4096
+#define TT_EML_GREEK 8192
+#define TT_EML_HEBREW 16384
+#define TT_EML_KANA 32768
+
+static bool tt_eml_fits_beside(tt_es label, int64_t i) {
+    uint32_t c = label.p[i], before = i > 0 ? label.p[i - 1] : 0, after = i + 1 < label.n ? label.p[i + 1] : 0;
+    if (c == 0xB7) return before == 'l' && after == 'l';
+    if (c == 0x375) return (tt_eml_flags(after) & TT_EML_GREEK) != 0;
+    if (c == 0x5F3 || c == 0x5F4) return (tt_eml_flags(before) & TT_EML_HEBREW) != 0;
+    bool dot = c == 0x30FB;
+    uint32_t other = c < 0x6F0 ? 0x6F0 : 0x660;
+    for (int64_t j = 0; j < label.n; j++) {
+        uint32_t d = label.p[j];
+        if (dot ? d != c && (tt_eml_flags(d) & TT_EML_KANA) : d >= other && d < other + 10) return dot;
+    }
+    return !dot;
+}
+
+static bool tt_eml_one_direction(tt_es label, tt_text *why) {
+    uint32_t held = 0, last = 0, digits = 0, first = tt_eml_flags(label.p[0]);
+    for (int64_t i = 0; i < label.n; i++) held |= tt_eml_flags(label.p[i]);
+    if (!(held & (TT_EML_RIGHT | TT_EML_ARABIC_DIGIT))) return true;
+    if (!(first & (TT_EML_LEFT | TT_EML_RIGHT))) {
+        tt_eml_text(why, "First codepoint in label '");
+        tt_eml_put_es(why, label);
+        tt_eml_text(why, "' must be directionality L, R or AL");
+        return false;
+    }
+    bool right = (first & TT_EML_RIGHT) != 0;
+    uint32_t wrong = right ? TT_EML_LEFT : TT_EML_RIGHT | TT_EML_ARABIC_DIGIT;
+    for (int64_t i = 0; i < label.n; i++) {
+        uint32_t flags = tt_eml_flags(label.p[i]);
+        if (flags & wrong) {
+            tt_eml_putf(why, "Invalid direction for codepoint at position %lld in a %s label", (long long)(i + 1),
+                        right ? "right-to-left" : "left-to-right");
+            return false;
+        }
+        if (!(flags & TT_EML_MARK)) last = flags;
+        digits |= flags & (TT_EML_DIGIT | TT_EML_ARABIC_DIGIT);
+        if (digits == (TT_EML_DIGIT | TT_EML_ARABIC_DIGIT)) {
+            tt_eml_text(why, "Can not mix numeral types in a right-to-left label");
+            return false;
+        }
+    }
+    if (last & (TT_EML_DIGIT | (right ? TT_EML_RIGHT | TT_EML_ARABIC_DIGIT : TT_EML_LEFT))) return true;
+    tt_eml_text(why, "Label ends with illegal codepoint directionality");
+    return false;
+}
+
 static bool tt_eml_label_ok(tt_es label, tt_text *why) {
     if (label.n == 0) return true;
     if ((tt_eml_flags(label.p[0]) & 7) == 2) {
@@ -365,13 +421,15 @@ static bool tt_eml_label_ok(tt_es label, tt_text *why) {
     }
     for (int64_t i = 0; i < label.n; i++) {
         uint32_t c = label.p[i], flags = tt_eml_flags(c);
-        if (c < 0x80 || (flags & 8) || (flags & 7) == 2) continue;
-        tt_eml_putf(why, "Codepoint U+%04X at position %lld of '", (unsigned)c, (long long)(i + 1));
+        bool beside = (flags & TT_EML_BESIDE) != 0;
+        if (c < 0x80 || (flags & TT_EML_OPEN) || (beside && tt_eml_fits_beside(label, i))) continue;
+        tt_eml_putf(why, beside ? "Codepoint U+%04X not allowed at position %lld in '" : "Codepoint U+%04X at position %lld of '",
+                    (unsigned)c, (long long)(i + 1));
         tt_eml_put_es(why, label);
-        tt_eml_text(why, "' not allowed");
+        tt_eml_text(why, beside ? "'" : "' not allowed");
         return false;
     }
-    return true;
+    return tt_eml_one_direction(label, why);
 }
 
 static bool tt_eml_dashes(tt_eml *x, tt_es domain) {

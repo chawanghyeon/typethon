@@ -75,7 +75,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `invalid-loop` | loop over a container or iterator with plain names as targets; `async for` only over an async iterator |
 | `invalid-generator` | annotate `-> Iterator[T]` and end with a bare `return`, or annotate `-> Generator[T, None, R]` and end with `return value` |
 | `invalid-raise` | raise a builtin exception the message lists, with at most one text, or a class of your own; put a bare `raise` inside `except` |
-| `invalid-except` | write `except Exception:` |
+| `invalid-except` | write `except Exception:`, or `except BaseException:` to catch an exit and Ctrl-C too |
 | `invalid-pattern` | use a pattern that fits the subject's type |
 | `non-exhaustive-match` | add the missing case, or `case _:` |
 | `unreachable-pattern` | remove the case, or move it up |

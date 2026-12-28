@@ -496,7 +496,7 @@ static double tt_float_fromhex(tt_str *s, int line) {
     memcpy(text, "0x", 2);
     memcpy(text + 2, p, n);
     text[n + 2] = 0;
-    double r = strtod(text, NULL);
+    double r = tt_text_float(text);
     tt_free(text);
     if (isinf(r)) {
         tt_raise(TT_OVERFLOW_ERROR, "hexadecimal value too large to represent as a float", line);

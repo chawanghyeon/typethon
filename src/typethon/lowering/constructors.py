@@ -2,7 +2,17 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, span_of, written_before
+from typethon.diagnostics.errors import (
+    NEXT_LINE,
+    Applicability,
+    CompileError,
+    Fix,
+    error_at,
+    help_only,
+    line_before,
+    span_of,
+)
+from typethon.diagnostics.private_names import written_tree
 from typethon.lowering.dataclass_init import POST_INIT, post_init
 from typethon.lowering.lowered import Lowered, Untyped
 from typethon.middle.function_names import FIELD_LOCAL, UNFINISHED, field_local
@@ -18,7 +28,7 @@ from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.rebinding import Position, start
 from typethon.syntax.scopes import own_parameters
-from typethon.syntax.statements import is_docstring
+from typethon.syntax.statements import asked_by_try, is_docstring
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, own_nodes, parents_in, walk
 from typethon.validate.class_shape import INIT_RETURNS, is_field, members
@@ -193,7 +203,7 @@ def never_assigned(missing: list[ast.AnnAssign], receiver: str, first: ast.stmt 
     empty = [f"{receiver}.{field_name(item)} = None" for item in missing if takes_none(item.annotation)]
     if len(empty) != len(missing) or first is None or isinstance(first, ast.FunctionDef | ast.Pass):
         return error_at(missing[0], Code.UNBOUND_VARIABLE, message, help_only(f"assign `self.{name}` in `__init__`"))
-    edit = written_before(first, "".join(f"{line}\n{' ' * first.col_offset}" for line in empty))
+    edit = line_before(first, NEXT_LINE.join(empty))
     advice = f"start it empty: `{empty[0]}`; CPython has no field until one is assigned"
     return error_at(missing[0], Code.UNBOUND_VARIABLE, message, Fix(advice, Applicability.UNSAFE, (edit,)))
 
@@ -221,7 +231,9 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         fields = list(declared)
     missing = [item for name, item in declared.items() if name not in fields]
     if missing:
-        raise never_assigned(missing, receiver, written[0] if written else None)
+        source = written_tree(lowered.text_at(cls))
+        asked = any(asked_by_try(source, field_name(item)) for item in missing)
+        raise never_assigned(missing, receiver, written[0] if written and not asked else None)
     spelled = {name: item.annotation for name, item in declared.items() if loose_annotation(item.target) is None}
     DeclaredFields(spelled).visit(init)
     lowered.fields[cls.name] = fields

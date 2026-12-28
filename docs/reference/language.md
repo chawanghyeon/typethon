@@ -58,7 +58,7 @@ A function that does more than read a parameter says so in its signature. The wo
 | the function | writes |
 |---|---|
 | changes a parameter in place | `xs: inout[list[int]]` |
-| changes its own object | `self: inout[Self]`, with `from typing import Self` |
+| changes its own object | `self: inout[Self]`, with `from typing import Self`, or with the name of the class, `self: inout[Ring[T]]` |
 | keeps a parameter in a field, a list, a new object or a kept function | `item: own[Item]` |
 | returns a part of what it was given, or of a module value | `-> borrow[Item]` |
 | changes a module value, in place or by a new value, or lends a part of it that the caller changes | `global COUNT`, `global LOG` |
@@ -188,7 +188,8 @@ error[moved-value]: `xs` is used after it was moved
 - After `d[k] = item`, `self.last = item` or `rows.append(item)`, the fix goes on with the same object. It writes
   `item = d[k]`, `item = self.last` or `item = rows[-1]` on the next line, and it is safe.
 - `ys = xs` alone hands nothing over. Both names show one list, and a change through one shows through the other.
-- `first = rows[0]` names the item in the list. Changing `first` in place changes the list.
+- `first = rows[0]` names the item in the list. Changing `first` in place changes the list. `del first` ends the name and leaves
+  the item in the list.
 - `old = box.items` keeps `box.items` from changing until the last use of `old` (`borrow-conflict`). To take the old
   value out as a new one goes in, write `old, box.items = box.items, []`. After a call that needs `box`, read the name
   again: `old = box.items`. The fix writes either one.
@@ -246,6 +247,8 @@ if __name__ == "__main__":
   once, outside a loop, and the code around it does not use that variable afterwards.
 - `out.append(lambda: i)` in a loop over `i` is `shared-reference`. Make the function in a helper that takes `i` as a
   parameter.
+- A function that `__init__` makes and keeps is also `shared-reference` when it reads a field that is set again later, as
+  `self.show = lambda: f"{self.count}"` where a method changes `self.count`. Write a method that reads the field.
 
 ### Tasks and `async`
 
@@ -369,8 +372,8 @@ if __name__ == "__main__":
 - `except KeyboardInterrupt` and `except BaseException` catch Ctrl-C: in a loop, and while `time.sleep`, `input`, a read
   of standard input, `subprocess.run`, an HTTP request or `asyncio.run` waits. A program that writes neither ends at
   Ctrl-C without running its `finally`, unless `asyncio.run` waits. An extension module leaves Ctrl-C to Python.
-- Refused: a bare `except:` (write `except Exception:`), `return`, `break` or `continue` that leaves a `finally` or an
-  `except*` clause, and `traceback`.
+- Refused: a bare `except:` (`--fix` writes `except BaseException:`, which means the same), `return`, `break` or
+  `continue` that leaves a `finally` or an `except*` clause, and `traceback`.
 
 ### Module values
 
@@ -438,6 +441,12 @@ if __name__ == "__main__":
   `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
+- When the program ends, the module values end from the last to the first, but one whose `__del__` reads another ends before it.
+  Where no order allows that, as for a list whose items read it in their `__del__`, the list, dict, set, `tuple[T, ...]` or
+  optional is emptied before its items end, so `__del__` finds it empty there, where CPython still finds the items. An object has
+  no empty form: one that a `__del__` of a part of it may read, or two that may read each other so, are `borrow-conflict`, also
+  where only a call through a function value or a base class leads there. Write `T | None` for its type, or keep what `__del__`
+  needs in a field. An extension module keeps its module values until the process ends.
 - `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from
   and `__name__` the name CPython gives that file. A named tuple without a docstring gives `Point(x, y)`, as in CPython; that of a dataclass
   without one is `unresolved-attribute`, as CPython makes a text of its signature.
@@ -467,11 +476,16 @@ if __name__ == "__main__":
 ### Classes and subclasses
 
 - The fields of a class come from `@dataclass` or from its `__init__`. No other method adds a field.
+- A name in a class body that starts with `__` and does not end with it belongs to that class alone, as in CPython: `self.__total`
+  of `Account` is the field `_Account__total`, so a subclass that sets `self.__total` has a field of its own beside it.
 - `super().__init__(...)` makes the part of the base first, as an object of the base. So a method, a property, a constant or
   `type(self).__name__` that the `__init__` of the base reads, also through a method it calls, is refused where the subclass has
   another one. A subclass without an `__init__` of its own has no such limit.
-- `==` and `print` of an object need `@dataclass`, or `__eq__` and `__repr__` or `__str__`. An object is not a dict key
-  or a set item.
+- Two objects held as `Shape` are compared only where every subclass compares as `Shape` does: one with an `__eq__` of its own is refused
+  there, because CPython picks the method by the classes of both.
+- `==` and `print` of an object need `@dataclass` on its class or on a base, or `__eq__` and `__repr__` or `__str__`. A plain subclass
+  whose `__init__` calls `super().__init__(...)` before it sets a field shows and compares the fields of its dataclass base,
+  as in CPython. An object is not a dict key or a set item.
 - A `list[Shape]` holds objects of any subclass, and a call reaches the subclass's method. The subclass has every field
   of the base at the same type.
 - `isinstance` narrows a variable to the subclass. With several bases, an object stands in only for the one that has an `__init__` or is a
@@ -522,7 +536,8 @@ if __name__ == "__main__":
   loops over one it is given takes `inout[C]`, and the loop's body does not use the object.
 - A function annotated `-> Iterator[T]` yields, or its body is one `return` of `iter(x)`, a generator expression, `map`,
   `filter`, `zip`, `enumerate` or `reversed` over a name or a field, as `return iter(self.items)`. `check --fix` writes any
-  other `return g()` as `yield from g()`.
+  other `return g()` as `yield from g()` where the steps before it show nothing, as they then wait for the first item. Where they
+  print, raise or change a value, write `-> list[T]`.
 - A class that extends `Mapping[K, V]`, `MutableMapping[K, V]`, `Sequence[T]`, `MutableSequence[T]`, `Set[T]`,
   `MutableSet[T]`, `Iterable[T]` or `Iterator[T]` of `collections.abc` defines the methods CPython requires, and gets the
   rest, such as `get`, `items`, `update`, `index` and `__contains__`, with its own types. One that hands out a stored value
@@ -531,6 +546,7 @@ if __name__ == "__main__":
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.
+- `reversed` takes a list, a `str`, `range(...)`, a dict, or the `keys()`, `values()` or `items()` of one.
 - `min` and `max` take `default=None`, which makes the result a `T | None`. Beside `key=` the default is a constant or a name.
 - A file is also used where it is opened, as `open(path).read()`; it is closed at the end of the statement.
 - `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
@@ -543,6 +559,8 @@ if __name__ == "__main__":
 - The parameters of `__exit__` may be written with `type[BaseException] | None`, `BaseException | None` and
   `TracebackType | None` of `types`. `__exit__` cannot swallow the exception. A `@contextmanager` function can,
   with `except` around its `yield`.
+- An `@asynccontextmanager` function has its `yield` outside of a loop, an `except` and a `finally`. What follows the
+  `yield` also runs when the block is left by `return`, `break` or `continue`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
   `typing` is the type of each. Reading or writing changes the file, so a function that is given one writes
   `out: inout[TextIO]`, and one that keeps it writes `own[TextIO]`.
@@ -594,7 +612,8 @@ if __name__ == "__main__":
   or after a call in the same statement that may change `x`, it writes
   `float(row["price"])`, `int(...)` or `str(...)` around the read, if the value beside it or the dicts the function
   puts in the list show the type. These also take a text or make one, so review them: they are unsafe fixes.
-- `isinstance(x, Mapping)`, `MutableMapping`, `Sequence`, `MutableSequence` and `Iterable` test for the builtin types that
+- `isinstance(x, Mapping)`, `MutableMapping`, `Sequence`, `MutableSequence`, `Set` and `MutableSet` test for the builtin
+  types that fit them and for the classes of the program that extend them, and `Iterable` for the builtin types that
   fit them, for an `Any` and for a value that may be a dict or a list. `print(type(x))` and `f"{type(x)}"` show the class
   as CPython does; a class of a library is shown only by `type(x).__name__`.
 - `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `tuple`, `str`, `int`, `float` and
@@ -644,7 +663,8 @@ An error holds a code, the place, notes and a `help` line with the edit.
 | `(unsafe fix)` | CPython may print something else, or there are several answers | `typethon check --fix --unsafe-fixes FILE` |
 | nothing | only the writer of the program can choose | you |
 
-Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe. An object with `__del__` that is used after it
+Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe, as is the text of a path (`str(path)`), whose
+`repr` differs. An object with `__del__` that is used after it
 is moved, raised out of its owner or passed twice gets advice in place of a copy, which would run `__del__` once more. An edit
 adds the imports it needs.
 `--format json` prints the same errors and edits as data.
@@ -656,13 +676,16 @@ CPython runs the same source with the same output, outside the table of [differe
 - A program with `main` ends with one guard. It may hold any statements, as `sys.exit(main(sys.argv[1:]))`,
   `asyncio.run(main())` or a `try` around the call, and `main` may have parameters and a result. A module value that the
   guard assigns is changed for the whole program. A program without `main` needs no guard, and its top level runs. A file
-  with `app = FastAPI(...)` needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`, or a call of a
-  function that holds only that.
+  with `app = FastAPI(...)` needs neither. A guard that holds only `uvicorn.run(app)`, or a call of a function that holds
+  only that, makes the same server; one that does more, as parsing arguments, runs as it is written and starts the server
+  where it calls `uvicorn.run(app)`. A guard that never leads to `uvicorn.run` is refused (`invalid-entry-point`).
 - A name CPython looks up is imported: `Any`, `Self`, `Callable`, `inout`. `list`, `dict` and the other builtins need no
   import, and `typing.List` is refused with its fix.
 - A function, class or value of the module may have the name of a builtin, as `def format(...)`, when nothing at the top
   level reads the builtin before it. The names of types, as `list`, and of exceptions stay reserved (`name-conflict`).
-- A signature that names a class defined further down needs `from __future__ import annotations` (`forward-reference`).
+- A signature or a field that names a class, a `NewType` or an alias defined further down needs `from __future__ import
+  annotations` (`forward-reference`), as does one that writes `list[str]` below a method named `list`, and before CPython
+  3.14 a field `date: date | None = None`, whose annotation reads the `None` just stored.
 - `typethon build --module FILE` makes a module that Python imports under the same name, one file at a time.
 
 ## Types
@@ -673,7 +696,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `float` | takes no `int` value: write `1.0` or `float(n)`. Arithmetic mixes the two |
 | `bool`, `str`, `bytes` | a `str` and a `bytes` never compare or join |
 | `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]`, and `{"id": 1, "name": "x"}` `dict[str, Any]`, which the fix writes |
-| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `enumerate` and `list` read it, each item as a union when the items are values of several types that never change, and `sum`, `max` and `in` when they have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
+| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `enumerate` and `list` read it, each item as a union when the items are values of several types that never change, and `sum`, `max` and `in` when they have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count. A dict, a set, an iterator or an object with `__iter__` is put in a list first, as `first, *rest = list(d)`, which the fix writes |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it, nor a `list[str]` for a `list[Literal["a", "b"]]` |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |
@@ -694,11 +717,13 @@ A dict key or a set item is an `int`, `str`, `bytes`, `bool`, enum member, `Deci
 A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 
 - `is None`, `is not None`, `and`, `or`, `not`, an early `return` or `raise`, and `assert` narrow a variable or a field
-  path such as `node.next`. A list element is not narrowed: `first = xs[0]`, then test `first`.
-- Where the test shows that the value is None, the name fits every `T | None`: after `if x is None:`, `return x` gives
-  None whatever `x` was declared as.
+  path such as `node.next`. `x == None` and `None != x` mean `x is None` and `x is not None`, except for an object of a
+  Python package, whose own `==` runs. A list element is not narrowed: `first = xs[0]`, then test `first`.
+- Where the test shows that the value is None, the name fits every `T | None` until a call may change it: after
+  `if x is None:`, `return x` gives None whatever `x` was declared as.
 - An assignment ends a narrowing and narrows the name to what it is given, also in `lo, hi = 0, len(xs)`.
-  A narrowing also ends at a call or an `await` that may change the value. Keep the value in a local.
+  A narrowing also ends at a call or an `await` that may change the value, where a property, an operator, a `__str__`, a
+  `__bool__` or the next item of a generator runs a method or function too. Keep the value in a local.
 - `x not in (None, "")` and `x in KNOWN` show that `x` is not None, and `if exc.code == 404:` tells the type of a part of an
   exception. `int(x)`, `float(x)` and `sys.exit(x)` take a union whose members each fit.
 - The branches of `a if c else b`, `and` and `or` may have different types where the value is only shown or converted, as
@@ -713,6 +738,7 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - After a `try`, a name is narrowed where each path that goes on has narrowed it.
 - A condition tests a value that can be false, or a union with such a type. An object without `__bool__` or `__len__`
   is refused (`implicit-truthiness`), and `check --fix` takes the test out.
+  An `IntEnum` or a `StrEnum` with a member that is `0` or `""` is refused too, and the edit names that member.
 - `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
   `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
 - The branches of `a if c else b` may have different types: `x if ok else None` is a `T | None`, `Dog() if big else Cat()`
@@ -730,7 +756,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is
   `non-exhaustive-match`, and a case that can never run is `unreachable-pattern`. Mapping patterns (`{"k": v}`), starred
-  patterns (`[a, *rest]`), and `|` alternatives that bind names are refused.
+  patterns (`[a, *rest]`), `|` alternatives that bind names, and a class pattern on a caught `Exception` are refused;
+  write `isinstance(e, ParseError)` for the last.
 
 ### Generics
 
@@ -869,10 +896,11 @@ if __name__ == "__main__":
 | `1e300 ** 2`, `(-8.0) ** 0.5` | `OverflowError`, a complex number | `inf`, `nan` |
 | `2 ** n` with a negative `n` | a `float` | `ValueError`. `2 ** -1`, written out, is a `float` |
 | `nan` inside a list, tuple, dict or object | equal to itself when it is the same object | never equal. Sorting one raises `ValueError` |
+| an object whose `__eq__` does not equal it to itself, looked for in `d.values()`, with `deque.index` or in a display with a value that may be `None`, as `x in (a, b)` | found, as it is the same object | not found, as `__eq__` decides. A list, set or dict finds it, as in CPython |
 | an exception nothing catches | a traceback, exit code 1 | `panic at line N` with the message, exit code 101 |
 | recursion | `RecursionError` at about 1,000 frames | ends when the stack is full, with a panic no `except` catches |
 | a failed write to stdout | `BrokenPipeError` or another `OSError` | a panic no `except` catches, exit code 101 |
-| `inout[int]`, `inout[str]` | the caller keeps the old value | the caller sees the new value |
+| a new value given to an `inout` parameter by its name, as `n += 1` or `slot = None` | the caller keeps the old value | the caller sees the new value |
 | an `Any` that enters a variable of another type | goes on with the wrong type | `ValueError` |
 | `e.args` of an exception whose argument is not one text | a tuple | shown whole by `print`, `str` and an f-string where the class is one of the program and known, else refused or `NotImplementedError`. Read `str(e)` or a field |
 | an open iterator of a function that raised | closed after the caller's `except` block | closed before it |
@@ -919,8 +947,10 @@ script, or in the folder above the package when the entry is in one. All files a
   refused even where it is not installed, as it may be where the wheel is used.
   A read of `problem` in the body of `except ImportError as problem` is the `ModuleNotFoundError` CPython raises for the missing
   package. Where the package is there and lacks the module or the name, CPython's text names more than that, so the read is refused.
-- Two files may give one name to different things, as `import json as os` in one and `import os.path` in the other. One file
-  gives a name to one module only.
+- Two files may give one name to different things, as `import json as os` in one and `import os.path` in the other. In one
+  file the later import takes the name, as in CPython, and a project file that the earlier one names still runs. Where a line
+  between the two reads the name, the later import is `name-conflict`: import one of them under another name. A function there that
+  reads it counts too, called or not. Two imports that lead to one definition of the project are one thing, so either may stand first.
 - An import may name a [typethon package](modules.md) that is installed beside the Python that runs the compiler. A file of the project and a
   library that typethon has come first.
 - An error names its file, and `--fix` writes each file of the same project.
@@ -972,15 +1002,15 @@ without credentials with 401, as FastAPI does since 0.122; before that it was 40
 | `binascii` | no `uu` or quoted-printable functions. `hexlify(data, None)` is accepted, as is leaving `sep` out |
 | `calendar` | a weekday is an `int`, so it prints `3` where CPython 3.12 prints `calendar.THURSDAY`. `timegm` takes a `struct_time` |
 | `codecs` | `encode`, `decode`, `lookup(name).name`, `open`, the `BOM` constants and `getincrementaldecoder("utf-8")()`. `encode`, `decode` and `open` take utf-8, ascii and latin-1, written out. A file of `codecs.open` is read whole at its first read, so a byte that cannot be decoded raises there, and its `seek` takes a position only. No `getreader`, `getwriter`, `EncodedFile` or `register` |
-| `collections` | write `class P(NamedTuple)` for `namedtuple`. `ChainMap(a, b)` takes its dicts, so they are not used afterwards. A program has one `defaultdict` factory for each value type |
+| `collections` | write `class P(NamedTuple)` for `namedtuple`. `ChainMap(a, b)` and `new_child(m)` take their dicts, and `cm.new_child()` and `cm.parents` take the chain, so none of them is used afterwards: write `scope = scope.parents`, or `copy.deepcopy(cm).parents` to go on with both. `cm.maps` reads one dict of the chain. A program has one `defaultdict` factory for each value type. `copy()` of a table whose items can change is refused: write `copy.deepcopy(d)` |
 | `collections.abc`, `typing` | a class may extend `Mapping`, `MutableMapping`, `Sequence`, `MutableSequence`, `Set`, `MutableSet`, `Iterable` or `Iterator`, and gets the methods it does not define. Such an object is annotated with its own class, not with `Mapping[K, V]`. As a parameter write `inout[dict[K, V]]` or `inout[list[T]]` for `MutableMapping` and `MutableSequence`, and `list[T]` for `Collection`. Write `x: T = value` for `x = cast(T, value)`, which raises `ValueError` for an `Any` of another type, and a union for `overload`. `assert_never(x)` stands alone in the last `case _:` of a `match`; anywhere else write `raise AssertionError(...)` |
-| `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get` takes no `fallback=None`. `cfg["a"]` finds a name in another case only where `optionxform` keeps names or lowers them: with another `optionxform` write `cfg.get("a", "x")` |
-| `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr`, `AbstractContextManager` or `AbstractAsyncContextManager`: name the class that has `__enter__` and `__exit__` |
+| `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get`, `getint`, `getfloat` and `getboolean` take no `fallback=None`. `cfg["a"]` finds a name in another case only where `optionxform` keeps names or lowers them: with another `optionxform` write `cfg.get("a", "x")` |
+| `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`; the name that `closing` is given, or gives to `as`, is not assigned inside. `redirect_stdout` takes an `io.StringIO` or a text file that `open` gave, or `sys.stdout` or `sys.stderr`; for an object with a `write` of its own, redirect into an `io.StringIO` and write its text to the object after the `with`. No `redirect_stderr`, `AbstractContextManager` or `AbstractAsyncContextManager`: name the class that has `__enter__` and `__exit__` |
 | `contextvars` | `ContextVar`, `Token`, `copy_context` and `Context`. A value never changes: a number, a text or a tuple of them. `ctx.run` takes a function without parameters or result, as `ctx.run(lambda: f(x))`. Refused in an extension module and in a FastAPI app: use `request.state` |
-| `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself |
+| `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself. Nor has an exception whose `__init__` gives `super().__init__` other values than it takes, as `super().__init__(f"line {line}")`, because CPython makes the copy by calling `__init__` with those |
 | `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. A writer is not passed on or kept: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there. A row is a list, a tuple, a named tuple, an `Any` or a view of a dict, and a `None` in it is written empty; a `DictWriter` also takes a `TypedDict`. `field_size_limit` is asked when the reader is made. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field. `replace`, `fields` and `astuple` of a variable that holds an object of a subclass with other fields stand in a method, as `replace(self, name="x")`, where `self` has the class of the object |
-| `datetime`, `zoneinfo` | `utcnow()` and `utcfromtimestamp()` give a value without a zone, and never print the warning CPython 3.12 added. A file that imports both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes. `strftime` takes `%-d`, `%-m`, `%-H`, `%-I`, `%-M`, `%-S`, `%-j` and `%-y`; `strptime` does not |
+| `datetime`, `zoneinfo` | `utcnow()` and `utcfromtimestamp()` give a value without a zone, and never print the warning CPython 3.12 added. A file that uses both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes. `strftime` takes `%-d`, `%-m`, `%-H`, `%-I`, `%-M`, `%-S`, `%-j` and `%-y`; `strptime` does not |
 | `decimal`, `uuid` | `getcontext()`, `setcontext`, `localcontext` and `Context` have `prec` and `rounding` only: no traps, flags or `Emax`. An `await` inside `with localcontext()` is refused. An extension module takes and returns Python's own `Decimal` and `UUID`, and has a context of its own |
 | `difflib` | the sequences are a `str` or a list, and `s.a` and `s.b` are not kept as fields. A generator given to `restore` or `ndiff` is put in a list first: `restore(list(delta), 1)`. `unified_diff` and `context_diff` take lists of lines. No `HtmlDiff` or `diff_bytes` |
 | `email` | writes messages: `EmailMessage`, the classes of `email.mime`, `email.header.Header`, `email.encoders` and the functions of `email.utils`. No reader: no `email.parser`, `message_from_string` or `decode_header`, and no `policy=`, `localtime`, `walk` or `iter_attachments`. Every message is one type, so a function that takes any of them takes `email.message.Message`; a program does not extend it. A part is read as `msg.get_payload(0)`, bytes as `get_payload(decode=True)`, and `get_content` gives the text of a text part. `set_content` and `add_attachment` take a `str` or `bytes`, not a message. A header is a `str` or a `Header`: write `format_datetime(d)` for a date and `formataddr((name, address))` for an address. A list of addresses with a group or a comment raises `NotImplementedError`. A boundary that is not given is written but not added to `msg["Content-Type"]`. The charsets are UTF-8, ASCII, Latin-1 and cp1252 |
@@ -1000,12 +1030,12 @@ without credentials with 401, as FastAPI does since 0.122; before that it was 40
 | `importlib.metadata` | `version(NAME)` and `PackageNotFoundError`. An extension module asks Python each time it runs. A program reads it when it is compiled, from the packages beside that Python, with the name written out |
 | `importlib.resources` | `files(PACKAGE)` with the name written out, `__package__` or an imported package of the program. It gives the folder as a `Path`, where the source stood when the program was compiled, as `__file__` does. No `as_file`, `read_text` or `open_text`: write `files(PACKAGE).joinpath(NAME).read_text()`. Refused in an extension module |
 | `inspect` | `cleandoc` only. A signature, a docstring, a frame or source text is not there while a compiled program runs |
-| `io` | `StringIO`, `BytesIO` and `UnsupportedOperation`, which is an `OSError` and a `ValueError`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
+| `io` | `StringIO`, `BytesIO` and `UnsupportedOperation`, which is an `OSError` and a `ValueError`. A `StringIO` takes `newline=""` or `newline="\n"` and raises `NotImplementedError` for another. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
 | `ipaddress` | `ip_address`, `ip_network` and `ip_interface` give a union: test it with `isinstance(x, IPv4Address)` before reading a member that only one of them has. An `int` is 64 bits, so `int(address)` of a larger IPv6 address and `num_addresses` of a block above 2**62 addresses raise `OverflowError`: read `packed` or `prefixlen`. Only objects of one class are compared. `collapse_addresses` takes a list of one class. An interface is not an address: write `interface.ip`. An address is made from an `int`, `str` or `bytes`, not from an address: write `str(address)`. The hash of an address differs from CPython's |
 | `itertools` | takes a list, tuple, set or text. `islice` also takes an iterator, such as `count()` or a generator, where the slice is read: in a `for`, a comprehension, `list`, `sum` or `next`. `tee` is written `a, b = tee(xs)` over a list, tuple or text. `groupby` gives each group as a list, so it calls `key` for the item after a group before it gives that group. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
-| `json` | `dumps`, `loads` of a `str` or UTF-8 `bytes`, both also as values, as `parse: Callable[[str], Any] = json.loads`, `dump`, `load`, `JSONDecoder` with `decode` and `raw_decode`, and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. `indent` is an `int` or None, `separators` is written out or picked by an `if` expression, which goes together with an `indent` picked by the same test, and `default=` names a function. `dump` with `allow_nan=False` writes nothing when it raises, where CPython leaves the part before the number in the file |
+| `json` | `dumps`, `loads` of a `str` or of `bytes` in UTF-8 or UTF-16, both also as values, as `parse: Callable[[str], Any] = json.loads`, `dump`, `load`, `JSONDecoder` with `decode` and `raw_decode`, and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. `loads` and `load` take `object_hook`, `object_pairs_hook`, `parse_float`, `parse_int` and `parse_constant`: a function from a `dict[str, Any]`, a `list[tuple[str, Any]]` or a `str` to a JSON value, so not `Decimal`, `OrderedDict` or a class of the program. `indent` is an `int` or None, `separators` is written out or picked by an `if` expression, which goes together with an `indent` picked by the same test, and `default=` names a function. `dump` with `allow_nan=False` writes nothing when it raises, where CPython leaves the part before the number in the file |
 | `locale` | `getpreferredencoding`, and `setlocale` with a locale, as `setlocale(LC_ALL, "")`, which checks the name and gives it back. typethon writes numbers and dates the same way in every locale, so a program that also writes or reads the name of a day or a month, as `%a` or `%B`, is refused with it. No `format_string`, `currency`, `atof`, `strcoll` or `getlocale` |
-| `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. The `msg` of a record is the message as a text before its arguments are put in, and cannot be assigned. Write `warning` for `warn`. `getattr(logging, name, default)` gives the level of a name, or `None` for the default `None`. A method picked by name, as `getattr(logger, name)(message)`, is written `logger.log(level, message)`. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception`, `exc_info=True` and `exc_info=err` of an exception write the message without the traceback, and are refused in a program that logs to stdout or to a file |
+| `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. The `msg` of a record is the message as a text before its arguments are put in, and cannot be assigned. Write `warning` for `warn`. `getattr(logging, name, default)` gives the level of a name, or `None` for the default `None`. A method picked by name, as `getattr(logger, name)(message)`, is written `logger.log(level, message)`. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given; `handler.formatter` lends that copy, so another handler takes `copy.deepcopy(handler.formatter)`. `handler.level` and `handler.baseFilename` are read, and `isinstance(handler, logging.FileHandler)`, or a tuple of handler classes, asks which kind a handler is. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception`, `exc_info=True` and `exc_info=err` of an exception write the message without the traceback, and are refused in a program that logs to stdout or to a file |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type` where the Python that compiles the program is 3.13 or later, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
@@ -1022,20 +1052,20 @@ without credentials with 401, as FastAPI does since 0.122; before that it was 40
 | `shutil`, `tempfile` | `shutil` takes and gives a `str`. `make_archive` and `unpack_archive` write and read `"zip"` only, written out: use `tarfile` for the others. `rmtree` takes `ignore_errors`, not `onerror` or `onexc`: write a `try` around it. The `ignore=` of `copytree` is `ignore_patterns(...)` or a function that gives a `set[str]`, and the `shutil.Error` of `copytree` holds its list as text. `copyfileobj` reads the whole file at once, whatever its `length`, which is not a call. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `SpooledTemporaryFile` |
 | `signal` | `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a function, write `loop.add_signal_handler(...)` |
 | `smtplib` | `SMTP` and `SMTP_SSL` are one type, `smtplib.SMTP`, which a program does not extend. `login` tries `CRAM-MD5`, `PLAIN` and `LOGIN`. Receivers are a `str` or a `list[str]`, and options are lists. Without `context=` the certificate of the server is not checked, as in CPython: write `starttls(context=ssl.create_default_context())`. The `args` of an exception hold its text; read `smtp_code`, `smtp_error`, `sender` and `recipients`. No `LMTP`, `auth`, `source_address=`, `keyfile=` or `set_debuglevel(2)`. TLS uses the OpenSSL of the system |
-| `socket` | `socket.socket` of `AF_INET`, `AF_INET6` or `AF_UNIX`, for streams and datagrams, with `connect`, `connect_ex`, `bind`, `listen`, `accept`, `send`, `sendall`, `sendto`, `recv`, `recvfrom` of a datagram, `settimeout`, `gettimeout`, `setblocking`, `setsockopt`, `getsockopt`, `getsockname`, `getpeername`, `shutdown`, `fileno`, `close` and `with`; `create_connection`, `create_server`, and `getaddrinfo` with `AF_INET` or `AF_INET6` written in the call, because their addresses have two and four parts. `accept`, `getsockname`, `getpeername` and `recvfrom` give `(host, port)`, so they work on `AF_INET` only and raise `NotImplementedError` elsewhere. A socket closes when its owner ends. No `makefile`, `recv_into`, `dup` or `select`. In an `async def` a call that waits holds up every other task, as in CPython: `asyncio.open_connection` and `asyncio.start_server` do not. Names and addresses: `gethostname`, `getfqdn`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `inet_aton`, `inet_ntoa`, `inet_pton`, `inet_ntop`, `AF_INET`, `AF_INET6`, and `gaierror` and `herror`, whose `errno` is `None`. `socket.error` is `OSError` and `socket.timeout` is `TimeoutError`. `setdefaulttimeout` holds for new sockets, for `http.client`, for `urllib.request.urlopen`, for `smtplib` and for the connections that `http.server` accepts, where no `timeout=` is given; `requests`, `httpx` and `asyncio` do not read it, as in CPython, and neither does the search for the name of a host. `handle_request` of `http.server` waits for a request without a limit, where CPython gives up after the default timeout. It takes `None` or more than 0 seconds, and is refused in an extension module |
+| `socket` | `socket.socket` of `AF_INET`, `AF_INET6` or `AF_UNIX`, for streams and datagrams, with `connect`, `connect_ex`, `bind`, `listen`, `accept`, `send`, `sendall`, `sendto`, `recv`, `recvfrom` of a datagram, `settimeout`, `gettimeout`, `setblocking`, `setsockopt`, `getsockopt`, `getsockname`, `getpeername`, `shutdown`, `fileno`, `close` and `with`; `create_connection`, `create_server`, and `getaddrinfo` with `AF_INET` or `AF_INET6` written in the call, because their addresses have two and four parts. `accept`, `getsockname`, `getpeername` and `recvfrom` give `(host, port)`, so they work on `AF_INET` only and raise `NotImplementedError` elsewhere. A socket closes when its owner ends. No `makefile`, `recv_into`, `dup` or `select`. In an `async def` a call that waits holds up every other task, as in CPython: `asyncio.open_connection` and `asyncio.start_server` do not. Names and addresses: `gethostname`, `getfqdn`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `inet_aton`, `inet_ntoa`, `inet_pton`, `inet_ntop`, `AF_INET`, `AF_INET6`, and `gaierror` and `herror`. `socket.error` is `OSError` and `socket.timeout` is `TimeoutError`. `setdefaulttimeout` holds for new sockets, for `http.client`, for `urllib.request.urlopen`, for `smtplib` and for the connections that `http.server` accepts, where no `timeout=` is given; `requests`, `httpx` and `asyncio` do not read it, as in CPython, and neither does the search for the name of a host. `handle_request` of `http.server` waits for a request without a limit, where CPython gives up after the default timeout. It takes `None` or more than 0 seconds, and is refused in an extension module |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |
-| `ssl` | `create_default_context()` without arguments, `_create_unverified_context()`, `check_hostname`, `verify_mode`, the `CERT_` constants, `SSLError` and `SSLCertVerificationError`, for `smtplib`, `urllib.request`, `HTTPSConnection` and the `verify=` of `httpx`. `context.wrap_socket(sock, server_hostname=host)` takes a connected socket and gives a `socket.socket`. No own certificates, and no `_create_default_https_context`: give the context to each request |
+| `ssl` | `create_default_context()` without arguments, `_create_unverified_context()`, `check_hostname`, `verify_mode`, the `CERT_` constants, `SSLError` and `SSLCertVerificationError`, for `smtplib`, `urllib.request`, `HTTPSConnection` and the `verify=` of `httpx`. `context.wrap_socket(sock, server_hostname=host)` takes a connected socket and gives a `socket.socket`; a host outside ASCII is written in its `xn--` form. No own certificates, and no `_create_default_https_context`: give the context to each request |
 | `stat` | the modes, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`. No flag of one system alone |
 | `statistics` | the data are `float`s, and the last digit can differ |
 | `string`, `textwrap` | `Template` takes a `dict[str, str]`, and is not a base class. `TextWrapper` has the options of CPython, `wrap` and `fill`. `shorten` has no `expand_tabs`, `replace_whitespace` or `tabsize`, which change nothing there |
 | `struct` | the format is a literal or a constant. `pack_into` writes into a `bytearray`. No `e` or `p` |
 | `subprocess` | the command is a `str`, a list or a tuple of texts; `args` and `cmd` of the result hold it as a list. `text=True` is a literal, as it picks `str` or `bytes`. Output that was not captured is empty, not `None`. `Popen[str]` is a `Popen` made with `text=True`, and `Popen` or `Popen[bytes]` one without. `stdin=`, `stdout=` and `stderr=` take `PIPE`, `DEVNULL`, `STDOUT`, an open file or the stream of another `Popen`. `errors=` of `run` and `check_output` is `"strict"`, `"ignore"` or `"replace"`. No `preexec_fn`, no `executable=`, no `errors=` of `Popen`, and no `encoding=` but UTF-8 |
 | `tarfile` | modes `r`, `w` and `x`, plain or with `:gz`; no `bz2`, `xz`, `zst`, stream mode such as `r\|gz`, or `a`. The whole archive is held in memory, and one that is damaged raises when it is opened. Close an archive that is written, or open it in a `with`; one written into a buffer stands in `with tarfile.open(fileobj=buffer, mode="w:gz") as tar:`, which fills the buffer at its end, after an exception with the members added so far and no end mark. The function of `add(..., filter=f)` is `def f(info: own[tarfile.TarInfo]) -> tarfile.TarInfo \| None`. `filter=` of `extract` and `extractall` is `"data"`, `"tar"` or `"fully_trusted"`, and the default is the one of the Python that compiles, without its `DeprecationWarning`. `members=` takes a list of copies, `[copy.deepcopy(m) for m in tar if ...]`, which may be renamed first. `extractfile` gives `None` for a folder, so test it first. No sparse files, devices, `next()`, `replace()`, `errorlevel` or `format=` but `PAX_FORMAT`, and a name that is not UTF-8 raises `UnicodeDecodeError`. When root extracts, a symbolic link keeps root as its owner |
-| `time` | a `struct_time` has its fields and `t[0]`, but no slice: write `tuple(t)[:6]`. No `timezone`, `tzname`, `altzone` or `daylight`: read `time.localtime().tm_gmtoff` and `tm_zone`. `strptime`, that of `datetime` too, takes the directives of CPython 3.11 and the digits `0` to `9`: a digit of another script raises `ValueError` |
-| `tomllib` | a date is given as its text. `inf` and `nan` raise `TOMLDecodeError` |
+| `time` | a `struct_time` has its fields and `t[0]`, but no slice: write `tuple(t)[:6]`. No `timezone`, `tzname`, `altzone` or `daylight`: read `time.localtime().tm_gmtoff` and `tm_zone`. `strptime`, that of `datetime` too, takes the directives of CPython 3.11 and the digits `0` to `9`: a digit of another script raises `ValueError`. A directive given twice raises an `Exception` that is no `ValueError`, as the `re.error` of CPython is none, with a text of its own |
+| `tomllib` | a date is given as its text. A number written with `0x`, `0o` or `0b` has 64 bits. `inf` and `nan` raise `TOMLDecodeError` |
 | `traceback` | refused. Write `f"{type(e).__name__}: {e}"`, or read `e.__cause__`. `--fix --unsafe-fixes` writes that text for `print_exc()` and `format_exc()` in an `except` that names its classes, when the file uses nothing else of the module |
 | `unicodedata` | the data of the Python that compiles the program. A default is a literal `None` or a value of the result's type, as `numeric(c, -1.0)`. An alias such as `LINE FEED` is found by `lookup` only when written as a literal. No `decomposition`, `ucd_3_2_0` or `UCD` |
-| `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked. `errors` of `unquote` and `unquote_plus` is `strict`, `ignore` or `replace`. `quote_via` of `urlencode` is `quote` or `quote_plus`, without `doseq` |
+| `urllib.parse` | takes `str`, not `bytes`, but `urlencode` also takes `bytes` as values. A result is an object with fields, and it is not unpacked. `errors` of `unquote` and `unquote_plus` is `strict`, `ignore` or `replace`. `quote_via` of `urlencode` is `quote` or `quote_plus`, without `doseq` |
 | `urllib.robotparser` | `RobotFileParser` follows the rules of the Python that compiles the program: in newer releases, as 3.13.16 and 3.14.8, `*` and `$` in a path are patterns and the longest rule wins; in older ones, as 3.11 and 3.12, the first rule that fits wins. `mtime()` is an `int \| float`: write `float(rules.mtime())` to compute with it. In a file that is not UTF-8, a byte that cannot be read is kept as `%XX` where CPython keeps a surrogate. |
 | `warnings` | `warn`, `simplefilter`, `filterwarnings`, `resetwarnings` and `catch_warnings` in a `with`. The category and the patterns are written out, and `stacklevel` is 1 or 2. A record has `message`, `filename` and `lineno`; its `category` is read as `w.category.__name__` or in `issubclass(w.category, C)`. Refused in an extension module |
 | `webbrowser` | `open`, `open_new` and `open_new_tab` run the commands of `BROWSER`, then `open` or `xdg-open`. No `get` or `register` |
@@ -1092,6 +1122,7 @@ destination, and a field without a default that is not required is `T | None`.
 - `gather` gives a `list[T]`, or a tuple to unpack when the results have different types.
 - A `Queue` names its item type: `q: asyncio.Queue[int] = asyncio.Queue()`. An item is not `None`.
 - `asyncio.run(f(...))` may stand in any function, and gives what `f` returns.
+- `await process.communicate()` gives two `bytes`. Output that was not captured is `b""`, not `None`, as with `subprocess`.
 - Standard input is read as a stream with `reader = asyncio.StreamReader()` and
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. A file in its place raises
   `ValueError`, as in CPython. `connect_write_pipe` is refused: write to `sys.stdout` and flush it.
@@ -1113,7 +1144,8 @@ destination, and a field without a default that is not required is `T | None`.
   text is compiled at each call, so write `p = re.compile(text)` once before a loop.
 - `m.group(1)` is a `str` when the group is part of every match, and `str | None` otherwise. Where the compiler cannot
   see the pattern, every group but 0 is `str | None`.
-- For a pattern built at run time, `findall` raises `re.error` when there is more than one group. Loop over `finditer`.
+- For a pattern built at run time, `findall` raises `re.error` when there is more than one group, and `split` when a group
+  took no part in a match, as `split` of a parameter `Pattern[bytes]` does. Loop over `finditer`.
 - A `bytes` pattern works over `bytes` and is a literal or a constant. Its replacement is a `bytes` literal or a function.
 - Refused: `re.L`, a back reference with `re.I`, `m.expand`, and `re.purge`.
 
@@ -1147,20 +1179,37 @@ if __name__ == "__main__":
   `bytes` or `Any`, with `| None` where it may be NULL.
 - A parameter is an `int`, `float`, `bool`, `str`, `bytes` or `None`, or an `Any` that holds one: `params: list[Any] = [name, 3]`.
   An `Any` that holds a list or a dict raises `sqlite3.ProgrammingError`, as in CPython.
-- Refused: `Row` and `row_factory`, `for row in cur` (write `fetchall()`), `description`, `create_function`, and a
+- `for row in cur` reads what is left, each row an `Any`.
+- `conn.row_factory = sqlite3.Row` works, and a program that names `sqlite3.Row` reads every row as one: `fetchone()` gives
+  `sqlite3.Row | None`, which is tested for `None` before `row["name"]`. `row["name"]` and `row[0]` are an `Any`. `keys()`,
+  `len(row)`, a loop over a row, `dict(row)` and `isinstance(row, sqlite3.Row)` work. In such a program no row is a typed
+  tuple, so `sqlmodel` does not work beside it, and a `bytes` column raises `sqlite3.DataError`.
+- Refused: another `row_factory`, `description`, `create_function`, and a
   parameter that is a `Decimal` or an enum (pass its text or `.value`).
 - Read a cursor before `conn.close()`. An extension module cannot import `sqlite3`.
 
 ### SQLModel
 
 - The database is a file: `create_engine("sqlite:///app.db")`. An in-memory one is refused.
-- An object that is changed is written only by `session.add(hero)`. A function that changes one and does not add it is
-  refused.
+- `session.add(hero)` writes the object as it is then, so an object that is changed is given to `session.add` after the change. A
+  change that a `commit`, a `select` of the same table or, where the session is a parameter, the end of the function reaches
+  first is refused.
+  Every path counts: with `hero.name = name` and `changed = True` in one `if` and `session.add(hero)` in a later `if changed:`, one path
+  leaves the change behind. Write `session.add(hero)` right after the change, and keep the flag for the `commit`.
+  A loop may change the objects of a list and a later loop over the whole list, `for hero in heroes:`, add them.
+- After `session.rollback()` SQLModel gives a changed object its stored values back, and typethon keeps the changed ones, so a
+  read of it is refused until `session.refresh(hero)` or a new query. A function that calls `rollback` for its caller is not seen.
 - `select` takes one table with `where`, `order_by`, `offset` and `limit`. Join conditions with `&` and `|`, each in
   parentheses, and write `col(Hero.age)` for a column that may be `None`.
-- A column is an `int`, `str`, `float`, `bool` or `bytes`. A table or column named like a word of SQL, as `order`, is quoted
+- A column is an `int`, `str`, `float`, `bool` or `bytes`, and `Field(...)` may stand in `Annotated[...]`. A table or column named like a word of SQL, as `order`, is quoted
   as SQLAlchemy quotes it.
-- Refused: `Relationship`, joins, `group_by`, `sa_column`, and `echo=True`.
+- `add` and `delete` run their SQL at once, so the key of a new object is set by `add`, where SQLAlchemy sets it at the
+  next flush. What fails there, as a value of a unique column that is taken, is raised by the next `commit`, `flush`,
+  `refresh`, `get` or `exec`, as SQLAlchemy raises it.
+- Each `get` and each row of `exec` is an object of its own, also when two of them read the same row.
+- As in SQLModel, no validator runs where a table class is called or a row is read; `Hero.model_validate(...)` runs them. A
+  `field_validator` that takes `Any` is refused in a table class, as is `Hero(**data)` of one that has validators.
+- Refused: `Relationship`, joins, `group_by`, `sa_column`, `echo=True`, and `model_post_init` of a table.
 
 ### xml.etree.ElementTree
 
@@ -1186,7 +1235,8 @@ if __name__ == "__main__":
 ```
 
 - `fromstring` and `XML` take a `str` or `bytes`, and `parse` and `write` a path as a `str` or an open file. `ET.parse(...)`
-  gives a tree, `tree.getroot()` its element. Encodings are UTF-8, UTF-16, ASCII, Latin-1 and cp1252.
+  gives a tree, `tree.getroot()` its element: hold the tree in a variable of its own first. Encodings are UTF-8, UTF-16,
+  ASCII, Latin-1 and cp1252.
 - `for item in root.iter(tag)` and `for item in root.findall(path)` work out the elements first, so one that the body adds is not
   visited, and one that the body took out with its parent raises `RuntimeError`. The items of a list that is kept, as
   `items = root.findall("item")`, are read only: change them in a `for` over the call.
@@ -1259,12 +1309,26 @@ if __name__ == "__main__":
 A file with `app = FastAPI(...)` is a server: `typethon serve FILE`. Routes, dependencies and `/openapi.json` are worked
 out when the program is compiled, so their options are literals or constants.
 
+- A function may make the app, and is called once: `app = create_app(Store(), title="Shop")` at the top level, or
+  `uvicorn.run(create_app(Store()))` as all that the guard does. Its lines are read as if they stood at that call, so its
+  locals live as long as the program and the routes share them. It is a plain `def` that makes the app with
+  `app = FastAPI(...)`, gives each local one value and ends with `return app`. An object that a route reads is taken as
+  `store: own[Store]`, because the routes keep it. The rules of any function hold: an argument fits the type of its
+  parameter, a parameter is read-only without `own`, and a module value that the function changes stands in `global`.
+  Refused, each with its edit (`invalid-entry-point`): a second call, a call in a function that does something else too,
+  `nonlocal`, a class in the body that reads its locals, a default that is worked out, and `factory=True` of `uvicorn.run`.
+- `app.mount`, `app.include_router` and a route do not stand under an `if`, in a loop or in a `try`, as only the running
+  program knows whether that part runs.
 - A `def` handler runs on the event loop, so one that blocks holds up every request.
 - `await request.json()` and `receive_json()` are read into a typed variable.
+- A model, a date or a set in the content of `JSONResponse(...)`, in the `detail` of an `HTTPException` or in `send_json(...)` is
+  an error, as FastAPI raises `TypeError` there: write `jsonable_encoder(...)` around it.
+- A form model holds no `UploadFile` yet: the route takes the file and each field as parameters of its own.
 - `app.state.x: T = v` gives the field its type. A value such as `[]` needs it written.
 - A `FileResponse` is made in the route function. A `StreamingResponse` streams when the route returns it directly.
 - An `int` of a request outside 64 bits is a 422.
-- The `input` of an error of a form field that was sent a file holds the `filename` and the `size` of the file alone.
+- The `input` of an error of a form field that was sent a file, and that field in `exc.body`, hold the `filename` and the
+  `size` of the file alone.
 - Refused: `Jinja2Templates` (answer with `HTMLResponse`), `run_in_threadpool`, middleware written as a plain ASGI
   class, a subclass of `Request`, `route_class=`, changing `app.openapi`, and `sse_starlette` (use
   `EventSourceResponse`).
@@ -1275,7 +1339,10 @@ out when the program is compiled, so their options are literals or constants.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
+- A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
+  Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
+- `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.
 - `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
 - `pydantic.v1` is refused, and `--fix --unsafe-fixes` writes the import from `pydantic`.
 - Refused: `use_enum_values`, `strict`, `WrapValidator`, `WrapSerializer`, `InstanceOf`, `FilePath`,
@@ -1294,5 +1361,7 @@ out when the program is compiled, so their options are literals or constants.
 - Refused with the edit: `each_item=True`, `from_orm`, `parse_file`, `schema_json`, and a setting of `Config` under a name
   that pydantic 2 warns about and ignores, as `orm_mode` for `from_attributes`.
 - `.dict()` of a model with a date, set, tuple or enum field is an error that writes `model_dump(mode="json")`.
+- A `float` field holds a `float`, also from its default: `price: float = 0` prints `0.0`. CPython prints `0`, because
+  pydantic keeps a default as it is written. Write `price: float = 0.0` for the same output in both.
 - A field with a default and the name of its type, as `date: date | None = None`, hides the type in the class. The error
   writes a second name before the class, `EntryDate = date`. Without a default, `date: date` is a field like any other.

@@ -1,6 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import Fix, Span, help_only, span_of
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.function_names import FIELD_LOCAL, INIT
 from typethon.middle.library import Derived
@@ -184,13 +185,16 @@ def usable(t: Type) -> bool:
     return not (awaits_type(t) or isinstance(t, RefinedT) or not nameable(t))
 
 
+def only_one(found: list[Type | None]) -> Type | None:
+    return found[0] if found and all(t == found[0] for t in found) else None
+
+
 def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:
     body = whole_function(func.node)
     local = bound_names(body) - {name}
     calls = [pair for n in walk(body) if isinstance(n, ast.Call) for pair in handed(cx, func, n, local)]
     given = [(a, t) for a, t in [*calls, *stored(cx, func)] if named(a, (name,)) and cx.bindings.key(a) == name]
-    found = [t for _, t in given if usable(t)]
-    held = found[0] if found and all(t == found[0] for t in found) else None
+    held = only_one([t for _, t in given if usable(t)])
     kind = next((p.kind for p in func.params if p.name == name), ParamKind.POSITIONAL)
     return None if held is None or other_kinds(body, name, held) else each_value(kind, held)
 
@@ -207,7 +211,7 @@ def operation(source: str, parent: ast.AST | None, around: ast.AST | None, use: 
 
 def first_operation(cx: FnCtxt, arg: ast.arg) -> str:
     span, source = span_of(arg), cx.errors.text_at(arg)
-    functions = [n for n in walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    functions = [n for n in walk(written_tree(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
     place = (span.line, span.col)
     function = next((f for f in functions if any(start(a) == place for a in own_parameters(f.args))), None)
     if function is None:

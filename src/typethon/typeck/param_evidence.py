@@ -54,6 +54,7 @@ from typethon.typeck.param_uses import (
     handed,
     handed_on,
     library_result,
+    only_one,
     other_kinds,
     receiver_of,
     stored_field,
@@ -705,7 +706,14 @@ class Evidence:
         if name in ("list", "sorted", "set", KEYS) and e.args:
             item = self.item_of(e.args[0])
             return None if item is None else SetT(item) if name in ("set", KEYS) else ListT(item)
-        return one_of([self.type_of(a) for a in e.args]) if name in ("min", "max") and len(e.args) > 1 else None
+        return self.picked(name, e) if name in ("min", "max", "sum") else None
+
+    def picked(self, name: str, e: ast.Call) -> Type | None:
+        if name != "sum" and len(e.args) > 1:
+            return one_of([self.type_of(a) for a in e.args])
+        other = [self.type_of(kw.value) for kw in e.keywords if kw.arg == "default"]
+        t = only_one([*map(self.item_of, e.args), *other])
+        return t if name != "sum" or t in (INT, FLOAT) else None
 
     def checked(self, e: ast.Call) -> Type | None:
         inside = [*walk(e)]

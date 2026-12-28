@@ -8,15 +8,24 @@ from typethon.middle.program import Destructure, Func
 from typethon.middle.types import JSONV, NONE, DynT, EitherT, EnumT, Kind, LitT, OptT, Type, UnionT, has_error
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
-from typethon.syntax.names import names_within, without_names
-from typethon.syntax.statements import assigned_target
+from typethon.syntax.names import names_within
+from typethon.syntax.statements import assigned_target, followed
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import same_kind
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_inner, learn_later_calls
 from typethon.typeck.lineage import method_named
-from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
+from typethon.typeck.narrowing import (
+    kill_assigned,
+    narrow,
+    outside,
+    path_key,
+    run_endings,
+    same_value,
+    stable_keys,
+    verify_stable,
+)
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
 from typethon.typeck.variables import declare
@@ -93,20 +102,27 @@ def block(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed | None:
     killed = cx.killed.pop()
     if cx.killed:
         cx.killed[-1] |= killed
-    cx.narrowed = without_names(saved, killed)
+    cx.narrowed = outside(cx, saved, killed)
     return end
 
 
 def attempt(cx: FnCtxt, s: ast.stmt) -> None:
+    if followed(s) in cx.failed:
+        poison(cx, s)
+        return
+    cx.failed.discard(s)
     before = (dict(cx.narrowed), cx.loops, cx.handling)
-    depths = [(held, len(held)) for held in (cx.killed, cx.exits, cx.key_loops)]
+    depths = [(held, len(held)) for held in (cx.killed, cx.exits, cx.endings, cx.key_loops)]
     try:
         cx.enter.stmt(cx, s)
+        if isinstance(s, ast.Return):
+            run_endings(cx, 0)
         if isinstance(s, ast.Assert):
             narrow(cx, narrowing(cx, s.test)[0])
     except CompileError as e:
         recover(cx, e)
         learn_later_calls(cx, s)
+        cx.failed.add(s)
         learn_inner(cx, s)
         cx.narrowed, cx.loops, cx.handling = before
         for held, depth in depths:
@@ -201,7 +217,8 @@ def narrowed_block(cx: FnCtxt, body: list[ast.stmt], names: Narrowed) -> Narrowe
     return end
 
 
-def after_loop(cx: FnCtxt, s: ast.While, end: Narrowed | None, exits: LoopExits) -> None:
-    states = [*([] if end is None or endless(s) else [end]), *exits.breaks]
+def after_loop(cx: FnCtxt, s: ast.For | ast.While, end: Narrowed | None, exits: LoopExits) -> None:
+    forever = isinstance(s, ast.While) and endless(s)
+    states = [*([] if end is None or forever else [end]), *exits.breaks]
     if states:
         narrow(cx, common(states))

@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `people` while `first` borrows it
+  --> borrow_before_reordering_call.py:13:5
+   |
+13 |     put_first(people, "zed")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: cannot change `heap` while `top` borrows it
+  --> borrow_before_reordering_call.py:20:5
+   |
+20 |     heapq.heappush(heap, [0, 9])
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with `top` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: cannot change `people` while `first` borrows it
+  --> borrow_before_reordering_call.py:27:5
+   |
+27 |     put_first(people, "zed")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+3 errors

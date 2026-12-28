@@ -1,6 +1,6 @@
 import ast
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, replaced, span_of
+from typethon.diagnostics.errors import Applicability, Edit, Fix, inserted, of_file, replaced, span_of
 from typethon.middle.types import JSONV, OptT, Type, immutable, member_help
 from typethon.syntax.expressions import access_path
 from typethon.syntax.unconditional import asserted_before, named_before
@@ -23,5 +23,4 @@ def held_help(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
 
 def asserted(e: ast.expr, before: ast.stmt, text: str, *others: Edit) -> Fix:
     message = "check `is not None` first: the program stops here when it is None"
-    line = Span(before.lineno, 0, before.lineno, 0, span_of(e).file)
-    return Fix(message, Applicability.UNSAFE, (Edit(line, text), *others))
+    return Fix(message, Applicability.UNSAFE, (of_file(inserted(before.lineno, text), span_of(e).file), *others))

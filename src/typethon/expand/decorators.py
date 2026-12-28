@@ -1,24 +1,41 @@
 import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.diagnostics.private_names import as_spelled
+from typethon.middle.function_names import WRAPPER, Wrapper, nested, shown_name
 from typethon.syntax.annotation_parts import annotated_parts, awaited_part, subscripts, type_names
 from typethon.syntax.arguments import fixed_parameters, keyword_defaults, only_positional, positional_defaults
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.calls import called_name, called_on
 from typethon.syntax.declarations import definition_names, functions_by_name
 from typethon.syntax.expressions import is_literal, named
+from typethon.syntax.flow import has_yield
 from typethon.syntax.imports import Imported, drop_imports
 from typethon.syntax.names import attributes_in, plain_names, read_names, untaken, without_names
 from typethon.syntax.new_nodes import declaring, loaded
-from typethon.syntax.scopes import Comprehension, bound_names, global_names, names_module, parameter_names
+from typethon.syntax.scopes import (
+    NAMING,
+    Comprehension,
+    binder_name,
+    global_names,
+    names_from_outside,
+    names_held_in,
+    names_module,
+    names_rebound,
+    own_parameters,
+    parameter_names,
+    rename_keywords,
+)
 from typethon.syntax.statements import assigned_target, bare_constant, replaced_in
 from typethon.syntax.substitution import Replaced, scope_names
-from typethon.syntax.walk import copied, walk
+from typethon.syntax.walk import copied, own_nodes, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
+Places = tuple[tuple[int | None, int, int], ...]
 TYPE_FORMS = ("TypeVar", "ParamSpec")
 DROPPED_IMPORTS = {"typing": ("ParamSpec", "Concatenate", "Callable", "Awaitable", "Coroutine")}
 SIGNATURE = "its parameters stand for the parameters of the function it decorates"
@@ -37,6 +54,8 @@ class Shape:
     coroutine: bool
     shown: str
     doc: str | None
+    path: str
+    names: Mapping[str, str] = field(default_factory=dict)
 
     def positional(self) -> list[ast.arg]:
         return [*self.args.posonlyargs, *self.args.args]
@@ -50,7 +69,10 @@ class Shape:
 class Level:
     decorator: Function
     wrapper: Function
+    path: str = ""
     env: dict[str, ast.expr] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)
+    note: Wrapper | None = None
 
 
 def flat_arguments(args: ast.arguments) -> ast.arguments:
@@ -60,6 +82,13 @@ def flat_arguments(args: ast.arguments) -> ast.arguments:
             arg.annotation = annotated_parts(arg.annotation)[0]
     flat.defaults = []
     flat.kw_defaults = [None] * len(flat.kwonlyargs)
+    return flat
+
+
+def arguments_apart(args: ast.arguments, names: Mapping[str, str]) -> ast.arguments:
+    flat = flat_arguments(args)
+    for arg in own_parameters(flat):
+        arg.arg = names.get(arg.arg, arg.arg)
     return flat
 
 
@@ -105,11 +134,32 @@ def nonlocal_names(func: Function) -> set[str]:
 
 
 def local_names(func: Function, kept: set[str]) -> set[str]:
-    return (bound_names(func) | parameter_names(func.args)) - kept
+    return names_held_in(func) - kept
 
 
-def is_simple(value: ast.expr) -> bool:
-    return isinstance(value, ast.Name) or is_literal(value)
+def is_simple(value: ast.expr, rebound: set[str]) -> bool:
+    return is_literal(value) or (isinstance(value, ast.Name) and value.id not in rebound)
+
+
+def outer_names(level: Level) -> tuple[set[str], set[str]]:
+    read = names_from_outside(level.wrapper) - {level.decorator.args.args[0].arg}
+    given = [value for name, value in level.env.items() if name in read]
+    return read - level.env.keys(), {name for value in given for name in read_names(value)}
+
+
+def handing_on(wrapper: Function, at: ast.stmt) -> Level:
+    nodes, call = own_nodes(wrapper), "func(*args, **kwargs)"
+    waits = isinstance(wrapper, ast.AsyncFunctionDef)
+    body = f"return await {call}" if waits else f"return {call}"
+    if has_yield(nodes):
+        gives = any(isinstance(n, ast.Return) and n.value is not None for n in nodes)
+        step = f"return (yield from {call})" if gives else f"yield from {call}"
+        body = f"async for item in {call}: yield item" if waits else step
+    start = "async def" if waits else "def"
+    made = source_at(f"def outer(func):\n    {start} wrapper(*args, **kwargs):\n        {body}\n    return wrapper", at)
+    decorator = made[0]
+    assert isinstance(decorator, ast.FunctionDef)
+    return Level(decorator, functions_by_name(decorator.body)["wrapper"], note=vars(wrapper)[WRAPPER])
 
 
 class Registered(Replaced):
@@ -145,8 +195,13 @@ class Rewrite(Replaced):
         super().__init__(level.env)
         self.plan = plan
         self.fname = level.decorator.args.args[0].arg
+        self.own = scope_names(level.wrapper)
+        self.names = level.names
         self.shape = shape
         self.problems: list[CompileError] = []
+
+    def given(self, name: str, at: ast.AST) -> ast.Name:
+        return loaded(self.names.get(name, name), at)
 
     def refuse(self, node: ast.AST, text: str) -> None:
         self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text, help_only(ONLY_CALLED)))
@@ -155,21 +210,22 @@ class Rewrite(Replaced):
         out: list[ast.expr] = []
         for arg in args:
             if isinstance(arg, ast.Starred) and named(arg.value, (self.plan.varargs,)):
-                out += [placed(ast.Name(n, ast.Load()), arg) for n in self.plan.positional]
+                out += [self.given(n, arg) for n in self.plan.positional]
                 own = self.shape.args.vararg
-                out += [] if own is None else [placed(ast.Starred(loaded(own.arg, arg), ast.Load()), arg)]
+                out += [] if own is None else [placed(ast.Starred(self.given(own.arg, arg), ast.Load()), arg)]
             else:
                 out.append(self.visit(arg))
         return out
 
     def respread(self, keywords: list[ast.keyword]) -> list[ast.keyword]:
-        out: list[ast.keyword] = []
+        names, out = self.shape.names, list[ast.keyword]()
         for k in keywords:
             if k.arg is None and named(k.value, (self.plan.kwargs,)):
-                out += [placed(ast.keyword(n, placed(ast.Name(n, ast.Load()), k)), k) for n in self.plan.keywords]
+                out += [placed(ast.keyword(names.get(n, n), self.given(n, k)), k) for n in self.plan.keywords]
                 own = self.shape.args.kwarg
-                out += [] if own is None else [placed(ast.keyword(None, loaded(own.arg, k)), k)]
+                out += [] if own is None else [placed(ast.keyword(None, self.given(own.arg, k)), k)]
             else:
+                k.arg = names.get(k.arg or "", k.arg)
                 out.append(self.visit(k))
         return out
 
@@ -202,27 +258,28 @@ class Rewrite(Replaced):
         return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if self.hides(node.id) or names_module(node):
+        hidden = self.hides(node.id)
+        if names_module(node):
+            return node
+        if node.id in self.plan.renames and (hidden or node.id in self.own):
+            node.id = self.plan.renames[node.id]
+            return node
+        if hidden:
             return node
         if node.id == self.fname:
             self.refuse(node, f"`{node.id}` is the decorated function, which is called here but not used as a value")
         elif node.id in (self.plan.varargs, self.plan.kwargs):
             self.refuse(node, PASSED_ON.format(name=node.id, func=self.fname))
-        elif node.id in self.plan.renames:
-            node.id = self.plan.renames[node.id]
         elif node.id in self.plan.types:
             return placed(copied(self.plan.types[node.id]), node)
         else:
             return super().visit_Name(node)
         return node
 
-    def hides(self, name: str) -> bool:
-        return name not in self.plan.renames and super().hides(name)
-
     def enter(self, node: Comprehension) -> None:
+        super().enter(node)
         for part in [n for g in node.generators for n in walk(g.target) if isinstance(n, ast.Name)]:
             part.id = self.plan.renames.get(part.id, part.id)
-        super().enter(node)
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         node.arg = self.plan.renames.get(node.arg, node.arg)
@@ -236,10 +293,33 @@ class Rewrite(Replaced):
             return node
         return placed(ast.Global(names), node)
 
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
-        self.generic_visit(node)
-        node.name = self.plan.renames.get(node.name or "", node.name)
+    def binder(self, node: ast.ExceptHandler | ast.MatchAs | ast.MatchStar | ast.MatchMapping) -> ast.AST:
+        name = binder_name(node)
+        if name is not None:
+            setattr(node, NAMING[type(node)][1], self.plan.renames.get(name, name))
+        return self.generic_visit(node)
+
+    visit_ExceptHandler = visit_MatchAs = visit_MatchStar = visit_MatchMapping = binder
+
+    def function(self, node: Function) -> ast.AST:
+        super().function(node)
+        node.name = self.plan.renames.get(node.name, node.name)
         return node
+
+    visit_FunctionDef = visit_AsyncFunctionDef = function
+
+
+def place_of(node: Function) -> tuple[int | None, int, int]:
+    return vars(node).get("file"), node.lineno, node.col_offset
+
+
+def note_of(level: Level, made: Function, shape: Shape, wrapped: bool, inner: Places) -> Wrapper:
+    if level.note is not None:
+        return level.note
+    at = (place_of(level.wrapper), *inner)
+    if wrapped:
+        return Wrapper(shape.shown, shape.path, shape.doc, at, wrapped)
+    return Wrapper(made.name, level.path, ast.get_docstring(made, clean=False), at, wrapped)
 
 
 class Expander:
@@ -253,6 +333,10 @@ class Expander:
         self.problems: list[CompileError] = []
         self.used: set[str] = set()
         self.module_before: list[ast.stmt] = []
+
+    @cached_property
+    def rebound(self) -> set[str]:
+        return names_rebound(self.tree)
 
     def fresh(self, base: str) -> str:
         name = untaken(f"_{base}", self.taken)
@@ -386,27 +470,31 @@ class Expander:
             copied(stmt.args),
             stmt.returns,
             isinstance(stmt, ast.AsyncFunctionDef),
-            stmt.name,
+            shown_name(stmt.name if owner is None else as_spelled(stmt.name, owner.name)),
             ast.get_docstring(stmt, clean=False),
+            shown_name(stmt.name),
         )
-        callee = hidden
+        callee, places = hidden, Places()
         target = owner.name if owner is not None and static else ""
-        levels = [self.level(deco) for deco in ours]
-        for i, level in enumerate(reversed(levels)):
-            last = i == len(ours) - 1
-            name = stmt.name if last else self.fresh(stmt.name)
+        levels = [self.level(deco) for deco in ours][::-1]
+        while levels:
+            level = levels.pop(0)
             aimed = (callee, owner is not None and not static, target)
             result = None if level is None else self.layer(level, stmt, shape, aimed)
-            if result is None:
+            if level is None or result is None:
                 return []
             made, wrapped = result
-            shown, doc = (shape.shown, shape.doc) if wrapped else (made.name, ast.get_docstring(made, clean=False))
-            shape = Shape(copied(made.args), made.returns, shape.coroutine, shown, doc)
-            made.name = name
+            note = note_of(level, made, shape, wrapped, places)
+            vars(made)[WRAPPER], places = note, note.at
+            shape = Shape(copied(made.args), made.returns, shape.coroutine, note.name, note.doc, note.path, level.names)
+            if level.names and not levels:
+                levels.append(handing_on(made, stmt))
+            last = not levels
+            made.name = stmt.name if last else self.fresh(stmt.name)
             made.decorator_list = kept if last or static else []
-            made.args = made.args if last else flat_arguments(made.args)
+            made.args = made.args if last else arguments_apart(made.args, level.names)
             out.append(placed(made, stmt))
-            callee = name
+            callee = made.name
         return out
 
     def layer(
@@ -427,7 +515,9 @@ class Expander:
             self.refuse(made, f"`{made.name}` is {what}, but `{stmt.name}` is not the same kind")
             return None
         made.args = self.signature(made, shape, level, plan)
+        self.keep_apart(level, plan, parameter_names(made.args))
         rewrite = Rewrite(level, shape, plan)
+        rename_keywords(made.body, plan.renames)
         made.body = replaced_in(made.body, rewrite)
         if made.returns is not None:
             made.returns = rewrite.visit(made.returns)
@@ -444,12 +534,17 @@ class Expander:
         plan.varargs = a.vararg.arg if a.vararg else ""
         plan.kwargs = a.kwarg.arg if a.kwarg else ""
         plan.types = self.bound_types(level, shape)
-        if a.vararg or a.kwarg:
-            names = parameter_names(shape.args)
-            written = {p.arg for p in fixed_parameters(a)} | {plan.varargs, plan.kwargs}
-            clashes = (local_names(wrapper, kept) & names) - written
-            plan.renames = {name: self.fresh(name) for name in sorted(clashes)}
+        taken = parameter_names(shape.args) if a.vararg or a.kwarg else set[str]()
+        written = {p.arg for p in fixed_parameters(a)} | {plan.varargs, plan.kwargs}
+        clashes = (local_names(wrapper, kept) & (taken | outer_names(level)[1])) - written
+        plan.renames = {name: self.fresh(name) for name in sorted(clashes)}
         return plan
+
+    def keep_apart(self, level: Level, plan: Plan, params: set[str]) -> None:
+        read, given = outer_names(level)
+        level.names = {name: self.fresh(name) for name in sorted(params & (read | given))}
+        own = parameter_names(level.wrapper.args)
+        plan.renames |= {name: new for name, new in level.names.items() if name in own}
 
     def signature(self, wrapper: Function, shape: Shape, level: Level, plan: Plan) -> ast.arguments:
         a = copied(wrapper.args)
@@ -526,7 +621,8 @@ class Expander:
             self.settings(factory, deco, env, kept)
             self.states(factory, decorator, env, kept)
         self.used.add(name)
-        return Level(decorator, wrapper, env)
+        path = nested(decorator.name, wrapper.name)
+        return Level(decorator, wrapper, path if factory is None else nested(factory.name, path), env)
 
     def settings(self, factory: Function, call: ast.Call, env: dict[str, ast.expr], kept: set[str]) -> None:
         a = factory.args
@@ -564,10 +660,12 @@ class Expander:
     ) -> None:
         env, kept = state
         value = Replaced(env).visit(copied(value))
-        if name not in kept and is_simple(value):
+        if name not in kept and is_simple(value, self.rebound):
             env[name] = value
             return
         fresh = self.fresh(name)
+        if name in kept:
+            self.rebound.add(fresh)
         self.module_before.append(declaring(fresh, annotation, value, value))
         env[name] = placed(ast.Name(fresh, ast.Load()), value)
 

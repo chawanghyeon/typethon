@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, Entry]]
+  --> sorted_items_of_own_class.py:22:24
+   |
+22 |     for name, entry in sorted(journal.items()):
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give `key=` a function that returns a number or a text of each item
+
+1 error

@@ -13,10 +13,11 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
+from typethon.diagnostics.private_names import written_tree
 from typethon.middle.contracts import type_fix
 from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Type, present, show
 from typethon.syntax.astutil import source_text
-from typethon.syntax.rebinding import end, start, statement_at
+from typethon.syntax.rebinding import end, start, statement_at, whole_text
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.typed_before import as_written, same_reads, stands_at, typed_before, wanted_name
 from typethon.syntax.walk import own_nodes
@@ -59,13 +60,16 @@ def changed_first(cx: FnCtxt, s: ast.AugAssign) -> Fix:
     return typed_first(cx, target, wanted)
 
 
+def computed_into(source: str, s: ast.AugAssign, place: str, name: str, file: int | None) -> Edit:
+    given = whole_text(source, s.value)
+    return Edit(Span(*start(s), *end(s), file), f"{place} = {name} {OPERATOR_TEXTS[type(s.op)]} {given}")
+
+
 def kept_back(source: str, e: ast.expr, name: str, file: int | None) -> Edit | None:
     s = statement_at(source, start(e))
     if not isinstance(s, ast.AugAssign) or start(s.target) != start(e) or end(s.target) != end(e):
         return None
-    place, given = ast.get_source_segment(source, s.target), ast.get_source_segment(source, s.value)
-    text = f"({given})" if isinstance(s.value, ast.BinOp | ast.BoolOp | ast.IfExp) else given
-    return Edit(Span(*start(s), *end(s), file), f"{place} = {name} {OPERATOR_TEXTS[type(s.op)]} {text}")
+    return computed_into(source, s, ast.get_source_segment(source, s.target) or "", name, file)
 
 
 def looped_over(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
@@ -129,7 +133,7 @@ def converted_here(cx: FnCtxt, e: ast.expr, wanted: Type) -> Fix | None:
         return None
     name, takes = CONVERTERS[wanted]
     source = cx.errors.text_at(e)
-    read = as_written(ast.parse(source), whole_read(e, wanted))
+    read = as_written(written_tree(source), whole_read(e, wanted))
     if not stands_at(source, read, read):
         return None
     span = replace(bare(source, read), file=span_of(e).file)

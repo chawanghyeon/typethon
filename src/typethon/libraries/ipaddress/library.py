@@ -52,6 +52,7 @@ LIBRARY = Library(
         "PRIVATE_6": blocks("_IPv6Constants", "_private_networks"),
         "SHARED_6": blocks("_IPv6Constants", "_private_networks_exceptions"),
         "RESERVED_6": blocks("_IPv6Constants", "_reserved_networks"),
+        "SEES_UNSPECIFIED": int(ipaddress.IPv4Interface("0.0.0.0/32").is_unspecified),
     },
     variants={
         internal_name(MODULE, name): tuple(

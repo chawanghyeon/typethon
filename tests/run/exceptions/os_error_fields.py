@@ -57,9 +57,29 @@ def kept(path: str) -> OSError | None:
     return None
 
 
+def shown() -> None:
+    try:
+        open("no ] such.txt")
+    except OSError as err:
+        print(f"{err!r} | {err} | {err.strerror}", [repr(err)])
+    try:
+        os.rename("missing.txt", "other.txt")
+    except FileNotFoundError as err:
+        print(repr(err), err)
+    try:
+        os.kill(2147483647, 0)
+    except OSError as err:
+        print(repr(err), err)
+    try:
+        raise OSError("[Errno 2] made up")
+    except OSError as err:
+        print(repr(err), err)
+
+
 def main() -> None:
     print(opened("/no/such/file"))
     print(opened("/"))
+    shown()
     print(code_of("/no/such/file"))
     print(again("/no/such/folder"))
     made()

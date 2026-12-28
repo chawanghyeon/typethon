@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterable, Iterator
 from typing import TypeVar
 
+from typethon.diagnostics.errors import INSIDE
 from typethon.syntax.made_names import parsed
 from typethon.syntax.walk import Transformer, Written, walk
 
@@ -40,7 +41,8 @@ COROUTINE = "coroutine"
 SHARED = "shared"
 LAST = "receiver_last"
 WHOLE = "whole"
-KEPT = ("written", "file", "rank", SHARED)
+GIVEN = "given_for"
+KEPT = ("written", "file", "rank", SHARED, INSIDE)
 
 
 def keep_place(made: ast.AST, at: ast.AST, keys: tuple[str, ...] = KEPT) -> None:
@@ -99,6 +101,13 @@ def all_placed(tree: ast.Module, at: ast.AST) -> list[ast.stmt]:
     return tree.body
 
 
+def rank_statements(nodes: Iterable[ast.stmt]) -> None:
+    for rank, node in enumerate(nodes):
+        for part in walk(node):
+            if part._attributes:
+                vars(part)["rank"] = rank
+
+
 def order_of(node: ast.AST) -> tuple[int, int]:
     return getattr(node, "rank", 0), getattr(node, "lineno", 0)
 
@@ -108,8 +117,38 @@ def stands_for(node: ast.AST) -> ast.AST:
     return written.node if isinstance(written, Written) else node
 
 
+def put_for(made: N, source: ast.AST) -> N:
+    if made is not source:
+        vars(made)[GIVEN] = Written(given_for(source))
+    return made
+
+
+def given_for(node: ast.AST) -> ast.AST:
+    source = vars(node).get(GIVEN)
+    return source.node if isinstance(source, Written) else node
+
+
 def source_text(node: ast.AST) -> str:
     return ast.unparse(stands_for(node))
+
+
+COMPOUND = (
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.IfExp,
+    ast.Lambda,
+    ast.NamedExpr,
+    ast.Await,
+    ast.Yield,
+    ast.YieldFrom,
+)
+
+
+def operand_text(node: ast.AST) -> str:
+    text = source_text(node)
+    return f"({text})" if isinstance(stands_for(node), COMPOUND) else text
 
 
 def tree_text(node: ast.AST) -> str:

@@ -29,7 +29,7 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
-from typethon.typeck.narrowing import MEMBERS, kill_assigned, narrow, outlasting, path_key, possible
+from typethon.typeck.narrowing import MEMBERS, kill_assigned, names_path, narrow, outlasting, path_key, possible
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.typed_dict_calls import typed_narrowing
 
@@ -91,7 +91,7 @@ def narrowing(cx: FnCtxt, tested: ast.expr) -> tuple[Narrowed, Narrowed]:
         return operands_narrowing(cx, test)
     if test in cx.instance_tests:
         return cx.instance_tests[test]
-    if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
+    if names_path(test) or isinstance(test, ast.NamedExpr):
         return truth_narrowing(cx, test)
     none = none_narrowing(cx, test)
     return none if any(none) else member_narrowing(cx, test) or equal_narrowing(cx, test)
@@ -112,7 +112,7 @@ def operands_narrowing(cx: FnCtxt, test: ast.BoolOp) -> tuple[Narrowed, Narrowed
     return (held, common(left)) if every else (common(left), held)
 
 
-def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
+def truth_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
     found = optional_path(cx, test)
     if found is not None:
         return present_path(cx, test), absent_path(cx, test) if always_true(cx, found[1].inner) else {}
@@ -128,7 +128,7 @@ def always_true(cx: FnCtxt, t: Type) -> bool:
 
 
 def union_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
-    if not isinstance(test, ast.Name | ast.Attribute) or not isinstance(t, UnionT):
+    if not names_path(test) or not isinstance(t, UnionT):
         return False
     falsy = [m for m in t.members if is_false(m)]
     if len(falsy) != 1 or not all(always_true(cx, m) for m in t.members if not is_false(m)):
@@ -144,11 +144,16 @@ def optional_path(cx: FnCtxt, e: ast.expr) -> tuple[str, OptT] | None:
     return None if key is None or key in cx.narrowed or not isinstance(t, OptT) else (key, t)
 
 
+def told_before(cx: FnCtxt, told: tuple[Narrowed, Narrowed], later: ast.expr) -> tuple[Narrowed, Narrowed]:
+    return outlasting(cx, told[0], later), outlasting(cx, told[1], later)
+
+
 def equal_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
     if not compares_once(test, ast.Eq | ast.NotEq):
         return {}, {}
     left, right = compared_pair(test)
-    same, other = present_when_equal(cx, left, right) or literal_narrowing(cx, left, right)
+    told = present_when_equal(cx, left, right) or literal_narrowing(cx, left, right)
+    same, other = told_before(cx, told, right)
     return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
 
 
@@ -158,7 +163,8 @@ def member_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed] | 
     held = test.comparators[0]
     found = {} if may_hold_none(cx, held) else present_path(cx, test.left)
     other = present_path(cx, test.left) if isinstance(held, DISPLAYS) and any(map(is_none, held.elts)) else {}
-    return (found, other) if isinstance(test.ops[0], ast.In) else (other, found)
+    inside, apart = told_before(cx, (found, other), held)
+    return (inside, apart) if isinstance(test.ops[0], ast.In) else (apart, inside)
 
 
 def may_hold_none(cx: FnCtxt, held: ast.expr) -> bool:
@@ -227,3 +233,9 @@ def each_branch(cx: FnCtxt, e: ast.IfExp, visit: Callable[[ast.expr], R]) -> lis
         found.append(visit(branch))
         cx.narrowed = saved
     return found
+
+
+def each_leaf(cx: FnCtxt, e: ast.expr, visit: Callable[[ast.expr], R]) -> list[R]:
+    if not isinstance(e, ast.IfExp):
+        return [visit(e)]
+    return [found for part in each_branch(cx, e, lambda branch: each_leaf(cx, branch, visit)) for found in part]

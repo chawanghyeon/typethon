@@ -17,14 +17,14 @@ error[invalid-assignment]: Path is not a str in CPython
    |
 17 |     d: dict[str, int] = {Path("a"): 1}
    |                          ^^^^^^^^^
-   = help: write `str(Path('a'))` (safe fix)
+   = help: write `str(Path('a'))` (unsafe fix)
 
 error[invalid-assignment]: Path is not a str in CPython
   --> paths_given_as_texts.py:19:27
    |
 19 |     t: tuple[str, int] = (Path("q"), 1)
    |                           ^^^^^^^^^
-   = help: write `str(Path('q'))` (safe fix)
+   = help: write `str(Path('q'))` (unsafe fix)
 
 error[invalid-assignment]: dict[str, Path] is not a dict[str, str] in CPython
   --> paths_given_as_texts.py:22:25

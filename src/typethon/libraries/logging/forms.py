@@ -8,7 +8,7 @@ from typethon.libraries.logging.loggers import LOG_LEVELS
 from typethon.middle.library import Expansion
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, keyword_values
-from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
+from typethon.syntax.expressions import dotted_name, is_none, listed_items, named, string_literal
 from typethon.syntax.import_forms import (
     imports_module,
     member_path,
@@ -46,8 +46,8 @@ CONSTRUCTED = {
 }
 SUBCLASSED = "loggers share a handler, so no class of the program can be one: its own fields would have several owners"
 SUBCLASS_ADVICE = "write a subclass of `logging.Formatter`, whose `format` receives each record"
-TESTED = "typethon has one handler type, so `isinstance` cannot tell a file handler from a stream handler"
-TEST_ADVICE = "keep the handler in a variable of its own where it is made"
+TESTED = "typethon has one handler type, so beside a handler class `isinstance` names only handler classes of `logging`"
+TEST_ADVICE = "test the other classes in an `isinstance` of their own"
 BY_SIZE = f"a file is rotated by its size: write `{ROTATING}(path, maxBytes=1000000, backupCount=7)`"
 METHOD_BY_NAME = "a method is known when the program is compiled, so a logger's level is a number, not a method name"
 LEVEL_BY_NAME = "write `logger.log(logging.getLevelNamesMapping()[level.upper()], message)`"
@@ -154,7 +154,7 @@ class LoggingForms(Transformer):
     def __init__(self, tree: ast.Module, given: Expansion) -> None:
         self.errors = given.errors
         self.executable = given.executable
-        self.served = given.libraries.serves(tree)
+        self.imported = given.libraries.imported(tree)
         self.to_stdout, self.to_file = outputs(tree)
         self.own = {n.name for n in walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
         self.loggers = {name for n in walk(tree) for name in logger_names(n)}
@@ -175,7 +175,7 @@ class LoggingForms(Transformer):
         self.check_traceback(node)
         self.check_method(node.func)
         if calls_builtin(node, "isinstance") and len(node.args) == 2:
-            self.check_test(node.args[1])
+            self.ask_kind(node)
         if calls_builtin(node, "getattr") and len(node.args) in (2, 3) and reads_module(node.args[0], MODULE):
             self.read_level(node)
         if name in CONSTRUCTED:
@@ -210,9 +210,16 @@ class LoggingForms(Transformer):
     def on_handler(self, name: str, node: ast.Call) -> ast.Attribute:
         return part_of(part_of(module_named(MODULE, node), "Handler", node), name, node)
 
-    def check_test(self, kinds: ast.expr) -> None:
-        if any(isinstance(n, ast.Attribute) and member(n) in MADE for n in walk(kinds)):
+    def ask_kind(self, node: ast.Call) -> None:
+        handler, kinds = node.args
+        if not any(isinstance(n, ast.Attribute) and member(n) in MADE for n in walk(kinds)):
+            return
+        names = [member(kind) for kind in listed_items(kinds)]
+        if not {*names} <= {*MADE, "Handler"}:
             self.errors.unsupported(kinds, TESTED, TEST_ADVICE)
+            return
+        asked = " ".join(name.removeprefix("handlers__") for name in names)
+        node.func, node.args = self.on_handler("$one_of", node), [handler, *constants_at([asked], kinds)]
 
     def check_traceback(self, node: ast.Call) -> None:
         if not isinstance(node.func, ast.Attribute) or node.func.attr not in ROOT_CALLS or node.func.attr in self.own:
@@ -258,7 +265,7 @@ class LoggingForms(Transformer):
             with self.errors.within():
                 raise error_at(name, Code.INVALID_ARGUMENT_TYPE, NAMED)
         module = top_of(self.errors.tops, vars(name).get("file")).module
-        return placed(ast.Constant("main" if self.served and module == "__main__" else module), name)
+        return placed(ast.Constant("main" if self.imported and module == "__main__" else module), name)
 
 
 def lower_logging(tree: ast.Module, given: Expansion) -> None:

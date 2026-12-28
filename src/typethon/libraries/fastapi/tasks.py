@@ -9,6 +9,7 @@ from typethon.libraries.fastapi.params import Function, Unit, field_type, is_mut
 from typethon.middle.natives import HIDDEN
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.contracts import INOUT, contract_of, mode_of
 from typethon.syntax.expressions import literal_type_name
 from typethon.syntax.new_nodes import loaded, subscripted
 from typethon.syntax.statements import assigned_name
@@ -93,7 +94,8 @@ class Scheduled:
 
     def step(self, i: int, node: Function) -> str:
         call = f"tasks.calls{i}[at{i} - 1]"
-        given = ", ".join(f"{arg.arg}={HIDDEN}copy({call}.{arg.arg})" for arg, _ in signature(node))
+        first = len(node.args.posonlyargs)
+        given = ", ".join(handed(arg, call, n >= first) for n, (arg, _) in enumerate(signature(node)))
         run = f"{'await ' if isinstance(node, ast.AsyncFunctionDef) else ''}{node.name}({given})"
         return f"        if kind == {i}:\n            at{i} += 1\n            {run}"
 
@@ -117,12 +119,24 @@ def call_class(i: int, node: Function, unit: Unit) -> str:
     params, stores = [], []
     for arg, default in signature(node):
         assert arg.annotation is not None
-        text = tree_text(arg.annotation)
-        text = f"own[{text}]" if is_mutable(field_type(arg.annotation, unit)) else text
-        params.append(f"{arg.arg}: {text}" + ("" if default is None else f" = {tree_text(default)}"))
-        stores.append(f"        self.{arg.arg}: {tree_text(arg.annotation)} = {arg.arg}")
+        held = contract_of(arg.annotation)[1]
+        text = tree_text(held)
+        kept = f"own[{text}]" if is_mutable(field_type(held, unit)) else text
+        params.append(f"{arg.arg}: {kept}" + ("" if default is None else f" = {tree_text(default)}"))
+        stores.append(f"        self.{arg.arg}: {text} = {arg.arg}")
+    if node.args.kwonlyargs:
+        params.insert(len(params) - len(node.args.kwonlyargs), "*")
+    if node.args.posonlyargs:
+        params.insert(len(node.args.posonlyargs), "/")
     head = f"    def __init__({', '.join(['self', *params])}) -> None:"
     return "\n".join([f"class WebCall{i}:", head, *(stores or ["        self.none: int = 0"])])
+
+
+def handed(arg: ast.arg, call: str, by_name: bool) -> str:
+    assert arg.annotation is not None
+    value = f"{call}.{arg.arg}"
+    given = value if mode_of(arg.annotation) == INOUT else f"{HIDDEN}copy({value})"
+    return f"{arg.arg}={given}" if by_name else given
 
 
 class Added(Transformer):

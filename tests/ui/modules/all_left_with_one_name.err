@@ -1,0 +1,15 @@
+error[invalid-top-level]: `render` in `__all__` is not defined at the top level of the module
+ --> all_left_with_one_name.py:1:22
+  |
+1 | __all__ = ("report", "render", "shown")
+  |                      ^^^^^^^^
+  = help: take "render" out of `__all__` (unsafe fix)
+
+error[invalid-top-level]: `shown` in `__all__` is not defined at the top level of the module
+ --> all_left_with_one_name.py:1:32
+  |
+1 | __all__ = ("report", "render", "shown")
+  |                                ^^^^^^^
+  = help: take "shown" out of `__all__` (unsafe fix)
+
+2 errors

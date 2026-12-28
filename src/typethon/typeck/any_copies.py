@@ -18,7 +18,7 @@ from typethon.middle.types import (
     present,
 )
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import order_of, source_text
+from typethon.syntax.astutil import operand_text, order_of, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import changes_part, is_place, leaves
 from typethon.syntax.names import is_store, plain_names
@@ -154,7 +154,7 @@ def reject_changed_results(cx: FnCtxt, nodes: list[ast.AST]) -> None:
 def changed_result(target: ast.expr, value: ast.expr, inside: bool) -> CompileError:
     name, text = source_text(target), source_text(value)
     message = f"`{name}` is a copy of what a Python package gave, and changing it does not change the package's own"
-    copied = f"copy.deepcopy({text})" if inside else f"{text}.copy()"
+    copied = f"copy.deepcopy({text})" if inside else f"{operand_text(value)}.copy()"
     return error_at(value, Code.SHARED_REFERENCE, message, copy_fix(value, copied))
 
 

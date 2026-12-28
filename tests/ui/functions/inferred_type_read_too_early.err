@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `color` needs a type annotation
+ --> inferred_type_read_too_early.py:8:21
+  |
+8 |     def paint(self, color) -> str:
+  |                     ^^^^^
+  = help: write the type its calls pass: `: Lamp.Color` (safe fix)
+
+1 error

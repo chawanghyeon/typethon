@@ -125,7 +125,7 @@ def rewrite_info(
         return None
     order = list(fields)
     data = info.arg if V1 in vars(info) else "info.data"
-    uses = InfoUses(info.arg, order[: min(order.index(t) for t in targets)], data)
+    uses = InfoUses(info.arg, order[: min(map(order.index, targets), default=0)], data)
     item.body = [made for stmt in item.body for made in uses.statement(stmt)]
     item.args.args.pop()
     for name in uses.reads:

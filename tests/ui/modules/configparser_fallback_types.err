@@ -1,0 +1,26 @@
+error[invalid-argument-type]: argument `fallback` of `getint` must be int, got str
+ --> configparser_fallback_types.py:7:41
+  |
+7 |     print(cfg.getint("a", "y", fallback="7"))
+  |                                         ^^^
+
+error[invalid-argument-type]: argument `fallback` of `getfloat` must be float, got int
+ --> configparser_fallback_types.py:8:43
+  |
+8 |     print(cfg.getfloat("a", "y", fallback=2))
+  |                                           ^
+  = help: make it a float: `2.0` (unsafe fix)
+
+error[optional-value]: `None` needs a `T | None` type here
+ --> configparser_fallback_types.py:9:45
+  |
+9 |     print(cfg.getboolean("a", "y", fallback=None))
+  |                                             ^^^^
+
+error[invalid-arguments]: `set` is missing argument `value`
+  --> configparser_fallback_types.py:10:5
+   |
+10 |     cfg.set("a", "x")
+   |     ^^^^^^^^^^^^^^^^^
+
+4 errors

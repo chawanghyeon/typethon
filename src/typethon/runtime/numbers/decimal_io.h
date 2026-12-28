@@ -269,21 +269,14 @@ static double tt_dec_to_float(const tt_Decimal *d, int line) {
     char *tmp = tt_alloc((size_t)tt_size(s.len, 1, 1));
     memcpy(tmp, s.ptr, (size_t)s.len);
     tmp[s.len] = 0;
-    double v = strtod(tmp, NULL);
+    double v = tt_text_float(tmp);
     tt_free(tmp);
     tt_drop_str(&s);
     return v;
 }
 
 static int64_t tt_dec_round_to_int(const tt_Decimal *d, int line) {
-    if (d->kind == TT_DEC_INF) {
-        tt_raise(TT_OVERFLOW_ERROR, "cannot round an infinity", line);
-        return 0;
-    }
-    if (d->kind != TT_DEC_FINITE) {
-        tt_raise(TT_VALUE_ERROR, "cannot round a NaN", line);
-        return 0;
-    }
+    if (d->kind != TT_DEC_FINITE) return tt_dec_to_int(d, line);
     tt_Decimal r = tt_dec_integral(d, TT_DEC_HALF_EVEN, line);
     int64_t v = tt_dec_to_int(&r, line);
     tt_drop_Decimal(&r);

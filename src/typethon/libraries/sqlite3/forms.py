@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
@@ -7,29 +8,34 @@ from typethon.libraries.sqlite3.prelude import (
     CONNECT,
     CONNECTION,
     CURSOR,
-    IMPORTS,
-    PRELUDE,
+    IS_ROW,
+    NAME_ROWS,
+    ROW,
+    ROW_CURSOR,
     SCOPE,
+    prelude,
 )
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.calls import called_name
 from typethon.syntax.import_forms import (
     imports_module,
     reads_module,
     unfold_imports,
 )
 from typethon.syntax.imports import loads_from
-from typethon.syntax.new_nodes import assigning, called, loaded
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded
 from typethon.syntax.statements import after_imports, assigned_target
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
 FETCHES = ("fetchone", "fetchall", "fetchmany")
+CURSORS = ("cursor", "execute", "executemany")
+LISTING = ("list", "tuple", "sorted", "set", "enumerate")
 RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **CLASSES}
-SUPPORTED = "connect, Connection, Cursor, " + ", ".join(CLASSES)
-ROW = "`sqlite3.Row` is not supported: columns have no type until a row is read as a typed tuple"
-ROW_FIX = help_only("read `rows: list[tuple[int, str]] = cur.fetchall()`")
+NAMED = {**RENAMED, "Cursor": ROW_CURSOR, "Row": ROW}
+SUPPORTED = "connect, Connection, Cursor, Row, " + ", ".join(CLASSES)
 CONNECTING = "a connection in a `with` is bound to a name, alone"
 CONNECTING_FIX = help_only("write `with sqlite3.connect(path) as conn:`")
 IMPORT_FIX = help_only("write `import sqlite3` and use `sqlite3.NAME`")
@@ -39,9 +45,14 @@ def scoped(e: ast.expr) -> ast.expr:
     return called(SCOPE, [e], e)
 
 
+def is_row(e: ast.AST) -> bool:
+    return isinstance(e, ast.Attribute) and e.attr == "Row" and reads_module(e.value, MODULE)
+
+
 class Rewriter(Transformer):
-    def __init__(self, errors: Diagnostics) -> None:
+    def __init__(self, errors: Diagnostics, renamed: Mapping[str, str]) -> None:
         self.errors = errors
+        self.renamed = renamed
 
     def refuse(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
         self.errors.unresolved(node, message, fix)
@@ -50,11 +61,23 @@ class Rewriter(Transformer):
         if not reads_module(node.value, MODULE):
             self.generic_visit(node)
             return node
-        if node.attr == "Row":
-            self.refuse(node, ROW, ROW_FIX)
-        elif node.attr not in RENAMED or not isinstance(node.ctx, ast.Load):
+        if node.attr not in self.renamed or not isinstance(node.ctx, ast.Load):
             self.refuse(node, f"`sqlite3.{node.attr}` is not supported", help_only(f"it has {SUPPORTED}"))
-        return placed(ast.Name(RENAMED.get(node.attr, node.attr), node.ctx), node)
+        return placed(ast.Name(self.renamed.get(node.attr, node.attr), node.ctx), node)
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt:
+        target = assigned_target(node)
+        if isinstance(target, ast.Attribute) and target.attr == "row_factory" and is_row(node.value):
+            made = called_method(self.visit(target.value), NAME_ROWS, [], node)
+            return placed(ast.Expr(made), node)
+        self.generic_visit(node)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if called_name(node) == "isinstance" and len(node.args) == 2 and is_row(node.args[1]):
+            return called(IS_ROW, [self.visit(node.args[0])], node)
+        self.generic_visit(node)
+        return node
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
         if reads_module(node, MODULE):
@@ -140,8 +163,22 @@ def reads_untyped(tree: ast.Module) -> bool:
     return any(isinstance(n, ast.Call) and n not in typed and last_name(n.func) in FETCHES for n in walk(tree))
 
 
+def loops_cursor(tree: ast.Module) -> bool:
+    nodes = list(walk(tree))
+    assigns = [n for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign)]
+    held = {last_name(assigned_target(n)) for n in assigns if gives_cursor(n.value)}
+    held |= {n.arg for n in nodes if isinstance(n, ast.arg) and last_name(n.annotation) == CURSOR}
+    read = [n.iter for n in nodes if isinstance(n, ast.For | ast.comprehension)]
+    read += [a for n in nodes if isinstance(n, ast.Call) and called_name(n) in LISTING for a in n.args]
+    return any(gives_cursor(e) or last_name(e) in held - {None} for e in read)
+
+
+def gives_cursor(e: ast.expr | None) -> bool:
+    return isinstance(e, ast.Call) and last_name(e.func) in CURSORS
+
+
 def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    unfold_imports(tree, MODULE, RENAMED, errors)
+    unfold_imports(tree, MODULE, NAMED, errors)
     found = sqlite_imports(tree)
     if not found:
         return False
@@ -150,11 +187,15 @@ def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     if not found:
         return False
     without_sqlite(tree)
-    errors.shown |= {made: f"{MODULE}.{name}" for name, made in RENAMED.items() if name != made}
-    Rewriter(errors).visit(tree)
+    named = any(map(is_row, walk(tree)))
+    renamed = NAMED if named else RENAMED
+    errors.shown |= {made: f"{MODULE}.{name}" for name, made in renamed.items() if name != made}
+    errors.shown[IS_ROW] = "isinstance"
+    Rewriter(errors, renamed).visit(tree)
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
+    loops = loops_cursor(tree)
     untyped = reads_untyped(tree)
-    tree.body[at:at] = built(IMPORTS + PRELUDE, anchor_of([found[0]]))
-    return untyped
+    tree.body[at:at] = built(prelude(named, loops), anchor_of([found[0]]))
+    return named or loops or untyped

@@ -1,0 +1,9 @@
+[
+  {"path": "/guarded?token=abc", "send": []},
+  {"path": "/guarded", "send": []},
+  {"path": "/ws/busy", "send": []},
+  {"path": "/ws/taken", "send": []},
+  {"path": "/ws/open", "send": []},
+  {"path": "/inner/ws/busy", "send": []},
+  {"path": "/inner/ws/other", "send": []}
+]

@@ -1,0 +1,31 @@
+import typing
+from typing import Optional
+
+
+def longest(words: "list[str]") -> "Optional[str]":
+    best: "Optional[str]" = None
+    for word in words:
+        if best is None or len(word) > len(best):
+            best = word
+    return best
+
+
+def counted(words: list[str]) -> "dict[str, dict[str, int]]":
+    found: dict[str, dict[str, int]] = {}
+    for word in words:
+        found[word] = {word: len(word)}
+    return found
+
+
+def pairs(count: int) -> "list[tuple[int, int]]":
+    return [(n, n) for n in range(count)]
+
+
+def main() -> None:
+    words = ["to", "be", "or", "not"]
+    print(longest(words), longest([]))
+    print(counted(words), pairs(2))
+
+
+if __name__ == "__main__":
+    main()

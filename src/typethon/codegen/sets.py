@@ -1,7 +1,8 @@
 import sys
+from collections.abc import Container
 
 from typethon.codegen.c_names import ctype, mangle
-from typethon.codegen.comparisons import compare_head
+from typethon.codegen.comparisons import compare_head, item_equal
 from typethon.codegen.headers import instantiate
 from typethon.codegen.keys import key_functions, python_hash
 from typethon.codegen.shown import repr_item
@@ -49,7 +50,7 @@ def shared_functions() -> list[str]:
     ]
 
 
-def set_values(t: SetT, n: SetNames) -> dict[str, str]:
+def set_values(t: SetT, n: SetNames, equal: Container[str]) -> dict[str, str]:
     frozen = isinstance(t, FrozenSetT)
     karg, kptr = passed(t.elem, "k")
     drop_key = "" if n.copied else drop(t.elem, "&s->keys.data[j]")
@@ -58,6 +59,7 @@ def set_values(t: SetT, n: SetNames) -> dict[str, str]:
         "ct": n.ct,
         "e": n.e,
         "em": n.em,
+        "same": item_equal(t.elem, equal),
         "lt": n.lt,
         "lm": mangle(ListT(t.elem)),
         "karg": karg,
@@ -135,9 +137,9 @@ def operation_functions(n: SetNames, source: str) -> list[str]:
     return defs + chains
 
 
-def set_functions(t: SetT) -> list[str]:
+def set_functions(t: SetT, equal: Container[str] = ()) -> list[str]:
     n = SetNames(t)
-    values = set_values(t, n)
+    values = set_values(t, n, equal)
     m = n.m
     order = (
         f"{compare_head(t)} {{ return op == TT_LT ? a->used < b->used && "

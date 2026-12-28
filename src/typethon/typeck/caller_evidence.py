@@ -2,17 +2,20 @@ import ast
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.contracts import nameable
-from typethon.middle.program import Func, Param, ParamKind
+from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import NONE, FnT, Type, present
-from typethon.syntax.calls import before_star
-from typethon.syntax.expressions import is_none, named
+from typethon.syntax.calls import before_star, method_call
+from typethon.syntax.expressions import display_items, is_none, named
+from typethon.syntax.names import free_name
 from typethon.syntax.scopes import names_module
+from typethon.syntax.statements import assigned_value
 from typethon.typeck.lineage import method_named
-from typethon.typeck.param_evidence import BUILTIN_NAMES, Evidence
+from typethon.typeck.param_evidence import BUILTIN_NAMES, Evidence, Source
 from typethon.typeck.param_uses import callee_of, each_value, paired
 from typethon.typeck.state import FnCtxt
 
 Given = list[tuple[ast.expr, Param, bool]]
+TABLE_READS = {("get", False, None), ("values", True, None), ("items", True, 1)}
 
 
 def spread_over(callee: Func, e: ast.Call) -> Given:
@@ -28,11 +31,56 @@ def spread_over(callee: Func, e: ast.Call) -> Given:
     return found
 
 
+def table_read(source: Source) -> tuple[ast.expr, ast.expr | None] | None:
+    value, looped, at = source
+    if isinstance(value, ast.Subscript) and not looped and at is None:
+        return value.value, value.slice
+    found = method_call(value)
+    if found is not None and (found[1].attr, looped, at) in TABLE_READS:
+        return found[1].value, found[0].args[0] if found[0].args else None
+    return (value, None) if looped and at is None else None
+
+
+def source_of(evidence: Evidence, e: ast.expr) -> Source:
+    sources = evidence.sources.get(evidence.cx.bindings.key(e), []) if isinstance(e, ast.Name) else []
+    return sources[0] if len(sources) == 1 else (e, False, None)
+
+
+def other_key(written: ast.expr | None, read: ast.expr | None) -> bool:
+    return isinstance(written, ast.Constant) and isinstance(read, ast.Constant) and written.value != read.value
+
+
+def items_read(table: ast.expr | None, key: ast.expr | None) -> list[ast.expr]:
+    if isinstance(table, ast.Dict):
+        return [value for k, value in zip(table.keys, table.values, strict=True) if not other_key(k, key)]
+    return [] if table is None else display_items(table)
+
+
+def function_named(e: ast.expr, local: set[str]) -> str | None:
+    if isinstance(e, FunctionValue):
+        return None if e.captures else e.func
+    return e.id if free_name(e, local) else None
+
+
+def functions_held(evidence: Evidence, called: ast.expr) -> list[Func]:
+    cx, read = evidence.cx, table_read(source_of(evidence, called))
+    if read is None:
+        return []
+    table, key = read
+    if free_name(table, evidence.local):
+        value = assigned_value(cx.module.values[table.id]) if table.id in cx.module.values else None
+    else:
+        value = source_of(evidence, table)[0]
+    names = [function_named(item, evidence.local) for item in items_read(value, key)]
+    return [cx.funcs[name] for name in names if name is not None and name in cx.funcs]
+
+
 class Callers:
     def __init__(self, cx: FnCtxt) -> None:
         self.cx = cx
         self.shared: dict[str, Evidence] = {}
         self.calls: dict[str, list[tuple[Evidence, ast.Call]]] = {}
+        self.through: dict[ast.Call, set[str]] = {}
         self.copies: dict[Span, list[Func]] = {}
         self.methods: dict[str, list[Func]] = {}
         for func in cx.funcs.values():
@@ -45,6 +93,9 @@ class Callers:
                 f = call.func
                 name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
                 self.calls.setdefault(name, []).append((evidence, call))
+                for held in functions_held(evidence, f):
+                    self.calls.setdefault(held.node.name, []).append((evidence, call))
+                    self.through.setdefault(call, set()).add(held.name)
 
     def of(self, func: Func) -> Evidence:
         return self.shared.get(func.name) or Evidence(self.cx, func, self.shared)
@@ -68,7 +119,7 @@ class Callers:
         found: list[Type | None] = []
         self.of(func).start()
         for evidence, call in [pair for name in sorted(built or {func.node.name}) for pair in self.calls.get(name, [])]:
-            callee = self.callee(evidence, call)
+            callee = func if func.name in self.through.get(call, ()) else self.callee(evidence, call)
             if callee is None or span_of(callee.node) != span_of(func.node):
                 continue
             own = p.name if span_of(evidence.func.node) == span_of(func.node) else ""

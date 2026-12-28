@@ -45,10 +45,6 @@ def base_parts(cls: ast.ClassDef, known: Classes) -> Iterator[ast.ClassDef]:
         built = None if part is None else builder(part, known)
 
 
-def is_private(name: str) -> bool:
-    return name.startswith("__") and not name.endswith("__")
-
-
 def object_reads(method: ast.FunctionDef) -> list[Read]:
     if decorated_by(method, "staticmethod") or not method.args.args:
         return []
@@ -57,7 +53,7 @@ def object_reads(method: ast.FunctionDef) -> list[Read]:
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
             typed = isinstance(node.value, ast.Call) and called_name(node.value) == "type"
             held = sole_argument(node.value) if typed and isinstance(node.value, ast.Call) else node.value
-            found += [(node.attr, node)] if named(held, (receiver,)) and not is_private(node.attr) else []
+            found += [(node.attr, node)] if named(held, (receiver,)) else []
     return found
 
 

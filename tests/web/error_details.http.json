@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/fail/dict"},
+  {"method": "GET", "path": "/fail/list"},
+  {"method": "GET", "path": "/fail/number"},
+  {"method": "GET", "path": "/fail/text"},
+  {"method": "GET", "path": "/fail/other"},
+  {"method": "GET", "path": "/again/dict"},
+  {"method": "GET", "path": "/again/number"},
+  {"method": "GET", "path": "/again/text"}
+]

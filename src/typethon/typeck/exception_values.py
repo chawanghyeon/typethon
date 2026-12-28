@@ -86,7 +86,8 @@ def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 
 def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type | None:
-    if recv != EXCEPTION:
+    thrown = isinstance(recv, ClassT) and recv.name in cx.module.thrown.bases and name == "add_note"
+    if recv != EXCEPTION and not thrown:
         return None
     if name not in ("add_note", *GROUP_METHODS):
         raise error_at(
@@ -108,7 +109,7 @@ def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Ty
             help_only("add the note there, or make a new exception with the note in its message"),
         )
     cx.noted[key] = e
-    receive(cx, target, recv, Mode.INOUT)
+    receive(cx, target, recv, Mode.READ if thrown else Mode.INOUT)
     cx.receivers.add(e)
     typed_arguments(cx, e, [(STR, Mode.READ)], "`add_note`")
     cx.calls[e] = Intrinsic.ADD_NOTE
@@ -186,7 +187,10 @@ def exception_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None
     fresh = isinstance(e, ast.Call) and e not in cx.lookups
     given = use is Mode.OWN and (names_owner(cx, e) or finalized(cx, t))
     made = Intrinsic.EXC_MADE if fresh or given else Intrinsic.EXC_OF
-    cx.json_calls[e] = Intrinsic.EXC_HELD if caught_object(cx, e) else made
+    held = caught_object(cx, e)
+    if held and use is Mode.OWN and isinstance(e, ast.Name):
+        cx.handed.add(cx.bindings.key(e))
+    cx.json_calls[e] = Intrinsic.EXC_HELD if held else made
     cx.value_reads[e] = EXCEPTION
     return EXCEPTION
 
@@ -248,7 +252,7 @@ def compares_exceptions(cx: FnCtxt, t: Type) -> bool:
         for name in [n for n in names if n not in seen and generated_from_fields(cx.funcs, n, "eq")]:
             seen.add(name)
             held = cx.classes[name]
-            work += [held.fields[f] for f in held.fields if held.dataclass and f not in held.uncompared]
+            work += [held.fields[f] for f in held.fields if held.by_fields and f not in held.uncompared]
     return False
 
 

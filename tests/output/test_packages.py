@@ -30,13 +30,11 @@ told(mod.main)
 def in_python(source: str, caller: str, folder: Path) -> list[str]:
     folder.mkdir()
     (folder / "mod.py").write_text(source)
-    done = subprocess.run([sys.executable, "-c", caller], cwd=folder, capture_output=True, text=True, check=False)
-    assert not done.returncode, done.stderr
-    return done.stdout.splitlines()
+    return in_folder(folder, caller).splitlines()
 
 
-def in_folder(folder: Path) -> str:
-    done = subprocess.run([sys.executable, "-c", RUNS], cwd=folder, capture_output=True, text=True, check=False)
+def in_folder(folder: Path, runs: str) -> str:
+    done = subprocess.run([sys.executable, "-c", runs], cwd=folder, capture_output=True, text=True, check=False)
     assert not done.returncode, done.stderr
     return done.stdout
 
@@ -303,23 +301,72 @@ print(tool.cli.one is tool.one.one, tool.cli.two.callback.__module__, tool.one.o
 """
 
 
-def listed(names: list[str]) -> dict[str, str]:
-    files = {f"tool/{name}": text for name, text in {**TOOL, "__init__.py": ""}.items()}
+def listed(names: list[str], sources: dict[str, str]) -> dict[str, str]:
+    files = {f"tool/{name}": text for name, text in {**sources, "__init__.py": ""}.items()}
     modules = ", ".join(f'"tool/{name}.py"' for name in names)
     build = '[build-system]\nrequires = ["typethon"]\nbuild-backend = "typethon.backend"\n'
     project = '[project]\nname = "tool"\nversion = "1"\n'
     return {**files, "pyproject.toml": f"{project}{build}[tool.typethon]\nmodules = [{modules}]\n"}
 
 
+NOTED = {
+    "options.py": """from typing import Annotated
+
+import typer
+
+KEY = typer.Option("--key", help="The key.")
+_SIZE = typer.Option("--size", min=1, help="The size.")
+Size = Annotated[int, _SIZE]
+""",
+    "cli.py": """from typing import Annotated
+
+import typer
+
+from .options import KEY, Size
+from .options import KEY as Name
+
+app = typer.Typer(add_completion=False, rich_markup_mode=None)
+
+
+@app.command()
+def show(key: Annotated[str, KEY], size: Size = 1) -> None:
+    print("show", key, size)
+
+
+@app.command()
+def hide(key: Annotated[str, Name] = "none") -> None:
+    print("hide", key)
+""",
+}
+NOTES = """
+import typing
+import tool.cli, tool.options
+from typer.testing import CliRunner
+for line in ("show --help", "show --key a --size 3", "show --key a --size 0", "hide", "hide --key b"):
+    ended = CliRunner().invoke(tool.cli.app, line)
+    print(ended.exit_code, ended.stdout)
+for command in tool.cli.app.registered_commands:
+    note = typing.get_type_hints(command.callback, include_extras=True)["key"]
+    print(note.__metadata__[0] is tool.options.KEY)
+    print(type(command.callback.__annotations__["key"]).__name__)
+"""
+
+
+@pytest.mark.parametrize(
+    ("names", "sources", "runs"), [(["names", "one", "cli"], TOOL, RUNS), (["options", "cli"], NOTED, NOTES)]
+)
 def test_a_command_line_of_several_files_is_the_one_cpython_gives(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    names: list[str], sources: dict[str, str], runs: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    folder = entered(tmp_path, monkeypatch, listed(["names", "one", "cli"]))
-    assert in_folder(unpacked(tmp_path)) == in_folder(folder)
+    folder = entered(tmp_path, monkeypatch, listed(names, sources))
+    assert in_folder(unpacked(tmp_path), runs) == in_folder(folder, runs)
 
 
-def test_an_object_that_python_would_have_twice_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    entered(tmp_path, monkeypatch, listed(["names", "cli"]))
+@pytest.mark.parametrize(("names", "sources"), [(["names", "cli"], TOOL), (["cli"], NOTED)])
+def test_an_object_that_python_would_have_twice_is_refused(
+    names: list[str], sources: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered(tmp_path, monkeypatch, listed(names, sources))
     with pytest.raises(CompileError, match="this line would run twice"):
         unpacked(tmp_path)
 

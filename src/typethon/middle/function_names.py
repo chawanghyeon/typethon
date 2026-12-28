@@ -1,9 +1,25 @@
+import ast
+from dataclasses import dataclass
+
 ASYNC_SOURCE = "$ai"
 UNFINISHED = "$unfinished"
 INIT = "__module_values__"
 UNKNOWN = "$unknown"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"
+WRITTEN_IN = "written_in"
+WRITTEN_AS = "written_as"
+MEANT = "meant"
+WRAPPER = "wrapper"
+
+
+@dataclass(frozen=True)
+class Wrapper:
+    name: str
+    path: str
+    doc: str | None
+    at: tuple[tuple[int | None, int, int], ...]
+    wraps: bool
 
 
 def nested(parent: str, name: str) -> str:
@@ -19,8 +35,15 @@ def shown_name(name: str) -> str:
     return last[:1] + last[1:].partition("$")[0]
 
 
+def stands_in(name: str) -> bool:
+    return shown_name(name) == LAMBDA and "_" in name.rpartition(LOCALS)[2]
+
+
 FIELD_LOCAL = "self."
 KEY_LOCAL = "$k"
+PART_LOCAL = "$n"
+SWAP_LOCAL = "$s"
+MATCH_SUBJECT = "$ms"
 
 
 def field_local(name: str) -> str:
@@ -43,3 +66,11 @@ def public(name: str) -> bool:
     method = name.rpartition(".")[2]
     plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")
     return plain and not method.startswith("_") and SUPER not in method
+
+
+def written_path(name: str, node: ast.stmt) -> str:
+    owner, _, last = name.rpartition(".")
+    if not owner or node.lineno < 1:
+        return name
+    marks = vars(node)
+    return f"{marks.get(WRITTEN_IN, owner)}.{marks.get(WRITTEN_AS, last)}"

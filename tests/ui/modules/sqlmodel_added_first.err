@@ -1,0 +1,36 @@
+error[invalid-call]: `item` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_added_first.py:33:5
+   |
+33 |     item.stock += 7
+   |     ^^^^^^^^^^^^^^^
+   = help: add `session.add(item)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `item` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_added_first.py:40:9
+   |
+40 |         item.stock += 100
+   |         ^^^^^^^^^^^^^^^^^
+   = help: add `session.add(item)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `item` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_added_first.py:46:5
+   |
+46 |     relabel(item, "bolt")
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = help: add `session.add(item)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `item` is changed, and a path from there to the next `commit` does not give it to `session.add`
+  --> sqlmodel_added_first.py:55:9
+   |
+55 |         item.restock(3)
+   |         ^^^^^^^^^^^^^^^
+   = help: add `session.add(item)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+error[invalid-call]: `item` is changed, and a path from there to the next `exec` does not give it to `session.add`
+  --> sqlmodel_added_first.py:64:9
+   |
+64 |         item.stock = 5000
+   |         ^^^^^^^^^^^^^^^^^
+   = help: add `session.add(item)` after the change: typethon writes an object as it is when it is added (unsafe fix)
+
+5 errors
