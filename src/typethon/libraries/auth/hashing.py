@@ -41,6 +41,7 @@ LENGTH = Limited(INT, Limit("int64_t", INT_MIN, MOST, LONG_KEY, LONG_KEY))
 NATIVES: Natives = {
     "hash": (Native((STR, BYTES), BYTES, "tt_digest_hash", (DIGEST,)),),
     "blake2": (Native((STR, INT, BYTES, BYTES, BYTES, BYTES), BYTES, "tt_blake2_hash", (BLAKE,)),),
+    "digest_name": (Native((STR,), STR, "tt_digest_name", (DIGEST,)),),
     "size": (Native((STR,), INT, "tt_digest_size", (DIGEST,)),),
     "block": (Native((STR,), INT, "tt_digest_block", (DIGEST,)),),
     "hmac": (Native((STR, BYTES, BYTES), BYTES, "tt_digest_hmac", (DIGEST,)),),
@@ -131,7 +132,7 @@ class _hashlib_BLAKE2:
 
 HASH_FUNCTIONS = """
 def _hashlib_new(name: str, data: bytes = b"", usedforsecurity: bool = True) -> _hashlib_HASH:
-    return _hashlib_HASH(name.lower(), ttw__native_size(name), ttw__native_block(name), data)
+    return _hashlib_HASH(ttw__native_digest_name(name), ttw__native_size(name), ttw__native_block(name), data)
 
 
 def _hashlib_pbkdf2_hmac(
@@ -165,8 +166,8 @@ class _hmac_HMAC:
 def _hmac_new(key: bytes, msg: bytes = b"", digestmod: str = "") -> _hmac_HMAC:
     if digestmod == "":
         raise TypeError("Missing required parameter 'digestmod'.")
-    size = ttw__native_size(digestmod)
-    return _hmac_HMAC("hmac-" + digestmod.lower(), digestmod, key, msg, size, ttw__native_block(digestmod))
+    name = ttw__native_digest_name(digestmod)
+    return _hmac_HMAC("hmac-" + name, name, key, msg, ttw__native_size(name), ttw__native_block(name))
 
 
 def _hmac_digest(key: bytes, msg: bytes, digest: str) -> bytes:

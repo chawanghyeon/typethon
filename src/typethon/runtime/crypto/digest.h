@@ -7,7 +7,7 @@ typedef union {
 } tt_md_state;
 
 typedef struct {
-    const char *name;
+    const char *name, *names;
     int size, block, word, count;
     bool big;
     void (*step)(tt_md_state *s, const unsigned char *p);
@@ -132,17 +132,20 @@ static void tt_sha512_step(tt_md_state *s, const unsigned char *p) {
 }
 
 static const tt_md_algo tt_md_algos[] = {
-    {"md5", 16, 64, 4, 4, false, tt_md5_step, tt_md5_iv},
-    {"sha1", 20, 64, 4, 5, true, tt_sha1_step, tt_sha1_iv},
-    {"sha224", 28, 64, 4, 8, true, tt_sha256_step, tt_sha224_iv},
-    {"sha256", 32, 64, 4, 8, true, tt_sha256_step, tt_sha256_iv},
-    {"sha384", 48, 128, 8, 8, true, tt_sha512_step, tt_sha384_iv},
-    {"sha512", 64, 128, 8, 8, true, tt_sha512_step, tt_sha512_iv},
+    {"md5", "md5", 16, 64, 4, 4, false, tt_md5_step, tt_md5_iv},
+    {"sha1", "sha1:sha-1", 20, 64, 4, 5, true, tt_sha1_step, tt_sha1_iv},
+    {"sha224", "sha224:sha-224:sha2-224", 28, 64, 4, 8, true, tt_sha256_step, tt_sha224_iv},
+    {"sha256", "sha256:sha-256:sha2-256", 32, 64, 4, 8, true, tt_sha256_step, tt_sha256_iv},
+    {"sha384", "sha384:sha-384:sha2-384", 48, 128, 8, 8, true, tt_sha512_step, tt_sha384_iv},
+    {"sha512", "sha512:sha-512:sha2-512", 64, 128, 8, 8, true, tt_sha512_step, tt_sha512_iv},
 };
 
-static const char *const tt_md_missing[] = {"sha3_224", "sha3_256", "sha3_384", "sha3_512", "shake_128", "shake_256",
-                                            "blake2b", "blake2s", "ripemd160", "sm3", "md5-sha1", "sha512_224",
-                                            "sha512_256"};
+static const char *const tt_md_missing[] = {"sha3_224:sha3-224", "sha3_256:sha3-256", "sha3_384:sha3-384",
+                                            "sha3_512:sha3-512", "shake_128:shake-128:shake128",
+                                            "shake_256:shake-256:shake256", "blake2b:blake2b512:blake2b-512",
+                                            "blake2s:blake2s256:blake2s-256", "ripemd160:ripemd-160:ripemd:rmd160",
+                                            "sm3", "md5-sha1", "sha512_224:sha512-224:sha-512/224:sha2-512/224",
+                                            "sha512_256:sha512-256:sha-512/256:sha2-512/256"};
 
 static void tt_md_run(const tt_md_algo *a, const unsigned char *p, size_t n, unsigned char *out) {
     tt_md_state s = {{0}};
@@ -155,11 +158,14 @@ static void tt_md_run(const tt_md_algo *a, const unsigned char *p, size_t n, uns
     tt_free(m);
 }
 
-static bool tt_md_named(const char *known, tt_str *name) {
-    if (strlen(known) != (size_t)name->len) return false;
-    for (int64_t i = 0; i < name->len; i++)
-        if (tt_tolower((unsigned char)name->ptr[i]) != known[i]) return false;
-    return true;
+static bool tt_md_named(const char *names, tt_str *name) {
+    for (const char *at = names; *at != 0;) {
+        size_t n = strcspn(at, ":"), same = 0;
+        while (same < n && n == (size_t)name->len && tt_tolower((unsigned char)name->ptr[same]) == at[same]) same++;
+        if (same == n) return true;
+        at += n + (at[n] != 0);
+    }
+    return false;
 }
 
 static void tt_md_unknown(tt_str *name, int line) {
@@ -171,7 +177,7 @@ static void tt_md_unknown(tt_str *name, int line) {
 
 static const tt_md_algo *tt_md_find(tt_str *name, int line) {
     for (size_t i = 0; i < sizeof tt_md_algos / sizeof tt_md_algos[0]; i++)
-        if (tt_md_named(tt_md_algos[i].name, name)) return &tt_md_algos[i];
+        if (tt_md_named(tt_md_algos[i].names, name)) return &tt_md_algos[i];
     tt_md_unknown(name, line);
     return NULL;
 }
@@ -186,6 +192,11 @@ static tt_bytes tt_digest_hash(tt_str *name, tt_bytes *data, int line) {
     if (!a) return tt_no_str();
     tt_md_run(a, (const unsigned char *)data->ptr, (size_t)data->len, out);
     return tt_md_result(a, out);
+}
+
+static tt_str tt_digest_name(tt_str *name, int line) {
+    const tt_md_algo *n = tt_md_find(name, line);
+    return n ? tt_fixed_str(n->name) : tt_no_str();
 }
 
 static int64_t tt_digest_size(tt_str *name, int line) { const tt_md_algo *s = tt_md_find(name, line); return s ? s->size : 0; }

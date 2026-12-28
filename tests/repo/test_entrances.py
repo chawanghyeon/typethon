@@ -30,6 +30,7 @@ OUTSIDE = re.compile(
 UNCHECKED = re.compile(r"\b(?:tt_fixed_str|tt_str_new|tt_str_known|tt_text_str|tt_str_view|tt_ascii_view)\(")
 FIXED = {
     "tt_decctx_rounding",
+    "tt_digest_name",
     "tt_file_name",
     "tt_response_header",
     "tt_str_cstr",
