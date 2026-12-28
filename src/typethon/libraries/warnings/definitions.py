@@ -138,6 +138,9 @@ def marked(key: str) -> bool:
 
 
 def warn(message: own[Exception], at: tuple[str, int, str, str]) -> None:
+    if not isinstance(message, Warning):
+        warn(UserWarning(str(message)), at)
+        return
     prepare()
     path, lineno, line, module = at
     text = f"{type(message).__name__}: {message}"
@@ -161,4 +164,8 @@ def warn(message: own[Exception], at: tuple[str, int, str, str]) -> None:
     print(f"{path}:{lineno}: {text}\n{source}", end="", file=sys.stderr)
 
 
-__all__ = ["WarningMessage", "catch_warnings", "resetwarnings", "simplefilter", "warn"]
+def warn__text(message: str, at: tuple[str, int, str, str]) -> None:
+    warn(UserWarning(message), at)
+
+
+__all__ = ["WarningMessage", "catch_warnings", "resetwarnings", "simplefilter", "warn", "warn__text"]

@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Diagnostics, top_of
 from typethon.libraries.warnings.callers import CALLER, UNCLEAR, UNCLEAR_ADVICE, Callers, find_callers, take_caller
-from typethon.middle.library import Expansion
+from typethon.middle.library import Expansion, Forms
 from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin
@@ -23,6 +23,7 @@ from typethon.syntax.walk import Transformer
 
 MODULE = "warnings"
 WARN, SIMPLE, FILTER, CATCH = "warn", "simplefilter", "filterwarnings", "catch_warnings"
+WARN_TEXT = f"{WARN}__text"
 NAMES = (WARN, SIMPLE, FILTER, CATCH, "resetwarnings", "WarningMessage")
 ROOT = "Warning"
 BUILTIN = {f"{kind}{ROOT}" for kind in ("User", "Deprecation", "PendingDeprecation", "Runtime", "Syntax", "Future")}
@@ -65,6 +66,14 @@ def asks_caller(node: ast.AST) -> bool:
 
 def category_of(e: ast.expr) -> ast.expr | None:
     return e.value if isinstance(e, ast.Attribute) and e.attr == "category" else None
+
+
+class WarnCalls(Forms):
+    def call(self, node: ast.Call, name: str) -> ast.expr | None:
+        if name == WARN:
+            self.program.internal((MODULE, WARN_TEXT), WARN)
+            self.program.definition(node.func, (MODULE, WARN_TEXT))
+        return None
 
 
 class WarningForms(Transformer):
@@ -140,8 +149,11 @@ class WarningForms(Transformer):
             self.errors.unsupported(node, SOURCE, SOURCE_ADVICE)
             return node
         message = given["message"]
-        if not (isinstance(message, ast.Call) and named(message.func, self.classes)):
-            message = called(self.category(given.get("category"), "UserWarning", node), [message], message)
+        category = given.get("category")
+        written = isinstance(message, ast.JoinedStr) or string_literal(message) is not None
+        made = isinstance(message, ast.Call) and named(message.func, self.classes)
+        if not made and (written or not (category is None or is_none(category))):
+            message = called(self.category(category, "UserWarning", node), [message], message)
         place = self.level(given.get("stacklevel"), node)
         return called_method(module_named(MODULE, node), WARN, [message, place], node)
 
