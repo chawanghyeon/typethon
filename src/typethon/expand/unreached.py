@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named, same_expression
 from typethon.syntax.imports import drop_imports
@@ -14,7 +15,7 @@ MISPLACED = (
     "cover every value"
 )
 ELSEWHERE = "write the tests as a `match` that ends in it, or raise where it stands"
-INSTEAD = 'raise AssertionError("unreachable")'
+TEXT = "Expected code to be unreachable, but got: "
 
 
 def never_given(stmt: ast.stmt) -> ast.expr | None:
@@ -51,8 +52,10 @@ class Unreached(Transformer):
         return node
 
     def visit_Expr(self, node: ast.Expr) -> ast.Expr:
-        if never_given(node) is not None:
-            self.refuse(node, Fix(ELSEWHERE, Applicability.UNSAFE, (replaced(node, INSTEAD),)))
+        given = never_given(node)
+        if given is not None:
+            raised = f'raise AssertionError(f"{TEXT}{{{source_text(given)}!r}}")'
+            self.refuse(node, Fix(ELSEWHERE, Applicability.UNSAFE, (replaced(node, raised),)))
             return node
         self.generic_visit(node)
         return node

@@ -8,13 +8,13 @@ def shown(kind: Literal["text", "csv"], short: bool) -> str:
         elif kind == "csv":
             return "r"
         else:
-            raise AssertionError("unreachable")
+            raise AssertionError(f"Expected code to be unreachable, but got: {kind!r}")
     if kind == "text":
         return "plain"
     elif kind == "csv":
         return "rows"
     else:
-        raise AssertionError("unreachable")
+        raise AssertionError(f"Expected code to be unreachable, but got: {kind!r}")
 
 
 def main() -> None:
