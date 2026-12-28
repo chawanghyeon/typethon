@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Collection, Container
+from keyword import iskeyword
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -108,6 +109,10 @@ def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
         if f.name == key:
             span = Span(kw.lineno, kw.col_offset, kw.lineno, kw.col_offset + len(f.name))
             fix = Fix(f"write `{f.alias}=`", Applicability.UNSAFE, (Edit(span, str(f.alias)),))
+            if not str(f.alias).isidentifier() or iskeyword(str(f.alias)):
+                fix = help_only(
+                    f"no keyword can be named `{f.alias}`: write `populate_by_name=True` in its `model_config`"
+                )
             message = f"`{f.name}` is set by its alias `{f.alias}`, as `populate_by_name` is off in `{decl.name}`"
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, message, fix)
     message = f"`{decl.name}` has no field `{key}`; pydantic would ignore the argument"

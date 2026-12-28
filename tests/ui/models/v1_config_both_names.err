@@ -1,0 +1,8 @@
+error[unsupported-syntax]: pydantic 2 warns and goes on without a setting under its old name: `orm_mode` is `from_attributes`, `allow_population_by_field_name` is `populate_by_name`
+ --> v1_config_both_names.py:9:9
+  |
+9 |         orm_mode = True
+  |         ^^^^^^^^
+  = help: take the old name out, as the new one is set too (safe fix)
+
+1 error

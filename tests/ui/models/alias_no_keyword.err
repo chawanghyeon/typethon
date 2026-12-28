@@ -1,0 +1,8 @@
+error[invalid-arguments]: `user_agent` is set by its alias `user-agent`, as `populate_by_name` is off in `Request`
+  --> alias_no_keyword.py:10:28
+   |
+10 |     r = Request(user_agent="curl", path="/a")
+   |                            ^^^^^^
+   = help: no keyword can be named `user-agent`: write `populate_by_name=True` in its `model_config`
+
+1 error

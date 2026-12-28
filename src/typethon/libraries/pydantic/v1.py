@@ -34,6 +34,7 @@ OPTIONS = {
 }
 VALUES = "values"
 SETTINGS = "Config"
+NEW_NAME = "write the new name, which turns the setting on"
 RENAMED_SETTINGS = {
     "allow_population_by_field_name": "populate_by_name",
     "anystr_lower": "str_to_lower",
@@ -268,13 +269,19 @@ def check_removed(node: ast.ClassDef, written: list[Setting], alone: bool) -> No
 
 
 def check_renamed(written: list[Setting]) -> None:
-    renamed = [(name, target) for name, target, _ in written if name in RENAMED_SETTINGS]
+    given = {name for name, _, _ in written}
+    renamed = [(name, target, item) for name, target, item in written if name in RENAMED_SETTINGS]
     if not renamed:
         return
-    names = ", ".join(f"`{name}` is `{RENAMED_SETTINGS[name]}`" for name, _ in renamed)
+    names = ", ".join(f"`{name}` is `{RENAMED_SETTINGS[name]}`" for name, _, _ in renamed)
     message = f"pydantic 2 warns and goes on without a setting under its old name: {names}"
-    edits = tuple(replaced(target, RENAMED_SETTINGS[name]) for name, target in renamed)
-    fix = Fix("write the new name, which turns the setting on", Applicability.UNSAFE, edits)
+    edits = tuple(
+        deleted_lines(item) if RENAMED_SETTINGS[name] in given else replaced(target, RENAMED_SETTINGS[name])
+        for name, target, item in renamed
+    )
+    kept = all(RENAMED_SETTINGS[name] in given for name, _, _ in renamed)
+    advice = "take the old name out, as the new one is set too" if kept else NEW_NAME
+    fix = Fix(advice, Applicability.SAFE if kept else Applicability.UNSAFE, edits)
     raise error_at(renamed[0][1], Code.UNSUPPORTED_SYNTAX, message, fix)
 
 
