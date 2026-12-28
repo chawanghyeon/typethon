@@ -8,7 +8,7 @@ from typethon.middle.library import CallCheck, Site, internal_name
 from typethon.middle.types import EXCEPTION, FLOAT, Type, present
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.new_nodes import called, constants_at
 from typethon.syntax.walk import copied
 
@@ -16,6 +16,7 @@ LOG_LEVELS = {"debug": 10, "info": 20, "warning": 30, "error": 40, "critical": 5
 LOG_LEVELS |= {"warn": 30}
 LEVELS = (*LOG_LEVELS, "log")
 RECORD = internal_name("logging", "record_message")
+PREPARED = internal_name("logging", "Logger__prepared")
 WARNING = "write `warning`"
 FIXED_FIELDS = "`extra` adds fields to one record, and every log record of typethon has the same fields"
 IN_MESSAGE = 'write the value into the message, as `logger.info("%s changed=%s", name, changed)`'
@@ -77,6 +78,11 @@ def message_text(site: Site, node: ast.Call, rest: list[ast.expr]) -> ast.expr:
     return made
 
 
+def after_arguments(logger: ast.expr, given: list[ast.expr]) -> list[ast.keyword]:
+    ordered = zip(("level", "message", "template"), given, strict=False)
+    return [placed(ast.keyword(name, value), value) for name, value in [*ordered, ("logger", logger)]]
+
+
 def checked_call(attr: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         assert isinstance(e.func, ast.Attribute)
@@ -85,6 +91,10 @@ def checked_call(attr: str) -> CallCheck:
         check_keywords(site, e, attr)
         level, rest = level_and_rest(e, attr)
         template = [copied(rest[0])] if len(rest) > 1 else []
-        return site.call_instead(e, RECORD, [e.func.value, level, message_text(site, e, rest), *template], [])
+        given = [level, message_text(site, e, rest), *template]
+        logger = e.func.value
+        if isinstance(logger, ast.Call) and named(logger.func, (PREPARED,)):
+            return site.call_instead(e, RECORD, [], after_arguments(logger, given))
+        return site.call_instead(e, RECORD, [logger, *given], [])
 
     return check
