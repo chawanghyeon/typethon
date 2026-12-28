@@ -813,7 +813,7 @@ if __name__ == "__main__":
 - `auto()` numbers every member or none.
 - A `StrEnum` or `IntEnum` member is taken where a `str` or an `int` is. A member of any other enum, `(str, Enum)`
   included, needs `.value`.
-- `Flag` works. `IntFlag` is refused, because it is also an `int`.
+- `Flag` works, but not as a dict key or a set item: use `p.value`. `IntFlag` is refused, because it is also an `int`.
 - A `Protocol` is the type of a parameter, a list item, a dict value, a field, a result or a variable, and any class with
   its methods and fields, at the same types, fits it. `list[Shape]` holds objects of all of them. `isinstance` and `match`
   test the classes, not the protocol. A union does not hold a protocol beside another class. A frozen dataclass that fits

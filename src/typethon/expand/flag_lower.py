@@ -10,7 +10,7 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import decorated_by
 from typethon.syntax.expressions import int_literal, is_literal, named
 from typethon.syntax.import_forms import imports_name
-from typethon.syntax.new_nodes import name_import, written_call
+from typethon.syntax.new_nodes import loaded, name_import, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.syntax.statements import after_imports, only_name
 from typethon.validate.class_shape import class_parts
@@ -206,6 +206,8 @@ def shown_lines(name: str) -> list[str]:
         "        if n is None:",
         f'            return f"<{name}: {{self.value}}>"',
         f'        return f"<{name}.{{n}}: {{self.value}}>"',
+        "    def __format__(self, spec: str) -> str:",
+        "        return format(str(self), spec)",
     ]
 
 
@@ -254,7 +256,8 @@ def lower_flag(node: ast.ClassDef) -> tuple[Flags, list[ast.stmt]]:
     made = source_at(class_source(flags), node)
     cls = made[0]
     assert isinstance(cls, ast.ClassDef)
-    cls.body += methods
+    written = {item.name for item in methods}
+    cls.body = [s for s in cls.body if not (isinstance(s, ast.FunctionDef) and s.name in written)] + methods
     return flags, made
 
 
@@ -269,13 +272,23 @@ class FlagUses(Shadowing):
             return e
         return written_call(f"${name}__members", [], e)
 
+    def member(self, e: ast.expr) -> tuple[str, int] | None:
+        name = self.visible(e.value, self.flags) if isinstance(e, ast.Attribute) else None
+        found = self.flags[name].values.get(e.attr) if name is not None and isinstance(e, ast.Attribute) else None
+        return None if name is None or found is None else (name, found)
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        name = self.visible(node.value, self.flags)
-        found = None if name is None or not isinstance(node.ctx, ast.Load) else self.flags[name].values.get(node.attr)
-        if name is None or found is None:
+        found = self.member(node) if isinstance(node.ctx, ast.Load) else None
+        return node if found is None else written_call(found[0], [placed(ast.Constant(found[1]), node)], node)
+
+    def visit_MatchValue(self, node: ast.MatchValue) -> ast.pattern:
+        found = self.member(node.value)
+        if found is None:
+            self.generic_visit(node)
             return node
-        return written_call(name, [placed(ast.Constant(found), node)], node)
+        bits = placed(ast.MatchValue(placed(ast.Constant(found[1]), node)), node)
+        return placed(ast.MatchClass(loaded(found[0], node), [], ["value"], [bits]), node)
 
     def visit_For(self, node: ast.For | ast.comprehension) -> ast.AST:
         self.generic_visit(node)
