@@ -298,9 +298,8 @@ class BaseHTTPRequestHandler:
         self.send_header("Connection", "close")
         body = b""
         if code >= 200 and code not in (204, 205, 304):
-            page = self.error_message_format
-            values = {"code": str(code), "message": escaped(said), "explain": escaped(reason)}
-            body = filled(page, values).encode("utf-8")
+            page = self.error_message_format % {"code": code, "message": escaped(said), "explain": escaped(reason)}
+            body = page.encode("utf-8")
             self.send_header("Content-Type", self.error_content_type)
             self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -361,10 +360,6 @@ class BaseHTTPRequestHandler:
 
     def address_string(self) -> str:
         return self.client_address[0]
-
-
-def filled(page: str, values: dict[str, str]) -> str:
-    return page.replace("%(code)d", "%(code)s") % values
 
 
 class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
