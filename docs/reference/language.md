@@ -1263,6 +1263,7 @@ out when the program is compiled, so their options are literals or constants.
 - `app.state.x: T = v` gives the field its type. A value such as `[]` needs it written.
 - A `FileResponse` is made in the route function. A `StreamingResponse` streams when the route returns it directly.
 - An `int` of a request outside 64 bits is a 422.
+- The `input` of an error of a form field that was sent a file holds the `filename` and the `size` of the file alone.
 - Refused: `Jinja2Templates` (answer with `HTMLResponse`), `run_in_threadpool`, middleware written as a plain ASGI
   class, a subclass of `Request`, `route_class=`, changing `app.openapi`, and `sse_starlette` (use
   `EventSourceResponse`).

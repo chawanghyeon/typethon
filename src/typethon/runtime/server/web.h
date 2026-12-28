@@ -632,13 +632,25 @@ static int64_t tt_web_next(tt_web_ctx *c, const char *key, int64_t from) {
 #define TT_WEB_NAMED(c, key, i) \
     for (int64_t i = tt_web_next(c, key, 0); i < (c)->form.count; i = tt_web_next(c, key, i + 1))
 
+static tt_json tt_web_form_node(tt_web_ctx *c, tt_form_item *it) {
+    if (!it->is_file) return tt_v_text_node(&it->text);
+    tt_json file = {.kind = TT_JSON_OBJECT, .len = 2};
+    file.names = tt_json_new(&c->doc, 2 * sizeof(tt_json));
+    file.items = tt_json_new(&c->doc, 2 * sizeof(tt_json));
+    file.names[0] = (tt_json){.kind = TT_JSON_STR, .ptr = "filename", .len = 8};
+    file.items[0] = tt_v_text_node(&it->filename);
+    file.names[1] = (tt_json){.kind = TT_JSON_STR, .ptr = "size", .len = 4};
+    file.items[1] = (tt_json){.kind = TT_JSON_INT, .i = it->data.len};
+    return file;
+}
+
 static int64_t tt_web_forms(tt_web_ctx *c, const char *key, tt_json *found, bool many) {
     int64_t n = 0;
     TT_WEB_NAMED(c, key, i) {
         tt_form_item *it = &c->form.items[i];
-        if (it->is_file) continue;
-        if (found) found[many ? n : 0] = tt_v_text_node(&it->text);
-        n = many || it->text.len > 0 ? n + 1 : 0;
+        if (many && it->is_file && tt_web_blank(it)) continue;
+        if (found) found[many ? n : 0] = tt_web_form_node(c, it);
+        n = many || !tt_web_blank(it) ? n + 1 : 0;
     }
     return n;
 }
@@ -712,7 +724,7 @@ static tt_json tt_web_extra_name(tt_web_ctx *c, int in, int64_t i) {
 static tt_json tt_web_extra_value(tt_web_ctx *c, int in, int64_t i) {
     if (in == TT_IN_HEADER) return tt_web_header_node(c, &c->request->headers[i].value);
     tt_pairs *pairs = tt_web_in(c, in);
-    return tt_v_text_node(in == TT_IN_FORM ? &c->form.items[i].text : &pairs->items[i].value);
+    return in == TT_IN_FORM ? tt_web_form_node(c, &c->form.items[i]) : tt_v_text_node(&pairs->items[i].value);
 }
 
 static tt_json tt_web_group(tt_web_ctx *c, int in, const tt_json *items, const tt_name_key *keys, int64_t same) {
@@ -765,8 +777,8 @@ static bool tt_web_object(tt_web_ctx *c, int in, const tt_web_name *names, int64
     int64_t first = n;
     for (int64_t i = 0; i < more; i++) {
         tt_json key = tt_web_extra_name(c, in, i);
-        bool file = in == TT_IN_FORM && c->form.items[i].is_file;
-        if (file || tt_web_named(names, count, &key, in == TT_IN_HEADER)) continue;
+        bool empty = count == 0 && in == TT_IN_FORM && c->form.items[i].is_file && tt_web_blank(&c->form.items[i]);
+        if (empty || tt_web_named(names, count, &key, in == TT_IN_HEADER)) continue;
         found->items[n] = tt_web_extra_value(c, in, i);
         found->names[n++] = key;
     }
