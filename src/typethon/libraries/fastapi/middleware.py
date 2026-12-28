@@ -243,6 +243,17 @@ def keeps_state(method: Function) -> ast.AST | None:
     return next((n for n in walk(method) if changes_self(n)), None)
 
 
+def global_change(method: Function) -> ast.AST | None:
+    return next((n for n in walk(method) if isinstance(n, ast.Global)), None)
+
+
+def made_each_time(at: ast.AST, starts: bool) -> CompileError:
+    effect = "its `__init__` would change this each time" if starts else "keeps nothing in `self`"
+    message = f"a middleware class is made again for each request, and {effect}"
+    advice = "change the module value where the middleware is added" if starts else "keep state in a module value"
+    return error_at(at, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
+
+
 def not_dispatching(node: ast.ClassDef) -> CompileError:
     pure = any(isinstance(m, ast.AsyncFunctionDef) and m.name == "__call__" for m in node.body)
     what = "a pure ASGI middleware (`__call__(self, scope, receive, send)`)" if pure else "not a `BaseHTTPMiddleware`"
@@ -261,14 +272,9 @@ def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
         raise not_dispatching(node)
     methods = [m for m in node.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)]
     for method in methods:
-        found = None if method.name == "__init__" else keeps_state(method)
+        found = global_change(method) if method.name == "__init__" else keeps_state(method)
         if found is not None:
-            raise error_at(
-                found,
-                Code.UNSUPPORTED_SYNTAX,
-                "a middleware class is made again for each request, so it keeps nothing in `self`",
-                help_only("keep state in a module value"),
-            )
+            raise made_each_time(found, method.name == "__init__")
     dispatch = next((m for m in methods if m.name == "dispatch"), None)
     if dispatch is None:
         raise error_at(

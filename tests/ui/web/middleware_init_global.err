@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a middleware class is made again for each request, and its `__init__` would change this each time
+  --> middleware_init_global.py:13:9
+   |
+13 |         global MADE
+   |         ^^^^^^^^^^^
+   = help: change the module value where the middleware is added
+
+1 error
