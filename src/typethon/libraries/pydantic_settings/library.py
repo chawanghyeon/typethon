@@ -27,11 +27,17 @@ SETTINGS = ModelKind(
     imports=("os", "json"),
 )
 READER = """
+import os
+
 import dotenv as _settings_files
 
 
 def _settings_env_file(path: str) -> dict[str, str | None]:
     return _settings_files.dotenv_values(path)
+
+
+def _settings_environment() -> dict[str, str]:
+    return dict(os.environ)
 """
 
 

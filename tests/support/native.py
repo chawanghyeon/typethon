@@ -129,6 +129,7 @@ PROGRAM_ONLY = (
     "return_inferred",
     "returned_view",
     "serializer_beside_hash",
+    "settings_mixed_case",
     "shutil_system",
     "socket_timeouts",
     "sqlite_",

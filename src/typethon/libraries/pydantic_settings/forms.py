@@ -39,6 +39,10 @@ def _settings_dotenv(files: str, lowered: bool, ignore: bool) -> dict[str, str]:
     return merged
 
 
+def _settings_named(given: dict[str, str], lowered: bool, ignore: bool) -> dict[str, str]:
+    return {key.lower() if lowered else key: text for key, text in given.items() if text != "" or not ignore}
+
+
 def _settings_value(raw: str, complex_field: bool, strict: bool, label: str, source: str) -> str:
     if not complex_field:
         return json.dumps(raw)
@@ -61,17 +65,14 @@ def _settings_extras(dotenv: dict[str, str], known: list[str]) -> list[str]:
 class _SettingsSource:
     def __init__(self, files: str, exact: bool, ignore: bool) -> None:
         self.exact: bool = exact
-        self.ignore: bool = ignore
+        self.environ: dict[str, str] = _settings_named(_settings_environment(), not exact, ignore)
         self.dotenv: dict[str, str] = _settings_dotenv(files, not exact, ignore)
         self.parts: list[str] = []
 
     def find(self, name: str) -> tuple[bool, str, str]:
-        names = [name] if self.exact else [name, name.upper(), name.lower()]
-        for candidate in names:
-            held = os.environ.get(candidate)
-            if held is not None and not (self.ignore and held == ""):
-                return (True, held, "EnvSettingsSource")
         key = name if self.exact else name.lower()
+        if key in self.environ:
+            return (True, self.environ[key], "EnvSettingsSource")
         if key in self.dotenv:
             return (True, self.dotenv[key], "DotEnvSettingsSource")
         return (False, "", "")
