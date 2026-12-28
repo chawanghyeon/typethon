@@ -5,7 +5,7 @@ from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, span_of
-from typethon.middle.contracts import missing_type, nameable, typed_target
+from typethon.middle.contracts import missing_type, storable, typed_target
 from typethon.middle.function_names import INIT
 from typethon.middle.program import Func, Var
 from typethon.middle.types import (
@@ -173,7 +173,7 @@ def none_type(cx: FnCtxt, target: ast.Name) -> Type | None:
     found = dict.fromkeys([*cx.given_values.get(name, []), *others])
     known = [t for t in found if t is not None]
     t = holder(cx, known) if len(known) == len(found) else None
-    return t if t is not None and nameable(t) else None
+    return t if t is not None and storable(t) else None
 
 
 def takes_type(cx: FnCtxt, target: ast.Name) -> bool:
@@ -230,7 +230,7 @@ def holder(cx: FnCtxt, held: Iterable[Type]) -> Type | None:
     if JSONV in members:
         members = [t for t in members if t == JSONV] if all(json_shaped(t, ()) for t in members) else []
     bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
-    if not members or not all(map(nameable, members)) or {INT, FLOAT} <= {*members}:
+    if not members or not all(map(storable, members)) or {INT, FLOAT} <= {*members}:
         return None
     try:
         joined = members[0] if len(members) == 1 else union_of(members, UNPLACED, bases)

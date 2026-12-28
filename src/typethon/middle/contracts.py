@@ -89,6 +89,10 @@ def nameable(t: Type) -> bool:
     return t != NONE and not holds_loans(t) and not isinstance(t, FnT | ClosureT | BoxFnT | CoroT | TaskT | IterT)
 
 
+def storable(t: Type) -> bool:
+    return nameable(t) or isinstance(t, BoxFnT)
+
+
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     edit = replace(edit, content=errors.show(edit.content))
     if LOST_TYPE in edit.content:

@@ -1,0 +1,22 @@
+error[missing-annotation]: cannot infer the type of `models`; set a key or annotate it like `models: dict[str, int] = {}`
+ --> empty_table_of_functions.py:9:1
+  |
+9 | models = {}
+  | ^^^^^^
+  = help: write the type of what it holds: `: dict[str, Callable[[float], float]]` (safe fix)
+
+error[missing-annotation]: cannot infer the type of `hooks`; append to it or annotate it like `hooks: list[int] = []`
+  --> empty_table_of_functions.py:10:1
+   |
+10 | hooks = []
+   | ^^^^^
+   = help: write the type of what it holds: `: list[Callable[[str], str]]` (safe fix)
+
+error[missing-annotation]: `last` starts as None, so its type must say what else it holds
+  --> empty_table_of_functions.py:11:1
+   |
+11 | last = None
+   | ^^^^
+   = help: write the type of what it holds: `: Callable[[str], str] | None` (safe fix)
+
+3 errors
