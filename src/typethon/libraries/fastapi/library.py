@@ -11,6 +11,7 @@ from typethon.libraries.fastapi.dataclasses import routed_dataclasses
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
 from typethon.libraries.fastapi.main import LIFESPAN, entries, web_main
+from typethon.libraries.fastapi.names import SOLVED, V
 from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
@@ -39,6 +40,7 @@ from typethon.middle.natives import PREFIX
 from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules
 from typethon.syntax.imports import imports_in
+from typethon.syntax.made_names import made_name
 
 NAME, SERVED_BY = "fastapi", "uvicorn"
 NO_APP = "`uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`"
@@ -108,7 +110,7 @@ LIBRARY = Library(
     derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
     functions={f"{PREFIX}web_encode": encode},
     variants={"WebHeaders.get": (Variant("WebHeaders.$get_or", 1, "default"),)},
-    calls_into=(HANDLER, "FastAPI"),
+    calls_into=((HANDLER, made_name(f"{V}{SOLVED}")), "FastAPI"),
     writes=(
         "Web*",
         "WEB_*",

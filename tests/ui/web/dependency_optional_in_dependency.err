@@ -1,0 +1,22 @@
+error[invalid-argument-type]: `q` is declared str, but FastAPI gives it str | None
+  --> dependency_optional_in_dependency.py:13:18
+   |
+13 |     q: Annotated[str, Depends(query_extractor)],
+   |                  ^^^
+   = help: declare it `str | None` (unsafe fix)
+
+error[invalid-argument-type]: `start` is declared str, but FastAPI gives it str | None
+  --> dependency_optional_in_dependency.py:22:31
+   |
+22 |     def __init__(self, start: str = Depends(query_extractor)) -> None:
+   |                               ^^^
+   = help: declare it `str | None` (unsafe fix)
+
+error[missing-annotation]: field `self.start` needs a type annotation
+  --> dependency_optional_in_dependency.py:23:9
+   |
+23 |         self.start = start or "a"
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+3 errors

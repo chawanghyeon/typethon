@@ -17,7 +17,7 @@ from typethon.libraries.fastapi.middleware import (
     stacked_layers,
     streams_live,
 )
-from typethon.libraries.fastapi.names import ENTRY, V, made, w
+from typethon.libraries.fastapi.names import ENTRY, SOLVED, V, made, w
 from typethon.libraries.fastapi.params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf
 from typethon.libraries.fastapi.prelude import (
     BASE_PATH,
@@ -426,7 +426,7 @@ class RouteWriter:
         return var
 
     def enter(self, p: RouteParam, dep: Dependency, ok: str | None, values: dict[str, str]) -> str:
-        returns, var = dependency_type(dep, self.program.unit), self.name("v")
+        returns, var = dependency_type(dep, self.program.unit), self.name(SOLVED)
         if dep.yields:
             scope = self.name("d")
             self.steps.append(Enter(dep, ok, var, scope, values, self.ends_early(p)))

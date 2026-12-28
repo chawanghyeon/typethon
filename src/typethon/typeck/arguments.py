@@ -147,7 +147,7 @@ def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i:
 def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tuple[int, str]) -> Type:
     i, what = place
     if t is not None and got != t:
-        raise undelivered(cx, what.strip("`"), i, t, got) or error_at(
+        raise undelivered(cx, a, place, t, got) or error_at(
             a,
             Code.INVALID_ARGUMENT_TYPE,
             f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(t)}, got {show(got)}",
@@ -156,11 +156,13 @@ def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tupl
     return got
 
 
-def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> CompileError | None:
-    callee, caller = cx.funcs.get(name), cx.libraries.caller_of(name)
+def undelivered(cx: FnCtxt, a: ast.expr, place: tuple[int, str], wanted: Type, got: Type) -> CompileError | None:
+    name = place[1].strip("`")
+    callee = cx.funcs.get(name) or cx.funcs.get(f"{name}.__init__")
+    caller = cx.libraries.caller_of(name, a.id if isinstance(a, ast.Name) else "")
     if callee is None or caller is None:
         return None
-    param = callee.params[i].name
+    param = callee.params[place[0]].name
     arg = next(n for n in fixed_parameters(callee.node.args) if n.arg == param)
     fix = None if arg.annotation is None else declare_fix(arg.annotation, got)
     message = f"`{param}` is declared {show(wanted)}, but {caller} gives it {show(got)}"

@@ -5,6 +5,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.new_nodes import loaded
 
 V = "ttw__"
+SOLVED = "solved"
 
 CANONICAL = {
     "Request": "WebRequest",

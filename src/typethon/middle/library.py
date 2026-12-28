@@ -492,7 +492,7 @@ class Library:
     facts: Mapping[str, object] = field(default_factory=dict)
     refused: Mapping[str, Refusal] = field(default_factory=dict)
     task_starts: str = ""
-    calls_into: tuple[str, str] | None = None
+    calls_into: tuple[tuple[str, ...], str] | None = None
     lower: Callable[[Lowering], FunctionRewrite] | None = None
     variants: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
     otherwise: Mapping[str, Otherwise] = field(default_factory=dict)
@@ -902,9 +902,9 @@ class Libraries:
     def task_starts(self) -> tuple[str, ...]:
         return tuple(library.task_starts for library in self.known if library.task_starts)
 
-    def caller_of(self, function: str) -> str | None:
+    def caller_of(self, *names: str) -> str | None:
         given = (library.calls_into for library in self.known if library.calls_into is not None)
-        return next((name for prefix, name in given if function.startswith(prefix)), None)
+        return next((caller for starts, caller in given if any(name.startswith(starts) for name in names)), None)
 
     def run(self, phase: Phase, tree: ast.Module, expansion: Expansion) -> None:
         for library in reversed(self.known):
