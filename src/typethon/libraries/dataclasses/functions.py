@@ -7,7 +7,7 @@ from typethon.libraries.dataclasses.asdict import HIDDEN, from_dataclasses
 from typethon.syntax.annotation_parts import union_parts
 from typethon.syntax.astutil import anchor_of, placed, source_at, source_text, tree_text, write_as
 from typethon.syntax.calls import visit_arguments
-from typethon.syntax.declarations import classes_by_name
+from typethon.syntax.declarations import annotated_fields, classes_by_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.imports import drop_imports
 from typethon.syntax.new_nodes import constants_at
@@ -66,14 +66,6 @@ def is_classvar(annotation: ast.expr) -> bool:
     return named(inner, ("ClassVar",))
 
 
-def own_fields(node: ast.ClassDef) -> list[ast.AnnAssign]:
-    return [
-        i
-        for i in node.body
-        if isinstance(i, ast.AnnAssign) and isinstance(i.target, ast.Name) and not is_classvar(i.annotation)
-    ]
-
-
 def base_class(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> ast.ClassDef | None:
     only = node.bases[0] if len(node.bases) == 1 else None
     return classes.get(only.id) if isinstance(only, ast.Name) else None
@@ -89,11 +81,16 @@ def is_record(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> bool:
 
 
 def field_items(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> list[ast.AnnAssign] | None:
-    own = own_fields(node) if decorated(node) else []
+    named = named_items(node, classes)
+    return None if named is None else [i for i in named if not is_classvar(i.annotation)]
+
+
+def named_items(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> list[ast.AnnAssign] | None:
+    own = annotated_fields(node) if decorated(node) else []
     if not node.bases:
         return own
     base = base_class(node, classes)
-    inherited = None if base is None else field_items(base, classes)
+    inherited = None if base is None else named_items(base, classes)
     if inherited is None:
         return None
     return list({tree_text(i.target): i for i in [*inherited, *own]}.values())
@@ -142,7 +139,7 @@ class FieldTables(Transformer):
         if not is_field_table(node):
             return node
         owner = self.classes.get(node.value.id) if isinstance(node.value, ast.Name) else None
-        items = field_items(owner, self.classes) if owner is not None and is_record(owner, self.classes) else None
+        items = named_items(owner, self.classes) if owner is not None and is_record(owner, self.classes) else None
         if items and reads_names(self.parents[node], node):
             names = placed(ast.List(constants_at([tree_text(i.target) for i in items], node), ast.Load()), node)
             write_as(names, node)
