@@ -137,7 +137,8 @@ static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
         }
         int d = tt_digit_value(c);
         if (d >= base) {
-            if (c == '_' || !digit || !tt_too_long(digits, base, line)) tt_bad_literal(number, given, line);
+            bool counted = TT_PYTHON < 312 && c != '_' && digit;
+            if (!counted || !tt_too_long(digits, base, line)) tt_bad_literal(number, given, line);
             return 0;
         }
         big = big || v > (limit - (uint64_t)d) / (uint64_t)base;
