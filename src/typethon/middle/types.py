@@ -337,6 +337,7 @@ JSON_TWIN = PythonTwin(
 )
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
 SHOWN_AS: dict[Type, str] = {JSONV: "Any", EXCEPTION: "Exception", FILE: "TextIO", BFILE: "BinaryIO"}
+TYPED_FIRST = help_only("give the values a type first, which checks each one, as `names: list[str] = value`")
 JSON_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
@@ -552,7 +553,8 @@ def shown_key(t: Type) -> str:
 
 def set_type(elem: Type, node: ast.AST) -> SetT:
     if not hashable(elem):
-        raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {shown_key(elem)}")
+        message = f"set items must be {KEY_KINDS}, got {shown_key(elem)}"
+        raise error_at(node, Code.INVALID_KEY_TYPE, message, TYPED_FIRST if elem == JSONV else None)
     return SetT(elem)
 
 

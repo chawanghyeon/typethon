@@ -355,6 +355,11 @@ def validate_exception_base(node: ast.ClassDef, base: ast.expr, known: Exception
             base,
             Code.INVALID_CLASS_DEFINITION,
             "an exception class names each exception it extends, as in `class ParseError(ValueError): pass`",
+            help_only(
+                f"extend an exception of Python, and raise `{source_text(base)}` itself where its caller needs it"
+            )
+            if isinstance(base, ast.Attribute)
+            else None,
         )
     if not known.holds(base.id):
         raise error_at(

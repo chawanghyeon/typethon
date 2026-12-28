@@ -1,0 +1,15 @@
+error[invalid-class-definition]: an exception class names each exception it extends, as in `class ParseError(ValueError): pass`
+ --> module_package_class_extended.py:4:15
+  |
+4 | class Failure(click.ClickException):
+  |               ^^^^^^^^^^^^^^^^^^^^
+  = help: extend an exception of Python, and raise `click.ClickException` itself where its caller needs it
+
+error[package-object]: a loop would give its variable an object of a Python package
+  --> module_package_class_extended.py:10:14
+   |
+10 |     for i in list(click.progressbar(list(range(count)))):
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: loop over typed values, kept before: `items: list[TYPE] = list(click.progressbar(list(range(count))))`
+
+2 errors

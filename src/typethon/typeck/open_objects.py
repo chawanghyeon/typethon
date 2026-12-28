@@ -40,11 +40,16 @@ def package_parameter(cx: FnCtxt, func: Func, arg: ast.arg, passed: list[Type]) 
     return error_at(arg, Code.PACKAGE_OBJECT, message, help_only(APART))
 
 
+def listed(it: ast.expr) -> str:
+    text = source_text(it)
+    return text if text.startswith("list(") else f"list({text})"
+
+
 def refuse_open_loop(it: ast.expr, t: Type) -> None:
     if is_open(t):
         raise error_at(
             it,
             Code.PACKAGE_OBJECT,
             "a loop would give its variable an object of a Python package",
-            help_only(f"loop over typed values, kept before: `items: list[TYPE] = list({source_text(it)})`"),
+            help_only(f"loop over typed values, kept before: `items: list[TYPE] = {listed(it)}`"),
         )

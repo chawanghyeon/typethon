@@ -1,0 +1,8 @@
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got Any
+ --> any_items_in_set.py:6:22
+  |
+6 |     print(sorted(set(spec)))
+  |                      ^^^^
+  = help: give the values a type first, which checks each one, as `names: list[str] = value`
+
+1 error
