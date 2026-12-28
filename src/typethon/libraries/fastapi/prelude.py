@@ -202,6 +202,8 @@ class UploadFile:
         return part
 
     async def seek(self: inout[Self], offset: int) -> None:
+        if offset < 0:
+            raise ValueError(f"negative seek value {offset}")
         self.ttw__at = offset
 
     async def close(self) -> None:

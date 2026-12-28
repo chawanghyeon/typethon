@@ -1,0 +1,4 @@
+[
+  {"method": "POST", "path": "/tail?at=2", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\nhello\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/tail?at=-1", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\nhello\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}}
+]
