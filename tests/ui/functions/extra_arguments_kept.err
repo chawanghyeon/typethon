@@ -1,0 +1,8 @@
+error[readonly-parameter]: this keeps `rows`, which the caller only lends
+ --> extra_arguments_kept.py:3:44
+  |
+3 |         self.rows: tuple[list[int], ...] = rows
+  |                                            ^^^^
+  = help: copy it: `copy.deepcopy(rows)` (unsafe fix)
+
+1 error

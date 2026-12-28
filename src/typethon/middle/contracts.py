@@ -25,7 +25,7 @@ from typethon.diagnostics.errors import (
     written_result,
 )
 from typethon.middle.function_names import shown_name
-from typethon.middle.program import Class, Func, Param
+from typethon.middle.program import Class, Func, Param, ParamKind
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import (
     JSON_CONTAINERS,
@@ -259,6 +259,8 @@ def contract_edits(args: list[ast.arg], mode: Mode, held: str) -> list[Edit]:
 def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     if fixed_method(prog, func):
         return help_only(f"CPython calls `{func.rpartition('.')[2]}` with objects others hold; work on a copy")
+    if param.kind is ParamKind.PACKED:
+        return help_only(f"the call makes `*{param.name}` for this function alone; keep `copy.deepcopy({param.name})`")
     if mode is Mode.INOUT and param.default is not None and not gives_stream(param.default):
         if isinstance(param.type, OptT) and is_none(param.default):
             return contract_fix(prog, func, param, Mode.OWN)

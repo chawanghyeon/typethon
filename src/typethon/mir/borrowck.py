@@ -16,7 +16,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import CHANGED, KEEPS, contract_fix, lending_error
 from typethon.middle.function_names import FIELD_LOCAL, shown_name
-from typethon.middle.program import FnDef, Intrinsic
+from typethon.middle.program import FnDef, Intrinsic, ParamKind
 from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     BoxFnT,
@@ -559,9 +559,8 @@ class BorrowChecker:
             message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
         if decl.kind is Kind.READ:
-            raise error_in(
-                where, Code.READONLY_PARAMETER, KEEPS.format(name=name), fix=self.contract(place.local, Mode.OWN)
-            )
+            kept = (self.copy_hint(op) if self.packed(place.local) else None) or self.contract(place.local, Mode.OWN)
+            raise error_in(where, Code.READONLY_PARAMETER, KEEPS.format(name=name), fix=kept)
         lent = decl.kind is Kind.TEMP and decl.ref is not None
         message = f"`{name}` lends a stored value" if lent else f"cannot move out of {decl.kind.value} `{name}`"
         raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
@@ -602,6 +601,9 @@ class BorrowChecker:
                 f"cannot change `{decl.text}`; {BORROWED_ITEMS}",
                 fix=help_only("collect `copy.deepcopy` of each item into a list of its own"),
             )
+
+    def packed(self, local: Local) -> bool:
+        return self.summaries.prog.funcs[self.body.name].params[local - 1].kind is ParamKind.PACKED
 
     def contract(self, local: Local, mode: Mode) -> Fix:
         param = self.summaries.prog.funcs[self.body.name].params[local - 1]
