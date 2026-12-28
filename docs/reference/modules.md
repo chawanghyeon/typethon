@@ -64,7 +64,8 @@ classes in both directions, alone, in a field and inside a list, dict, tuple or 
 `later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo of the system's zone files`;
 a `ZoneInfo.from_file` is refused, as its key names other data.
 A `date` parameter rejects a `datetime`, as its hours would be lost. A `Path` parameter rejects a `str` and a `str` one a
-`Path`, and `str | Path` takes both.
+`Path`, and `str | Path` takes both. A result or a field of type `str | Path` reaches Python as a `Path`, also where it holds a
+text, so a function that gives a text back has `-> str`, as `return str(p)`.
 
 No other class of a library crosses, as `re.Pattern`, `logging.Logger`, `difflib.Match`, `HttpUrl` or an address of `ipaddress`:
 Python would get an object that is not one of the class it knows, and could reach the fields the library keeps to itself. Take
