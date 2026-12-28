@@ -1,0 +1,8 @@
+error[invalid-generic]: `TypeVar` takes the name of the variable it is assigned to, as mypy asks
+  --> type_var_other_name.py:18:5
+   |
+18 | S = TypeVar("T", bound=Shape)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name it "S" (safe fix)
+
+1 error

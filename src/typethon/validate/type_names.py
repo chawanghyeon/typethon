@@ -2,7 +2,16 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, help_only, replaced
+from typethon.diagnostics.errors import (
+    Applicability,
+    Diagnostics,
+    Edit,
+    Fix,
+    already_named,
+    error_at,
+    help_only,
+    replaced,
+)
 from typethon.syntax.annotation_parts import type_names, unquoted
 from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.scopes import own_parameters
@@ -66,6 +75,10 @@ def calls_type_var(value: ast.expr) -> bool:
     return isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "TypeVar"
 
 
+def name_written(value: ast.Call, name: str) -> Edit:
+    return replaced(value.args[0], f'"{name}"') if value.args else replaced(value, f'TypeVar("{name}")')
+
+
 def validate_type_var(node: ast.Assign, name: str, module: Module) -> None:
     value = node.value
     assert isinstance(value, ast.Call)
@@ -85,7 +98,7 @@ def validate_type_var(node: ast.Assign, name: str, module: Module) -> None:
             value,
             Code.INVALID_GENERIC,
             "`TypeVar` takes the name of the variable it is assigned to, as mypy asks",
-            Fix(f'name it "{name}"', Applicability.SAFE, (replaced(value, f'TypeVar("{name}")'),)),
+            Fix(f'name it "{name}"', Applicability.SAFE, (name_written(value, name),)),
         )
     module.type_vars[name] = node
 
