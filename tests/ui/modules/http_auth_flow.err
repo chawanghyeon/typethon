@@ -10,13 +10,13 @@ error[unresolved-import]: `httpx.Request` is not supported
   |
 7 |     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
   |                                  ^^^^^^^^^^^^^
-  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, Cookies, DecodingError, DigestAuth, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
+  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, CookieConflict, Cookies, DecodingError, DigestAuth, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
 
 error[unresolved-import]: `httpx.Request` is not supported
  --> http_auth_flow.py:7:62
   |
 7 |     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
   |                                                              ^^^^^^^^^^^^^
-  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, Cookies, DecodingError, DigestAuth, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
+  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, CookieConflict, Cookies, DecodingError, DigestAuth, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
 
 3 errors

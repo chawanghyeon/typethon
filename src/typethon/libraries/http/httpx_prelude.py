@@ -25,6 +25,7 @@ EXCEPTIONS = (
     ("DecodingError", "RequestError"),
     ("TooManyRedirects", "RequestError"),
     ("InvalidURL", "Exception"),
+    ("CookieConflict", "Exception"),
 )
 PREFIX = "Httpx"
 STATUS_ERROR = "HTTPStatusError"

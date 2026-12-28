@@ -1,7 +1,7 @@
 from typethon.libraries.http.digest_prelude import PREPARED, REQUESTS_AUTH, REQUESTS_SOURCE
 from typethon.libraries.http.httpx_prelude import HEADERS_CLASS
 from typethon.libraries.http.prelude import render
-from typethon.libraries.http.sessions_prelude import REQUESTS_COOKIES, cookies_class
+from typethon.libraries.http.sessions_prelude import CONFLICT, REQUESTS_COOKIES, cookies_class
 from typethon.syntax.made_names import MADE
 
 PREFIX = "Requests"
@@ -68,6 +68,7 @@ SHOWN = {
     PREPARED: "requests.PreparedRequest",
     HEADERS: "requests.structures.CaseInsensitiveDict",
     REQUESTS_COOKIES: "requests.cookies.RequestsCookieJar",
+    CONFLICT: "requests.cookies.CookieConflictError",
     **{made: f"requests.{'' if name in AT_TOP else 'exceptions.'}{name}" for name, made in ERROR_NAMES.items()},
     **{made: f"requests.auth.{name}" for name, made in REQUESTS_AUTH.items()},
 }
@@ -741,6 +742,7 @@ def requests_source(history: bool) -> str:
     return "\n".join(
         [
             render(HEADERS_CLASS, cls=HEADERS, open="", close=""),
+            render(ERROR_CLASS, name=CONFLICT, base="RuntimeError"),
             cookies_class(REQUESTS_COOKIES),
             errors(),
             render(RESPONSE_CLASS, **kept),

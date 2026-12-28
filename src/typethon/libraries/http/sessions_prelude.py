@@ -1,7 +1,7 @@
 from typethon.libraries.http.prelude import render
 
 COOKIE, REQUESTS_COOKIES, HTTPX_COOKIES = "HttpCookie", "RequestsCookies", "HttpxCookies"
-SESSION_HEADERS = "HttpSessionHeaders"
+SESSION_HEADERS, CONFLICT = "HttpSessionHeaders", "RequestsCookieConflictError"
 
 COOKIE_CLASS = r"""
 class HttpCookie:
@@ -52,10 +52,10 @@ class $cls:
         return ttw__http_cookies_of(self.ttw__blob if self.ttw__handle == 0 else ttw__native_net_jar(self.ttw__handle))
 
     def get(self, name: str, default: str | None = None) -> str | None:
-        for cookie in self.ttw__held():
-            if cookie.name == name:
-                return cookie.value
-        return default
+        found = [cookie.value for cookie in self.ttw__held() if cookie.name == name]
+        if len(found) > 1:
+            raise $conflict
+        return found[0] if len(found) == 1 else default
 
     def ttw__get_or(self, name: str, default: str) -> str:
         found = self.get(name)
@@ -85,9 +85,6 @@ class $cls:
     def values(self) -> list[str]:
         return [cookie.value for cookie in self.ttw__held()]
 
-    def items(self) -> list[tuple[str, str]]:
-        return [(cookie.name, cookie.value) for cookie in self.ttw__held()]
-
     def __getitem__(self, name: str) -> str:
         found = self.get(name)
         if found is None:
@@ -98,7 +95,7 @@ class $cls:
         self.set(name, value)
 
     def __contains__(self, name: str) -> bool:
-        return self.get(name) is not None
+        return $holds
 
     def __len__(self) -> int:
         return len(self.ttw__held())
@@ -109,6 +106,9 @@ $more
 """
 
 REQUESTS_MORE = r"""
+    def items(self) -> list[tuple[str, str]]:
+        return [(cookie.name, cookie.value) for cookie in self.ttw__held()]
+
     def get_dict(self) -> dict[str, str]:
         return dict(self.items())
 
@@ -121,6 +121,9 @@ REQUESTS_MORE = r"""
 """
 
 HTTPX_MORE = r"""
+    def items(self) -> list[tuple[str, str]]:
+        return [(name, self[name]) for name in self.keys()]
+
     @property
     def jar(self) -> list[HttpCookie]:
         return self.ttw__held()
@@ -228,5 +231,10 @@ class HttpSessionHeaders:
 
 
 def cookies_class(cls: str) -> str:
-    more, codec = (REQUESTS_MORE, "latin-1") if cls == REQUESTS_COOKIES else (HTTPX_MORE, "ascii")
-    return render(COOKIES_CLASS, cls=cls, more=more, codec=codec)
+    if cls == REQUESTS_COOKIES:
+        conflict = f'{CONFLICT}(f"There are multiple cookies with name, {{name!r}}")'
+        used = {"more": REQUESTS_MORE, "codec": "latin-1", "holds": "name in self.keys()", "conflict": conflict}
+    else:
+        conflict = 'HttpxCookieConflict(f"Multiple cookies exist with name={name}")'
+        used = {"more": HTTPX_MORE, "codec": "ascii", "holds": "self.get(name) is not None", "conflict": conflict}
+    return render(COOKIES_CLASS, cls=cls, **used)
