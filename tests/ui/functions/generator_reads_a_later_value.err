@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot assign str to `step` of type int
+ --> generator_reads_a_later_value.py:5:12
+  |
+5 |     step = shown + "x"
+  |            ^^^^^^^^^^^
+  = help: a variable keeps one type; give the new value a name of its own
+
+1 error

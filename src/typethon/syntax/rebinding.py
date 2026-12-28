@@ -101,11 +101,20 @@ def carried_around(loop: ast.AST, moved: set[ast.Name], name: str) -> bool:
     return not mentions(loop.target, name) and not binds_first(loop.body, name)
 
 
+def reads_late(function: ast.AST) -> Iterator[ast.AST]:
+    read_there = {a for n in walk(function) if isinstance(n, ast.Call) for a in n.args}
+    for n in walk(function):
+        if isinstance(n, FUNCTIONS) and n is not function:
+            yield n
+        elif isinstance(n, ast.GeneratorExp) and n not in read_there:
+            yield from (part for part in walk(n) if part not in {*walk(n.generators[0].iter)})
+
+
 def held_elsewhere(function: ast.AST, tail: Sequence[ast.AST], name: str) -> bool:
     inside = {n for s in tail for n in walk(s)}
     named = [n for n in walk(function) if isinstance(n, ast.Global | ast.Nonlocal) and name in n.names]
     caught = [n for n in inside if binder_name(n) == name or (isinstance(n, ast.arg) and n.arg == name)]
-    closures = [f for f in walk(function) if isinstance(f, FUNCTIONS) and f is not function and f not in inside]
+    closures = [part for part in reads_late(function) if part not in inside]
     return bool(named or caught) or any(mentions(f, name) for f in closures)
 
 
