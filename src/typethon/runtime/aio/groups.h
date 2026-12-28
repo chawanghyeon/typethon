@@ -110,9 +110,14 @@ static void tt_taskgroup_enter(tt_sync *h, int line) {
     g->parent = tt_current;
 }
 
+static void tt_taskgroup_uncancel(tt_taskgroup *g) {
+    if (g->cancels) tt_uncancel(g->parent, 0);
+}
+
 static void tt_taskgroup_exit(tt_sync *h, int line) {
     tt_taskgroup *g = h->obj->extra;
     g->exiting = true;
+    if (TT_PYTHON < 313) tt_taskgroup_uncancel(g);
 }
 
 static bool tt_taskgroup_abort(tt_sync *h, int line) {
@@ -124,7 +129,7 @@ static bool tt_taskgroup_abort(tt_sync *h, int line) {
 
 static void tt_taskgroup_leave(tt_sync *h, int line) {
     tt_taskgroup *g = h->obj->extra;
-    if (g->cancels) tt_uncancel(g->parent, 0);
+    if (TT_PYTHON >= 313) tt_taskgroup_uncancel(g);
     g->parent = NULL;
 }
 
