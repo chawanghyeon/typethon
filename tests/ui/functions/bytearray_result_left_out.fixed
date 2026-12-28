@@ -1,0 +1,24 @@
+from typethon import inout
+from typing import Self
+class Reader:
+    def __init__(self) -> None:
+        self.held: bytearray = bytearray()
+
+    def add(self: inout[Self], part: bytes) -> None:
+        self.held.extend(part)
+
+
+def filled(part: bytes) -> bytearray:
+    held = bytearray()
+    held.extend(part)
+    return held
+
+
+def main() -> None:
+    reader = Reader()
+    reader.add(b"ab")
+    print(reader.held, filled(b"cd"))
+
+
+if __name__ == "__main__":
+    main()

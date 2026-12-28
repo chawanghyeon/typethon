@@ -1,4 +1,5 @@
 import ast
+import builtins
 import re
 from dataclasses import replace
 from typing import Protocol
@@ -110,7 +111,7 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     def named(text: str) -> str:
         return DOTTED.sub(lambda m: short.get(m.group(), m.group()), text)
 
-    used = dict.fromkeys(PLAIN_WORD.findall(named(plain)))
+    used = [name for name in dict.fromkeys(PLAIN_WORD.findall(named(plain))) if not hasattr(builtins, name)]
     needs = (*dict.fromkeys(whole), *((homes[name], name) for name in used if name in homes))
     own = [name for _, name in needs if name in top_of(errors.tops, edit.span.file).functions]
     if own:
