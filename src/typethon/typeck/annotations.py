@@ -325,10 +325,12 @@ def reject_bare_name(cx: FnCtxt, node: ast.expr) -> None:
         )
     if isinstance(node, ast.Name) and node.id in cx.generic_classes:
         params = ", ".join(cx.generic_classes[node.id])
+        letters = " and ".join(f"`{name}`" for name in cx.generic_classes[node.id])
         raise error_at(
             node,
             Code.INVALID_GENERIC,
             f"`{node.id}` is generic, so it names its type arguments, as `{node.id}[{params}]`",
+            help_only(f"write in place of {letters} the type it holds here"),
         )
 
 

@@ -1,0 +1,15 @@
+error[invalid-generic]: `deque` is generic, so it names its type arguments, as `deque[T]`
+ --> bare_library_class.py:4:17
+  |
+4 | SEEN: dict[str, deque] = defaultdict(deque)
+  |                 ^^^^^
+  = help: write in place of `T` the type it holds here
+
+error[invalid-generic]: `CompletedProcess` is generic, so it names its type arguments, as `CompletedProcess[T]`
+ --> bare_library_class.py:7:32
+  |
+7 | def ran(command: list[str]) -> subprocess.CompletedProcess:
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write in place of `T` the type it holds here
+
+2 errors

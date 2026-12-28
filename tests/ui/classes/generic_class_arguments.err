@@ -3,6 +3,7 @@ error[invalid-generic]: `Pair` is generic, so it names its type arguments, as `P
    |
 25 | def first(p: Pair) -> int:
    |              ^^^^
+   = help: write in place of `T` and `S` the type it holds here
 
 error[invalid-generic]: `Pair` takes 2 type argument(s), as `Pair[T, S]`
   --> generic_class_arguments.py:29:14
