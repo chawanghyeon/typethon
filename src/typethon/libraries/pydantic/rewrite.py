@@ -96,6 +96,7 @@ from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import keyword_items
 from typethon.syntax.declarations import classes_in, field_name
 from typethon.syntax.expressions import int_literal, named, string_literal
+from typethon.syntax.made_names import hidden
 from typethon.syntax.names import is_dunder, read_names
 from typethon.syntax.new_nodes import called_method, loaded
 from typethon.syntax.walk import Transformer, copied, walk
@@ -258,7 +259,7 @@ def is_private(item: ast.AnnAssign) -> bool:
     name = field_name(item)
     if is_dunder(name):
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"`{name}` is not a field of a model")
-    return name.startswith("_")
+    return name.startswith("_") or hidden(name)
 
 
 def read_body(node: ast.ClassDef, makers: Container[str]) -> Body:

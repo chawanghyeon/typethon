@@ -20,7 +20,6 @@ from typethon.libraries.json.crossing import (
     ModelField,
     Serialization,
     crossing,
-    flag_words,
     hook_names,
 )
 from typethon.libraries.pydantic.crossing import Patterns, crossing_of
@@ -43,12 +42,13 @@ from typethon.libraries.pydantic.fields import (
 )
 from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
-from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, SET_FIELD, effective
+from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
 from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT, immutable
 from typethon.syntax.annotation_parts import parametrized, written_members
 from typethon.syntax.astutil import stands_for
 from typethon.syntax.calls import has_keyword
+from typethon.syntax.made_names import hidden
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.walk import walk
 
@@ -279,8 +279,7 @@ def finish_models(prog: Program, found: Models, emails: bool, errors: Diagnostic
         decl = found.decls.get(name.partition("[")[0])
         if decl is not None:
             models[name] = model_info(prog, name, decl)
-            if decl.tracked:
-                prog.classes[name].uncompared.update(flag_words(SET_FIELD, len(decl.fields)))
+            prog.classes[name].uncompared.update(filter(hidden, prog.classes[name].fields))
     prog.kept |= {"json": crossing_of(prog, found, models, emails), "pydantic": Patterns(found.patterns)}
     prog.hooks = tuple(name for m in models.values() for name in hook_names(m))
     prog.shown_as = {name: parametrized(name) for name in models if "[" in name}

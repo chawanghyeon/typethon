@@ -51,6 +51,7 @@ class Session:
         self.ttw__conn.close()
 """
 SESSION = "session: Session"
+STORED = "ttw__sql_stored"
 NOT_FOUND = "No row was found when one() was called"
 SEVERAL = "Multiple rows were found when exactly one was required"
 PICKS = ("first", "one", "one_or_none")
@@ -81,9 +82,10 @@ def lookup(t: Table, arg: str) -> str:
     return f"session.ttw__conn.execute({sql!r}, ({arg},)).fetchall()"
 
 
-def made_from(t: Table, row: str) -> str:
-    parts = [f"bool({row}[{i}])" if c.kind == "bool" else f"{row}[{i}]" for i, c in enumerate(t.columns)]
-    return f"{t.cls}(" + ", ".join(f"{c.name}={p}" for c, p in zip(t.columns, parts, strict=True)) + ")"
+def made_from(t: Table) -> list[str]:
+    parts = [f"bool(row[{i}])" if c.kind == "bool" else f"row[{i}]" for i, c in enumerate(t.columns)]
+    given = ", ".join(f"{c.name}={p}" for c, p in zip(t.columns, parts, strict=True))
+    return [f"held = {t.cls}({given})", f"held.{STORED} = True"]
 
 
 def insert_lines(t: Table) -> list[str]:
@@ -97,7 +99,7 @@ def insert_lines(t: Table) -> list[str]:
         args = f", {values_of(rest, 'self')}" if rest else ""
         key = t.key.name
         lines += [f"    if self.{key} is None:", f"        cur = session.ttw__conn.execute({sql!r}{args})"]
-        lines += [f"        self.{key} = cur.lastrowid", "        return"]
+        lines += [f"        self.{key} = cur.lastrowid", f"        self.{STORED} = True", "        return"]
     return lines
 
 
@@ -115,11 +117,15 @@ def add_method(t: Table) -> list[str]:
     names = ", ".join(c.sql for c in t.columns)
     marks = ", ".join("?" for _ in t.columns)
     insert = f"INSERT INTO {t.sql} ({names}) VALUES ({marks})"
-    receiver = "self: inout[Self]" if t.key.optional else "self"
-    lines = [f"def ttw__sql_add({receiver}, {SESSION}) -> None:", *insert_lines(t)]
-    lines += [f"    stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "    if not stored:"]
-    lines += [f"        session.ttw__conn.execute({insert!r}, {values_of(t.columns, 'self')})", "        return"]
-    return [*lines, "    old = stored[0]", *update_lines(t)]
+    update = [f"stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "if stored:"]
+    return [
+        f"def ttw__sql_add(self: inout[Self], {SESSION}) -> None:",
+        *insert_lines(t),
+        f"    if self.{STORED}:",
+        *indented([*update, "    old = stored[0]", *update_lines(t), "    return"], 2),
+        f"    session.ttw__conn.execute({insert!r}, {values_of(t.columns, 'self')})",
+        f"    self.{STORED} = True",
+    ]
 
 
 def refresh_method(t: Table) -> list[str]:
@@ -143,7 +149,7 @@ def delete_method(t: Table) -> list[str]:
 
 
 def method_nodes(t: Table) -> list[ast.stmt]:
-    lines = [*add_method(t), "", *refresh_method(t), "", *delete_method(t)]
+    lines = [f"{STORED}: bool = False", "", *add_method(t), "", *refresh_method(t), "", *delete_method(t)]
     shell = "class SqlShell:\n" + "\n".join(indented(lines))
     [made] = built(shell, t.node)
     assert isinstance(made, ast.ClassDef)
@@ -154,7 +160,11 @@ def query_function(t: Table) -> list[str]:
     return [
         f"def {function_name(t.cls, 'rows')}(cursor: sqlite3.Cursor) -> list[{t.cls}]:",
         f"    found: {row_hint(t)} = cursor.fetchall()",
-        f"    return [{made_from(t, 'r')} for r in found]",
+        f"    made: list[{t.cls}] = []",
+        "    for row in found:",
+        *indented(made_from(t), 2),
+        "        made.append(held)",
+        "    return made",
     ]
 
 
@@ -176,7 +186,7 @@ def pick_function(t: Table, pick: str) -> list[str]:
 def get_function(t: Table) -> list[str]:
     lines = [f"def {function_name(t.cls, 'get')}({SESSION}, key: {t.key.kind}) -> {t.cls} | None:"]
     lines += [f"    found: {row_hint(t)} = {lookup(t, 'key')}", "    if not found:", "        return None"]
-    return [*lines, "    row = found[0]", f"    return {made_from(t, 'row')}"]
+    return [*lines, "    row = found[0]", *indented(made_from(t)), "    return held"]
 
 
 def table_functions(t: Table) -> list[ast.stmt]:
