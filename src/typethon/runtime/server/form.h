@@ -41,10 +41,10 @@ static const char *tt_form_too_big(tt_form *f, const char *what) {
 }
 
 
-static tt_str tt_safe_decode(const char *p, int64_t n, int mode) {
+static tt_str tt_safe_decode(const char *p, int64_t n) {
     bool ascii = true;
     for (int64_t i = 0; i < n; i++) ascii = ascii && (unsigned char)p[i] < 0x80;
-    int64_t codec = ascii || (mode == 0 && tt_json_utf8_valid(p, n)) ? TT_UTF8_CODEC : TT_LATIN1_CODEC;
+    int64_t codec = ascii || tt_json_utf8_valid(p, n) ? TT_UTF8_CODEC : TT_LATIN1_CODEC;
     return tt_decoded(p, n, codec, TT_STRICT_ERRORS);
 }
 
@@ -168,7 +168,7 @@ static void tt_item_header(tt_form_item *it, const char *name, int64_t nlen, con
     it->headers = tt_realloc(it->headers, (size_t)tt_size(0, it->header_count + 1, (int64_t)sizeof(tt_form_header)));
     tt_form_header *h = &it->headers[it->header_count++];
     h->name = tt_text_str(&lower);
-    h->value = tt_safe_decode(value, vlen, 2);
+    h->value = tt_latin1_str(value, vlen);
 }
 
 static void tt_form_push(tt_form *f, tt_form_item *it) {
@@ -190,7 +190,7 @@ typedef struct {
     const char *p;
     int64_t n, at;
     tt_text delim;
-    int mode, kind;
+    int kind;
 } tt_form_read;
 
 static int tt_delim_kind(tt_form_read *r, int64_t at) {
@@ -264,15 +264,15 @@ static const char *tt_part_headers(tt_form_read *r, tt_form_item *it, tt_str *di
     return NULL;
 }
 
-static const char *tt_part_identity(tt_form_item *it, tt_str *disposition, int mode) {
+static const char *tt_part_identity(tt_form_item *it, tt_str *disposition) {
     tt_text name = {0}, filename = {0};
     if (disposition->len < 0 || !tt_option(disposition->ptr, disposition->len, "name", &name)) {
         tt_free(name.ptr);
         return "The Content-Disposition header field \"name\" must be provided.";
     }
-    it->name = tt_safe_decode(name.ptr, (int64_t)name.len, mode);
+    it->name = tt_safe_decode(name.ptr, (int64_t)name.len);
     it->is_file = tt_option(disposition->ptr, disposition->len, "filename", &filename);
-    if (it->is_file) it->filename = tt_safe_decode(filename.ptr, (int64_t)filename.len, mode);
+    if (it->is_file) it->filename = tt_safe_decode(filename.ptr, (int64_t)filename.len);
     tt_free(name.ptr);
     tt_free(filename.ptr);
     for (int64_t k = 0; k < it->header_count; k++) {
@@ -295,7 +295,7 @@ static const char *tt_part(tt_form_read *r) {
     tt_form_item it = tt_item_new();
     tt_str disposition = {.len = -1};
     const char *error = tt_part_headers(r, &it, &disposition);
-    if (!error) error = tt_part_identity(&it, &disposition, r->mode);
+    if (!error) error = tt_part_identity(&it, &disposition);
     if (!error) error = tt_part_count(f, &it);
     if (!error) {
         const char *data = r->p + r->at;
@@ -304,16 +304,16 @@ static const char *tt_part(tt_form_read *r) {
         else if (r->kind == TT_DELIM_BAD) error = tt_invalid_multipart;
         else if (r->kind == TT_DELIM_CUT) error = tt_incomplete;
         else if (it.is_file) it.data = tt_bytes_new(data, size);
-        else it.text = tt_safe_decode(data, size, r->mode);
+        else it.text = tt_safe_decode(data, size);
     }
     if (error) tt_item_drop(&it);
     else tt_form_push(f, &it);
     return error;
 }
 
-static const char *tt_multipart(tt_form *f, tt_str *body, tt_str *boundary, int mode) {
+static const char *tt_multipart(tt_form *f, tt_str *body, tt_str *boundary) {
     if (boundary->len > TT_BOUNDARY) return tt_invalid_multipart;
-    tt_form_read r = {.form = f, .p = body->ptr, .n = body->len, .mode = mode};
+    tt_form_read r = {.form = f, .p = body->ptr, .n = body->len};
     const char *error = NULL;
     tt_text_put(&r.delim, "\r\n--", 4);
     tt_text_put(&r.delim, boundary->ptr, (size_t)boundary->len);
@@ -354,17 +354,13 @@ static bool tt_media_is(tt_str *header, const char *media) {
 static const char *tt_form_parse(tt_form *f, tt_str *content_type, tt_str *body) {
     if (tt_media_is(content_type, "application/x-www-form-urlencoded")) return tt_urlencoded(f, body);
     if (!tt_media_is(content_type, "multipart/form-data")) return NULL;
-    tt_text boundary = {0}, charset = {0};
+    tt_text boundary = {0};
     const char *error = "Missing boundary in multipart.";
     if (tt_option(content_type->ptr, content_type->len, "boundary", &boundary) && boundary.len > 0) {
-        bool named = tt_option(content_type->ptr, content_type->len, "charset", &charset);
-        tt_str label = tt_str_view(charset.ptr, (int64_t)charset.len), boundary_str = tt_str_view(boundary.ptr, (int64_t)boundary.len);
-        bool utf8 = !named || tt_media_is(&label, "utf-8") || tt_media_is(&label, "utf8");
-        int mode = utf8 ? 0 : tt_media_is(&label, "ascii") || tt_media_is(&label, "us-ascii") ? 1 : 2;
-        error = tt_multipart(f, body, &boundary_str, mode);
+        tt_str boundary_str = tt_str_view(boundary.ptr, (int64_t)boundary.len);
+        error = tt_multipart(f, body, &boundary_str);
     }
     tt_free(boundary.ptr);
-    tt_free(charset.ptr);
     return error;
 }
 
