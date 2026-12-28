@@ -208,7 +208,7 @@ def exchange_places(b: BodyBuilder, places: list[Place], s: ast.Assign | ast.Ann
     t, call, apart = b.prog.types[targets[0]], b.next_call(), places[0].local != places[1].local
     given = zip(places, reversed(value.elts), strict=True)
     named = {place.local: at for place, at in given if apart and names_owner(b, place)}
-    places = [within_reach(b, place) for place in places]
+    places = [within_reach(b, place) for place in reversed(places)][::-1]
     taken = {local: set_aside(b, local, SWAP_LOCAL, at) for local, at in named.items()}
     held = [Place(taken[place.local]) if place.local in taken else place for place in places]
     args = [b.ref_to(place, t, RefKind.MUT, call, span_of(e)) for place, e in zip(held, targets, strict=True)]
@@ -222,8 +222,10 @@ def exchange_places(b: BodyBuilder, places: list[Place], s: ast.Assign | ast.Ann
 def swap(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     (left, right), value = tuple_targets(s)
     assert isinstance(value, ast.Tuple)
-    places = [place_of(b, left), place_of(b, right)]
-    first, second = places
+    second = place_of(b, right)
+    within_reach(b, second)
+    first = place_of(b, left)
+    places = [first, second]
     if (
         isinstance(left, ast.Subscript)
         and isinstance(right, ast.Subscript)
@@ -233,7 +235,7 @@ def swap(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
         call, i, j = b.next_call(), first.projection[-1], second.projection[-1]
         assert isinstance(i, Index) and isinstance(j, Index)
         whole = first.outer
-        for index in (k for k in (i, j) if k.checked):
+        for index in (k for k in (j, i) if k.checked):
             check_bounds(b, whole, index)
         items = b.ref_to(whole, ListT(b.prog.types[left]), RefKind.MUT, call, span_of(left))
         args = [items, Copy(Place(i.local)), Copy(Place(j.local))]
@@ -248,9 +250,9 @@ def swap(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
 def take(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     (name, place), value = tuple_targets(s)
     assert isinstance(value, ast.Tuple)
-    given = value_of(b, value.elts[1])
     if any(isinstance(part, ast.Subscript) for part in access_path(place)):
         within_reach(b, place_of(b, place))
+    given = value_of(b, value.elts[1])
     store(b, name, given, type_of(b, value.elts[1]))
     swap(b, s)
 

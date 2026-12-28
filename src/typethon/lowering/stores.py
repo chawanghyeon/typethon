@@ -9,7 +9,7 @@ from typethon.syntax.calls import is_method
 from typethon.syntax.expressions import access_path
 from typethon.syntax.names import names_of
 from typethon.syntax.statements import Stored, stores_part
-from typethon.syntax.walk import copied
+from typethon.syntax.walk import copied, walk
 
 BODIES = ("body", "orelse", "finalbody")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -90,7 +90,8 @@ class Stores:
     def keys_first(self, s: ast.stmt, name: ast.Name) -> list[ast.stmt]:
         made: list[ast.stmt] = []
         for part in subscripts_of(stored_into(s)):
-            used = isinstance(s, ast.Assign) and bool(names_of([part.slice], name.id))
+            given = any(isinstance(n, ast.NamedExpr) for n in walk(part.slice))
+            used = isinstance(s, ast.Assign) and not given and bool(names_of([part.slice], name.id))
             movable = self.reads.settled(part.slice) or self.reads.settled(part.value)
             if not isinstance(part.slice, ast.Slice) and movable and used:
                 key = f"{KEY_LOCAL}{self.fresh()}"
