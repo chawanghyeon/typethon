@@ -118,6 +118,25 @@ class $name($base):
 """
 
 RESPONSE_CLASS = r"""
+def ttw__requests_json_text(content: bytes) -> str:
+    start = content[:4]
+    if start.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return content.decode("utf-16")
+    empty = [byte == 0 for byte in start]
+    if empty == [True, False, True, False]:
+        return content.decode("utf-16-be")
+    if empty == [False, True, False, True]:
+        return content.decode("utf-16-le")
+    return content.removeprefix(b"\xef\xbb\xbf").decode()
+
+
+def ttw__requests_read_json(content: bytes, text: str) -> Any:
+    try:
+        return ttw__json_loads(ttw__requests_json_text(content))
+    except UnicodeDecodeError:
+        return ttw__json_loads(text)
+
+
 class RequestsResponse:
     def __init__(
         self,
@@ -155,7 +174,7 @@ class RequestsResponse:
 
     @property
     def ok(self) -> bool:
-        return self.status_code < 400
+        return self.status_code < 400 or self.status_code >= 600
 
     @property
     def is_redirect(self) -> bool:
@@ -175,6 +194,8 @@ class RequestsResponse:
 
     def json(self) -> Any:
         try:
+            if self.encoding is None and len(self.content) > 3:
+                return ttw__requests_read_json(self.content, self.text)
             return ttw__json_loads(self.text)
         except ValueError as e:
             raise RequestsJSONDecodeError(str(e))
@@ -332,12 +353,12 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
     if raw.error == 8:
         raise RequestsTooManyRedirects(raw.text, ttw__requests_made(raw))
     if raw.error == 9 and raw.text.startswith("Request URL is missing") and ":" not in url:
-        raise RequestsMissingSchema(f"Invalid URL '{url}': No scheme supplied. Perhaps you meant https://{url}?")
+        raise RequestsMissingSchema(f"Invalid URL {url!r}: No scheme supplied. Perhaps you meant https://{url}?")
     if raw.error == 9:
         raise RequestsInvalidSchema(f"No connection adapters were found for '{url}'")
     if raw.error == 10:
         problem = "No host supplied" if raw.text == "No host given in the URL" else raw.text
-        raise RequestsInvalidURL(f"Invalid URL '{url}': {problem}")
+        raise RequestsInvalidURL(f"Invalid URL {url!r}: {problem}")
     if raw.error == 11:
         raise RequestsContentDecodingError(raw.text)
     if raw.error == 13:
@@ -372,10 +393,18 @@ def ttw__requests_response(raw: HttpRaw, url: str, waits: tuple[float, float]) -
     return ttw__requests_made(raw)
 
 
+def ttw__requests_spread(value: Any) -> list[str]:
+    if isinstance(value, dict):
+        return [key for key in value]
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    return [str(value)]
+
+
 def ttw__requests_values(name: str, value: Any) -> list[tuple[str, str]]:
     if isinstance(value, list):
-        return [(name, str(item)) for item in value if item is not None]
-    return [] if value is None else [(name, str(value))]
+        return [(name, text) for item in value if item is not None for text in ttw__requests_spread(item)]
+    return [] if value is None else [(name, text) for text in ttw__requests_spread(value)]
 
 
 def ttw__requests_pairs(given: Any | None) -> list[tuple[str, str]]:
@@ -461,15 +490,69 @@ def ttw__requests_body(
     return RequestsBody(ttw__json_dumps(json, -1, True, False).encode(), "application/json")
 
 
+def ttw__requests_ipv4(text: str) -> int:
+    parts = text.split(".")
+    if len(parts) != 4 or not all(p.isascii() and p.isdigit() and len(p) < 4 and int(p) < 256 for p in parts):
+        return -1
+    return ((int(parts[0]) * 256 + int(parts[1])) * 256 + int(parts[2])) * 256 + int(parts[3])
+
+
+def ttw__requests_in_network(address: int, network: str) -> bool:
+    base, slash, size = network.partition("/")
+    start = ttw__requests_ipv4(base)
+    if slash == "" or start < 0 or not (size.isascii() and size.isdigit() and len(size) < 3 and 0 < int(size) < 33):
+        return False
+    rest = 32 - int(size)
+    return address >> rest == start >> rest
+
+
+def ttw__requests_bypassed(url: str, skipped: str) -> bool:
+    place = url.partition("://")[2].partition("/")[0].partition("?")[0].partition("#")[0].rpartition("@")[2].lower()
+    host, address = ttw__http_host(url), ttw__requests_ipv4(ttw__http_host(url))
+    if skipped.strip() == "*":
+        return True
+    for part in skipped.split(","):
+        name = part.strip().lower().lstrip(".")
+        if name != "" and (host == name or place == name):
+            return True
+        if name != "" and (host.endswith("." + name) or place.endswith("." + name)):
+            return True
+        if address >= 0 and ttw__requests_in_network(address, name):
+            return True
+    return False
+
+
+def ttw__requests_from_environment(url: str, skipped: str | None) -> dict[str, str]:
+    found: dict[str, str] = {}
+    if ttw__requests_bypassed(url, ttw__http_env("no_proxy") if skipped is None else skipped):
+        return found
+    for scheme in ("http", "https", "all"):
+        proxy = ttw__http_env(scheme + "_proxy")
+        if proxy != "":
+            found[scheme] = proxy
+    return found
+
+
+def ttw__requests_proxies(
+    held: dict[str, str], given: dict[str, str] | None, url: str, trusted: bool
+) -> dict[str, str]:
+    merged = held.copy()
+    if trusted:
+        merged.update(ttw__requests_from_environment(url, None if given is None else given.get("no_proxy")))
+    if given is not None:
+        merged.update(given)
+    return merged
+
+
 def ttw__requests_through(client: int, url: str, proxies: dict[str, str], trusted: bool) -> None:
     host = ttw__http_host(url)
+    known = ttw__requests_from_environment(url, proxies.get("no_proxy")) if trusted else {}
     for scheme in ("http", "https"):
-        given = ""
-        for key in (f"{scheme}://{host}", scheme, f"all://{host}", "all"):
-            if given == "":
-                given = proxies.get(key, "")
-        if given == "" and trusted:
-            given = ttw__http_env_proxy(scheme, host)
+        chosen = proxies.copy()
+        if scheme not in chosen and (scheme in known or "all" in known):
+            chosen[scheme] = known.get(scheme, known.get("all", ""))
+        keys = [key for key in (f"{scheme}://{host}", scheme, f"all://{host}", "all") if key in chosen]
+        given = chosen[keys[0]] if len(keys) > 0 else ""
         if given.startswith("socks"):
             raise RequestsInvalidSchema("Missing dependencies for SOCKS support.")
         problem = ttw__http_through(client, scheme, given)
@@ -618,9 +701,7 @@ class RequestsSession:
         ttw__requests_check(method_name, merged, jar)
         asked = ttw__requests_all_params(ttw__native_net_noted(self.ttw__handle, 2), params)
         target = ttw__http_target(ttw__requests_quoted(url), asked)
-        through = dict(self.proxies.items())
-        if proxies is not None:
-            through.update(proxies)
+        through = ttw__requests_proxies(dict(self.proxies.items()), proxies, target, self.trust_env)
         place = ttw__requests_trusted() if self.trust_env and (verify is None or verify) else ""
         if place != "" and target.lower().startswith("https") and not os.path.exists(place):
             raise OSError(f"Could not find a suitable TLS CA certificate bundle, invalid path: {place}")

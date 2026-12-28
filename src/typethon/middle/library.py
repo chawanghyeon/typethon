@@ -267,6 +267,7 @@ class Errors:
     after: str = ""
     attributes: Mapping[str, str] = field(default_factory=dict)
     homes: Mapping[str, str] = field(default_factory=dict)
+    read_like: Mapping[str, str] = field(default_factory=dict)
 
 
 def internal_name(module: str, name: str) -> str:
@@ -641,7 +642,9 @@ class Libraries:
     @cached_property
     def error_attributes(self) -> Mapping[tuple[str, str], str]:
         given = [library.errors for library in self.known if library.errors is not None]
-        return {(name, key): reader for e in given for name in e.bases for key, reader in e.attributes.items()}
+        read = {(name, key): reader for e in given for name in e.bases for key, reader in e.attributes.items()}
+        alike = [(name, other) for e in given for name, other in e.read_like.items()]
+        return read | {(name, key): reader for name, like in alike for (of, key), reader in read.items() if of == like}
 
     @cached_property
     def headers(self) -> Mapping[str, Header]:

@@ -6,11 +6,11 @@ from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_MAKER, KEPT, PREPARED, REQUESTS_MAKER, STATE
 from typethon.libraries.http.logins import LOGIN_CALLS
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
-from typethon.libraries.json.forms import ANY
+from typethon.libraries.json.forms import ANY, DECODE_ERROR
 from typethon.libraries.json.support import WRITE
 from typethon.libraries.socket.library import TLS
 from typethon.libraries.ssl.library import SSL_CONTEXT
-from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, sibling_name
+from typethon.middle.library import Errors, Expansion, Header, Library, Phase, Picked, Stage, Variant, sibling_name
 from typethon.middle.special import SETTER
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, OUTSIDE, STR, ClassRules, ClassT, OptT, TupleT
 
@@ -68,12 +68,21 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
         expansion.called |= KEPT if expansion.executable else {*KEPT, *(f"{name}.{OUTSIDE}" for name in MADE)}
 
 
+SESSION_HEADER_CLASSES = (sessions_prelude.SESSION_HEADERS, sessions_prelude.HTTPX_HEADERS)
+JSON_ERROR = {requests_prelude.ERROR_NAMES[DECODE_ERROR]: DECODE_ERROR}
 LIBRARY = Library(
     "http_client",
     NATIVES,
     derived=LOGIN_CALLS,
     variants={
         **{f"{name}.get": (Variant(f"{name}.$get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
+        **{
+            f"{name}.pop": (
+                Variant(f"{name}.$pop_or", 1, "default"),
+                Variant(f"{name}.$pop_given", 1, "default", Picked.GIVEN),
+            )
+            for name in SESSION_HEADER_CLASSES
+        },
         **raw_bodies(),
         **uploads.VARIANTS,
         f"{requests_prelude.SESSION}.{SETTER}auth": (
@@ -88,6 +97,7 @@ LIBRARY = Library(
             Variant(f"{httpx_prelude.VERIFY}_context", 0, "verify", Picked.TYPE, (ClassT(SSL_CONTEXT),)),
         ),
     },
+    errors=Errors({}, read_like=JSON_ERROR),
     otherwise=uploads.OTHERWISE,
     made_by=made_by(),
     headers=(

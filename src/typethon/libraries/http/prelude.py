@@ -305,7 +305,8 @@ def ttw__http_target(url: str, query: str) -> str:
 
 def ttw__http_host(url: str) -> str:
     place = url.partition("://")[2].partition("/")[0].partition("?")[0]
-    return place.rpartition("@")[2].partition(":")[0].lower()
+    named = place.rpartition("@")[2].lower()
+    return named[1:].partition("]")[0] if named.startswith("[") else named.partition(":")[0]
 
 
 def ttw__http_env(name: str) -> str:

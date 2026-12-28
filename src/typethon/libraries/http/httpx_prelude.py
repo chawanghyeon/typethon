@@ -399,6 +399,17 @@ def ttw__httpx_waits(given: int | float | HttpxTimeout | None, default: tuple[fl
     return default if limit == -1e308 else (ttw__http_limit(limit), ttw__http_limit(limit))
 
 
+def ttw__httpx_base(url: str) -> str:
+    scheme, mark, rest = url.partition("://")
+    if mark == "":
+        return url
+    place, slash, path = rest.partition("/")
+    usual = {"http": ":80", "https": ":443"}.get(scheme.lower(), ":")
+    user, at, host = place.rpartition("@")
+    base = scheme.lower() + mark + user + at + host.lower().removesuffix(usual) + slash + path.replace(" ", "%20")
+    return base if slash == "" or base.endswith("/") else base + "/"
+
+
 def ttw__httpx_shown(pairs: list[tuple[str, str]]) -> str:
     shown: list[tuple[str, str]] = []
     for name, value in pairs:
@@ -489,7 +500,7 @@ class $cls:
         ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
         ttw__native_net_note(self.ttw__handle, 2, "" if params is None else params.ttw__text)
         self.ttw__signer: HttpxDigestAuth | None = auth
-        self.base_url: str = base_url
+        self.base_url: str = ttw__httpx_base(base_url)
         self.ttw__proxy: str = proxy or ""
         self.ttw__trusted: bool = trust_env
         self.ttw__waits: tuple[float, float] = ttw__httpx_waits(timeout, (5.0, 5.0))

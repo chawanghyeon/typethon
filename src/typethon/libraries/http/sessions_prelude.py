@@ -188,12 +188,16 @@ $update
             self[key] = default
         return self[key]
 
-    def pop(self, key: str, default: str | None = None) -> str | None:
-        found = self.get(key)
-        if found is None:
-            return default
+    def pop(self, key: str) -> str:
+        found = self[key]
         del self[key]
         return found
+
+    def ttw__pop_given(self, key: str, default: str | None) -> str | None:
+        return self.pop(key) if key in self else default
+
+    def ttw__pop_or(self, key: str, default: str) -> str:
+        return self.pop(key) if key in self else default
 
     def clear(self) -> None:
         ttw__native_net_note(self.ttw__handle, self.ttw__slot, "")
