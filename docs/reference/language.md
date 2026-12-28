@@ -1249,7 +1249,8 @@ if __name__ == "__main__":
 ### Tokens and passwords
 
 - `jwt` and `jose` sign with `HS256`, `HS384` and `HS512`. A literal algorithm of another kind is refused.
-- A key is a `str`. A payload is a `dict[str, Any]`, and `exp` is a `datetime` or an `int`.
+- A key is a `str`. A payload is a `dict[str, Any]`, and `exp`, `iat` and `nbf` are a `datetime` or an `int`. The payload keeps
+  the `datetime`, also after `jose.jwt.encode`, which writes the seconds into the dict it is given in CPython.
 - An option of `decode` that the library does not have is refused.
 - `CryptContext` takes `schemes=["bcrypt"]`. `PasswordHash` is made with `recommended()` or with a tuple of hashers.
 

@@ -1,11 +1,11 @@
 import ast
 
+from typethon.libraries.auth.claims import DERIVED, claim
 from typethon.libraries.auth.digest_tables import tables
 from typethon.libraries.auth.hashing import BASE64_ERROR, BLAKE, DIGEST, GZIP_LIVE, HASH_MODULES, expand_imports
 from typethon.libraries.auth.hashing import NATIVES as DIGESTS
 from typethon.libraries.auth.imports import SHOWN, SOURCES, lower_auth, provided
-from typethon.libraries.auth.jwt_prelude import JWT_TIME, JWT_WHOLE
-from typethon.libraries.auth.jwt_prelude import NATIVES as TOKENS
+from typethon.libraries.auth.jwt_prelude import CLAIM
 from typethon.libraries.auth.password_prelude import ARGON2_HEADER, BCRYPT_HEADER
 from typethon.libraries.auth.password_prelude import NATIVES as PASSWORDS
 from typethon.libraries.auth.password_tables import blake_table, blowfish_table
@@ -70,8 +70,8 @@ LIBRARIES = (
     ),
     Library(
         "jwt",
-        TOKENS,
-        headers=(Header(JWT_WHOLE), Header(JWT_TIME, needs=("time/datetime.h",))),
+        derived=DERIVED,
+        functions={CLAIM: claim},
         packages=("bcrypt", "jose", "jwt", "passlib.context", "pwdlib"),
     ),
 )

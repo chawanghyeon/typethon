@@ -1017,6 +1017,7 @@ containers = ["typethon.libraries.auth"]
 layers = [
     "library",
     "imports",
+    "claims",
     "hashing",
     "jwt_prelude",
     "password_prelude",

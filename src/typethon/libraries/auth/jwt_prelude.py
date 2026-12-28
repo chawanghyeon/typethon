@@ -1,13 +1,4 @@
-from typethon.middle.natives import Library, Native, Natives
-from typethon.middle.types import INT, Prim
-
-JWT_WHOLE, JWT_TIME = "crypto/jwt_whole.h", "crypto/jwt_time.h"
-NATIVES: Natives = {
-    "jwt_seconds": (
-        Native((INT,), INT, "tt_jwt_whole", (JWT_WHOLE,)),
-        Native((Prim("datetime"),), INT, "tt_jwt_utc_seconds", (JWT_TIME,)),
-    ),
-}
+from typethon.middle.natives import PREFIX, Library
 
 ALGORITHMS = ("HS256", "HS384", "HS512")
 PYJWT_EXCEPTIONS = (
@@ -45,8 +36,7 @@ OPTIONS = {
         "leeway",
     ),
 }
-TIME_CALL = "_jwt_time"
-TYPE_VARIABLE = 'typethon_J = TypeVar("typethon_J")'
+CLAIM = f"{PREFIX}jwt_claim"
 
 
 def same_names(names: tuple[str, ...]) -> dict[str, str]:
@@ -71,7 +61,6 @@ SHOWN = {
     "_jwt_decode": "jwt.decode",
     "_jose_encode": "jose.jwt.encode",
     "_jose_decode": "jose.jwt.decode",
-    "_jwt_time": "jwt.encode",
 }
 
 CORE = """
@@ -219,6 +208,38 @@ def ttw__jwt_header(algorithm: str, headers: JsonValue | None) -> str:
     if headers is None:
         return header
     return ttw__jwt_update(header, headers.ttw__text)
+
+
+def ttw__jwt_days(year: int, month: int, day: int) -> int:
+    since = year - 1 if month < 3 else year
+    leaps = since // 4 - since // 100 + since // 400
+    return 365 * since + leaps + (153 * ((month + 9) % 12) + 2) // 5 + day - 719469
+
+
+def ttw__jwt_offset(zone: str) -> int:
+    at = max(zone.find("+"), zone.find("-"))
+    if at < 0:
+        return 0
+    parts = zone[at + 1 :].split(":")
+    seconds = int(parts[0]) * 3600 + int(parts[1]) * 60
+    if len(parts) > 2:
+        seconds += int(parts[2][0:2])
+    return -seconds if zone[at] == "-" else seconds
+
+
+def ttw__jwt_seconds(moment: str) -> int:
+    days = ttw__jwt_days(int(moment[0:4]), int(moment[5:7]), int(moment[8:10]))
+    minutes = int(moment[11:13]) * 60 + int(moment[14:16])
+    return days * 86400 + minutes * 60 + int(moment[17:19]) - ttw__jwt_offset(moment[19:])
+
+
+def ttw__jwt_timed(payload: str) -> str:
+    timed = payload
+    for claim in ("exp", "iat", "nbf"):
+        value = ttw__jwt_get(payload, claim, "")
+        if value.startswith('@["datetime.datetime('):
+            timed = ttw__jwt_set(timed, claim, str(ttw__jwt_seconds(ttw__jwt_plain(value))))
+    return timed
 
 
 def ttw__jwt_signed(header: str, payload: str, secret: bytes, algorithm: str) -> str:
@@ -501,7 +522,7 @@ def _jwt_encode(
     if not ttw__jwt_supported(chosen):
         ttw__jwt_implemented(chosen, "signs with")
         raise NotImplementedError("Algorithm not supported")
-    return ttw__jwt_signed(header, payload.ttw__text, ttw__jwt_secret(key), chosen)
+    return ttw__jwt_signed(header, ttw__jwt_timed(payload.ttw__text), ttw__jwt_secret(key), chosen)
 
 
 def ttw__jwt_verify(
@@ -770,7 +791,8 @@ def _jose_encode(
         raise JWSError(f"Algorithm {algorithm} not supported.")
     if ttw__jose_refused(key):
         raise JWSError(ttw__jwt_refusal())
-    return ttw__jwt_signed(ttw__jwt_header(algorithm, headers), claims.ttw__text, key.encode("utf-8"), algorithm)
+    timed = ttw__jwt_timed(claims.ttw__text)
+    return ttw__jwt_signed(ttw__jwt_header(algorithm, headers), timed, key.encode("utf-8"), algorithm)
 
 
 def ttw__jose_verify(header: str, signing: str, given: bytes, key: str, algorithms: JsonValue) -> None:
@@ -948,14 +970,4 @@ def _jose_decode(
     return ttw__json_held(payload)
 """
 
-TIME = (
-    TYPE_VARIABLE
-    + """
-
-
-def _jwt_time(value: typethon_J) -> JsonValue:
-    return ttw__native_json_of(ttw__native_jwt_seconds(value))
-"""
-)
-
-SOURCES = {"jwt_core": CORE, "jwt": PYJWT, "jose": JOSE, "jwt_time": TIME}
+SOURCES = {"jwt_core": CORE, "jwt": PYJWT, "jose": JOSE}

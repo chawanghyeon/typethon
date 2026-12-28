@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, help_only, span_of
 from typethon.libraries.auth.hashing import ImportedNames, unsupported
-from typethon.libraries.auth.jwt_prelude import ALGORITHMS, OPTIONS, REQUIRE, TIME_CALL, TIME_KEYS
+from typethon.libraries.auth.jwt_prelude import ALGORITHMS, CLAIM, OPTIONS, REQUIRE, TIME_KEYS
 from typethon.libraries.auth.jwt_prelude import LIBRARIES as TOKENS
 from typethon.libraries.auth.jwt_prelude import SHOWN as TOKEN_NAMES
 from typethon.libraries.auth.jwt_prelude import SOURCES as TOKEN_SOURCES
@@ -15,7 +15,7 @@ from typethon.libraries.auth.password_prelude import SOURCES as PASSWORD_SOURCES
 from typethon.middle.natives import Library, built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import called_name, sole_argument
-from typethon.syntax.expressions import display_items, int_literal, string_literal
+from typethon.syntax.expressions import display_items, string_literal
 from typethon.syntax.imports import imports_by_name
 from typethon.syntax.made_names import MADE
 from typethon.syntax.new_nodes import called
@@ -32,7 +32,7 @@ ALGORITHM_KEYWORDS = ("algorithm", "algorithms")
 ALGORITHM_POSITION = 2
 OPTIONS_POSITION = 3
 POSITIONAL_LIMIT = 4
-TYPE_IMPORT = "from typing import TypeVar"
+WRITTEN_OUT = (ast.Constant, ast.JoinedStr, ast.Dict, ast.List, ast.Set, ast.Tuple)
 OWN_IMPORT = "from typethon import own"
 ADVICE = "typethon signs and verifies HS256, HS384 and HS512 only"
 HASHER_PARTS = {"Argon2Hasher": "argon", "BcryptHasher": "bcrypt"}
@@ -109,7 +109,6 @@ class Rewriter(ImportedNames):
         super().__init__(imports.names, imports.modules)
         self.constants = constants
         self.tokens = any(flavor in imports.needs for flavor in FLAVORS)
-        self.timed = False
 
     def module_of(self, node: ast.expr) -> str | None:
         if isinstance(node, ast.Name):
@@ -132,10 +131,8 @@ class Rewriter(ImportedNames):
         return super().visit_Name(node)
 
     def timed_value(self, key: ast.expr | None, value: ast.expr) -> ast.expr:
-        if not (self.tokens and key is not None and string_literal(key) in TIME_KEYS) or int_literal(value) is not None:
-            return value
-        self.timed = True
-        return called(TIME_CALL, [value], value)
+        timed = self.tokens and key is not None and string_literal(key) in TIME_KEYS
+        return called(CLAIM, [value], value) if timed and not isinstance(value, WRITTEN_OUT) else value
 
     def visit_Dict(self, node: ast.Dict) -> ast.AST:
         self.generic_visit(node)
@@ -260,14 +257,12 @@ def check_flavors(tree: ast.Module, errors: Diagnostics) -> None:
     errors.settle_after(known, tree)
 
 
-def wanted(imports: Imports, rewriter: Rewriter) -> list[str]:
-    needs = imports.needs | ({"jwt_time"} if rewriter.timed else set())
-    return [key for key in SOURCES if key in needs]
+def wanted(imports: Imports) -> list[str]:
+    return [key for key in SOURCES if key in imports.needs]
 
 
 def prelude(tree: ast.Module, keys: list[str], anchor: ast.stmt) -> list[ast.stmt]:
-    texts = [TYPE_IMPORT] if "jwt_time" in keys and not imports_by_name(tree, "TypeVar") else []
-    texts += [OWN_IMPORT] if "pwdlib" in keys and not imports_by_name(tree, "own") else []
+    texts = [OWN_IMPORT] if "pwdlib" in keys and not imports_by_name(tree, "own") else []
     return built("\n".join([*texts, *(SOURCES[key] for key in keys)]), anchor_of([anchor]))
 
 
@@ -281,7 +276,7 @@ def lower_auth(tree: ast.Module, errors: Diagnostics) -> bool:
         return False
     rewriter = Rewriter(imports, constants_of(tree))
     visit_items(tree, rewriter.visit, errors)
-    keys = wanted(imports, rewriter)
+    keys = wanted(imports)
     start = after_imports(tree.body)
     tree.body[start:start] = prelude(tree, keys, anchor)
     errors.shown.update(SHOWN)
