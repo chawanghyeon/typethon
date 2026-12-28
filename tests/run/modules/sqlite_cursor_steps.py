@@ -1,4 +1,5 @@
 import sqlite3
+import sys
 
 
 def changed_while_read(conn: sqlite3.Connection) -> None:
@@ -22,9 +23,10 @@ def returning(conn: sqlite3.Connection) -> None:
     print(first, cur.rowcount)
     rest: list[tuple[int]] = cur.fetchall()
     print(rest, cur.rowcount)
-    cur.executemany("INSERT INTO nums VALUES (?) RETURNING n", [(1,), (2,)])
-    thrown: list[tuple[int]] = cur.fetchall()
-    print(thrown)
+    if sys.version_info < (3, 12):
+        cur.executemany("INSERT INTO nums VALUES (?) RETURNING n", [(1,), (2,)])
+        thrown: list[tuple[int]] = cur.fetchall()
+        print(thrown)
 
 
 def rowcount_of_a_failure(conn: sqlite3.Connection) -> None:

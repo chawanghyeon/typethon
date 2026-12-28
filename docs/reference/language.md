@@ -1180,6 +1180,8 @@ if __name__ == "__main__":
 - A parameter is an `int`, `float`, `bool`, `str`, `bytes` or `None`, or an `Any` that holds one: `params: list[Any] = [name, 3]`.
   An `Any` that holds a list or a dict raises `sqlite3.ProgrammingError`, as in CPython.
 - `for row in cur` reads what is left, each row an `Any`.
+- `executemany` of an `INSERT ... RETURNING` stores every row, as CPython 3.11 does. CPython from 3.12 on raises
+  `sqlite3.InterfaceError` at the second one.
 - `conn.row_factory = sqlite3.Row` works, and a program that names `sqlite3.Row` reads every row as one: `fetchone()` gives
   `sqlite3.Row | None`, which is tested for `None` before `row["name"]`. `row["name"]` and `row[0]` are an `Any`. `keys()`,
   `len(row)`, a loop over a row, `dict(row)` and `isinstance(row, sqlite3.Row)` work. In such a program no row is a typed

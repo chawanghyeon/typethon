@@ -450,7 +450,7 @@ class Slow(uuid.UUID):
     @property
     def bytes(self):
         time.sleep(0.1)
-        return uuid.UUID(self.hex).bytes
+        return uuid.UUID(int=self.int).bytes
 
 
 def together(*calls):
