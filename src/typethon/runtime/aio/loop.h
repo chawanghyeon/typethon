@@ -107,7 +107,7 @@ static void tt_task_interrupt(tt_task *task) {
     if (task->gathering && tt_gather_cancel(task->gathering)) return;
     tt_task_interrupt_wait(task);
     task->cancelling = true;
-    if (task != tt_current) tt_task_wake(task);
+    if (task != tt_current && !task->gathering) tt_task_wake(task);
 }
 
 static int32_t tt_task_cancels(tt_task *task);
