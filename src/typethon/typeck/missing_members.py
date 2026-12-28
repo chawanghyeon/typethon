@@ -85,9 +85,15 @@ def field_lost(cx: FnCtxt, t: Type, name: str) -> bool:
     return bool(cx.errors.found) or unresolved(cx.funcs[f"{owner.name}.__init__"])
 
 
+def uncalled(e: ast.Attribute) -> Fix:
+    if isinstance(e.value, ast.Name):
+        return help_only(f"`{e.attr}` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`")
+    return help_only(f"`{e.attr}` is a method; call it, or keep `{source_text(e.value)}` in a variable first")
+
+
 def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
     if isinstance(e.ctx, ast.Load) and f"{owner}.{e.attr}" in cx.funcs:
-        return help_only(f"`{e.attr}` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`")
+        return uncalled(e)
     made = declared_abstract(cx, owner, e.attr, True) if isinstance(e.ctx, ast.Load) else None
     found = made or set_below(cx, owner, e.attr)
     if found is None and isinstance(e.ctx, ast.Load) and owner != JSONV.name:

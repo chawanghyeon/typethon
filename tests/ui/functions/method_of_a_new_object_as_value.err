@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `Tally` has no field `add`
+  --> method_of_a_new_object_as_value.py:13:35
+   |
+13 |     first: Callable[[int], int] = Tally(2).add
+   |                                   ^^^^^^^^^^^^
+   = help: `add` is a method; call it, or keep `Tally(2)` in a variable first
+
+1 error
