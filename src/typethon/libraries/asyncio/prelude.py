@@ -52,6 +52,8 @@ NAMES = (
     "AsyncioLock",
     "AsyncioEvent",
     "AsyncioSemaphore",
+    "AsyncioBoundedSemaphore",
+    "AsyncioBounded",
     "AsyncioCondition",
     "AsyncioQueue",
     "AsyncioTimeout",
@@ -179,6 +181,15 @@ class AsyncioSemaphore:
 
     async def __aexit__(self, kind: object, error: object, trace: object) -> None:
         self.release()
+
+
+class AsyncioBoundedSemaphore(AsyncioSemaphore):
+    def __init__(self, value: int = 1) -> None:
+        super().__init__(value, ttw__bounded=True)
+
+
+def AsyncioBounded(value: int = 1) -> AsyncioSemaphore:
+    return AsyncioSemaphore(value, ttw__bounded=True)
 
 
 class AsyncioCondition:
@@ -391,6 +402,8 @@ class AsyncioTaskGroup:
 """
 
 NEEDS = {
+    "AsyncioBoundedSemaphore": ("AsyncioSemaphore",),
+    "AsyncioBounded": ("AsyncioSemaphore",),
     "AsyncioCondition": ("AsyncioLock",),
     "AsyncioQueue": ("AsyncioT", "AsyncioEvent", "AsyncioQueueEmpty", "AsyncioQueueFull"),
 }
@@ -398,7 +411,7 @@ NEEDS = {
 
 def parts() -> dict[str, str]:
     chunks = [c.strip("\n") for c in SOURCE.split("\n\n\n") if c.strip()]
-    names = [re.match(r"class (\w+)|(\w+) =", c) for c in chunks]
+    names = [re.match(r"(?:class|def) (\w+)|(\w+) =", c) for c in chunks]
     return {m.group(1) or m.group(2): c for m, c in zip(names, chunks, strict=True) if m is not None}
 
 

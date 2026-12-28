@@ -11,15 +11,16 @@ from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_arg, sole_argument
-from typethon.syntax.expressions import bool_literal, is_none
+from typethon.syntax.expressions import bool_literal, is_none, named
 from typethon.syntax.import_forms import (
     module_named,
+    reads_member,
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.new_nodes import called, part_of
+from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.statements import after_imports
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, walk
 
 RENAMED = {
     "Lock": "AsyncioLock",
@@ -39,6 +40,8 @@ BUILTIN_ERRORS = ("CancelledError", "TimeoutError")
 PREPARED = "$prepared"
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
 FOREVER, CHECKED = "$forever", "$bounded"
+BOUNDED_BASE, BOUNDED_MAKER = "AsyncioBoundedSemaphore", "AsyncioBounded"
+TYPE_TESTS = ("isinstance", "issubclass", "cast", "TypeVar", "NewType")
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
 WIRED = {*CLASSES, LOOP, PROCESS}
 PLAIN = {name: made for name, made in RENAMED.items() if name != "BoundedSemaphore"}
@@ -58,10 +61,39 @@ def settles(e: ast.expr) -> TypeGuard[ast.Call]:
     return alone and reads_module(e.func.value, MODULE)
 
 
+def given_values(node: ast.AST) -> list[ast.expr]:
+    if isinstance(node, ast.Call) and not named(node.func, TYPE_TESTS):
+        return [*node.args, *(k.value for k in node.keywords)]
+    if isinstance(node, ast.arguments):
+        return [*node.defaults, *(value for value in node.kw_defaults if value is not None)]
+    if isinstance(node, ast.IfExp):
+        return [node.body, node.orelse]
+    if isinstance(node, ast.AnnAssign) and named(node.annotation, ("TypeAlias",)):
+        return []
+    return [node.value] if isinstance(node, ast.Return | ast.AnnAssign) and node.value is not None else []
+
+
 class Rewriter(StreamForms):
+    def __init__(self, tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
+        super().__init__(tree, errors, executable)
+        self.makers = {e for node in walk(tree) for e in given_values(node)} if self.active else set[ast.expr]()
+
+    def bounded(self, node: ast.expr, name: str) -> ast.expr:
+        self.used.add(name)
+        return loaded(name, node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        node.bases = [
+            self.bounded(b, BOUNDED_BASE) if reads_member(b, MODULE, "BoundedSemaphore") else b for b in node.bases
+        ]
+        self.generic_visit(node)
+        return node
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if not (reads_module(node.value, MODULE) and node.attr in RENAMED):
             return super().visit_Attribute(node)
+        if node.attr == "BoundedSemaphore" and node in self.makers:
+            return self.bounded(node, BOUNDED_MAKER)
         self.used.add(RENAMED[node.attr])
         if node.attr == "timeout":
             self.refuse(node, TIMEOUT, TIMEOUT_FIX)
@@ -109,9 +141,9 @@ class Rewriter(StreamForms):
 
     def asyncio_BoundedSemaphore(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         self.used.add(BOUNDED)
-        given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "value"), None)
-        value = given if given is not None else placed(ast.Constant(1), node)
-        return called(BOUNDED, [value], node, **{CHECKED: placed(ast.Constant(True), node)})
+        node.func = loaded(BOUNDED, f)
+        node.keywords.append(placed(ast.keyword(CHECKED, placed(ast.Constant(True), node)), node))
+        return node
 
 
 def sources(used: set[str]) -> str:
@@ -138,6 +170,7 @@ def collect_sync(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     if not rewriter.used:
         return False
     errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
+    errors.shown |= dict.fromkeys((BOUNDED_BASE, BOUNDED_MAKER), f"{MODULE}.BoundedSemaphore")
     errors.settle(tree)
     at = after_imports(tree.body)
     anchor = anchor_of(tree.body[at:] or tree.body)
