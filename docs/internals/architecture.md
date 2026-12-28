@@ -463,7 +463,8 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/gzip/library.py` | what `gzip` gives the compiler: what the running CPython writes into a header, the error it shares with `zlib`, and the definition `compress` without `mtime` calls | CPython `Lib/gzip.py` |
+| `libraries/gzip/library.py` | what `gzip` gives the compiler: what the running CPython writes into a header, what it shares with `zlib`, `struct` and `io`, and the definition `compress` without `mtime` calls | CPython `Lib/gzip.py` |
+| `libraries/gzip/forms.py` | which definition a `gzip.open` or a `GzipFile` calls, for text, bytes or a buffer, and the modes and options refused | CPython `Lib/gzip.py` |
 
 ### `libraries/heapq/`
 

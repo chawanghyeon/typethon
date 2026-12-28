@@ -151,6 +151,7 @@ if __name__ == "__main__":
 - `xml.etree.ElementTree`: `for item in root.findall("item")` may change `item`. After `part = root.find("part")` write
   `assert part is not None`. An element has one parent: `other.append(copy.deepcopy(item))`. No `iterparse` or `QName`.
 - `locale.setlocale` changes nothing typethon prints. `inspect` has `cleandoc` only.
+- `gzip.open(path, "rt")` and `gzip.GzipFile(fileobj=buffer)` read only, as UTF-8 for text. Write with `f.write(gzip.compress(data))`.
 - `tarfile`: plain and gzip archives, opened in a `with`. A `filter=` of `add` is
   `def f(info: own[tarfile.TarInfo]) -> tarfile.TarInfo | None`, and that of `extractall` is a text such as `"data"`.
 

@@ -1082,6 +1082,7 @@ exhaustive = true
 containers = ["typethon.libraries.gzip"]
 layers = [
     "library",
+    "forms",
     "definitions",
 ]
 

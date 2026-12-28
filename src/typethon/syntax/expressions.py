@@ -69,6 +69,13 @@ def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
 
+def plain_utf8(option: str, value: ast.expr) -> bool:
+    text = string_literal(value)
+    if option == "encoding":
+        return text is not None and text.lower() in ("utf-8", "utf8")
+    return option == "newline" and text in ("", "\n")
+
+
 def string_literal(e: ast.expr) -> str | None:
     return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
 

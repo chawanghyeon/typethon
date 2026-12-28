@@ -1,0 +1,29 @@
+error[invalid-arguments]: the mode of a gzip file is a text written out, so the type of what it reads is known
+ --> gzip_file_modes.py:6:26
+  |
+6 |     with gzip.open(path, mode) as f:
+  |                          ^^^^
+  = help: write `mode="rb"` to read bytes or `mode="rt"` to read text
+
+error[invalid-arguments]: a gzip file is only read, so it has no mode `wb`
+  --> gzip_file_modes.py:11:26
+   |
+11 |     with gzip.open(path, "wb") as f:
+   |                          ^^^^
+   = help: write `with open(path, "wb") as f:` and in it `f.write(gzip.compress(data))`
+
+error[invalid-arguments]: the text of a gzip file is read as UTF-8
+  --> gzip_file_modes.py:16:41
+   |
+16 |     with gzip.open(path, "rt", encoding="latin-1") as f:
+   |                                         ^^^^^^^^^
+   = help: read bytes with `mode="rb"` and call `.decode(...)` with the encoding on them
+
+error[invalid-arguments]: a gzip file is only read, so it has no mode `w`
+  --> gzip_file_modes.py:22:45
+   |
+22 |     with gzip.GzipFile(fileobj=buffer, mode="w") as f:
+   |                                             ^^^
+   = help: write `with open(path, "wb") as f:` and in it `f.write(gzip.compress(data))`
+
+4 errors

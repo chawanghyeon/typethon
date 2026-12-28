@@ -4,10 +4,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Library, defined_in, internal_name
 from typethon.middle.types import COPY_RAISES, ClassRules
-from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.expressions import is_none, plain_utf8, string_literal
 
 ORDER = ("mode", "buffering", "encoding", "newline")
-UTF8 = ("utf-8", "utf8")
 WRITTEN = help_only('write the mode out, as `mode="w+"`')
 
 
@@ -28,10 +27,7 @@ def check_mode(mode: ast.expr) -> str:
 
 
 def check_option(name: str, value: ast.expr) -> None:
-    text = string_literal(value)
-    if name == "encoding" and text is not None and text.lower() in UTF8:
-        return
-    if name == "newline" and text in ("", "\n"):
+    if plain_utf8(name, value):
         return
     said = {
         "encoding": "a temporary file is read and written as UTF-8",
