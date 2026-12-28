@@ -2,10 +2,11 @@ import ast
 
 from typethon.libraries.argparse.collect import Collected, Node
 from typethon.libraries.argparse.values import FuncRef, Function
+from typethon.syntax.annotation_parts import generic_name, present_members, subscripts
 from typethon.syntax.arguments import fixed_parameters
-from typethon.syntax.calls import called_on, method_call
-from typethon.syntax.declarations import functions_by_name
-from typethon.syntax.expressions import named, owner_read
+from typethon.syntax.calls import called_name, called_on, keyword_values, method_call
+from typethon.syntax.declarations import annotated_fields, classes_by_name, field_name, functions_by_name
+from typethon.syntax.expressions import leaves, named, owner_read
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import own_nodes, walk
@@ -20,6 +21,7 @@ class Flow:
     def __init__(self, tree: ast.Module, found: Collected) -> None:
         self.tree, self.found = tree, found
         self.named = {**found.functions, **functions_by_name(tree.body)}
+        self.classes = classes_by_name(tree.body)
         methods = [m for c in tree.body if isinstance(c, ast.ClassDef) for m in c.body if isinstance(m, Function)]
         self.methods = {m.name: m for m in methods if [o.name for o in methods].count(m.name) == 1}
         self.scopes: list[ast.Module | Function] = [n for n in walk(tree) if isinstance(n, Function)]
@@ -173,6 +175,52 @@ class Flow:
     def reads_command_line(self, function: ast.AST, name: str) -> bool:
         parses = [node for node in own_nodes(function) if isinstance(node, ast.Call) and named_first(node, name)]
         return any(self.root(node, function) == DROPPED for node in parses)
+
+    def asks(self, node: ast.AST, scope: ast.AST) -> list[tuple[ast.expr | None, ast.expr | None]]:
+        if isinstance(node, ast.AnnAssign):
+            return [(node.annotation, node.value)]
+        if isinstance(node, ast.Return) and isinstance(scope, Function):
+            return [(scope.returns, node.value)]
+        if not isinstance(node, ast.Call):
+            return []
+        made = self.classes.get(called_name(node) or "")
+        if made is None:
+            taken = [(fixed_parameters(f.args), i, value) for f, i, value in self.passes(node, scope)]
+            return [(params[i].annotation, value) for params, i, value in taken if i < len(params)]
+        types = types_taken(made)
+        given = [*zip(types, [] if made.bases else node.args, strict=False), *keyword_values(node).items()]
+        return [(types.get(name), value) for name, value in given]
+
+    def asked_literals(self) -> dict[tuple[int, str], list[set[object]]]:
+        found: dict[tuple[int, str], list[set[object]]] = {}
+        places = [(place, scope) for scope in self.scopes for n in own_nodes(scope) for place in self.asks(n, scope)]
+        for (annotation, value), scope in places:
+            held = literal_values(annotation)
+            for e in outcomes(value) if held and value is not None else []:
+                root = self.root(e.value, scope) if isinstance(e, ast.Attribute) else None
+                if isinstance(e, ast.Attribute) and root is not None:
+                    found.setdefault((root, e.attr), []).append(held)
+        return found
+
+
+def types_taken(cls: ast.ClassDef) -> dict[str, ast.expr | None]:
+    init = functions_by_name(cls.body).get("__init__")
+    if init is None:
+        return {field_name(f): f.annotation for f in annotated_fields(cls)}
+    return {p.arg: p.annotation for p in fixed_parameters(init.args)[1:]}
+
+
+def literal_values(annotation: ast.expr | None) -> set[object]:
+    members = present_members(annotation)
+    if any(generic_name(m) != "Literal" for m in members):
+        return set()
+    parts = [part for m in members if isinstance(m, ast.Subscript) for part in subscripts(m)]
+    return {part.value for part in parts if isinstance(part, ast.Constant)}
+
+
+def outcomes(e: ast.expr) -> list[ast.expr]:
+    parts = e.values if isinstance(e, ast.BoolOp) else leaves(e) if isinstance(e, ast.IfExp) else []
+    return [found for part in parts for found in outcomes(part)] or [e]
 
 
 def hand_parsers(tree: ast.Module, found: Collected) -> None:

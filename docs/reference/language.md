@@ -1048,6 +1048,10 @@ destination, and a field without a default that is not required is `T | None`.
   loop over names written out, over parsers or over `subparsers.choices`, and `parents=[shared]`. A function defined inside
   the one that builds the parser may add to it too. The words of an option are literals, constants of the module,
   `__doc__`, `textwrap.dedent(...)` and f-strings of them, and `choices=` may be `sorted(SET)` or `list(DICT)` of a constant.
+  A field of an option with `choices` is a `str`. It has the values of a `Literal[...]` as its type where the program needs that: where `args.style` is
+  passed to a parameter `style: Literal["none", "brace"]` of a function or class of the program, returned as one or given to a variable
+  annotated so, and all `choices` are among those values. This needs one option of that name, whose field nothing assigns. After
+  `style = args.style` alone, `style` is a `str`; write `style: Literal["none", "brace"] = args.style`.
   A table of commands works, as `for name, spec in COMMANDS.items():` with `if spec["hidden"]: continue` in the loop and
   `add_argument("--size", **OPTIONS)`: the loop and the `if` run when the program is compiled, so they read constants and
   the arguments a function is called with.

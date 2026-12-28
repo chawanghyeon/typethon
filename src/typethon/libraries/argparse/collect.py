@@ -97,6 +97,7 @@ class Collected:
     handed: set[tuple[int, str]] = field(default_factory=set)
     constants: dict[str, ast.expr] = field(default_factory=dict)
     converters: set[str] = field(default_factory=set)
+    asked: dict[tuple[int, str], list[set[object]]] = field(default_factory=dict)
 
     def made_by(self, call: ast.expr) -> Node | None:
         return self.calls.get(id(call)) or self.factories.get(called_name(call) or "")

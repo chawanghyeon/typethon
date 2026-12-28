@@ -24,7 +24,7 @@ from typethon.syntax.declarations import classes_by_name, definition_names
 from typethon.syntax.expressions import is_none, string_literal, visited
 from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
 from typethon.syntax.imports import imports_by_name, imports_whole
-from typethon.syntax.names import names_within, read_names
+from typethon.syntax.names import names_within, read_names, stored_attributes
 from typethon.syntax.new_nodes import called, is_present, loaded, module_import, name_import
 from typethon.syntax.scopes import Comprehension, bound_in, bound_names, own_parameters, parameter_names
 from typethon.syntax.statements import after_imports
@@ -657,6 +657,14 @@ def converters_in(tree: ast.Module) -> set[str]:
     return {e.id for e in given if isinstance(e, ast.Name)}
 
 
+def asked_literals(tree: ast.Module, found: Collected) -> dict[tuple[int, str], list[set[object]]]:
+    names = read_names(tree)
+    if "Literal" not in names or "setattr" in names:
+        return {}
+    stored = {n.attr for n in stored_attributes(tree)}
+    return {key: held for key, held in Flow(tree, found).asked_literals().items() if key[1] not in stored}
+
+
 def when_used(namespace: ast.ClassDef, anchor: ast.stmt) -> None:
     note = Note(span_of(anchor), "`argparse.Namespace` shows and compares every field", inherited=True)
     for method in namespace.body:
@@ -671,6 +679,7 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     converters = converters_in(tree)
     found = Collector(tree, errors).collect()
     found.converters = converters
+    found.asked = asked_literals(tree, found)
     for method in found.own.errors.values():
         receiver = own_parameters(method.args)[0].arg
         found.envs[id(method)] = {receiver: Node(OWN, receiver, ArgumentParser())}

@@ -147,7 +147,7 @@ def optional(ann: str) -> str:
 
 
 def given_name(ann: str) -> str:
-    return "_argp_given_" + re.sub(r"\W+", "_", ann)
+    return "_argp_given_" + re.sub(r"\W", lambda m: f"_{ord(m.group())}_", ann)
 
 
 def present_name(ann: str, name: str) -> str:
@@ -246,6 +246,7 @@ class Builder:
         self.wrappers: dict[tuple[str, int], str] = {}
         self.made: dict[int, str] = {}
         self.early: dict[tuple[int, int], str] = {}
+        self.picked: dict[int, tuple[str, list[str]]] = {}
         self.dispatch: dict[str, list[str]] = {}
         self.parents: dict[int, tuple[int, str, list[str]]] = {}
         self.known: dict[int, dict[str, Known]] = {}
@@ -526,6 +527,35 @@ class Builder:
         self.made[self.action_index[id(a)]] = ann
         return f"_argp_made_{self.action_index[id(a)]}(run)"
 
+    def fits_literal(self, a: argparse.Action, values: list[object]) -> bool:
+        parser = self.owner[self.action_index[id(a)]]
+        line = self.beside(parser)
+        alone = sum(b.dest == a.dest for p in line for b in p._actions) == 1
+        changed = any(a.dest in p._defaults for p in line)
+        started = a.default in values if a.default is not None else not (a.required and self.chains[parser])
+        asked = any(set(values) <= held for held in self.found.asked.get((self.root_of[parser], a.dest), []))
+        return asked and alone and not changed and started
+
+    def chosen(self, a: argparse.Action, spec: TypeSpec) -> tuple[str, str, str] | None:
+        n, idx = self.shape(a)
+        values = list(dict.fromkeys(a.choices or ()))
+        texts = all(isinstance(value, str) for value in values)
+        if n != -1 or spec.conv != CONV_STR or not values or not texts or not self.fits_literal(a, values):
+            return None
+        ann, absent = f"Literal{text_list(values)}", a.default is None and not a.required
+        self.picked[idx] = ann, [str(value) for value in values]
+        start = "None" if absent else repr(values[0] if a.default is None else a.default)
+        return self.optional(ann, absent), start, f"_argp_choice_{idx}(run.occ[{idx}][-1][0])"
+
+    def choice_source(self) -> list[str]:
+        lines: list[str] = []
+        for idx, (ann, values) in self.picked.items():
+            lines += ["", f"def _argp_choice_{idx}(text: str) -> {ann}:"]
+            for value in values[:-1]:
+                lines += [f"    if text == {value!r}:", f"        return {value!r}"]
+            lines += [f"    return {values[-1]!r}", ""]
+        return lines
+
     def store(self, a: argparse.Action, spec: TypeSpec) -> tuple[str, str, str]:
         n, idx = self.shape(a)
         last = f"run.occ[{idx}][-1]"
@@ -634,7 +664,7 @@ class Builder:
         if isinstance(a.default, FuncRef):
             raise self.refuse(a, "a function is not supported as the default of an argument")
         if kind == STORE:
-            return self.store(a, spec)
+            return self.chosen(a, spec) or self.store(a, spec)
         if kind == APPEND:
             return self.extend(a, spec) if isinstance(a, argparse._ExtendAction) else self.append(a, spec)
         if kind == CONST:
@@ -705,9 +735,11 @@ class Builder:
             a.default, a.required, a.nargs = kept
         return ann.removesuffix(" | None") if KINDS[type(a)] == CONST else ann, start, value
 
+    def beside(self, parser: int) -> list[argparse.ArgumentParser]:
+        return [p for p, root in zip(self.parsers, self.root_of, strict=True) if root == self.root_of[parser]]
+
     def chosen_by(self, parser: argparse.ArgumentParser) -> set[str]:
-        root = self.root_of[self.index[id(parser)]]
-        tree = [p for p, r in zip(self.parsers, self.root_of, strict=True) if r == root]
+        tree = self.beside(self.index[id(parser)])
         return {key for p in tree for key, value in p._defaults.items() if isinstance(value, FuncRef)}
 
     def defaults_of(self, p: int, dests: dict[str, Dest]) -> None:
@@ -866,7 +898,7 @@ class Builder:
         uses_prog = TOKEN in table + texts
         program = [*self.program_source(uses_prog), *note_source(self.found.notes), texts]
         library = EXPANDING + (LAYOUT if self.runs else UNLAID) + ERRORS + OPTIONS + VALUES + SCAN
-        converted = self.typed_source() + self.wrapper_source()
+        converted = self.typed_source() + self.wrapper_source() + self.choice_source()
         later = "\n".join(program + self.fail_source() + converted + self.strict_source(fields) + glue)
         kept = "".join(f"\n        self.made_{i}: list[{ann}] = []" for i, ann in self.made.items())
         source = TYPES.replace(MADE, kept) + table + library + "\n" + later

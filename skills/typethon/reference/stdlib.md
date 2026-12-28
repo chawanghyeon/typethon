@@ -190,7 +190,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
   loops over literals, tables of constants and `subparsers.choices`, an `if` over constants, a parser passed as
   `parser: argparse.ArgumentParser`, `getattr(args, name)` in a loop over names written out, `parents=`, `default=argparse.SUPPRESS` and `parse_known_args` work. Help texts
   and `prog=` may be worked out at run time. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
-  without a default is `T | None`. A subclass of `ArgumentParser` may define `error`. No `FileType`, `REMAINDER` or own action class.
+  without a default is `T | None`. One whose `choices` are values of a `Literal[...]` may be passed to a parameter annotated so. A subclass of `ArgumentParser` may define `error`. No `FileType`, `REMAINDER` or own action class.
 - `sys.argv` is read-only: `args = list(sys.argv)`.
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler
