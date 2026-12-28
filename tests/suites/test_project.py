@@ -80,6 +80,31 @@ def test_a_fix_in_another_file_is_written_to_that_file(tmp_path: Path, capsys: p
     assert capsys.readouterr().err == f"fixed 1 error in {tmp_path / 'util.py'}\n"
 
 
+API = "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get('/')\ndef root() -> int:\n    return 1\n"
+SERVES = 'import uvicorn\n\n\ndef serve() -> None:\n    uvicorn.run("shop.api:app", port=8000)\n'
+
+
+def test_an_app_that_a_text_names_is_imported(tmp_path: Path) -> None:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "api.py").write_text(API)
+    (tmp_path / "main.py").write_text(f"{SERVES}\n\nif __name__ == '__main__':\n    serve()\n")
+    assert main(["check", "--fix", "--unsafe-fixes", str(tmp_path / "main.py")]) == 0
+    fixed = (tmp_path / "main.py").read_text()
+    assert "from shop.api import app\n" in fixed
+    assert "    uvicorn.run(app, port=8000)\n" in fixed
+
+
+def test_an_app_that_a_text_names_in_its_own_file_is_read_by_its_name(tmp_path: Path) -> None:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "api.py").write_text(SERVES.replace("\n\n\ndef", f"\n{API}\n\ndef"))
+    calls = "from shop.api import serve\n\n\nif __name__ == '__main__':\n    serve()\n"
+    (tmp_path / "main.py").write_text(calls)
+    assert main(["check", "--fix", "--unsafe-fixes", str(tmp_path / "main.py")]) == 0
+    fixed = (tmp_path / "shop" / "api.py").read_text()
+    assert "    uvicorn.run(app, port=8000)\n" in fixed
+    assert "import app" not in fixed
+
+
 @pytest.mark.parametrize("mark", ["pyproject.toml", ".git"])
 @pytest.mark.parametrize("linked", [True, False])
 def test_a_file_of_another_project_is_not_fixed(

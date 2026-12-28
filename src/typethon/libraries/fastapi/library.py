@@ -2,7 +2,7 @@ import ast
 from collections.abc import Iterator
 from itertools import pairwise
 
-from typethon.diagnostics.errors import help_only
+from typethon.diagnostics.errors import Diagnostics, Fix, help_only
 from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
@@ -13,6 +13,7 @@ from typethon.libraries.fastapi.handlers import HANDLER
 from typethon.libraries.fastapi.main import LIFESPAN, entries, web_main
 from typethon.libraries.fastapi.names import SOLVED, V
 from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
+from typethon.libraries.fastapi.options import app_by_name
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
 from typethon.libraries.fastapi.security import CLASSES
@@ -41,6 +42,7 @@ from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules
 from typethon.syntax.imports import imports_in
 from typethon.syntax.made_names import made_name
+from typethon.syntax.walk import walk
 
 NAME, SERVED_BY = "fastapi", "uvicorn"
 NO_APP = "`uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`"
@@ -71,13 +73,19 @@ def is_app(tree: ast.Module) -> bool:
     return bool(made_apps(tree, unit_of(tree)))
 
 
+def app_import(tree: ast.Module, errors: Diagnostics) -> Fix:
+    imports = unit_of(tree).imports
+    runs = [n for n in walk(tree) if isinstance(n, ast.Call) and imports.qualified(n.func) == "uvicorn.run"]
+    return (app_by_name(runs[0], errors.top_at(runs[0])) if len(runs) == 1 else None) or APP_IMPORT
+
+
 def without_tests(tree: ast.Module, expansion: Expansion) -> None:
     errors = expansion.errors
     if is_app(tree) or misses_app(errors):
         drop_tests(tree)
     elif not errors.found:
         for found in [i for i in imports_in(tree) if i.module == SERVED_BY][:1]:
-            errors.unresolved(found.statement, NO_APP, APP_IMPORT)
+            errors.unresolved(found.statement, NO_APP, app_import(tree, errors))
             errors.settle(tree)
 
 

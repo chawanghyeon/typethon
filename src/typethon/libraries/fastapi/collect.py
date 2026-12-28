@@ -2,7 +2,7 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, restore
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, restore, span_of
 from typethon.libraries.fastapi.classify import Classifier, path_names_of, route_dependency
 from typethon.libraries.fastapi.frontend import Frontends
 from typethon.libraries.fastapi.generators import streaming_of
@@ -12,9 +12,11 @@ from typethon.libraries.fastapi.lifespan import lifespan_dependencies
 from typethon.libraries.fastapi.lower import lower_program
 from typethon.libraries.fastapi.names import CANONICAL, SHOWN
 from typethon.libraries.fastapi.options import (
+    APP_ADVICE,
     DOCS_OPTIONS,
     GUARD_ADVICE,
     SERVED_ONLY,
+    app_by_name,
     body_limit,
     docs_options,
     file_returns,
@@ -154,10 +156,6 @@ SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 IDLE = {"reload": (False,), "workers": (None, 1)}
 NO_RELOAD = "a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here"
 RELOAD_ADVICE = help_only("take `reload` out, and run `typethon serve FILE --reload` while you write the program")
-APP_ADVICE = help_only(
-    "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
-    'file defines it; a text such as `"main:app"` names it only while CPython runs'
-)
 APP_IN_FUNCTION = (
     "the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file"
 )
@@ -660,6 +658,10 @@ class Scanner(Frontends):
             self.serve_options(call)
         return True
 
+    def apps_beside(self, call: ast.Call) -> set[str]:
+        file = span_of(call).file
+        return {self.renames.get(name, name) for name, site in self.sites.items() if span_of(site).file == file}
+
     def serve_options(self, call: ast.Call) -> None:
         given = keywords(call)
         options = {k: v for k, v in given.items() if not (isinstance(v, ast.Constant) and v.value in IDLE.get(k, ()))}
@@ -668,9 +670,8 @@ class Scanner(Frontends):
         reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
         first = sole_argument(call, alone=False)
         if not isinstance(first, ast.Name) or first.id not in self.apps:
-            raise error_at(
-                call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program", APP_ADVICE
-            )
+            fix = app_by_name(call, self.errors.top_at(call), self.apps_beside(call)) or APP_ADVICE
+            raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program", fix)
         self.serving = first.id
         kinds = {"host": str, "port": int, "log_level": str, "access_log": bool}
         for key, value in options.items():

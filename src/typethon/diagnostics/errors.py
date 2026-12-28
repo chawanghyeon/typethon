@@ -295,7 +295,13 @@ class Diagnostics:
         return Diagnostic(d.code, self.said(d.message), placed_in(d.span, home), notes, fix)
 
     def text_at(self, node: ast.AST) -> str:
-        return top_of(self.tops, getattr(node, "file", None)).text
+        return self.top_at(node).text
+
+    def top_at(self, node: ast.AST) -> FileTop:
+        return top_of(self.tops, getattr(node, "file", None))
+
+    def written_nodes(self) -> list[ast.AST]:
+        return [n for top in self.tops.values() for n in ast.walk(ast.parse(top.text))]
 
     def entry(self) -> str:
         return Path(self.tops[-1].path or "main.py").stem

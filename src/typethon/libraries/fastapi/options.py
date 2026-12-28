@@ -1,14 +1,19 @@
 import ast
+import re
 from collections.abc import Collection
+from pathlib import Path
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, FileTop, Fix, error_at, help_only, replaced
 from typethon.libraries.fastapi.params import Literals, Unit, flag, length, text_option
 from typethon.libraries.fastapi.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
+from typethon.resolve.file_names import SCRIPT
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import called_name
-from typethon.syntax.expressions import is_none
+from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.imports import imports_in
+from typethon.syntax.scopes import bound_within
 from typethon.syntax.statements import called_statement, is_docstring
 from typethon.syntax.walk import copied, own_nodes
 
@@ -17,6 +22,12 @@ GUARD_ADVICE = help_only(
     "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
     "before it answers in the `lifespan` of the app, and give other commands a program of their own"
 )
+APP_ADVICE = help_only(
+    "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
+    'file defines it; a text such as `"main:app"` names it only while CPython runs'
+)
+NAMED_APP = re.compile(r"((?:[^\W\d]\w*\.)*[^\W\d]\w*):([^\W\d]\w*)")
+FOR_TEXTS = ("factory", "app_dir")
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
 DOCS_OPTIONS = (
     "swagger_ui_parameters",
@@ -132,3 +143,27 @@ def served_from(body: list[ast.stmt], unit: Unit, gone: Collection[str]) -> tupl
             return steps, through
         through.add(called.name)
         body = called.body
+
+
+def taken_in(text: str) -> set[str]:
+    tree = ast.parse(text)
+    bound = {name for names in bound_within(tree).values() for name in names}
+    return bound | {i.local for i in imports_in(tree)}
+
+
+def names_file(module: str, top: FileTop) -> bool:
+    stem = Path(top.path).stem
+    return module == top.module or (top.module == SCRIPT and stem in ("", module.rpartition(".")[2]))
+
+
+def app_by_name(call: ast.Call, top: FileTop, here: Collection[str] = ()) -> Fix | None:
+    first = sole_argument(call, alone=False)
+    found = None if first is None else NAMED_APP.fullmatch(string_literal(first) or "")
+    if first is None or found is None or any(k.arg in FOR_TEXTS for k in call.keywords):
+        return None
+    module, name = found.groups()
+    beside = names_file(module, top)
+    known = name in here if beside else name not in taken_in(top.text) or top.spelling(module, name) is not None
+    needs = () if beside else ((module, name),)
+    edit = Fix("give `uvicorn.run` the app itself", Applicability.UNSAFE, (replaced(first, name),), needs)
+    return edit if known else None

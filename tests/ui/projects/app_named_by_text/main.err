@@ -1,0 +1,8 @@
+error[unresolved-import]: `uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`
+ --> main.py:1:1
+  |
+1 | import uvicorn
+  | ^^^^^^^^^^^^^^
+  = help: give `uvicorn.run` the app itself (unsafe fix)
+
+1 error
