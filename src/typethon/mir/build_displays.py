@@ -15,7 +15,20 @@ from typethon.middle.program import (
     Steps,
     accumulator,
 )
-from typethon.middle.types import BOOL, FLOAT, INT, STR, EnumT, Kind, Mode, OptT, TupleT, immutable, is_copy
+from typethon.middle.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    STR,
+    ClosureT,
+    EnumT,
+    Kind,
+    Mode,
+    OptT,
+    TupleT,
+    immutable,
+    is_copy,
+)
 from typethon.mir.body import (
     Aggregate,
     Assign,
@@ -49,6 +62,7 @@ from typethon.mir.build_places import (
     type_of,
     value_of,
     value_place,
+    var_place,
     variable,
     viewing,
 )
@@ -316,3 +330,8 @@ def into_Dict(b: BodyBuilder, e: ast.Dict, dest: Place) -> None:
 
 def into_FunctionValue(b: BodyBuilder, e: FunctionValue, dest: Place) -> None:
     aggregate_of(b, e, e.captures, dest, e.func)
+    if not isinstance(b.prog.types[e], ClosureT):
+        return
+    for name, p in zip(e.captures, b.prog.funcs[e.func].params, strict=False):
+        if isinstance(name, ast.Name) and p.mode is Mode.READ and is_copy(p.type):
+            b.push(Keep(dest.local, var_place(b, name), span_of(name)))

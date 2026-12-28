@@ -21,6 +21,7 @@ from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     BoxFnT,
     ClassT,
+    ClosureT,
     CoroT,
     Fields,
     FnT,
@@ -323,8 +324,8 @@ class BorrowChecker:
                 self.operand(op, uninit, loans, stmt.span)
 
     def check_keep(self, stmt: Keep, uninit: Unset, loans: list[Loan]) -> None:
-        item = self.body.locals[stmt.place.local]
-        if item.ref is RefKind.MUT:
+        item, holder = self.body.locals[stmt.place.local], self.body.locals[stmt.holder]
+        if item.ref is RefKind.MUT and not isinstance(holder.ty, ClosureT):
             raise error_in(
                 stmt.span,
                 Code.BORROWED_MUTATION,

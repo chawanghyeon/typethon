@@ -237,6 +237,8 @@ if __name__ == "__main__":
 ### Closures and function values
 
 - A nested function that is only called may read and change the variables around it, with `nonlocal` as in Python.
+- While a call is lent a function that reads a variable, a number too, nothing else in that call changes the variable: not another
+  function, and not a later argument (`borrow-conflict`).
 - A `Callable[...]` parameter is lent, so it can be called. A function that stores, returns or captures it writes
   `own[Callable[...]]`. Python passes any callable to such a parameter of an extension module.
 - A function that is returned or stored owns the variables it uses. It may change one with `nonlocal` when it is made
