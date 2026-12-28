@@ -625,7 +625,8 @@ static tt_bytes tt_int_to_bytes(int64_t x, int64_t length, int64_t little, bool 
     }
     uint64_t rest = x < 0 ? ~(uint64_t)x : (uint64_t)x;
     int64_t bits = rest ? 64 - __builtin_clzll(rest) : 0;
-    if (length < 8 && bits + (is_signed && length > 0) > 8 * length) {
+    bool sign_bit = is_signed && (length > 0 || (x < 0 && TT_PYTHON >= 313));
+    if (length < 8 && bits + sign_bit > 8 * length) {
         tt_raise(TT_OVERFLOW_ERROR, "int too big to convert", line);
         return tt_no_str();
     }
