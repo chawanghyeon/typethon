@@ -204,7 +204,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     prog.renames, prog.bundle = joined.renames, joined.bundle
     given_names = {name: text for name, text in errors.shown.items() if "." in text} | errors.sources
     given_names |= {name: f"{module}.{name}" for name, module in LIBRARIES.error_homes.items()}
-    known = {*prog.exceptions, *prog.exceptions.values()}
+    known = {*prog.exceptions, *(base for name in prog.exceptions for base in prog.exceptions.bases_of(name))}
     prog.sources = {name: text for name, text in given_names.items() if name in known}
     LIBRARIES.finish(prog, given)
     return prog

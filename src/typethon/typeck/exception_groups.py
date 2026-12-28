@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.exceptions import ancestors
+from typethon.middle.exceptions import ancestors, may_be_both
 from typethon.middle.program import DerivedFn, Rewrite
 from typethon.middle.types import (
     BASE_GROUP,
@@ -69,7 +69,7 @@ def caught_as(cx: FnCtxt, value: ast.expr) -> tuple[str, ...]:
 
 def never_one_of(cx: FnCtxt, value: ast.expr, owners: tuple[str, ...]) -> bool:
     pairs = [(owner, name) for owner in owners for name in caught_as(cx, value)]
-    related = [n in ancestors(o, cx.exceptions) or o in ancestors(n, cx.exceptions) for o, n in pairs]
+    related = [may_be_both(owner, name, cx.exceptions) for owner, name in pairs]
     return bool(pairs) and not any(related)
 
 

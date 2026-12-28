@@ -27,16 +27,25 @@ def adopted(prog: Program) -> str:
     return f"static const bool tt_py_from_library[] = {{{flags}false}};"
 
 
+def base_types(prog: Program, name: str) -> tuple[str, str]:
+    order, bases = list(prog.exceptions), prog.exceptions.bases_of(name)
+    types = [
+        f"tt_py_exceptions[{order.index(b)}]" if b in prog.exceptions else f"tt_py_error_type({error_code(b)}, true)"
+        for b in bases
+    ]
+    if len(types) == 1:
+        return "tt_py_add_exception", types[0]
+    return "tt_py_add_derived", f"PyTuple_Pack({len(types)}, {', '.join(types)})"
+
+
 def exception_types(prog: Program, crossing: Crossing, shelf: Shelf) -> str:
-    bases = prog.exceptions
-    order = list(bases)
     parts: list[str] = []
-    for k, (e, b) in enumerate(bases.items()):
+    for k, e in enumerate(prog.exceptions):
         place, source = f"tt_py_exceptions[{k}]", made_outside(prog, e)
-        base = f"tt_py_exceptions[{order.index(b)}]" if b in bases else f"tt_py_error_type({error_code(b)}, true)"
+        maker, base = base_types(prog, e)
         doc = doc_text(prog.docs.get(e))
         shown = f'{shelf.at(e)}, "{shelf.home(e)}.{e}", {doc}, {base}, {int(shelf.shows(e))}'
-        made = f"!({place} = tt_py_add_exception({shown}))"
+        made = f"!({place} = {maker}({shown}))"
         made += extended(crossing.thrown, e, place)
         found = f'!({place} = tt_py_attribute("{source[0]}", "{source[1]}", true)) && ' if source else ""
         parts.append(f" || ({found}({made}))")

@@ -60,10 +60,19 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
 }
 
 
+ONE_BASE: Mapping[str, tuple[str, ...]] = {}
+
+
 class Exceptions(dict[str, str]):
-    def __init__(self, own: Mapping[str, str], known: Mapping[str, tuple[str, ...]] = EXCEPTIONS) -> None:
+    def __init__(
+        self,
+        own: Mapping[str, str],
+        known: Mapping[str, tuple[str, ...]] = EXCEPTIONS,
+        beside: Mapping[str, tuple[str, ...]] = ONE_BASE,
+    ) -> None:
         super().__init__(own)
         self.known = known
+        self.beside = beside
 
     def every(self) -> list[str]:
         return [*self.known, *self]
@@ -72,7 +81,7 @@ class Exceptions(dict[str, str]):
         return name in self or name in self.known
 
     def bases_of(self, name: str) -> tuple[str, ...]:
-        return (self[name],) if name in self else self.known.get(name, ())
+        return (self[name], *self.beside.get(name, ())) if name in self else self.known.get(name, ())
 
 
 def ancestors(name: str, exceptions: Exceptions) -> list[str]:
@@ -80,4 +89,9 @@ def ancestors(name: str, exceptions: Exceptions) -> list[str]:
     while bases := exceptions.bases_of(line[-1]):
         line.append(bases[0])
         beside += bases[1:]
-    return line + beside
+    further = [above for base in beside for above in ancestors(base, exceptions)]
+    return list(dict.fromkeys(line + further))
+
+
+def may_be_both(first: str, second: str, exceptions: Exceptions) -> bool:
+    return any({first, second} <= set(ancestors(name, exceptions)) for name in exceptions.every())

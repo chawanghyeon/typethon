@@ -357,6 +357,8 @@ if __name__ == "__main__":
   and raised again.
 - `except ParseError as e` reads the fields of the program's own exception class. Of a variable of type `Exception`,
   `isinstance(e, ParseError)` tests the class, and the fields can be read where the test is true.
+- An exception class may extend several exceptions, `class Missing(ShopError, KeyError)`, and `except` of either catches it.
+  Only the first of them may have fields or methods of its own.
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.

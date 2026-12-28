@@ -117,26 +117,25 @@ def exception_body(thrown: ThrownClass) -> list[str]:
 def shown_exceptions(prog: Program) -> list[str]:
     wanted = set(exported_names(prog, list(prog.exceptions)))
     for name in reversed(prog.exceptions):
-        base = prog.exceptions[name]
-        if name in wanted and base in prog.exceptions and made_outside(prog, base) is None:
-            wanted.add(base)
+        bases = prog.exceptions.bases_of(name) if name in wanted else ()
+        wanted |= {base for base in bases if base in prog.exceptions and made_outside(prog, base) is None}
     return [name for name in prog.exceptions if name in wanted]
 
 
-def shown_base(prog: Program, name: str) -> str:
-    source = made_outside(prog, prog.exceptions[name])
-    return prog.exceptions[name] if source is None else ".".join(source)
+def shown_bases(prog: Program, name: str) -> str:
+    bases = prog.exceptions.bases_of(name)
+    return ", ".join(".".join(made_outside(prog, base) or (base,)) for base in bases)
 
 
 def base_imports(prog: Program, shown: list[str]) -> list[str]:
-    found = [made_outside(prog, prog.exceptions[name]) for name in shown]
+    found = [made_outside(prog, base) for name in shown for base in prog.exceptions.bases_of(name)]
     return sorted({f"import {source[0]}" for source in found if source is not None})
 
 
 def exception_stubs(prog: Program, thrown: dict[str, ThrownClass], shown: list[str]) -> list[str]:
     bodies = {name: exception_body(thrown[name]) if name in thrown else [] for name in shown}
     return [
-        "\n".join([f"class {name}({shown_base(prog, name)}):{'' if body else ' ...'}", *body])
+        "\n".join([f"class {name}({shown_bases(prog, name)}):{'' if body else ' ...'}", *body])
         for name, body in bodies.items()
     ]
 

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library, span_of, top_of
-from typethon.middle.exceptions import ancestors
+from typethon.middle.exceptions import ancestors, may_be_both
 from typethon.middle.function_names import UNFINISHED
 from typethon.middle.program import InstanceOf, Rewrite
 from typethon.middle.types import (
@@ -268,7 +268,8 @@ def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
         raise one_class(e)
     held = tested.id in ancestors(t.name, cx.exceptions)
     key = path_key(cx, e.args[0])
-    maybe = not held and t.name in ancestors(tested.id, cx.exceptions) and key in cx.bindings.handlers.values()
+    caught = key in cx.bindings.handlers.values()
+    maybe = not held and caught and may_be_both(t.name, tested.id, cx.exceptions)
     if maybe and not caught_object(cx, e.args[0]):
         raise error_at(
             e,
@@ -276,7 +277,7 @@ def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
             f"`{source_text(e.args[0])}` is assigned or deleted in this handler, so its class is not known here",
             help_only("give the new value another name"),
         )
-    if maybe and key is not None:
+    if maybe and key is not None and t.name in ancestors(tested.id, cx.exceptions):
         cx.instance_tests[e] = ({key: cx.libraries.object_type(tested.id)}, {})
     cx.calls[e] = InstanceOf(tested.id, always=held, never=not held and not maybe)
     return BOOL

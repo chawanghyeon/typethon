@@ -1,6 +1,6 @@
 import ast
 import builtins
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -13,7 +13,8 @@ from typethon.syntax.made_names import parsed
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import initializer, type_annotations
+from typethon.validate.class_shape import class_bases, initializer, type_annotations
+from typethon.validate.exception_bases import StandIns, check_exception_bases, check_shown_key
 from typethon.validate.exception_dataclasses import write_exception_dataclasses
 from typethon.validate.library_constants import literal
 
@@ -165,7 +166,7 @@ def annotated_names(tree: ast.Module) -> set[str]:
 def exception_bases(tree: ast.Module, known: Iterable[str]) -> dict[str, ast.ClassDef]:
     found: dict[str, ast.ClassDef] = {}
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and len(node.bases) == 1 and named(node.bases[0], (*known, *found)):
+        if isinstance(node, ast.ClassDef) and node.bases and all(named(b, (*known, *found)) for b in node.bases):
             found[node.name] = node
     return found
 
@@ -173,6 +174,7 @@ def exception_bases(tree: ast.Module, known: Iterable[str]) -> dict[str, ast.Cla
 @dataclass
 class Thrown:
     bases: dict[str, str] = field(default_factory=dict)
+    beside: dict[str, tuple[str, ...]] = field(default_factory=dict)
     texted: set[str] = field(default_factory=set)
     bare: set[str] = field(default_factory=set)
     keyed: set[str] = field(default_factory=lambda: {"KeyError"})
@@ -192,22 +194,22 @@ class Thrown:
             args = [kept_as(f"{GIVEN}{self.kept}", args[0])]
         return said(args, call, keyed, texts)
 
-    def told(self, init: ast.FunctionDef, call: ast.Call, base: str) -> dict[str, ast.expr]:
+    def told(self, init: ast.FunctionDef, call: ast.Call, name: str) -> dict[str, ast.expr]:
         if call.keywords:
             raise error_at(call, Code.INVALID_ARGUMENTS, "the `__init__` of a builtin exception takes no keywords")
-        return self.passed(init, call, base in self.keyed)
+        return self.passed(init, call, name in self.keyed)
 
     def initialize(self, node: ast.ClassDef, init: ast.FunctionDef, base: str) -> None:
         receiver = init.args.args[0].arg if init.args.args else "self"
         found = [s for s in init.body if isinstance(s, ast.Expr) and base_initializer(s.value)]
         call = found[0].value if found else None
-        branched = BranchedCalls(receiver, lambda call: self.told(init, call, base))
+        branched = BranchedCalls(receiver, lambda call: self.told(init, call, node.name))
         if base in self.bases:
             self.initialize_base(node, init, call, base)
         elif isinstance(call, ast.Call):
             at = init.body.index(found[0])
             later = replaced_in(init.body[at + 1 :], branched)
-            init.body[at:] = [*stored(receiver, self.told(init, call, base), call), *later]
+            init.body[at:] = [*stored(receiver, self.told(init, call, node.name), call), *later]
         else:
             self.takes_text(init)
             init.body = replaced_in(init.body, branched)
@@ -223,7 +225,7 @@ class Thrown:
                 help_only("call `super().__init__(...)` first"),
             )
         if base in self.bare:
-            texts = self.passed(init, call, base in self.keyed)
+            texts = self.passed(init, call, node.name in self.keyed)
             call.args = []
             give(call, texts)
         elif base in self.texted:
@@ -231,9 +233,9 @@ class Thrown:
             give(call, {name: loaded(name, call) for name in ARGS_HIDDEN})
             self.texted.add(node.name)
 
-    def declare(self, node: ast.ClassDef, base: str) -> None:
-        self.bases[node.name] = base
-        self.keyed |= {node.name} if base in self.keyed else set()
+    def declare(self, node: ast.ClassDef, bases: list[str]) -> None:
+        base, *others = bases
+        self.bases[node.name], self.beside[node.name] = base, tuple(others)
         own = {i.name for i in node.body if isinstance(i, ast.FunctionDef)} - {"__init__", "__str__", "__repr__"}
         inherited = self.methods.get(base, set())
         self.methods[node.name] = own | inherited
@@ -300,33 +302,41 @@ class KeptText(Transformer):
         return placed(ast.Attribute(loaded(self.receiver, node), ARGS_TEXT, ast.Load()), node)
 
 
-def shows_arguments(node: ast.ClassDef, found: dict[str, ast.ClassDef]) -> bool:
-    base = node.bases[0]
-    assert isinstance(base, ast.Name)
-    if base.id in found:
-        return "__str__" not in functions_by_name(found[base.id].body) and shows_arguments(found[base.id], found)
-    known = getattr(builtins, base.id, None)
+def shows_arguments(name: str, found: dict[str, ast.ClassDef]) -> bool:
+    if name in found:
+        own = "__str__" in functions_by_name(found[name].body)
+        return not own and all(shows_arguments(base, found) for base in class_bases(found[name]))
+    known = getattr(builtins, name, None)
     return isinstance(known, type) and known.__str__ in (BaseException.__str__, KeyError.__str__)
 
 
 def write_kept_texts(found: dict[str, ast.ClassDef]) -> None:
     for node in found.values():
-        for name, method in functions_by_name(node.body).items() if shows_arguments(node, found) else ():
+        kept = all(shows_arguments(base, found) for base in class_bases(node))
+        for name, method in functions_by_name(node.body).items() if kept else ():
             if name != "__init__" and method.args.args and not decorated_by(method, "staticmethod"):
                 KeptText(method.args.args[0].arg).visit(method)
 
 
-def lower_exception_classes(tree: ast.Module, known: Iterable[str], errors: Diagnostics) -> Thrown:
+def lower_exception_classes(tree: ast.Module, known: Mapping[str, tuple[str, ...]], errors: Diagnostics) -> Thrown:
     spelled, thrown = annotated_names(tree), Thrown()
     found = exception_bases(tree, known)
     write_kept_texts(found)
     write_exception_dataclasses(found)
+    stand_ins = StandIns({**known, **{name: tuple(class_bases(node)) for name, node in found.items()}})
     for name, node in found.items():
-        base = node.bases[0]
-        assert isinstance(base, ast.Name)
-        if base.id in thrown.bases or name in spelled or not all(map(is_plain, node.body)):
-            with errors.within():
-                thrown.declare(node, base.id)
+        bases, written = class_bases(node), node.bases
+        thrown.keyed |= {name} if thrown.keyed.intersection(bases) else set()
+        with errors.within():
+            node.bases = written[:1]
+            if bases[0] in thrown.bases or name in spelled or not all(map(is_plain, node.body)):
+                thrown.declare(node, bases)
+            else:
+                node.bases = written
+        with errors.within():
+            holding = thrown.bases.keys() - {name}
+            check_exception_bases(node, bases, stand_ins, holding)
+            check_shown_key(node, bases, thrown.keyed, thrown.texted, holding)
     constructed = Constructed(thrown, reading_methods(tree))
     for stmt in tree.body if thrown.bases else []:
         with errors.within():

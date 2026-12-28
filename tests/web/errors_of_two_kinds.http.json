@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/fail/unknown"},
+  {"method": "GET", "path": "/fail/rare"},
+  {"method": "GET", "path": "/fail/shop"},
+  {"method": "GET", "path": "/fail/file"},
+  {"method": "GET", "path": "/fail/none"}
+]

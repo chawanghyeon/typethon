@@ -99,7 +99,7 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
     )
     drop_docstrings(tree)
     separate_targets(tree)
-    known = [name for name in libraries.exceptions if name not in GROUPS]
+    known = {name: bases for name, bases in libraries.exceptions.items() if name not in GROUPS}
     module.thrown = lower_exception_classes(tree, known, errors)
     names, left = register(tree, tree.body, module, errors)
     for used in reads:

@@ -1571,6 +1571,7 @@ layers = [
     "generator_types",
     "entry_guard",
     "exception_classes",
+    "exception_bases",
     "exception_dataclasses",
     "library_constants",
     "imports",

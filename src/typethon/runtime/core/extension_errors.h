@@ -697,6 +697,12 @@ static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, const c
     return type;
 }
 
+static PyObject *tt_py_add_derived(PyObject *m, const char *qualified, const char *doc, PyObject *bases, bool exported) {
+    PyObject *type = bases ? tt_py_add_exception(m, qualified, doc, bases, exported) : NULL;
+    Py_XDECREF(bases);
+    return type;
+}
+
 static PyObject *tt_py_chained(tt_exception *e);
 
 static void tt_py_forget_raised(PyObject *capsule) {

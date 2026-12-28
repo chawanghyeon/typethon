@@ -403,6 +403,46 @@ def test_a_stub_names_the_library_class_an_exception_extends(tmp_path: Path) -> 
     ]
 
 
+TWO_KINDS = """class ShopError(Exception):
+    pass
+
+
+class Missing(ShopError, KeyError):
+    pass
+
+
+class Refused(ShopError, PermissionError):
+    def __init__(self, message: str, who: str) -> None:
+        super().__init__(message)
+        self.who: str = who
+
+
+def fail(n: int) -> None:
+    if n == 0:
+        raise Missing("apple")
+    raise Refused("not you", "ann")
+"""
+
+CAUGHT_TWICE = """import mod
+
+for n in range(2):
+    for kind in (mod.ShopError, LookupError, OSError):
+        try:
+            mod.fail(n)
+        except kind as e:
+            print(n, kind.__name__, type(e).__name__, str(e), e.args, getattr(e, "who", None))
+        except Exception as e:
+            print(n, kind.__name__, "passed by", type(e).__name__)
+print([[base.__name__ for base in cls.__bases__] for cls in (mod.Missing, mod.Refused)])
+"""
+
+
+def test_an_exception_of_two_kinds_is_caught_as_each_in_python(tmp_path: Path) -> None:
+    got, want = both(tmp_path, TWO_KINDS, CAUGHT_TWICE)
+    assert got == want
+    assert "class Missing(ShopError, KeyError)" in (tmp_path / "compiled" / "mod.pyi").read_text()
+
+
 LINKS = """from collections.abc import Callable
 
 

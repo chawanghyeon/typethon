@@ -1,7 +1,49 @@
-error[invalid-class-definition]: an exception class has one base exception, as in `class ParseError(ValueError): pass`
+error[invalid-class-definition]: CPython cannot build a class of `OSError, ImportError`
  --> exception_two_bases.py:1:1
   |
-1 | class E(ValueError, TypeError):
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1 | class Layouts(OSError, ImportError):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: list a class before the classes it extends, and name at most one builtin exception with values of its own, as `OSError` and `ImportError` have
 
-1 error
+error[invalid-class-definition]: CPython cannot build a class of `ValueError, UnicodeError`
+ --> exception_two_bases.py:5:1
+  |
+5 | class Order(ValueError, UnicodeError):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: list a class before the classes it extends, and name at most one builtin exception with values of its own, as `OSError` and `ImportError` have
+
+error[invalid-class-definition]: CPython shows the message of `Unquoted` without the quotes that `KeyError` puts around it, because another base decides the text
+ --> exception_two_bases.py:9:1
+  |
+9 | class Unquoted(OSError, KeyError):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: name `KeyError` before the other exceptions, or leave it out
+
+error[invalid-class-definition]: `Coded` has fields or methods, or stands in an annotation, so it is the first base of `Later`
+  --> exception_two_bases.py:25:1
+   |
+25 | class Later(ValueError, Coded):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `class Later(Coded, ValueError)`
+
+error[invalid-class-definition]: `Coded` and `Named` each have fields or methods or stand in an annotation, and an exception class extends one such class
+  --> exception_two_bases.py:29:1
+   |
+29 | class Two(Coded, Named):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: extend one of them, and name the other class where this one is caught: `except (A, B):`
+
+error[invalid-class-definition]: `Keyed` shows its message in quotes, as `KeyError` does, and `Named.__init__` makes it without them
+  --> exception_two_bases.py:33:1
+   |
+33 | class Keyed(Named, KeyError):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave `KeyError` out, and catch `Keyed` by its own name
+
+error[invalid-class-definition]: `Mixin` is no exception defined above `Mixed`, and every base of one is an exception
+  --> exception_two_bases.py:42:25
+   |
+42 | class Mixed(ValueError, Mixin):
+   |                         ^^^^^
+
+7 errors

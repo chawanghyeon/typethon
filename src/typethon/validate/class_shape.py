@@ -346,28 +346,34 @@ def refuse_builtin_base(node: ast.ClassDef) -> None:
             )
 
 
-def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
-    refuse_builtin_base(node)
-    if len(node.bases) != 1 or not isinstance(node.bases[0], ast.Name):
+def validate_exception_base(node: ast.ClassDef, base: ast.expr, known: Exceptions) -> None:
+    if not isinstance(base, ast.Name):
         raise error_at(
-            node,
+            base,
             Code.INVALID_CLASS_DEFINITION,
-            "an exception class has one base exception, as in `class ParseError(ValueError): pass`",
+            "an exception class names each exception it extends, as in `class ParseError(ValueError): pass`",
         )
-    base = base_name(node)
-    if not known.holds(base):
+    if not known.holds(base.id):
         raise error_at(
-            node.bases[0],
+            base,
             Code.INVALID_CLASS_DEFINITION,
-            f"`{base}` is neither a class defined above `{node.name}` nor an exception of typethon",
+            f"`{base.id}` is neither a class defined above `{node.name}` nor an exception of typethon"
+            if len(node.bases) == 1
+            else f"`{base.id}` is no exception defined above `{node.name}`, and every base of one is an exception",
         )
-    if base in GROUPS:
+    if base.id in GROUPS:
         raise error_at(
-            node.bases[0],
+            base,
             Code.INVALID_CLASS_DEFINITION,
-            f"`{base}` cannot be a base class, as CPython builds each part of a split group through `derive`",
+            f"`{base.id}` cannot be a base class, as CPython builds each part of a split group through `derive`",
             help_only("raise an `ExceptionGroup`, and put the data in a class of one of its exceptions"),
         )
+
+
+def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
+    refuse_builtin_base(node)
+    for base in node.bases:
+        validate_exception_base(node, base, known)
     if node.decorator_list:
         raise error_at(
             node.decorator_list[0],

@@ -63,6 +63,7 @@ from typethon.syntax.new_nodes import loaded, with_return
 from typethon.syntax.scopes import ScopeMap
 from typethon.syntax.statements import after_imports, replaced_in
 from typethon.syntax.walk import copied, nodes_in, walk
+from typethon.validate.class_shape import merged_order
 
 REQUEST = f"{V}request"
 RESPONSE = f"{V}sub"
@@ -544,9 +545,24 @@ def dispatch_source(program: WebProgram) -> str:
 def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
     node = unit.defs.get(name)
     if isinstance(node, ast.ClassDef) and node.bases and name not in seen:
-        return 1 + depth(leaf(node.bases[0]) or "Exception", unit, (*seen, name))
+        return 1 + max(depth(leaf(base) or "Exception", unit, (*seen, name)) for base in node.bases)
     known = Exceptions({}, unit.libraries.exceptions)
     return BUILTIN_DEPTH.get(name, len(ancestors(name, known)) - 2 if name in known.known else 1)
+
+
+def lookup_order(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> list[str]:
+    node = unit.defs.get(name)
+    if not isinstance(node, ast.ClassDef) or name in seen:
+        return ancestors(name, Exceptions({}, unit.libraries.exceptions))
+    above = [lookup_order(leaf(base) or "Exception", unit, (*seen, name)) for base in node.bases]
+    return [name, *(merged_order([*above, [line[0] for line in above]]) or [])]
+
+
+def shared_handlers(found: dict[str, str], unit: Unit) -> dict[str, str]:
+    joined = [n.name for n in unit.defs.values() if isinstance(n, ast.ClassDef) and len(n.bases) > 1]
+    orders = {name: lookup_order(name, unit) for name in joined if name not in found}
+    wanted = {name: [above for above in order if above in found] for name, order in orders.items()}
+    return {name: found[above[0]] for name, above in wanted.items() if len(above) > 1 and "Exception" in orders[name]}
 
 
 def handler_call(program: WebProgram, function: str) -> str:
@@ -581,6 +597,7 @@ def exception_handlers(program: WebProgram, app: WebApp) -> tuple[list[tuple[str
     del found["StarletteHTTPException"]
     if picks_handler(app):
         found["HTTPException"] = f"await {V}status{app.index}({REQUEST}, {FAILURE})"
+    found |= shared_handlers(found, program.unit)
     return sorted(found.items(), key=lambda item: -depth(item[0], program.unit)), outer
 
 

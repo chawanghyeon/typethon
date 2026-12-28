@@ -10,7 +10,7 @@ from typethon.middle.program import Enumeration
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import PRIMS
 from typethon.syntax.astutil import placed
-from typethon.validate.class_shape import Constant, base_name
+from typethon.validate.class_shape import Constant, base_name, class_bases
 from typethon.validate.exception_classes import Thrown
 from typethon.validate.markers import Markers
 from typethon.validate.shared_attributes import Shared
@@ -65,7 +65,8 @@ class Module:
 
     def bases(self) -> Exceptions:
         own = {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
-        return Exceptions(own, self.libraries.exceptions)
+        others = {node.name: tuple(class_bases(node)[1:]) for node in self.exceptions}
+        return Exceptions(own, self.libraries.exceptions, others | self.thrown.beside)
 
     def definitions(self) -> set[str]:
         named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
