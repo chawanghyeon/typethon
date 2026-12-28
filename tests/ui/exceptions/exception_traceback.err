@@ -3,5 +3,6 @@ error[unresolved-import]: typethon has no `traceback`: typethon keeps no stack f
   |
 1 | import traceback
   | ^^^^^^^^^^^^^^^^
+  = help: write the exception in place of its traceback, as `f"{type(e).__name__}: {e}"` (unsafe fix)
 
 1 error

@@ -1429,6 +1429,7 @@ layers = [
     "field_order",
     "call_effects",
     "needless_locks",
+    "needless_tracebacks",
     "branches",
     "rebinding",
     "new_nodes",

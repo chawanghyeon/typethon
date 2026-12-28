@@ -28,6 +28,7 @@ from typethon.syntax.claimed_types import CAST, without_casts
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, PACKAGE, Imported, imported_by, imports_in
 from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
+from typethon.syntax.needless_tracebacks import TRACEBACK, is_traceback, without_tracebacks
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
 
@@ -306,6 +307,8 @@ def cast_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
 
 
 def edit_for(node: ast.stmt, refused: Imported, errors: Diagnostics) -> Fix | None:
+    if refused.module == TRACEBACK:
+        return without_tracebacks(errors.text_at(node))
     if refused.module == THREADING:
         return lock_free(node, errors)
     return cast_free(node, errors) if (refused.module, refused.name) == ("typing", CAST) else None
@@ -436,7 +439,10 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
         provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried, folders
     )
     for node, body in nested:
+        traced = any(map(is_traceback, imported_by(node)))
         with errors.within():
+            if traced and without_tracebacks(errors.text_at(node)) is not None:
+                raise unavailable_import(node, errors, libraries)
             raise error_at(node, Code.INVALID_IMPORT, NESTED_IMPORT, around.moved(node, body))
 
 

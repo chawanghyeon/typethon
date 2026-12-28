@@ -1,0 +1,29 @@
+import sys
+import logging
+
+
+def read(text: str, verbose: bool) -> int:
+    try:
+        return int(text)
+    except ValueError as err:
+        print("cannot read", err)
+        if verbose:
+
+            print(f"{type(err).__name__}: {err}", file=sys.stderr)
+        return -1
+
+
+def ratio(e: int, over: int) -> int:
+    try:
+        return e // over
+    except (ZeroDivisionError, OverflowError) as e_:
+        print("failed"); logging.error(f"{type(e_).__name__}: {e_}")  # noqa: E702
+    return 0
+
+
+def main() -> None:
+    print(read("4", True), read("x", True), ratio(1, 0))
+
+
+if __name__ == "__main__":
+    main()

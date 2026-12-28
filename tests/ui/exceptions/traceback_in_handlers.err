@@ -1,0 +1,15 @@
+error[unresolved-import]: typethon has no `traceback`: typethon keeps no stack frames, so there is no traceback to format or print; write `f"{type(e).__name__}: {e}"` or read `e.__cause__`
+  --> traceback_in_handlers.py:10:13
+   |
+10 |             import traceback
+   |             ^^^^^^^^^^^^^^^^
+   = help: write the exception in place of its traceback, as `f"{type(e).__name__}: {e}"` (unsafe fix)
+
+error[unresolved-import]: typethon has no `traceback`: typethon keeps no stack frames, so there is no traceback to format or print; write `f"{type(e).__name__}: {e}"` or read `e.__cause__`
+  --> traceback_in_handlers.py:20:9
+   |
+20 |         import traceback as tb; print("failed"); logging.error(tb.format_exc())  # noqa: E702
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the exception in place of its traceback, as `f"{type(e).__name__}: {e}"` (unsafe fix)
+
+2 errors
