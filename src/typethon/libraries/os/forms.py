@@ -2,10 +2,11 @@ import ast
 import os
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, replaced
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.os.environment import ENVIRON_READ_ONLY, ENVIRON_WRITES, lower_writes
 from typethon.libraries.os.table import CONSTANTS, TABLE
 from typethon.middle.natives import built
+from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import anchor_of, placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_constant, is_none, named
@@ -13,7 +14,8 @@ from typethon.syntax.import_forms import imports_module, local_name, reads_membe
 from typethon.syntax.imports import loads_from
 from typethon.syntax.names import attributes_in, names_of, plain_names
 from typethon.syntax.new_nodes import assigning, called, called_method, entries_given, loaded
-from typethon.syntax.statements import after_imports, replaced_in
+from typethon.syntax.rebinding import CHANGING_METHODS
+from typethon.syntax.statements import after_imports, assigned_targets, replaced_in
 from typethon.syntax.walk import Transformer
 
 MODULE = "os"
@@ -463,6 +465,20 @@ def option(call: ast.Call, name: str, position: int) -> ast.expr | None:
     return next((kw.value for kw in call.keywords if kw.arg == name), None)
 
 
+def changes_environment(nodes: list[ast.AST]) -> bool:
+    given = [n for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
+    held = {last_name(t) for n in given if last_name(n.value) == ENVIRON for t in assigned_targets(n)}
+    return any(changed_place(n) in {ENVIRON, *held} for n in nodes)
+
+
+def changed_place(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
+        return last_name(node.value)
+    if isinstance(node, ast.Attribute) and node.attr in CHANGING_METHODS:
+        return last_name(node.value)
+    return last_name(node.target) if isinstance(node, ast.AugAssign) else None
+
+
 class OsForms(Transformer):
     def __init__(self, errors: Diagnostics, executable: bool) -> None:
         self.errors = errors
@@ -657,7 +673,8 @@ class OsForms(Transformer):
         return node
 
     def kept(self, node: ast.Attribute) -> None:
-        fix = Fix(ENVIRON_ADVICE, Applicability.UNSAFE, (replaced(node, f"dict({source_text(node)})"),))
+        copied = Fix(ENVIRON_ADVICE, Applicability.UNSAFE, (replaced(node, f"dict({source_text(node)})"),))
+        fix = help_only(ENVIRON_ADVICE) if changes_environment(self.errors.written_nodes()) else copied
         with self.errors.within():
             message = "`os.environ` is not a value a name can hold in typethon"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
