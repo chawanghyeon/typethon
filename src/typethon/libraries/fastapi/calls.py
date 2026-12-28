@@ -13,6 +13,7 @@ from typethon.middle.types import (
     TO_ANY,
     ClassT,
     DictT,
+    DynT,
     ListT,
     Mode,
     OptT,
@@ -33,8 +34,8 @@ def reshapable(got: Type, wanted: Type) -> bool:
         return any(reshapable(got, member) for member in wanted.members)
     if isinstance(wanted, OptT):
         return reshapable(got.inner if isinstance(got, OptT) else got, wanted.inner)
-    if isinstance(wanted, ClassT):
-        return isinstance(got, ClassT) or (isinstance(got, DictT) and got.key == STR)
+    if isinstance(wanted, ClassT | DynT):
+        return isinstance(got, ClassT | DynT) or (isinstance(got, DictT) and got.key == STR)
     return reshapable_items(got, wanted)
 
 

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import partial
 
@@ -33,7 +33,8 @@ from typethon.libraries.fastapi.web_model import (
 from typethon.libraries.json.codec import dropped, read_into
 from typethon.libraries.json.crossing import JsonUse, crossing
 from typethon.libraries.json.names import writer
-from typethon.libraries.json.trees import writing
+from typethon.libraries.json.trees import TREE, writing
+from typethon.libraries.pydantic.attributes import AttributeTrees
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.limits import C_INT
 from typethon.middle.program import Program
@@ -56,9 +57,9 @@ def named(kind: str, call: DerivedCall, *types: Type | None) -> str:
     return "_".join([kind, *map(str, call.given), *(mangle(t) for t in types if t is not None)])
 
 
-def written_as(name: str, call: DerivedCall, text: str, json: JsonUse | None = None) -> CText:
+def written_as(name: str, call: DerivedCall, text: str, json: JsonUse | None = None, made: Iterable[str] = ()) -> CText:
     c = f"tt_web_{name}({', '.join([*call.args, str(call.line)])})"
-    return CText(c, (text,), asks=() if json is None else (json,))
+    return CText(c, (*made, text), asks=() if json is None else (json,))
 
 
 def replied(status: int, media: str | None) -> str:
@@ -111,16 +112,16 @@ def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, C
     return subset_name(name), t, frozenset(kept - set(flags.exclude))
 
 
-def reshaped(t: Type, model: Type, value: str, final: str) -> str:
+def reshaped(model: Type, made: str, final: str) -> str:
     fail = "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line);"
     return (
-        f"tt_text raw = {{0}}; tt_json_keep = true; {writer(t)}(&raw, {value}); tt_json_keep = false; "
-        "tt_str text = tt_jv_made(&raw); tt_json_doc doc = {0}; "
+        "bool objects = false; const tt_lent *lent = tt_lents; tt_json_doc doc = {0}; "
         f'tt_errors e = {{0}}; tt_loc at = {{NULL, "response", 0}}; {ctype(model)} r = {zero(model)}; '
-        "tt_writing answer = tt_writing_begin(); tt_json *node = tt_jv(&text, &doc, line); "
-        f"if (!tt_unwinding) {{ {read_into(model, None, 'node, &r, &e, &at')} if (!ok && !tt_unwinding) {fail} }} "
+        f"tt_writing answer = tt_writing_begin(); {TREE} made = {made}; if (!tt_unwinding) tt_tree_deep(&made, line); "
+        "if (!tt_unwinding) { tt_json *node = tt_json_of_tree(&made, &doc); e.objects = objects; "
+        f"{read_into(model, None, 'node, &r, &e, &at')} if (!ok && !tt_unwinding) {fail} }} "
         f"tt_writing_set(&answer); if (!tt_unwinding) {{ {final} }} {dropped(model, '&r')} "
-        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text);"
+        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_JsonTree(&made); tt_lent_back(lent);"
     )
 
 
@@ -129,6 +130,7 @@ class Answer:
     name: str
     type: Type
     model: Type | None = None
+    trees: AttributeTrees | None = None
 
     @property
     def shown(self) -> Type:
@@ -139,8 +141,9 @@ class Answer:
         return passed(self.type, "v")[1] if self.model is None else "&r"
 
     def written(self, write: str) -> str:
-        if self.model is not None:
-            write = reshaped(self.type, self.model, passed(self.type, "v")[1], write)
+        if self.model is not None and self.trees is not None:
+            made = f"{self.trees.maker(self.type)}({passed(self.type, 'v')[1]}, &objects)"
+            write = reshaped(self.model, made, write)
         return writing(write)
 
 
@@ -230,8 +233,19 @@ def reshaping(call: DerivedCall, t: Type) -> Type | None:
 def crossed(answer: Answer, subsets: tuple[Subset, ...] = ()) -> JsonUse:
     if answer.type in (NONE, RESPONSE):
         return JsonUse()
-    models = () if answer.model is None else (answer.model,)
-    return JsonUse(written=(answer.type, *models), read=models, subsets=subsets)
+    if answer.model is None or answer.trees is None:
+        return JsonUse(written=(answer.type,), subsets=subsets)
+    model, written, lent = (answer.model,), tuple(answer.trees.written), tuple(answer.trees.lent)
+    return JsonUse(written=(*written, *model), read=model, subsets=subsets, lent=lent)
+
+
+def answered(answer: Answer, call: DerivedCall, text: str, subsets: tuple[Subset, ...] = ()) -> CText:
+    made = () if answer.trees is None else answer.trees.texts
+    return written_as(answer.name, call, text, crossed(answer, subsets), made)
+
+
+def answer_of(name: str, call: DerivedCall, t: Type, model: Type | None) -> Answer:
+    return Answer(name, t, model, None if model is None else AttributeTrees(call.prog, model))
 
 
 def value_type(call: DerivedCall) -> Type:
@@ -248,8 +262,8 @@ def respond(call: DerivedCall) -> CText:
         return empty(call)
     check_style(call.prog, spec.style, t)
     picked = () if fields_of(spec.flags) is None else (subset(call.prog, name, spec.flags, model or t),)
-    answer = Answer(name, t, model)
-    return written_as(name, call, answer_function(answer, spec), crossed(answer, picked))
+    answer = answer_of(name, call, t, model)
+    return answered(answer, call, answer_function(answer, spec), picked)
 
 
 def text(call: DerivedCall) -> CText:
@@ -277,8 +291,8 @@ def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
     [t] = call.types or [NONE]
     model = reshaping(call, t)
     name, flags = named(kind, call, t, model), call.given[0] if call.given else 0
-    answer = Answer(name, t, model)
-    return written_as(name, call, dump_function(answer, mode, flags), crossed(answer))
+    answer = answer_of(name, call, t, model)
+    return answered(answer, call, dump_function(answer, mode, flags))
 
 
 def line(call: DerivedCall) -> CText:
@@ -286,7 +300,7 @@ def line(call: DerivedCall) -> CText:
     model = call.given == (1,) and isinstance(t, ClassT) and t.name in crossing(call.prog).models
     name = named("line", call, t)
     answer = Answer(name, t)
-    return written_as(name, call, dump_function(answer, PYDANTIC if model else LINE), crossed(answer))
+    return answered(answer, call, dump_function(answer, PYDANTIC if model else LINE))
 
 
 def encoded(call: DerivedCall) -> CText:

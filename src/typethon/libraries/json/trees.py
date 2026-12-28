@@ -16,6 +16,7 @@ from typethon.middle.types import (
     STR,
     ClassT,
     DictT,
+    DynT,
     ListT,
     OptT,
     TupleT,
@@ -60,7 +61,7 @@ class Trees:
         if name not in self.seen:
             self.seen.add(name)
             head = f"static {TREE} {name}({ctype(t)} *v, bool *objects)"
-            if isinstance(t, ClassT):
+            if isinstance(t, ClassT | DynT):
                 self.texts[f"{head};"] = None
             self.texts[define(head, self.body(t))] = None
         return name

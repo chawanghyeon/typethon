@@ -1,0 +1,16 @@
+[
+  {"method": "GET", "path": "/one"},
+  {"method": "GET", "path": "/many"},
+  {"method": "GET", "path": "/keyed"},
+  {"method": "GET", "path": "/optional/true"},
+  {"method": "GET", "path": "/optional/false"},
+  {"method": "GET", "path": "/base"},
+  {"method": "GET", "path": "/aliased"},
+  {"method": "GET", "path": "/either"},
+  {"method": "GET", "path": "/unchanged"},
+  {"method": "GET", "path": "/loose"},
+  {"method": "GET", "path": "/unset"},
+  {"method": "GET", "path": "/less"},
+  {"method": "GET", "path": "/point"},
+  {"method": "GET", "path": "/points"}
+]

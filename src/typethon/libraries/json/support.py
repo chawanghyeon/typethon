@@ -215,6 +215,7 @@ def gathered(uses: list[JsonUse]) -> JsonUse:
         loaded=tuple({model_loader(t): t for use in uses for t in use.loaded}.values()),
         constrained=tuple(found for use in uses for found in use.constrained),
         subsets=tuple(found for use in uses for found in use.subsets),
+        lent=tuple(found for use in uses for found in use.lent),
     )
 
 
@@ -228,6 +229,7 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
         drops_defaults=held.drops_defaults,
         picks=held.picks,
         forms=held.forms,
+        lent=use.lent,
     )
     glue = [dumps(t, held.picks) for t in use.dumped] + [loads(t, titled(t, prog, models)) for t in use.loaded]
     details = [Header(DETAILS)] if held.detailed else []

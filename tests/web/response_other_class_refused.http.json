@@ -1,0 +1,13 @@
+[
+  {"method": "GET", "path": "/fits"},
+  {"method": "GET", "path": "/name"},
+  {"method": "GET", "path": "/count"},
+  {"method": "GET", "path": "/day"},
+  {"method": "GET", "path": "/moment"},
+  {"method": "GET", "path": "/amount"},
+  {"method": "GET", "path": "/long"},
+  {"method": "GET", "path": "/checked"},
+  {"method": "GET", "path": "/nested"},
+  {"method": "GET", "path": "/broken"},
+  {"method": "GET", "path": "/fits"}
+]

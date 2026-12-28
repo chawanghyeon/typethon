@@ -23,6 +23,7 @@ from typethon.libraries.filesystem.library import SOCKETS
 from typethon.libraries.json.crossing import crossing
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import TREE
+from typethon.libraries.pydantic.attributes import inherited_properties, read_properties
 from typethon.libraries.pydantic.finish import check_schema_names
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS
 from typethon.middle.library import (
@@ -100,7 +101,7 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
         return
     expansion.kept[NAME] = server
     expansion.needs.add(ANY)
-    expansion.called |= entries(server)
+    expansion.called |= entries(server) | inherited_properties(tree)
     if any(s.flags.exclude_unset for s in server.specs):
         expansion.needs.add(GIVEN_FIELDS)
 
@@ -108,6 +109,7 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
 def finish(prog: Program, expansion: Expansion) -> None:
     server = expansion.kept.get(NAME)
     if isinstance(server, WebServer):
+        prog.hooks += read_properties(prog)
         crossing(prog).drops_defaults |= any(s.flags.exclude_defaults for s in server.specs)
         check_schema_names(prog, expansion.errors)
 

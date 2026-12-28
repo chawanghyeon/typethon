@@ -207,6 +207,7 @@ class JsonUse:
     loaded: tuple[Type, ...] = ()
     constrained: tuple[tuple[Type, Constraints], ...] = ()
     subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
+    lent: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

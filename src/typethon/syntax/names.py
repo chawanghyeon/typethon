@@ -64,6 +64,11 @@ def names_within(node: ast.AST) -> list[ast.Name]:
     return [n for n in walk(node) if isinstance(n, ast.Name)]
 
 
+def texts_in(nodes: Iterable[ast.AST]) -> set[str]:
+    held = [n.value for node in nodes for n in walk(node) if isinstance(n, ast.Constant)]
+    return {value for value in held if isinstance(value, str)}
+
+
 def identifiers(text: str) -> list[str]:
     return IDENTIFIER.findall(text)
 

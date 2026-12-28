@@ -895,3 +895,39 @@ static void tt_tree_place(tt_JsonTree *tree, tt_JsonTree *path, tt_JsonTree *ite
     tt_tree_lay(tree, first, depth, item, line);
     tt_tree_deep(tree, line);
 }
+
+typedef struct tt_lent {
+    struct tt_lent *older;
+    void *value;
+    void (*drop)(void *);
+} tt_lent;
+
+static TT_THREAD tt_lent *tt_lents;
+
+static void tt_lend(void *value, void (*drop)(void *)) {
+    tt_lent *held = tt_alloc(sizeof(tt_lent));
+    *held = (tt_lent){tt_lents, value, drop};
+    tt_lents = held;
+}
+
+static void tt_lent_back(const tt_lent *oldest) {
+    while (tt_lents != oldest) {
+        tt_lent *held = tt_lents;
+        tt_lents = held->older;
+        held->drop(held->value);
+        tt_free(held);
+    }
+}
+
+static tt_JsonTree tt_lent_tree(void *value, const char *name) {
+    tt_JsonTree shown = tt_any_string(TT_JSON_STR, name, (int64_t)strlen(name));
+    tt_JsonTree parts[TT_KEPT_PARTS] = {
+        shown,
+        tt_copy_JsonTree(&shown),
+        tt_any_int((int64_t)(intptr_t)value),
+        tt_copy_JsonTree(&shown),
+        tt_any_int(TT_KEPT_LENT),
+        tt_copy_JsonTree(&shown),
+    };
+    return tt_any_listed(TT_JSON_KEPT, parts, TT_KEPT_PARTS);
+}

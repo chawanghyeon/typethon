@@ -13,6 +13,7 @@ from typethon.syntax.contracts import hand_on_borrow
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import is_literal, literal_type_name, named
 from typethon.syntax.made_names import MADE
+from typethon.syntax.names import texts_in
 from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied, walk
 
@@ -126,10 +127,7 @@ def kept_results(name: str, call: ast.Call | None) -> int | None:
 
 def listed_names(tree: ast.Module) -> set[str] | None:
     lists = [s.value for s in tree.body if isinstance(s, ast.Assign) and named(s.targets[0], ("__all__",))]
-    names = {
-        n.value for value in lists for n in walk(value) if isinstance(n, ast.Constant) and isinstance(n.value, str)
-    }
-    return names if lists else None
+    return texts_in(lists) if lists else None
 
 
 class FunctoolsForms(Forms):

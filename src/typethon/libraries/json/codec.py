@@ -30,6 +30,7 @@ from typethon.libraries.json.names import (
     dropped,
     expected_text,
     label,
+    lent_name,
     put,
     read_head,
     reader,
@@ -239,6 +240,7 @@ class Options:
     drops_defaults: bool = False
     picks: bool = False
     forms: Mapping[str, Form] = field(default_factory=dict)
+    lent: Collection[str] = ()
     at: ast.AST | None = None
 
 
@@ -254,7 +256,7 @@ class Codec:
         self.model_hooks = options.model_hooks
         self.stages, self.model_stages = options.stages, options.model_stages
         self.drops_defaults = options.drops_defaults
-        self.picks, self.forms = options.picks, options.forms
+        self.picks, self.forms, self.lent = options.picks, options.forms, options.lent
         self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
         self.defs: list[str] = []
         self.seen: set[str] = set()
@@ -314,8 +316,19 @@ class Codec:
             return []
         form = self.form_of(t)
         if form is not None:
-            return [define(read_head(t), form.read), *([write_def(t, form.write)] if form.write else []), text_def(t)]
+            return [self.read(t, form.read), *([write_def(t, form.write)] if form.write else []), text_def(t)]
         return self.defs_raw(t) if t == RAW else None
+
+    def lent_read(self, t: Type) -> str:
+        if not isinstance(t, ClassT) or t.name not in self.lent:
+            return ""
+        return (
+            f"tt_json *lent = tt_json_opened(node, {c_string(lent_name(t.name))[0]}); if (lent != node) {{ "
+            f"*out = tt_copy_{mangle(t)}(({ctype(t)} *)(intptr_t)lent->i); return true; }} "
+        )
+
+    def read(self, t: Type, body: str) -> str:
+        return define(read_head(t), self.lent_read(t) + body)
 
     def form_of(self, t: Type) -> Form | None:
         if isinstance(t, FormatT):
@@ -426,7 +439,7 @@ class Codec:
         key, value = t.key, t.value
         drops = f"if (kok) {{ {dropped(key, '&k')} }} if (vok) {{ {dropped(value, '&v')} }} ok = false;"
         read = (
-            f"if (node->kind != TT_JSON_OBJECT) return tt_fail(e, loc, node, TT_ET_DICT); {ct} r = "
+            f"if (node->kind != TT_JSON_OBJECT || node->attributes) return tt_fail(e, loc, node, TT_ET_DICT); {ct} r = "
             f"{{0}}; bool ok = true; "
             f"for (int64_t i = 0; i < node->len; i++) {{ tt_loc at = tt_loc_key(loc, &node->names[i]), "
             f'shown = {{&at, "[key]", 0}}; '
@@ -637,7 +650,7 @@ class Codec:
         known = f"tt_v_used(used, {count}, &node->names[j])"
         copied = f"if (!{known}) {{ sub.names[k] = node->names[j]; sub.items[k++] = node->items[j]; }}"
         return (
-            "{ int64_t n = 0; "
+            "if (!node->attributes) { int64_t n = 0; "
             f"for (int64_t j = 0; j < node->len; j++) if (!{known}) n++; "
             "tt_json sub = *node; sub.len = n; sub.names = NULL; sub.items = NULL; "
             "if (n) { sub.names = tt_alloc((size_t)n * sizeof(tt_json)); "
@@ -654,13 +667,13 @@ class Codec:
     def entered(self, t: ClassT, model: Model, read: str) -> list[str]:
         hooks = self.model_stages.get(model.name)
         if hooks is None:
-            return [define(read_head(t), read)]
+            return [self.read(t, read)]
         inner = f"{reader(t)}_checked"
         params = f"tt_json *node, {ctype(t)} *out, tt_errors *e, const tt_loc *loc, tt_json *given"
         body = f"e->objects = objects; ok = {inner}(v, out, e, loc, node); e->objects = was;"
         run = staged(hooks, body, "loc", "e->objects", "")
         outer = f"tt_json *v = node; bool ok = false, was = e->objects; {run} return ok;"
-        return [define(f"static bool {inner}({params})", f"(void)given; {read}"), define(read_head(t), outer)]
+        return [define(f"static bool {inner}({params})", f"(void)given; {read}"), self.read(t, outer)]
 
     def defs_root(self, t: ClassT, model: Model) -> list[str]:
         f = model.fields[0]
@@ -701,16 +714,18 @@ class Codec:
         cleanup += f" {dropped(EXTRAS, f'&r.f_{EXTRA_FIELD}')}" if allowed else ""
         guarded = released([(f.type, f"&r.f_{f.name}") for f in fields])
         extra = (
-            f"for (int64_t j = 0; j < node->len; j++) if (!tt_v_used(used, {len(fields)}, &node->names[j])) "
+            "for (int64_t j = 0; j < node->len && !node->attributes; j++) "
+            f"if (!tt_v_used(used, {len(fields)}, &node->names[j])) "
             "{ tt_loc at = tt_loc_key(loc, &node->names[j]); "
             "tt_fail(e, &at, &node->items[j], TT_ET_EXTRA); ok = false; } "
             if model.extra == "forbid"
             else ""
         )
         after = self.after_hook(model, cleanup)
+        unread = " || node->attributes" if model.dataclass else ""
         used = "" if model.extra == "ignore" else f"const char *used[{max(len(fields), 1)}] = {{NULL}}; "
         read = (
-            f'if (node->kind != TT_JSON_OBJECT) return tt_fail_model(e, loc, node, "{model.name}", '
+            f'if (node->kind != TT_JSON_OBJECT{unread}) return tt_fail_model(e, loc, node, "{model.name}", '
             f"{str(model.dataclass).lower()}); "
             f"{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
             f"= 0; {used}{blocks} {extra}if (!ok) {{ {guarded} return false; }} "
@@ -905,6 +920,8 @@ class Codec:
 
     def tagged_body(self, t: UnionT, c: Constraints) -> str:
         key = c.discriminator or ""
+        lent = any(isinstance(member, ClassT) and member.name in self.lent for member in t.members)
+        whole = f"if (node->kind == TT_JSON_KEPT) return {reader(t)}(node, out, e, loc); " if lent else ""
         tags = sorted(enumerate(self.tag_names(t, key)), key=lambda pair: c.rank(t.members[pair[0]]))
         keys = self.tag_keys(t, key)
         gets = [f"tag = tt_json_get(node, {', '.join(map(str, c_string(k)))});" for k in keys]
@@ -912,7 +929,7 @@ class Codec:
         expected = c_string(", ".join(f"'{name}'" for _, names in tags for name in names))[0]
         branches = " ".join(self.tagged_branch(t, i, name) for i, names in tags for name in names)
         return (
-            "if (node->kind != TT_JSON_OBJECT) "
+            f"{whole}if (node->kind != TT_JSON_OBJECT) "
             "return tt_fail(e, loc, node, tt_v_from_text(e) ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
             f"tt_json *tag; {' if (!tag) '.join(gets)} "
             f"if (!tag) return tt_fail_tag(e, loc, node, {quoted}, NULL, {expected}); "

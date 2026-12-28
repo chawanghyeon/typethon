@@ -194,6 +194,11 @@ static void tt_json_unwritten(const tt_json *n, int line) {
 }
 
 static void tt_json_put_kept(tt_text *o, const tt_json *n, bool python, bool held) {
+    if (tt_json_traits(n) & TT_KEPT_LENT) {
+        tt_json name = tt_json_class(n);
+        tt_json_put_as(o, &name, python, held);
+        return;
+    }
     if (held || tt_json_keep) {
         tt_json_put_items(o, n, python, held);
         return;

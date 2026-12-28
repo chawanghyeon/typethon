@@ -102,6 +102,10 @@ def dropped(t: Type, ptr: str) -> str:
     return "" if is_copy(t) else drop(t, ptr)
 
 
+def lent_name(name: str) -> str:
+    return f"lent {name}"
+
+
 def released(held: list[tuple[Type, str]]) -> str:
     return " ".join(f"if (got[{i}]) {drop(t, ptr)}" for i, (t, ptr) in enumerate(held) if not is_copy(t))
 
