@@ -30,7 +30,7 @@ from typethon.libraries.http.sessions_prelude import (
 from typethon.middle.contracts import missing_result
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
-from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
+from typethon.syntax.expressions import classes_named, dotted_name, instance_test, is_none, named, string_literal
 from typethon.syntax.import_forms import local_name
 from typethon.syntax.imports import imports_in
 from typethon.syntax.names import attributes_in
@@ -65,7 +65,6 @@ SHOWN = {
 }
 SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers", HTTPX_HEADERS: "Headers"}
 HIDDEN = ("HttpRaw", "HttpPrepared", "HttpPart", "RequestsAsk", STATE)
-ISINSTANCE_ARGUMENTS = 2
 BASIC, HISTORY, ADDS_TYPES = httpx_prelude.BASIC_AUTH, "history", "add_type"
 HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
 HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
@@ -250,7 +249,7 @@ class Rewriter(Transformer):
         return node
 
     def widened(self, node: ast.expr) -> list[ast.expr]:
-        names = node.elts if isinstance(node, ast.Tuple) else [node]
+        names = classes_named(node)
         held = [(dotted_name(name) or "").removeprefix("json.") for name in names]
         found = [name for n in held for name in requests_prelude.BESIDE.get(n, ()) if name not in held]
         if not self.widens or not found:
@@ -310,12 +309,11 @@ class Rewriter(Transformer):
         return self.tested(node)
 
     def tested(self, node: ast.Call) -> ast.expr:
-        if not named(node.func, ("isinstance",)) or len(node.args) != ISINSTANCE_ARGUMENTS:
+        test = instance_test(node)
+        kinds = [] if test is None else self.widened(test[1])
+        if test is None or len(kinds) == 1:
             return node
-        value, kind = node.args
-        kinds = self.widened(kind)
-        if len(kinds) == 1 or not isinstance(value, ast.Name):
-            return node
+        value = test[0]
         tests: list[ast.expr] = [placed(ast.Call(node.func, [value, k], []), node) for k in kinds]
         return placed(ast.BoolOp(ast.Or(), tests), node)
 

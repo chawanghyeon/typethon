@@ -6,6 +6,7 @@ from typethon.libraries.ssl.library import LIBRARY as SSL
 from typethon.middle.library import Library, Phase, Picked, Stage, Variant, internal_name, shared_from
 from typethon.middle.types import COPY_RAISES, INT, ClassRules
 from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import classes_named, instance_test
 from typethon.syntax.import_forms import imported_path
 from typethon.syntax.imports import imports_in, loads_from
 from typethon.syntax.new_nodes import loaded
@@ -47,6 +48,16 @@ class Disconnections(Transformer):
         if self.source is not None and all(a.asname != HIDDEN for a in self.source.names):
             self.source.names.append(placed(ast.alias(GONE, HIDDEN), self.source))
         return loaded(HIDDEN, caught)
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        test = instance_test(node)
+        kinds = [] if test is None else classes_named(test[1])
+        wide = next((k for k in kinds if imported_path(k, self.imported) in BASES), None)
+        if wide is None:
+            return node
+        other = placed(ast.Call(copied(node.func), [copied(node.args[0]), self.missed(wide)], []), node)
+        return placed(ast.BoolOp(ast.Or(), [node, other]), node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
         self.generic_visit(node)

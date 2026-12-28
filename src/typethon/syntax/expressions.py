@@ -6,6 +6,7 @@ from typing import TypeGuard
 from typethon.syntax.walk import Transformer, walk
 
 IMPURE = (ast.Call, ast.Await, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+TESTED_PARTS = 2
 
 
 def impure(e: ast.expr) -> bool:
@@ -59,6 +60,15 @@ def dotted_name(e: ast.expr) -> str | None:
 
 
 DISPLAYS = (ast.List, ast.Set, ast.Tuple)
+
+
+def instance_test(e: ast.Call) -> tuple[ast.expr, ast.expr] | None:
+    tests = named(e.func, ("isinstance",)) and len(e.args) == TESTED_PARTS
+    return (e.args[0], e.args[1]) if tests and not impure(e.args[0]) else None
+
+
+def classes_named(e: ast.expr) -> list[ast.expr]:
+    return e.elts if isinstance(e, ast.Tuple) else [e]
 
 
 def display_items(e: ast.expr) -> list[ast.expr]:

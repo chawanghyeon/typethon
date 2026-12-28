@@ -5,6 +5,7 @@ from typing import TypeGuard
 
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import empty_table
+from typethon.syntax.expressions import classes_named
 from typethon.syntax.names import attributes_in, plain_names, stored_attributes
 from typethon.syntax.walk import Transformer, walk
 
@@ -156,9 +157,7 @@ def undocumented(body: list[ast.stmt]) -> list[ast.stmt]:
 
 
 def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
-    if handler.type is None:
-        return []
-    return handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return [] if handler.type is None else classes_named(handler.type)
 
 
 def catches_missing(handler: ast.ExceptHandler, name: str) -> bool:
