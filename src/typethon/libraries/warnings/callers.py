@@ -3,7 +3,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from typethon.syntax.astutil import parsed_at, placed
-from typethon.syntax.expressions import dotted_name
+from typethon.syntax.expressions import access_path, dotted_name
+from typethon.syntax.import_forms import reads_module
+from typethon.syntax.imports import imports_in
+from typethon.syntax.scopes import holder, names_module, scope_table, scopes_in
 from typethon.syntax.walk import own_nodes, walk
 
 CALLER = "warnings_caller"
@@ -23,8 +26,11 @@ class Callers:
     methods: set[str] = field(default_factory=set)
     told: set[ast.AST] = field(default_factory=set)
     unclear: list[ast.AST] = field(default_factory=list)
+    others: set[ast.AST] = field(default_factory=set)
 
     def tells(self, call: ast.Call) -> bool:
+        if call.func in self.others:
+            return False
         if isinstance(call.func, ast.Name):
             return call.func.id in self.functions
         return isinstance(call.func, ast.Attribute) and call.func.attr in self.methods
@@ -58,8 +64,23 @@ def definitions(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef, ast.ClassDe
             yield from ((s, stmt) for s in stmt.body if isinstance(s, ast.FunctionDef))
 
 
-def uses_in(tree: ast.Module) -> Uses:
-    nodes = list(walk(tree))
+def of_module(node: ast.AST, modules: set[str]) -> bool:
+    root = access_path(node)[0] if isinstance(node, ast.Attribute) else None
+    if not isinstance(root, ast.Name):
+        return False
+    return names_module(root) or (root.id in modules and reads_module(root, root.id))
+
+
+def named_elsewhere(tree: ast.Module) -> set[ast.AST]:
+    top = scope_table(tree)
+    modules = {i.local for i in imports_in(tree) if i.whole}
+    reads = ((name, holder(scope, name.id)) for scope in scopes_in(top) for name in scope.reads)
+    local: set[ast.AST] = {name for name, held in reads if held is not None and held is not top}
+    return local | {n for n in walk(tree) if of_module(n, modules)}
+
+
+def uses_in(tree: ast.Module, others: set[ast.AST]) -> Uses:
+    nodes = [n for n in walk(tree) if n not in others]
     called = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
     return Uses(
         [f.name for f, owner in definitions(tree) if owner is not None],
@@ -70,7 +91,8 @@ def uses_in(tree: ast.Module) -> Uses:
 
 
 def find_callers(tree: ast.Module, asks: Callable[[ast.AST], bool]) -> Callers:
-    found, uses = Callers(), uses_in(tree)
+    found = Callers(others=named_elsewhere(tree))
+    uses = uses_in(tree, found.others)
     for func, owner in definitions(tree):
         if not any(asks(n) for n in own_nodes(func)):
             continue
