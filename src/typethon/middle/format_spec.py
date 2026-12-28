@@ -56,6 +56,8 @@ def parse(text: str, kind: str) -> Spec:
     numeric = kind != "str"
     fill = g["fill"] or ("0" if g["zero"] else " ")
     align = g["align"] or ("=" if g["zero"] and numeric else ">" if numeric else "<")
+    if align == "=" and ty == "c":
+        align = ">"
     if g["group"] and fill == "0" and align == "=":
         raise ValueError("zero padding together with `,` or `_` is not supported")
     prec = int(g["prec"]) if g["prec"] is not None else -1
