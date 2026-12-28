@@ -653,7 +653,8 @@ CPython runs the same source with the same output, outside the table of [differe
 - A program with `main` ends with one guard. It may hold any statements, as `sys.exit(main(sys.argv[1:]))`,
   `asyncio.run(main())` or a `try` around the call, and `main` may have parameters and a result. A module value that the
   guard assigns is changed for the whole program. A program without `main` needs no guard, and its top level runs. A file
-  with `app = FastAPI(...)` needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`.
+  with `app = FastAPI(...)` needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`, or a call of a
+  function that holds only that.
 - A name CPython looks up is imported: `Any`, `Self`, `Callable`, `inout`. `list`, `dict` and the other builtins need no
   import, and `typing.List` is refused with its fix.
 - A function, class or value of the module may have the name of a builtin, as `def format(...)`, when nothing at the top

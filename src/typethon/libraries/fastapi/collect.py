@@ -21,6 +21,7 @@ from typethon.libraries.fastapi.options import (
     form_limits,
     refuse_options,
     runtime_slots,
+    served_from,
     url_text,
 )
 from typethon.libraries.fastapi.params import (
@@ -78,7 +79,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
 from typethon.syntax.expressions import int_literal, is_none, named, owner_read
 from typethon.syntax.new_nodes import loaded, recalled
-from typethon.syntax.statements import assigned_call, assigned_target, called_statement, is_docstring
+from typethon.syntax.statements import assigned_call, assigned_target, called_statement
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
 from typethon.validate.entry_guard import is_main_guard
@@ -648,22 +649,14 @@ class Scanner(Frontends):
         attach(router, Pending(d.node, template, methods, d.options, self.settings_of(d.options), d.at, d.websocket))
 
     def main_guard(self, node: ast.If) -> bool:
-        body, call = node.body, called_statement(node.body[0])
-        if call is not None and len(body) == 1 and named(call.func, self.errors.gone):
-            return True
-        main = None if call is None else self.unit.defined(call.func)
-        if main is not None and len(body) == 1:
-            body = main.body
-            self.dropped.add(main.name)
-        for statement in (s for s in body if not is_docstring(s) and not isinstance(s, ast.Pass)):
+        steps, through = served_from(node.body, self.unit, self.errors.gone)
+        self.dropped |= through
+        for statement in steps:
             call = called_statement(statement)
+            if call is not None and len(steps) == 1 and named(call.func, self.errors.gone):
+                return True
             if call is None or self.unit.imports.qualified(call.func) != "uvicorn.run":
-                raise error_at(
-                    statement,
-                    Code.INVALID_ENTRY_POINT,
-                    SERVED_ONLY,
-                    GUARD_ADVICE,
-                )
+                raise error_at(statement, Code.INVALID_ENTRY_POINT, SERVED_ONLY, GUARD_ADVICE)
             self.serve_options(call)
         return True
 
