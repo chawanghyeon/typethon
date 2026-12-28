@@ -1,0 +1,3 @@
+[
+  {"path": "/ws/a%3Fb%23c%5Cd", "headers": {"Host": "a.example"}, "send": []}
+]

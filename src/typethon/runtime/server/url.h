@@ -99,6 +99,13 @@ static void tt_url_quote(const char *p, int64_t n, const char *safe, tt_text *ou
     }
 }
 
+static void tt_url_path(const char *p, int64_t n, tt_text *out) {
+    for (int64_t i = 0; i < n; i++) {
+        const char *coded = p[i] == '?' ? "%3F" : p[i] == '#' ? "%23" : p[i] == '\\' ? "%5C" : NULL;
+        tt_text_put(out, coded ? coded : p + i, coded ? 3 : 1);
+    }
+}
+
 static tt_pair *tt_pairs_add(tt_pairs *ps) {
     if (ps->len == ps->cap) {
         ps->cap = tt_grown(ps->cap, ps->len + 1, 8);

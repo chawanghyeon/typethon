@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/files/what%3Fnow?q=1"},
+  {"method": "GET", "path": "/files/a%23b"},
+  {"method": "GET", "path": "/files/a%5Cb%25"},
+  {"method": "GET", "path": "/items/what%3Fnow"},
+  {"method": "GET", "path": "/items/a%23b?q=1"},
+  {"method": "GET", "path": "/items/a%5Cb%20c"},
+  {"method": "GET", "path": "/items/what%3Fnow/"},
+  {"method": "GET", "path": "/secure/a%3Fb%23c%5Cd?q=1", "headers": {"host": "a.example"}}
+]
