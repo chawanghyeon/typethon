@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `HTTPServer` cannot be extended
+  --> http_server_extended.py:11:14
+   |
+11 | class Closed(HTTPServer):
+   |              ^^^^^^^^^^
+   = help: keep what the server shares in a module value, which each handler reads, and turn a client away in the handler, by `self.client_address`
+
+error[unsupported-syntax]: `HTTPServer` cannot be extended
+  --> http_server_extended.py:16:13
+   |
+16 | class Named(http.server.HTTPServer):
+   |             ^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep what the server shares in a module value, which each handler reads, and turn a client away in the handler, by `self.client_address`
+
+2 errors

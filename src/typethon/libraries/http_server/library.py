@@ -67,7 +67,7 @@ LIBRARY = Library(
     same_as={"HTTPMessage": (HTTP_CLIENT.name, "HTTPMessage"), "HTTPStatus": (HTTP.name, "HTTPStatus")},
     refused={f"{MODULE}.ThreadingHTTPServer": THREADS},
     stages=(
-        Stage(Phase.NAMED, lambda tree, given: lower_handlers(tree)),
+        Stage(Phase.NAMED, lambda tree, given: lower_handlers(tree, given.errors)),
         Stage(Phase.INCLUDED, lambda tree, given: unpack_parameters(tree, given.errors)),
     ),
 )

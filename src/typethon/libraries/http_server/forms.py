@@ -20,6 +20,10 @@ SERVER, CONNECTION = "HTTPServer", "Connection"
 HANDLERS = ("BaseHTTPRequestHandler", "SimpleHTTPRequestHandler")
 PARAMETERS = ("request", "client_address", "server")
 DO, INIT = "do_", "__init__"
+EXTENDED = (
+    "keep what the server shares in a module value, which each handler reads, "
+    "and turn a client away in the handler, by `self.client_address`"
+)
 DISPATCH = """def ttw__dispatch_to_do(self: inout[Self], command: str) -> bool:
 {tests}
     return super().ttw__dispatch_to_do(command)
@@ -171,8 +175,17 @@ class Unpacking(Handlers):
         return node
 
 
-def lower_handlers(tree: ast.Module) -> None:
+def refuse_servers(tree: ast.Module, errors: Diagnostics) -> None:
+    servers = spellings(tree, MODULE, (SERVER,))
+    for base in [b for n in walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases]:
+        if dotted_name(base) in servers:
+            errors.unsupported(base, f"`{SERVER}` cannot be extended", EXTENDED)
+    errors.settle(tree)
+
+
+def lower_handlers(tree: ast.Module, errors: Diagnostics) -> None:
     if any(i.module == MODULE for i in imports_in(tree)):
+        refuse_servers(tree, errors)
         Commands(tree).visit(tree)
 
 
