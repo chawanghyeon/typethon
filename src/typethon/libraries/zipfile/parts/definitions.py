@@ -54,7 +54,8 @@ def wide_number(data: bytes, at: int) -> int:
 
 def misfit(value: int, size: int) -> str:
     if size <= 2:
-        name, most = ("ubyte", 255) if size == 1 else ("ushort", 65535)
+        old, new, most = ("ubyte", "'B'", 255) if size == 1 else ("ushort", "'H'", 65535)
+        name = old if PYTHON < 312 else new
         return f"{name} format requires 0 <= number <= {most}"
     if value < 0 and PYTHON < 312:
         return "argument out of range"
