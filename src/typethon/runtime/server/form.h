@@ -248,10 +248,9 @@ static const char *tt_part_field(tt_form_read *r, tt_form_item *it, tt_str *disp
     if (p[end + 1] != '\n') return tt_invalid_multipart;
     tt_item_header(it, p, colon, p + start, end - start);
     r->at += end + 2;
-    if (colon != 19 || strncasecmp(p, "content-disposition", 19) != 0) return NULL;
-    bool again = disposition->len >= 0;
-    *disposition = (tt_str){(char *)(uintptr_t)p + start, end - start, 0};
-    return again ? "Duplicate \"Content-Disposition\" header." : NULL;
+    bool names = colon == 19 && strncasecmp(p, "content-disposition", 19) == 0;
+    if (names) *disposition = (tt_str){(char *)(uintptr_t)p + start, end - start, 0};
+    return NULL;
 }
 
 static const char *tt_part_headers(tt_form_read *r, tt_form_item *it, tt_str *disposition) {
