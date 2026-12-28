@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `best` is `partial` of a function whose parameters are not known here, and a place that uses it does not say how many arguments it gives
+  --> partial_of_a_call.py:12:12
+   |
+12 |     best = partial(max, floor, measured(log))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define it: `def best(...)` that returns the call with what it is given, and keep each value it holds in a variable before it
+
+1 error

@@ -32,6 +32,7 @@ UNKNOWN = (
     "`{name}` is `partial` of a function whose parameters are not known here, "
     "and a place that uses it does not say how many arguments it gives"
 )
+DEFINE = "define it: `def {name}(...)` that returns the call with what it is given"
 Swaps = dict[ast.AST, ast.AST | list[ast.stmt]]
 
 
@@ -296,7 +297,9 @@ class Partials:
         text = UNKNOWN.format(name=name)
         counts = {len(c.args) for c in calls}
         if len(statements) != 1 or len(counts) != 1 or any(c.keywords for c in calls):
-            advice = f"define it: `def {name}(...)` that returns the call with what it is given"
+            return error_at(call, Code.UNSUPPORTED_SYNTAX, text, help_only(DEFINE.format(name=name)))
+        if not all(map(self.uses.is_steady, self.worked_out(call))):
+            advice = f"{DEFINE.format(name=name)}, and keep each value it holds in a variable before it"
             return error_at(call, Code.UNSUPPORTED_SYNTAX, text, help_only(advice))
         taken = {name, *read_names(call)}
         params = [untaken("value", taken) for _ in range(counts.pop())]
