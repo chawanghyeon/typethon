@@ -1,7 +1,8 @@
 from typethon.libraries.http.prelude import render
 
 COOKIE, REQUESTS_COOKIES, HTTPX_COOKIES = "HttpCookie", "RequestsCookies", "HttpxCookies"
-SESSION_HEADERS, CONFLICT = "HttpSessionHeaders", "RequestsCookieConflictError"
+SESSION_HEADERS, HTTPX_HEADERS = "HttpSessionHeaders", "HttpxSessionHeaders"
+CONFLICT = "RequestsCookieConflictError"
 
 COOKIE_CLASS = r"""
 class HttpCookie:
@@ -136,7 +137,7 @@ HTTPX_MORE = r"""
         return f"<Cookies[{self.ttw__shown()}]>"
 """
 
-SESSION_HEADERS_CLASS = r"""
+HEADER_PUT = r"""
 def ttw__http_put(blob: str, name: str, value: str) -> str:
     packed = ttw__http_packed(name).replace(":", "\x01c")
     lowered = packed.lower()
@@ -151,15 +152,17 @@ def ttw__http_put(blob: str, name: str, value: str) -> str:
     if not placed:
         lines.append(packed + ": " + ttw__http_packed(value))
     return "\n".join(lines) + "\n"
+"""
 
-
-class HttpSessionHeaders:
+SESSION_HEADERS_CLASS = r"""
+class $cls:
     def __init__(self, *, ttw__handle: int, ttw__slot: int = 0) -> None:
         self.ttw__handle: int = ttw__handle
         self.ttw__slot: int = ttw__slot
 
     def items(self) -> list[tuple[str, str]]:
-        return ttw__http_given(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
+        held = ttw__http_given(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
+        return [($name, value) for name, value in held]
 
     def keys(self) -> list[str]:
         return [name for name, value in self.items()]
@@ -179,8 +182,7 @@ class HttpSessionHeaders:
         return default if found is None else found
 
     def update(self, headers: dict[str, str]) -> None:
-        for name, value in headers.items():
-            self[name] = value
+$update
 
     def setdefault(self, key: str, default: str) -> str:
         if key not in self:
@@ -204,12 +206,12 @@ class HttpSessionHeaders:
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
         if found is None:
-            raise KeyError(key.lower())
+            raise KeyError($key)
         return found
 
     def __delitem__(self, key: str) -> None:
         if key not in self:
-            raise KeyError(key.lower())
+            raise KeyError($key)
         lowered = ttw__http_packed(key).replace(":", "\x01c").lower()
         lines = ttw__http_lines(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
         kept = [line + "\n" for line in lines if ttw__http_name(line) != lowered]
@@ -226,8 +228,15 @@ class HttpSessionHeaders:
             yield name
 
     def __repr__(self) -> str:
-        return repr(dict(self.items()))
+$shown
 """
+
+REQUESTS_UPDATE = """        for name, value in headers.items():
+            self[name] = value"""
+HTTPX_UPDATE = """        held = ttw__native_net_noted(self.ttw__handle, self.ttw__slot)
+        ttw__native_net_note(self.ttw__handle, self.ttw__slot, ttw__http_merge(held, headers))"""
+REQUESTS_SHOWN = "        return repr(dict(self.items()))"
+HTTPX_SHOWN = "        return ttw__httpx_shown(self.items())"
 
 
 def cookies_class(cls: str) -> str:
@@ -238,3 +247,11 @@ def cookies_class(cls: str) -> str:
         conflict = 'HttpxCookieConflict(f"Multiple cookies exist with name={name}")'
         used = {"more": HTTPX_MORE, "codec": "ascii", "holds": "self.get(name) is not None", "conflict": conflict}
     return render(COOKIES_CLASS, cls=cls, **used)
+
+
+def session_headers_class(cls: str) -> str:
+    if cls == HTTPX_HEADERS:
+        used = {"name": "name.lower()", "key": "key", "update": HTTPX_UPDATE, "shown": HTTPX_SHOWN}
+    else:
+        used = {"name": "name", "key": "key.lower()", "update": REQUESTS_UPDATE, "shown": REQUESTS_SHOWN}
+    return render(SESSION_HEADERS_CLASS, cls=cls, **used)

@@ -1,7 +1,12 @@
 from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_SOURCE
 from typethon.libraries.http.editions import HTTPX, HTTPX2, Edition
 from typethon.libraries.http.prelude import render
-from typethon.libraries.http.sessions_prelude import HTTPX_COOKIES, cookies_class
+from typethon.libraries.http.sessions_prelude import (
+    HTTPX_COOKIES,
+    HTTPX_HEADERS,
+    cookies_class,
+    session_headers_class,
+)
 
 EXCEPTIONS = (
     ("HTTPError", "Exception"),
@@ -106,7 +111,7 @@ class $cls:
         return len([name for name, value in self.ttw__pairs if name.lower() == lowered]) > 0
 
     def __len__(self) -> int:
-        return len(self.keys())
+        return $count
 
     def __iter__(self) -> Iterator[str]:
         for name in self.keys():
@@ -122,10 +127,7 @@ class $cls:
         return [(name, value) for name, value in self.ttw__pairs]
 
     def __repr__(self) -> str:
-        merged: dict[str, str] = {}
-        for name in self.keys():
-            merged[name] = self[name]
-        return f"$open{merged!r}$close"
+$shown
 """
 
 OUTSIDE_RESPONSE = """
@@ -396,6 +398,14 @@ def ttw__httpx_waits(given: int | float | HttpxTimeout | None, default: tuple[fl
     return default if limit == -1e308 else (ttw__http_limit(limit), ttw__http_limit(limit))
 
 
+def ttw__httpx_shown(pairs: list[tuple[str, str]]) -> str:
+    shown: list[tuple[str, str]] = []
+    for name, value in pairs:
+        shown.append((name, "[secure]" if name in ("authorization", "proxy-authorization") else value))
+    merged = dict(shown)
+    return f"Headers({merged!r})" if len(merged) == len(shown) else f"Headers({shown!r})"
+
+
 def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
     if held in ("", "{}"):
         return copy.deepcopy(params)
@@ -479,8 +489,8 @@ class $cls:
         self.max_redirects: int = max_redirects
 
     @property
-    def headers(self) -> HttpSessionHeaders:
-        return HttpSessionHeaders(ttw__handle=self.ttw__handle)
+    def headers(self) -> HttpxSessionHeaders:
+        return HttpxSessionHeaders(ttw__handle=self.ttw__handle)
 
     @headers.setter
     def headers(self, value: dict[str, str]) -> None:
@@ -804,7 +814,8 @@ def functions(methods: dict[str, str]) -> str:
 
 
 def headers_class() -> str:
-    return render(HEADERS_CLASS, cls=HEADERS, open="Headers(", close=")")
+    shown = "        return ttw__httpx_shown(self.multi_items())"
+    return render(HEADERS_CLASS, cls=HEADERS, count="len(self.ttw__pairs)", shown=shown)
 
 
 def exception_classes() -> str:
@@ -818,6 +829,7 @@ def source(edition: Edition, asynchronous: bool, checked: bool, adds_types: bool
     parts = [
         "import mimetypes\n",
         headers_class(),
+        session_headers_class(HTTPX_HEADERS),
         cookies_class(HTTPX_COOKIES),
         render(RESPONSE_CLASS, **edition.forms),
         exception_classes(),

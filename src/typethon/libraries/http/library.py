@@ -15,7 +15,12 @@ from typethon.middle.special import SETTER
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, OUTSIDE, STR, ClassRules, ClassT, OptT, TupleT
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
-JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
+JARS = (
+    sessions_prelude.REQUESTS_COOKIES,
+    sessions_prelude.HTTPX_COOKIES,
+    sessions_prelude.SESSION_HEADERS,
+    sessions_prelude.HTTPX_HEADERS,
+)
 OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
 READ = (httpx_prelude.TIMEOUT, sessions_prelude.COOKIE, *HEADERS)
 DECODE, COOKIES = "client/http_decode.h", "client/http_cookies.h"

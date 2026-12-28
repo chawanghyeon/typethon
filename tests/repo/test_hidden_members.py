@@ -43,6 +43,7 @@ OF_ANOTHER_CLASS = {
 PACKAGES = ("pydantic", "fastapi", "starlette.requests", "starlette.responses", "sqlite3", "jwt", "pwdlib", "sqlmodel")
 STANDS_FOR = {
     "HttpSessionHeaders": "requests.structures.CaseInsensitiveDict",
+    "HttpxSessionHeaders": "httpx.Headers",
     "WebHeaders": "starlette.datastructures.MutableHeaders",
     "WebSession": "starlette.middleware.sessions.Session",
 }

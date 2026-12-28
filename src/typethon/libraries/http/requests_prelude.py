@@ -1,7 +1,7 @@
 from typethon.libraries.http.digest_prelude import PREPARED, REQUESTS_AUTH, REQUESTS_SOURCE
 from typethon.libraries.http.httpx_prelude import HEADERS_CLASS
 from typethon.libraries.http.prelude import render
-from typethon.libraries.http.sessions_prelude import CONFLICT, REQUESTS_COOKIES, cookies_class
+from typethon.libraries.http.sessions_prelude import CONFLICT, REQUESTS_COOKIES, REQUESTS_SHOWN, cookies_class
 from typethon.syntax.made_names import MADE
 
 PREFIX = "Requests"
@@ -741,8 +741,8 @@ def requests_source(history: bool) -> str:
     everything = ", ".join(f"{name}: {option}" for name, option in OPTIONS.items())
     return "\n".join(
         [
-            render(HEADERS_CLASS, cls=HEADERS, open="", close=""),
             render(ERROR_CLASS, name=CONFLICT, base="RuntimeError"),
+            render(HEADERS_CLASS, cls=HEADERS, count="len(self.keys())", shown=REQUESTS_SHOWN),
             cookies_class(REQUESTS_COOKIES),
             errors(),
             render(RESPONSE_CLASS, **kept),

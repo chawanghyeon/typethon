@@ -19,7 +19,14 @@ from typethon.libraries.http import httpx_prelude, requests_prelude, uploads, ur
 from typethon.libraries.http.digest_prelude import DIGEST_SOURCE, PREPARED, REQUESTS_AUTH, STATE
 from typethon.libraries.http.editions import EDITIONS, HTTPX, HTTPX2, Edition
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
-from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
+from typethon.libraries.http.sessions_prelude import (
+    COOKIE,
+    COOKIE_CLASS,
+    HEADER_PUT,
+    HTTPX_HEADERS,
+    SESSION_HEADERS,
+    session_headers_class,
+)
 from typethon.middle.contracts import missing_result
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
@@ -56,7 +63,7 @@ SHOWN = {
     "requests": requests_prelude.SHOWN,
     "urllib": urllib_prelude.SHOWN,
 }
-SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
+SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers", HTTPX_HEADERS: "Headers"}
 HIDDEN = ("HttpRaw", "HttpPrepared", "HttpPart", "RequestsAsk", STATE)
 ISINSTANCE_ARGUMENTS = 2
 BASIC, HISTORY, ADDS_TYPES = httpx_prelude.BASIC_AUTH, "history", "add_type"
@@ -330,7 +337,8 @@ def prelude(families: set[str], used: set[str]) -> str:
         "requests": requests_prelude.requests_source(HISTORY in used),
         "urllib": urllib_prelude.urllib_source(used),
     }
-    shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding(), DIGEST_SOURCE]
+    kept = [COOKIE_CLASS, HEADER_PUT, session_headers_class(SESSION_HEADERS)]
+    shared = [*kept, ASYNC_CORE if asynchronous else "", decoding(), DIGEST_SOURCE]
     chosen = [sources[family] for family in sorted(families)]
     return "\n".join([IMPORTS + CORE, uploads.files_source(), *shared, *chosen])
 
