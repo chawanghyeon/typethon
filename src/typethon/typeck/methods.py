@@ -46,6 +46,7 @@ from typethon.middle.types import (
 from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import is_method
+from typethon.syntax.comprehensions import gathered_first
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.any_lending import read_as_lent
@@ -107,11 +108,12 @@ def pair_iterator(e: ast.expr) -> bool:
     )
 
 
-def iterator_update(arg: ast.expr, name: str) -> CompileError:
+def iterator_update(cx: FnCtxt, arg: ast.expr, name: str) -> CompileError:
     written = f"dict({source_text(arg)})"
     message = f"`{name}` takes a dict or a list of pairs; an iterator would add its entries one by one as it runs"
     if isinstance(arg, ast.GeneratorExp):
-        return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, help_only("write `dict(...)` around it"))
+        around = gathered_first(arg, cx.errors.text_at(arg), "dict(", "write `dict(...)` around it")
+        return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, around)
     fix = Fix(f"write `{written}`", Applicability.UNSAFE, (replaced(arg, written),))
     return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
 
@@ -176,7 +178,7 @@ def extension_source(cx: FnCtxt, e: ast.Call, name: str) -> None:
 def pairs_argument(cx: FnCtxt, e: ast.Call, recv: DictT, name: str, mode: Mode) -> bool:
     arg = e.args[0]
     if pair_iterator(arg):
-        raise iterator_update(arg, name)
+        raise iterator_update(cx, arg, name)
     pairs = ListT(TupleT((recv.key, recv.value)))
     given = cx.enter.expr(cx, arg, pairs if isinstance(arg, ast.List | ast.ListComp) else recv, mode)
     if given not in (recv, pairs):

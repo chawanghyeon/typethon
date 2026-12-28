@@ -3,6 +3,6 @@ error[invalid-argument-type]: `update` takes a dict or a list of pairs; an itera
   |
 3 |     d.update((k, 1) for k in ["b"])
   |             ^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `dict(...)` around it
+  = help: write `dict(...)` around it (unsafe fix)
 
 1 error

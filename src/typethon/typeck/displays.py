@@ -39,7 +39,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call, starred
-from typethon.syntax.comprehensions import each_of, stored_pair
+from typethon.syntax.comprehensions import each_of, gathered_first, stored_pair
 from typethon.syntax.expressions import (
     access_path,
     all_leaves,
@@ -150,7 +150,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
             e,
             Code.INVALID_CALL,
             "a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join",
-            help_only(f"make the items first, `[{source_text(e)[1:-1]}]`"),
+            gathered_first(e, cx.errors.text_at(e), "[", f"make the items first, `[{source_text(e)[1:-1]}]`"),
         )
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 
