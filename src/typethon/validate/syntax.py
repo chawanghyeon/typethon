@@ -102,7 +102,7 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
         executable=executable,
         shared=settle_classes(tree, errors),
         rebound=declared_globals(tree),
-        slots_read="__slots__" in attributes_in(tree) | texts_in([tree]),
+        mentioned=attributes_in(tree) | texts_in([tree]),
         libraries=libraries,
     )
     drop_docstrings(tree)

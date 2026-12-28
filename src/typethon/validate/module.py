@@ -62,7 +62,7 @@ class Module:
     called: set[str] = field(default_factory=set)
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
-    slots_read: bool = False
+    mentioned: set[str] = field(default_factory=set)
 
     def bases(self) -> Exceptions:
         own = {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases

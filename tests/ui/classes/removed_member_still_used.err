@@ -1,0 +1,22 @@
+error[unsupported-syntax]: special method `__getstate__` is not supported
+ --> removed_member_still_used.py:5:5
+  |
+5 |     def __getstate__(self) -> dict[str, int]:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give it a name without underscores, such as `getstate`, and call it by that name
+
+error[invalid-class-definition]: `del` in a class body is not supported
+  --> removed_member_still_used.py:22:5
+   |
+22 |     del unit
+   |     ^^^^^^^^
+   = help: take it out, and write the value itself where the class body reads the name
+
+error[invalid-class-definition]: `del` in a class body is not supported
+  --> removed_member_still_used.py:28:5
+   |
+28 |     del word
+   |     ^^^^^^^^
+   = help: take it out (unsafe fix)
+
+3 errors

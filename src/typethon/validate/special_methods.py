@@ -49,11 +49,12 @@ ADVICE = {
 }
 
 
-def refused_method(method: ast.FunctionDef, alone: bool) -> CompileError:
+def refused_method(method: ast.FunctionDef, kept: bool) -> CompileError:
     own = f"give it a name without underscores, such as `{method.name.strip('_')}`, and call it by that name"
     fix = help_only(ADVICE.get(method.name, own))
-    if method.name in (*PICKLING, *INSPECTED) and not alone:
-        fix = Fix(ADVICE[method.name], Applicability.UNSAFE, (deleted_lines(method),))
+    if method.name in (*PICKLING, *INSPECTED):
+        gone = Fix(ADVICE[method.name], Applicability.UNSAFE, (deleted_lines(method),))
+        fix = help_only(own) if kept else gone
     return error_at(method, Code.UNSUPPORTED_SYNTAX, f"special method `{method.name}` is not supported", fix)
 
 
