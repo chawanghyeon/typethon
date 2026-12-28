@@ -92,12 +92,13 @@ static int tt_digit_value(uint32_t c) {
 }
 
 static int64_t tt_base_prefix(tt_str *s, int64_t b, int64_t e, int64_t *base) {
-    if (e - b < 2 || s->ptr[b] != '0') return b;
-    int p = tt_tolower((unsigned char)s->ptr[b + 1]);
+    int64_t w = 0;
+    if (b >= e || tt_decimal(tt_char_at(s, b, &w)) != 0 || b + w >= e) return b;
+    int p = tt_tolower((unsigned char)s->ptr[b + w]);
     int64_t named = p == 'x' ? 16 : p == 'o' ? 8 : p == 'b' ? 2 : 0;
     if (!named || (*base != 0 && *base != named)) return b;
     *base = named;
-    return b + 2;
+    return b + w + 1;
 }
 
 static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
