@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `os.environ` is not a value a name can hold in typethon
+ --> environ_only_read_by_its_name.py:5:11
+  |
+5 |     env = os.environ
+  |           ^^^^^^^^^^
+  = help: write `dict(os.environ)`, which copies it, or change it as `os.environ[key] = value` (unsafe fix)
+
+1 error
