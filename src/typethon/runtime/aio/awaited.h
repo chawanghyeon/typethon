@@ -23,7 +23,8 @@ static PyObject *tt_package_steps(PyObject *o) {
     else if (steps && !PyIter_Check(steps))
         PyErr_Format(PyExc_TypeError, "__await__() returned non-iterator of type '%.100s'", name);
     else if (!steps && !PyErr_Occurred())
-        PyErr_Format(PyExc_TypeError, "object %.100s can't be used in 'await' expression", name);
+        PyErr_Format(PyExc_TypeError, TT_PYTHON < 314 ? "object %.100s can't be used in 'await' expression"
+                                                      : "'%.100s' object can't be awaited", name);
     if (PyErr_Occurred()) Py_CLEAR(steps);
     return steps;
 }

@@ -210,28 +210,51 @@ static PyObject *tt_package_bound(PyObject *o, const char *name) {
 }
 
 typedef struct {
-    const char *enter, *leave, *kind, *missed;
+    const char *enter, *leave, *kind, *hint;
 } tt_package_scope;
 
 static const tt_package_scope tt_package_with = {
-    "__enter__", "__exit__", "the context manager protocol", " (missed __exit__ method)"};
+    "__enter__", "__exit__", "the context manager protocol", ". Did you mean to use 'with'?"};
 static const tt_package_scope tt_package_async_with = {
-    "__aenter__", "__aexit__", "the asynchronous context manager protocol", " (missed __aexit__ method)"};
+    "__aenter__", "__aexit__", "the asynchronous context manager protocol", ". Did you mean to use 'async with'?"};
+
+static bool tt_package_enters(PyObject *o, const tt_package_scope *scope) {
+    PyObject *enter = tt_package_bound(o, scope->enter), *leave = tt_package_bound(o, scope->leave);
+    bool both = enter && leave;
+    Py_XDECREF(enter);
+    Py_XDECREF(leave);
+    PyErr_Clear();
+    return both;
+}
+
+static void tt_package_misses(PyObject *o, const tt_package_scope *scope, bool leaving) {
+    const char *missed = leaving ? scope->leave : scope->enter;
+    if (TT_PYTHON < 314) {
+        const char *before = leaving ? " (missed " : "", *after = leaving ? " method)" : "";
+        PyErr_Format(PyExc_TypeError, "'%.200s' object does not support %s%s%s%s", Py_TYPE(o)->tp_name, scope->kind,
+                     before, leaving ? missed : "", after);
+        return;
+    }
+    const tt_package_scope *other = scope == &tt_package_with ? &tt_package_async_with : &tt_package_with;
+    bool swapped = tt_package_enters(o, other);
+    PyErr_Format(PyExc_TypeError, "'%T' object does not support %s (missed %s method)%s%s%s", o, scope->kind, missed,
+                 swapped ? " but it supports " : "", swapped ? other->kind : "", swapped ? other->hint : "");
+}
 
 static PyObject *tt_package_special(PyObject *o, const tt_package_scope *scope, bool leaving) {
     PyObject *method = tt_package_bound(o, leaving ? scope->leave : scope->enter);
     if (method || PyErr_Occurred()) return method;
-    const char *missed = leaving ? scope->missed : "";
-    PyErr_Format(PyExc_TypeError, "'%.200s' object does not support %s%s", Py_TYPE(o)->tp_name, scope->kind, missed);
+    tt_package_misses(o, scope, leaving);
     return NULL;
 }
 
 static PyObject *tt_package_enter(PyObject *o, const tt_package_scope *scope) {
-    PyObject *enter = tt_package_special(o, scope, false);
-    PyObject *leave = enter ? tt_package_special(o, scope, true) : NULL;
-    PyObject *given = leave ? PyObject_CallNoArgs(enter) : NULL;
-    Py_XDECREF(leave);
-    Py_XDECREF(enter);
+    bool leave_first = TT_PYTHON >= 314;
+    PyObject *first = tt_package_special(o, scope, leave_first);
+    PyObject *second = first ? tt_package_special(o, scope, !leave_first) : NULL;
+    PyObject *given = second ? PyObject_CallNoArgs(leave_first ? second : first) : NULL;
+    Py_XDECREF(second);
+    Py_XDECREF(first);
     return given;
 }
 

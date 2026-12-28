@@ -60,6 +60,12 @@ def entered(kind: str) -> None:
         if kind == "half":
             with tinypkg.apply(tinypkg.Half):
                 print("in half")
+        if kind == "leaves":
+            with tinypkg.apply(tinypkg.Leaves):
+                print("in leaves")
+        if kind == "waits":
+            with tinypkg.apply(tinypkg.Waits):
+                print("in waits")
         if kind == "plain":
             with tinypkg.box(1):
                 print("in box")
@@ -90,5 +96,7 @@ def main() -> None:
     print(noted(False), noted(True), NOTES)
     print(hides(0), hides(1), hides(2))
     entered("half")
+    entered("leaves")
+    entered("waits")
     entered("plain")
     print(unusual())
