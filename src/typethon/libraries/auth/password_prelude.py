@@ -100,7 +100,8 @@ def ttw__argon_b64(raw: bytes) -> str:
 def ttw__argon_unb64(text: str) -> tuple[bool, bytes]:
     padded = text + "=" * ((4 - len(text) % 4) % 4)
     try:
-        return (True, ttw__native_b64_decode(padded, b"+/", True))
+        raw: bytes = ttw__native_b64_decode(padded, b"+/", True)
+        return (ttw__argon_b64(raw) == text, raw)
     except ValueError:
         return (False, b"")
 
@@ -152,9 +153,14 @@ def ttw__argon_known(encoded: str) -> bool:
     return rest[0] != "" and (len(rest) == 1 or (digest != "" and "\\n" not in digest))
 
 
+def ttw__argon_exact(encoded: str, settings: list[int]) -> bool:
+    costs = f"$m={settings[3]},t={settings[2]},p={settings[4]}$"
+    return costs in encoded and ("$v=" not in encoded or f"$v={settings[1]}$" in encoded)
+
+
 def ttw__argon_check(password: bytes, encoded: str) -> bool:
     ok, settings, rest = ttw__argon_settings(encoded)
-    if not ok or len(rest) != 2:
+    if not ok or len(rest) != 2 or not ttw__argon_exact(encoded, settings):
         raise ValueError("Decoding failed")
     ok_s, salt = ttw__argon_unb64(rest[0])
     ok_h, expected = ttw__argon_unb64(rest[1])
