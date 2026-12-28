@@ -7,6 +7,9 @@ import typing
 print("tinypkg loads")
 
 VERSION = "1.2"
+TABLE = {}
+NAMES = []
+MADE = None
 
 
 class TinyError(Exception):

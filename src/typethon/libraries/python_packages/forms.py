@@ -28,10 +28,11 @@ from typethon.syntax.statements import assigned_name, assigned_value, caught_cla
 COUNTED = {"len"}
 TESTS = {"isinstance", "issubclass", "hasattr", "callable", "any", "all"}
 MAKERS = {"list", "tuple", "set", "frozenset", "dict", "sorted", "reversed", "iter", "next", "zip", "enumerate"}
+STORES = {"setattr", "delattr"}
 READS = {"sum", "min", "max", "abs", "round", "divmod", "pow", "getattr", "type", "vars", "dir", "slice", "format"}
 READ_HERE = {"__notes__", "__cause__", "__context__", "__suppress_context__", "add_note"}
 BY_NAME = {"getattr", "hasattr", "vars", "dir"}
-GIVEN = COUNTED | TESTS | MAKERS | READS
+GIVEN = COUNTED | TESTS | MAKERS | READS | STORES
 
 
 def loads_package(e: ast.expr | None) -> bool:
@@ -137,6 +138,17 @@ class Forms(ComprehensionScopes):
         if names[-1] in COUNTED:
             return called("int", [made], node)
         return called("bool", [made], node) if names[-1] in TESTS else made
+
+    def visit_Assign(self, node: ast.Assign) -> ast.AST:
+        self.generic_visit(node)
+        target = node.targets[0]
+        if len(node.targets) > 1 or not isinstance(target, ast.Attribute | ast.Subscript) or not self.opened(target):
+            return node
+        if isinstance(target, ast.Attribute):
+            stored = step("set_attribute", [*constants_at([target.attr], node), node.value, target.value], node)
+        else:
+            stored = step("set_item", [node.value, target.value, target.slice], node)
+        return placed(ast.Expr(stored), node)
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
         self.generic_visit(node)

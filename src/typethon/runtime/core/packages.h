@@ -191,6 +191,10 @@ static PyObject *tt_package_holds(PyObject *all, PyObject *item) {
     return found < 0 ? NULL : PyBool_FromLong(found);
 }
 
+static PyObject *tt_package_stored(int failed) {
+    return failed ? NULL : Py_NewRef(Py_None);
+}
+
 static PyObject *tt_package_bound(PyObject *o, const char *name) {
     PyObject *line = Py_TYPE(o)->tp_mro;
     for (Py_ssize_t i = 0; line && i < PyTuple_GET_SIZE(line); i++) {
