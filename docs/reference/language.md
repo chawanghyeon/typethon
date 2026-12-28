@@ -1219,7 +1219,8 @@ if __name__ == "__main__":
   name an `http://` proxy. The proxy settings of macOS and Windows are not read.
 - `urllib.request` has `urlopen` with `context=`, `urlretrieve` without `reporthook`, `Request`, `build_opener`, `install_opener`, `ProxyHandler`, `HTTPSHandler(context=...)`,
   `HTTPCookieProcessor()` and `HTTPRedirectHandler`. The answer is an `http.client.HTTPResponse`, read whole, in parts or by line, and
-  an `HTTPError` is read and closed like one.
+  an `HTTPError` is read and closed like one. The `reason` of a `URLError`
+  is always a text, where CPython often holds the `OSError` itself, so ask what the text says and not `isinstance`.
 - A handler that refuses a redirect returns `None`, and its result is annotated all the same:
   `def redirect_request(self, req: Request, fp: HTTPResponse, code: int, msg: str, headers: HTTPMessage, newurl: str) -> Request | None`.
   It is the one method of a handler that a program overrides; `http_error_302`, `http_open` and the like are refused.

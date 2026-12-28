@@ -219,6 +219,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
   `files=` takes a dict or a list of pairs whose files are `bytes`, `open(path, "rb")` or `(name, content[, type])`. `proxies=`,
   `proxy=` and the `HTTP_PROXY` variables work over an `http://` proxy. No `requests.adapters` or `AsyncClient.stream`.
 - Turn certificate checks off with `verify=False`, or with `context=` of `urlopen`. Never drop the setting while porting. `verify="ca.pem"` is refused.
+- `reason` of a `URLError` is always a text here, and never the `OSError` that CPython often keeps there: `"timed out" in e.reason`.
 - Refuse redirects in `urllib.request` with `build_opener(NoRedirect)`, where `NoRedirect(HTTPRedirectHandler)` overrides
   `redirect_request(self, req: Request, fp: HTTPResponse, code: int, msg: str, headers: HTTPMessage, newurl: str) -> Request | None`
   and returns `None`; then `open` raises the `HTTPError`. Other methods of a handler are refused.

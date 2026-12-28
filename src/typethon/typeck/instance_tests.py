@@ -258,12 +258,24 @@ def any_class_test(cx: FnCtxt, e: ast.Call, t: Type, names: list[str]) -> Type:
     return class_test(cx, e, value, t, (held or names)[0])
 
 
+def text_not_exception(e: ast.Call, tested: ast.Name) -> CompileError:
+    text = source_text(e.args[0])
+    return error_at(
+        e,
+        Code.INVALID_ARGUMENT_TYPE,
+        f"`{text}` is a str here and never a `{source_text(tested)}`, so the test is always False",
+        help_only(f'test what the text says, as `"timed out" in {text}`, and leave this test out'),
+    )
+
+
 def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
     if exception_test(cx, e, tested):
         return BOOL
     t = cx.types[e.args[0]]
     if isinstance(t, DynT) and t.name in cx.module.thrown.bases:
         raise error_at(e, Code.INVALID_CALL, HANDLED.format(show(t)), AS_EXCEPTION)
+    if t == STR:
+        raise text_not_exception(e, tested)
     if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
         raise one_class(e)
     held = tested.id in ancestors(t.name, cx.exceptions)

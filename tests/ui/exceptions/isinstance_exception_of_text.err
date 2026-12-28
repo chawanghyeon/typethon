@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `reason` is a str here and never a `ssl.SSLCertVerificationError`, so the test is always False
+ --> isinstance_exception_of_text.py:7:8
+  |
+7 |     if isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in reason:
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: test what the text says, as `"timed out" in reason`, and leave this test out
+
+error[invalid-argument-type]: `e.reason` is a str here and never a `OSError`, so the test is always False
+  --> isinstance_exception_of_text.py:13:12
+   |
+13 |     return isinstance(e.reason, OSError)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test what the text says, as `"timed out" in e.reason`, and leave this test out
+
+2 errors
