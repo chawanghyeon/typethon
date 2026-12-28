@@ -91,9 +91,9 @@ static void tt_a2_permute(uint64_t *v) {
 }
 
 static void tt_a2_fill(const tt_a2_block *prev, const tt_a2_block *ref, tt_a2_block *next, bool mix) {
-    tt_a2_block r, kept;
-    for (int i = 0; i < 128; i++) r.v[i] = ref->v[i] ^ prev->v[i];
-    kept = r;
+    tt_a2_block kept = *ref;
+    for (int i = 0; i < 128; i++) kept.v[i] ^= prev->v[i];
+    tt_a2_block r = kept;
     if (mix)
         for (int i = 0; i < 128; i++) kept.v[i] ^= next->v[i];
     tt_a2_permute(r.v);

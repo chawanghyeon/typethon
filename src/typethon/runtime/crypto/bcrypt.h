@@ -122,10 +122,6 @@ static tt_bytes tt_bcrypt_hash(tt_bytes *password, tt_bytes *setting, int line) 
         tt_raise(TT_VALUE_ERROR, "Invalid salt", line);
         return tt_no_str();
     }
-    if (password->len > 0 && memchr(password->ptr, 0, (size_t)password->len)) {
-        tt_raise(TT_VALUE_ERROR, "password may not contain NUL bytes", line);
-        return tt_no_str();
-    }
     unsigned char key[73];
     size_t key_len = password->len > 72 ? 72 : (size_t)password->len;
     if (key_len) memcpy(key, password->ptr, key_len);
