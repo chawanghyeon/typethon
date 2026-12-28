@@ -106,18 +106,6 @@ static bool tt_eml_is_space(uint32_t c) { return (tt_eml_flags(c) & 16) != 0; }
 
 static bool tt_eml_is_word(uint32_t c) { return c == '_' || (tt_eml_flags(c) & 8) != 0; }
 
-static uint32_t tt_eml_fold(uint32_t c) {
-    uint32_t known = tt_wurl_fold(c);
-    if (known != c || c < 0x80) return known;
-    int64_t lo = 0, hi = TT_EMAIL_LOWER;
-    while (lo < hi) {
-        int64_t mid = (lo + hi) / 2;
-        if (tt_email_lower[2 * mid] < c) lo = mid + 1;
-        else hi = mid;
-    }
-    return lo < TT_EMAIL_LOWER && tt_email_lower[2 * lo] == c ? tt_email_lower[2 * lo + 1] : c;
-}
-
 static bool tt_eml_ascii_alnum(uint32_t c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
@@ -498,7 +486,15 @@ static bool tt_eml_decode_labels(tt_eml *x, tt_es ascii, tt_es *unicode) {
     return true;
 }
 
-static uint32_t tt_eml_mapped(uint32_t c) { return c == 0x3002 || c == 0xFF0E || c == 0xFF61 ? '.' : tt_eml_fold(c); }
+static tt_es tt_eml_mapped(tt_eml *x, tt_es dom) {
+    tt_text text = {0};
+    tt_eml_put_es(&text, dom);
+    tt_str made = tt_wurl_mapped(text.ptr, (int64_t)text.len);
+    tt_free(text.ptr);
+    tt_es low = tt_eml_decode(x, made.ptr, made.len);
+    tt_drop_str(&made);
+    return low;
+}
 
 static bool tt_eml_lengths(tt_eml *x, tt_es dom, tt_es wire) {
     bool same = wire.n == dom.n;
@@ -533,9 +529,7 @@ static bool tt_eml_domain(tt_eml *x, tt_es dom, tt_es *ascii, tt_es *unicode) {
     if (dom.n > 253) return tt_eml_too_long(x, "The email address is too long after the @-sign ", dom.n, 253);
     if (!tt_eml_scan(x, dom, tt_eml_host_char, "") || !tt_eml_unsafe(x, dom, false)) return false;
     if (!tt_eml_scan(x, dom, tt_eml_uts46_valid, "")) return false;
-    uint32_t *mapped = tt_eml_cps(x, dom.n);
-    for (int64_t i = 0; i < dom.n; i++) mapped[i] = tt_eml_mapped(dom.p[i]);
-    tt_es low = {mapped, dom.n};
+    tt_es low = tt_eml_mapped(x, dom);
     if (!tt_eml_scan(x, low, tt_eml_host_char, " after Unicode normalization")) return false;
     const char *start = "An email address cannot have a {} immediately after the @-sign.";
     const char *end = "An email address cannot end with a {}.";

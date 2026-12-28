@@ -5,7 +5,7 @@ from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.crossing import Patterns
 from typethon.libraries.pydantic.email_prelude import NATIVES as MAILBOXES
 from typethon.libraries.pydantic.email_prelude import lower_emails
-from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, email_classes
+from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, email_classes, host_letters
 from typethon.libraries.pydantic.fields import ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
@@ -17,7 +17,7 @@ from typethon.libraries.pydantic.source import NATIVES as PATTERNS
 from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
-from typethon.libraries.pydantic.url_types import BASES, DERIVED, WEB_URL
+from typethon.libraries.pydantic.url_types import BASES, DERIVED, NORMAL_FORMS, WEB_URL
 from typethon.libraries.pydantic.v1 import lower_v1
 from typethon.libraries.pydantic.v1_imports import refuse_older
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
@@ -99,7 +99,7 @@ LIBRARY = Library(
     functions={INPUT: given_input, OUTPUT: given_output},
     support=support,
     headers=(
-        Header(WEB_URL, needs=(MODELS,), late=True),
+        Header(WEB_URL, needs=(MODELS, NORMAL_FORMS), before=lambda number: host_letters(), late=True),
         Header(EMAIL_TEXT, needs=(WEB_URL,), before=lambda number: email_classes(), late=True),
         Header(EMAIL_CHECK, needs=(EMAIL_TEXT,), late=True),
     ),

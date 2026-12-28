@@ -158,20 +158,30 @@ static void tt_wurl_path(tt_wurl *u, const char *p, int64_t n) {
 }
 
 static uint32_t tt_wurl_fold(uint32_t c) {
-    if (c >= 0xFF01 && c <= 0xFF5E) c -= 0xFEE0;
     if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
-    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 32;
-    bool even = (c & 1) == 0;
-    if (((c >= 0x100 && c <= 0x137 && c != 0x130) || (c >= 0x14A && c <= 0x177)) && even) return c + 1;
-    if (((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) && !even) return c + 1;
-    if (c == 0x178) return 0xFF;
-    if ((c >= 0x391 && c <= 0x3A9 && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) return c + 32;
-    return c >= 0x400 && c <= 0x40F ? c + 80 : c;
+    int64_t rows = TT_LEN(tt_wurl_lower) / 2, i = tt_lower_bound(tt_wurl_lower, rows, 2, c);
+    return i < rows && tt_wurl_lower[2 * i] == c ? tt_wurl_lower[2 * i + 1] : c;
 }
 
-static bool tt_wurl_separator(uint32_t c) { return c == '.' || c == 0x3002 || c == 0xFF0E || c == 0xFF61; }
+static bool tt_wurl_ignored(uint32_t c) {
+    return c == 0xAD || c == 0x34F || (c >= 0x180B && c <= 0x180F && c != 0x180E) || c == 0x200B || c == 0x2060 ||
+           c == 0x2064 || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || (c >= 0xE0100 && c <= 0xE01EF);
+}
 
-static bool tt_wurl_ignored(uint32_t c) { return c == 0xAD || c == 0x200B || c == 0x2060 || c == 0xFEFF; }
+static tt_str tt_wurl_mapped(const char *p, int64_t n) {
+    tt_str host = tt_str_view(p, n), apart = tt_ucd_normalize(&host, true, false, 0);
+    tt_text low = {0};
+    for (int64_t i = 0, w; i < apart.len; i += w) {
+        char buf[4];
+        uint32_t c = tt_wurl_fold(tt_char_at(&apart, i, &w));
+        if (tt_wurl_ignored(c)) continue;
+        tt_text_put(&low, buf, (size_t)tt_json_utf8_put(buf, c == 0x3002 ? '.' : c));
+    }
+    tt_drop_str(&apart);
+    tt_str folded = tt_text_str(&low), made = tt_ucd_normalize(&folded, true, true, 0);
+    tt_drop_str(&folded);
+    return made;
+}
 
 static bool tt_wurl_forbidden(uint32_t c) {
     return c < 0x20 || c == 0x7F || (c >= 0x80 && c < 0xA0) || (c < 0x80 && strchr(" #%/:<>?@[\\]^|", (int)c) != NULL);
@@ -307,23 +317,40 @@ static bool tt_wurl_label(const uint32_t *cp, int64_t n, tt_text *out) {
     return true;
 }
 
+static bool tt_wurl_hides_dot(uint32_t c) {
+    uint32_t parts[18];
+    if (c < 0x80 || c == 0xFF0E || tt_ucd_spread(c, true, NULL) > TT_LEN(parts)) return false;
+    int64_t n = tt_ucd_spread(c, true, parts), i = 0;
+    while (i < n && parts[i] != '.') i++;
+    return i < n;
+}
+
+static bool tt_wurl_host_text(const char *p, int64_t n) {
+    int64_t i = 0, w = 1;
+    for (; w > 0 && i < n; i += w) {
+        w = tt_json_utf8_length((const unsigned char *)p + i, n - i);
+        if (w > 0 && tt_wurl_hides_dot(tt_utf8_decode(p + i, w))) return false;
+    }
+    return w > 0;
+}
+
 static int tt_wurl_to_ascii(const char *p, int64_t n, tt_text *out) {
-    uint32_t *cp = tt_wurl_points(n);
-    int64_t count = 0, i = 0;
+    if (!tt_wurl_host_text(p, n)) return TT_WU_IDNA;
+    tt_str host = tt_wurl_mapped(p, n);
+    uint32_t *cp = tt_wurl_points(host.chars);
+    int64_t count = 0;
     int err = TT_WU_OK;
-    while (err == TT_WU_OK && i < n) {
-        int64_t w = tt_json_utf8_length((const unsigned char *)p + i, n - i);
-        uint32_t c = w ? tt_wurl_fold(tt_utf8_decode(p + i, w)) : 0;
-        i += w ? w : n;
-        if (!w || tt_wurl_forbidden(c)) err = TT_WU_IDNA;
-        else if (tt_wurl_ignored(c)) continue;
-        else if (!tt_wurl_separator(c)) cp[count++] = c;
+    for (int64_t i = 0, w; err == TT_WU_OK && i < host.len; i += w) {
+        uint32_t c = tt_char_at(&host, i, &w);
+        if (tt_wurl_forbidden(c)) err = TT_WU_IDNA;
+        else if (c != '.') cp[count++] = c;
         else if (!tt_wurl_label(cp, count, out)) err = TT_WU_IDNA;
         else tt_text_put(out, ".", 1);
-        if (tt_wurl_separator(c)) count = 0;
+        if (c == '.') count = 0;
     }
     if (err == TT_WU_OK && !tt_wurl_label(cp, count, out)) err = TT_WU_IDNA;
     tt_free(cp);
+    tt_drop_str(&host);
     return err;
 }
 

@@ -426,7 +426,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/pydantic/library.py` | what pydantic gives the compiler: its stages, what follows type checking, the tables the C of a model needs, and `tt_model_matches`, the check of a field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | pydantic-core `validators/` |
 | `libraries/pydantic/crossing.py` | how the models of a program cross JSON: the forms of `EmailStr`, `NameEmail`, `SecretStr` and the URL types, and the tables they and `include=` need | pydantic-core `validators/` |
 | `libraries/pydantic/dump_specs.py` | the C tables of each `DumpSpec` and the functions that pick the entry a field's name leads to while a model is written | pydantic-core `filter.rs` |
-| `libraries/pydantic/email_tables.py` | the tables `text/email.h` reads, the character classes and lower-case pairs of the running CPython, placed before `text/email.h` where a program needs it | `email-validator` `syntax.py`, `validate_email.py` |
+| `libraries/pydantic/email_tables.py` | the character classes that `text/email.h` reads and the lower-case pairs that `server/weburl.h` maps a host with, from the running CPython, each placed before its header where a program needs it | `email-validator` `syntax.py`, `validate_email.py` |
 | `libraries/pydantic/url_types.py` | the constraints of each URL type (schemes, length, default host, port and path, whether it takes several hosts) and the names of the classes that stand for them, read by the JSON stage, the OpenAPI schema and the parameter kinds | pydantic `UrlConstraints` |
 
 ### `libraries/pydantic_settings/`

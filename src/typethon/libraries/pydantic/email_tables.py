@@ -35,15 +35,11 @@ def runs() -> tuple[int, ...]:
     return tuple(found)
 
 
-@cache
-def lowered() -> tuple[tuple[int, int], ...]:
-    return tuple((code, ord(mapped)) for code, mapped in case_changes("lower") if len(mapped) == 1)
+def host_letters() -> list[str]:
+    lower = ((code, ord(mapped)) for code, mapped in case_changes("lower") if len(mapped) == 1)
+    return [table("tt_wurl_lower", [value for pair in lower for value in pair])]
 
 
 def email_classes() -> list[str]:
-    classes, lower = runs(), lowered()
-    pairs = [value for pair in lower for value in pair]
-    return [
-        f"{table('tt_email_runs', list(classes))}\n#define TT_EMAIL_RUNS {len(classes) // 2}",
-        f"{table('tt_email_lower', pairs)}\n#define TT_EMAIL_LOWER {len(lower)}",
-    ]
+    classes = runs()
+    return [f"{table('tt_email_runs', list(classes))}\n#define TT_EMAIL_RUNS {len(classes) // 2}"]
