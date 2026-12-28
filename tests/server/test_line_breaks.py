@@ -12,6 +12,7 @@ from support.native import build_program, run_binary, run_script
 from support.web_client import HOST
 
 from typethon.libraries.http import connections, httpx_prelude, requests_prelude, urllib_prelude
+from typethon.libraries.http.editions import HTTPX
 
 BROKEN = "a\\r\\nX-Bad: b"
 GIVEN = {
@@ -21,7 +22,7 @@ GIVEN = {
 }
 SOURCES = {
     "requests.request": (requests_prelude.requests_source(False), "ttw__requests_request"),
-    "httpx.request": (httpx_prelude.source(False, False, False), "ttw__httpx_request"),
+    "httpx.request": (httpx_prelude.source(HTTPX, False, False, False), "ttw__httpx_request"),
     "urllib.request.Request": (urllib_prelude.urllib_source(set()), "UrlRequest.__init__"),
     "line.request": (Path(connections.__path__[0], "definitions.py").read_text(), "HTTPConnection.request"),
 }

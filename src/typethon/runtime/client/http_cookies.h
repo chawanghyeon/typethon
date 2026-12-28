@@ -213,16 +213,21 @@ static char *tt_net_cookie_domain(tt_net_text given, const char *host) {
     return domain;
 }
 
+static int64_t tt_net_folder(const char *target) {
+    int64_t last = 0;
+    for (int64_t i = 0; target[i] != 0 && target[i] != '?'; i++) {
+        if (target[i] == '/') last = i;
+    }
+    return last;
+}
+
 static char *tt_net_cookie_path(tt_net_text given, const char *target) {
     tt_net_buf out = {NULL, 0, 0};
     if (given.len > 0) {
         tt_net_target(&out, given.ptr, given.len);
         return tt_net_take_text(&out);
     }
-    int64_t size = 0;
-    for (int64_t i = 0; target[i] != 0 && target[i] != '?'; i++) {
-        if (target[i] == '/') size = i;
-    }
+    int64_t size = tt_net_folder(target);
     return size > 0 ? tt_net_dup(target, size) : tt_net_dup_text("/");
 }
 
@@ -313,12 +318,22 @@ static void tt_net_cookies_keep(tt_net_cookie **jar, const char *host, const cha
     tt_free(full);
 }
 
-static void tt_net_cookies_write(tt_net_cookie *jar, tt_net_buf *out) {
+static size_t tt_net_cookie_rank(const tt_net_cookie *c) {
+    size_t dotted = c->domain[0] == '.';
+    return (strlen(c->domain) - dotted) * 2 + 1 - dotted;
+}
+
+static bool tt_net_cookie_before(const tt_net_cookie *a, const tt_net_cookie *b, bool ranked) {
+    size_t n = strlen(a->path), m = strlen(b->path);
+    return n > m || (ranked && n == m && tt_net_cookie_rank(a) < tt_net_cookie_rank(b));
+}
+
+static void tt_net_cookies_write(tt_net_cookie *jar, bool ranked, tt_net_buf *out) {
     const char *joiner = "Cookie: ";
     while (jar != NULL) {
         tt_net_cookie **first = &jar;
         for (tt_net_cookie **at = &jar; *at != NULL; at = &(*at)->next) {
-            if (strlen((*at)->path) > strlen((*first)->path)) first = at;
+            if (tt_net_cookie_before(*at, *first, ranked)) first = at;
         }
         tt_net_cookie *c = *first;
         *first = c->next;

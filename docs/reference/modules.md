@@ -225,7 +225,7 @@ A long loop of the module asks Python for signals every 256 turns, so Ctrl-C end
 A loop that does almost nothing, as one that only adds numbers, takes up to a third more time for it; a loop that does more shows no
 difference. One call that takes long by itself, such as a sort, ends first.
 
-`requests`, `httpx` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
+`requests`, `httpx`, `httpx2` and `urllib.request` work in a module as in a program. The module sends the requests itself, over connections of its
 own. An error leaves it as the class of the installed package, so `except requests.HTTPError as e` catches it, and
 `e.response` is a real `requests.Response` or `httpx.Response` with the status, the headers, the body and the cookies of the answer. Its
 `request` holds the method and the address only, and `history` is empty. Where the package is not installed beside the Python that

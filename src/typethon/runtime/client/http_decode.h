@@ -13,6 +13,7 @@ typedef struct {
 
 enum { TT_NB_FULL = -2, TT_NB_FIXED = 0, TT_NB_CHUNKED, TT_NB_CLOSE };
 enum { TT_NC_SIZE, TT_NC_DATA, TT_NC_CRLF, TT_NC_TAIL, TT_NC_END };
+enum { TT_ND_ONE, TT_ND_MEMBERS, TT_ND_WHOLE };
 
 static bool tt_net_fits(tt_net_buf *b, int64_t more) {
     int64_t need = tt_size(b->len, more, 1);
@@ -149,15 +150,53 @@ static int tt_net_inflate(const tt_net_buf *in, int window, bool members, tt_net
     return ended ? Z_OK : rc;
 }
 
-static int tt_net_decode_one(const char *name, int64_t n, bool members, tt_net_buf *body, char *why, size_t room) {
+static int64_t tt_net_past_zeros(z_stream *z, int64_t *left) {
+    int64_t rest = *left + (int64_t)z->avail_in;
+    while (rest > 0 && z->next_in[0] == 0) {
+        z->next_in++;
+        rest--;
+    }
+    z->avail_in = tt_net_span(rest);
+    *left = rest - (int64_t)z->avail_in;
+    return rest;
+}
+
+static int tt_net_inflate_whole(const tt_net_buf *in, int window, tt_net_buf *made, char *why, size_t room) {
+    z_stream z;
+    memset(&z, 0, sizeof z);
+    bool gzip = window == 31;
+    int64_t left = in->len;
+    int rc = inflateInit2(&z, window);
+    z.next_in = (Bytef *)in->ptr;
+    while (rc == Z_OK) {
+        rc = tt_net_inflate_step(&z, &left, made);
+        if (gzip && rc == Z_STREAM_END && tt_net_past_zeros(&z, &left) > 0) rc = inflateReset(&z);
+    }
+    int64_t rest = left + (int64_t)z.avail_in;
+    bool cut = rc == Z_BUF_ERROR && rest == 0;
+    const char *said = cut && gzip ? "Gzip data is incomplete" : NULL;
+    if (rc == Z_STREAM_END && rest > 0) said = "Trailing data after end of deflate stream.";
+    if (said != NULL) snprintf(why, room, "%s", said);
+    else if (!cut && rc != Z_STREAM_END) tt_net_inflate_text(&z, rc, why, room);
+    inflateEnd(&z);
+    if (said != NULL) return Z_STREAM_ERROR;
+    return cut || rc == Z_STREAM_END ? Z_OK : rc;
+}
+
+static int tt_net_inflate_by(int rule, const tt_net_buf *in, int window, tt_net_buf *out, char *why, size_t room) {
+    if (rule == TT_ND_WHOLE) return tt_net_inflate_whole(in, window, out, why, room);
+    return tt_net_inflate(in, window, rule == TT_ND_MEMBERS && window == 31, out, why, room);
+}
+
+static int tt_net_decode_one(const char *name, int64_t n, int rule, tt_net_buf *body, char *why, size_t room) {
     bool gzip = tt_net_has_word(name, n, "gzip");
     bool deflate = tt_net_has_word(name, n, "deflate");
     if (!gzip && !deflate) return Z_OK;
     tt_net_buf out = {NULL, 0, 0};
-    int rc = tt_net_inflate(body, gzip ? 31 : 15, gzip && members, &out, why, room);
-    if (rc != Z_OK && rc != Z_MEM_ERROR && deflate) {
+    int rc = tt_net_inflate_by(rule, body, gzip ? 31 : 15, &out, why, room);
+    if (rc != Z_OK && rc != Z_MEM_ERROR && rc != Z_STREAM_ERROR && deflate) {
         out.len = 0;
-        rc = tt_net_inflate(body, -15, false, &out, why, room);
+        rc = tt_net_inflate_by(rule, body, -15, &out, why, room);
     }
     if (rc == Z_OK) {
         tt_net_clear(body);
@@ -168,13 +207,13 @@ static int tt_net_decode_one(const char *name, int64_t n, bool members, tt_net_b
     return rc;
 }
 
-static int tt_net_decode(const char *list, int64_t n, bool members, tt_net_buf *body, char *why, size_t room) {
+static int tt_net_decode(const char *list, int64_t n, int rule, tt_net_buf *body, char *why, size_t room) {
     int64_t end = n;
     int rc = Z_OK;
     while (end > 0 && rc == Z_OK && body->len > 0) {
         int64_t start = end;
         while (start > 0 && list[start - 1] != ',') start--;
-        rc = tt_net_decode_one(list + start, end - start, members, body, why, room);
+        rc = tt_net_decode_one(list + start, end - start, rule, body, why, room);
         end = start > 0 ? start - 1 : 0;
     }
     return rc;

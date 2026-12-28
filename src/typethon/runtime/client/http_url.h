@@ -16,7 +16,7 @@ enum {
     TT_NE_PROXY,
     TT_NE_HEADER
 };
-enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS, TT_NS_URLLIB };
+enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS, TT_NS_URLLIB, TT_NS_HTTPX2 };
 
 typedef struct {
     char *scheme, *host, *target, *userinfo;

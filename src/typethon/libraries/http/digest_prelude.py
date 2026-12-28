@@ -363,7 +363,7 @@ class HttpxDigestAuth:
         return "" if len(self.ttw__state.chal) == 0 else self.ttw__signed(client, method, url)
 
     def ttw__again(self, client: int, method: str, url: str, raw: HttpRaw) -> str:
-        if self.ttw__basic or raw.error != 0 or raw.status != 401:
+        if self.ttw__basic or raw.error != 0 or raw.status != 401$elsewhere:
             return ""
         for name, value in ttw__http_raw_pairs(raw.headers):
             if name.lower() == "www-authenticate" and value.lower().startswith("digest "):
@@ -378,7 +378,7 @@ class HttpxDigestAuth:
         algorithm = chal.get("algorithm", "MD5")
         name = ttw__http_hash(algorithm)
         if name == "":
-            raise KeyError(algorithm.upper())
+            raise $unknown
         path = ttw__http_uri(ttw__http_normal(client, url))
         count = f"{self.ttw__state.nonce_count:08x}"
         cnonce = os.urandom(8).hex()
@@ -411,7 +411,7 @@ def ttw__httpx_challenge(fields: str) -> dict[str, str]:
         name, equals, value = part.partition("=")
         if equals == "":
             raise ValueError("not enough values to unpack (expected 2, got 1)")
-        chal[name] = ttw__http_bare(value)
+        chal[$field] = ttw__http_bare($held)
     if "realm" not in chal or "nonce" not in chal:
         raise HttpxProtocolError("Malformed Digest WWW-Authenticate header")
     return chal

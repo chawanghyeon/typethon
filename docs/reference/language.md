@@ -996,7 +996,7 @@ without credentials with 401, as FastAPI does since 0.122; before that it was 40
 | `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses`, `HTTPResponse` and `HTTPMessage` as the types of an answer and its headers, and the exceptions a program catches, as `HTTPException`. `HTTPConnection` and `HTTPSConnection` have `request`, `getresponse`, `connect`, `send`, `close` and `sock`, with a body of `str`, `bytes` or `None` and headers as `dict[str, str]`. No `putrequest`, `putheader`, `set_tunnel`, `source_address=`, body from a file or host name outside ASCII. The answer of a connection holds its headers in `headers`, not in `msg`. In an `async def` a request is refused: write `httpx.AsyncClient`. There is no `http.cookies` |
 | `http.server` | `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`. The server answers one request at a time: no `ThreadingHTTPServer`. `server_close` ends the server, so a function that calls it on a parameter writes `inout[HTTPServer]`. A handler that sets one of its fields, as `self.close_connection`, writes `self: inout[Self]`, and fields of its own are set in `__init__`, whose `*args, **kwargs` are handed on to `super().__init__` |
 | `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
-| `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
+| `httpx`, `httpx2`, `requests`, `urllib.request` | see [below](#http-clients) |
 | `importlib.metadata` | `version(NAME)` and `PackageNotFoundError`. An extension module asks Python each time it runs. A program reads it when it is compiled, from the packages beside that Python, with the name written out |
 | `importlib.resources` | `files(PACKAGE)` with the name written out, `__package__` or an imported package of the program. It gives the folder as a `Path`, where the source stood when the program was compiled, as `__file__` does. No `as_file`, `read_text` or `open_text`: write `files(PACKAGE).joinpath(NAME).read_text()`. Refused in an extension module |
 | `inspect` | `cleandoc` only. A signature, a docstring, a frame or source text is not there while a compiled program runs |
@@ -1201,6 +1201,10 @@ if __name__ == "__main__":
 
 - `httpx`, `requests` and `urllib.request` work beside each other. An answer is read whole into memory, also with
   `stream=True` and `client.stream(...)`.
+- `import httpx2` works as `httpx` does, with what its version 2.18.2 changed: `client.query(...)` and `httpx2.query(...)`,
+  `r.iter_lines(max_line_length=...)`, which refuses a line of more than 1,048,576 characters, networks and ports in `NO_PROXY`,
+  and the errors of a cut `gzip` body. A program imports `httpx` or `httpx2`, not both. Refused: `sse`, `websocket`, `Origin`,
+  `FunctionAuth` and `NetRCAuth`. No client asks a server for `zstd` or `br`.
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
 - A session keeps `headers`, `cookies` and `params`, and a `requests` one also `auth`, `verify` and `max_redirects`:
   `session.headers.update({...})` and `session.auth = ("me", "secret")` hold for every later request.

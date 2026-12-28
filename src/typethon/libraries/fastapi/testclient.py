@@ -18,7 +18,7 @@ def imported_tests(node: ast.stmt) -> set[str]:
     if isinstance(node, ast.ImportFrom) and not node.level and node.module:
         if is_test_module(node.module):
             return {a.asname or a.name for a in node.names}
-        if node.module == "httpx":
+        if node.module in ("httpx", "httpx2"):
             return {a.asname or a.name for a in node.names if a.name in TEST_CLIENTS}
     if isinstance(node, ast.Import):
         return {(a.asname or a.name.split(".")[0]) for a in node.names if is_test_module(a.name)}

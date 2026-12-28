@@ -17,6 +17,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.libraries.http import httpx_prelude, requests_prelude, uploads, urllib_prelude
 from typethon.libraries.http.digest_prelude import DIGEST_SOURCE, PREPARED, REQUESTS_AUTH, STATE
+from typethon.libraries.http.editions import EDITIONS, HTTPX, HTTPX2, Edition
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
 from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
 from typethon.middle.contracts import missing_result
@@ -40,6 +41,7 @@ CODES = {
 }
 MODULES: dict[str, Mapping[str, str | int]] = {
     "httpx": httpx_prelude.NAMES,
+    "httpx2": httpx_prelude.NEWER_NAMES,
     "requests": requests_prelude.NAMES,
     "requests.exceptions": requests_prelude.ERROR_NAMES,
     "requests.sessions": {"Session": requests_prelude.SESSION},
@@ -50,7 +52,7 @@ MODULES: dict[str, Mapping[str, str | int]] = {
     "urllib.error": {"URLError": urllib_prelude.URL_ERROR, "HTTPError": urllib_prelude.HTTP_ERROR},
 }
 SHOWN = {
-    "httpx": httpx_prelude.SHOWN,
+    **httpx_prelude.SHOWN,
     "requests": requests_prelude.SHOWN,
     "urllib": urllib_prelude.SHOWN,
 }
@@ -60,24 +62,32 @@ ISINSTANCE_ARGUMENTS = 2
 BASIC, HISTORY, ADDS_TYPES = httpx_prelude.BASIC_AUTH, "history", "add_type"
 HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
 HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
-VERIFYING = (*httpx_prelude.NAMES.values(), *requests_prelude.NAMES.values())
+HTTPX_MADE = frozenset(httpx_prelude.NEWER_NAMES.values())
+VERIFYING = (*HTTPX_MADE, *requests_prelude.NAMES.values())
 TRUSTED = "leave `verify` out, and add the certificate to those of the system"
 REDIRECT, FOLLOWED = "redirect_request", "Request | None"
 MESSAGE = "email.message"
 BESIDE_MESSAGE = (MESSAGE, "email.utils")
-ADVICE = {
+OWN_LINKS = (
+    "take the parameter out: a client of typethon always opens its connections itself, and a test starts a server"
+)
+EVENTS = (
+    "read the lines of the answer with `r.iter_lines()`: typethon reads an answer whole, "
+    "so its events come after it ended"
+)
+CLIENT_ADVICE = {
     **dict.fromkeys(
-        (
-            "httpx.BaseTransport",
-            "httpx.AsyncBaseTransport",
-            "httpx.MockTransport",
-            "httpx.HTTPTransport",
-            "httpx.AsyncHTTPTransport",
-        ),
-        "take the parameter out: a client of typethon always opens its connections itself, and a test starts a server",
+        ("BaseTransport", "AsyncBaseTransport", "MockTransport", "HTTPTransport", "AsyncHTTPTransport"),
+        OWN_LINKS,
     ),
-    "httpx.Auth": "pass the headers that `auth_flow` sets as `headers=` of the request or the client, "
-    "or `auth=` a pair or `httpx.DigestAuth(username, password)`",
+    "Auth": "pass the headers that `auth_flow` sets as `headers=` of the request or the client, "
+    "or `auth=` a pair or `{0}.DigestAuth(username, password)`",
+}
+ADVICE = {
+    **{f"{library}.{name}": advice.format(library) for library in EDITIONS for name, advice in CLIENT_ADVICE.items()},
+    **dict.fromkeys(("httpx2.EventSource", "httpx2.ServerSentEvent", "httpx2.SSEError"), EVENTS),
+    "httpx2.websocket": "typethon has no WebSocket client: a program of typethon opens a WebSocket only as a server",
+    "httpx2.alias_httpx": "import `httpx2` where the program imports `httpx`, and take the call out",
     "urllib.request.getproxies": 'read the proxy of the environment as `os.environ.get("https_proxy")`; '
     "`getproxies` also reads the settings of the system, which typethon does not",
 }
@@ -86,8 +96,10 @@ ALIAS_FIX = help_only(
     "import the module at the top of the file and write its name where it is used, in place of the variable, "
     "parameter or function that gives the module"
 )
-ONE_LOGIN = "`httpx.BasicAuth` and `httpx.DigestAuth` are one class here, which `isinstance` cannot tell apart"
+ONE_LOGIN = "`{0}.BasicAuth` and `{0}.DigestAuth` are one class here, which `isinstance` cannot tell apart"
 LOGIN_ADVICE = "keep which of the two it is in a variable of its own"
+BOTH = "`httpx` and `httpx2` are two versions of one client, and a program uses one of them"
+ONE_OF_THEM = help_only("import `httpx2` in both places: it has every name of `httpx` that typethon knows")
 
 
 @dataclass
@@ -141,16 +153,28 @@ def from_import(node: ast.ImportFrom, bindings: Bindings, errors: Diagnostics) -
 def collected(tree: ast.Module, errors: Diagnostics) -> Bindings:
     bindings = Bindings()
     for node in tree.body:
+        before = families_of(bindings)
         if isinstance(node, ast.Import):
             plain_import(node, bindings)
         elif isinstance(node, ast.ImportFrom):
             from_import(node, bindings, errors)
+        one_edition(node, before, bindings, errors)
     return bindings
 
 
 def families_of(bindings: Bindings) -> set[str]:
     modules = {*bindings.modules.values(), *(module for module, _ in bindings.members.values())}
     return {m.partition(".")[0] for m in modules}
+
+
+def edition_of(families: set[str]) -> Edition:
+    return HTTPX2 if HTTPX2.library in families else HTTPX
+
+
+def one_edition(node: ast.stmt, before: set[str], bindings: Bindings, errors: Diagnostics) -> None:
+    if set(EDITIONS) <= families_of(bindings) and not set(EDITIONS) <= before:
+        with errors.within():
+            raise error_at(node, Code.UNRESOLVED_IMPORT, BOTH, ONE_OF_THEM)
 
 
 def without_imports(tree: ast.Module, bindings: Bindings) -> None:
@@ -188,7 +212,9 @@ class Rewriter(Transformer):
     def __init__(self, tree: ast.Module, bindings: Bindings, errors: Diagnostics) -> None:
         self.bindings = bindings
         self.errors = errors
-        self.widens = "requests" in families_of(bindings)
+        families = families_of(bindings)
+        self.widens = "requests" in families
+        self.library = edition_of(families).library
         self.handlers = set(urllib_prelude.HANDLERS)
         self.classes = self.handlers | {s.name for s in tree.body if isinstance(s, ast.ClassDef)}
 
@@ -261,19 +287,19 @@ class Rewriter(Transformer):
         path = dotted_name(e) if isinstance(e, ast.Name | ast.Attribute) else None
         owner, _, name = (path or "").rpartition(".")
         module, held = (self.bindings.modules.get(owner), name) if owner else self.bindings.members.get(name, ("", ""))
-        return module == "httpx" and held in logins
+        return module in EDITIONS and held in logins
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         tested = [n for part in node.args[1:] for n in walk(part)] if named(node.func, ("isinstance",)) else []
         if self.names_login(node.func, (BASIC,)):
             node.keywords.append(placed(ast.keyword("$basic", placed(ast.Constant(True), node)), node))
         elif any(self.names_login(n, (BASIC, "DigestAuth")) for n in tested):
-            self.errors.unsupported(node, ONE_LOGIN, LOGIN_ADVICE)
+            self.errors.unsupported(node, ONE_LOGIN.format(self.library), LOGIN_ADVICE)
         self.generic_visit(node)
         if named(node.func, (urllib_prelude.BUILD,)):
             return self.gathered(node)
         if named(node.func, VERIFYING):
-            return self.verified(node, node.func.id in httpx_prelude.NAMES.values())
+            return self.verified(node, node.func.id in HTTPX_MADE)
         return self.tested(node)
 
     def tested(self, node: ast.Call) -> ast.expr:
@@ -297,8 +323,10 @@ class Rewriter(Transformer):
 
 def prelude(families: set[str], used: set[str]) -> str:
     asynchronous = bool(used & set(httpx_prelude.ASYNC_NAMES))
+    edition = edition_of(families)
+    client = httpx_prelude.source(edition, asynchronous, httpx_prelude.VERIFY in used, ADDS_TYPES in used)
     sources = {
-        "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used, ADDS_TYPES in used),
+        **dict.fromkeys(EDITIONS, client),
         "requests": requests_prelude.requests_source(HISTORY in used),
         "urllib": urllib_prelude.urllib_source(used),
     }

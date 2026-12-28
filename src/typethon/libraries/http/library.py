@@ -37,7 +37,7 @@ def made_by() -> dict[str, dict[str, tuple[str, ...]]]:
     sent = [owner + verb for owner in owners for verb in (requests_prelude.REQUEST, *requests_prelude.VERBS)]
     clients = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
     callers = (*(f"{name}." for name in clients), httpx_prelude.FUNCTION)
-    others = [owner + verb for owner in callers for verb in ("request", "stream", *httpx_prelude.VERBS)]
+    others = [owner + verb for owner in callers for verb in ("request", "stream", *httpx_prelude.NEWER_VERBS)]
     raw = [sibling_name(name, requests_prelude.RAW) for name in sent]
     made = [name + method for name in clients for method in ("", ".__init__")]
     return {
@@ -103,6 +103,7 @@ LIBRARY = Library(
     stages=(Stage(Phase.DECORATED, collect),),
     packages=(
         "httpx",
+        "httpx2",
         "requests",
         *(f"requests.{name}" for name in ("exceptions", "auth", "sessions", "models")),
         "urllib.request",

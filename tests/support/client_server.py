@@ -205,5 +205,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         self.route("PUT")
 
+    def do_QUERY(self) -> None:
+        self.route("QUERY")
+
     def do_DELETE(self) -> None:
         self.route("DELETE")

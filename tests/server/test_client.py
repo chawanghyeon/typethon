@@ -735,6 +735,27 @@ except requests.exceptions.InvalidURL:
     ),
 }
 ASKED = {**CASES, **SAFE, **OWN}
+NEWER = """python-httpx2/2.18.2
+{"body": "{\\"a\\": 1}", "method": "QUERY", "mine": "", "path": "/echo", "type": "application/json"}
+GET
+QUERY
+x
+/members one two
+/members/spoiled refused Error -3 while decompressing data: incorrect header check
+/members/cut refused Gzip data is incomplete
+/packed/5 packed
+/packed/6 refused Cannot apply more than 5 content encodings.
+/cut deflated
+['hello'] ['hello']
+Line exceeded the 4 character limit.
+httpx2.Timeout must either include a default, or set all four parameters explicitly.
+'ascii' codec can't encode character '\\xe9' in position 0: ordinal not in range(128) (header 'X-One')
+127.0.0.0/8 hello
+http://127.0.0.1 hello
+10.0.0.0/8, [::1] through the proxy
+.0.0.1 hello
+* hello
+"""
 
 
 def reject_tls(listener: socket.socket) -> None:
@@ -804,3 +825,12 @@ def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str
 def test_no_client_sends_a_line_that_a_program_put_in_a_header(ports: list[str], tmp_path: Path) -> None:
     program = (Path(__file__).parents[1] / "support" / "http_lines.py").read_text()
     same_as_cpython(program, [f"http://{HOST}:{ports[0]}"], tmp_path)
+
+
+def test_httpx2_does_what_its_version_does(ports: list[str], tmp_path: Path) -> None:
+    program = (Path(__file__).parents[1] / "support" / "http_newer.py").read_text()
+    url = f"http://{HOST}:{ports[0]}"
+    done = run_binary(build_program(program, tmp_path), url)
+    assert (done.returncode, done.stdout, done.stderr) == (0, NEWER, "")
+    if importlib.util.find_spec("httpx2"):
+        same_as_cpython(program, [url], tmp_path)

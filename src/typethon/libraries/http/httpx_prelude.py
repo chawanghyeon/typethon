@@ -1,4 +1,5 @@
 from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_SOURCE
+from typethon.libraries.http.editions import HTTPX, HTTPX2, Edition
 from typethon.libraries.http.prelude import render
 from typethon.libraries.http.sessions_prelude import HTTPX_COOKIES, cookies_class
 
@@ -41,7 +42,8 @@ VERBS = {
     "put": "PUT",
     "patch": "PATCH",
 }
-SENDING = ("post", "put", "patch")
+NEWER_VERBS = {**VERBS, "query": "QUERY"}
+SENDING = ("post", "put", "patch", "query")
 FUNCTION = "$httpx_"
 BASIC_AUTH = "BasicAuth"
 VERIFY = "$httpx_verify"
@@ -60,7 +62,11 @@ NAMES: dict[str, str] = {
     **{verb: FUNCTION + verb for verb in VERBS},
 }
 ASYNC_NAMES = (ASYNC_CLIENT,)
-SHOWN = {made: f"httpx.{name}" for name, made in NAMES.items()}
+NEWER_NAMES = {**NAMES, "query": FUNCTION + "query"}
+SHOWN = {
+    edition.library: {made: f"{edition.library}.{name}" for name, made in names.items()}
+    for edition, names in ((HTTPX, NAMES), (HTTPX2, NEWER_NAMES))
+}
 
 HEADERS_CLASS = r"""
 class $cls:
@@ -123,9 +129,10 @@ class $cls:
 
 OUTSIDE_RESPONSE = """
 def $made(owner, given):
-    import httpx
+    import importlib
 
-    method, url, status, reason, pairs, content = given
+    library, method, url, status, reason, pairs, content = given
+    httpx = importlib.import_module(library)
     headers = [(name.encode("latin-1"), value.encode("latin-1")) for name, value in pairs]
     request = httpx.Request(method, url)
     shown = {"http_version": b"HTTP/1.1", "reason_phrase": reason.encode("ascii", "ignore")}
@@ -156,9 +163,9 @@ class HttpxResponse:
         self.cookies: HttpxCookies = ttw__cookies
         self.ttw__method: str = ttw__method
 
-    def ttw__outside(self) -> tuple[str, str, int, str, list[tuple[str, str]], bytes]:
+    def ttw__outside(self) -> tuple[str, str, str, int, str, list[tuple[str, str]], bytes]:
         items = self.headers.multi_items()
-        return self.ttw__method, self.url, self.status_code, self.reason_phrase, items, self.content
+        return "$library", self.ttw__method, self.url, self.status_code, self.reason_phrase, items, self.content
 
     def read(self) -> bytes:
         return self.content
@@ -175,8 +182,8 @@ class HttpxResponse:
         if self.text != "":
             yield self.text
 
-    def iter_lines(self) -> Iterator[str]:
-        for line in self.text.splitlines():
+    def iter_lines(self$limited) -> Iterator[str]:
+        for line in $lines:
             yield line
 
     def __enter__(self) -> Self:
@@ -192,7 +199,7 @@ class HttpxResponse:
     @property
     def encoding(self) -> str:
         charset = ttw__http_charset(self.headers.get("content-type")).lower()
-        if ttw__http_codec(charset) == "":
+        if $undecoded:
             return "utf-8"
         return charset
 
@@ -322,7 +329,7 @@ def ttw__httpx_check(method: str, headers: str) -> None:
     pairs = ttw__http_given(headers)
     for name, value in pairs:
         name.encode("ascii")
-        value.encode("ascii")
+        $encoded
     for name, value in pairs:
         if not ttw__http_token(name):
             raise HttpxLocalProtocolError(f"Illegal header name {name.encode()!r}")
@@ -375,7 +382,7 @@ def ttw__httpx_limit(given: int | float | None, default: int | float | None) -> 
     if default is None:
         return None
     if default == -1e308:
-        raise ValueError("httpx.Timeout must either include a default, or set all four parameters explicitly.")
+        raise ValueError("$library.Timeout must either include a default, or set all four parameters explicitly.")
     return float(default)
 
 
@@ -406,7 +413,7 @@ def ttw__httpx_form(data: Any | None, files: list[HttpPart] | None) -> tuple[byt
         file, kind = part.file or "upload", part.kind
         if kind == "" and file != "\0":
             kind = ttw__httpx_type(file) or "application/octet-stream"
-        parts.append(HttpPart(part.name.replace("\\", "\\\\"), file.replace("\\", "\\\\"), part.content, kind))
+        parts.append(HttpPart(part.name.replace("\\", "\\\\"), file.replace("\\", "\\\\"), part.content, $kind))
     return ttw__http_multipart(ttw__http_json_pairs(data), parts)
 
 
@@ -414,16 +421,19 @@ def ttw__httpx_through(client: int, url: str, proxy: str, trusted: bool) -> None
     for scheme in ("http", "https"):
         given = proxy
         if given == "" and trusted:
-            given = ttw__http_env_proxy(scheme, ttw__http_host(url))
+            given = $found
         if given.startswith("socks"):
-            raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
+            raise ImportError(
+                "Using SOCKS proxy, but the 'socksio' package is not installed. "
+                "Make sure to install httpx using `pip install httpx[socks]`."
+            )
         problem = ttw__http_through(client, scheme, given)
         if problem != "":
             raise HttpxProxyError(problem)
 
 
 def ttw__httpx_defaults() -> str:
-    return "Accept: */*\nAccept-Encoding: gzip, deflate\nConnection: keep-alive\nUser-Agent: python-httpx/0.28.1\n"
+    return "Accept: */*\nAccept-Encoding: gzip, deflate\nConnection: keep-alive\nUser-Agent: $agent\n"
 
 
 def ttw__http_flag(given: bool | None, default: bool) -> bool:
@@ -448,7 +458,7 @@ class $cls:
         proxy: str | None = None,
         trust_env: bool = True,
     ) -> None:
-        self.ttw__handle: int = ttw__native_net_open_client(verify[0], 1, ttw__httpx_jar(cookies))
+        self.ttw__handle: int = ttw__native_net_open_client(verify[0], $style, ttw__httpx_jar(cookies))
         ttw__native_net_names(self.ttw__handle, verify[1])
         ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
         ttw__native_net_note(self.ttw__handle, 2, "" if params is None else params.ttw__text)
@@ -755,27 +765,32 @@ def waits(asynchronous: bool) -> dict[str, str]:
     return {"async": "async " if asynchronous else "", "await": "await " if asynchronous else ""}
 
 
-def verbs(asynchronous: bool) -> str:
+def verbs(asynchronous: bool, methods: dict[str, str]) -> str:
     return "".join(
         render(SENDING_VERB if verb in SENDING else BODYLESS_VERB, verb=verb, method=method, **waits(asynchronous))
-        for verb, method in VERBS.items()
+        for verb, method in methods.items()
     )
 
 
-def client_class(asynchronous: bool) -> str:
+def client_class(asynchronous: bool, edition: Edition) -> str:
     return render(
         CLIENT_CLASS,
         cls=ASYNC_CLIENT if asynchronous else CLIENT,
         send="asend" if asynchronous else "send",
-        verbs=verbs(asynchronous),
+        verbs=verbs(asynchronous, verbs_of(edition)),
         context=ASYNC_CONTEXT if asynchronous else SYNC_CONTEXT + STREAM,
+        style=edition.forms["style"],
         **waits(asynchronous),
     )
 
 
-def functions() -> str:
+def verbs_of(edition: Edition) -> dict[str, str]:
+    return NEWER_VERBS if edition is HTTPX2 else VERBS
+
+
+def functions(methods: dict[str, str]) -> str:
     streamed = REQUEST_FUNCTION.replace("httpx_request(", "httpx_stream(")
-    parts = [render(SENDING_FUNCTION if verb in SENDING else BODYLESS_FUNCTION, verb=verb) for verb in VERBS]
+    parts = [render(SENDING_FUNCTION if verb in SENDING else BODYLESS_FUNCTION, verb=verb) for verb in methods]
     return "".join([*parts, REQUEST_FUNCTION, streamed])
 
 
@@ -790,21 +805,22 @@ def exception_classes() -> str:
     )
 
 
-def source(asynchronous: bool, checked: bool, adds_types: bool) -> str:
+def source(edition: Edition, asynchronous: bool, checked: bool, adds_types: bool) -> str:
     parts = [
         "import mimetypes\n",
         headers_class(),
         cookies_class(HTTPX_COOKIES),
-        RESPONSE_CLASS,
+        render(RESPONSE_CLASS, **edition.forms),
         exception_classes(),
         STATUS_CLASS,
         SHARED_TYPES if adds_types else OWN_TYPES,
-        RAISING,
-        HTTPX_SOURCE,
-        client_class(False),
+        render(RAISING, **edition.forms),
+        render(HTTPX_SOURCE, **edition.forms),
+        edition.added,
+        client_class(False, edition),
     ]
     if asynchronous:
-        parts.append(client_class(True))
+        parts.append(client_class(True, edition))
     if checked:
         parts.append(VERIFYING)
-    return "\n".join([*parts, functions()])
+    return "\n".join([*parts, functions(verbs_of(edition))])

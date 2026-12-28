@@ -1,0 +1,8 @@
+error[unresolved-import]: `httpx` and `httpx2` are two versions of one client, and a program uses one of them
+ --> httpx_twice.py:2:1
+  |
+2 | import httpx2
+  | ^^^^^^^^^^^^^
+  = help: import `httpx2` in both places: it has every name of `httpx` that typethon knows
+
+1 error

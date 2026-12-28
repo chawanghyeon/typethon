@@ -51,7 +51,7 @@ NATIVES: Natives = {
     f"net_{name}": (native(params, result, f"tt_net_{c}", (WAITING if name == "wait" else CALLS,)),)
     for name, (params, result, c) in SIGNATURES.items()
 }
-CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii"}
+CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii", "utf-7": "seven"}
 GROUPS = (*CODECS.values(), "plain", "wide")
 ASCII = bytes(range(128))
 SPECIAL = {"aliases", "idna", "mbcs", "oem", "punycode", "raw_unicode_escape", "undefined", "unicode_escape"}
@@ -418,6 +418,8 @@ def ttw__http_codec(encoding: str) -> str:
         return "latin-1"
     if name in "$ascii":
         return "ascii"
+    if name in "$seven":
+        return "utf-7"
     if name in "$plain":
         return "plain"
     if name in "$wide":
@@ -431,7 +433,7 @@ def ttw__http_text(content: bytes, encoding: str) -> str:
         return content.decode("latin-1")
     if codec == "ascii" or (codec == "plain" and content.isascii()):
         return content.decode("ascii", errors="replace")
-    if (codec == "plain" or codec == "wide") and len(content) > 0:
+    if codec in ("plain", "wide", "utf-7") and len(content) > 0:
         raise NotImplementedError(f"typethon decodes utf-8, ascii and latin-1 only, and this answer is in {encoding}")
     return content.decode("utf-8", errors="replace")
 
@@ -444,12 +446,13 @@ def ttw__http_json(content: bytes) -> Any:
 def charset_group(name: str) -> str | None:
     try:
         known = codecs.lookup(name).name
-        plain = ASCII.decode(name) == ASCII.decode("ascii")
+        if known in CODECS:
+            return CODECS[known]
+        return "plain" if ASCII.decode(name) == ASCII.decode("ascii") else "wide"
     except LookupError:
         return None
     except UnicodeError:
         return "wide"
-    return CODECS.get(known, "plain" if plain else "wide")
 
 
 def decoding() -> str:

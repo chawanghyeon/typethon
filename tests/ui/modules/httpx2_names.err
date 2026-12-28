@@ -1,0 +1,29 @@
+error[unresolved-import]: `httpx2.ServerSentEvent` is not supported
+ --> httpx2_names.py:2:1
+  |
+2 | from httpx2 import ServerSentEvent
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: read the lines of the answer with `r.iter_lines()`: typethon reads an answer whole, so its events come after it ended
+
+error[unresolved-import]: `httpx2.Auth` is not supported
+ --> httpx2_names.py:5:14
+  |
+5 | class Signed(httpx2.Auth):
+  |              ^^^^^^^^^^^
+  = help: pass the headers that `auth_flow` sets as `headers=` of the request or the client, or `auth=` a pair or `httpx2.DigestAuth(username, password)`
+
+error[unresolved-import]: `httpx2.websocket` is not supported
+  --> httpx2_names.py:14:10
+   |
+14 |     with httpx2.websocket("ws://localhost/") as ws:
+   |          ^^^^^^^^^^^^^^^^
+   = help: typethon has no WebSocket client: a program of typethon opens a WebSocket only as a server
+
+error[unsupported-syntax]: `httpx2.BasicAuth` and `httpx2.DigestAuth` are one class here, which `isinstance` cannot tell apart
+  --> httpx2_names.py:17:11
+   |
+17 |     print(isinstance(login, httpx2.BasicAuth))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep which of the two it is in a variable of its own
+
+4 errors

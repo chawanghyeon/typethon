@@ -69,7 +69,8 @@ static int64_t tt_net_open_client(bool verify, int style, tt_str *cookies, int l
     int64_t number = ++tt_net_opened;
     tt_net_way *way = tt_alloc(sizeof(tt_net_way));
     *way = (tt_net_way){.refs = 1, .verify = verify};
-    *c = (tt_net_client){.way = way, .style = style, .next = tt_net_clients, .number = number};
+    bool newer = style == TT_NS_HTTPX2;
+    *c = (tt_net_client){.way = way, .style = newer ? TT_NS_HTTPX : style, .newer = newer, .next = tt_net_clients, .number = number};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;

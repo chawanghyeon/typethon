@@ -46,7 +46,7 @@ WATCHES = {
 IMPORTS = {
     "auth": ("hashlib", "hmac", "secrets", "base64", "jwt", "jose", "passlib", "pwdlib", "bcrypt"),
     "filesystem": ("pathlib", "os", "shutil", "tempfile", "subprocess"),
-    "http": ("httpx", "requests", "urllib.request"),
+    "http": ("httpx", "httpx2", "requests", "urllib.request"),
 }
 
 

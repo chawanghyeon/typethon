@@ -215,7 +215,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - Standard input as a stream: `reader = asyncio.StreamReader()`, then
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
-- `httpx`, `requests` and `urllib.request` read an answer whole. Sessions keep `headers`, `cookies`, `params` and `auth`.
+- `httpx`, `httpx2`, `requests` and `urllib.request` read an answer whole. A program imports `httpx` or `httpx2`, not both. Sessions keep `headers`, `cookies`, `params` and `auth`.
   `auth=` takes a pair, `httpx.BasicAuth`, `httpx.DigestAuth`, `HTTPDigestAuth` or a class that extends `requests.auth.AuthBase`. No `httpx.Auth`.
   `files=` takes a dict or a list of pairs whose files are `bytes`, `open(path, "rb")` or `(name, content[, type])`. `proxies=`,
   `proxy=` and the `HTTP_PROXY` variables work over an `http://` proxy. No `requests.adapters` or `AsyncClient.stream`.
