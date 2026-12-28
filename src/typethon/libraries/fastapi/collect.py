@@ -50,6 +50,7 @@ from typethon.libraries.fastapi.routes import (
     check_kinds,
     combine,
     drop_registrations,
+    either_fix,
     reject_unknown,
 )
 from typethon.libraries.fastapi.security import declare_security
@@ -713,8 +714,8 @@ class Scanner(Frontends):
         assert name is not None
         return name
 
-    def returned_response(self, node: Function, disabled: bool) -> bool:
-        returns = node.returns
+    def returned_response(self, p: Pending, disabled: bool) -> bool:
+        returns = p.node.returns
         if returns is None:
             return False
         names = {self.unit.imports.web_name(n) for n in walk(returns) if isinstance(n, ast.Name | ast.Attribute)}
@@ -729,7 +730,7 @@ class Scanner(Frontends):
                 Code.UNSUPPORTED_SYNTAX,
                 "a route returns a `Response` alone or a value, not either: FastAPI cannot make a response model "
                 "of this annotation",
-                help_only("add `response_model=None` to the decorator to let the route return either"),
+                either_fix(p),
             )
         return bool(found)
 
@@ -760,7 +761,8 @@ class Scanner(Frontends):
             self.dropped.add(explicit.id)
         return Responding(None, False, "StreamingResponse", None, flags, False, stream)
 
-    def responding(self, node: Function, options: dict[str, ast.expr], settings: Settings) -> Responding:
+    def responding(self, p: Pending) -> Responding:
+        node, options, settings = p.node, p.options, p.settings
         explicit = options.get("response_class", settings.response_class)
         stream = streaming_of(node, explicit, "response_model" in options, self.unit)
         if stream is not None:
@@ -770,7 +772,7 @@ class Scanner(Frontends):
         chosen = options.get("response_class", settings.response_class)
         if chosen is not None and self.unit.imports.web_name(chosen) == "FileResponse":
             file_returns(node, chosen)
-        passthrough = self.returned_response(node, disabled)
+        passthrough = self.returned_response(p, disabled)
         if passthrough and given is not None and not disabled:
             raise error_at(
                 given, Code.UNSUPPORTED_SYNTAX, "a route that returns a `Response` takes no `response_model`"
@@ -838,7 +840,7 @@ class Scanner(Frontends):
     def materialize(self, p: Pending, app: WebApp) -> RouteSpec:
         if p.websocket:
             return self.materialize_socket(p, app)
-        out = self.responding(p.node, p.options, p.settings)
+        out = self.responding(p)
         route = replace(
             self.bare_route(p, app),
             returns=out.returns,

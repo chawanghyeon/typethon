@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
 from typethon.libraries.fastapi.params import Function
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 from typethon.middle.types import Type
@@ -108,6 +108,18 @@ def attach(router: Router, route: Pending) -> None:
             route.node, router.prefix + route.path, route.methods, route.options, settings, route.at, route.websocket
         )
     )
+
+
+def either_fix(route: Pending) -> Fix:
+    call, off = route.at, "response_model=None"
+    if "response_model" in route.options:
+        return help_only(f"write `{off}` in place of the model to let the route return either")
+    message = f"add `{off}` to the decorator to let the route return either"
+    if not isinstance(call, ast.Call) or not (call.keywords or call.args):
+        return help_only(message)
+    named = call.keywords[0] if call.keywords else None
+    edit = written_after(call.args[-1], f", {off}") if named is None else written_before(named, f"{off}, ")
+    return Fix(message, Applicability.UNSAFE, (edit,))
 
 
 def fits(kind: ParamKind, websocket: bool) -> bool:

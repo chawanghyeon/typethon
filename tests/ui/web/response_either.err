@@ -3,6 +3,20 @@ error[unsupported-syntax]: a route returns a `Response` alone or a value, not ei
   |
 8 | async def get_portal(teleport: bool = False) -> JSONResponse | dict:
   |                                                 ^^^^^^^^^^^^^^^^^^^
-  = help: add `response_model=None` to the decorator to let the route return either
+  = help: add `response_model=None` to the decorator to let the route return either (unsafe fix)
 
-1 error
+error[unsupported-syntax]: a route returns a `Response` alone or a value, not either: FastAPI cannot make a response model of this annotation
+  --> response_either.py:15:50
+   |
+15 | async def make_portal(teleport: bool = False) -> JSONResponse | dict[str, str]:
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: add `response_model=None` to the decorator to let the route return either (unsafe fix)
+
+error[unsupported-syntax]: a route returns a `Response` alone or a value, not either: FastAPI cannot make a response model of this annotation
+  --> response_either.py:22:48
+   |
+22 | async def get_model(teleport: bool = False) -> JSONResponse | dict[str, str]:
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `response_model=None` in place of the model to let the route return either
+
+3 errors
