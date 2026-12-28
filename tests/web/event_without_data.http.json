@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/models/pen"},
+  {"method": "GET", "path": "/models/cup"},
+  {"method": "GET", "path": "/words/pen"},
+  {"method": "GET", "path": "/words/cup"}
+]

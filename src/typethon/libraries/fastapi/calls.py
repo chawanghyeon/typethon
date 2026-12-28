@@ -211,9 +211,22 @@ def typed_line(name: str, site: Site, e: ast.Call, expected: Type | None) -> Typ
     return STR
 
 
+def holds_open(t: Type) -> bool:
+    return isinstance(t, DynT) or any(holds_open(part) for part in components(t))
+
+
 def line(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
     value, event = e.args
-    described(site, value, ())
+    t = described(site, value, ())
+    if holds_open(t):
+        raise error_at(
+            value,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"FastAPI writes the fields of the class this {show(t)} really is, which its type does not name",
+            help_only(f"write `raw_data={source_text(value)}.model_dump_json()`, or give the class itself")
+            if number_of(event) == 1
+            else help_only("name the item in the result type, as `-> AsyncIterable[Animal]`"),
+        )
     handed(site, e, name, [value], number_of(event))
     return STR
 

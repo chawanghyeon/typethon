@@ -592,7 +592,8 @@ def ttw__sse_event(
     retry: int | None,
     comment: str | None,
 ) -> str:
-    if data is not None and raw_data is not None:
+    given = None if data == "" else data
+    if given is not None and raw_data is not None:
         raise ValueError("Cannot set both 'data' and 'raw_data' on the same ServerSentEvent.")
     if event is not None and (chr(13) in event or chr(10) in event):
         raise ValueError("SSE 'event' must be a single line")
@@ -602,7 +603,7 @@ def ttw__sse_event(
         raise ValueError("SSE 'id' must be a single line")
     if retry is not None and retry < 0:
         raise ValueError("Input should be greater than or equal to 0")
-    return ttw__sse_frame(raw_data if raw_data is not None else data, event, ident, retry, comment)
+    return ttw__sse_frame(raw_data if raw_data is not None else given, event, ident, retry, comment)
 """
 
 FILE_PRELUDE = """

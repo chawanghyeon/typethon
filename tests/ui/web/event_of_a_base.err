@@ -1,0 +1,15 @@
+error[invalid-argument-type]: FastAPI writes the fields of the class this Animal really is, which its type does not name
+  --> event_of_a_base.py:37:32
+   |
+37 |     yield ServerSentEvent(data=picked(kind))
+   |                                ^^^^^^^^^^^^
+   = help: write `raw_data=picked(kind).model_dump_json()`, or give the class itself
+
+error[invalid-argument-type]: FastAPI writes the fields of the class this Animal | Stone really is, which its type does not name
+  --> event_of_a_base.py:42:32
+   |
+42 |     yield ServerSentEvent(data=thing(kind))
+   |                                ^^^^^^^^^^^
+   = help: write `raw_data=thing(kind).model_dump_json()`, or give the class itself
+
+2 errors

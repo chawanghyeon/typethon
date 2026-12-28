@@ -30,7 +30,7 @@ from typethon.libraries.fastapi.web_model import (
     RouteSpec,
     WebServer,
 )
-from typethon.libraries.json.codec import dropped, read_into
+from typethon.libraries.json.codec import dropped, none_test, read_into
 from typethon.libraries.json.crossing import JsonUse, crossing
 from typethon.libraries.json.names import writer
 from typethon.libraries.json.trees import TREE, writing
@@ -38,10 +38,11 @@ from typethon.libraries.pydantic.attributes import AttributeTrees
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.limits import C_INT
 from typethon.middle.program import Program
-from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show
+from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, members_of, present, show
 
 STARTED = "static int64_t tt_web_serve(tt_str *given, int64_t port, bool info, bool access, int line)"
 HTML = "text/html; charset=utf-8"
+NAMES = 1
 PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
 JSON_TYPE = "application/json"
 Subset = tuple[str, ClassT, frozenset[str]]
@@ -178,7 +179,7 @@ def styled(style: int, write: str) -> str:
     return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line);"
 
 
-def dump_function(answer: Answer, mode: str, flags: int = 0) -> str:
+def dump_function(answer: Answer, mode: str, flags: int = 0, left: str = "") -> str:
     write = moded_write(mode, flags, f"{writer(answer.shown)}(&out, {answer.held});")
     made = answer.written(write)
     head = f"static tt_str tt_web_{answer.name}({passed(answer.type, 'v')[0]}, int line)"
@@ -186,7 +187,7 @@ def dump_function(answer: Answer, mode: str, flags: int = 0) -> str:
         "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
     )
     done = f"if (tt_unwinding) return tt_jv_made(&out); {spaces if mode == LINE else 'return tt_text_take(&out);'}"
-    return f"{head} {{ (void)line; tt_text out = {{0}}; {made} {done} }}"
+    return f"{head} {{ (void)line; {left}tt_text out = {{0}}; {made} {done} }}"
 
 
 def field_types(prog: Program, name: str) -> list[Type]:
@@ -301,10 +302,14 @@ def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
 
 def line(call: DerivedCall) -> CText:
     [t] = call.types or [NONE]
-    model = call.given == (1,) and isinstance(t, ClassT) and t.name in crossing(call.prog).models
     name = named("line", call, t)
     answer = Answer(name, t)
-    return answered(answer, call, dump_function(answer, PYDANTIC if model else LINE))
+    held = members_of(present(t) or t)
+    model = call.given == (1,) and all(isinstance(m, ClassT) and m.name in crossing(call.prog).models for m in held)
+    absent = none_test(t, f"(*{passed(t, 'v')[1]})") if call.given == (1,) else None
+    left = "" if absent is None else f"if ({absent}) return tt_no_str(); "
+    text = dump_function(answer, PYDANTIC, NAMES, left) if model else dump_function(answer, LINE, 0, left)
+    return answered(answer, call, text)
 
 
 def encoded(call: DerivedCall) -> CText:
