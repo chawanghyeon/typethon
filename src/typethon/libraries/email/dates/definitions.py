@@ -4,6 +4,7 @@ import math
 import time
 from typing import Final
 
+PYTHON: int = 0
 DAY_NAMES: tuple[str, ...] = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTH_NAMES: tuple[str, ...] = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 DAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -20,7 +21,14 @@ def zone_text(seconds: int) -> str:
     return text if size % 60 == 0 else f"{text}{size % 60:02d}"
 
 
+def check_year(year: int) -> None:
+    if not 1 <= year <= 9999:
+        late = f"year must be in 1..9999, not {year}"
+        raise ValueError(late if PYTHON >= 314 else f"year {year} is out of range")
+
+
 def date_text(year: int, month: int, day: int, weekday: int, clock: str) -> str:
+    check_year(year)
     return f"{DAY_NAMES[weekday]}, {day:02d} {MONTH_NAMES[month - 1]} {year:04d} {clock}"
 
 

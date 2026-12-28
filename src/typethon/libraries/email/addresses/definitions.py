@@ -6,7 +6,7 @@ from typing import Final, Self, TypeVar
 
 from typethon import inout
 from typethon.libraries.email.coding.definitions import encoded_word
-from typethon.libraries.email.dates.definitions import date_text, days_before, read_date
+from typethon.libraries.email.dates.definitions import check_year, date_text, days_before, read_date
 from typethon.libraries.http.options.definitions import unquoted_text
 from typethon.libraries.socket.definitions import getfqdn
 
@@ -369,6 +369,7 @@ def parsedate_tz(data: str) -> tuple[int, int, int, int, int, int, int, int, int
 
 
 def mktime_tz(data: tuple[int, int, int, int, int, int, int, int, int, int]) -> int:
+    check_year(data[0])
     if data[1] < 1 or data[1] > 12:
         raise ValueError("month must be in 1..12")
     days = days_before(data[0], data[1], data[2])

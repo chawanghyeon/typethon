@@ -12,7 +12,7 @@ from typethon.libraries.email.coding.definitions import (
     quoted_body,
 )
 from typethon.libraries.email.folding.definitions import percent_bytes
-from typethon.libraries.http.options.definitions import option_texts, percent_decoded
+from typethon.libraries.http.options.definitions import charset_text, option_texts, percent_octets
 
 DIGITS: Final = 1000000000
 
@@ -78,22 +78,55 @@ class Option:
         return option_text(self.name, self.value)
 
 
-def read_option(text: str) -> Option:
-    name, _, value = text.partition("=")
-    key = name.strip().lower()
-    given = unquote(value.strip())
-    if key.endswith("*") and given.count("'") > 1:
-        lead = given[: given.find("'", given.find("'") + 1)]
-        return Option(key[: len(key) - 1], percent_decoded(given), lead)
-    return Option(key, given, "")
+class Segment:
+    def __init__(self, name: str, place: int, data: bytes, coded: bool) -> None:
+        self.name: str = name
+        self.place: int = place
+        self.data: bytes = data
+        self.coded: bool = coded
+
+
+def segment_of(key: str, value: str) -> Segment | None:
+    name, star, rest = key.partition("*")
+    coded = rest == "" or rest.endswith("*")
+    number = rest.removesuffix("*")
+    if star == "" or name == "" or (rest != "" and not (number.isascii() and number.isdigit())):
+        return None
+    data = percent_octets(value) if coded else escaped_bytes(value)
+    return Segment(name, int(number) if number != "" and len(number) < 18 else -1, data, coded)
+
+
+def joined_option(name: str, numbered: list[Segment]) -> Option:
+    wanted = [s for s in numbered if s.name == name]
+    places = sorted([(s.place, at) for at, s in enumerate(wanted)])
+    data = b"".join([wanted[at].data for _, at in places])
+    if not any([s.coded for s in wanted]):
+        return Option(name, data.decode("latin-1"), "")
+    parts = data.split(b"'", 2)
+    if len(parts) < 3:
+        return Option(name, charset_text(data, "us-ascii"), "")
+    charset, language = parts[0].decode("latin-1"), parts[1].decode("latin-1")
+    return Option(name, charset_text(parts[2], charset), f"{charset}'{language}")
 
 
 def header_options(text: str) -> list[Option]:
     texts = option_texts(text)
     out = [Option(texts[0], "", "")]
+    numbered: list[Segment] = []
+    names: dict[str, bool] = {}
     for option in texts[1:]:
-        if option != "":
-            out.append(read_option(option))
+        if option == "":
+            continue
+        name, _, value = option.partition("=")
+        key, given = name.strip().lower(), unquote(value.strip())
+        segment = segment_of(key, given)
+        if segment is None:
+            out.append(Option(key, given, ""))
+        else:
+            names[segment.name] = True
+            numbered.append(segment)
+    for name in names:
+        out.append(joined_option(name, numbered))
     return out
 
 
@@ -129,10 +162,12 @@ def changed_option(given: str, param: str, value: str) -> str:
 def with_boundary(value: str, boundary: str) -> str:
     out: list[str] = []
     known = False
-    for option in header_options(value):
+    for at, option in enumerate(header_options(value)):
         if option.name == "boundary":
             out.append(f'boundary="{boundary}"')
             known = True
+        elif at > 0 and option.value == "":
+            out.append(f'{option.name}=""')
         else:
             out.append(option.shown())
     if not known:

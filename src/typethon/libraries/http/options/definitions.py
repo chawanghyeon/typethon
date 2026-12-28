@@ -20,11 +20,8 @@ def option_texts(text: str) -> list[str]:
     return out
 
 
-def percent_decoded(text: str) -> str:
-    parts = text.split("'", 2)
-    if len(parts) < 3:
-        return text
-    pieces = parts[2].split("%")
+def percent_octets(text: str) -> bytes:
+    pieces = text.split("%")
     out: list[bytes] = [pieces[0].encode("utf-8")]
     for piece in pieces[1:]:
         try:
@@ -32,7 +29,21 @@ def percent_decoded(text: str) -> str:
             out.append(piece[2:].encode("utf-8"))
         except ValueError:
             out.append(b"%" + piece.encode("utf-8"))
-    return b"".join(out).decode("utf-8" if parts[0] == "" else parts[0], "replace")
+    return b"".join(out)
+
+
+def charset_text(data: bytes, charset: str) -> str:
+    try:
+        return data.decode(charset, "replace")
+    except LookupError:
+        return data.decode("latin-1")
+
+
+def percent_decoded(text: str) -> str:
+    parts = text.split("'", 2)
+    if len(parts) < 3:
+        return text
+    return charset_text(percent_octets(parts[2]), "utf-8" if parts[0] == "" else parts[0])
 
 
 def unquoted_text(text: str) -> str:
