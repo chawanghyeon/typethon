@@ -1,0 +1,15 @@
+error[unsupported-syntax]: typethon opens SQLite files only, and this url asks for PostgreSQL
+  --> sqlmodel_other_database.py:11:24
+   |
+11 | engine = create_engine("postgresql+psycopg://postgres@localhost/db")
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `create_engine("sqlite:///app.db")`, or keep the code that asks PostgreSQL in Python
+
+error[unsupported-syntax]: typethon opens SQLite files only, and this url asks for MySQL
+  --> sqlmodel_other_database.py:15:27
+   |
+15 |     other = create_engine(f"mysql://{os.environ['HOST']}/db")
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `create_engine("sqlite:///app.db")`, or keep the code that asks MySQL in Python
+
+2 errors

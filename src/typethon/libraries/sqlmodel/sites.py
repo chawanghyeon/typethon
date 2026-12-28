@@ -23,6 +23,14 @@ DDL_CALLS = ("create_all", "drop_all")
 TERMINALS = ("all", *PICKS)
 ECHO = "`echo=True` prints SQL through `logging` with timestamps, which typethon does not reproduce"
 URL = "typethon opens `sqlite:///FILE` urls: a file path, not `sqlite://` or `sqlite:///:memory:`"
+DATABASES = {
+    "postgresql": "PostgreSQL",
+    "postgres": "PostgreSQL",
+    "mysql": "MySQL",
+    "mariadb": "MariaDB",
+    "oracle": "Oracle",
+    "mssql": "SQL Server",
+}
 ADD_FIX = help_only("call `session.add(hero)` for each object you change: typethon writes only what is added")
 
 
@@ -180,6 +188,24 @@ def check_dirty(body: list[ast.stmt], scope: Scope) -> None:
             raise error_at(n, Code.INVALID_CALL, f"`{name}` is changed but never given to `session.add`", ADD_FIX)
 
 
+def leading_text(url: ast.expr) -> str:
+    first = url.values[0] if isinstance(url, ast.JoinedStr) and url.values else url
+    return string_literal(first) or ""
+
+
+def check_url(url: ast.expr) -> None:
+    scheme, found, _ = leading_text(url).partition("://")
+    kind = scheme.partition("+")[0]
+    if found and kind != "sqlite":
+        name = DATABASES.get(kind, f"`{kind}`")
+        fix = help_only(f'write `create_engine("sqlite:///app.db")`, or keep the code that asks {name} in Python')
+        message = f"typethon opens SQLite files only, and this url asks for {name}"
+        raise error_at(url, Code.UNSUPPORTED_SYNTAX, message, fix)
+    text = string_literal(url)
+    if text is not None and (not text.startswith("sqlite:///") or text in ("sqlite:///", "sqlite:///:memory:")):
+        raise refuse(url, URL)
+
+
 def engine_call(node: ast.Call) -> ast.Call:
     urls = [*node.args, *(kw.value for kw in node.keywords if kw.arg == "url")]
     if len(urls) != 1 or len(node.args) > 1:
@@ -189,9 +215,7 @@ def engine_call(node: ast.Call) -> ast.Call:
             raise refuse(kw.value, ECHO)
         if kw.arg not in ("url", "echo", "connect_args"):
             raise refuse(kw.value, f"`create_engine` takes no `{kw.arg}`: only the url, `echo=False`, `connect_args`")
-    text = string_literal(urls[0])
-    if text is not None and (not text.startswith("sqlite:///") or text in ("sqlite:///", "sqlite:///:memory:")):
-        raise refuse(urls[0], URL)
+    check_url(urls[0])
     return called("SqlEngine", urls, node)
 
 

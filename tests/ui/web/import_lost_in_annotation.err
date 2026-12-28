@@ -1,0 +1,13 @@
+error[unresolved-import]: typethon has no `strawberry`: it builds a GraphQL schema when the program runs
+ --> import_lost_in_annotation.py:3:1
+  |
+3 | import strawberry
+  | ^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `strawberry`: it builds a GraphQL schema when the program runs
+ --> import_lost_in_annotation.py:5:1
+  |
+5 | from strawberry.fastapi import BaseContext, GraphQLRouter
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

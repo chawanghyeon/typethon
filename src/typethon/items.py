@@ -103,8 +103,12 @@ def key_of(d: Diagnostic) -> Key:
     return d.code, d.message, d.span
 
 
+def edited(d: Diagnostic) -> bool:
+    return d.fix is not None and bool(d.fix.edits)
+
+
 def writes_type(d: Diagnostic) -> bool:
-    return d.code is Code.MISSING_ANNOTATION and d.fix is not None and bool(d.fix.edits)
+    return d.code is Code.MISSING_ANNOTATION and edited(d)
 
 
 class Items:
@@ -146,13 +150,29 @@ class Items:
         webs = [item for item in self.items if item.web and (item.mentions & gone or item.defines & said)]
         owners = {self.owner(d) for d in found}
         lost = self.defined({i for i in owners if i is not None and self.items[i].binds})
+        missing = self.lost_imports(owners)
         return [
-            d for d in found if (any(item.holds(d) for item in webs) and not writes_type(d)) or self.repeats(d, lost)
+            d
+            for d in found
+            if (any(item.holds(d) for item in webs) and not writes_type(d))
+            or self.repeats(d, lost)
+            or self.follows_import(d, missing)
         ]
+
+    def lost_imports(self, owners: set[int | None]) -> set[str]:
+        failed = {i for i in owners if i is not None and self.items[i].imports}
+        return self.gone(self.closure(failed))
+
+    def follows_import(self, d: Diagnostic, missing: set[str]) -> bool:
+        owner = self.owner(d)
+        imports = owner is not None and self.items[owner].imports
+        if d.code is not Code.UNRESOLVED_REFERENCE or imports or edited(d):
+            return False
+        return any(not missing.isdisjoint(identifiers(quoted)) for quoted in d.message.split("`")[1:2])
 
     def repeats(self, d: Diagnostic, lost: set[str]) -> bool:
         owner = self.owner(d)
-        apart = owner is None or self.items[owner].binds or (d.fix is not None and bool(d.fix.edits))
+        apart = owner is None or self.items[owner].binds or edited(d)
         return not apart and not lost.isdisjoint(self.errors.words_on(d.span))
 
     def forget_follow_ups(self) -> None:

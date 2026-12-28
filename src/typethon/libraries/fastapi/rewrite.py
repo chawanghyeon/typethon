@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
@@ -19,7 +20,7 @@ from typethon.syntax.arguments import fixed_parameters, given_arguments
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import awaited_call, calls_within, method_call, visit_arguments
 from typethon.syntax.contracts import mode_of
-from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.flow import has_yield
 from typethon.syntax.made_names import made_name
 from typethon.syntax.new_nodes import called, called_method, loaded, subscripted
@@ -94,14 +95,23 @@ REFUSED_BASES = {
     ),
     **{name: CUSTOM_RESPONSE for name in RESPONSE_PARAMS},
 }
-OPENAPI_FIXED = "the OpenAPI document is made when the program is compiled, from `FastAPI(...)` and the routes"
+OPENAPI_PARTS = (
+    "give `title`, `version`, `summary`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`, and what one "
+    "route adds to its `openapi_extra`"
+)
+ROUTER_FIXED = "the router is fixed when the program is compiled"
 APP_INTERNALS = {
     "routes": "the routes are fixed when the program is compiled",
-    "router": "the router is fixed when the program is compiled",
-    "lifespan_context": "write `lifespan=` in `FastAPI(...)`",
+    "router": ROUTER_FIXED,
     "dependency_overrides": "write `app.dependency_overrides[f] = g` at the top of the module",
-    "openapi": OPENAPI_FIXED,
-    "openapi_schema": OPENAPI_FIXED,
+    "openapi": "the document is made when the program is compiled; read it from `/openapi.json` of the running server",
+    "openapi_schema": f"take out the function that builds it and the line that sets `openapi`; {OPENAPI_PARTS}",
+}
+OPENAPI_ASSIGNED = f"take out this line and the function it names; {OPENAPI_PARTS}"
+ROUTER_INTERNALS = {
+    "routes": APP_INTERNALS["routes"],
+    "route_class": f"take out this line, and {ROUTE_HANDLER_FIX}",
+    "lifespan_context": "write `lifespan=` in `FastAPI(...)`",
 }
 SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
@@ -158,6 +168,16 @@ def named_methods(body: list[ast.stmt]) -> set[str]:
     return found
 
 
+def internal_advice(node: ast.Attribute, apps: Container[str]) -> str | None:
+    owner = node.value
+    if named(owner, apps):
+        assigned = node.attr == "openapi" and isinstance(node.ctx, ast.Store)
+        return OPENAPI_ASSIGNED if assigned else APP_INTERNALS.get(node.attr)
+    if isinstance(owner, ast.Attribute) and owner.attr == "router" and named(owner.value, apps):
+        return ROUTER_INTERNALS.get(node.attr, ROUTER_FIXED)
+    return None
+
+
 class Names(Transformer):
     def __init__(self, unit: Unit, routes: set[str], needs: set[str], own: set[str], errors: Diagnostics) -> None:
         self.unit = unit
@@ -207,12 +227,13 @@ class Names(Transformer):
         return node if leaf is None else self.canonical(node, leaf)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if node.attr in APP_INTERNALS and isinstance(node.value, ast.Name) and node.value.id in self.urls.routes:
+        advice = internal_advice(node, self.urls.routes)
+        if advice is not None:
             raise error_at(
                 node,
                 Code.UNSUPPORTED_SYNTAX,
                 f"`{source_text(node)}` is not available: a web program is compiled with its routes",
-                help_only(APP_INTERNALS[node.attr]),
+                help_only(advice),
             )
         status = self.unit.imports.status(node)
         if status is not None:

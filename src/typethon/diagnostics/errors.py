@@ -263,6 +263,7 @@ class Diagnostics:
         self.keeper: Keeper | None = None
         self.covered: set[Span] = set()
         self.woven = False
+        self.served = False
         self.raised = False
         self.shown: dict[str, str] = {}
         self.forms: dict[str, str] = {}

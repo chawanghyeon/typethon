@@ -1,0 +1,36 @@
+error[unsupported-syntax]: a subclass of `APIRoute` builds the handler of each route when the program runs, and typethon works the routes out when it compiles
+ --> app_internals.py:5:13
+  |
+5 | class Timed(APIRoute):
+  |             ^^^^^^^^
+  = help: write what `get_route_handler` wraps around the handler as `@app.middleware("http")`
+
+error[unsupported-syntax]: `app.router.route_class` is not available: a web program is compiled with its routes
+  --> app_internals.py:10:1
+   |
+10 | app.router.route_class = Timed
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: take out this line, and write what `get_route_handler` wraps around the handler as `@app.middleware("http")`
+
+error[unsupported-syntax]: `app.openapi` is not available: a web program is compiled with its routes
+  --> app_internals.py:20:16
+   |
+20 |     return len(app.openapi())
+   |                ^^^^^^^^^^^
+   = help: the document is made when the program is compiled; read it from `/openapi.json` of the running server
+
+error[unsupported-syntax]: `app.openapi_schema` is not available: a web program is compiled with its routes
+  --> app_internals.py:24:8
+   |
+24 |     if app.openapi_schema:
+   |        ^^^^^^^^^^^^^^^^^^
+   = help: take out the function that builds it and the line that sets `openapi`; give `title`, `version`, `summary`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`, and what one route adds to its `openapi_extra`
+
+error[unsupported-syntax]: `app.openapi` is not available: a web program is compiled with its routes
+  --> app_internals.py:29:1
+   |
+29 | app.openapi = custom_openapi
+   | ^^^^^^^^^^^
+   = help: take out this line and the function it names; give `title`, `version`, `summary`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`, and what one route adds to its `openapi_extra`
+
+5 errors

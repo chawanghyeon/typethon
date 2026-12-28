@@ -217,6 +217,7 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
     errors.origins.update(LIBRARIES.origins)
     errors.modules = LIBRARIES.standing
     joined = project.joined(errors)
+    errors.served = LIBRARIES.serves(joined.tree)
     items = Items(joined.tree, errors)
     errors.keeper = items
     while True:

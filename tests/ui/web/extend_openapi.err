@@ -10,6 +10,6 @@ error[unsupported-syntax]: `app.openapi` is not available: a web program is comp
    |
 16 | app.openapi = custom_openapi
    | ^^^^^^^^^^^
-   = help: the OpenAPI document is made when the program is compiled, from `FastAPI(...)` and the routes
+   = help: take out this line and the function it names; give `title`, `version`, `summary`, `description`, `openapi_tags` and `servers` to `FastAPI(...)`, and what one route adds to its `openapi_extra`
 
 2 errors

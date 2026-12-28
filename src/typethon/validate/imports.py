@@ -311,20 +311,26 @@ def edit_for(node: ast.stmt, refused: Imported, errors: Diagnostics) -> Fix | No
     return cast_free(node, errors) if (refused.module, refused.name) == ("typing", CAST) else None
 
 
+def package_advice(module: str, errors: Diagnostics) -> str:
+    if errors.served:
+        return (
+            f"a web program is its own executable without Python in it: write the part of `{module}` that it needs in "
+            f"typethon, or keep the routes that call `{module}` in an app that Python serves"
+        )
+    name = errors.entry()
+    return (
+        f"build this file as a module with `typethon build --module {name}.py` and start it from Python with "
+        f"`python -c 'import {name}; {name}.main()'`"
+    )
+
+
 def package_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics) -> CompileError:
-    name, module = errors.entry(), imported_by(node)[0].module
+    module = imported_by(node)[0].module
     root = module.partition(".")[0]
     if root in REJECTED:
         return error_at(node, Code.UNRESOLVED_IMPORT, refusal(root))
-    return error_at(
-        node,
-        Code.UNRESOLVED_IMPORT,
-        f"`{module}` is a Python package, which a native executable cannot call",
-        help_only(
-            f"build this file as a module with `typethon build --module {name}.py` and start it from Python with "
-            f"`python -c 'import {name}; {name}.main()'`"
-        ),
-    )
+    message = f"`{module}` is a Python package, which a native executable cannot call"
+    return error_at(node, Code.UNRESOLVED_IMPORT, message, help_only(package_advice(module, errors)))
 
 
 def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, libraries: Libraries) -> CompileError:

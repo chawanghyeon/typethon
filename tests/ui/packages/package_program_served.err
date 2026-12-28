@@ -1,0 +1,8 @@
+error[unresolved-import]: `tinypkg` is a Python package, which a native executable cannot call
+ --> package_program_served.py:1:1
+  |
+1 | import tinypkg
+  | ^^^^^^^^^^^^^^
+  = help: a web program is its own executable without Python in it: write the part of `tinypkg` that it needs in typethon, or keep the routes that call `tinypkg` in an app that Python serves
+
+1 error
