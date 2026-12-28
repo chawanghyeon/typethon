@@ -61,6 +61,7 @@ from typethon.typeck.assignments import (
     note_change,
     note_given,
     require_assignable,
+    require_replaceable,
     require_same_target,
     same_kind,
     slice_target,
@@ -241,7 +242,9 @@ def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     require_assignable(new, expr(cx, new, t, Mode.OWN), t)
     note_change(cx, name)
     var = variable(cx, name)[1]
-    if var is not None and (var.type != t or not fits(t, var.type) or var.kind not in (Kind.LOCAL, Kind.OWN)):
+    require_replaceable(name, var)
+    kinds = (Kind.LOCAL, Kind.OWN, Kind.INOUT)
+    if var is not None and (var.type != t or not fits(t, var.type) or var.kind not in kinds):
         raise mismatch(name, t, name.id, var.type)
     bind_local(cx, name, var, t)
     cx.destructures[s] = Destructure.TAKE
@@ -357,7 +360,8 @@ def bind_parts(cx: FnCtxt, target: ast.Tuple, values: list[ast.expr], elems: tup
 
 
 def unpack_over(cx: FnCtxt, part: ast.Name, value: ast.expr, var: Var, elem: Type) -> None:
-    if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN) or misfit(value, elem, var.type):
+    require_replaceable(part, var)
+    if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN, Kind.INOUT) or misfit(value, elem, var.type):
         raise rebinding(cx, part, None, elem, var.type)
     if var.type == elem:
         try:

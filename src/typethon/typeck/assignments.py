@@ -181,6 +181,17 @@ def note_value(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
         note_given(cx, target, new_type_of(cx, value))
 
 
+def require_replaceable(target: ast.Name, var: Var | None) -> None:
+    if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
+        raise error_at(
+            target,
+            Code.INVALID_ASSIGNMENT,
+            f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
+            "so it changes field by field and is not replaced whole",
+            help_only(f"assign the fields of `{target.id}`"),
+        )
+
+
 def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
     note_value(cx, target, value)
     var = variable(cx, target)[1] or module_value(cx, target)
@@ -194,14 +205,7 @@ def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | Non
         return
     if var is not None and annot is not None and annot != var.type:
         raise redeclared(cx, target, annot, var.type)
-    if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
-        raise error_at(
-            target,
-            Code.INVALID_ASSIGNMENT,
-            f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
-            "so it changes field by field and is not replaced whole",
-            help_only(f"assign the fields of `{target.id}`"),
-        )
+    require_replaceable(target, var)
     if borrows_slot(cx, target):
         borrow_slot(cx, target, value, annot or (var.type if var else None))
         return
