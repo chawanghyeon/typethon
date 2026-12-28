@@ -16,7 +16,7 @@ static void tt_args_set(int argc, char **argv) {
 static const char *tt_env_lookup(tt_str *k) {
     char *name = tt_known_cstr(k);
     if (name == NULL) return NULL;
-    const char *v = getenv(name);
+    const char *v = strchr(name, '=') ? NULL : getenv(name);
     tt_free(name);
     return v;
 }
