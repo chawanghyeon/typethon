@@ -3,7 +3,8 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.errors import span_of
-from typethon.middle.program import Bindings
+from typethon.middle.program import Bindings, CallTarget, FnDef
+from typethon.middle.special import MADE_IN_ORDER
 from typethon.middle.types import Kind, Mode, immutable, is_copy, lent_empty
 from typethon.mir.body import Assign, Copy, Keep, Local, Operand, Place, Ref, RefKind, Use
 from typethon.mir.build_places import (
@@ -58,6 +59,27 @@ def in_order(b: BodyBuilder, parts: list[ast.expr], read: Reader, call: int | No
     for guard in guards:
         b.push(guard)
     return [made[i] if i in made else read(b, part) for i, part in enumerate(parts)]
+
+
+def defaults_in_order(
+    b: BodyBuilder, target: CallTarget, args: list[ast.expr], written: list[ast.expr]
+) -> list[ast.expr]:
+    func = b.prog.funcs.get(target.name) if isinstance(target, FnDef) else None
+    names = None if func is None else vars(func.node).get(MADE_IN_ORDER)
+    if func is None or names is None:
+        return [a for a in args if a not in written]
+    given = dict(zip([p.name for p in func.params], args, strict=True))
+    return [given[name] for name in names if given[name] not in written]
+
+
+def written_order(b: BodyBuilder, e: ast.Call, receiver: list[ast.expr], args: list[ast.expr]) -> list[ast.expr]:
+    written = [a for a in [e.func, *receiver, *call_args(e)] if a in args]
+    target = b.prog.calls[e]
+    order = [*written, *defaults_in_order(b, target, args, written)]
+    params = b.prog.funcs[target.name].params if isinstance(target, FnDef) and target.name in b.prog.funcs else []
+    captured = args[: sum(p.captured for p in params)]
+    given = [a for a in order if a not in captured]
+    return [*given, *captured] if any(map(impure, given)) else order
 
 
 def argument_order(b: BodyBuilder, e: ast.Call, order: list[ast.expr]) -> tuple[list[ast.expr], list[ast.expr]]:

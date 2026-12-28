@@ -4,8 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.conversions import conversion
-from typethon.middle.program import FOLDED, IN_PLACE, CallTarget, FnDef, InstanceOf, Intrinsic, NewException
-from typethon.middle.special import MADE_IN_ORDER, SHOWING
+from typethon.middle.program import FOLDED, IN_PLACE, CallTarget, InstanceOf, Intrinsic, NewException
+from typethon.middle.special import SHOWING
 from typethon.middle.types import (
     BOOL,
     CHANGED_KIND,
@@ -48,7 +48,7 @@ from typethon.mir.build_await import gather_into
 from typethon.mir.build_checks import guard_int
 from typethon.mir.build_displays import first_found, fold, join_items
 from typethon.mir.build_loops import advance, iterator_ref
-from typethon.mir.build_order import after_keys, argument_order, detached_from, in_order
+from typethon.mir.build_order import after_keys, argument_order, detached_from, in_order, written_order
 from typethon.mir.build_places import (
     address,
     borrow_into,
@@ -121,17 +121,6 @@ def into_Call(b: BodyBuilder, e: ast.Call, dest: Place) -> None:
     call_expr(b, e, dest)
 
 
-def defaults_in_order(
-    b: BodyBuilder, target: CallTarget, args: list[ast.expr], written: list[ast.expr]
-) -> list[ast.expr]:
-    func = b.prog.funcs.get(target.name) if isinstance(target, FnDef) else None
-    names = None if func is None else vars(func.node).get(MADE_IN_ORDER)
-    if func is None or names is None:
-        return [a for a in args if a not in written]
-    given = dict(zip([p.name for p in func.params], args, strict=True))
-    return [given[name] for name in names if given[name] not in written]
-
-
 def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     target = b.prog.calls[e]
     if target is Intrinsic.JOIN and isinstance(e.args[0], ast.GeneratorExp):
@@ -147,9 +136,7 @@ def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     receiver = [e.func.value] if isinstance(e.func, ast.Attribute) and e in b.prog.receivers else []
     args = [*receiver, *b.prog.arguments.get(e, e.args)]
     evaluated = detached_from(b, receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
-    written = [a for a in [*receiver, *call_args(e)] if a in args]
-    order = [*written, *defaults_in_order(b, target, args, written)]
-    order, keys = argument_order(b, e, order)
+    order, keys = argument_order(b, e, written_order(b, e, receiver, args))
     left = [a for a in dict.fromkeys(order) if a not in evaluated]
     read = partial(shown_operand if target in SHOWING else operand_of, call=call)
     made = after_keys(b, left, keys, read) if keys else in_order(b, left, read, call)
