@@ -3,6 +3,6 @@ error[invalid-async]: `asyncio.gather(..., return_exceptions=True)` gives a list
    |
 10 |     results = await asyncio.gather(work(1), work(2), return_exceptions=True)
    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: await each task in a `try`, or let the first exception end the `gather`
+   = help: await each task in a `try`; where nothing reads the results, write the `await asyncio.gather(...)` as a statement of its own, which only waits
 
 1 error

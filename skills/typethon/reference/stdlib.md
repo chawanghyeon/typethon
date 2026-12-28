@@ -208,7 +208,8 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 
 ## asyncio and network
 
-- `async with asyncio.TaskGroup() as tg:` and `t.result()` work. No `wait`, `shield`, `as_completed`, `to_thread`, `PriorityQueue` or `gather(return_exceptions=True)`. Await each
+- `async with asyncio.TaskGroup() as tg:` and `t.result()` work. `await asyncio.gather(*tasks, return_exceptions=True)` works as a
+  statement, which only waits. Its results cannot be read. No `wait`, `shield`, `as_completed`, `to_thread` or `PriorityQueue`. Await each
   task in a `try`, or let each task put its result in an `asyncio.Queue`.
 - `gather` of different result types is unpacked at once: `a, b = await asyncio.gather(f(), g())`.
 - Standard input as a stream: `reader = asyncio.StreamReader()`, then

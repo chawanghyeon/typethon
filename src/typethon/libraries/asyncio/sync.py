@@ -1,7 +1,8 @@
 import ast
+from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics, help_only
-from typethon.libraries.asyncio.loop_forms import CHILDREN, LOOPS, MODULE, SPAWNS
+from typethon.libraries.asyncio.loop_forms import CHILDREN, LOOPS, MODULE, RETURNED, SETTLED, SPAWNS
 from typethon.libraries.asyncio.prelude import IMPORTS, prelude
 from typethon.libraries.asyncio.process_prelude import LOOP, LOOP_IMPORTS, LOOP_SOURCE, PROCESS, PROCESS_SOURCE
 from typethon.libraries.asyncio.stream_forms import STREAM_CALLS, StreamForms
@@ -10,7 +11,7 @@ from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_arg, sole_argument
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import bool_literal, is_none
 from typethon.syntax.import_forms import (
     module_named,
     reads_module,
@@ -50,6 +51,13 @@ GROUP_FIX = help_only("write `async with asyncio.TaskGroup() as tg:` around the 
 NAME_FIX = help_only("choose another name")
 
 
+def settles(e: ast.expr) -> TypeGuard[ast.Call]:
+    if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "gather"):
+        return False
+    alone = len(e.keywords) == 1 and e.keywords[0].arg == RETURNED and bool_literal(e.keywords[0].value) is True
+    return alone and reads_module(e.func.value, MODULE)
+
+
 class Rewriter(StreamForms):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if not (reads_module(node.value, MODULE) and node.attr in RENAMED):
@@ -58,6 +66,15 @@ class Rewriter(StreamForms):
         if node.attr == "timeout":
             self.refuse(node, TIMEOUT, TIMEOUT_FIX)
         return placed(ast.Name(RENAMED[node.attr], node.ctx), node)
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        waited = node.value
+        if isinstance(waited, ast.Await) and settles(waited.value):
+            call = waited.value
+            settled = placed(ast.keyword(SETTLED, call.keywords[0].value), call.keywords[0])
+            waited.value = placed(ast.Call(call.func, call.args, [settled]), call)
+        self.generic_visit(node)
+        return node
 
     def asyncio_gather(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         star = sole_arg(node)

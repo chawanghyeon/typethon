@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.asyncio.loop_forms import RETURNED, SETTLED
 from typethon.middle.callables import called_future
 from typethon.middle.library import Refusal, Site
 from typethon.middle.types import FLOAT, INT, NONE, SLEEP, CoroT, ListT, Mode, TaskT, Type, show
@@ -10,6 +11,10 @@ from typethon.syntax.expressions import is_place
 from typethon.typeck.arguments import no_keywords
 
 STARTS = "`asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`"
+UNREAD = (
+    "await each task in a `try`; where nothing reads the results, write the `await asyncio.gather(...)` "
+    "as a statement of its own, which only waits"
+)
 THREADS = (
     "typethon code does not run on the threads of the runtime's pool, whose allocator and exception state "
     "belong to the event loop",
@@ -76,26 +81,33 @@ def prepared(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return task_of(site, e, "`asyncio.gather`", "prepare")
 
 
+def future_of(e: ast.Call) -> str:
+    if any(k.arg == SETTLED for k in e.keywords):
+        return "Asettled"
+    no_keywords(e)
+    return "Agather"
+
+
 def gather(site: Site, e: ast.Call, expected: Type | None) -> Type:
-    if any(k.arg == "return_exceptions" for k in e.keywords):
+    if any(k.arg == RETURNED for k in e.keywords):
         raise error_at(
             e,
             Code.INVALID_ASYNC,
             "`asyncio.gather(..., return_exceptions=True)` gives a list that holds results and exceptions, "
             "which has no one type",
-            help_only("await each task in a `try`, or let the first exception end the `gather`"),
+            help_only(UNREAD),
         )
-    no_keywords(e)
+    native = future_of(e)
     if len(e.args) == 1 and isinstance(e.args[0], ast.Starred):
-        return gather_list(site, e, e.args[0])
+        return gather_list(site, e, e.args[0], native)
     if not e.args or starred(e.args):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
     results = site.spawned(e, "`asyncio.gather`")
     site.intrinsic(e, "gather_of")
-    return CoroT("$future_gather", NONE, tuple(results), native="Agather")
+    return CoroT("$future_gather", NONE, tuple(results), native=native)
 
 
-def gather_list(site: Site, e: ast.Call, star: ast.Starred) -> Type:
+def gather_list(site: Site, e: ast.Call, star: ast.Starred, native: str) -> Type:
     t = site.expr(star.value, None, Mode.READ)
     if not (isinstance(t, ListT) and isinstance(t.elem, TaskT)):
         raise error_at(
@@ -106,7 +118,7 @@ def gather_list(site: Site, e: ast.Call, star: ast.Starred) -> Type:
         )
     site.arguments[e] = [star.value]
     site.intrinsic(e, "gather_list")
-    return CoroT("$future_gather_list", NONE, (t.elem.result,), native="Agather")
+    return CoroT("$future_gather_list", NONE, (t.elem.result,), native=native)
 
 
 def wait_for(site: Site, e: ast.Call, expected: Type | None) -> Type:

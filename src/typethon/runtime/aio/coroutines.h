@@ -44,7 +44,10 @@ typedef struct {
     tt_task **tasks;
     int64_t n;
     int state;
+    bool settles;
 } tt_Agather;
+
+typedef tt_Agather tt_Asettled;
 
 static TT_THREAD tt_handle *tt_handles;
 static TT_THREAD int64_t tt_handle_count, tt_handle_limit = 64;
@@ -283,7 +286,7 @@ static tt_Agather tt_gather_copy(tt_Task *items, int64_t n) {
 
 static bool tt_poll_Agather(tt_Agather *a, tt_task *task) {
     if (a->state == 0) {
-        tt_gather_start(&a->g, a->tasks, a->n, task, false, false);
+        tt_gather_start(&a->g, a->tasks, a->n, task, a->settles, false);
         a->state = 1;
     }
     task->gathering = tt_gather_poll(&a->g) ? NULL : &a->g;
@@ -310,6 +313,13 @@ static void tt_drop_Agather(tt_Agather *a) {
     a->tasks = NULL;
     a->state = 2;
 }
+
+static bool tt_poll_Asettled(tt_Asettled *a, tt_task *task) {
+    a->settles = true;
+    return tt_poll_Agather(a, task);
+}
+
+static void tt_drop_Asettled(tt_Asettled *a) { tt_drop_Agather(a); }
 
 typedef bool (*tt_frame_step)(void *, tt_task *, bool);
 

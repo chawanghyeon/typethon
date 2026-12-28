@@ -19,6 +19,7 @@ from typethon.syntax.walk import Transformer, walk
 MODULE, CHILDREN = "asyncio", "subprocess"
 LOOPS = ("get_running_loop", "get_event_loop")
 ON_ASYNCIO = ("create_task", "run_in_executor")
+RETURNED, SETTLED = "return_exceptions", "$settled"
 SPAWNS = ("create_subprocess_exec", "create_subprocess_shell")
 SHELL = ("/bin/sh", "-c")
 LIMIT = 65536

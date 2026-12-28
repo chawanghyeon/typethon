@@ -1101,7 +1101,9 @@ destination, and a field without a default that is not required is `T | None`.
 - `async with asyncio.TaskGroup() as tg:` waits for the tasks of `tg.create_task(f(x))`, which takes no `name=` or
   `context=`. A function that takes the group writes `tg: own[asyncio.TaskGroup]`.
 - Refused: `to_thread` and `run_in_executor`, `wait`, `shield`, `as_completed`, `timeout_at`,
-  `PriorityQueue`, and `gather(return_exceptions=True)`. Write a `try` inside each task for the last one.
+  `PriorityQueue`, and the results of `gather(return_exceptions=True)`, which hold values and exceptions. Write a `try` inside
+  each task for the last one. As a statement, `await asyncio.gather(*tasks, return_exceptions=True)` waits for every task, also
+  after one fails.
 
 ### re
 
