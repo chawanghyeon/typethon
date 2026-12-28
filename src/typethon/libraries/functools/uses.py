@@ -1,11 +1,11 @@
 import ast
 from collections.abc import Callable, Iterator
 
-from typethon.syntax.annotation_parts import name_of, present_members, subscripts, unquoted
-from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.annotation_parts import name_of, named_base, present_members, subscripts, unquoted
+from typethon.syntax.arguments import defaults_by_name, fixed_parameters
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.declarations import annotated_fields, functions_by_name
-from typethon.syntax.expressions import dotted_name, is_literal, named, plain_items
+from typethon.syntax.expressions import dotted_name, is_literal, named, plain_items, same_expression
 from typethon.syntax.imports import imports_in
 from typethon.syntax.names import names_within, read_as, stored_attributes
 from typethon.syntax.scopes import Comprehension, Scope, holder, names_held_in, names_module, scope_table, scopes_in
@@ -22,6 +22,10 @@ CALLABLE, REDUCE, KEY = "Callable", "reduce", "key"
 def fields_in(tree: ast.Module) -> set[str]:
     classes = [n for n in walk(tree) if isinstance(n, ast.ClassDef)]
     return {name_of(field.target) for node in classes for field in annotated_fields(node)}
+
+
+def defaults_of(node: Function) -> dict[str, ast.expr | None]:
+    return defaults_by_name(node.args)
 
 
 def callable_arity(annotation: ast.expr | None) -> int | None:
@@ -71,6 +75,7 @@ class Uses:
         self.loaded = [n for n in names_within(tree) if isinstance(n.ctx, ast.Load)]
         self.stored = {n.attr for n in stored_attributes(tree)} | fields_in(tree)
         self.modules = {i.local for i in imports_in(tree) if i.whole}
+        self.classes = [n for n in walk(tree) if isinstance(n, ast.ClassDef)]
 
     def ancestors(self, node: ast.AST) -> Iterator[ast.AST]:
         while node in self.parents:
@@ -155,12 +160,36 @@ class Uses:
             return None
         return found, 1 if isinstance(e, ast.Attribute) else 0
 
-    def method(self, e: ast.Attribute) -> ast.AST | None:
+    def class_of_self(self, e: ast.Attribute) -> ast.ClassDef | None:
         around = [a for a in self.ancestors(e) if isinstance(a, Definition)]
         outer, function = (around[-1], around[-2]) if len(around) > 1 else (None, None)
         if not isinstance(outer, ast.ClassDef) or not isinstance(function, Function) or not function.args.args:
             return None
-        return functions_by_name(outer.body).get(e.attr) if named(e.value, (function.args.args[0].arg,)) else None
+        return outer if named(e.value, (function.args.args[0].arg,)) else None
+
+    def method(self, e: ast.Attribute) -> Function | None:
+        outer = self.class_of_self(e)
+        return None if outer is None else functions_by_name(outer.body).get(e.attr)
+
+    def heirs(self, name: str) -> list[ast.ClassDef]:
+        family, found = {name}, list[ast.ClassDef]()
+        for node in self.classes:
+            if not family.isdisjoint(map(named_base, node.bases)):
+                family.add(node.name)
+                found.append(node)
+        return found
+
+    def redefined(self, e: ast.expr) -> set[str]:
+        outer = self.class_of_self(e) if isinstance(e, ast.Attribute) else None
+        if not isinstance(e, ast.Attribute) or outer is None:
+            return set()
+        own, *others = [
+            defaults_of(method)
+            for node in [outer, *self.heirs(outer.name)]
+            if (method := functions_by_name(node.body).get(e.attr)) is not None
+        ]
+        given = {name: default for name, default in own.items() if default is not None}
+        return {name for name, value in given.items() if not all(same_expression(value, o.get(name)) for o in others)}
 
     def parameters(self, e: ast.expr) -> list[tuple[str, ast.expr | None]]:
         made = self.definition(e)

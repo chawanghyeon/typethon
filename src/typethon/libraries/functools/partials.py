@@ -235,7 +235,7 @@ class Partials:
 
     def left(self, node: ast.Assign, call: ast.Call, target: tuple[list[ast.arg], list[ast.expr]]) -> ast.arguments:
         args, defaults = target
-        given = {kw.arg for kw in call.keywords}
+        given = {kw.arg for kw in call.keywords} | self.uses.redefined(call.args[0])
         filled = [None] * (len(args) - len(defaults)) + list(defaults)
         rest = list(zip(args, filled, strict=True))[len(call.args) - 1 :]
         at = next((i for i, (arg, _) in enumerate(rest) if arg.arg in given), len(rest))

@@ -29,7 +29,7 @@ from typethon.libraries.argparse.values import (
     is_argparse,
     joins_formatters,
 )
-from typethon.syntax.arguments import Bound, Parameters, bind, fixed_parameters, keyword_defaults, positional_defaults
+from typethon.syntax.arguments import Bound, Parameters, bind, defaults_by_name, fixed_parameters, positional_defaults
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import call_args, called_name, calls_within, method_call
 from typethon.syntax.declarations import functions_by_name
@@ -472,7 +472,7 @@ class Collector:
             return None
         if not taking and not (self.helps(function) if nested else name in self.builders):
             return None
-        defaults = {p.arg: d for p, d in [*positional_defaults(function.args), *keyword_defaults(function.args)]}
+        defaults = defaults_by_name(function.args)
         required = [name for name, default in defaults.items() if default is None]
         found = bind(call, Parameters(list(defaults), len(positional_defaults(function.args)), required))
         if not isinstance(found, Bound) or found.extra or found.keywords:

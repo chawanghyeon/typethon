@@ -121,5 +121,9 @@ def positional_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None
     return list(zip(given, [*([None] * (len(given) - len(a.defaults))), *a.defaults], strict=True))
 
 
+def defaults_by_name(a: ast.arguments) -> dict[str, ast.expr | None]:
+    return {p.arg: default for p, default in [*positional_defaults(a), *keyword_defaults(a)]}
+
+
 def keyword_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None]]:
     return list(zip(a.kwonlyargs, a.kw_defaults, strict=True))
