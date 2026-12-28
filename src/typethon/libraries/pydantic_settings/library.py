@@ -38,6 +38,10 @@ def _settings_env_file(path: str) -> dict[str, str | None]:
 
 def _settings_environment() -> dict[str, str]:
     return dict(os.environ)
+
+
+def _settings_home(path: str) -> str:
+    return os.path.expanduser(path)
 """
 
 

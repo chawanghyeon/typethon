@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Container
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
@@ -32,7 +32,8 @@ class SettingsError(ValueError):
 
 def _settings_dotenv(files: str, lowered: bool, ignore: bool) -> dict[str, str]:
     merged: dict[str, str] = {}
-    for path in files.split("\n"):
+    for written in files.split("\n"):
+        path = _settings_home(written)
         if path != "" and os.path.isfile(path):
             for key, value in _settings_env_file(path).items():
                 if value is not None and (value != "" or not ignore):
@@ -76,49 +77,62 @@ def _settings_extras(dotenv: dict[str, str], known: list[str], prefix: str) -> d
     return found
 
 
+def _settings_renamed(value: JsonValue, kind: str, models: dict[str, dict[str, str]]) -> str:
+    if kind == "" or not ttw__native_json_is(value.ttw__tree, "dict"):
+        return json.dumps(value)
+    parts: dict[str, str] = {}
+    for i in range(ttw__native_json_size(value.ttw__tree)):
+        name = ttw__native_json_key(value.ttw__tree, i)
+        key, held = name, ""
+        for field, inner in models[kind].items():
+            if field.lower() == name.lower():
+                key, held = field, inner
+                break
+        parts[key] = _settings_renamed(ttw__json_kid(value, i), held, models)
+    return "{" + ", ".join([json.dumps(key) + ": " + text for key, text in parts.items()]) + "}"
+
+
 class _SettingsSource:
-    def __init__(self, files: str, exact: bool, ignore: bool) -> None:
+    def __init__(self, files: str, exact: bool, ignore: bool, models: own[dict[str, dict[str, str]]]) -> None:
         self.exact: bool = exact
+        self.models: dict[str, dict[str, str]] = models
         self.environ: dict[str, str] = _settings_named(_settings_environment(), not exact, ignore)
         self.dotenv: dict[str, str] = _settings_dotenv(files, not exact, ignore)
-        self.parts: list[str] = []
+        self.given: list[str] = []
+        self.filed: list[str] = []
 
-    def find(self, name: str) -> tuple[bool, str, str]:
-        key = name if self.exact else name.lower()
-        if key in self.environ:
-            return (True, self.environ[key], "EnvSettingsSource")
-        if key in self.dotenv:
-            return (True, self.dotenv[key], "DotEnvSettingsSource")
-        return (False, "", "")
+    def part(self, named: bool, names: list[str], keys: list[str], how: tuple[bool, bool, str], label: str) -> str:
+        source = "EnvSettingsSource" if named else "DotEnvSettingsSource"
+        for i in range(len(names)):
+            name = names[i] if self.exact else names[i].lower()
+            raw = self.environ.get(name) if named else self.dotenv.get(name)
+            if raw is None:
+                continue
+            value = _settings_value(raw, how[0], how[1], label, source)
+            if value == "null":
+                return ""
+            if how[0] and not self.exact:
+                value = _settings_renamed(json.loads(value), how[2], self.models)
+            return json.dumps(keys[i]) + ": " + value
+        return ""
 
     def add(
-        self: inout[Self],
-        skip: bool,
-        names: list[str],
-        keys: list[str],
-        complex_field: bool,
-        strict: bool,
-        label: str,
+        self: inout[Self], skip: bool, names: list[str], keys: list[str], how: tuple[bool, bool, str], label: str
     ) -> None:
-        if skip:
-            return
-        for i in range(len(names)):
-            found = self.find(names[i])
-            if found[0]:
-                value = _settings_value(found[1], complex_field, strict, label, found[2])
-                under = self.dotenv.get(names[i] if self.exact else names[i].lower())
-                if complex_field and under is not None:
-                    filed = _settings_value(under, True, strict, label, "DotEnvSettingsSource")
-                    value = json.dumps(_settings_joined(json.loads(filed), json.loads(value)))
-                self.parts.append(json.dumps(keys[i]) + ": " + value)
-                return
+        given = self.part(True, names, keys, how, label)
+        filed = self.part(False, names, keys, how, label)
+        if not skip and given != "":
+            self.given.append(given)
+        if not skip and filed != "":
+            self.filed.append(filed)
 
     def extras(self: inout[Self], known: list[str], prefix: str) -> None:
         for key, text in _settings_extras(self.dotenv, known, prefix).items():
-            self.parts.append(json.dumps(key) + ": " + json.dumps(text))
+            self.filed.append(json.dumps(key) + ": " + json.dumps(text))
 
     def text(self) -> JsonValue:
-        return ttw__json_held("{" + ", ".join(self.parts) + "}")
+        filed = ttw__json_held("{" + ", ".join(self.filed) + "}")
+        return _settings_joined(filed, ttw__json_held("{" + ", ".join(self.given) + "}"))
 """
 
 
@@ -194,29 +208,51 @@ def env_choices(decl: ModelDecl, f: FieldDecl) -> list[tuple[str, str]]:
     config = config_of(decl)
     aliases = list(f.choices) or ([] if f.alias is None else [f.alias])
     named = [(config.env_prefix + f.name, f.name)] if config.populate_by_name or not aliases else []
-    return [*((name, name) for name in aliases), *named]
+    return [*((name, aliases[0]) for name in aliases), *named]
+
+
+def held_model(annotation: ast.expr, models: Mapping[str, ModelDecl]) -> str:
+    core, _ = core_of(annotation)
+    return core.id if isinstance(core, ast.Name) and core.id in models else ""
+
+
+def nested_names(decl: ModelDecl, models: Mapping[str, ModelDecl]) -> dict[str, dict[str, str]]:
+    found: dict[str, dict[str, str]] = {}
+    todo = [held_model(f.annotation, models) for f in decl.fields]
+    for name in todo:
+        if name and name not in found:
+            keys = [(k, held_model(f.annotation, models)) for f in models[name].fields for k in keys_of(f)]
+            found[name] = dict(keys)
+            todo += found[name].values()
+    return found
+
+
+def keys_of(f: FieldDecl) -> list[str]:
+    return list(f.choices) or [f.alias or f.name]
 
 
 def folded(decl: ModelDecl, name: str) -> str:
     return name if config_of(decl).case_sensitive else name.lower()
 
 
-def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Container[str]) -> str:
+def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Mapping[str, ModelDecl]) -> str:
     choices = env_choices(decl, f)
     names, keys = [n for n, _ in choices], [k for _, k in choices]
-    is_complex, strict = complexity(f, models)
+    how = (*complexity(f, models), held_model(f.annotation, models))
     skip = was_marked(GIVEN, index)
-    return f"    _src.add({skip}, {names!r}, {keys!r}, {is_complex!r}, {strict!r}, {f.name!r})"
+    return f"    _src.add({skip}, {names!r}, {keys!r}, {how!r}, {f.name!r})"
 
 
-def settings_text(decl: ModelDecl, models: Container[str]) -> str:
+def settings_text(decl: ModelDecl, models: Mapping[str, ModelDecl]) -> str:
     config = config_of(decl)
     files = "\n".join(config.env_files)
+    exact, ignore = config.case_sensitive, config.env_ignore_empty
+    inner = {} if exact else nested_names(decl, models)
     given = ", ".join(f"{word}: int" for word in flag_words(GIVEN, len(decl.fields)))
     lines = [
         "@staticmethod",
         f"def {ENV_METHOD}({given}) -> JsonValue:",
-        f"    _src = _SettingsSource({files!r}, {config.case_sensitive!r}, {config.env_ignore_empty!r})",
+        f"    _src = _SettingsSource({files!r}, {exact!r}, {ignore!r}, {inner!r})",
     ]
     lines += [add_line(decl, f, i, models) for i, f in enumerate(decl.fields)]
     if config.extra != "ignore":
@@ -227,7 +263,7 @@ def settings_text(decl: ModelDecl, models: Container[str]) -> str:
     return "\n".join([*lines, "    return _src.text()"])
 
 
-def settings_functions(decl: ModelDecl, models: Container[str]) -> list[ast.FunctionDef]:
+def settings_functions(decl: ModelDecl, models: Mapping[str, ModelDecl]) -> list[ast.FunctionDef]:
     return [parsed(settings_text(decl, models), decl.node, ast.FunctionDef)]
 
 

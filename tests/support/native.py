@@ -109,6 +109,7 @@ PROGRAM_ONLY = (
     "class_attributes_assigned",
     "constructor_reads_values",
     "decorators_arguments",
+    "environ_name_with_equals",
     "function_value_runs_itself",
     "getpass_prompt",
     "kept_closure_entered_again",
@@ -136,7 +137,13 @@ PROGRAM_ONLY = (
     "serializer_beside_hash",
     "settings_by_name",
     "settings_dicts_joined",
+    "settings_error_of_an_alias",
+    "settings_given_and_broken",
+    "settings_home_file",
     "settings_mixed_case",
+    "settings_nested_key_case",
+    "settings_null",
+    "settings_second_alias",
     "shutil_system",
     "socket_timeouts",
     "sort_key_reads_other_fields",
@@ -146,6 +153,7 @@ PROGRAM_ONLY = (
     "stdout_encoding",
     "stdout_reconfigured",
     "task_group_in_a_generator",
+    "tempdir_asked_twice",
 )
 CALLABLE = [p for p in PROGRAMS if not p.stem.startswith(PROGRAM_ONLY)]
 

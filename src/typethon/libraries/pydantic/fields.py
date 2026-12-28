@@ -1,7 +1,7 @@
 import ast
 import copy
 import re
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import TypeVar
@@ -289,7 +289,7 @@ class ModelKind:
     options: str
     config: Callable[[], Config]
     call: Callable[[ast.Call, ModelDecl, FieldOf, Fitted], ast.expr]
-    methods: Callable[[ModelDecl, Container[str]], list[ast.FunctionDef]]
+    methods: Callable[[ModelDecl, Mapping[str, ModelDecl]], list[ast.FunctionDef]]
     support: str
     imports: tuple[str, ...]
 
