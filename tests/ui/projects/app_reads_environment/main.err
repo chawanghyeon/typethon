@@ -1,0 +1,8 @@
+error[unresolved-import]: `uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`
+ --> main.py:4:1
+  |
+4 | import uvicorn
+  | ^^^^^^^^^^^^^^
+  = help: this file changes `os.environ` first, and an import at the top would run the file of the app before that: read the environment in the functions of that file, import its app at the top and write `uvicorn.run(app)`
+
+1 error

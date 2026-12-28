@@ -11,15 +11,21 @@ from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
 from typethon.resolve.file_names import SCRIPT
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
-from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.expressions import dotted_name, is_none, string_literal
 from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import bound_within
-from typethon.syntax.walk import copied, own_nodes
+from typethon.syntax.walk import copied, own_nodes, walk
 
 APP_ADVICE = help_only(
     "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
     'file defines it; a text such as `"main:app"` names it only while CPython runs'
 )
+ENVIRONMENT_ADVICE = help_only(
+    "this file changes `os.environ` first, and an import at the top would run the file of the app before that: read "
+    "the environment in the functions of that file, import its app at the top and write `uvicorn.run(app)`"
+)
+ENVIRONMENT, CHANGES = ("os.environ", "environ"), ("setdefault", "pop", "update")
+SETTERS = ("putenv", "unsetenv", "load_dotenv")
 NAMED_APP = re.compile(r"((?:[^\W\d]\w*\.)*[^\W\d]\w*):([^\W\d]\w*)")
 FOR_TEXTS = ("factory", "app_dir")
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
@@ -137,6 +143,15 @@ def names_file(module: str, top: FileTop) -> bool:
     return module == top.module or (top.module == SCRIPT and stem in ("", module.rpartition(".")[2]))
 
 
+def sets_variable(node: ast.AST) -> bool:
+    if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
+        return dotted_name(node.value) in ENVIRONMENT
+    if not isinstance(node, ast.Call):
+        return False
+    owner, _, name = (dotted_name(node.func) or "").rpartition(".")
+    return name in SETTERS or (owner in ENVIRONMENT and name in CHANGES)
+
+
 def app_by_name(call: ast.Call, top: FileTop, here: Collection[str] = ()) -> Fix | None:
     first = sole_argument(call, alone=False)
     found = None if first is None else NAMED_APP.fullmatch(string_literal(first) or "")
@@ -145,6 +160,8 @@ def app_by_name(call: ast.Call, top: FileTop, here: Collection[str] = ()) -> Fix
     module, name = found.groups()
     beside = names_file(module, top)
     known = name in here if beside else name not in taken_in(top.text) or top.spelling(module, name) is not None
+    if known and not beside and any(map(sets_variable, walk(ast.parse(top.text)))):
+        return ENVIRONMENT_ADVICE
     needs = () if beside else ((module, name),)
     edit = Fix("give `uvicorn.run` the app itself", Applicability.UNSAFE, (replaced(first, name),), needs)
     return edit if known else None
