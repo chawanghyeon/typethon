@@ -171,7 +171,7 @@ def range_bounds(b: BodyBuilder, s: ast.For, it: ast.expr) -> tuple[Operand, Ope
     else:
         start, stop, step = ops
         nonzero = BinaryOp("NotEq", step, Constant(0, INT), s.lineno)
-        b.assert_holds(nonzero, it, "range() step must not be zero", span_of(s), "ValueError")
+        b.assert_holds(nonzero, it, "range() arg 3 must not be zero", span_of(s), "ValueError")
     return start, stop, step, len(ops)
 
 
