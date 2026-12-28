@@ -6,7 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.functools.uses import Function, Uses
 from typethon.middle.function_names import public
-from typethon.syntax.arguments import only_positional
+from typethon.syntax.arguments import fixed_parameters, only_positional
 from typethon.syntax.astutil import placed, relocated, tree_text, write_as
 from typethon.syntax.calls import calls_within, starred
 from typethon.syntax.expressions import impure
@@ -14,7 +14,7 @@ from typethon.syntax.import_forms import imports_module, reads_member, unfold_im
 from typethon.syntax.made_names import MADE
 from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import KeptValues, lambda_of, loaded, part_of
-from typethon.syntax.scopes import Bound, Scope
+from typethon.syntax.scopes import Bound, Scope, names_held_in
 from typethon.syntax.walk import Transformer, copied, visited
 
 MODULE, PARTIAL = "functools", "partial"
@@ -77,6 +77,7 @@ class Partials:
         self.outside = KeptValues(f"{MADE}{PARTIAL}", errors.shown)
         self.partials = [c for c in calls_within(tree) if is_partial(c)]
         self.swaps: Swaps = {}
+        self.hidden: set[str] = set()
 
     def run(self) -> Swaps:
         settled: set[ast.AST] = set()
@@ -93,8 +94,12 @@ class Partials:
     def kept_at(self, node: ast.AST) -> KeptValues:
         return self.outside if self.uses.function_around(node) is None else self.inside
 
+    def stands(self, e: ast.expr) -> bool:
+        inner = names_held_in(e) if isinstance(e, ast.Lambda) else set[str]()
+        return self.uses.is_steady(e) and self.hidden.isdisjoint(read_names(e) - inner)
+
     def bound(self, e: ast.expr) -> ast.expr:
-        return e if self.uses.is_steady(e) else self.kept_at(e).held(e)
+        return e if self.stands(e) else self.kept_at(e).held(e)
 
     def positional(self, e: ast.expr) -> ast.expr:
         if not isinstance(e, ast.Starred):
@@ -110,7 +115,7 @@ class Partials:
 
     def is_named(self, function: ast.expr) -> bool:
         if isinstance(function, ast.Name):
-            return self.uses.is_steady(function)
+            return self.stands(function)
         owner = function.value if isinstance(function, ast.Attribute) else None
         return owner is not None and (self.uses.is_module(owner) or self.uses.definition(owner) is not None)
 
@@ -214,7 +219,9 @@ class Partials:
     def definition(
         self, name: str, params: ast.arguments, statement: ast.Assign, target: Function | None, top: bool
     ) -> list[ast.stmt]:
+        self.hidden = {p.arg for p in fixed_parameters(params)}
         kept, meant = self.kept_at(statement), self.meaning(self.partial_of(statement))
+        self.hidden = set()
         given: list[ast.expr] = [loaded(p.arg, statement) for p in params.args]
         named_given = [placed(ast.keyword(p.arg, loaded(p.arg, statement)), statement) for p in params.kwonlyargs]
         made = meant.called(given, named_given, statement.value)
