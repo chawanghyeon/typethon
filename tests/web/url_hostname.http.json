@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/host", "headers": {"host": "Shop.Example.COM:8000"}},
+  {"method": "GET", "path": "/host", "headers": {"host": "Shop.Example.COM"}},
+  {"method": "GET", "path": "/host", "headers": {"host": "[::1]:8000"}},
+  {"method": "GET", "path": "/host", "headers": {"host": "[2001:DB8::A]"}}
+]

@@ -86,7 +86,9 @@ class WebURL:
 
     @property
     def hostname(self) -> str:
-        return self.netloc.partition(":")[0]
+        inside = self.netloc.partition("[")[2].partition("]")[0]
+        name, percent, zone = (inside or self.netloc.partition(":")[0]).partition("%")
+        return name.lower() + percent + zone
 
     def __str__(self) -> str:
         return f"{self.scheme}://{self.netloc}{self.path}" + (f"?{self.query}" if self.query != "" else "")
@@ -492,9 +494,9 @@ def ttw__host_target(request: WebRequest, verdict: int) -> str:
     netloc = url.netloc
     start = f"{url.scheme}://www.{netloc}"
     if verdict == 3:
-        name, colon, port = netloc.partition(":")
+        _, colon, port = netloc.rpartition(":")
         if colon == ":" and port.isascii() and port.isdigit() and len(port) < 6 and int(port) in (80, 443):
-            netloc = name.lower()
+            netloc = url.hostname
         start = f"{url.scheme}s://{netloc}"
     return ttw__native_web_quote_text(start + url.path + ("?" + url.query if url.query != "" else ""))
 
