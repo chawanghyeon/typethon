@@ -1,0 +1,19 @@
+error[unsupported-syntax]: `defaultdict` takes one factory: int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], a class of this module that takes no arguments, or a function or lambda of this module that makes the value; a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and `d.setdefault(key, make())`
+  --> library_defaultdict_of_a_library_class.py:10:13
+   |
+10 |     named = defaultdict(asyncio.Lock)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `defaultdict` takes one factory: a lambda that makes the values is a call of a class of this module or of `defaultdict`, or a literal such as `[]`, `[0]`, `0`, `{}` or `[0] * 3`, because typethon needs the type of what it makes; a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and `d.setdefault(key, make())`
+  --> library_defaultdict_of_a_library_class.py:11:12
+   |
+11 |     made = defaultdict(lambda: asyncio.Lock())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `defaultdict` takes one factory: `make` makes a `asyncio.Lock`, which has no factory here; a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and `d.setdefault(key, make())`
+  --> library_defaultdict_of_a_library_class.py:12:13
+   |
+12 |     built = defaultdict(make)
+   |             ^^^^^^^^^^^^^^^^^
+
+3 errors

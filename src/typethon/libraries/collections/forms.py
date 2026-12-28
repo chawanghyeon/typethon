@@ -21,7 +21,7 @@ from typethon.libraries.collections.factories import (
     value_type,
 )
 from typethon.middle.library import Forms, Key, Rewriting, Template
-from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.declarations import classes_by_name, definition_names
@@ -35,13 +35,18 @@ from typethon.validate.builtin_names import BUILTINS
 MODULE = "collections"
 DEFAULTDICT = (MODULE, TEMPLATE)
 REPLACED = frozenset({TEMPLATE, "made", "FACTORY"})
+ELSEWHERE = (
+    "a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and "
+    "`d.setdefault(key, make())`"
+)
 FACTORIES = (
     "int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], "
-    "a class that takes no arguments, or a function or lambda of this module that makes the value"
+    "a class of this module that takes no arguments, or a function or lambda of this module that makes the value; "
+    + ELSEWHERE
 )
 LAMBDA_ADVICE = (
-    "a lambda that makes the values is a call of a class or of `defaultdict`, or a literal such as `[]`, `[0]`, `0`, "
-    "`{}` or `[0] * 3`, because typethon needs the type of what it makes"
+    "a lambda that makes the values is a call of a class of this module or of `defaultdict`, or a literal such as "
+    "`[]`, `[0]`, `0`, `{}` or `[0] * 3`, because typethon needs the type of what it makes; " + ELSEWHERE
 )
 OVERLAP = (
     "the program makes values of type `{head}` in two ways, and only an assignment such as "
@@ -212,8 +217,10 @@ class CollectionsForms(Forms):
     def function_factory(self, f: ast.FunctionDef, e: ast.Name) -> Factory | str:
         returns = f.returns
         head = self.annotated_head(returns) if returns is not None else None
-        if returns is None or head is None or f.decorator_list or not takes_nothing(f.args):
+        if returns is None or f.decorator_list or not takes_nothing(f.args):
             return f"`{f.name}` makes the values, so it takes no arguments and names its return type"
+        if head is None:
+            return f"`{f.name}` makes a `{source_text(returns)}`, which has no factory here; {ELSEWHERE}"
         view = Plain(self.program.target).of(returns)
         value = expression(self.program.visit(copied(returns)))
         made = placed(ast.Call(loaded(f.name, e), [], []), e)
