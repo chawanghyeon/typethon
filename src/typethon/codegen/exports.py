@@ -383,7 +383,7 @@ def reject_dataclass_options(prog: Program, t: Type) -> None:
     if not isinstance(t, ClassT):
         return
     cls = prog.classes[t.name]
-    if cls.dataclass and (not cls.eq or cls.uncompared or cls.unshown):
+    if cls.dataclass and (not cls.eq or cls.uncompared.intersection(shown_fields(cls)) or cls.unshown):
         raise error_at(
             cls.node,
             Code.INVALID_EXPORT,

@@ -1,0 +1,14 @@
+[
+  {"method": "POST", "path": "/settings", "json": {"limits": {"high": 2, "low": 1}, "name": "y"}},
+  {"method": "POST", "path": "/settings", "json": {"limits": {"low": 1, "high": 3}}},
+  {"method": "POST", "path": "/settings", "body": "{\"shift\": -0.0, \"name\": \"y\"}", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/settings", "json": {"since": "2024-01-01T09:00:00+09:00", "name": "y"}},
+  {"method": "POST", "path": "/settings", "json": {"since": "2024-01-01T09:00:00+00:00"}},
+  {"method": "POST", "path": "/settings", "json": {"size": {"width": 1}}},
+  {"method": "POST", "path": "/settings", "json": {"size": {"width": 3}}},
+  {"method": "POST", "path": "/login", "json": {"user": "bob", "key": "new"}},
+  {"method": "POST", "path": "/login", "json": {"user": "bob", "key": "old"}},
+  {"method": "POST", "path": "/given", "json": {"width": 1}},
+  {"method": "POST", "path": "/same", "json": {"width": 1}},
+  {"method": "POST", "path": "/same", "json": {"width": 3}}
+]

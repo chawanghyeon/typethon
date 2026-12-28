@@ -761,17 +761,32 @@ class Codec:
             tests.append(f"((tt_dump_flags & TT_DUMP_CHANGED) && {self.same_as_default(model, f)}(v))")
         return tests
 
+    def holds_any(self, t: Type) -> bool:
+        work, seen = [t], {t}
+        while work:
+            parts = [part for part in self.parts(work.pop()) if part not in seen]
+            seen.update(parts)
+            work += parts
+        return RAW in seen
+
+    def same_text(self, f: ModelField) -> str:
+        write = f"{writer(f.type)}(&a, &v->f_{f.name}); {writer(f.type)}(&b, &d);"
+        compare = "same = tt_unwinding || (a.len == b.len && memcmp(a.ptr, b.ptr, a.len) == 0);"
+        return f"tt_text a = {{0}}, b = {{0}}; {write} {compare} tt_free(a.ptr); tt_free(b.ptr);"
+
     def same_as_default(self, model: Model, f: ModelField) -> str:
         t = ClassT(model.name)
         name, held = f"tt_json_default_{mangle(t)}_{f.name}", f"&v->f_{f.name}"
-        equal = f"tt_eq_{mangle(f.type)}({held}, &d)"
+        compare = f"same = tt_eq_{mangle(f.type)}({held}, &d);"
         if f.type == RAW:
-            equal = f"tt_tree_alike({held}.f_$tree, &d.f_$tree, 0)"
+            compare = f"same = tt_tree_alike({held}.f_$tree, &d.f_$tree, 0);"
+        elif self.holds_any(f.type):
+            compare = self.same_text(f)
         self.defs.append(
-            f"static bool {name}({ctype(t)} *v) {{ if (tt_unwinding) return true; "
+            f"static bool {name}({ctype(t)} *v) {{ if (tt_unwinding) return true; bool same = true; "
             f"tt_writing was = tt_writing_begin(); {ctype(f.type)} d = {self.default_value(model, f)}; "
-            f"bool same = tt_unwinding || {equal} || tt_unwinding; tt_writing_set(&was); "
-            f"{dropped(f.type, '&d')} return same; }}"
+            f"if (!tt_unwinding) {{ {compare} }} tt_writing_set(&was); "
+            f"{dropped(f.type, '&d')} return same || tt_unwinding; }}"
         )
         return name
 
