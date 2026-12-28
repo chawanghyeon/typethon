@@ -21,7 +21,7 @@ from typethon.mir.build_places import (
     waiting_on,
 )
 from typethon.mir.build_state import BodyBuilder
-from typethon.syntax.astutil import E
+from typethon.syntax.astutil import E, takes_receiver_last
 from typethon.syntax.calls import call_args
 from typethon.syntax.expressions import access_path, impure, is_place, leaves
 from typethon.syntax.walk import walk
@@ -61,6 +61,8 @@ def in_order(b: BodyBuilder, parts: list[ast.expr], read: Reader, call: int | No
 
 
 def argument_order(b: BodyBuilder, e: ast.Call, order: list[ast.expr]) -> tuple[list[ast.expr], list[ast.expr]]:
+    if takes_receiver_last(e) and impure(order[0]):
+        return [*order[1:], order[0]], []
     stored = e in b.prog.reflected
     keys = order[1:-1] if stored else order[1:]
     late = any(impure(key) and key not in b.given for key in keys)

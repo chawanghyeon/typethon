@@ -5,7 +5,7 @@ from typethon.middle.library import Forms, Library, Site, defined_in
 from typethon.middle.types import Mode, Type
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
-from typethon.syntax.new_nodes import called_method
+from typethon.syntax.new_nodes import written_to
 
 MODULE = "pprint"
 STREAM = "stream"
@@ -56,7 +56,7 @@ class PprintForms(Forms):
             node.keywords.append(placed(ast.keyword("sort_dicts", placed(ast.Constant(False), node)), node))
         node.func = self.program.definition(node.func, (MODULE, "pformat"))
         line = placed(ast.BinOp(node, ast.Add(), placed(ast.Constant("\n"), node)), node)
-        return self.program.visit(called_method(stream, "write", [line], node))
+        return self.program.visit(written_to(stream, line, node))
 
 
 def pprint_node(site: Site, e: ast.Call, expected: Type | None) -> Type:

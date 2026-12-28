@@ -6,8 +6,8 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import STREAM_CALL, starred
 from typethon.syntax.comprehensions import items_written
-from typethon.syntax.expressions import dotted_name, named, string_literal
-from typethon.syntax.new_nodes import called, called_method, joined_text, loaded, store_name
+from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
+from typethon.syntax.new_nodes import called, called_method, joined_text, loaded, store_name, written_to
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
@@ -189,9 +189,10 @@ class FileLowering(Transformer):
         sep, end = text_literal(given.get("sep"), " "), text_literal(given.get("end"), "\n")
         parts: list[str | ast.expr] = []
         for k, value in enumerate(call.args):
-            parts += [sep, value] if k else [value]
+            shown = "None" if is_none(value) else value
+            parts += [sep, shown] if k else [shown]
         text = joined_text([*parts, end], node)
-        return write_call(given["file"], text, node)
+        return placed(ast.Expr(written_to(given["file"], text, node)), node)
 
     def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> list[ast.stmt]:
         if len(call.args) != 1 or call.keywords:

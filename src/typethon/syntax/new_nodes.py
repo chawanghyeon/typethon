@@ -2,7 +2,7 @@ import ast
 import builtins
 from collections.abc import Iterable, Sequence
 
-from typethon.syntax.astutil import placed, relocated, source_text, write_as
+from typethon.syntax.astutil import placed, receiver_last, relocated, source_text, write_as
 from typethon.syntax.scopes import SLOT
 from typethon.syntax.statements import only_name
 from typethon.syntax.walk import copied
@@ -81,6 +81,10 @@ def constant_list(values: Iterable[int | str | bytes], at: ast.AST) -> ast.List:
 
 def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return placed(ast.Call(part_of(base, name, at), args, []), at)
+
+
+def written_to(file: ast.expr, text: ast.expr, at: ast.AST) -> ast.Call:
+    return receiver_last(called_method(file, "write", [text], at))
 
 
 def recalled(func: ast.expr, node: ast.Call) -> ast.Call:

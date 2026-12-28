@@ -38,6 +38,7 @@ def is_looped(node: ast.AST) -> bool:
 
 COROUTINE = "coroutine"
 SHARED = "shared"
+LAST = "receiver_last"
 WHOLE = "whole"
 KEPT = ("written", "file", "rank", SHARED)
 
@@ -135,6 +136,15 @@ def shared_at(node: ast.stmt) -> ast.stmt:
 
 def is_shared(node: ast.AST) -> bool:
     return bool(vars(node).get(SHARED))
+
+
+def receiver_last(call: ast.Call) -> ast.Call:
+    vars(call)[LAST] = True
+    return call
+
+
+def takes_receiver_last(call: ast.Call) -> bool:
+    return bool(vars(call).get(LAST))
 
 
 def in_library(node: ast.AST) -> bool:

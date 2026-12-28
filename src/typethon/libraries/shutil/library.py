@@ -4,7 +4,7 @@ from typethon.libraries.zipfile.library import OLD_PAGE
 from typethon.middle.library import Forms, Library, defined_in
 from typethon.syntax.calls import keyword_values, starred
 from typethon.syntax.expressions import impure, is_none, string_literal
-from typethon.syntax.new_nodes import called_method
+from typethon.syntax.new_nodes import called_method, written_to
 
 MODULE, ZIPFILE = "shutil", "zipfile"
 COPIED = ("fsrc", "fdst", "length")
@@ -61,7 +61,7 @@ class ShutilForms(Forms):
         if length is not None and impure(length):
             return self.program.refused(length, SIZED_BY_CALL)
         source, target = (self.program.visit(given[part]) for part in COPIED[:2])
-        return called_method(target, "write", [called_method(source, "read", [], node)], node)
+        return written_to(target, called_method(source, "read", [], node), node)
 
 
 LIBRARY = Library(
