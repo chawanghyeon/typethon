@@ -310,7 +310,7 @@ def into_value(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
         into_json(b, e, b.prog.json_calls[e], dest)
         return
     member = b.typed_temp(e)
-    b.enter.expression(b, e, Place(member))
+    convert_into(b, e, Place(member), [])
     b.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))
 
 
