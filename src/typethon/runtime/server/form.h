@@ -86,9 +86,20 @@ static void tt_put_unescaped(tt_text *out, const char *p, size_t n, char escaped
     }
 }
 
+static void tt_without_folder(tt_text *name) {
+    bool drive = name->len >= 3 && name->ptr[1] == ':' && name->ptr[2] == '\\';
+    bool share = name->len >= 2 && name->ptr[0] == '\\' && name->ptr[1] == '\\';
+    if (!drive && !share) return;
+    size_t from = name->len;
+    while (name->ptr[from - 1] != '\\') from--;
+    name->len -= from;
+    memmove(name->ptr, name->ptr + from, name->len);
+}
+
 static bool tt_option(const char *header, int64_t n, const char *key, tt_text *value) {
     int64_t i = 0;
     size_t klen = strlen(key);
+    bool found = false;
     while (i < n && header[i] != ';') i++;
     while (i < n) {
         int64_t at = i + 1, end = at;
@@ -110,18 +121,17 @@ static bool tt_option(const char *header, int64_t n, const char *key, tt_text *v
         while (from < to && tt_isspace((unsigned char)header[from])) from++;
         while (to > from && tt_isspace((unsigned char)header[to - 1])) to--;
         bool quotes = to - from >= 2 && header[from] == '"' && header[to - 1] == '"';
-        bool unc = klen == 8 && quotes && to - from >= 4 && header[from + 1] == '\\' && header[from + 2] == '\\';
-        if (!quotes) tt_text_put(value, header + from, (size_t)(to - from));
-        else if (unc) tt_text_put(value, header + from + 1, (size_t)(to - from - 2));
-        else {
+        value->len = 0;
+        found = true;
+        if (quotes) {
             tt_text once = {0};
             tt_put_unescaped(&once, header + from + 1, (size_t)(to - from - 2), '\\', '\\');
             tt_put_unescaped(value, once.ptr, once.len, '"', '"');
             tt_free(once.ptr);
-        }
-        return true;
+        } else tt_text_put(value, header + from, (size_t)(to - from));
     }
-    return false;
+    if (found && strcmp(key, "filename") == 0) tt_without_folder(value);
+    return found;
 }
 
 static int64_t tt_find_bytes(const char *p, int64_t n, int64_t from, const char *needle, int64_t m) {

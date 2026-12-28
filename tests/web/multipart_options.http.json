@@ -1,0 +1,11 @@
+[
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"C:\\dir\\a.txt\"\r\n\r\nx\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=C:\\dir\\a.txt\r\n\r\nx\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"C:\\dir\\\\\"\r\n\r\nx\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"dir\\a.txt\"\r\n\r\nx\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\\\\server\\share\\b.txt\"\r\n\r\ny\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\\\\\\\\server\\\\share\\\\b.txt\"\r\n\r\ny\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/file", "body": "--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"; filename=\"b\"\r\n\r\ny\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/pair", "body": "--abc\r\nContent-Disposition: form-data; name=\"a\"; name=\"b\"\r\n\r\nx\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=abc"}},
+  {"method": "POST", "path": "/pair", "body": "--abc\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\ny\r\n--abc--\r\n", "headers": {"content-type": "multipart/form-data; boundary=old; boundary=abc"}}
+]
