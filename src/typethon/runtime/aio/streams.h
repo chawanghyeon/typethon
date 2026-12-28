@@ -42,11 +42,10 @@ typedef struct {
 
 struct tt_wire {
     int fd;
-    bool reads, writes, eof, held, paused, closing, gone, lost, finished, flushing, settled, ending;
+    bool reads, writes, eof, held, paused, closing, gone, lost, finished, flushing, settled, ending, relayed;
     int64_t limit;
     tt_stock in, out;
     tt_task reader, writer, last;
-    tt_sleep soon;
     tt_fault fault;
     tt_endpoint peer, own;
     tt_syncobj *home, *server;
@@ -183,6 +182,11 @@ static void tt_wire_settle(tt_wire *w) {
 static bool tt_wire_last(void *frame, tt_task *self) {
     tt_wire *w = frame;
     tt_syncobj *home = w->home;
+    if (!w->reads && !w->relayed) {
+        w->relayed = true;
+        tt_task_wake(self);
+        return true;
+    }
     w->ending = false;
     tt_wire_settle(w);
     tt_sync_release(home);
@@ -192,7 +196,7 @@ static bool tt_wire_last(void *frame, tt_task *self) {
 static void tt_wire_soon(tt_wire *w) {
     w->gone = w->ending = true;
     w->home->refs++;
-    tt_alarm_after(&w->soon, &w->last, 1);
+    tt_task_wake(&w->last);
 }
 
 static void tt_wire_shut(tt_wire *w) {
@@ -296,7 +300,6 @@ static void tt_dial_free(tt_dial *d) {
 
 static void tt_wire_drop(void *extra) {
     tt_wire *w = extra;
-    tt_sleep_cancel(&w->soon);
     tt_wire_unplug(w);
     tt_dial_free(w->dial);
     tt_stock_drop(&w->in);
@@ -311,7 +314,6 @@ static void tt_wires_cut(void) {
         tt_syncobj *home = w->home;
         int held = w->flushing + w->ending;
         home->refs++;
-        tt_sleep_cancel(&w->soon);
         w->flushing = w->ending = false;
         tt_wire_settle(w);
         while (held-- >= 0) tt_sync_release(home);

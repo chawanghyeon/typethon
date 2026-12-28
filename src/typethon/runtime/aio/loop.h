@@ -180,6 +180,11 @@ static bool tt_deadline_end(tt_deadline *d) {
 }
 
 static void tt_task_step(tt_task *task) {
+    if (task->alarm) {
+        task->state = TT_TASK_WAITING;
+        task->poll(task->frame, task);
+        return;
+    }
     if (task->cancelling && !task->started) {
         tt_task_cancel_now(task);
         return;
