@@ -10,13 +10,14 @@ from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within
 from typethon.syntax.statements import assigned_target, followed
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import nodes_in, walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import same_kind
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_inner, learn_later_calls
 from typethon.typeck.lineage import method_named
 from typethon.typeck.narrowing import (
+    doubt_stable,
     kill_assigned,
     narrow,
     outside,
@@ -41,6 +42,8 @@ def check_loop(
     end = narrowed_block(cx, body, names or {})
     exits = cx.exits.pop()
     cx.loops -= 1
+    if stable and any(n in cx.failed for n in nodes_in(body)):
+        doubt_stable(cx, body)
     verify_stable(cx, body, {**(assumed or {}), **stable}, [end, *exits.continues, *exits.breaks])
     narrow(cx, stable)
     return exits
