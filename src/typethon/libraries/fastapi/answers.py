@@ -298,7 +298,7 @@ def given(call: DerivedCall) -> CText:
 def read(call: DerivedCall) -> CText:
     found, t = server_of(call.prog).reads[call.given[0]], call.result
     name = named("read", call, t)
-    if holds_files(t):
+    if holds_files(found):
         return written_as(name, call, file_reader(name, found, t))
     fields = model_names(call.prog, t)
     whole = found.param.kind is not ParamKind.BODY and (is_grouped(found) or not found.embed)

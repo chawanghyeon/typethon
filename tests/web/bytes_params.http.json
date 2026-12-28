@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/query/?token=h%C3%A9llo&more=a&more=b"},
+  {"method": "GET", "path": "/query/"},
+  {"method": "GET", "path": "/header/", "headers": {"x-token": "secret"}},
+  {"method": "GET", "path": "/header/"},
+  {"method": "POST", "path": "/body/", "body": "\"hello\"", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/body/", "body": "5", "headers": {"content-type": "application/json"}},
+  {"method": "POST", "path": "/form/", "form": {"token": "hello"}},
+  {"method": "POST", "path": "/form/", "form": {}}
+]

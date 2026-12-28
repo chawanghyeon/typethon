@@ -161,15 +161,16 @@ def file_reader(name: str, read: Read, t: Type) -> str:
     )
 
 
-def holds_files(t: Type) -> bool:
+def holds_files(read: Read) -> bool:
+    t = read.param.info.type
     inner = present(t) or t
     part = inner.elem if isinstance(inner, ListT) else inner
-    return part == BYTES or part == ClassT("UploadFile")
+    return part == ClassT("UploadFile") or (part == BYTES and read.param.kind is ParamKind.FILE)
 
 
 def value_given(name: str, read: Read) -> str:
     t = read.param.info.type
-    if not holds_files(t):
+    if not holds_files(read):
         return request_function("bool", name, f"return {source_of(read, t).find('NULL')};")
     find, test = ("tt_web_files", " > 0") if is_sequence(t) else ("tt_web_file", "")
     found = f"{find}(tt_web_of(request), {quoted(read.param.info.key)}, NULL){test}"
