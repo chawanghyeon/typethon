@@ -177,7 +177,7 @@ class UrlRequest:
         page, fragment = ttw__url_split(url)
         self.ttw__page: str = page
         self.fragment: str | None = fragment
-        self.data: bytes | None = data
+        self.ttw__data: bytes | None = data
         self.headers: dict[str, str] = {}
         self.unredirected_hdrs: dict[str, str] = {}
         self.origin_req_host: str = ttw__url_owner(page) if origin_req_host is None else origin_req_host
@@ -194,6 +194,16 @@ class UrlRequest:
     @full_url.setter
     def full_url(self: inout[Self], url: str) -> None:
         self.ttw__page, self.fragment = ttw__url_split(url)
+
+    @property
+    def data(self) -> bytes | None:
+        return self.ttw__data
+
+    @data.setter
+    def data(self: inout[Self], data: bytes | None) -> None:
+        if data != self.ttw__data:
+            self.ttw__data = data
+            self.remove_header("Content-length")
 
     @property
     def type(self) -> str:
@@ -248,7 +258,7 @@ def ttw__url_copied(given: UrlRequest, data: bytes | None) -> UrlRequest:
     usual = "GET" if given.data is None else "POST"
     made = UrlRequest(
         given.full_url,
-        given.data if data is None else data,
+        given.data,
         given.headers,
         given.origin_req_host,
         given.unverifiable,
@@ -256,6 +266,8 @@ def ttw__url_copied(given: UrlRequest, data: bytes | None) -> UrlRequest:
     )
     for key, value in given.unredirected_hdrs.items():
         made.add_unredirected_header(key, value)
+    if data is not None:
+        made.data = data
     return made
 """
 
@@ -501,7 +513,8 @@ def ttw__url_send(opener: UrlOpener, request: UrlRequest, client: int, limit: fl
     headers = ttw__url_headers(opener.addheaders, request)
     ttw__url_through(opener.handlers, client, scheme, request.host)
     f"{asked} {request.selector} HTTP/1.1".encode("ascii")
-    body = b"" if request.data is None else request.data
+    data = request.data
+    body = b"" if data is None else data
     raw = ttw__http_send(client, asked, request.ttw__page, headers, "", body, (limit, limit), False, 0)
     ttw__url_failed(raw, scheme)
     shown = ttw__HTTPMessage(ttw__held=ttw__http_raw_pairs(raw.headers))
