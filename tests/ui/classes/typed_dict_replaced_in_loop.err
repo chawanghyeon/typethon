@@ -1,0 +1,8 @@
+error[invalid-index]: the key `x` of `Inner` may be missing, so reading it can fail
+  --> typed_dict_replaced_in_loop.py:21:28
+   |
+21 |                 out.append(m["inner"]["x"] + str(i))
+   |                            ^^^^^^^^^^^^^^^
+   = help: test `"x" in` the value first, or read it with `.get("x")`
+
+1 error

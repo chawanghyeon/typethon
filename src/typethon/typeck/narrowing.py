@@ -33,12 +33,12 @@ from typethon.middle.types import (
 )
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import annotated_fields, field_name
-from typethon.syntax.expressions import access_path, compares_identity, int_literal, leaves
+from typethon.syntax.expressions import access_path, compares_identity, int_literal, leaves, string_literal
 from typethon.syntax.names import stores_among
 from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import Visitor, nodes_in, walk
 from typethon.typeck.choices import Again
-from typethon.typeck.lineage import of_library
+from typethon.typeck.lineage import of_library, typed_decl
 from typethon.typeck.never_returns import doubt
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.validate.builtin_names import BUILTINS
@@ -218,10 +218,21 @@ def path_key(cx: FnCtxt, e: ast.expr) -> str | None:
     if isinstance(e, ast.Name):
         key = cx.bindings.key(e)
         return key if key in cx.current().vars else None
-    if not isinstance(e, ast.Attribute) and not is_part(e):
+    if not isinstance(e, ast.Attribute | ast.Subscript):
         return None
-    base, step = path_key(cx, e.value), e.attr if isinstance(e, ast.Attribute) else int_literal(e.slice)
-    return None if base is None else f"{base}.{step}"
+    base = path_key(cx, e.value)
+    step = None if base is None else step_of(cx, e, base)
+    return None if step is None else f"{base}.{step}"
+
+
+def step_of(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: str) -> str | int | None:
+    if isinstance(e, ast.Attribute):
+        return e.attr
+    text = string_literal(e.slice)
+    if text is None:
+        return int_literal(e.slice) if is_part(e) else None
+    decl = typed_decl(cx, declared_at(cx, base))
+    return None if decl is None or decl.get(text) is None else text
 
 
 def require_known_path(cx: FnCtxt, e: ast.expr) -> None:
@@ -432,7 +443,7 @@ def verify_untouched(cx: FnCtxt, body: Sequence[ast.AST], known: Narrowed) -> No
 def stable_keys(cx: FnCtxt, body: Sequence[ast.AST]) -> Narrowed:
     if span_of(body[0]) in cx.choices.unstable:
         return {}
-    stored = {stored_key(cx, n) for n in stores_among(nodes_in(body))}
+    stored = {stored_key(cx, n) for n in places_stored(nodes_in(body))}
     return {k: t for k, t in cx.narrowed.items() if k in stored}
 
 
@@ -447,9 +458,14 @@ def doubt_stable(cx: FnCtxt, body: list[ast.stmt]) -> NoReturn:
     raise Again()
 
 
+def places_stored(nodes: list[ast.AST]) -> list[ast.Name | ast.Attribute | ast.Subscript]:
+    items = [n for n in nodes if isinstance(n, ast.Subscript) and not isinstance(n.ctx, ast.Load)]
+    return [*stores_among(nodes), *items]
+
+
 def changed_whole(cx: FnCtxt, nodes: list[ast.AST]) -> set[str | None]:
     updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
-    return {stored_key(cx, n) for n in stores_among(nodes) if n not in updated} | refilled(cx, nodes)
+    return {stored_key(cx, n) for n in places_stored(nodes) if n not in updated} | refilled(cx, nodes)
 
 
 def kill_assigned(cx: FnCtxt, body: Sequence[ast.AST], lent: bool = False) -> None:
@@ -472,7 +488,7 @@ def outlasting(cx: FnCtxt, known: Narrowed, e: ast.expr) -> Narrowed:
     return {k: t for k, t in {**known, **ended_by(cx, known, nodes)}.items() if not within(k, changed, False)}
 
 
-def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute) -> str | None:
+def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute | ast.Subscript) -> str | None:
     if isinstance(e, ast.Name):
         return cx.bindings.key(e)
     return path_key(cx, e)
