@@ -407,7 +407,11 @@ class InvalidAlgorithmError(InvalidTokenError):
 
 
 class MissingRequiredClaimError(InvalidTokenError):
-    pass
+    def __init__(self, claim: str) -> None:
+        self.claim: str = claim
+
+    def __str__(self) -> str:
+        return f'Token is missing the "{self.claim}" claim'
 
 
 class InvalidSubjectError(InvalidTokenError):
@@ -551,7 +555,7 @@ def ttw__jwt_required(payload: str, options: JsonValue | None) -> None:
     for i in range(ttw__jwt_size(required)):
         claim = ttw__jwt_plain(ttw__jwt_item(required, i))
         if ttw__jwt_get(payload, claim, "null") == "null":
-            raise MissingRequiredClaimError(f'Token is missing the "{claim}" claim')
+            raise MissingRequiredClaimError(claim)
 
 
 def ttw__jwt_times(payload: str, options: JsonValue | None, leeway: int, signed: bool) -> None:
@@ -596,7 +600,7 @@ def ttw__jwt_audience(payload: str, audience: JsonValue | None, strict: bool) ->
             raise InvalidAudienceError("Invalid audience")
         return
     if empty:
-        raise MissingRequiredClaimError('Token is missing the "aud" claim')
+        raise MissingRequiredClaimError("aud")
     if strict:
         ttw__jwt_strict_audience(claim, audience.ttw__text)
         return
@@ -612,7 +616,7 @@ def ttw__jwt_issuer(payload: str, issuer: JsonValue | None) -> None:
         return
     found = ttw__jwt_get(payload, "iss", "")
     if found == "":
-        raise MissingRequiredClaimError('Token is missing the "iss" claim')
+        raise MissingRequiredClaimError("iss")
     if ttw__jwt_kind(found) != "str":
         raise InvalidIssuerError("Payload Issuer (iss) must be a string")
     if not ttw__jwt_same(ttw__jwt_items(issuer.ttw__text), [found]):
