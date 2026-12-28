@@ -5,8 +5,10 @@ from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics,
 from typethon.expand.library_imports import collect_imports, redefined
 from typethon.expand.library_source import Source, read
 from typethon.expand.library_uses import Names, Rewriter, names_definition
+from typethon.expand.shadowed_imports import bound_inside, move_imports
 from typethon.middle.library import QUALIFIER, SIBLINGS, Libraries, Template
 from typethon.syntax.astutil import LOCATED, placed
+from typethon.syntax.imports import imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.scopes import NameMap, hide_locals
 from typethon.syntax.walk import copied, walk
@@ -83,6 +85,9 @@ def own_copy(stmt: ast.stmt, renames: Mapping[str, str]) -> ast.stmt:
 
 def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True) -> None:
     problems: list[CompileError] = []
+    written = ast.Module([s for s in tree.body if span_of(s).line <= 0], [])
+    given = {i.path for i in imports_in(tree) if not i.whole}
+    move_imports(tree, given & bound_inside(written), errors, libraries)
     imports = collect_imports(tree, problems, libraries)
     if not imports.statements:
         return

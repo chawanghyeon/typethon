@@ -79,7 +79,10 @@ def spelled_as_modules(tree: ast.Module, libraries: Libraries) -> set[str]:
 
 
 def name_imports_apart(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
-    clashing = bound_inside(tree) | spelled_as_modules(tree, libraries)
+    move_imports(tree, bound_inside(tree) | spelled_as_modules(tree, libraries), errors, libraries)
+
+
+def move_imports(tree: ast.Module, clashing: set[str], errors: Diagnostics, libraries: Libraries) -> None:
     found = [i for i in imports_in(tree) if i.path in clashing and may_move(i, libraries.sources)]
     taken = clashing | set(plain_names(walk(tree)))
     names = {i.path: untaken(f"{i.path}_module", taken) for i in found}
