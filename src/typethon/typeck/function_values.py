@@ -340,8 +340,8 @@ def require_concrete_function(e: FunctionValue, func: Func) -> None:
         raise error_at(
             e,
             Code.LENT_FUNCTION,
-            f"`{e.text}` is generic, so typethon compiles a copy only for the types a call passes",
-            help_only(f"pass a lambda that calls `{e.text}`, or a function whose parameters name their types"),
+            f"`{source_text(e)}` is generic, so typethon compiles a copy only for the types a call passes",
+            help_only(f"pass a lambda that calls `{source_text(e)}`, or a function whose parameters name their types"),
         )
 
 
@@ -353,12 +353,14 @@ def function_type(cx: FnCtxt, e: FunctionValue, func: Func, params: list[Param])
             raise error_at(
                 e,
                 Code.LENT_FUNCTION,
-                f"`{e.text}` cannot be passed as a function value: its parameter `{p.name}` is keyword-only",
+                f"`{source_text(e)}` cannot be passed as a function value: its parameter `{p.name}` is keyword-only",
                 help_only("a `Callable[...]` passes each argument by position"),
             )
     if func.generator or func.receiver:
         what = "a generator" if func.generator else "a method"
-        raise error_at(e, Code.LENT_FUNCTION, f"`{e.text}` is {what}, which cannot be passed as a function value")
+        raise error_at(
+            e, Code.LENT_FUNCTION, f"`{source_text(e)}` is {what}, which cannot be passed as a function value"
+        )
     return callable_of([(p.type, p.mode) for p in params], value_result(func.ret))
 
 

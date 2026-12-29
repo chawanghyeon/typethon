@@ -1,0 +1,8 @@
+error[lent-function]: `requests.get` cannot be passed as a function value: its parameter `data` is keyword-only
+ --> library_function_value.py:5:11
+  |
+5 |     ask = requests.get
+  |           ^^^^^^^^^^^^
+  = help: a `Callable[...]` passes each argument by position
+
+1 error

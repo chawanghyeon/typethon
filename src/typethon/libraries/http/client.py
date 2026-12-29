@@ -236,6 +236,7 @@ class Rewriter(Transformer):
         if isinstance(held, int):
             return placed(ast.Constant(held), node)
         self.bindings.used.add(held)
+        self.errors.shown.setdefault(held, f"{module}.{name}")
         return placed(ast.Name(held, ast.Load()), node)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
