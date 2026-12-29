@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.program import Rewrite
-from typethon.middle.types import Mode, Type, UnionT, runtime_class, runtime_lineage
+from typethon.middle.types import ClassT, DynT, Mode, Type, UnionT, runtime_class, runtime_lineage
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.new_nodes import called, loaded, store_name
 from typethon.typeck.narrowing import held_members, path_key
@@ -49,3 +49,18 @@ def by_member(cx: FnCtxt, e: ast.expr, value: ast.expr, base: Type, use: Mode) -
         return None
     cx.rewrites[e] = Rewrite(made)
     return t
+
+
+def results(cx: FnCtxt, e: ast.expr) -> set[Type]:
+    return results(cx, e.body) | results(cx, e.orelse) if isinstance(e, ast.IfExp) else {cx.types[e]}
+
+
+def of_each_member(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+    made = cx.rewrites[e].call if e in cx.rewrites else None
+    if not isinstance(expected, UnionT) or not isinstance(t, ClassT | DynT) or not isinstance(made, ast.IfExp):
+        return t
+    if not results(cx, made) <= set(expected.members):
+        return t
+    again = cx.bindings.copied(made)
+    cx.rewrites[e] = Rewrite(again)
+    return cx.enter.expr(cx, again, expected, use)

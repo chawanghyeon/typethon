@@ -113,6 +113,7 @@ from typethon.typeck.places import (
 from typethon.typeck.refinements import joined
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
+from typethon.typeck.union_members import of_each_member
 
 DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
 COMPREHENSIONS: dict[type, str] = {ast.ListComp: "list", ast.DictComp: "dict", ast.SetComp: "set"}
@@ -267,7 +268,8 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     if expected is not None:
         forget_conversion(cx, e)
     note_shown(cx, e, use)
-    t = absent_as(cx, e, infer(cx, e, cx.declared.get(e) if expected is None else expected, use), expected, use)
+    t = infer(cx, e, cx.declared.get(e) if expected is None else expected, use)
+    t = absent_as(cx, e, of_each_member(cx, e, t, expected, use), expected, use)
     end_picked(cx, e)
     if cx.errors.found and has_error(t):
         raise CompileError()
