@@ -166,6 +166,7 @@ class FnCtxt:
     doubted: dict[Span, str] = field(default_factory=dict)
     bare_returns: dict[str, ast.Return] = field(default_factory=dict)
     empty_returns: dict[str, ast.expr] = field(default_factory=dict)
+    retyped: set[tuple[str, str]] = field(default_factory=set)
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
     guessed: dict[Span, Type] = field(default_factory=dict)
     lambda_tables: dict[Span, FunctionValue] = field(default_factory=dict)

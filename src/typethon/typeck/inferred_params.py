@@ -201,7 +201,7 @@ def unread_method(cx: FnCtxt, a: ast.expr) -> bool:
 
 
 def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.expr) -> list[Diagnostic]:
-    if unread_method(cx, a):
+    if unread_method(cx, a) or (isinstance(a, ast.Name) and (cx.current().name, cx.bindings.key(a)) in cx.retyped):
         return []
     try:
         got = NONE if is_none(a) else passable(a, p, callee, passed_type(cx, p, a, whole))

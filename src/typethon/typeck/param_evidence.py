@@ -538,7 +538,7 @@ class Evidence:
         if constant is not None and key not in self.sources:
             return literal_type(self.cx, constant.value)
         var = self.func.vars.get(key)
-        held = None if var is None else plain(var.type)
+        held = None if var is None or (self.func.name, key) in self.cx.retyped else plain(var.type)
         if held is not None or key in self.sources or key in self.declared:
             return held or self.once(f"name {key}", lambda: self.local_type(key))
         if key in self.caught:

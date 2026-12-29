@@ -1,0 +1,29 @@
+error[missing-annotation]: function `write` needs a return annotation
+ --> argument_given_another_type.py:1:1
+  |
+1 | def write(name, amount):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> argument_given_another_type.py:1:11
+  |
+1 | def write(name, amount):
+  |           ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `amount` needs a type annotation
+ --> argument_given_another_type.py:1:17
+  |
+1 | def write(name, amount):
+  |                 ^^^^^^
+  = help: write its type after the name, as `amount: TYPE`; the body uses it in `str(amount)`
+
+error[invalid-assignment]: cannot assign float to `amount` of type str
+ --> argument_given_another_type.py:9:22
+  |
+9 |             amount = float(amount)
+  |                      ^^^^^^^^^^^^^
+  = help: a variable keeps one type; name the new value `amount_float` (safe fix)
+
+4 errors

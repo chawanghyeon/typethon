@@ -191,6 +191,7 @@ def reassigned(cx: FnCtxt, target: ast.Name, t: Type) -> CompileError:
 
 
 def rebinding(cx: FnCtxt, target: ast.Name, given: ast.expr | None, t: Type, declared: Type) -> CompileError:
+    cx.retyped.add((cx.current().name, cx.bindings.key(target)))
     value = given or target
     error = mismatch(value, t, target.id, declared)
     if error.diagnostics[0].fix is not None and given is not None and not isinstance(t, OpaqueT | NewT):

@@ -1,0 +1,21 @@
+def write(name: str, amount: float) -> None:
+    print(name, str(amount))
+
+
+def ask(answer: str) -> None:
+    while True:
+        amount = answer.strip()
+        try:
+            amount_float = float(amount)
+            break
+        except ValueError:
+            print("no")
+    write("a", amount_float)
+
+
+def main() -> None:
+    ask("2.5")
+
+
+if __name__ == "__main__":
+    main()
