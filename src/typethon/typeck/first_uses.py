@@ -24,8 +24,10 @@ from typethon.middle.types import (
     present,
     set_type,
 )
+from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import order_of, placed
 from typethon.syntax.calls import empty_table, method_call
+from typethon.syntax.contracts import written_contract
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
@@ -167,10 +169,29 @@ def poured(uses: Uses, value: ast.expr, kind: type) -> Type | None:
     return None if items is None or isinstance(items, TupleT) else set_type(items, value)
 
 
+def handed_beside(uses: Uses, n: ast.AST, place: Place) -> Type | None:
+    callee = uses.cx.funcs.get(n.func.id) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) else None
+    if callee is None or not isinstance(n, ast.Call) or not n.args or not place(n.args[0]):
+        return None
+    params = [*callee.node.args.posonlyargs, *callee.node.args.args]
+    patterns = [None if a.annotation is None else written_contract(a.annotation)[1] for a in params]
+    listed = patterns[0] if patterns else None
+    if (
+        not isinstance(listed, ast.Subscript)
+        or generic_name(listed) != "list"
+        or not isinstance(listed.slice, ast.Name)
+    ):
+        return None
+    beside = zip(n.args[1:], patterns[1:], strict=False)
+    given = next((a for a, pattern in beside if named(pattern, (listed.slice.id,))), None)
+    item = None if given is None or listed.slice.id not in uses.cx.type_vars else item_added(uses, given)
+    return None if item is None else ListT(item)
+
+
 def items_held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     for n in uses.nodes:
         added = isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add) and place(n.target)
-        found = poured(uses, n.value, ListT) if added else list_or_set(uses, n, place)
+        found = poured(uses, n.value, ListT) if added else list_or_set(uses, n, place) or handed_beside(uses, n, place)
         if found is not None and (kind is None or isinstance(found, kind)):
             return found
     return None
