@@ -1,0 +1,43 @@
+error[missing-annotation]: parameter `price` needs a type annotation
+ --> param_of_int_and_float_in_template.py:4:23
+  |
+4 | def priced(name: str, price) -> str:
+  |                       ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+ --> param_of_int_and_float_in_template.py:8:12
+  |
+8 | def tagged(price) -> str:
+  |            ^^^^^
+  = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> param_of_int_and_float_in_template.py:12:11
+   |
+12 | def keyed(price) -> str:
+   |           ^^^^^
+   = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> param_of_int_and_float_in_template.py:16:11
+   |
+16 | def alone(price) -> str:
+   |           ^^^^^
+   = help: write the type its calls pass: `: int | float` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> param_of_int_and_float_in_template.py:20:13
+   |
+20 | def rounded(price) -> str:
+   |             ^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> param_of_int_and_float_in_template.py:24:11
+   |
+24 | def noted(price) -> None:
+   |           ^^^^^
+   = help: write the type its calls pass: `: int | float` (safe fix)
+
+6 errors
