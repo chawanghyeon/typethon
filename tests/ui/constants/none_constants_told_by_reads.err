@@ -1,0 +1,22 @@
+error[missing-annotation]: `LIMIT_DAYS` starts as None, so its type must say what else it holds
+ --> none_constants_told_by_reads.py:1:1
+  |
+1 | LIMIT_DAYS = None
+  | ^^^^^^^^^^
+  = help: write the type of what it holds: `: int | None` (safe fix)
+
+error[missing-annotation]: `PREFIX` starts as None, so its type must say what else it holds
+ --> none_constants_told_by_reads.py:2:1
+  |
+2 | PREFIX = None
+  | ^^^^^^
+  = help: write the type of what it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: `UNREAD` starts as None, so its type must say what else it holds
+ --> none_constants_told_by_reads.py:3:1
+  |
+3 | UNREAD = None
+  | ^^^^^^
+  = help: write the type of that value before `| None`, as `UNREAD: int | None = None`
+
+3 errors

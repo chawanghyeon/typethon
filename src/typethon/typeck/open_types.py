@@ -37,14 +37,14 @@ from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.loose_types import loose_annotation
-from typethon.syntax.names import identifiers
+from typethon.syntax.names import identifiers, loaded_names
 from typethon.syntax.statements import assigned_value, only_returned
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type, extending, lineage
 from typethon.typeck.mixed_displays import as_any
-from typethon.typeck.param_evidence import literal_type
+from typethon.typeck.param_evidence import Evidence, literal_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 from typethon.typeck.variables import check_name
@@ -169,12 +169,21 @@ def overriding_values(cx: FnCtxt, name: str) -> list[ast.expr]:
     return [v for v in values if not named(v, (name,)) and not is_none(value_behind(cx, v))]
 
 
+def shown_by_reads(cx: FnCtxt, name: str) -> Type | None:
+    if name not in cx.module.values:
+        return None
+    readers = [f for f in cx.funcs.values() if f.node.lineno > 0 and name in loaded_names(f.node)]
+    shown = {t for f in readers if (t := Evidence(cx, f).of(name)) is not None and t != JSONV}
+    return next(iter(shown)) if len(shown) == 1 else None
+
+
 def none_type(cx: FnCtxt, target: ast.Name) -> Type | None:
     name = cx.bindings.key(target)
     others = [literal_type(cx, value) for value in overriding_values(cx, name)]
     found = dict.fromkeys([*cx.given_values.get(name, []), *others])
     known = [t for t in found if t is not None]
     t = holder(cx, known) if len(known) == len(found) else None
+    t = t if found else shown_by_reads(cx, name)
     return t if t is not None and storable(t) else None
 
 
