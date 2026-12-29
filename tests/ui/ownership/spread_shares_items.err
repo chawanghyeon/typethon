@@ -26,11 +26,11 @@ error[shared-reference]: `*table.values()` puts the same list[int] objects in bo
    |             ^^^^^^^^^^^^^^^
    = help: copy what it holds first: `copy.deepcopy(table)` (unsafe fix)
 
-error[shared-reference]: `+` puts the same list[int] objects in both lists in CPython
+error[move-out-of-borrow]: `unpacked` returns a new list whose items it only borrows
   --> spread_shares_items.py:27:12
    |
 27 |     return rest + [first]
    |            ^^^^^^^^^^^^^^
-   = help: copy what it holds first: `copy.deepcopy(rest)` (unsafe fix)
+   = help: return copies of the items (unsafe fix)
 
 5 errors

@@ -14,7 +14,7 @@ def keys(d: dict[K, V]) -> set[K]:
 
 
 def both(xs: list[V], ys: list[V]) -> list[V]:
-    return copy.deepcopy(xs) + copy.deepcopy(ys)
+    return copy.deepcopy(xs + ys)
 
 
 def cut(xs: list[V]) -> list[V]:

@@ -25,7 +25,7 @@ def values(table: dict[str, list[int]]) -> list[list[int]]:
 
 def unpacked(rows: list[list[int]]) -> list[list[int]]:
     first, *rest = rows
-    return copy.deepcopy(rest) + [first.copy()]
+    return copy.deepcopy(rest + [first])
 
 
 def main() -> None:

@@ -1,8 +1,8 @@
 error[shared-reference]: `+` puts the same Point objects in both lists in CPython
-  --> concat_shares_items.py:12:9
+  --> concat_shares_items.py:12:17
    |
-12 |     c = a + b
-   |         ^^^^^
+12 |     c = {"all": a + b}
+   |                 ^^^^^
    = help: copy what it holds first: `copy.deepcopy(a)` and `copy.deepcopy(b)` (unsafe fix)
 
 1 error

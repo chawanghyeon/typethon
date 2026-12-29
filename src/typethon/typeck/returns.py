@@ -52,7 +52,7 @@ from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.variables import is_lambda_func, named_variable
 from typethon.validate.function_rules import values_returned
 
-VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
+VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.BinOp, ast.Subscript, ast.Call)
 CALLED = (ast.Call, ast.Await)
 ALWAYS_NONE = "one value of the tuple `{}` returns is always None, so its type must say what else it holds"
 WRITE_RESULT = help_only("write the type it returns after the parameters, with `T | None` for that value")

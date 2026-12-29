@@ -271,6 +271,7 @@ class FnCtxt:
     viewable: set[ast.expr] = field(default_factory=set)
     lenders: set[str] = field(default_factory=set)
     lending: set[ast.expr] = field(default_factory=set)
+    lent_places: set[ast.expr] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     taken_slices: set[ast.expr] = field(default_factory=set)
     lent_gathers: set[str] = field(default_factory=set)

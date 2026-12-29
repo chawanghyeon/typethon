@@ -200,7 +200,8 @@ error[moved-value]: `xs` is used after it was moved
 ### Copies that Python shares
 
 An expression that would put one inner list or object in two places is refused as `shared-reference`: `[[0]] * 3`,
-`rows.copy()` and `list(rows)` of a list of lists, `xs + ys`, `[*xs]` and slices of such lists, and `a = b = []`. A list
+`rows.copy()` and `list(rows)` of a list of lists, `xs + ys` and `[*xs]` that are stored, returned or handed over, slices of
+such lists, and `a = b = []`. A list
 written out with items that never change repeats, as `slots: list[Event | None] = [None] * 8`. For the others write
 `[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value. `copy.deepcopy(rows[1:3])` copies the slice
 alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
@@ -208,7 +209,8 @@ and so does `return dict(found)` or `return list(found)` of a local variable, wh
 `self.log = self.log[-50:]` keep a part of a list in place: the other items end there. So does a list filtered into its own
 name, `rows = [r for r in rows if r.active]` or `self.rows = [r for r in self.rows if r.id != id]`: it copies nothing.
 
-A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)` or
+A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)`,
+`for user in admins + users`, `[first, *users]` or
 `sorted(groups.items())`, borrows them, so `for name, group in sorted(groups.items())` copies no group:
 
 - It stays in the function that made it. Returning it, storing it or handing it over is `move-out-of-borrow`, and the fix

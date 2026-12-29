@@ -456,6 +456,8 @@ def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
 
 
 def stays_lent(cx: FnCtxt, part: ast.expr) -> bool:
+    if part in cx.lent_places:
+        return True
     return not looped_any(cx, part) and lendable_part(cx, part) and not is_opened(cx, part)
 
 

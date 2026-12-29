@@ -51,7 +51,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.build_assign import assign_value
 from typethon.mir.build_checks import guard_int, op_name
-from typethon.mir.build_displays import aggregate
+from typethon.mir.build_displays import aggregate, gathered
 from typethon.mir.build_order import in_order
 from typethon.mir.build_places import (
     address,
@@ -248,6 +248,8 @@ def tuple_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
 
 
 def into_BinOp(b: BodyBuilder, e: ast.BinOp, dest: Place) -> None:
+    if gathered(b, e, dest):
+        return
     sides = key_sides(e, b.prog.calls)
     left, right = in_order(b, sides, operand_of)
     if sides != [e.left, e.right]:

@@ -77,7 +77,6 @@ from typethon.typeck.displays import (
     infer_Dict,
     infer_DictComp,
     infer_GeneratorExp,
-    infer_List,
     infer_ListComp,
     infer_Set,
     infer_SetComp,
@@ -87,6 +86,7 @@ from typethon.typeck.distinct import kept_apart, require_fit
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
+from typethon.typeck.joined_lists import infer_joined, infer_listed
 from typethon.typeck.joins import any_beside, branches_joined, compared_too, either_type, item_joined, sides
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
@@ -98,7 +98,7 @@ from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import give_left, refuse_kept, refuse_one_open, tell_choices
 from typethon.typeck.open_types import PARTIALS, asked_early, fill_expected, needs_optional
-from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
+from typethon.typeck.operators import infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
     gives_place,
     held_read,
@@ -612,7 +612,7 @@ def type_of_constant(cx: FnCtxt, e: ast.Constant) -> Type:
 EXPRESSIONS: dict[type[ast.expr], Callable[..., Type]] = {
     ast.Attribute: infer_Attribute,
     ast.Await: infer_Await,
-    ast.BinOp: infer_BinOp,
+    ast.BinOp: infer_joined,
     ast.BoolOp: infer_BoolOp,
     ast.Call: infer_Call,
     ast.Compare: infer_Compare,
@@ -624,7 +624,7 @@ EXPRESSIONS: dict[type[ast.expr], Callable[..., Type]] = {
     ast.IfExp: infer_IfExp,
     ast.JoinedStr: infer_JoinedStr,
     ast.Lambda: infer_Lambda,
-    ast.List: infer_List,
+    ast.List: infer_listed,
     ast.ListComp: infer_ListComp,
     ast.Name: infer_Name,
     ast.NamedExpr: infer_NamedExpr,

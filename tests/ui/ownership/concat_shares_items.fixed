@@ -10,8 +10,8 @@ class Point:
 def main() -> None:
     a = [Point(1)]
     b = [Point(2)]
-    c = copy.deepcopy(a) + copy.deepcopy(b)
-    print(len(c))
+    c = {"all": copy.deepcopy(a) + copy.deepcopy(b)}
+    print(len(c["all"]))
 
 
 if __name__ == "__main__":

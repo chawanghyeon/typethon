@@ -1551,6 +1551,7 @@ layers = [
     "loops",
     "expressions",
     "fstrings",
+    "joined_lists",
     "displays",
     "operators",
     "blocks",

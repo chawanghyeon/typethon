@@ -170,7 +170,7 @@ another way.
 | `x: float = 1`, `sum(floats)` | `x: float = 1.0`, `sum(floats, 0.0)` |
 | store a list or object and go on using the old name | read it back: `item = rows[-1]`, `item = self.last`, or store `xs.copy()` |
 | `return [u for u in users if u.active]` of objects | `return copy.deepcopy([...])`, or return names or indices |
-| `list(rows)`, `rows.copy()`, `a + b`, `a.extend(b)`, `[[0]] * 3` of lists or objects | `copy.deepcopy(rows)`; append `copy.deepcopy(x)` of each in a loop; `[[0] for _ in range(3)]` |
+| `list(rows)`, `rows.copy()`, `a.extend(b)`, `[[0]] * 3` of lists or objects, and `a + b` that is stored, returned or handed over (`for x in a + b` needs nothing) | `copy.deepcopy(rows)`; append `copy.deepcopy(x)` of each in a loop; `[[0] for _ in range(3)]` |
 | `x = 1`, later `x = "a"`; `xs = sorted(xs)` on a parameter | a new name for the new value; `check --fix` writes it |
 | `DAYS = ("Mon", "Tue")` read as `DAYS[i]` | `DAYS: tuple[str, ...] = ("Mon", "Tue")`; in a class `ClassVar[tuple[str, ...]]`; `check --fix` writes it |
 | `[1, "a"]`, `{"a": 1, "b": "x"}` | `xs: list[int \| str]`, a `@dataclass`, or `dict[str, Any]` for JSON |

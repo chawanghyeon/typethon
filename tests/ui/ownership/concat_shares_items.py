@@ -9,8 +9,8 @@ class Point:
 def main() -> None:
     a = [Point(1)]
     b = [Point(2)]
-    c = a + b
-    print(len(c))
+    c = {"all": a + b}
+    print(len(c["all"]))
 
 
 if __name__ == "__main__":

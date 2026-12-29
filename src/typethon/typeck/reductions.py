@@ -44,7 +44,7 @@ from typethon.middle.types import (
     summed,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.calls import called_name, method_call, starred
 from typethon.syntax.expressions import is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
@@ -410,7 +410,7 @@ def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr]
     local, source = hidden
     copying = name == "sorted" and is_variable_place(cx, source)
     lending = name == "sorted" and e in cx.viewable
-    if lending and isinstance(source, ast.ListComp):
+    if lending and (isinstance(source, ast.ListComp | ast.BinOp) or starred(getattr(source, "elts", []))):
         cx.viewable.add(source)
     entries = entries_viewed(cx, source) if lending else None
     if entries is not None:

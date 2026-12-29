@@ -5,12 +5,12 @@ error[move-out-of-borrow]: `values` returns a new list whose items it only borro
   |            ^^^^^^^^^^^^^^^^
   = help: return copies of the items (unsafe fix)
 
-error[shared-reference]: `+` puts the same V objects in both lists in CPython
+error[move-out-of-borrow]: `both` returns a new list whose items it only borrows
   --> generic_gathered.py:16:12
    |
 16 |     return xs + ys
    |            ^^^^^^^
-   = help: copy what it holds first: `copy.deepcopy(xs)` and `copy.deepcopy(ys)` (unsafe fix)
+   = help: return copies of the items (unsafe fix)
 
 error[move-out-of-borrow]: `cut` returns a new list whose items it only borrows
   --> generic_gathered.py:20:12
