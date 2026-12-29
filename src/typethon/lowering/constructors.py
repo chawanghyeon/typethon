@@ -137,6 +137,9 @@ def through_class(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) -> No
             node.value = loaded(cls.name, node.value)
 
 
+KEPT_IN_ARGS = "an exception keeps the arguments of `super().__init__` in `args`, so it cannot be one of them"
+
+
 def uses_whole(stmt: ast.stmt, receiver: str, methods: Container[str]) -> bool:
     parents = parents_in(stmt)
     for node in walk(stmt):
@@ -168,6 +171,8 @@ def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], so
     made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
     assigned = {n.attr for s in made for n in stored_attributes(s)}
     late = sorted(name for name in assigned if name not in known)
+    if late and late[0].startswith("$"):
+        raise error_at(tail[0], Code.UNBOUND_VARIABLE, KEPT_IN_ARGS, help_only("leave the object out of the arguments"))
     if late:
         raise error_at(
             tail[0],
