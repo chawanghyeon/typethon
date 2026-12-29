@@ -674,6 +674,7 @@ def borrowed_or_made(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Ty
 
 
 def bind_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type) -> None:
+    assert not immutable(t), source_text(value)
     kill_paths(cx, set(), {path_key(cx, leaf) for leaf in leaves(value)})
     if variable(cx, target)[1] is None:
         declare(cx, cx.current(), target, Kind.BORROW, t)

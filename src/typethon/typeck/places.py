@@ -602,7 +602,7 @@ def unknown(cx: FnCtxt, e: ast.expr) -> bool:
 
 def reader(cx: FnCtxt, value: ast.Attribute | ast.Subscript) -> Func | None:
     root = access_path(value)[0]
-    if unknown(cx, root):
+    if unknown(cx, root) or (isinstance(value, ast.Subscript) and value.slice in cx.keyed):
         return None
     base = variable_place(cx, value.value)
     if base is None:
