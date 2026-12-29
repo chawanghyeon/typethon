@@ -14,7 +14,7 @@ from typethon.diagnostics.errors import (
     replaced,
     span_of,
 )
-from typethon.lowering.iterables import require_unread
+from typethon.lowering.iterables import loop_only, require_unread
 from typethon.lowering.lower import lower_function
 from typethon.middle.callables import callable_of, future_of_call, value_result
 from typethon.middle.library import MAPPING, MAYBE, SAME_CLASS, sibling_name
@@ -321,6 +321,8 @@ def sibling_chosen(
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None
+    if loop_only(given[0]):
+        given[0] = listed_argument(cx, given[0], cx.errors.shown.get(generic.name, generic.node.name))
     given[0] = items_written(given[0]) if of_library(generic) else given[0]
     first = pattern_argument(cx, given[0], pattern, params[0], {})
     if siblings[MAPPING] is not None and not of_same_class(cx, generic, first):

@@ -495,7 +495,7 @@ class OrderedDict(Generic[K, V]):
         return shown[1 if PYTHON >= 312 else 0]
 
 
-def OrderedDict__of(items: list[tuple[K, V]]) -> OrderedDict[K, V]:
+def OrderedDict__of(items: Iterable[tuple[K, V]]) -> OrderedDict[K, V]:
     held: OrderedDict[K, V] = OrderedDict()
     for key, value in items:
         held.ttw__data[key] = value
