@@ -42,7 +42,7 @@ from typethon.mir.body import (
     place_type,
 )
 from typethon.mir.bounds import Atom, Cmp, Cond, Fact, Facts, Guard, Negation, Origin, Rows, Term, Valid
-from typethon.mir.dataflow import Liveness, solve, states_after, states_before
+from typethon.mir.dataflow import Liveness, predecessors, solve, states_after, states_before
 from typethon.mir.loans import Lent, lenders, reached_from
 from typethon.mir.summaries import Summaries
 
@@ -205,6 +205,17 @@ class Ranges:
         self.deaths = self.find_deaths(liveness)
         self.len_roots = self.find_len_roots()
         self.again = self.find_entered_again(summaries)
+        self.leading = self.find_leading()
+
+    def find_leading(self) -> set[BlockId]:
+        before = predecessors(self.body)
+        pending = [b for b, block in enumerate(self.body.blocks) if isinstance(block.terminator, Assert)]
+        leading = set(pending)
+        while pending:
+            fresh = set(before[pending.pop()]) - leading
+            leading |= fresh
+            pending += fresh
+        return leading
 
     def find_deaths(self, liveness: Liveness) -> dict[int, tuple[Local, ...]]:
         deaths: dict[int, tuple[Local, ...]] = {}
@@ -361,7 +372,7 @@ class Ranges:
         return state
 
     def unwind(self, state: State, node: Terminator, cleanup: BlockId) -> State:
-        left = None if state is None else self.effects(state, node)
+        left = None if state is None or cleanup not in self.leading else self.effects(state, node)
         if left is None:
             return None
         return self.prune(self.forget_lens(left) if isinstance(node, Yield | Await) else left, cleanup)
@@ -589,7 +600,7 @@ class Ranges:
         return state
 
     def refine(self, state: State, term: Terminator, succ: BlockId) -> State:
-        if state is None:
+        if state is None or succ not in self.leading:
             return None
         step: Facts | None = state
         if isinstance(term, SwitchInt) and term.then != term.orelse:
