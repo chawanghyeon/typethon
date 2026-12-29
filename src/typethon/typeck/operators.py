@@ -78,7 +78,7 @@ from typethon.typeck.shown import has_equality, one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
 from typethon.typeck.typed_dict_calls import asks_key
-from typethon.typeck.typed_reads import changed_first, ordered_first, typed_first, typed_or_converted
+from typethon.typeck.typed_reads import changed_first, ordered_first, place_wants, typed_first, typed_or_converted
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -390,7 +390,7 @@ def operand_first(cx: FnCtxt, op: ast.operator, node: ast.AST, left: Type, right
     known, unknown = (right, node.left) if left == JSONV else (left, node.right)
     divided = isinstance(op, ast.Div) or known == FLOAT
     wanted = FLOAT if divided and known in (INT, FLOAT) else STR if known == STR and joining else None
-    return typed_or_converted(cx, unknown, item_type_shown(cx, unknown) or wanted)
+    return typed_or_converted(cx, unknown, item_type_shown(cx, unknown) or wanted or place_wants(cx, node))
 
 
 def widest(op: ast.operator, left: Type, right: Type, node: ast.AST, message: str) -> Type:

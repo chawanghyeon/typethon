@@ -50,6 +50,11 @@ CONVERTERS: dict[Type, tuple[str, str]] = {
 }
 
 
+def place_wants(cx: FnCtxt, e: ast.expr) -> Type | None:
+    held = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Subscript) and n.slice is e]
+    return INT if any(not isinstance(present(cx.types.get(n.value)), DictT) for n in held) else None
+
+
 def ordered_first(cx: FnCtxt, e: ast.expr, other: ast.expr) -> Fix:
     shown, against = item_type_shown(cx, e), type_shown(cx, other, e)
     return typed_or_converted(cx, e, shown or (FLOAT if against == INT else against))

@@ -1,0 +1,15 @@
+error[unsupported-operator]: unsupported operand types Any and int
+ --> index_worked_out_of_any.py:7:30
+  |
+7 |         print(found["lines"][at - 1])
+  |                              ^^^^^^
+  = help: read it as a typed variable, `at_number: int`, which checks the value (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types Any and int
+ --> index_worked_out_of_any.py:8:27
+  |
+8 |     print([found["lines"][at - 1] for at in found["picked"]])
+  |                           ^^^^^^
+  = help: read it as a typed variable, `picked: list[int]`, which checks the value (unsafe fix)
+
+2 errors

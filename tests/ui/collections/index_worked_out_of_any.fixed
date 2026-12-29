@@ -1,0 +1,14 @@
+import json
+
+
+def main() -> None:
+    found = json.loads('{"lines": ["a", "b", "c"], "picked": [1, 3]}')
+    for at in found["picked"]:
+        at_number: int = at
+        print(found["lines"][at_number - 1])
+    picked: list[int] = found["picked"]
+    print([found["lines"][at - 1] for at in picked])
+
+
+if __name__ == "__main__":
+    main()
