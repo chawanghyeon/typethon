@@ -1,0 +1,15 @@
+error[missing-annotation]: function `pairs` needs a return annotation
+ --> parameter_tested_for_none.py:1:1
+  |
+1 | def pairs(a: list[str], b: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[tuple[int | None, int | None]]` (safe fix)
+
+error[missing-annotation]: parameter `number` needs a type annotation
+ --> parameter_tested_for_none.py:8:28
+  |
+8 | def cell(lines: list[str], number, width: int) -> str:
+  |                            ^^^^^^
+  = help: write the type its calls pass: `: int | None` (safe fix)
+
+2 errors

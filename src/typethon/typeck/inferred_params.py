@@ -459,10 +459,19 @@ def waits(func: Func, p: Param) -> bool:
 def guess_with(
     callers: Callers, guess: Callable[[Callers, Func, Param], Type | None], waiting: dict[Span, tuple[Func, Param]]
 ) -> bool:
-    answers = {place: called_by_default(callers.cx, p, guess(callers, f, p)) for place, (f, p) in waiting.items()}
+    found = {place: (f, p, guess(callers, f, p)) for place, (f, p) in waiting.items()}
+    answers = {
+        place: called_by_default(callers.cx, p, maybe_none(callers, f, p, t)) for place, (f, p, t) in found.items()
+    }
     for place, t in answers.items():
         keep_guess(callers.cx, place, t)
     return any(place in callers.cx.guessed for place in answers)
+
+
+def maybe_none(callers: Callers, func: Func, p: Param, t: Type | None) -> Type | None:
+    if t is None or t in (JSONV, PENDING) or not callers.of(func).asked_none(p.name):
+        return t
+    return optional_with(t, (NONE,)) if None in callers.passed(func, p) else t
 
 
 def keep_guess(cx: FnCtxt, place: Span, t: Type | None) -> None:
