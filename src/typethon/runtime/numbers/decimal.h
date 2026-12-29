@@ -832,6 +832,22 @@ static tt_Decimal tt_dec_integral(const tt_Decimal *a, int mode, int line) {
     return tt_dw_take(&w);
 }
 
+static tt_Decimal tt_dec_scaleb(const tt_Decimal *a, int64_t by, int line) {
+    tt_Decimal r = {0};
+    int64_t most = 2 * (TT_DEC_EMAX + TT_DEC_PREC);
+    if (tt_nan(a, &r, line)) return r;
+    if (by > most || by < -most) {
+        tt_dec_invalid(line);
+        return r;
+    }
+    if (a->kind == TT_DEC_INF) return *a;
+    tt_dw w;
+    tt_dw_init(&w);
+    tt_dw_load(&w, a);
+    w.exp += by;
+    return tt_dec_finish(&w, line);
+}
+
 static int64_t tt_dec_adjusted(const tt_Decimal *a) {
     if (a->kind != TT_DEC_FINITE) return 0;
     tt_dw w;

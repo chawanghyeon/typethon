@@ -31,9 +31,10 @@ MADE: dict[Type, str] = {
     FLOAT: "tt_dec_from_float({0})",
     DECIMAL: "tt_copy_Decimal({0})",
 }
-METHODS: dict[str, tuple[Type, str]] = {
+METHODS: dict[str, tuple[Type, str] | tuple[Type, str, Type]] = {
     "normalize": (DECIMAL, "tt_dec_normalize({0}, {line})"),
     "sqrt": (DECIMAL, "tt_dec_sqrt({0}, {line})"),
+    "scaleb": (DECIMAL, "tt_dec_scaleb({0}, {1}, {line})", INT),
     "adjusted": (INT, "tt_dec_adjusted({0})"),
     "is_nan": (BOOL, "(({0})->kind >= TT_DEC_NAN)"),
     "is_finite": (BOOL, "(({0})->kind == TT_DEC_FINITE)"),
@@ -71,12 +72,12 @@ def counting(name: str) -> CallCheck:
 
 
 def method(name: str) -> CallCheck:
-    result, c = METHODS[name]
+    result, c, *taken = METHODS[name]
 
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         site.lend_receiver(e)
         no_keywords(e)
-        site.args(e, [], f"`{name}`")
+        site.args(e, [(t, Mode.READ) for t in taken], f"`{name}`")
         site.template(e, c)
         return result
 
