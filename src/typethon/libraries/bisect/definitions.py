@@ -41,6 +41,38 @@ def bisect(a: Sequence[T], x: T, lo: int = 0, hi: int | None = None) -> int:
     return bisect_right(a, x, lo, hi)
 
 
+def bisect_left_number(a: Sequence[T], x: K, lo: int = 0, hi: int | None = None) -> int:
+    if lo < 0:
+        raise ValueError("lo must be non-negative")
+    high = len(a) if hi is None else hi
+    low = lo
+    while low < high:
+        mid = (low + high) // 2
+        if a[mid] < x:
+            low = mid + 1
+        else:
+            high = mid
+    return low
+
+
+def bisect_right_number(a: Sequence[T], x: K, lo: int = 0, hi: int | None = None) -> int:
+    if lo < 0:
+        raise ValueError("lo must be non-negative")
+    high = len(a) if hi is None else hi
+    low = lo
+    while low < high:
+        mid = (low + high) // 2
+        if x < a[mid]:
+            high = mid
+        else:
+            low = mid + 1
+    return low
+
+
+def bisect_number(a: Sequence[T], x: K, lo: int = 0, hi: int | None = None) -> int:
+    return bisect_right_number(a, x, lo, hi)
+
+
 def bisect_left_key(a: Sequence[T], x: K, lo: int = 0, hi: int | None = None, *, key: Callable[[T], K]) -> int:
     if lo < 0:
         raise ValueError("lo must be non-negative")

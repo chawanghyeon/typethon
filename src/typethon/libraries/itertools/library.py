@@ -96,7 +96,11 @@ LIBRARY = Library(
     only_as={"tee": TEE_ONLY},
     overloads={
         "islice": (("islice_range", lambda c: len(c.args) >= 3),),
-        "accumulate": (("accumulate_sum", lambda c: len(c.args) + len(c.keywords) == 1),),
+        "accumulate": (
+            ("accumulate_sum_from", lambda c: has_keyword(c, "initial") and len(c.args) + len(c.keywords) == 2),
+            ("accumulate_from", lambda c: has_keyword(c, "initial")),
+            ("accumulate_sum", lambda c: len(c.args) + len(c.keywords) == 1),
+        ),
         "zip_longest": (
             ("zip_longest_three", lambda c: len(c.args) == 3 and has_keyword(c, "fillvalue")),
             ("zip_longest_three_none", lambda c: len(c.args) == 3),

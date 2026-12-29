@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator
 from typing import Self, TypeVar
 
-from typethon import inout
+from typethon import inout, own
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -184,11 +184,30 @@ def accumulate(iterable: Collection[T], func: Callable[[T, T], T]) -> Iterator[T
         yield total[0]
 
 
-def accumulate_sum(iterable: Collection[int]) -> Iterator[int]:
-    total = 0
+def accumulate_from(iterable: Collection[T], func: Callable[[V, T], V], *, initial: own[V]) -> Iterator[V]:
+    total = [initial]
+    yield total[0]
     for x in iterable:
-        total += x
-        yield total
+        total[0] = func(total[0], x)
+        yield total[0]
+
+
+def accumulate_sum(iterable: Collection[T]) -> Iterator[T]:
+    total: list[T] = []
+    for x in iterable:
+        if total:
+            total[0] = total[0] + x
+        else:
+            total.append(x)
+        yield total[0]
+
+
+def accumulate_sum_from(iterable: Collection[T], *, initial: own[V]) -> Iterator[V]:
+    total = [initial]
+    yield total[0]
+    for x in iterable:
+        total[0] = total[0] + x
+        yield total[0]
 
 
 def takewhile(predicate: Callable[[T], bool], xs: Collection[T], /) -> Iterator[T]:
