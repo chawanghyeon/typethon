@@ -1,0 +1,17 @@
+[
+  {"method": "GET", "path": "/count?n=0"},
+  {"method": "GET", "path": "/count?n=2&tag=abc"},
+  {"method": "GET", "path": "/count?n=2&tag=abcde"},
+  {"method": "GET", "path": "/count"},
+  {"method": "GET", "path": "/spread?n=0"},
+  {"method": "GET", "path": "/spread?n=4&m=9"},
+  {"method": "GET", "path": "/spread?m=0"},
+  {"method": "GET", "path": "/spread"},
+  {"method": "POST", "path": "/bids/1", "json": {"price": "-1.234", "many": 0, "pet": {"kind": "cat", "lives": 0}}},
+  {"method": "POST", "path": "/bids/0", "json": {"price": "1.234"}},
+  {"method": "POST", "path": "/bids/1", "json": {"price": "1.23", "pet": {"kind": "dog", "name": "x"}}},
+  {"method": "POST", "path": "/bids/1", "json": {"price": "1.2", "owner": "ANN", "pet": {"kind": "cat", "lives": 9}}},
+  {"method": "POST", "path": "/bids/1", "json": {"price": 1, "pet": {"kind": "cow"}}},
+  {"method": "POST", "path": "/one", "json": "a"},
+  {"method": "POST", "path": "/one", "json": "abc"}
+]

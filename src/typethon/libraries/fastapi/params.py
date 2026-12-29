@@ -10,7 +10,7 @@ from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RoutePar
 from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.libraries.pydantic.types import ZONED
+from typethon.libraries.pydantic.types import ZONED, nested
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (
@@ -52,7 +52,7 @@ from typethon.syntax.expressions import is_ellipsis, is_none, is_number, literal
 from typethon.syntax.flow import has_yield
 from typethon.syntax.names import without_names
 from typethon.syntax.new_nodes import subscripted
-from typethon.syntax.walk import Transformer, copied, own_nodes, walk
+from typethon.syntax.walk import own_nodes, walk
 from typethon.validate.class_shape import constant, declared_alias, initializer, is_type_form
 
 WEB_ROOTS = ("fastapi", "starlette")
@@ -337,6 +337,7 @@ def united(e: ast.Subscript, unit: Unit) -> Type:
 
 
 def annotated(e: ast.Subscript, unit: Unit) -> Type:
+    nested(e)
     return field_type(annotated_layer(e)[0], unit)
 
 
@@ -666,30 +667,17 @@ def contract_inside(ann: ast.expr, unit: Unit) -> ast.expr:
     return placed(ast.Subscript(held.value, parts, ast.Load()), ann)
 
 
-class AliasExpander(Transformer):
-    def __init__(self, aliases: dict[str, ast.expr]) -> None:
-        self.aliases = aliases
-
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        found = self.aliases.get(node.id)
-        return node if found is None else self.visit(copied(found))
-
-
 def has_markers(value: ast.expr, unit: Unit) -> bool:
     return any(marker(m, unit) is not None for m in split_annotated(value, unit)[1])
 
 
-def expand_aliases(tree: ast.Module, unit: Unit) -> None:
-    marked: dict[str, ast.expr] = {
-        name: value
-        for name, value in {**unit.constants, **unit.aliases}.items()
-        if isinstance(value, ast.Subscript) and has_markers(value, unit)
-    }
-    expander = AliasExpander(marked)
+def take_aliases(tree: ast.Module, unit: Unit) -> None:
+    values = {**unit.constants, **unit.aliases}.values()
+    marked = [value for value in values if isinstance(value, ast.Subscript) and has_markers(value, unit)]
     for node in walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
-            node.annotation = contract_inside(expander.visit(node.annotation), unit)
-    tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked.values())]
+            node.annotation = contract_inside(node.annotation, unit)
+    tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked)]
 
 
 def is_generator(node: Definition) -> bool:

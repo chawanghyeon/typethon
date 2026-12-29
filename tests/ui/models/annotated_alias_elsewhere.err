@@ -1,13 +1,8 @@
-error[unsupported-syntax]: `Name` carries validators or a serializer, which run on a model field whose whole annotation is `Name`, and nowhere else in typethon
+error[unsupported-syntax]: `Name` works on a whole field, not on the items inside `list[...]` or a union
   --> annotated_alias_elsewhere.py:10:18
    |
 10 |     others: list[Name] = []
    |                  ^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
 
-error[unsupported-syntax]: `Name` carries validators or a serializer, which run on a model field whose whole annotation is `Name`, and nowhere else in typethon
-  --> annotated_alias_elsewhere.py:13:16
-   |
-13 | def greet(who: Name) -> str:
-   |                ^^^^
-
-2 errors
+1 error

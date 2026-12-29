@@ -9,7 +9,7 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.crossing import flag_masks, flag_words
-from typethon.libraries.pydantic.aliases import refuse_elsewhere, substitute_aliases, take_aliases
+from typethon.libraries.pydantic.aliases import refuse_elsewhere, refuse_unread, take_aliases
 from typethon.libraries.pydantic.annotated import annotated_hooks, changed_text_settings, keep_value
 from typethon.libraries.pydantic.calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
 from typethon.libraries.pydantic.classes import check_types, keyed_field, plain_classes
@@ -931,12 +931,13 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     adapters = take_adapters(tree, errors)
     aliases = take_aliases(tree)
     decls: dict[str, ModelDecl] = {}
+    written: set[str] = set()
     functions, variables, taken = members(tree), type_variables(tree), known_names(tree)
     open_bounds(tree, kinds.roots)
     for node in list(tree.body):
         if isinstance(node, ast.ClassDef) and model_base(node, decls, kinds.roots) is not None:
+            written.add(node.name)
             with errors.defining(node.name):
-                substitute_aliases(node, aliases)
                 decls[node.name] = declare(node, decls, functions, variables, kinds)
                 hold_defaults(tree, decls[node.name], functions, taken, errors)
                 decls[node.name].tracked = (
@@ -949,6 +950,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
         with errors.within():
             check_types(decl, plain, taken)
     refuse_elsewhere(tree, aliases, errors)
+    refuse_unread(tree, written, errors)
     if "model_fields" in scan.used:
         FieldKeys(tree, decls, errors).visit(tree)
     sites = Sites(decls, errors, keyword_methods(tree))

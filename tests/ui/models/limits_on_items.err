@@ -1,0 +1,29 @@
+error[unsupported-syntax]: `Count` works on a whole field, not on the items inside `list[...]` or a union
+ --> limits_on_items.py:9:18
+  |
+9 |     counts: list[Count]
+  |                  ^^^^^
+  = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `Field(min_length=2)` works on a whole field, not on the items inside `list[...]` or a union
+  --> limits_on_items.py:13:37
+   |
+13 |     names: dict[str, Annotated[str, Field(min_length=2)]]
+   |                                     ^^^^^^^^^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `Field(gt=0)` works on a whole field, not on the items inside `list[...]` or a union
+  --> limits_on_items.py:17:28
+   |
+17 |     either: Annotated[int, Field(gt=0)] | str
+   |                            ^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `AfterValidator(str.lower)` works on a whole model field, not here
+  --> limits_on_items.py:21:27
+   |
+21 |     maybe: Annotated[str, AfterValidator(str.lower)] | None = None
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+4 errors

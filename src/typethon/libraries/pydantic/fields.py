@@ -10,7 +10,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.pydantic.email_tables import EMAIL
-from typethon.libraries.pydantic.types import ZONED, expand, joined, nullable_member
+from typethon.libraries.pydantic.types import HOOK_NAMES, ZONED, expand, joined, nullable_member
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, named_base
 from typethon.syntax.astutil import placed, relocated
@@ -99,7 +99,6 @@ REFUSED_CONFIG = {
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "$set_"
 UNCHANGING = (*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label)
-HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 

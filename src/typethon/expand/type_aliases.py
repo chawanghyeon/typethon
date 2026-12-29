@@ -8,8 +8,9 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import BUILTIN_CLASSES, PRIMS
 from typethon.syntax.annotation_parts import (
     QUOTED,
+    annotated_layer,
     annotation_members,
-    carries_metadata,
+    ends_annotated,
     generic_name,
     subscripts,
     type_names,
@@ -86,6 +87,8 @@ def write_aliases(stmt: ast.stmt, written: AliasWriter) -> None:
             node.annotation = written.annotation(node.annotation)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
             node.returns = written.annotation(node.returns)
+        elif isinstance(node, ast.ClassDef):
+            node.bases = [written.annotation(b) if isinstance(b, ast.Subscript) else b for b in node.bases]
 
 
 def names_classes(value: ast.expr, known: Container[str]) -> bool:
@@ -187,6 +190,8 @@ def names_in(value: ast.expr) -> set[str]:
     held = unquoted(value)
     if isinstance(held, ast.Name):
         return {held.id}
+    if ends_annotated(held):
+        return names_in(annotated_layer(held)[0])
     return set().union(*(names_in(part) for part in children(held) if isinstance(part, ast.expr)))
 
 
@@ -276,7 +281,7 @@ def settle_recursive(tree: ast.Module, found: Aliases, errors: Diagnostics) -> A
 def expand_type_aliases(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.classes, *libraries.hidden, *classes}, errors)
-    plain = {name: value for name, value in found.items() if name not in classes and not carries_metadata(value)}
+    plain = {name: value for name, value in found.items() if name not in classes}
     aliases = closed(settle_recursive(tree, plain, errors))
     for node in tree.body if aliases else []:
         with errors.within():

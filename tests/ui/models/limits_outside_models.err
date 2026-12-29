@@ -1,0 +1,35 @@
+error[unsupported-syntax]: `TypeAdapter` reads a plain type; put the limits on the fields of a model
+ --> limits_outside_models.py:9:22
+  |
+9 | COUNTS = TypeAdapter(list[Count])
+  |                      ^^^^^^^^^^^
+
+error[unsupported-syntax]: `Count` limits a field of a model, and `Row` is not one
+  --> limits_outside_models.py:14:12
+   |
+14 |     count: Count
+   |            ^^^^^
+   = help: make `Row` a `BaseModel`
+
+error[unsupported-syntax]: `Field(lt=9)` limits a field of a model, and `Pair` is not one
+  --> limits_outside_models.py:19:27
+   |
+19 |     right: Annotated[int, Field(lt=9)]
+   |                           ^^^^^^^^^^^
+   = help: make `Pair` a `BaseModel`
+
+error[unsupported-syntax]: `Count` limits a field of a model, and `Page` takes a plain type here
+  --> limits_outside_models.py:31:19
+   |
+31 | class Counts(Page[Count]):
+   |                   ^^^^^
+   = help: write the limit on the field of a model of its own
+
+error[unsupported-syntax]: `Count` limits a field of a model, and `Page` takes a plain type here
+  --> limits_outside_models.py:37:16
+   |
+37 |     print(Page[Count].model_validate_json('{"first": 0}'), Counts.model_validate_json('{"first": 0}'))
+   |                ^^^^^
+   = help: write the limit on the field of a model of its own
+
+5 errors

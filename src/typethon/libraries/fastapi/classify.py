@@ -44,6 +44,7 @@ from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RoutePar
 from typethon.libraries.json.crossing import ModelField
 from typethon.libraries.pydantic.types import expand
 from typethon.middle.types import BYTES, ClassT, ListT, OptT, Type, required_type, show
+from typethon.syntax.annotation_parts import is_annotated, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_ellipsis, is_none
 from typethon.syntax.new_nodes import loaded
@@ -98,8 +99,9 @@ class Classifier:
         chosen, plain = self.chosen(arg, metadata, default)
         if chosen is not None and chosen.name in DEPENDS:
             return self.dependency_param(arg, base, chosen, plain)
-        special = self.special(arg, base)
-        return special if special is not None else self.field_param(arg, base, chosen, plain)
+        special, whole = self.special(arg, base), unquoted(arg.annotation)
+        given = whole if is_annotated(whole) else base
+        return special if special is not None else self.field_param(arg, given, chosen, plain)
 
     def special(self, arg: ast.arg, base: ast.expr) -> RouteParam | None:
         name = self.unit.imports.web_name(base)
@@ -142,8 +144,8 @@ class Classifier:
             )
         return None if required else given
 
-    def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
-        base, limits = expand(base)
+    def field_param(self, arg: ast.arg, given: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
+        base, limits = expand(given)
         distinct = self.unit.distinct_in(base)
         if distinct is not None:
             message = f"`{arg.arg}` is a `{distinct.qualified}`, and a request gives a text"

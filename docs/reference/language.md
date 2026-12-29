@@ -1383,6 +1383,9 @@ out when the program is compiled, so their options are literals or constants.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
 - `model_validate_json` and the `validate_json` of a `TypeAdapter` take a `str` or `bytes`, as `Order.model_validate_json(body)`.
+- A limit, as in `Count = Annotated[int, Field(gt=0)]`, works on a whole field of a model, also with `| None`, and on a
+  parameter of a route. On the items of a container, in a `TypeAdapter`, as the type argument of a generic model or in a
+  class that is no model it is refused.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
 - A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
   Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.

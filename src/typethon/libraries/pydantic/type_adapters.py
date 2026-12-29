@@ -9,11 +9,12 @@ from typethon.middle.function_names import WRITTEN_AS
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named
+from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, recalled
 from typethon.syntax.scopes import names_elsewhere
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import Transformer, walk
-from typethon.validate.class_shape import constant
+from typethon.validate.class_shape import constant, declared_alias
 
 HEAD = "TypeAdapter__"
 DUMP_KEYS = ("by_alias", "exclude_none", "exclude_defaults", "exclude_unset")
@@ -46,12 +47,23 @@ class Adapter:
         return f"{HEAD}{self.name}_{method}"
 
 
-def declared(node: ast.stmt, name: str, call: ast.Call) -> Adapter:
+def limited_names(tree: ast.Module) -> set[str]:
+    found = {"Annotated"}
+    for node in tree.body:
+        alias, kept = declared_alias(node), constant(node)
+        value = alias[1] if alias is not None else None if kept is None else kept[1].value
+        name = alias[0] if alias is not None else "" if kept is None else kept[0]
+        if value is not None and not isinstance(value, ast.Call) and found & read_names(value):
+            found.add(name)
+    return found
+
+
+def declared(node: ast.stmt, name: str, call: ast.Call, limited: set[str]) -> Adapter:
     if sole_argument(call) is None:
         message = "`TypeAdapter` takes the type it reads, as `TypeAdapter(list[int])`, and no `config`"
         raise error_at(call, Code.INVALID_ARGUMENTS, message)
     annotation = call.args[0]
-    if any(named(n, ("Annotated",)) for n in walk(annotation)):
+    if limited & read_names(annotation):
         message = "`TypeAdapter` reads a plain type; put the limits on the fields of a model"
         raise error_at(annotation, Code.UNSUPPORTED_SYNTAX, message)
     return Adapter(name, annotation, node, call)
@@ -59,6 +71,7 @@ def declared(node: ast.stmt, name: str, call: ast.Call) -> Adapter:
 
 def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
     found: dict[str, Adapter] = {}
+    limited = limited_names(tree)
     for node in tree.body:
         made = constant(node)
         if made is None:
@@ -66,7 +79,7 @@ def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
         call = made[1].value
         if isinstance(call, ast.Call) and called_name(call) == "TypeAdapter":
             with errors.within():
-                found[made[0]] = declared(node, made[0], call)
+                found[made[0]] = declared(node, made[0], call, limited)
     return found
 
 
@@ -109,7 +122,7 @@ class Calls(Transformer):
 
 
 def check_uses(tree: ast.Module, adapters: dict[str, Adapter], others: set[ast.Name], errors: Diagnostics) -> None:
-    made = {id(a.call) for a in adapters.values()}
+    made = {id(kept[1].value) for node in tree.body if (kept := constant(node)) is not None}
     for node in walk(tree):
         if named(node, adapters) and isinstance(node.ctx, ast.Load) and node not in others:
             message = f"`{node.id}` is a `TypeAdapter`; only its methods can be called"

@@ -29,11 +29,11 @@ from typethon.libraries.fastapi.params import (
     Literals,
     Unit,
     callee_of,
-    expand_aliases,
     field_type,
     flag,
     keywords,
     table_of,
+    take_aliases,
     text_option,
     texts_in,
     unit_of,
@@ -957,7 +957,7 @@ def collect_web(
     declare_security(tree, unit)
     if "annotations" not in unit.imports.names:
         validate_annotation_order(errors.tops[-1].text, errors)
-    expand_aliases(tree, unit)
+    take_aliases(tree, unit)
     scanner = Scanner(unit, errors, renames or {})
     kept = scanner.run(tree)
     errors.drop_failed()

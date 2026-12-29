@@ -3,7 +3,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.annotation_parts import generic_name, union_parts
+from typethon.syntax.annotation_parts import annotated_parts, generic_name, is_annotated, union_parts
 from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import called_name
@@ -35,9 +35,15 @@ CONSTRUCTORS: dict[str, tuple[str, tuple[str, ...]]] = {
     "conset": ("set", SIZE_KEYS),
     "condecimal": ("Decimal", (*NUMBER_KEYS, "max_digits", "decimal_places")),
 }
+LIMITERS: dict[str, tuple[str, ...]] = {
+    "Field": (*NUMBER_KEYS, *SIZE_KEYS, "pattern", "max_digits", "decimal_places", "discriminator"),
+    "StringConstraints": (*SIZE_KEYS, "pattern", "strip_whitespace"),
+}
+HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 CONSTRAINED = (*ALIASES, *CONSTRUCTORS)
 ITEMS = ("list", "set")
 FIELD_ADVICE = "write the limit with `Field(...)` on the field"
+ITEM_ADVICE = "test each in a `@field_validator`, or make it a field of a model of its own"
 
 
 def is_constructor(node: ast.AST) -> bool:
@@ -80,12 +86,32 @@ def constructed(call: ast.Call) -> tuple[ast.expr, dict[str, ast.expr]]:
     return kind, limit_values(call, name, keys)
 
 
+def acts(meta: ast.AST) -> TypeGuard[ast.Call]:
+    return isinstance(meta, ast.Call) and called_name(meta) in (*LIMITERS, *HOOK_NAMES)
+
+
+def limits_in(metadata: list[ast.expr]) -> dict[str, ast.expr]:
+    limits: dict[str, ast.expr] = {}
+    for meta in metadata:
+        name = called_name(meta) or ""
+        if acts(meta) and (name not in LIMITERS or meta.args):
+            message = f"`{source_text(meta)}` works on a whole model field, not here"
+            raise error_at(meta, Code.UNSUPPORTED_SYNTAX, message, help_only(ITEM_ADVICE))
+        if acts(meta):
+            limits |= limit_values(meta, name, LIMITERS[name])
+    return limits
+
+
 def direct(annotation: ast.expr) -> tuple[ast.expr, dict[str, ast.expr]] | None:
     if is_alias(annotation):
         base, limits = ALIASES[annotation.id]
         return placed(ast.Name(base, ast.Load()), annotation), with_defaults({}, limits, annotation)
     if isinstance(annotation, ast.Call) and is_constructor(annotation):
         return constructed(annotation)
+    if is_annotated(annotation):
+        base, metadata = annotated_parts(annotation)
+        inner, held = expand(base)
+        return inner, held | limits_in(metadata)
     return None
 
 
@@ -110,6 +136,9 @@ def replaced(annotation: ast.expr, member: ast.expr, base: ast.expr) -> ast.expr
 
 def nested(annotation: ast.expr) -> None:
     for node in walk(annotation):
+        if acts(node):
+            message = f"`{source_text(node)}` works on a whole field, not on the items inside `list[...]` or a union"
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(ITEM_ADVICE))
         if is_alias(node) or is_constructor(node):
             message = f"`{source_text(node)}` limits a whole field, not the items inside `list[...]` or a union"
             zoned = is_alias(node) and ZONED in ALIASES[node.id][1]
