@@ -1,5 +1,6 @@
 import sys
 from collections.abc import Callable, Sequence
+from functools import partial
 
 from typethon.codegen.c_names import ctype
 from typethon.codegen.intrinsics import tuple_fields
@@ -45,11 +46,27 @@ def fsum_text(types: Sequence[Type], args: Sequence[str], line: int | str) -> st
     return f"tt_fsum_{'floats' if t.elem == FLOAT else 'ints'}(({args[0]})->data, ({args[0]})->len)"
 
 
+def hypot_items(types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
+    items, n, kind = points(types[0], args[0])
+    return f"tt_hypot_{kind}_{ALGORITHM}({items}, {n})"
+
+
+def joined_items(name: str, types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
+    if isinstance(types[0], ListT):
+        return f"tt_{name}_items(({args[0]})->data, ({args[0]})->len, {line})"
+    fields = ", ".join(x for _, x in tuple_fields(types[0], args[0]))
+    n = len(tuple_fields(types[0], args[0]))
+    return f"tt_{name}_items({f'(int64_t[]){{{fields}}}' if n else 'NULL'}, {n}, {line})"
+
+
 TEXTS: dict[str, Callable[[Sequence[Type], Sequence[str], int | str], str]] = {
     "hypot": hypot_text,
     "dist": dist_text,
     "prod": prod_text,
     "fsum": fsum_text,
+    "$hypot_items": hypot_items,
+    "$gcd_items": partial(joined_items, "gcd"),
+    "$lcm_items": partial(joined_items, "lcm"),
 }
 
 

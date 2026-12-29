@@ -1,0 +1,13 @@
+error[invalid-argument-type]: `math.hypot` takes the items of a list or tuple of int or float, got list[str]
+ --> math_spread_types.py:7:22
+  |
+7 |     print(math.hypot(*words))
+  |                      ^^^^^^
+
+error[invalid-argument-type]: `math.gcd` takes the items of a list or tuple of int, got tuple[float, int]
+ --> math_spread_types.py:8:20
+  |
+8 |     print(math.gcd(*parts))
+  |                    ^^^^^^
+
+2 errors

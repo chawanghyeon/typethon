@@ -1,7 +1,7 @@
 import math
 from functools import partial
 
-from typethon.libraries.math.check import LISTS, ROUNDING, typed
+from typethon.libraries.math.check import LISTS, ROUNDING, SPREAD, typed
 from typethon.libraries.math.emit import written
 from typethon.libraries.math.forms import list_the_items
 from typethon.libraries.math.table import ARITIES, CALLS
@@ -24,7 +24,8 @@ LIBRARY = Library(
     name="math",
     module=True,
     stages=(Stage(Phase.DECORATED, list_the_items),),
-    derived={f"math.{name}": entry(name) for name in NAMES},
+    derived={f"math.{name}": entry(name) for name in NAMES}
+    | {f"math.{name}": Derived(partial(written, name)) for name in SPREAD.values()},
     constants={
         "math.pi": math.pi,
         "math.e": math.e,

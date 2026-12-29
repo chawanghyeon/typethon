@@ -135,6 +135,20 @@ TT_DIST(tt_dist_fi_v312, tt_hypot_v312, double, int64_t)
 TT_DIST(tt_dist_if_v312, tt_hypot_v312, int64_t, double)
 TT_DIST(tt_dist_ii_v312, tt_hypot_v312, int64_t, int64_t)
 
+#define TT_HYPOT_ITEMS(name, norm, P) \
+    static double name(const P *p, int64_t n) { \
+        double stack[16], *held = n <= 16 ? stack : tt_alloc((size_t)tt_size(0, n, sizeof(double))); \
+        for (int64_t i = 0; i < n; i++) held[i] = (double)p[i]; \
+        double r = norm(held, n); \
+        if (held != stack) tt_free(held); \
+        return r; \
+    }
+
+TT_HYPOT_ITEMS(tt_hypot_f_v311, tt_hypot_v311, double)
+TT_HYPOT_ITEMS(tt_hypot_i_v311, tt_hypot_v311, int64_t)
+TT_HYPOT_ITEMS(tt_hypot_f_v312, tt_hypot_v312, double)
+TT_HYPOT_ITEMS(tt_hypot_i_v312, tt_hypot_v312, int64_t)
+
 typedef struct {
     double *partials;
     int64_t used, cap;
@@ -254,6 +268,17 @@ static int64_t tt_lcm(int64_t a, int64_t b, int line) {
     unsigned __int128 r = (unsigned __int128)(x / g) * y;
     return tt_unsigned_result(r > UINT64_MAX ? UINT64_MAX : (uint64_t)r, line);
 }
+
+#define TT_JOINED_ITEMS(name, join, empty) \
+    static int64_t name(const int64_t *xs, int64_t n, int line) { \
+        int64_t r = n > 0 ? xs[0] : empty; \
+        if (n == 1) return join(r, empty, line); \
+        for (int64_t i = 1; i < n && !tt_unwinding; i++) r = join(r, xs[i], line); \
+        return r; \
+    }
+
+TT_JOINED_ITEMS(tt_gcd_items, tt_gcd, 0)
+TT_JOINED_ITEMS(tt_lcm_items, tt_lcm, 1)
 
 static int64_t tt_isqrt(int64_t n, int line) {
     if (n < 0) {

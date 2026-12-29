@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.math.table import ARITIES, CALLS
 from typethon.middle.library import Site
-from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, OptT, TupleT, Type, show
+from typethon.middle.types import FLOAT, INT, ListT, Mode, OptT, TupleT, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import copied
 from typethon.typeck.arguments import no_keywords
@@ -14,7 +14,7 @@ ROUNDING = ("floor", "ceil", "trunc")
 
 
 def point_items(t: Type) -> tuple[Type, ...]:
-    if isinstance(t, TupleT) and not isinstance(t, NamedT):
+    if isinstance(t, TupleT):
         return t.elems
     return (t.elem,) if isinstance(t, ListT) else ()
 
@@ -101,6 +101,20 @@ def dist(site: Site, e: ast.Call, what: str) -> Type:
     return FLOAT
 
 
+def spread(site: Site, e: ast.Call, name: str) -> Type:
+    items, wanted = e.args[0], (INT, FLOAT) if name == "hypot" else (INT,)
+    assert isinstance(items, ast.Starred)
+    e.args = [items.value]
+    t = site.expr(items.value, None, Mode.READ)
+    if not isinstance(t, ListT | TupleT) or any(x not in wanted for x in point_items(t)):
+        kinds = " or ".join(map(show, wanted))
+        message = f"`math.{name}` takes the items of a list or tuple of {kinds}, got {show(t)}"
+        raise error_at(items, Code.INVALID_ARGUMENT_TYPE, message)
+    site.derive(e, f"math.{SPREAD[name]}")
+    return FLOAT if name == "hypot" else INT
+
+
+SPREAD = {name: f"${name}_items" for name in ("hypot", "gcd", "lcm")}
 LISTS = {"prod": prod, "fsum": fsum, "dist": dist}
 
 
@@ -108,6 +122,8 @@ def typed(name: str, site: Site, e: ast.Call, expected: Type | None) -> Type:
     what = f"`math.{name}`"
     if name not in ("isclose", "prod"):
         no_keywords(e)
+    if name in SPREAD and len(e.args) == 1 and isinstance(e.args[0], ast.Starred):
+        return spread(site, e, name)
     if name in ROUNDING:
         return site.rounded(e, name)
     site.derive(e, f"math.{name}")
