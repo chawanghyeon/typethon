@@ -74,6 +74,7 @@ class OpaqueRules:
     c: str = ""
     fields: Mapping[str, "Type"] = field(default_factory=dict)
     number: bool = False
+    summed: bool = False
     falsy: bool = False
     binary: Callable[[ast.operator, "Type", "Type"], Step | None] | None = None
     advice: str = ""
@@ -601,6 +602,10 @@ def class_number(t: Type) -> TypeGuard[ClassT]:
 
 def library_number(t: Type) -> TypeGuard[OpaqueT | ClassT]:
     return opaque_number(t) or class_number(t)
+
+
+def summed(t: Type) -> bool:
+    return library_number(t) or (isinstance(t, OpaqueT) and t.rules.summed)
 
 
 def extreme_item(t: Type) -> bool:

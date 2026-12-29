@@ -345,6 +345,12 @@ static $e tt_sum_$m($ct *l, $e *s, int line) {
     return r;
 }
 
+//// sum value
+static $e tt_sum_$m($ct *l, $e s, int line) {
+    for (int64_t i = 0; i < l->len && !tt_unwinding; i++) tt_sum_step_$em(&s, l->data[i], line);
+    return s;
+}
+
 //// any all
 static bool tt_any_$m($ct *l) {
     for (int64_t i = 0; i < l->len; i++)

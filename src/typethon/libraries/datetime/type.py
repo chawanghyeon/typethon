@@ -68,7 +68,8 @@ DATETIME = declared(
     f"year month day {CLOCK} $zone",
     replace(compared("datetime"), properties=ZONED, narrowed={DATE: "{0}.date()"}, above=("date",)),
 )
-TIMEDELTA = declared("timedelta", "days seconds microseconds", replace(compared("timedelta"), falsy=True, unary=unary))
+SPAN = replace(compared("timedelta"), falsy=True, summed=True, unary=unary)
+TIMEDELTA = declared("timedelta", "days seconds microseconds", SPAN)
 TZINFO = declared("tzinfo", "$kind $value", OpaqueRules(ordered=False))
 TIMEZONE = declared(
     "timezone", "$offset", OpaqueRules(ordered=False, bases={TZINFO: "(tt_N_tzinfo){{1, {0}.f0}}"}, above=("tzinfo",))

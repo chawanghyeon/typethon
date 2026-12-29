@@ -35,12 +35,12 @@ from typethon.middle.types import (
     Type,
     extreme_item,
     lendable_type,
-    library_number,
     listed_item,
     ordered,
     prim_names,
     shared_items,
     show,
+    summed,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
@@ -246,7 +246,7 @@ def reduced_item(cx: FnCtxt, node: ast.expr, name: str, t: Type) -> None:
             raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
         return
     allowed = REDUCIBLE[name]
-    if t not in allowed and not (library_number(t) and name == "sum"):
+    if t not in allowed and not (summed(t) and name == "sum"):
         text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
         fix = converted_help(cx, node, "number") if t == JSONV else None
         raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)

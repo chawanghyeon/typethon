@@ -520,6 +520,7 @@ static tt_N_timedelta tt_dt_sub_datetime_datetime(tt_N_datetime a, tt_N_datetime
 }
 
 static tt_N_timedelta tt_dt_add_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta b, int line) { return tt_dt_td_wide(tt_dt_td_us(a) + tt_dt_td_us(b), line); }
+static void tt_sum_step_N_timedelta(tt_N_timedelta *acc, tt_N_timedelta x, int line) { *acc = tt_dt_add_timedelta_timedelta(*acc, x, line); }
 static tt_N_timedelta tt_dt_sub_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta b, int line) { return tt_dt_td_wide(tt_dt_td_us(a) - tt_dt_td_us(b), line); }
 static tt_N_timedelta tt_dt_neg_timedelta(tt_N_timedelta a, int line) { return tt_dt_td_wide(-tt_dt_td_us(a), line); }
 static tt_N_timedelta tt_dt_pos_timedelta(tt_N_timedelta a, int line) { return a; }

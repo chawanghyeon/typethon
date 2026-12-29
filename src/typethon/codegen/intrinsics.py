@@ -37,9 +37,9 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     is_copy,
-    library_number,
     may_be_empty,
     parts_of,
+    summed,
     zero_is_false,
 )
 
@@ -326,7 +326,7 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def sum_step(types: list[Type], args: list[str], line: int) -> str:
-    if library_number(types[1]):
+    if summed(types[1]):
         return f"tt_sum_step_{mangle(types[1])}({args[0]}, {args[1]}, {line})"
     if types[1] == INT:
         return f"tt_isum_add({args[0]}, {args[1]}, {line})"

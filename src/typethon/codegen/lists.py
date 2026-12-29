@@ -18,13 +18,14 @@ from typethon.middle.types import (
     ClassT,
     DynT,
     ListT,
+    Type,
     VarTupleT,
     extreme_item,
     hashable,
     is_copy,
-    library_number,
     printable,
     searchable,
+    summed,
 )
 
 
@@ -71,12 +72,16 @@ def list_values(t: ListT) -> dict[str, str]:
     }
 
 
+def sums_of(t: Type) -> list[str]:
+    return (["sum value"] if is_copy(t) else ["sum library"]) if summed(t) else []
+
+
 def reduce_sections(t: ListT) -> list[str]:
     sections = {
         INT: ["sum int", "weights"],
         FLOAT: ["sum float", "weights"],
         BOOL: ["any all"],
-    }.get(t.elem, ["sum library"] if library_number(t.elem) else [])
+    }.get(t.elem, sums_of(t.elem))
     return sections + (["extremes"] if extreme_item(t.elem) else [])
 
 
