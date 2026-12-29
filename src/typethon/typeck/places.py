@@ -100,12 +100,22 @@ ATTRIBUTES: dict[str, Type] = {
     "errno": OptT(INT),
     "strerror": OptT(STR),
     "filename": OptT(STR),
+    "start": INT,
+    "end": INT,
+    "reason": STR,
+    "encoding": STR,
     "code": EXIT_CODE,
     "message": STR,
     "exceptions": VarTupleT(EXCEPTION),
 }
 OS_ATTRIBUTES = ("errno", "strerror", "filename")
-OWNERS: dict[str, tuple[str, ...]] = {"code": ("SystemExit",), "message": GROUPS, "exceptions": GROUPS}
+CODEC_ERRORS = ("UnicodeDecodeError", "UnicodeEncodeError")
+OWNERS: dict[str, tuple[str, ...]] = {
+    "code": ("SystemExit",),
+    "message": GROUPS,
+    "exceptions": GROUPS,
+    **dict.fromkeys(("start", "end", "reason", "encoding"), CODEC_ERRORS),
+}
 RECORD_FIELDS = "_fields"
 
 

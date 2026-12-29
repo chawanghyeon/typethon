@@ -171,7 +171,8 @@ def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             "an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an "
-            "`OSError` has `errno`, `strerror` and `filename`, a `SystemExit` has `code`, and an `ExceptionGroup` "
+            "`OSError` has `errno`, `strerror` and `filename`, a `UnicodeDecodeError` or `UnicodeEncodeError` has "
+            "`start`, `end`, `reason` and `encoding`, a `SystemExit` has `code`, and an `ExceptionGroup` "
             f"has `message` and `exceptions`; this one has no `{e.attr}`",
         )
     if e.attr == "args":

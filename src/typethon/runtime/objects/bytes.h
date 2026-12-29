@@ -376,6 +376,27 @@ static void tt_decode_error(tt_bytes *s, int64_t codec, int64_t from, int64_t to
     TT_GIVE("(sy#nns)", name, s->ptr, s->len, from, to, why);
 }
 
+typedef struct {
+    int64_t start, end;
+    tt_str reason, encoding;
+} tt_codec_error;
+
+static bool tt_codec_error_of(const tt_exception *e, tt_codec_error *found) {
+    char said[256];
+    int64_t n = e->text.len < 255 ? e->text.len : 255;
+    memcpy(said, e->text.ptr, (size_t)n);
+    said[n] = 0;
+    char *named = strstr(said, "' codec can't "), *place = strstr(said, " in position "), *rest = said;
+    if (said[0] != '\'' || !named || !place) return false;
+    found->start = strtoll(place + 13, &rest, 10);
+    found->end = (*rest == '-' ? strtoll(rest + 1, &rest, 10) : found->start) + 1;
+    if (*rest != ':') return false;
+    int64_t from = rest - said + 2;
+    found->reason = tt_str_view(e->text.ptr + from, e->text.len - from);
+    found->encoding = tt_str_view(e->text.ptr + 1, named - said - 1);
+    return true;
+}
+
 static bool tt_decode_into(tt_text *out, tt_bytes *s, int64_t codec, int64_t errors, int line) {
     int64_t i = 0, end = 0;
     const char *why = "";

@@ -362,6 +362,9 @@ if __name__ == "__main__":
   `isinstance(e, ParseError)` tests the class, and the fields can be read where the test is true.
 - An exception class may extend several exceptions, `class Missing(ShopError, KeyError)`, and `except` of either catches it.
   Only the first of them may have fields or methods of its own.
+- `e.start`, `e.end`, `e.reason` and `e.encoding` of a `UnicodeDecodeError` or `UnicodeEncodeError` say what could not be read.
+  There is no `e.object`.
+- `e.add_note(text)` stands before the line that stores or returns `e`.
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.

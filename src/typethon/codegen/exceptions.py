@@ -39,6 +39,14 @@ OS_FIELDS = {
     "filename": (STR, HAS_PATH, "tt_copy_str(&e->key_str)"),
 }
 
+CODEC_ERRORS = ("UnicodeDecodeError", "UnicodeEncodeError")
+CODEC_FIELDS = {
+    "start": (INT, "found.start"),
+    "end": (INT, "found.end"),
+    "reason": (STR, "tt_copy_str(&found.reason)"),
+    "encoding": (STR, "tt_copy_str(&found.encoding)"),
+}
+
 EXCEPTION_RENDERS: dict[Intrinsic, str] = {
     Intrinsic.EXC_ARGS: "tt_exception_args({0}, {line})",
     Intrinsic.EXC_NOTES: "tt_exception_notes({0}, {line})",
@@ -48,6 +56,10 @@ EXCEPTION_RENDERS: dict[Intrinsic, str] = {
     Intrinsic.EXC_ERRNO: "tt_exception_errno({0}, {line})",
     Intrinsic.EXC_STRERROR: "tt_exception_strerror({0}, {line})",
     Intrinsic.EXC_FILENAME: "tt_exception_filename({0}, {line})",
+    Intrinsic.EXC_START: "tt_exception_start({0}, {line})",
+    Intrinsic.EXC_END: "tt_exception_end({0}, {line})",
+    Intrinsic.EXC_REASON: "tt_exception_reason({0}, {line})",
+    Intrinsic.EXC_ENCODING: "tt_exception_encoding({0}, {line})",
     Intrinsic.EXC_CODE: "tt_exception_code({0}, {line})",
     Intrinsic.EXC_MESSAGE: "tt_exception_message({0}, {line})",
     Intrinsic.EXC_PARTS: "tt_exception_parts({0}, {line})",
@@ -111,17 +123,30 @@ def missing_attribute(name: str, ct: str, empty: str = "") -> str:
     )
 
 
+def field_head(ct: str, name: str) -> str:
+    return f"static {ct} tt_exception_{name}(tt_exception *e, int line)"
+
+
 def os_functions(prog: Program) -> list[str]:
     family = family_test(prog, "OSError", timeouts=True)
     out = []
     for name, (t, held, value) in OS_FIELDS.items():
         ct, m = ctype(OptT(t)), mangle(OptT(t))
         out.append(
-            f"static {ct} tt_exception_{name}(tt_exception *e, int line) {{ "
-            f"if (!({family} || {HAS_ERRNO})) {{ {missing_attribute(name, ct)} }} "
+            f"{field_head(ct, name)} {{ if (!({family} || {HAS_ERRNO})) {{ {missing_attribute(name, ct)} }} "
             f"return {held} ? tt_some_{m}({value}) : ({ct}){{0}}; }}"
         )
     return out
+
+
+def codec_functions(prog: Program) -> list[str]:
+    family = " || ".join(family_test(prog, name) for name in CODEC_ERRORS)
+    return [
+        f"{field_head(ctype(t), name)} {{ tt_codec_error found = {{0}}; "
+        f"if (!({family}) || !tt_codec_error_of(e, &found)) {{ {missing_attribute(name, ctype(t))} }} "
+        f"return {value}; }}"
+        for name, (t, value) in CODEC_FIELDS.items()
+    ]
 
 
 def code_function(prog: Program) -> str:
@@ -222,6 +247,7 @@ def exception_functions(prog: Program) -> list[str]:
         notes_function(),
         code_function(prog),
         *os_functions(prog),
+        *codec_functions(prog),
         *link_functions(),
         *make_functions(),
         *group_functions(),
