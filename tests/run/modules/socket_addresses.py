@@ -22,7 +22,7 @@ def lengths() -> None:
         print(socket.inet_ntoa(b"\x01\x02"))
     except OSError as e:
         print(e)
-    for family, data in ((socket.AF_INET, b"\x01"), (socket.AF_INET6, b"\x01\x02"), (9999, b"\x01\x02")):
+    for family, data in ((int(socket.AF_INET), b"\x01"), (int(socket.AF_INET6), b"\x01\x02"), (9999, b"\x01\x02")):
         try:
             print(socket.inet_ntop(family, data))
         except ValueError as e:
