@@ -212,7 +212,7 @@ def functions_of(prog: Program, t: Type) -> list[str]:
     if isinstance(t, OptT):
         return opt_functions(t, is_boxed(t, prog.boxed()))
     if isinstance(t, UnionT):
-        return union_functions(t)
+        return union_functions(t, prog.boxed())
     return tuple_functions(t, prog.class_names) if isinstance(t, TupleT) else []
 
 
@@ -263,7 +263,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
         *map(order_functions, [*lists, *tuples]),
         *map(box_functions, found.fns),
     ]
-    helpers += [*map(union_functions, found.unions), FOLD_DEFS]
+    helpers += [*(union_functions(t, boxed) for t in found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
     helpers += [shown_functions(t) for t in visible if printable(t) and not shown_apart(t)]

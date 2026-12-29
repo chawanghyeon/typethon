@@ -19,7 +19,7 @@ from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_coroutines import Driven
 from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import dropped, from_python, lent, local_type, running, to_python, value_of
-from typethon.codegen.values import declared_type, zero
+from typethon.codegen.values import declared_type, held_as, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
 from typethon.middle.types import (
@@ -103,7 +103,7 @@ def default_value(t: Type, value: ast.expr) -> str:
     if isinstance(t, UnionT):
         i = union_member(t, written_class(value))
         assert i is not None
-        return f"({ctype(t)}){{{i}, .m{i} = {default_value(t.members[i], value)}}}"
+        return held_as(t, t.members[i], default_value(t.members[i], value))
     if t == JSONV:
         text = constant(json.dumps(ast.literal_eval(value), ensure_ascii=False))
         return f"({ctype(t)}){JSON_TWIN.literal.format(text=text)}"

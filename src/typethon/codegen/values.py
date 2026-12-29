@@ -40,9 +40,13 @@ def owner_functions(t: Type, drops: str, copies: str) -> list[str]:
     ]
 
 
+def held_as(t: UnionT, member: Type, value: str) -> str:
+    return f"tt_as{t.members.index(member)}_{mangle(t)}({value})"
+
+
 def variants(t: UnionT, each: Callable[[Type, str], str], tag: str, members: list[int] | None = None) -> str:
     chosen = range(len(t.members)) if members is None else members
-    branches = [f"if ({tag} == {i}) {{ {each(t.members[i], f'm{i}')} }}" for i in chosen]
+    branches = [f"if ({tag} == {i}) {{ {each(t.members[i], f'm{i}[0]')} }}" for i in chosen]
     if members is None:
         branches[-1] = branches[-1][branches[-1].index("{") :]
     return " else ".join(branches)

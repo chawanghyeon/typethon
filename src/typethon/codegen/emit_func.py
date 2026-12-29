@@ -20,9 +20,9 @@ from typethon.codegen.intrinsics import (
     value_test,
 )
 from typethon.codegen.shown import str_item
-from typethon.codegen.structs import is_boxed
+from typethon.codegen.structs import in_box, is_boxed
 from typethon.codegen.traces import Sites
-from typethon.codegen.values import declared_type, drop, zero
+from typethon.codegen.values import declared_type, drop, held_as, zero
 from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.exceptions import ancestors
@@ -354,12 +354,15 @@ class FuncEmitter:
             elif isinstance(ty, DynT):
                 field = ctype(project_type(ty, proj, self.fields))
                 text = f"(*({field} *)((char *)({text}).data + ({text}).vt->o_{proj.name}))"
-            elif is_boxed(ty, self.boxed):
-                text = f"(*{text}.{proj.name})" if proj.name == "val" else f"{text}.{proj.name}"
             else:
-                text = f"{text}.{proj.name}"
+                text = self.wrapped_part(text, ty, proj.name)
             ty = project_type(ty, proj, self.fields)
         return text, ty
+
+    def wrapped_part(self, text: str, ty: Type, name: str) -> str:
+        if isinstance(ty, UnionT) and name != "tag":
+            return f"{text}.{name}[0]"
+        return f"(*{text}.{name})" if name == "val" and is_boxed(ty, self.boxed) else f"{text}.{name}"
 
     def lent(self, text: str, ty: Type, projection: tuple[Projection, ...]) -> tuple[str, Type, tuple[Projection, ...]]:
         assert isinstance(ty, OptT) and isinstance(projection[0], Deref)
@@ -377,13 +380,21 @@ class FuncEmitter:
     def operand(self, op: Operand) -> str:
         if isinstance(op, Constant):
             return self.literals.view(op.value) if isinstance(op.value, str | bytes) else constant(op.value)
-        if isinstance(op, Move) and op.place.projection[-1:] == (Field("val"),):
-            base, outer = self.place(Place(op.place.local, op.place.projection[:-1]))
-            if is_boxed(outer, self.boxed):
-                return f"tt_take_{mangle(outer)}(&{base})"
+        if isinstance(op, Move) and (taken := self.out_of_box(op.place)) is not None:
+            return taken
         text, ty = self.place(op.place)
         cloned = isinstance(op, Copy) and not is_copy(ty) and not is_reference(self.body, op.place)
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
+
+    def out_of_box(self, place: Place) -> str | None:
+        if not place.projection or not isinstance(step := place.projection[-1], Field):
+            return None
+        base, outer = self.place(Place(place.local, place.projection[:-1]))
+        if step.name == "val" and is_boxed(outer, self.boxed):
+            return f"tt_take_{mangle(outer)}(&{base})"
+        if isinstance(outer, UnionT) and in_box(self.place(place)[1], self.boxed):
+            return f"tt_take{step.name.removeprefix('m')}_{mangle(outer)}(&{base})"
+        return None
 
     def is_absent(self, stmt: Statement) -> bool:
         return isinstance(stmt, Assign) and self.body.locals[stmt.place.local].kind is Kind.ABSENT
@@ -470,9 +481,9 @@ class FuncEmitter:
             return converted(view, t, source, True)
         if isinstance(view, UnionT):
             if t in view.members:
-                return variant(view, t, source)
+                return variant(view, t, f"&({source})" if in_box(t, self.boxed) else f"{{{source}}}")
             member = self.base_member(view, t)
-            return variant(view, member, f"({ctype(member)}){{{self.viewed(member, t, source)}}}")
+            return variant(view, member, f"{{({ctype(member)}){{{self.viewed(member, t, source)}}}}}")
         if view.inner != t:
             assert isinstance(view.inner, DynT | UnionT)
             return f"true, ({ctype(view.inner)}){{{self.viewed(view.inner, t, source)}}}"
@@ -501,7 +512,7 @@ class FuncEmitter:
         if isinstance(rv.ty, OptT) and rv.operands:
             return f"tt_some_{mangle(rv.ty)}({values})"
         if isinstance(rv.ty, UnionT):
-            return f"(({ctype(rv.ty)}){{{variant(rv.ty, self.operand_type(rv.operands[0]), values)}}})"
+            return held_as(rv.ty, self.operand_type(rv.operands[0]), values)
         return f"(({ctype(rv.ty)}){{{values or '0'}}})"
 
     def literal(self, dest: str, t: ListT | DictT | SetT, operands: tuple[Operand, ...]) -> None:

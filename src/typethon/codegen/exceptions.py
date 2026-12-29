@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.error_codes import exception_code
+from typethon.codegen.values import held_as
 from typethon.middle.exceptions import ancestors
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic, Program
@@ -125,8 +126,7 @@ def os_functions(prog: Program) -> list[str]:
 def code_function(prog: Program) -> str:
     held = EXIT_CODE.inner
     assert isinstance(held, UnionT)
-    ct, m, union = ctype(EXIT_CODE), mangle(EXIT_CODE), ctype(held)
-    number, text = held.members.index(INT), held.members.index(STR)
+    ct, m = ctype(EXIT_CODE), mangle(EXIT_CODE)
     unread = (
         'tt_raise(TT_NOT_IMPLEMENTED_ERROR, "`code` of an exception object with fields; read its fields", line); '
         f"return ({ct}){{0}};"
@@ -135,8 +135,8 @@ def code_function(prog: Program) -> str:
         f"static {ct} tt_exception_code(tt_exception *e, int line) {{ "
         f"if (!({family_test(prog, 'SystemExit')})) {{ {missing_attribute('code', ct)} }} "
         f"if (e->data) {{ {unread} }} if (e->key == TT_NO_ARGS) return ({ct}){{0}}; "
-        f"if (e->key == TT_INT_KEY) return tt_some_{m}(({union}){{.tag = {number}, .m{number} = e->key_int}}); "
-        f"return tt_some_{m}(({union}){{.tag = {text}, .m{text} = tt_copy_str(&e->text)}}); }}"
+        f"if (e->key == TT_INT_KEY) return tt_some_{m}({held_as(held, INT, 'e->key_int')}); "
+        f"return tt_some_{m}({held_as(held, STR, 'tt_copy_str(&e->text)')}); }}"
     )
 
 

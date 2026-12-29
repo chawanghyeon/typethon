@@ -20,6 +20,10 @@ def is_boxed(t: Type, boxed: set[str]) -> bool:
     return isinstance(t, OptT) and isinstance(t.inner, ClassT) and t.inner.name in boxed
 
 
+def in_box(t: Type, boxes: set[str]) -> bool:
+    return isinstance(t, ClassT) and t.name in boxes
+
+
 def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
     order: list[Type] = []
     seen: set[Type] = set()
@@ -33,7 +37,8 @@ def struct_order(prog: Program, roots: list[Type]) -> list[Type]:
         if isinstance(t, ClassT):
             deps = list(prog.classes[t.name].fields.values())
         else:
-            deps = [] if is_boxed(t, boxed) else embedded(t)
+            held = isinstance(t, UnionT)
+            deps = [] if is_boxed(t, boxed) else [e for e in embedded(t) if not (held and in_box(e, boxed))]
         for dep in deps:
             visit(dep)
         order.append(t)
@@ -61,7 +66,11 @@ def struct_def(prog: Program, t: Type) -> str:
         pointer = "*" if is_boxed(t, prog.boxed()) else ""
         return f"struct {ctype(t)} {{ bool has; {ctype(t.inner)} {pointer}val; }};"
     if isinstance(t, UnionT):
-        fields = " ".join(f"{ctype(e)} {name};" for e, name in zip(t.members, variant_fields(t), strict=True))
+        boxes = prog.boxed()
+        fields = " ".join(
+            f"{ctype(e)} *{name};" if in_box(e, boxes) else f"{ctype(e)} {name}[1];"
+            for e, name in zip(t.members, variant_fields(t), strict=True)
+        )
         return f"struct {ctype(t)} {{ int64_t tag; union {{ {fields} }}; }};"
     assert isinstance(t, TupleT)
     fields = " ".join(f"{ctype(e)} f{i};" for i, e in enumerate(t.elems))

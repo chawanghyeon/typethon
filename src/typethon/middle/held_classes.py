@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from typethon.middle.types import ClassT, OptT, Type, embedded
+from typethon.middle.types import ClassT, OptT, Type, UnionT, embedded
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:
@@ -8,6 +8,9 @@ def held_classes(t: Type) -> list[tuple[str, bool]]:
         return [(t.name, False)]
     if isinstance(t, OptT) and isinstance(t.inner, ClassT):
         return [(t.inner.name, True)]
+    if isinstance(t, UnionT):
+        inside = [(m.name, True) for m in t.members if isinstance(m, ClassT)]
+        return inside + [edge for m in t.members if not isinstance(m, ClassT) for edge in held_classes(m)]
     return [edge for part in embedded(t) for edge in held_classes(part)]
 
 

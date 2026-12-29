@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from typethon.codegen.c_names import c_function, ctype, mangle, printed_name, table_name
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.structs import is_boxed
+from typethon.codegen.values import held_as
 from typethon.codegen.vtables import boxed_as
 from typethon.diagnostics.errors import UsageError
 from typethon.libraries.dataclasses.values import FieldTrees, class_text
@@ -198,8 +199,7 @@ class AttributeTrees(FieldTrees):
         if isinstance(kind, OptT):
             return self.seen_as_optional(kind, held, at)
         if isinstance(kind, UnionT) and held in kind.members:
-            i = kind.members.index(held)
-            return f"({ctype(kind)}){{{i}, .m{i} = {at}}}"
+            return held_as(kind, held, at)
         if kind == INT and isinstance(held, EnumT) and self.prog.enums[held.name].mixin == "int":
             return f"tt_evalue_{printed_name(held)}({at})"
         return self.seen_as_base(kind, held, at) if isinstance(held, ClassT) else None

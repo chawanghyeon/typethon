@@ -7,7 +7,7 @@ from typethon.codegen.c_definitions import prototype
 from typethon.codegen.c_names import c_function, c_name, ctype, mangle
 from typethon.codegen.enums import int_table, value_table
 from typethon.codegen.intrinsics import c_string, constant, number_constant
-from typethon.codegen.values import live_entry, variants, zero
+from typethon.codegen.values import held_as, live_entry, variants, zero
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.libraries.json.crossing import (
@@ -212,10 +212,6 @@ def list_fits(t: Type, c: Constraints, node: str, loc: str) -> str:
     if c.max_length is None or not isinstance(held, ListT | VarTupleT):
         return ""
     return f'tt_v_list_fits({c.max_length}, "{SIZES[type(held)][1]}", {node}, e, {loc}) && '
-
-
-def member_choice(i: int, ct: str) -> str:
-    return f"({ct}){{{i}, .m{i} = v}}"
 
 
 def past_int(t: UnionT) -> str:
@@ -479,10 +475,9 @@ class Codec:
         return codec(t, read, f"{LIST_OPEN} {self.each_item(items)} {LIST_CLOSE}")
 
     def member_block(self, t: UnionT, i: int, member: Type) -> str:
-        ct = ctype(t)
         release = "" if is_copy(t) else f"if (best >= 0) tt_drop_{mangle(t)}(&result);"
         better = "(fields && t.fields && fields != t.fields ? fields < t.fields : t.degree < rank)"
-        choice = member_choice(i, ct)
+        choice = held_as(t, member, "v")
         return (
             "{ tt_errors t = {0}; t.json_mode = e->json_mode; t.held = e->held; t.objects = e->objects; "
             f"tt_loc at = {{loc, {c_string(label(member, self.enums))[0]}, 0}}; "
@@ -915,7 +910,7 @@ class Codec:
             f"if (tag->len == {n} && memcmp(tag->ptr, {lit}, {n}) == 0) {{ tt_loc at = {{loc, {lit}, 0}}; "
             f"{self.fronted(t.members[i])}"
             f"{ctype(t.members[i])} v; if (!{reader(t.members[i])}(node, &v, e, &at)) return false; "
-            f"*out = {member_choice(i, ctype(t))}; return true; }}"
+            f"*out = {held_as(t, t.members[i], 'v')}; return true; }}"
         )
 
     def tag_keys(self, t: UnionT, name: str) -> list[str]:

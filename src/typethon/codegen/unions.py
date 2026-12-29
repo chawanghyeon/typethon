@@ -3,7 +3,8 @@ from collections.abc import Callable
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.keys import key_functions
 from typethon.codegen.shown import repr_item, str_item
-from typethon.codegen.values import drop, duplicate, owner_functions, passed, variants, zero
+from typethon.codegen.structs import in_box
+from typethon.codegen.values import drop, duplicate, held_as, owner_functions, passed, variants, zero
 from typethon.middle.conversions import conversion
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic
@@ -25,13 +26,27 @@ from typethon.middle.types import (
 )
 
 
-def union_functions(t: UnionT) -> list[str]:
+def union_functions(t: UnionT, boxes: set[str]) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [i for i, e in enumerate(t.members) if not is_copy(e)]
-    defs: list[str] = []
+    inside = [i for i, e in enumerate(t.members) if in_box(e, boxes)]
+    defs = [made_of(t, i, i in inside) for i in range(len(t.members))]
+    for i in inside:
+        taken = f"static {ctype(t.members[i])} tt_take{i}_{m}({ct} *p)"
+        defs.append(f"{taken} {{ {ctype(t.members[i])} v = *p->m{i}; tt_free(p->m{i}); return v; }}")
     if owned:
-        drops = variants(t, lambda e, name: drop(e, f"&p->{name}"), "p->tag", owned)
-        copies = variants(t, lambda e, name: f"r.{name} = tt_copy_{mangle(e)}(&p->{name});", "p->tag", owned)
+
+        def dropped(e: Type, name: str) -> str:
+            gone = drop(e, f"&p->{name}")
+            box = f"p->{name.removesuffix('[0]')}"
+            return f"if ({box}) {{ {gone} tt_free({box}); }}" if in_box(e, boxes) else gone
+
+        def copied(e: Type, name: str) -> str:
+            made = f"tt_copy_{mangle(e)}(&p->{name})"
+            return f"r = {held_as(t, e, made)};"
+
+        drops = variants(t, dropped, "p->tag", owned)
+        copies = variants(t, copied, "p->tag", owned)
         defs += owner_functions(t, drops, copies)
     if printable(t):
         defs += [
@@ -39,6 +54,13 @@ def union_functions(t: UnionT) -> list[str]:
             for name, item in (("print", str_item), ("repr", repr_item))
         ]
     return defs + (key_functions(t) if hashable(t) else [])
+
+
+def made_of(t: UnionT, i: int, boxed: bool) -> str:
+    ct, member = ctype(t), ctype(t.members[i])
+    held = f"{member} *b = tt_alloc(sizeof({member})); *b = v; " if boxed else ""
+    field = f".m{i} = {'b' if boxed else '{v}'}"
+    return f"static {ct} tt_as{i}_{mangle(t)}({member} v) {{ {held}return ({ct}){{{i}, {field}}}; }}"
 
 
 def each_variant(t: UnionT, item: Callable[[Type, str], str]) -> str:
@@ -73,9 +95,9 @@ def widened(name: str, source: Type, target: Type) -> str:
     def kept(member: Type, place: str) -> str:
         if member not in members:
             return raised_change(target)
-        i, made = members.index(member), duplicate(member, place)
-        if taken != member:
-            made = f"({ctype(taken)}){{{i}, .m{i} = {made}}}"
+        made = duplicate(member, place)
+        if isinstance(taken, UnionT) and taken != member:
+            made = held_as(taken, member, made)
         return f"return {made if taken == target else f'tt_some_{mangle(target)}({made})'};"
 
     absent, inner = "", "p"

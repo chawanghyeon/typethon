@@ -9,9 +9,10 @@ from typethon.codegen.values import zero
 from typethon.middle.callables import called_future
 from typethon.middle.library import Libraries
 from typethon.middle.program import Intrinsic, Program
-from typethon.middle.types import NONE, AsyncIterT, CoroT, IterT, Kind, Type
+from typethon.middle.types import NONE, AsyncIterT, CoroT, DynT, IterT, Kind, OptT, Type, UnionT
 from typethon.mir.body import (
     Aggregate,
+    Assign,
     Await,
     BinaryOp,
     Body,
@@ -21,8 +22,11 @@ from typethon.mir.body import (
     Fits,
     Keep,
     Len,
+    Place,
+    Ref,
     Resume,
     Return,
+    Statement,
     Terminator,
     UnaryOp,
     Use,
@@ -54,6 +58,18 @@ def kept_in_frame(body: Body) -> set[int]:
     return {i for i in kept if body.locals[i].kind is not Kind.ABSENT}
 
 
+def view_made(node: Statement | Terminator) -> tuple[Place, OptT | DynT | UnionT, Place] | None:
+    made = node.rvalue if isinstance(node, Assign) else None
+    if not isinstance(node, Assign) or not isinstance(made, Ref) or not isinstance(made.view, OptT | DynT | UnionT):
+        return None
+    return node.place, made.view, made.place
+
+
+def views_lent(body: Body) -> dict[int, Type]:
+    lent = [made for made in map(view_made, nodes(body)) if made is not None]
+    return {dest.local: view for dest, view, _ in lent if body.locals[dest.local].kind is not Kind.ABSENT}
+
+
 class FrameEmitter(FuncEmitter):
     closing = "closing"
     named = "generator"
@@ -66,6 +82,7 @@ class FrameEmitter(FuncEmitter):
         self.frame = func.ret
         self.heap = type(func.ret) is IterT and func.recursive
         self.kept = kept_in_frame(body)
+        self.views = views_lent(body)
 
     def slot(self, local: int) -> str:
         if self.heap and local == 0:
@@ -101,7 +118,17 @@ class FrameEmitter(FuncEmitter):
         return [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
 
     def frame_fields(self) -> list[str]:
-        return self.held(framed=True)
+        return [*self.held(framed=True), *(f"{ctype(view)} v{local}" for local, view in self.views.items())]
+
+    def statement(self, stmt: Statement) -> None:
+        lent = view_made(stmt)
+        if lent is None or self.is_absent(stmt):
+            super().statement(stmt)
+            return
+        dest, view, source = lent
+        slot = f"{generators.locals_of(self.heap)[:-1]}v{dest.local}"
+        self.emit(f"{slot} = {self.viewed_ref(view, *self.place(source)).removeprefix('&')};")
+        self.emit(f"{self.place(dest)[0]} = &{slot};")
 
     def struct(self) -> str:
         if self.heap and isinstance(self.frame, IterT):

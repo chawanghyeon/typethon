@@ -171,7 +171,7 @@ def crossed(a: Type, b: Type, x: str, y: str, enums: Enums) -> str:
 
 def crossed_members(t: UnionT, enums: Enums) -> str:
     found = [
-        (i, j, crossed(a, b, f"a->m{i}", f"b->m{j}", enums))
+        (i, j, crossed(a, b, f"a->m{i}[0]", f"b->m{j}[0]", enums))
         for i, a in enumerate(t.members)
         for j, b in enumerate(t.members)
         if i != j

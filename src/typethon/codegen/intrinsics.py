@@ -516,7 +516,7 @@ def present_truth(t: OptT, arg: str) -> str:
 
 def member_truth(t: UnionT, arg: str) -> str:
     held = f"({arg})" + ("." if is_copy(t) else "->")
-    places = [f"{'' if is_copy(m) else '&'}{held}m{i}" for i, m in enumerate(t.members)]
+    places = [f"{'' if is_copy(m) else '&'}{held}m{i}[0]" for i, m in enumerate(t.members)]
     tests = [nonempty([m], [p], 0) if may_be_empty(m) else "true" for m, p in zip(t.members, places, strict=True)]
     chosen = [f"{held}tag == {i} ? {test} : " for i, test in enumerate(tests[:-1])]
     return f"({''.join(chosen)}{tests[-1]})"

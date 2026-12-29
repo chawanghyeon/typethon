@@ -29,8 +29,8 @@ EXIT_NONE = "tt_sys_exit_none({line})"
 def exit_either(held: str) -> str:
     assert isinstance(EXIT_CODE.inner, UnionT)
     at = EXIT_CODE.inner.members.index
-    code = f"tt_sys_exit_code({held}.m{at(INT)}, {{line}})"
-    return f"{held}.tag == {at(INT)} ? {code} : tt_sys_exit_text(&{held}.m{at(STR)}, {{line}})"
+    code = f"tt_sys_exit_code({held}.m{at(INT)}[0], {{line}})"
+    return f"{held}.tag == {at(INT)} ? {code} : tt_sys_exit_text(&{held}.m{at(STR)}[0], {{line}})"
 
 
 EXIT: dict[Type, str] = {

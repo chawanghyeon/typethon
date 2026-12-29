@@ -4,7 +4,7 @@ from typethon.codegen.callables import block_type
 from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import FROM_PYTHON, mirrored, outside_name, twin_of
 from typethon.codegen.intrinsics import c_string, constant
-from typethon.codegen.values import drop, live_entry, variants
+from typethon.codegen.values import drop, held_as, live_entry, variants
 from typethon.middle.callables import gives_future
 from typethon.middle.types import (
     BOOL,
@@ -332,9 +332,7 @@ def from_union(t: UnionT) -> str:
     def tried(i: int, holds: str) -> str:
         e = t.members[i]
         read = from_python(e, "at", "o", "&v")
-        return (
-            f"if ({holds}) {{ {ctype(e)} v; if (!{read}) return 0; *out = ({ctype(t)}){{{i}, .m{i} = v}}; return 1; }}"
-        )
+        return f"if ({holds}) {{ {ctype(e)} v; if (!{read}) return 0; *out = {held_as(t, e, 'v')}; return 1; }}"
 
     order = sorted(range(len(t.members)), key=lambda i: (isinstance(t.members[i], BoxFnT), t.members[i] == FLOAT))
     exact = [tried(i, exactly(t.members[i], "o")) for i in order]
