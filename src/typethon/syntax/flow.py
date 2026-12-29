@@ -34,7 +34,7 @@ def never_empty(e: ast.expr) -> bool:
     if not isinstance(e, ast.Call) or not isinstance(e.func, ast.Name) or e.func.id != "range":
         return False
     bounds = [a.value for a in e.args if isinstance(a, ast.Constant) and isinstance(a.value, int)]
-    return len(bounds) == len(e.args) and len(range(*bounds)) > 0
+    return len(bounds) == len(e.args) and bounds[2:] != [0] and len(range(*bounds)) > 0
 
 
 def stops_while(stmt: ast.While) -> bool:
