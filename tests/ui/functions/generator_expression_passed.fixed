@@ -20,7 +20,7 @@ def main() -> None:
         ]),
         total([len(w) for w in words], 1),
     )
-    print([0, *[len(w) for w in words]])
+    print([0, *(len(w) for w in words)])
 
 
 if __name__ == "__main__":

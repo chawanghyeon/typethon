@@ -303,6 +303,8 @@ def spread_item(cx: FnCtxt, name: str, part: ast.expr, mode: Gather) -> ast.stmt
     if not isinstance(part, ast.Starred):
         return Collect(name, part, mode, part)
     value = part.value
+    if isinstance(value, ast.GeneratorExp):
+        value = placed(ast.ListComp(value.elt, value.generators), value)
     whole = SPREAD_WHOLE.get(spread_kind(cx, value))
     if whole is not None and whole in SPREAD_INTO[mode]:
         return Collect(name, value, whole, part)
