@@ -126,3 +126,8 @@ def awaited_call(e: ast.expr) -> ast.Call | None:
 
 def calls_within(node: ast.AST) -> list[ast.Call]:
     return [n for n in walk(node) if isinstance(n, ast.Call)]
+
+
+def viewed(e: ast.expr, views: tuple[str, ...]) -> ast.expr | None:
+    call = method_call(e)
+    return call[1].value if call is not None and call[1].attr in views and not call[0].args else None

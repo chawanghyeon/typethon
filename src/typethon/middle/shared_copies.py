@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.types import DictT, ListT, TupleT, Type, VarTupleT, shared_items, show
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.calls import method_call
+from typethon.syntax.calls import viewed
 from typethon.syntax.expressions import is_place
 
 TUPLE_ADVICE = "build the tuple from `copy.deepcopy` of each item"
@@ -31,9 +31,7 @@ def side_operands(side: ast.expr) -> list[ast.expr]:
 
 
 def stored(e: ast.expr) -> ast.expr | None:
-    call = method_call(e)
-    viewed = call is not None and call[1].attr in VIEWS and not call[0].args
-    held = call[1].value if call is not None and viewed else e
+    held = viewed(e, VIEWS) or e
     return held if is_place(held) else None
 
 

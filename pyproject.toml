@@ -676,6 +676,7 @@ exhaustive = true
 containers = ["typethon.libraries.math"]
 layers = [
     "library",
+    "forms",
     "check",
     "emit",
     "table",

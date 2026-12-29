@@ -580,6 +580,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/math/library.py` | what `math` gives the compiler: its functions, its constants and the names it refuses with a reason |  |
 | `libraries/math/table.py` | the C, result and argument kinds of each function of `math` that takes numbers | CPython `Modules/mathmodule.c` |
 | `libraries/math/check.py` | the types a call of `math` takes, with the lists of `prod`, `fsum` and `dist` | `rustc_hir_typeck::callee` |
+| `libraries/math/forms.py` | before decorators are applied: a generator, a set, a tuple, a `range` or a view of a dict that `fsum` or `prod` is given, as `list(...)` of it | `rustc_ast_lowering` |
 | `libraries/math/emit.py` | the C of a call of `math` | CPython `Modules/mathmodule.c` |
 
 ### `libraries/operator/`
