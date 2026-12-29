@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/?n=1"},
+  {"method": "GET", "path": "/solved?text=x"},
+  {"method": "GET", "path": "/solved?text=x&end=y&n=2"},
+  {"method": "GET", "path": "/solved"}
+]

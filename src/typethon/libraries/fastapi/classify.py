@@ -329,6 +329,11 @@ def touched(arg: ast.arg, default: ast.expr | None, unit: Unit) -> bool:
     return has_marker(default, unit)
 
 
+def placed_by_order(pairs: list[tuple[ast.arg, ast.expr | None]]) -> int:
+    first = next((i for i, (_, default) in enumerate(pairs) if default is not None), len(pairs))
+    return next((i for i in range(first, len(pairs)) if pairs[i][1] is None), len(pairs))
+
+
 def rewrite_signature(node: Function, unit: Unit, receiver: bool = False) -> None:
     if node.args.vararg is not None or node.args.kwarg is not None:
         return
@@ -339,8 +344,10 @@ def rewrite_signature(node: Function, unit: Unit, receiver: bool = False) -> Non
     for arg, _ in rest:
         if arg.annotation is not None:
             arg.annotation = unmarked(arg.annotation, unit)
+    plain = [(arg, None if has_marker(default, unit) else default) for arg, default in rest]
+    count = placed_by_order(plain[: len(plain) - len(node.args.kwonlyargs)])
     node.args.posonlyargs = []
-    node.args.args = [arg for arg, _ in kept]
-    node.args.defaults = []
-    node.args.kwonlyargs = [arg for arg, _ in rest]
-    node.args.kw_defaults = [None if has_marker(d, unit) else d for _, d in rest]
+    node.args.args = [arg for arg, _ in [*kept, *plain[:count]]]
+    node.args.defaults = [default for _, default in plain[:count] if default is not None]
+    node.args.kwonlyargs = [arg for arg, _ in plain[count:]]
+    node.args.kw_defaults = [default for _, default in plain[count:]]
