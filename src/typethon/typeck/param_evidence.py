@@ -754,10 +754,16 @@ class Evidence:
             return line if f.attr in ("read", "readline") else ListT(line) if f.attr == "readlines" else None
         table = TABLE if held == JSONV and f.attr in BY_KEY else held
         if isinstance(table, DictT):
-            return table.value if f.attr in BY_KEY and e.args else table if f.attr == "copy" else None
+            return (
+                self.found_by_key(table, e, f) if f.attr in BY_KEY and e.args else table if f.attr == "copy" else None
+            )
         unknown = held is None and self.texts_only and f.attr in ONLY_OF_TEXTS and f.attr not in self.methods
         text = STR if unknown else held
         return self.text_result(text, f.attr) if text is not None and text in (STR, BYTES) else None
+
+    def found_by_key(self, table: DictT, e: ast.Call, f: ast.Attribute) -> Type:
+        absent = f.attr == "get" and len(e.args) == 1 and table is not TABLE
+        return or_none(table.value) if absent else table.value
 
     def text_result(self, held: Type, name: str) -> Type | None:
         if name in ("encode", "decode", "hex"):

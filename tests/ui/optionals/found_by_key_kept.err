@@ -1,0 +1,43 @@
+error[missing-annotation]: function `Locale.__init__` needs a return annotation
+ --> found_by_key_kept.py:2:5
+  |
+2 |     def __init__(self, code, texts=None):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `code` needs a type annotation
+ --> found_by_key_kept.py:2:24
+  |
+2 |     def __init__(self, code, texts=None):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `texts` needs a type annotation
+ --> found_by_key_kept.py:2:30
+  |
+2 |     def __init__(self, code, texts=None):
+  |                              ^^^^^
+  = help: write the type its calls pass: `: dict[str, str] | None` (safe fix)
+
+error[missing-annotation]: function `Locale.put` needs a return annotation
+ --> found_by_key_kept.py:7:5
+  |
+7 |     def put(self, name, value):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> bool` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> found_by_key_kept.py:7:19
+  |
+7 |     def put(self, name, value):
+  |                   ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> found_by_key_kept.py:7:25
+  |
+7 |     def put(self, name, value):
+  |                         ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+6 errors

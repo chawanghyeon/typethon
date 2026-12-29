@@ -1,0 +1,25 @@
+from typethon import own
+from typethon import inout
+from typing import Self
+class Locale:
+    def __init__(self, code: str, texts: own[dict[str, str] | None] = None) -> None:
+        self.code: str = code
+        self.texts: dict[str, str] = texts or {}
+        self.changed: list[tuple[str, str | None]] = []
+
+    def put(self: inout[Self], name: str, value: str) -> bool:
+        old = self.texts.get(name)
+        if old == value:
+            return False
+        self.texts[name] = value
+        self.changed.append((name, old))
+        return True
+
+
+def main() -> None:
+    found = Locale("a", {"q": "r"})
+    print(found.put("x", "y"), found.put("x", "z"), found.changed)
+
+
+if __name__ == "__main__":
+    main()
