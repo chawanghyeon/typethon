@@ -259,7 +259,8 @@ the setter.
 
 A `@contextmanager` function gives Python what CPython's gives, so `with mod.opened(p) as f:` and `@mod.opened(p)` work. An
 `@asynccontextmanager` function is written into the `async with` of the module that enters it, so Python does not see it. Nor
-does it see a `@contextmanager` function that uses the object it gave after its `yield`.
+does it see a `@contextmanager` function that uses the list, dict or object it gave after its `yield`; a value that never
+changes, as a `str`, a `Path` or a `date`, may be used there.
 
 A generator function gives Python an iterator with `send`, `throw` and `close`, which is an instance of
 `collections.abc.Generator`. `throw` raises the exception at the `yield` where the function stands, also inside a generator

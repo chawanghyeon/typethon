@@ -86,3 +86,52 @@ def test_a_context_manager_function_works_in_a_with_of_python(tmp_path: Path) ->
     assert got == want
     stub = (tmp_path / "compiled" / "mod.pyi").read_text()
     assert "@contextmanager\ndef quiet(names: list[str]) -> Iterator[None]" in stub
+
+
+GIVES_ITS_ARGUMENT = """from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+
+@contextmanager
+def folder(root: Path) -> Iterator[Path]:
+    root.mkdir()
+    try:
+        yield root
+    finally:
+        root.rmdir()
+
+
+@contextmanager
+def dated(day: date, price: Decimal) -> Iterator[tuple[date, Decimal]]:
+    both = (day, price)
+    yield both
+    print("out", both)
+
+
+def main() -> None:
+    with folder(Path("made")) as made:
+        print(made.is_dir())
+
+
+if __name__ == "__main__":
+    main()
+"""
+GIVES_ITS_ARGUMENT_CALLER = """from datetime import date
+from decimal import Decimal
+from pathlib import Path
+import mod
+
+with mod.folder(Path("made")) as made:
+    print(made, made.is_dir())
+print(Path("made").exists())
+with mod.dated(date(2024, 2, 29), Decimal("1.50")) as given:
+    print(given)
+"""
+
+
+def test_python_enters_a_manager_that_reads_the_unchanging_value_it_gave(tmp_path: Path) -> None:
+    got, want = both(tmp_path, GIVES_ITS_ARGUMENT, GIVES_ITS_ARGUMENT_CALLER)
+    assert got == want

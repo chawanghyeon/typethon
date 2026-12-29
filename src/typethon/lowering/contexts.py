@@ -1,6 +1,6 @@
 import ast
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field, replace
 from typing import TypeGuard, TypeVar, cast
 
@@ -10,7 +10,7 @@ from typethon.lowering.stores import bodies_of
 from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import MANAGES, RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
-from typethon.syntax.annotation_parts import named_base, subscripts, unquoted
+from typethon.syntax.annotation_parts import immutable, named_base, subscripts, unquoted
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind, fixed_parameters
 from typethon.syntax.astutil import fill_parameter, is_coroutine, placed
 from typethon.syntax.calls import called_name
@@ -33,7 +33,6 @@ from typethon.validate.module import Module
 
 N = TypeVar("N", bound=ast.AST)
 FAILED = "$failed"
-SHARED = ("bool", "bytes", "float", "int", "str", "Path", "None")
 ENTERS = {False: "__enter__", True: "__aenter__"}
 EXITS = {False: "__exit__", True: "__aexit__"}
 CLOSES = {False: "close", True: "aclose"}
@@ -304,15 +303,15 @@ def stands_in_its_try(func: ast.FunctionDef, point: ast.Expr) -> bool:
     return not any(encloses(body, point) for body in [*looped, *ended])
 
 
-def gives_shared(func: ast.FunctionDef) -> bool:
+def gives_shared(func: ast.FunctionDef, unchanging: Container[str]) -> bool:
     item = func.returns.slice if isinstance(func.returns, ast.Subscript) else None
-    return item is None or named(item, SHARED)
+    return item is None or immutable(unquoted(item), unchanging)
 
 
-def lends_its_own(func: ast.FunctionDef) -> bool:
+def lends_its_own(func: ast.FunctionDef, unchanging: Container[str]) -> bool:
     point, args = yield_statement(func), func.args
     given = yielded_value(point)
-    if not isinstance(given, ast.Name) or gives_shared(func) or not stands_in_its_try(func, point):
+    if not isinstance(given, ast.Name) or gives_shared(func, unchanging) or not stands_in_its_try(func, point):
         return False
     plain = not (args.vararg or args.kwarg or args.kwonlyargs) and first_return(func) is None
     changed = any(a.annotation is not None and contract_of(a.annotation)[0] == INOUT for a in args.args)
@@ -355,7 +354,7 @@ def collect_aiter(cls: ast.ClassDef) -> None:
 
 
 def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> set[str | None] | None:
-    if is_context_manager(func) and lends_its_own(func):
+    if is_context_manager(func) and lends_its_own(func, module.unchanging()):
         func.decorator_list = []
         managers.inlined[func.name] = func
         module.funcs.remove(func)

@@ -74,6 +74,9 @@ class Module:
         named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
         return named | set(self.type_vars)
 
+    def unchanging(self) -> set[str]:
+        return {*self.enums, *self.libraries.origins, *self.libraries.distinct}
+
     def type_names(self) -> set[str]:
         return set(self.aliases) | set(self.new_types)
 
