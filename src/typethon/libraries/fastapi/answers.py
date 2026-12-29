@@ -40,7 +40,20 @@ from typethon.libraries.pydantic.attributes import AttributeTrees
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.limits import C_INT
 from typethon.middle.program import DerivedFn, Program
-from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, members_of, present, show
+from typethon.middle.types import (
+    FLOAT,
+    JSONV,
+    NONE,
+    STR,
+    ClassT,
+    DictT,
+    ListT,
+    Type,
+    components,
+    members_of,
+    present,
+    show,
+)
 
 STARTED = "static int64_t tt_web_serve(tt_str *given, int64_t port, bool info, bool access, int line)"
 HTML = "text/html; charset=utf-8"
@@ -209,11 +222,16 @@ def parts(prog: Program, t: Type, seen: set[str]) -> Iterator[Type]:
             yield from parts(prog, part, seen)
 
 
+LISTED = (", from which FastAPI takes nothing out", ", for which FastAPI sends `[]`")
+
+
 def refused_fields(prog: Program, flags: ModelFlags, t: Type) -> tuple[str, str] | None:
     if fields_of(flags) is None or (isinstance(t, ClassT) and t.name in crossing(prog).models):
         return None
+    sent = "" if not isinstance(t, ListT) else LISTED[flags.include is not None]
     return (
-        f"`response_model_include` and `response_model_exclude` pick fields of one model, and this answer is {show(t)}",
+        f"`response_model_include` and `response_model_exclude` pick fields of one model, and this answer is "
+        f"{show(t)}{sent}",
         "write a model with the fields to send, and name it in `response_model`",
     )
 

@@ -1,4 +1,4 @@
-error[unsupported-syntax]: `response_model_include` and `response_model_exclude` pick fields of one model, and this answer is list[Item]
+error[unsupported-syntax]: `response_model_include` and `response_model_exclude` pick fields of one model, and this answer is list[Item], for which FastAPI sends `[]`
   --> picked_fields_of_a_list.py:15:12
    |
 15 |     return [Item(id=1, title="a"), Item(id=2, title="b", note="c")]
