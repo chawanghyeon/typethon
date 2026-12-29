@@ -95,6 +95,12 @@ def written_return(node: ast.FunctionDef, errors: Diagnostics, text: str | None)
     return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
 
 
+def told_by_overrides(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> bool:
+    if owner is None or loose_annotation(node) is not None or owner.name in module.markers.protocols:
+        return False
+    return isinstance(node.body[-1], ast.Raise) and bool(overrides_of(owner, node.name, module.classes))
+
+
 def settle_return(
     node: ast.FunctionDef, module: Module, errors: Diagnostics, owner: ast.ClassDef | None, top: bool
 ) -> None:
@@ -107,10 +113,13 @@ def settle_return(
     for n in own_nodes(node) if reason is None and not yields(node) else []:
         if isinstance(n, ast.Return) and n.value is None:
             n.value = placed(ast.Constant(None), n)
+    text = None if reason is None else type_given(node, module, owner)
+    if text is None and reason == SUBCLASSES and told_by_overrides(node, module, owner):
+        return
     if reason is not None:
         like = "Self" if reason == UPDATED else "None"
         message = f"function `{node.name}` needs a return annotation like `-> {like}`: {reason}"
-        fix = written_return(node, errors, type_given(node, module, owner))
+        fix = written_return(node, errors, text)
         raise missing_result(node, message, fix)
 
 

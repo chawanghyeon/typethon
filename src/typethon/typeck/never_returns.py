@@ -74,7 +74,8 @@ def never_comes_back(cx: FnCtxt, func: Func) -> bool:
 
 def given_by_overrides(cx: FnCtxt, func: Func) -> list[Type | None]:
     copies = [f for f in cx.funcs.values() if span_of(f.node) == span_of(func.node)]
-    others = [f for copy in copies for f in overrides(cx, copy) if not never_comes_back(cx, f)]
+    below = [f for copy in copies for f in overrides(cx, copy) if span_of(f.node) != span_of(func.node)]
+    others = [f for f in below if not never_comes_back(cx, f)]
     written = {span_of(f.node): f for f in reversed(others)}
     for other in written.values():
         if not unresolved(other):

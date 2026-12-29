@@ -1,0 +1,64 @@
+error[missing-annotation]: function `Carrier.__init__` needs a return annotation
+ --> abstract_method_without_a_result.py:5:5
+  |
+5 |     def __init__(self, name, fuel=0.0):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Parcel.__init__` needs a return annotation
+ --> abstract_method_without_a_result.py:5:5
+  |
+5 |     def __init__(self, name, fuel=0.0):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Road.__init__` needs a return annotation
+ --> abstract_method_without_a_result.py:5:5
+  |
+5 |     def __init__(self, name, fuel=0.0):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> abstract_method_without_a_result.py:5:24
+  |
+5 |     def __init__(self, name, fuel=0.0):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `fuel` needs a type annotation
+ --> abstract_method_without_a_result.py:5:30
+  |
+5 |     def __init__(self, name, fuel=0.0):
+  |                              ^^^^
+  = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `kilos` needs a type annotation
+  --> abstract_method_without_a_result.py:10:20
+   |
+10 |     def base(self, kilos):
+   |                    ^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `kilos` needs a type annotation
+  --> abstract_method_without_a_result.py:18:20
+   |
+18 |     def base(self, kilos):
+   |                    ^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `kilos` needs a type annotation
+  --> abstract_method_without_a_result.py:26:20
+   |
+26 |     def base(self, kilos):
+   |                    ^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `carriers` needs a type annotation
+  --> abstract_method_without_a_result.py:30:14
+   |
+30 | def cheapest(carriers, kilos: float):
+   |              ^^^^^^^^
+   = help: write the type its body reads it as: `: list[Carrier]` (unsafe fix)
+
+9 errors
