@@ -31,6 +31,7 @@ class Raised:
     late: list[Import] = field(default_factory=list)
     renames: dict[str, str] = field(default_factory=dict)
     names: set[str] = field(default_factory=set)
+    refused: list[Import] = field(default_factory=list)
 
 
 def blocks_of(node: ast.AST) -> Iterator[list[ast.stmt]]:
@@ -164,6 +165,9 @@ class Raiser:
                 self.raise_from(node)
         raised = [*self.moved.values(), *self.found.late]
         self.found.names = {i.local for node in raised for i in imported_by(node)} - own
+        functions = [f for f in walk(self.tree) if isinstance(f, FUNCTIONS)]
+        left = dict.fromkeys(n for f in functions for n in walk(f) if isinstance(n, Import))
+        self.found.refused = [n for n in left if any(map(self.given.in_project, imported_by(n)))]
         at = after_imports(self.tree.body)
         self.tree.body[at:at] = self.moved.values()
         return self.found

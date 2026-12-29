@@ -3,13 +3,13 @@ error[invalid-import]: an import stands at the top of the file: typethon joins t
   |
 2 |     from levels import default
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: move it to the top of the file
+  = help: move it to the top of the file (unsafe fix)
 
 error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
  --> main.py:8:5
   |
 8 |     from shares import half
   |     ^^^^^^^^^^^^^^^^^^^^^^^
-  = help: move it to the top of the file
+  = help: move it to the top of the file (unsafe fix)
 
 2 errors

@@ -162,6 +162,11 @@ class Reading:
     is_app: Callable[[ast.Module], bool]
     executable: bool = True
     libraries: Libraries = field(default_factory=Libraries)
+    follows: bool = True
+
+
+class Unfollowed(Exception):
+    pass
 
 
 class Loader:
@@ -170,6 +175,7 @@ class Loader:
         self.errors = reading.errors
         self.executable, self.is_app = reading.executable, reading.is_app
         self.libraries = reading.libraries
+        self.follows = reading.follows
         self.serves = False
         self.enters = False
         self.units: dict[str, Unit] = {}
@@ -189,6 +195,7 @@ class Loader:
         self.misplaced: list[tuple[int, CompileError]] = []
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
+        self.refused: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.callables: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
         self.joining = len(origin.listed) > 1
@@ -345,6 +352,7 @@ class Loader:
         raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
         raised.renames |= kept.renames | raise_classes(unit.tree, self.executable)
         unit.late, unit.raised = raised.late, raised.names
+        self.refused += [(unit, node) for node in raised.refused] if self.follows else []
         self.moved.update(raised.renames)
         write_package_files(
             unit.tree, Folders(unit.package, self.executable, self.folder, self.libraries.folder_class), self.errors
@@ -365,7 +373,8 @@ class Loader:
     def track(self, unit: Unit) -> None:
         unit.rebound = rebound_names(unit.tree)
         tagged(unit.tree, unit.file)
-        self.errors.tops[unit.file] = file_top(unit.tree, unit.text, os.path.abspath(unit.label), unit.key)
+        path = os.path.abspath(self.origin.path if unit.root else unit.label)
+        self.errors.tops[unit.file] = file_top(unit.tree, unit.text, path, unit.key)
 
     def unit_of(self, key: str, node: ast.AST) -> Unit:
         unit = self.units.get(key)
@@ -659,9 +668,10 @@ class Loader:
 
     def module_uses(self, unit: Unit) -> None:
         stored = set().union(*bound_in(unit.tree))
+        inside = {i.local for n in walk(unit.tree) for i in imported_by(n)}
         for module in sorted({*CORE_MODULES, *self.errors.modules}):
             use = next(iter(module_reads(unit.tree, module)), None)
-            given = module in unit.imported or module in unit.outside or module in unit.namespace
+            given = module in unit.imported or module in unit.outside or module in unit.namespace or module in inside
             if use is not None and not given and module not in stored:
                 message = f"`{module}.{use.attr}` is used without `import {module}`"
                 raise error_at(use, Code.MISSING_IMPORT, message, import_fix(module))
@@ -853,6 +863,19 @@ class Loader:
         rank_statements(statements)
         return Joined(ast.Module(statements, []), renames, unlisted, self.bundle(root, internal))
 
+    def follow(self) -> None:
+        known = len(self.errors.found)
+        while self.refused:
+            unit, node = self.refused.pop(0)
+            with self.errors.within(file=unit.file):
+                for i in imported_by(node):
+                    if self.is_project(i.module) or i.level:
+                        key = i.module if isinstance(node, ast.Import) else self.absolute(unit, node)
+                        self.import_module(key, node, listing=False)
+            self.finish_imports()
+        if len(self.errors.found) > known:
+            raise Unfollowed
+
     def run(self, root: Unit) -> Joined:
         self.track(root)
         with self.errors.within(file=root.file):
@@ -861,6 +884,7 @@ class Loader:
         self.load(root, listing=False)
         self.finish_imports()
         self.errors.abort_if_errors()
+        self.follow()
         self.serves = any(self.is_app(u.tree) for u in self.order)
         for file, misplaced in self.misplaced:
             self.errors.record(misplaced, file=file)
@@ -931,12 +955,13 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     shown = entry_name(tree, module, reading.libraries.imported(tree)) if reading.executable else None
     write_file_names(tree, written, shown, reading.errors)
     write_versions(tree, Facts(reading.libraries.versioned, package, reading.executable), reading.errors)
-    if loader is None or not (loader.joins(tree) or raised.late):
+    if loader is None or not (loader.joins(tree) or raised.late or (raised.refused and reading.follows)):
         if kept.refused:
             raise reading.errors.failure()
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)
     root.late, root.raised = raised.late, raised.names
+    loader.refused = [(root, node) for node in raised.refused if reading.follows]
     loader.moved.update(raised.renames)
     return loader.run(root)
 
@@ -951,4 +976,9 @@ class Project:
 
     def joined(self, errors: Diagnostics) -> Joined:
         reading = Reading(errors, self.libraries.serves, self.executable, self.libraries)
-        return join(parse(self.text), self.text, self.origin, reading)
+        before = errors.mark()
+        try:
+            return join(parse(self.text), self.text, self.origin, reading)
+        except Unfollowed:
+            errors.undo(before)
+            return join(parse(self.text), self.text, self.origin, replace(reading, follows=False))

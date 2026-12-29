@@ -426,10 +426,22 @@ def hidden_builtin(i: Imported) -> Fix:
     return help_only(f"write {whole}, as other code of the file reads the builtin `{i.local}`")
 
 
+def file_of(node: ast.AST) -> int:
+    return vars(node).get("file", -1)
+
+
+def taken_by_file(tree: ast.Module) -> dict[int, set[str]]:
+    bodies: dict[int, list[ast.stmt]] = defaultdict(list)
+    for node in tree.body:
+        bodies[file_of(node)].append(node)
+    files = {file: ast.Module(body, []) for file, body in bodies.items()}
+    return {file: defined_names(part) | names_inside(part) for file, part in files.items()}
+
+
 @dataclass(frozen=True)
 class Surroundings:
     known: set[str]
-    taken: set[str]
+    taken: dict[int, set[str]]
     elsewhere: set[str]
     imports: set[Meaning]
     tried: set[ast.AST]
@@ -439,13 +451,14 @@ class Surroundings:
         if not i.absolute or i.module in self.known:
             return True
         root = i.module.partition(".")[0]
-        above = self.folders.get(vars(i.statement).get("file", -1), [])
+        above = self.folders.get(file_of(i.statement), [])
         return any((folder / f"{root}.py").is_file() or (folder / root).is_dir() for folder in above)
 
     def frees(self, i: Imported) -> bool:
         plain = i.name != "*" and self.is_known(i)
         others = {made for made in self.imports if made[0] == i.local} - {meaning_of(i)}
-        return plain and i.local not in self.taken | self.elsewhere and not others
+        taken = self.taken.get(file_of(i.statement), set())
+        return plain and i.local not in taken | self.elsewhere and not others
 
     def moved(self, node: ast.Import | ast.ImportFrom, body: list[ast.stmt]) -> Fix:
         found, message = imported_by(node), "move it to the top of the file"
@@ -472,7 +485,7 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
     folders = {file: [*Path(top.path).resolve().parents][:3] for file, top in errors.tops.items() if top.path}
     around = Surroundings(
         provided_modules(libraries),
-        defined_names(tree) | names_inside(tree),
+        taken_by_file(tree),
         builtins_read(nodes),
         imports,
         tried,
