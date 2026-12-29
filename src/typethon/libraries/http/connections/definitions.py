@@ -439,7 +439,7 @@ class HTTPConnection:
     def __init__(
         self, host: str, port: int | None = None, timeout: int | float | None = OMITTED, *, blocksize: int = 8192
     ) -> None:
-        name, number = host_and_port(host, port, HTTP_PORT)
+        name, number = host_and_port(host, port, self.default_port)
         check_place(name)
         self.host: str = name
         self.port: int = number
@@ -528,7 +528,7 @@ class HTTPSConnection(HTTPConnection):
         context: SSLContext | None = None,
         blocksize: int = 8192,
     ) -> None:
-        name, number = host_and_port(host, port, HTTPS_PORT)
+        name, number = host_and_port(host, port, self.default_port)
         super().__init__(name, number, timeout, blocksize=blocksize)
         self.ttw__context: SSLContext = kept_context(context)
 
