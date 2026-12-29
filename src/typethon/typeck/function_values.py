@@ -156,8 +156,13 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
     return func
 
 
+def takes(func: Func, given: FnT) -> bool:
+    return tuple(p.type for p in func.params if not p.captured) == given.params
+
+
 def lambda_return(cx: FnCtxt, e: FunctionValue, given: FnT) -> Type:
-    func = lambda_function(cx, e, given)
+    known = cx.funcs.get(e.func) if e.func in cx.checked else None
+    func = known if known is not None and takes(known, given) else lambda_function(cx, e, given)
     check_lambda(cx, func)
     if func.returned == INFERRED:
         raise CompileError()
