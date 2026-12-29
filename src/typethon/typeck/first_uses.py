@@ -236,6 +236,14 @@ def known_key(cx: FnCtxt, name: str) -> None:
         require_key(cx, e, t)
 
 
+def learn_captured(cx: FnCtxt) -> None:
+    name = cx.current().name
+    for param, kind in cx.sought.get(name, {}).items():
+        t = look_ahead(cx, param, kind)
+        if t is not None:
+            cx.filled_inside[name, param] = t
+
+
 def report_early(cx: FnCtxt) -> None:
     for name in list(cx.early):
         known_key(cx, name)

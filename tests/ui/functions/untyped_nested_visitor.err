@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `items` needs a type annotation
+ --> untyped_nested_visitor.py:4:10
+  |
+4 | def walk(items):
+  |          ^^^^^
+  = help: write the type its calls pass: `: Any` (safe fix)
+
+error[missing-annotation]: parameter `items` needs a type annotation
+  --> untyped_nested_visitor.py:17:12
+   |
+17 | def unused(items):
+   |            ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> untyped_nested_visitor.py:28:1
+   |
+28 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+3 errors

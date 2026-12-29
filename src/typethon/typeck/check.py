@@ -42,7 +42,7 @@ from typethon.typeck.collect import (
 )
 from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
 from typethon.typeck.expressions import coerce, condition, expr
-from typethon.typeck.first_uses import learn_outside, report_early
+from typethon.typeck.first_uses import learn_captured, learn_outside, report_early
 from typethon.typeck.generics import iterable_uses
 from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
 from typethon.typeck.instances import (
@@ -502,6 +502,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     close_end(cx, func)
     block(cx, func.node.body)
     report_early(cx)
+    learn_captured(cx)
     learn_outside(cx)
     learn_late(cx)
     report_loose(cx, func)

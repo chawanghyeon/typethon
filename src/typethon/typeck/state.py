@@ -199,6 +199,8 @@ class FnCtxt:
     failed: set[ast.stmt | None] = field(default_factory=set)
     partial: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
     early: dict[str, ast.Name] = field(default_factory=dict)
+    sought: dict[str, dict[str, type]] = field(default_factory=dict)
+    filled_inside: dict[tuple[str, str], Type] = field(default_factory=dict)
     unbound: dict[ast.Call, tuple[str, dict[str, Type]]] = field(default_factory=dict)
     displays: dict[str, ast.Dict] = field(default_factory=dict)
     nones: dict[str, ast.expr] = field(default_factory=dict)

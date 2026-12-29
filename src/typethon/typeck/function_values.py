@@ -21,6 +21,7 @@ from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.program import Func, FunctionValue, NestedDef, Param, ParamKind
 from typethon.middle.types import (
     INFERRED,
+    LOST,
     NONE,
     BoxFnT,
     ClosureT,
@@ -46,6 +47,7 @@ from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 from typethon.typeck.arguments import typed_arguments
+from typethon.typeck.choices import Again
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.coroutine_values import awaited_body, check_starts_late
 from typethon.typeck.dispatch import callback_fix
@@ -55,6 +57,7 @@ from typethon.typeck.lineage import extending, method_named, of_library, unresol
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
+from typethon.typeck.open_types import PARTIALS
 from typethon.typeck.param_uses import note_taken
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing, require_settled, variable, visible
@@ -104,9 +107,30 @@ def stmt_NestedDef(cx: FnCtxt, s: NestedDef) -> None:
         defined(cx, made.func, made.captures)
 
 
+def filled_within(cx: FnCtxt, name: str, captures: list[ast.expr]) -> None:
+    keys = [cx.bindings.key(n) if isinstance(n, ast.Name) else "" for n in captures]
+    if not any(key in cx.partial and key not in cx.choices.tables for key in keys):
+        return
+    node = cx.lifted[name].node
+    held = tuple(
+        LOST if key in cx.partial else captured_type(cx, n, name) for key, n in zip(keys, captures, strict=True)
+    )
+    params = {key: arg.arg for key, arg in zip(keys, node.args.args, strict=False) if key in cx.partial}
+    cx.sought[name] = {param: PARTIALS[type(cx.partial[key][1])][0] for key, param in params.items()}
+    func = signature(cx, node, None, held)
+    cx.enter.check_aside(cx, func)
+    found = {key: t for key, param in params.items() if (t := cx.filled_inside.get((name, param))) is not None}
+    cx.choices.tables |= found
+    if found:
+        raise Again()
+    if unresolved(func):
+        raise CompileError()
+
+
 def defined(cx: FnCtxt, name: str, captures: list[ast.expr]) -> Func:
     func = cx.funcs.get(name)
     if func is None:
+        filled_within(cx, name, captures)
         captured = tuple(captured_type(cx, n, name) for n in captures)
         func = signature(cx, cx.lifted[name].node, None, captured)
         cx.enter.check_aside(cx, func)
