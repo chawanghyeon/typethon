@@ -40,10 +40,19 @@ from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import is_method
 from typethon.syntax.comprehensions import gathered_first
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.any_lending import read_as_lent
-from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_argument, typed_arguments
+from typethon.typeck.arguments import (
+    arity,
+    no_keywords,
+    read_again,
+    read_argument,
+    require_type,
+    rewritten_call,
+    typed_argument,
+    typed_arguments,
+)
 from typethon.typeck.distinct import distinct_of, read_beside
 from typethon.typeck.iteration import (
     DICT_VIEWS,
@@ -54,6 +63,7 @@ from typethon.typeck.iteration import (
     loopable,
     looped_argument,
 )
+from typethon.typeck.joins import PLAIN, wider_items
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
@@ -112,6 +122,21 @@ def iterator_update(cx: FnCtxt, arg: ast.expr, name: str) -> CompileError:
     return error_at(arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
 
 
+def appended(cx: FnCtxt, e: ast.Call, listed: ast.expr, elem: Type) -> Type:
+    given = cx.arguments.get(e, e.args)
+    arity(e, given, 1, "`append`")
+    alone = is_none(given[0]) and elem in PLAIN
+    got = NONE if alone else read_argument(cx, given, 0, (elem, Mode.OWN))
+    fix = None if got == elem else wider_items(cx, listed, elem, got)
+    if fix is not None:
+        message = f"argument 1 of `append` must be {show(elem)}, got {show(got)}"
+        raise error_at(given[0], Code.INVALID_ARGUMENT_TYPE, message, fix)
+    if alone:
+        got = read_argument(cx, given, 0, (elem, Mode.OWN))
+    require_type(cx, given[0], got, elem, (0, "`append`"))
+    return NONE
+
+
 def list_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: ListT) -> Type:
     receive(cx, f.value, recv, Mode.READ if name in ("index", "count") else Mode.INOUT)
     if name in LIST_SEARCHES:
@@ -119,8 +144,7 @@ def list_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: List
     if name == "extend":
         return poured(cx, e, recv, name)
     if name == "append":
-        typed_arguments(cx, e, [(recv.elem, Mode.OWN)], "`append`")
-        return NONE
+        return appended(cx, e, f.value, recv.elem)
     if name == "insert":
         typed_arguments(cx, e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
         return NONE

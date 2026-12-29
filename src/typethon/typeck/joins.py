@@ -1,13 +1,20 @@
 import ast
+from dataclasses import replace
 
-from typethon.diagnostics.errors import Fix, help_only
+from typethon.diagnostics.errors import Applicability, Fix, help_only
 from typethon.middle.callables import callable_of
+from typethon.middle.contracts import typed_target
 from typethon.middle.types import (
+    BYTES,
+    FLOAT,
+    INT,
     JSONV,
     NONE,
+    STR,
     BoxFnT,
     ClassT,
     DynT,
+    ListT,
     Mode,
     OptT,
     Type,
@@ -17,10 +24,14 @@ from typethon.middle.types import (
     present,
 )
 from typethon.syntax.astutil import stands_for, tree_text
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import impure
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, union_type
 from typethon.typeck.lineage import common_base
 from typethon.typeck.state import FnCtxt
+
+PLAIN = {STR, INT, FLOAT, BYTES}
 
 
 def optional_of(one: Type, other: Type) -> Type | None:
@@ -72,6 +83,22 @@ def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:
     members = [m for t in (body, orelse) for m in members_of(present(t) or t) if m != NONE]
     absent = any(t == NONE or isinstance(t, OptT) for t in (body, orelse))
     return union_type(cx, e, list(dict.fromkeys(members)), absent)
+
+
+def wider_items(cx: FnCtxt, listed: ast.expr, one: Type, other: Type) -> Fix | None:
+    parts = {part for t in (one, other) for part in members_of(present(t) or t)} - {NONE}
+    if not isinstance(listed, ast.Name) or not parts <= PLAIN or {INT, FLOAT} <= parts:
+        return None
+    name = cx.bindings.key(listed)
+    given = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign) and stores(cx, n, name)]
+    if len(given) != 1 or not empty_table(given[0].value):
+        return None
+    found = typed_target(cx.errors, given[0].targets[0], ListT(either_type(cx, listed, one, other)))
+    return replace(found, applicability=Applicability.UNSAFE)
+
+
+def stores(cx: FnCtxt, s: ast.Assign, name: str) -> bool:
+    return any(isinstance(t, ast.Name) and cx.bindings.key(t) == name for t in s.targets)
 
 
 def branches_joined(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type | None:

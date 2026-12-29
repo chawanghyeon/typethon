@@ -1,0 +1,21 @@
+error[invalid-argument-type]: argument 1 of `append` must be str, got int
+ --> list_of_two_kinds.py:7:17
+  |
+7 |     args.append(limit)
+  |                 ^^^^^
+  = help: write the type of what it holds: `: list[int | str]` (unsafe fix)
+
+error[invalid-return-type]: `query` must return tuple[str, list[int | str]], got tuple[str, list[str]]
+ --> list_of_two_kinds.py:8:5
+  |
+8 |     return sql + " LIMIT ?", args
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `append` must be str, got None
+  --> list_of_two_kinds.py:16:21
+   |
+16 |         held.append(None)
+   |                     ^^^^
+   = help: write the type of what it holds: `: list[str | None]` (unsafe fix)
+
+3 errors
