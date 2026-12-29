@@ -197,6 +197,9 @@ def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     found = None
     with suppress(CompileError):
         found = items_held(uses, place, kind)
+    if found is None and kind is ListT:
+        inner = held(uses, with_names(uses, entry_of(place)), None)
+        found = None if inner is None else ListT(inner)
     if found is None and kind in (DictT, None):
         entry = entry_of(place)
         key = key_of(uses, entry)
@@ -239,6 +242,31 @@ def report_early(cx: FnCtxt) -> None:
     for n in own_nodes(cx.current().node) if cx.unbound else ():
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and n.value in cx.unbound:
             learn_object(cx, n.targets[0], n.value)
+    for n in own_nodes(cx.current().node) if cx.poisoned else ():
+        if isinstance(n, ast.Assign) and holds_empties(n.value):
+            learn_display(cx, n.targets[0], n.value)
+
+
+def holds_empties(value: ast.expr) -> bool:
+    if isinstance(value, ast.List):
+        held = value.elts
+    elif isinstance(value, ast.Dict):
+        held = value.values
+    else:
+        held = (
+            [value.elt] if isinstance(value, ast.ListComp) else [value.value] if isinstance(value, ast.DictComp) else []
+        )
+    return bool(held) and all(map(empty_table, held)) and len(set(map(type, held))) == 1
+
+
+def learn_display(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    name = cx.bindings.key(target) if isinstance(target, ast.Name) else ""
+    if name not in cx.poisoned or name in cx.choices.tables:
+        return
+    t = look_ahead(cx, name, ListT if isinstance(value, ast.List | ast.ListComp) else DictT)
+    if t is not None:
+        cx.choices.tables[name] = t
+        raise Again()
 
 
 def ahead(cx: FnCtxt, place: Place, literal: ast.expr | None) -> Type | None:
