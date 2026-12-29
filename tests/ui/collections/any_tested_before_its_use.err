@@ -1,0 +1,8 @@
+error[unsupported-operator]: unsupported operand types Any and int
+ --> any_tested_before_its_use.py:7:52
+  |
+7 |     text = stamp if isinstance(stamp, str) else f"{stamp / 1000:.1f}"
+  |                                                    ^^^^^^^^^^^^
+  = help: read it as `float(stamp)`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+1 error

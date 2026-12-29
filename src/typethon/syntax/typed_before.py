@@ -5,8 +5,8 @@ import re
 from typethon.diagnostics.private_names import read_at, written_tree
 from typethon.syntax.astutil import source_text, tree_text
 from typethon.syntax.call_effects import Effects
-from typethon.syntax.calls import empty_table, method_call
-from typethon.syntax.expressions import is_none, same_expression
+from typethon.syntax.calls import calls_builtin, empty_table, method_call
+from typethon.syntax.expressions import is_none, named, same_expression
 from typethon.syntax.names import untaken
 from typethon.syntax.rebinding import (
     Step,
@@ -106,6 +106,11 @@ def tested_for_none(function: ast.AST, name: str) -> bool:
     return any(isinstance(n.left, ast.Name) and n.left.id == name for n in tests)
 
 
+def tested_for_kind(function: ast.AST, name: str) -> bool:
+    tests = [n for n in walk(function) if isinstance(n, ast.expr) and calls_builtin(n, "isinstance")]
+    return any(isinstance(n, ast.Call) and n.args and named(n.args[0], (name,)) for n in tests)
+
+
 def as_written(tree: ast.Module, e: ast.expr) -> ast.expr:
     found = (n for n in outside_texts(tree) if type(n) is type(e) and isinstance(n, ast.expr) and start(n) == start(e))
     return next((n for n in found if end(n) == end(e) and tree_text(n) == source_text(e)), e)
@@ -119,7 +124,7 @@ def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str
         return None
     function = path[0].parent
     target = assigned_once(function, e.id) if isinstance(e, ast.Name) else None
-    if target is not None:
+    if target is not None and not tested_for_kind(function, target.id):
         maybe = " | None" if tested_for_none(function, target.id) and "None" not in written else ""
         return target.id, [(*end(target), f": {written}{maybe}")]
     if changed_first(tree, e):
