@@ -1,0 +1,15 @@
+error[unbound-variable]: field `self.shown` is first assigned after this statement, which uses the whole object
+ --> method_of_init_called_again.py:4:9
+  |
+4 |         self.shown = self.load(extra)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make `load` a `@staticmethod` that takes `names` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> method_of_init_called_again.py:14:1
+   |
+14 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+2 errors

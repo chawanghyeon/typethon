@@ -128,6 +128,20 @@ def direct_calls(site: Site) -> dict[str, list[ast.Call]] | None:
     return calls
 
 
+def own_calls(site: Site, name: str, found: Reads) -> list[tuple[str, ast.Call]] | None:
+    held: list[tuple[str, ast.Call]] = []
+    for method in [m for n, m in site.methods.items() if n not in found and m.args.args and not shares_class(m)]:
+        receiver, outside = method.args.args[0].arg, {n for s in method.body for n in outside_texts(s)}
+        own = {*mentions(method, receiver)}
+        held += [(receiver, n) for n in outside if isinstance(n, ast.Call) and calls_method(n, name, own)]
+    asked = [n for n in walk(site.tree) if isinstance(n, ast.Attribute) and n.attr == name]
+    return held if len(held) == len(asked) else None
+
+
+def calls_method(call: ast.Call, name: str, receivers: set[ast.Name]) -> bool:
+    return isinstance(call.func, ast.Attribute) and call.func.attr == name and call.func.value in receivers
+
+
 def fields_taken(site: Site, name: str, found: Reads) -> list[str] | None:
     given = {*site.methods, *constants_of(site.cls)}
     taken = list(dict.fromkeys(n.attr for n in found[name] if n.attr not in given))
@@ -135,8 +149,8 @@ def fields_taken(site: Site, name: str, found: Reads) -> list[str] | None:
     if not taken or others:
         return None if others else taken
     used = {n.id for n in names_within(site.methods[name])} | bound_names(site.methods[name])
-    asked = [n for n in walk(site.tree) if isinstance(n, ast.Attribute) and n.attr == name]
-    return taken if site.ready.issuperset(taken) and not used & {*taken} and len(asked) == 1 else None
+    ready = site.ready.issuperset(taken) and not used & {*taken}
+    return taken if ready and own_calls(site, name, found) is not None else None
 
 
 def edit_at(node: ast.expr | ast.stmt, text: str) -> Edit:
@@ -203,7 +217,7 @@ def method_edits(
     return [marked, receiver_edit(lines, method, taken), *turned]
 
 
-def one_method(site: Site, lines: list[str], name: str, call: ast.Call) -> tuple[str, list[Edit]] | None:
+def one_method(site: Site, lines: list[str], name: str) -> tuple[str, list[Edit]] | None:
     found = freed(site, name)
     taken = None if found is None else fields_taken(site, name, found)
     if found is None or taken is None:
@@ -212,11 +226,11 @@ def one_method(site: Site, lines: list[str], name: str, call: ast.Call) -> tuple
     if None in own:
         return None
     edits = [e for each in own for e in each or ()]
-    if taken:
-        given_first = argument_edit(lines, call, taken, site.receiver)
-        if given_first is None:
-            return None
-        edits.append(given_first)
+    calls = own_calls(site, name, found) or [] if taken else []
+    given_first = [argument_edit(lines, call, taken, receiver) for receiver, call in calls]
+    if None in given_first:
+        return None
+    edits += [e for e in given_first if e is not None]
     given = " that takes " + ", ".join(f"`{field}`" for field in taken) if taken else ""
     return f"make `{name}` a `{MARK}`{given}", edits
 
@@ -227,7 +241,7 @@ def without_receiver(source: str, place: Position, file: int | None) -> Fix | No
     if site is None or not calls:
         return None
     lines = source_lines(source)
-    made = [one_method(site, lines, name, held[0]) for name, held in calls.items()]
+    made = [one_method(site, lines, name) for name in calls]
     known = [part for part in made if part is not None]
     if len(known) < len(made):
         return None

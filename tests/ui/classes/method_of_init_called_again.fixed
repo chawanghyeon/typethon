@@ -1,0 +1,24 @@
+from typethon import inout, own
+from typing import Self
+class Store:
+    def __init__(self, names: own[list[str]], extra: str) -> None:
+        self.names: list[str] = names
+        self.shown: list[str] = self.load(self.names, extra)
+
+    @staticmethod
+    def load(names: list[str], extra: str) -> list[str]:
+        return [f"{name}!" for name in names] + [extra]
+
+    def refresh(self: inout[Self]) -> None:
+        self.shown = self.load(self.names, "again")
+        print(self.shown)
+
+
+def main() -> None:
+    store = Store(["a", "b"], "first")
+    print(store.shown)
+    store.refresh()
+
+
+if __name__ == "__main__":
+    main()
