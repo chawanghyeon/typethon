@@ -5,7 +5,18 @@ from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.values import drop, zero
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import NONE, TASK_ERROR, TASK_RESULT, CoroT, ListT, TupleT, Type, immutable, is_copy
+from typethon.middle.types import (
+    ALWAYS_NONE,
+    NONE,
+    TASK_ERROR,
+    TASK_RESULT,
+    CoroT,
+    ListT,
+    TupleT,
+    Type,
+    immutable,
+    is_copy,
+)
 from typethon.mir.body import Await, Body
 
 DONE = -1
@@ -203,9 +214,14 @@ def taken_join(dest: str, joined: str, result: Type, unwind: int | None) -> list
     return [f"if (!tt_job_claim({job})) {{ goto bb{unwind}; }}", f"{dest} = {result_of(job, result)};"]
 
 
+def taken_result(job: str, t: Type) -> str:
+    held = ALWAYS_NONE if t == NONE else t
+    return f"{ctype(held)} v = {zero(held) if t == NONE else result_of(job, t)};"
+
+
 def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...]) -> list[str]:
     jobs = [f"{gathered}.jobs[{i}]" for i in range(len(parts))]
-    steps = [f"{claimed(job, t)} {{ {ctype(t)} v = {result_of(job, t)};" for job, t in zip(jobs, parts, strict=True)]
+    steps = [f"{claimed(job, t)} {{ {taken_result(job, t)}" for job, t in zip(jobs, parts, strict=True)]
     if isinstance(target, ListT):
         fill = [f"{s} {dest}.data[{i}] = v; }}" for i, s in enumerate(steps)]
         return [f"{dest} = tt_new_{mangle(target)}({len(parts)});", *fill, f"{dest}.len = {len(parts)};"]

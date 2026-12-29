@@ -1126,7 +1126,8 @@ destination, and a field without a default that is not required is `T | None`.
 
 ### asyncio
 
-- `gather` gives a `list[T]`, or a tuple to unpack when the results have different types.
+- `gather` gives a `list[T]`, or a tuple to unpack when the results have different types; a coroutine without a result gives
+  `None` in it.
 - A `Queue` names its item type: `q: asyncio.Queue[int] = asyncio.Queue()`. An item is not `None`.
 - `asyncio.run(f(...))` may stand in any function, and gives what `f` returns.
 - `await process.communicate()` gives two `bytes`. Output that was not captured is `b""`, not `None`, as with `subprocess`.

@@ -302,6 +302,7 @@ Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT] | type[BoxFnT] | type[
 INT = Prim("int")
 FLOAT = Prim("float")
 BOOL = Prim("bool")
+ALWAYS_NONE = OptT(BOOL)
 STR = Prim("str")
 BYTES = Prim("bytes")
 NONE = Prim("None")

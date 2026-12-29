@@ -9,6 +9,7 @@ from typethon.middle.contracts import contract_fix
 from typethon.middle.function_names import shown_name
 from typethon.middle.program import DerivedFn, Func, Intrinsic, Param
 from typethon.middle.types import (
+    ALWAYS_NONE,
     BOOL,
     EXCEPTION,
     LOST,
@@ -162,8 +163,8 @@ def awaitable(cx: FnCtxt, operand: ast.expr) -> CoroT | TaskT:
 def gather_type(cx: FnCtxt, e: ast.Await, call: ast.expr, t: CoroT) -> Type:
     if e in cx.discarded:
         return NONE
-    if e in cx.unpackable and NONE not in t.parts:
-        return TupleT(t.parts)
+    if e in cx.unpackable:
+        return TupleT(tuple(ALWAYS_NONE if part == NONE else part for part in t.parts))
     if len(set(t.parts)) == 1 and t.parts[0] != NONE:
         return ListT(t.parts[0])
     if set(t.parts) == {NONE}:
