@@ -1,8 +1,9 @@
 import ast
+import sys
 
 from typethon.middle.types import BYTES, INT, STR, Mode, OptT, Type
 from typethon.syntax.astutil import placed, put_for
-from typethon.syntax.expressions import is_none, leaves
+from typethon.syntax.expressions import int_literal, is_none, leaves
 from typethon.syntax.new_nodes import is_present
 from typethon.typeck.arguments import read_argument, require_type
 from typethon.typeck.places import held_read, reads_of
@@ -24,6 +25,19 @@ def with_default(a: ast.expr, default: Default) -> ast.expr:
     if not isinstance(a, ast.IfExp):
         return a
     return placed(ast.IfExp(a.test, with_default(a.body, default), with_default(a.orelse, default)), a)
+
+
+def filled_bounds(cx: FnCtxt, part: ast.Slice) -> None:
+    step = None if part.step is None else int_literal(part.step)
+    if part.step is not None and (step is None or step <= 0):
+        return
+    for name, default in (("lower", 0), ("upper", sys.maxsize)):
+        bound = getattr(part, name)
+        none = bound is not None and any(map(is_none, leaves(bound)))
+        if none or (bound is not None and cx.enter.expr(cx, bound, INT, Mode.READ) == OptT(INT)):
+            given = [bound]
+            read_or_default(cx, given, 0, default, "a slice")
+            setattr(part, name, given[0])
 
 
 def read_or_default(cx: FnCtxt, given: list[ast.expr], i: int, default: Default, what: str) -> None:

@@ -65,6 +65,7 @@ from typethon.typeck.exception_values import names_owner
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.mixed_displays import stored_as_any
 from typethon.typeck.narrowing import is_opened, kill_paths, path_key
+from typethon.typeck.none_arguments import filled_bounds
 from typethon.typeck.open_steps import tell_choices
 from typethon.typeck.open_types import (
     awaiting,
@@ -414,6 +415,8 @@ def slice_target(cx: FnCtxt, target: ast.Subscript) -> ListT:
     t = changed_owner(cx, target)
     if not isinstance(t, ListT):
         raise error_at(target, Code.INVALID_INDEX, f"only a list changes through a slice, got {show(t)}")
+    if isinstance(target.slice, ast.Slice):
+        filled_bounds(cx, target.slice)
     slice_bounds(cx, target.slice, "list")
     cx.types[target] = t
     return t

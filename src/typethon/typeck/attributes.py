@@ -43,6 +43,7 @@ from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, s
 from typethon.typeck.method_values import function_from
 from typethon.typeck.narrowing import require_known_path
 from typethon.typeck.native_calls import module_value
+from typethon.typeck.none_arguments import filled_bounds
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.open_fields import learn_expected
 from typethon.typeck.open_objects import is_open
@@ -268,6 +269,8 @@ def enum_attribute(cx: FnCtxt, e: ast.Attribute, base: EnumT) -> Type:
 
 
 def index_bounds(cx: FnCtxt, e: ast.Subscript, kind: str) -> None:
+    if isinstance(e.slice, ast.Slice):
+        filled_bounds(cx, e.slice)
     slice_bounds(cx, e.slice, kind)
     cx.fresh_subscripts.add(e)
 
