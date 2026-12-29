@@ -910,7 +910,8 @@ if __name__ == "__main__":
 - `x in xs` of `float`s is refused.
 - `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes and `+` to read and write one file, written out, or as the only
   values that the function gives a variable: `mode = "a" if more else "w"`. Such modes are all of text or all of bytes. Text is
-  UTF-8 unless `encoding=` names utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii. `newline=` is `None`,
+  UTF-8 unless `encoding=` names utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii. `errors=` is `strict`, `ignore`, `replace`
+  or `backslashreplace`, and for `s.encode` also `xmlcharrefreplace`. `newline=` is `None`,
   `""` or `"\n"`, or an `if` expression of two of them. After a part of a text file longer than 8 KiB was read, a write
   needs a `seek` first: `f.seek(f.tell())`. A file has `closed` and `name`, and no `mode`, `encoding` or `buffering=`.
   After a part was read, `tell` raises `OSError` for a file that is utf-16 without `-le` or `-be`, holds `\r`

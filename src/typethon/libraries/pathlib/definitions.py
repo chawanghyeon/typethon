@@ -209,6 +209,8 @@ def decoded(raw: bytes, errors: str | None) -> str:
         return raw.decode(errors="ignore")
     if errors == "replace":
         return raw.decode(errors="replace")
+    if errors == "backslashreplace":
+        return raw.decode(errors="backslashreplace")
     try:
         return raw.decode()
     except UnicodeDecodeError:

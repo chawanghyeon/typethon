@@ -19,7 +19,7 @@ enum {
     TT_UTF16_BE_CODEC,
     TT_CP1252_CODEC
 };
-enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS, TT_XML_ERRORS };
+enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS, TT_XML_ERRORS, TT_BACKSLASH_ERRORS };
 
 static tt_bytes tt_bytes_new(const char *p, int64_t n) { return tt_str_known(p, n, n); }
 static unsigned char tt_byte_at(const tt_bytes *s, int64_t i) { return (unsigned char)s->ptr[i]; }
@@ -409,6 +409,15 @@ static bool tt_codec_error_of(const tt_exception *e, tt_codec_error *found) {
     return true;
 }
 
+static void tt_decode_shown(tt_text *out, tt_bytes *s, int64_t from, int64_t to, int64_t errors) {
+    if (errors == TT_REPLACE_ERRORS) tt_text_put(out, "\xEF\xBF\xBD", 3);
+    for (int64_t i = from; i < to && errors == TT_BACKSLASH_ERRORS; i++) {
+        char shown[8];
+        snprintf(shown, sizeof shown, "\\x%02x", (unsigned)tt_byte_at(s, i));
+        tt_text_put(out, shown, 4);
+    }
+}
+
 static bool tt_decode_into(tt_text *out, tt_bytes *s, int64_t codec, int64_t errors, int line) {
     int64_t i = 0, end = 0;
     const char *why = "";
@@ -418,8 +427,8 @@ static bool tt_decode_into(tt_text *out, tt_bytes *s, int64_t codec, int64_t err
         } else if (errors == TT_STRICT_ERRORS) {
             tt_decode_error(s, codec, i, end, why, line);
             return false;
-        } else if (errors == TT_REPLACE_ERRORS) {
-            tt_text_put(out, "\xEF\xBF\xBD", 3);
+        } else {
+            tt_decode_shown(out, s, i, end, errors);
         }
         i = end;
     }
@@ -468,6 +477,10 @@ static void tt_encode_put(tt_text *out, tt_str *s, int64_t from, int64_t to, int
         char shown[16] = "?";
         uint32_t c = tt_char_at(s, b, &w);
         if (errors == TT_XML_ERRORS) snprintf(shown, sizeof shown, "&#%u;", (unsigned)c);
+        if (errors == TT_BACKSLASH_ERRORS) {
+            const char *form = c < 0x100 ? "\\x%02x" : c < 0x10000 ? "\\u%04x" : "\\U%08x";
+            snprintf(shown, sizeof shown, form, (unsigned)c);
+        }
         tt_text_put(out, shown, strlen(shown));
     }
 }

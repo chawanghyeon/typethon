@@ -23,7 +23,7 @@ from typethon.typeck.typed_reads import typed_first
 CODEC_ARGUMENTS = ("encoding", "errors")
 CODECS = {name: number for number, name in enumerate(CODEC_ORDER)}
 WIDE = CODECS["utf-8-sig"]
-HANDLERS = {"strict": 0, "ignore": 1, "replace": 2}
+HANDLERS = {"strict": 0, "ignore": 1, "replace": 2, "backslashreplace": 4}
 ENCODING_HANDLERS = {**HANDLERS, "xmlcharrefreplace": 3, "surrogateescape": 0, "surrogatepass": 0}
 CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
 CODED = {"encode": Intrinsic.ENCODE_CODED, "decode": Intrinsic.DECODE_CODED}

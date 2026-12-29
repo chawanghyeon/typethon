@@ -85,7 +85,8 @@ static tt_str tt_coded_decode(tt_bytes *s, int64_t named, int64_t errors, int li
             tt_decode_error(s, codec, at, end, why, line);
             return tt_no_str();
         }
-        if (fits || errors == TT_REPLACE_ERRORS) tt_put_code_point(&out, fits ? c : 0xFFFD);
+        if (fits) tt_put_code_point(&out, c);
+        else tt_decode_shown(&out, s, at, end, errors);
     }
     return tt_text_str(&out);
 }

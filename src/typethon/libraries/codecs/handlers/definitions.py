@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Final, NoReturn
 
-LACKING: Final = ("backslashreplace", "surrogateescape", "surrogatepass", "xmlcharrefreplace", "namereplace")
+LACKING: Final = ("surrogateescape", "surrogatepass", "xmlcharrefreplace", "namereplace")
 
 
 def handler_missing(errors: str, does: str) -> NoReturn:
@@ -12,7 +12,7 @@ def handler_missing(errors: str, does: str) -> NoReturn:
 
 
 def decoder_missing(errors: str) -> NoReturn:
-    handler_missing(errors, "decodes with strict, ignore or replace")
+    handler_missing(errors, "decodes with strict, ignore, replace or backslashreplace")
 
 
 def decoded_by(data: bytes, encoding: str, errors: str) -> str:
@@ -22,6 +22,8 @@ def decoded_by(data: bytes, encoding: str, errors: str) -> str:
         return data.decode(encoding, errors="ignore")
     if errors == "replace":
         return data.decode(encoding, errors="replace")
+    if errors == "backslashreplace":
+        return data.decode(encoding, errors="backslashreplace")
     try:
         return data.decode(encoding)
     except UnicodeDecodeError:
@@ -36,10 +38,12 @@ def encoded_by(text: str, encoding: str, errors: str) -> bytes:
         return text.encode(encoding, errors="ignore")
     if errors == "replace":
         return text.encode(encoding, errors="replace")
+    if errors == "backslashreplace":
+        return text.encode(encoding, errors="backslashreplace")
     if errors == "xmlcharrefreplace":
         return text.encode(encoding, errors="xmlcharrefreplace")
     try:
         return text.encode(encoding)
     except UnicodeEncodeError:
         pass
-    handler_missing(errors, "encodes with strict, ignore, replace or xmlcharrefreplace")
+    handler_missing(errors, "encodes with strict, ignore, replace, backslashreplace or xmlcharrefreplace")
