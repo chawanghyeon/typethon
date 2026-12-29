@@ -173,3 +173,8 @@ static void tt_httpd_close(int fd, int line) {
     (void)line;
     close(fd);
 }
+
+static void tt_httpd_report(tt_exception *e, int line) {
+    (void)line;
+    tt_trace_print(e);
+}

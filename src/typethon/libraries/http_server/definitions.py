@@ -531,7 +531,8 @@ class HTTPServer:
             line = "-" * 40
             peer = call.getpeername()
             ttw__native_fs_warn(f"{line}\nException occurred during processing of request from {peer}")
-            ttw__native_fs_warn(f"{type(e).__name__}: {e}\n{line}")
+            ttw__native_httpd_report(e)
+            ttw__native_fs_warn(line)
         finally:
             ttw__native_httpd_hang_up(number)
 

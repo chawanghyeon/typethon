@@ -71,6 +71,15 @@ FILES = [
 ]
 
 
+RAISED = "Traceback"
+
+
+def tracebacks(log: str) -> list[tuple[str, str]]:
+    calls = [part.splitlines() for part in log.split(RAISED)[1:]]
+    own = [[line.partition("http_servers")[2] for line in lines if "http_servers" in line] for lines in calls]
+    return [(places[-1], lines[lines.index("-" * 40) - 1]) for places, lines in zip(own, calls, strict=True)]
+
+
 def site(folder: Path) -> Path:
     write_files(folder, SITE)
     for name in SITE:
@@ -90,14 +99,16 @@ def answer(port: int, request: bytes) -> bytes:
 @pytest.mark.parametrize(("name", "requests"), [("api", API), ("files", FILES)])
 def test_a_server_answers_as_in_cpython(tmp_path: Path, name: str, requests: list[bytes]) -> None:
     program, folder = SERVERS / f"{name}.py", site(tmp_path / "site")
-    found = []
+    found, raised = [], []
     for i, command in enumerate(([str(build_native(program, tmp_path))], [sys.executable, str(program)])):
         port = free_port()
         server = start([*command, str(port), str(folder)], port, tmp_path / f"{i}.log")
         answers = [answer(port, request) for request in requests]
         code, log = server.stop()
-        assert not any(failure in log for failure in FAILURES), log
+        assert not any(failure in log for failure in FAILURES if failure != RAISED), log
+        raised.append(tracebacks(log))
         found.append((answers, code, [line for line in log.splitlines() if line.startswith(">")]))
+    assert raised[0] == raised[1]
     for request, got, wanted in zip(requests, found[0][0], found[1][0], strict=True):
         assert got == wanted, request[:200]
     assert found[0][1:] == found[1][1:]

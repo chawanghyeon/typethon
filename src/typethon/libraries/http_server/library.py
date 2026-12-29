@@ -11,7 +11,7 @@ from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
 from typethon.middle.library import Header, Library, Phase, Refusal, Stage, internal_name
 from typethon.middle.limits import AS_INT, AS_SYSTEM, Waits, port_of
 from typethon.middle.natives import Signatures, native_table
-from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules
+from typethon.middle.types import BOOL, BYTES, COPY_RAISES, EXCEPTION, FLOAT, INT, NONE, STR, ClassRules
 from typethon.syntax.walk import walk
 
 HEADER = "server/blocking.h"
@@ -27,6 +27,7 @@ SIGNATURES: Signatures = {
     "httpd_write": ((INT, BYTES), Waits(NONE)),
     "httpd_hang_up": ((INT,), NONE),
     "httpd_close": ((AS_INT,), NONE),
+    "httpd_report": ((EXCEPTION,), NONE),
 }
 HANDLES = (CONNECTION, "SocketReader", "SocketWriter", "HTTPServer")
 LISTING = inspect.getsource(http.server.SimpleHTTPRequestHandler.list_directory)
