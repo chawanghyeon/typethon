@@ -44,6 +44,7 @@ from typethon.syntax.expressions import (
     access_path,
     all_leaves,
     dotted_name,
+    is_none,
     is_place,
     leaves,
     named,
@@ -496,7 +497,7 @@ def infer_Tuple(cx: FnCtxt, e: ast.Tuple, expected: Type | None, use: Mode) -> T
     if not e.elts:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the type of `()` is not known here", help_only(EMPTY_TUPLE))
     known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
-    hints = known or [None] * len(e.elts)
+    hints = known or [with_nones(cx, e.elts)] * len(e.elts)
     return TupleT(tuple(item_value(cx, el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
 
@@ -536,7 +537,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
     if None in e.keys:
         return spread_entries(cx, e, expected if isinstance(expected, DictT) else None)
     key_t = expected.key if isinstance(expected, DictT) else of_differing_lengths(cx, e.keys)
-    value_t = expected.value if isinstance(expected, DictT) else None
+    value_t = expected.value if isinstance(expected, DictT) else with_nones(cx, e.values)
     for k, v in zip(e.keys, e.values, strict=True):
         assert k is not None
         key_t = literal_part(cx, k, key_t, "keys")
@@ -600,6 +601,22 @@ def of_differing_lengths(cx: FnCtxt, items: Sequence[ast.expr | None]) -> Type |
     return VarTupleT(types.pop()) if len(types) == 1 else None
 
 
+def shared_type(cx: FnCtxt, items: Sequence[ast.expr]) -> Type | None:
+    return of_differing_lengths(cx, items) or with_nones(cx, items)
+
+
+def with_nones(cx: FnCtxt, items: Sequence[ast.expr]) -> Type | None:
+    rows = [item.elts for item in items if isinstance(item, ast.Tuple) and not starred(item.elts)]
+    if len(rows) != len(items) or len({len(row) for row in rows}) != 1:
+        return None
+    columns = [[part for part in column if not is_none(part)] for column in zip(*rows, strict=True)]
+    if not all(columns) or all(len(column) == len(rows) for column in columns):
+        return None
+    held = [item_value(cx, column[0], None) for column in columns]
+    lacks = [len(column) < len(rows) and not isinstance(t, OptT) for column, t in zip(columns, held, strict=True)]
+    return TupleT(tuple(OptT(t) if lack else t for t, lack in zip(held, lacks, strict=True)))
+
+
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
     t = item_value(cx, e, expected)
     if expected is not None:
@@ -616,7 +633,7 @@ def one_type(cx: FnCtxt, items: Sequence[ast.expr], e: ast.expr, kinds: tuple[Ty
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
-    elem = expected.elem if isinstance(expected, SetT) else of_differing_lengths(cx, e.elts)
+    elem = expected.elem if isinstance(expected, SetT) else shared_type(cx, e.elts)
     if starred(e.elts):
         return spread(cx, e, elem, Gather.SET)
     for el in e.elts:
@@ -633,7 +650,7 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
         if not isinstance(expected, ListT):
             raise untyped_empty(cx, e, expected, ("list", "[]", "xs: list[int] = []"))
         return expected
-    elem = expected.elem if isinstance(expected, ListT) else of_differing_lengths(cx, e.elts)
+    elem = expected.elem if isinstance(expected, ListT) else shared_type(cx, e.elts)
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
     start = item_value(cx, e.elts[0], elem)
     first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
