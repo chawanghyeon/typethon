@@ -1,0 +1,8 @@
+error[invalid-constant]: `Row` is exported and cannot default to the module-level value `PRICES['base']`, which Python callers cannot pass
+  --> module_made_field_default.py:10:22
+   |
+10 |     price: Decimal = PRICES["base"]
+   |                      ^^^^^^^^^^^^^^
+   = help: list in `__all__` only what Python calls, without `Row`
+
+1 error

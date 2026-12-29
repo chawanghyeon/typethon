@@ -2,7 +2,7 @@ import ast
 import importlib
 import inspect
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -291,11 +291,27 @@ class PlainValues(Transformer):
         return node.args[0] if called_name(node) in self.new_types else node
 
 
+KEPT = "kept_type"
+
+
 def plain_value(e: ast.expr, types: Iterable[Type]) -> ast.expr:
     return PlainValues(types).visit(copied(e))
 
 
+def note_kept_defaults(prog: Program, values: Mapping[str, Type]) -> None:
+    given = [p.default for f in prog.funcs.values() for p in f.params]
+    for default in [*given, *(e for cls in prog.classes.values() for e in cls.defaults.values())]:
+        if isinstance(default, ast.Name) and default.id in values:
+            vars(default)[KEPT] = values[default.id]
+
+
+def kept_default(e: ast.expr) -> Type | None:
+    return vars(e).get(KEPT)
+
+
 def given_default(p: Param) -> ast.expr | None:
+    if p.default is not None and kept_default(p.default) is not None:
+        return p.default
     return p.default and plain_value(p.default, [p.type])
 
 
@@ -318,9 +334,18 @@ def constant_items(t: Type, e: ast.Tuple) -> bool:
     return all(map(constant_default, kinds, e.elts))
 
 
+def holds_kept(t: Type, kept: Type) -> bool:
+    if t == kept:
+        return True
+    return holds_kept(t.inner, kept) if isinstance(t, OptT) else isinstance(t, UnionT) and kept in t.members
+
+
 def constant_default(t: Type, e: ast.expr) -> bool:
     if t == JSONV:
         return json_default(e)
+    kept = kept_default(e)
+    if kept is not None:
+        return immutable(t) and holds_kept(t, kept)
     if not is_none(e) and member_for(written_class(e), t) is None:
         return False
     empty = empty_display(e) or empty_set(e)

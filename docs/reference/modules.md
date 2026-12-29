@@ -190,6 +190,10 @@ name from it, as in `from pkg import VERSION`.
 
 A dataclass whose field or `__init__` default is built for each call, as `field(default_factory=list)`, is rejected from `__all__` and from what an exported function reaches, because the module cannot run it yet.
 
+A parameter may default to a value that the module makes once, as `rate: Decimal = Decimal("0.2")`, `at: time = time(9, 0)`,
+`folder: Path = Path("out")` or a value of the module such as `wait: timedelta = WAIT`. A dataclass field of
+an exported class may too, where the value is one call of its type with literals; `price: Decimal = PRICES["base"]` is refused.
+
 Python builds a pydantic model with its fields as keywords of their own types. It may leave out a field whose default is a number, a text or `None`, unless the model
 checks its values with a limit or a validator, and it cannot set a frozen field or a field of a frozen model, which raises `AttributeError`.
 

@@ -48,7 +48,7 @@ from typethon.codegen.raised_classes import raised_class, raisers
 from typethon.codegen.shelves import BundleShelf, Shelf
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
-from typethon.middle.function_names import INIT, WRITTEN_IN
+from typethon.middle.function_names import INIT, MADE_FROM, WRITTEN_IN
 from typethon.middle.library import Libraries
 from typethon.middle.program import Class, Func, Program, field_params
 from typethon.middle.special import CLASS_ANNOTATED, MANAGES, frozen_field
@@ -207,7 +207,7 @@ def described_at(prog: Program, objects: dict[str, str], at: str, classes: list[
     annotations = Annotations(objects, prog.postponed or unnamed or clashes(prog, own, types))
 
     def valued(e: ast.expr) -> str:
-        return tree_text(plain_value(e, fields))
+        return tree_text(vars(e).get(MADE_FROM) or plain_value(e, fields))
 
     spelling, read = Spelling(valued, annotations.field, "made__"), names_read(types)
     sources = [dataclass_source(prog, t, spelling, []) for t in classes]

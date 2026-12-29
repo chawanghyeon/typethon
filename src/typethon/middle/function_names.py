@@ -12,6 +12,7 @@ WRITTEN_IN = "written_in"
 WRITTEN_AS = "written_as"
 MEANT = "meant"
 WRAPPER = "wrapper"
+MADE_FROM = "made_from"
 
 
 @dataclass(frozen=True)

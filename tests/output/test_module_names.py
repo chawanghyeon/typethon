@@ -150,9 +150,79 @@ print(pickle.loads(pickle.dumps(rows.row(4))), typing.get_type_hints(rows.Row)["
 """
 
 
+MADE_DEFAULTS = """from dataclasses import dataclass
+from datetime import date, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+ZERO = Decimal("0.0")
+WAIT = timedelta(seconds=30)
+
+
+class Rate:
+    def __init__(self, percent: Decimal = Decimal("7.5"), start: time = time(9, 0)) -> None:
+        self.percent: Decimal = percent
+        self.start: time = start
+
+    def of(self, net: Decimal, off: Decimal = ZERO) -> Decimal:
+        return net * self.percent - off
+
+    def shown(self, at: Path = Path("a/b")) -> str:
+        return str(at / self.start.isoformat())
+
+
+@dataclass
+class Row:
+    name: str
+    price: Decimal = Decimal("0.5")
+    wait: timedelta | None = WAIT
+    opens: time = time(hour=9)
+
+
+def taxed(net: Decimal, rate: Decimal = Decimal("0.2")) -> Decimal:
+    return net * (1 + rate)
+
+
+def opens(at: time | None = time(9, 0), day: date = date(2024, 2, 29)) -> str:
+    return f"{at} {day}"
+
+
+def waits(most: timedelta | None = WAIT) -> str:
+    return "no limit" if most is None else str(most)
+
+
+def reset() -> None:
+    global ZERO
+    ZERO = Decimal(9)
+
+
+def label(x: int | Decimal = ZERO, y: Decimal | None = ZERO) -> str:
+    return f"{x} {y}"
+"""
+MADE_DEFAULTS_CALLER = """from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import mod
+
+for _ in range(2):
+    print(mod.taxed(Decimal(10)), mod.taxed(Decimal(10), rate=Decimal(1)), mod.opens(), mod.opens(None))
+    print(mod.opens(day=date(2020, 1, 1)), mod.waits(), mod.waits(None), mod.label(), mod.label(1), mod.label(y=None))
+    r = mod.Rate()
+    print(r.percent, r.start, r.of(Decimal(3)), r.of(Decimal(3), Decimal(1)), r.shown(), r.shown(Path("x")))
+    mod.reset()
+    print(mod.Row("a"), mod.Row("a", wait=None), mod.Row("a") == mod.Row("a", Decimal("0.50")), mod.Row.price)
+"""
+
+
 @pytest.mark.parametrize(
     "module, caller",
-    [(NEW_TYPES, NEW_TYPES_CALLER), (CONSTANTS, CONSTANTS_CALLER), (MIXED_DEFAULTS, MIXED_DEFAULTS_CALLER)],
+    [
+        (NEW_TYPES, NEW_TYPES_CALLER),
+        (CONSTANTS, CONSTANTS_CALLER),
+        (MIXED_DEFAULTS, MIXED_DEFAULTS_CALLER),
+        (MADE_DEFAULTS, MADE_DEFAULTS_CALLER),
+    ],
 )
 def test_defaults_and_class_constants_are_the_values_cpython_has(tmp_path: Path, module: str, caller: str) -> None:
     got, want = both(tmp_path, module, caller)

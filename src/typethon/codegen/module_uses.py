@@ -9,7 +9,7 @@ from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Libraries
 from typethon.middle.program import DerivedFn, Func, Program
 from typethon.middle.special import reached_types
-from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT
+from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT, Type
 from typethon.mir.body import Body, Call, Node, node_operands
 from typethon.mir.held_values import HeldValues, Leaves
 from typethon.mir.lending import places_in
@@ -41,6 +41,10 @@ def leaving(libraries: Libraries, hosted: bool) -> Leaves:
     return leaves
 
 
+def value_types(bodies: list[Body]) -> dict[str, Type]:
+    return {d.name: d.ty for body in bodies if starts(body.name) for d in body.locals if d.name}
+
+
 @dataclass(frozen=True)
 class Apart:
     values: set[str]
@@ -52,7 +56,7 @@ class ModuleUses:
     def __init__(self, prog: Program, bodies: list[Body], libraries: Libraries) -> None:
         self.classes, self.hosted = prog.classes, prog.hosted
         self.visits = Visits(prog, bodies)
-        self.values = {d.name: d.ty for body in bodies if starts(body.name) for d in body.locals if d.name}
+        self.values = value_types(bodies)
         self.summaries = Summaries(prog, bodies) if any(map(starts, prog.funcs)) else None
         changed = set() if self.summaries is None else self.summaries.changed
         self.on_loop = {

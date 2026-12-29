@@ -19,7 +19,7 @@ from typethon.diagnostics.errors import (
 from typethon.lowering.dataclass_init import ordered_fields
 from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import with_none
-from typethon.middle.function_names import field_local, public, shown_name
+from typethon.middle.function_names import MADE_FROM, field_local, public, shown_name
 from typethon.middle.held_classes import boxed_classes, held_classes
 from typethon.middle.program import Func, Param, ParamKind
 from typethon.middle.special import CHANGING, SPECIAL, nearest_dataclass
@@ -47,6 +47,7 @@ from typethon.middle.types import (
     immutable,
     is_copy,
     may_return,
+    members_of,
     present,
     show,
 )
@@ -55,11 +56,12 @@ from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.calls import empty_table, gives_stream
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import dotted_name, is_none, named
+from typethon.syntax.expressions import dotted_name, is_literal, is_none, named
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
-from typethon.syntax.walk import walk
+from typethon.syntax.statements import assigned_value
+from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import abstract_type, callable_type, concrete_fix, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage, unresolved
 from typethon.typeck.open_types import needs_optional
@@ -524,6 +526,16 @@ def kept_from_callers(cx: FnCtxt, owner: str, default: ast.expr) -> ast.expr:
     raise error_at(default, Code.INVALID_CONSTANT, message, advice)
 
 
+def made_of_constants(cx: FnCtxt, default: ast.expr, t: Type) -> bool:
+    made = assigned_value(cx.module.values[default.id]) if isinstance(default, ast.Name) else None
+    if not isinstance(made, ast.Call) or not named(made.func, [show(m) for m in members_of(present(t) or t)]):
+        return False
+    if not all(is_literal(a) for a in (*made.args, *(kw.value for kw in made.keywords))):
+        return False
+    vars(default)[MADE_FROM] = copied(made)
+    return True
+
+
 def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
     if isinstance(default, Factory):
         return default.value
@@ -537,7 +549,8 @@ def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) ->
         return constant_value(cx, default, t, name)
     if owner in cx.classes and not immutable(t):
         raise shared_field(cx, owner, default)
-    return kept_from_callers(cx, owner, default)
+    free = immutable(t) and (owner not in cx.classes or made_of_constants(cx, default, t))
+    return default if free else kept_from_callers(cx, owner, default)
 
 
 def add_param(cx: FnCtxt, func: Func, arg: ast.arg, param: Param) -> None:

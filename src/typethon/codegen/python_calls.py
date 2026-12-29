@@ -4,10 +4,12 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.emit_func import value_name
 from typethon.codegen.exports import (
     changing,
     given_default,
     holds_changing,
+    kept_default,
     mirrored,
     outside_name,
     plain_value,
@@ -39,6 +41,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    is_copy,
     runtime_class,
     union_member,
 )
@@ -116,6 +119,22 @@ def default_value(t: Type, value: ast.expr) -> str:
     return number_constant(t, value.value)
 
 
+def kept_value(t: Type, kept: Type, name: str) -> str:
+    if t == kept:
+        return name if is_copy(t) else f"tt_copy_{mangle(t)}(&{name})"
+    if isinstance(t, OptT):
+        return f"tt_some_{mangle(t)}({kept_value(t.inner, kept, name)})"
+    assert isinstance(t, UnionT)
+    return held_as(t, kept, kept_value(kept, kept, name))
+
+
+def left_out(t: Type, value: ast.expr) -> str:
+    kept = kept_default(value)
+    if kept is None or not isinstance(value, ast.Name):
+        return default_value(t, value)
+    return kept_value(t, kept, value_name(value.id))
+
+
 def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
     local = f"_{k + 1}"
     if held:
@@ -140,7 +159,7 @@ def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
     return [
         f"{local_type(p.type)} {local};",
         at,
-        f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, default)};",
+        f"if (given[{k}]) {{ {convert} }} else {local} = {left_out(p.type, default)};",
     ]
 
 

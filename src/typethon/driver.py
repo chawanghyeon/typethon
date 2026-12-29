@@ -19,10 +19,10 @@ from typethon.codegen.bundle_extension import bundle_source, loader_source
 from typethon.codegen.bundle_stubs import bundle_stubs
 from typethon.codegen.callables import boxed_closures
 from typethon.codegen.emit_program import generate
-from typethon.codegen.exports import Crossing, exported
+from typethon.codegen.exports import Crossing, exported, note_kept_defaults
 from typethon.codegen.extension import extension_source
 from typethon.codegen.headers import CProgram
-from typethon.codegen.module_uses import leaving
+from typethon.codegen.module_uses import leaving, value_types
 from typethon.codegen.python_shells import check_shells
 from typethon.codegen.stub import stub_source
 from typethon.codegen.unlisted import check_unlisted
@@ -274,6 +274,7 @@ def accepted(project: Project) -> tuple[Program, list[Body], Summaries]:
         if project.executable and not errors.found:
             order_endings(prog, bodies, summaries, errors)
         if not project.executable and not errors.found:
+            note_kept_defaults(prog, value_types(bodies))
             crossing = Crossing(prog, exported(prog), errors, boxed_closures(bodies))
             check_unlisted(prog, bodies, crossing, errors)
             if not errors.found:

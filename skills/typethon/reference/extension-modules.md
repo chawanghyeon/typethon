@@ -74,7 +74,7 @@ if __name__ == "__main__":
 | `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
 | any Python callable, for a `Callable[[A], R]` parameter; a function of the module, as a result, a field or an argument | `async` callables |
 | a generator, as an iterator with `close()` that keeps what it reads borrowed until it ends | a generator with `inout[list[T]]` |
-| `*args: T` and `**kwargs: T` | positional-only parameters, a default built at each call such as a `default_factory` |
+| `*args: T` and `**kwargs: T`, and a default the module makes once, as `rate: Decimal = Decimal("0.2")` | positional-only parameters, a dataclass field whose default is made from anything but literals, a default built at each call such as a `default_factory` |
 | special methods: `len(b)`, `b[k]`, `for x in b`, `a + b`, `a == b`, `with b` | abstract classes, classes that define `__del__` |
 | | dataclasses with `eq=False`, `compare=False` or `repr=False` |
 
