@@ -874,8 +874,8 @@ if __name__ == "__main__":
 - The values are all `int` or all `str`. A plain `Enum` may also hold `float`s, or tuples of one shape.
 - `auto()` numbers every member or none.
 - A `StrEnum` or `IntEnum` member is taken where a `str` or an `int` is, also in a union or with `| None`, and is that
-  value from there on: in a `list[str]` its `repr` is `'red'`. A member of any other enum, `(str, Enum)`
-  included, needs `.value`.
+  value from there on: in a `list[str]` its `repr` is `'red'`. `text in list(Color)` compares with the values. A
+  member of any other enum, `(str, Enum)` included, needs `.value`.
 - `sorted`, `min`, `max` and `<` order the members of a `StrEnum`, an `IntEnum` or a `(str, Enum)` by their values.
 - `Flag` works, but not as a dict key or a set item: use `p.value`. `IntFlag` is refused, because it is also an `int`.
 - A `Protocol` is the type of a parameter, a list item, a dict value, a field, a result or a variable, and any class with

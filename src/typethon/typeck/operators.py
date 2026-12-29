@@ -601,6 +601,12 @@ def among_parts(cx: FnCtxt, e: ast.Compare, left: Type, parts: Sequence[Type]) -
     return held_value(cx, e.left, left, kinds.pop()) if len(kinds) == 1 else left
 
 
+def holds_values(cx: FnCtxt, held: Type, t: Type | None) -> bool:
+    kinds = {held.elem} if isinstance(held, ListT | SetT) else {*held.elems} if type(held) is TupleT else {None}
+    kind = kinds.pop() if len(kinds) == 1 else None
+    return isinstance(kind, EnumT) and cx.enums[kind.name].prints_value and cx.enums[kind.name].value_type() == t
+
+
 def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     cx.pinned.add(e.comparators[0])
     if asked_early(cx, e.comparators[0]):
@@ -611,14 +617,15 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return contained(cx, e, negate, right)
     if isinstance(right, ListT) and right.elem == left and has_equality(cx, left, e):
         return search_call(cx, e, negate)
-    if right == ListT(JSONV) and not impure(e.left):
+    if (right == ListT(JSONV) or holds_values(cx, right, left)) and not impure(e.left):
         return found_by(cx, e, any_equal(cx, e, e.comparators[0], right), negate)
     item = sought(right)
     if wrapped_by(left, item):
         left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
     elif item is not None:
         left = held_value(cx, e.left, left, item)
-    if isinstance(left, OptT) and right not in TEXTS and contains(right, left.inner):
+    within = isinstance(left, OptT) and (contains(right, left.inner) or holds_values(cx, right, left.inner))
+    if within and right not in TEXTS:
         return tested_first(cx, e, e.left, negate)
     elif parted(right):
         left = among_parts(cx, e, left, parts_of(right))
