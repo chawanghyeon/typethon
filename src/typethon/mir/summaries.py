@@ -429,6 +429,8 @@ class Summaries:
         return [([name], (*(KEPT for _ in self.captures(name)), *node.args[1:])) for name in names]
 
     def handovers(self, body: Body, node: Node) -> list[Handover]:
+        if not isinstance(node, Running):
+            return []
         if id(node) not in self.handed_over:
             carried = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
             given = [(names, self.given_places(operands)) for names, operands in [*carried, *self.runs(body, node)]]
