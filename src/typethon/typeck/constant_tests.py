@@ -1,6 +1,6 @@
 import ast
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
+from typethon.diagnostics.errors import Applicability, Edit, Fix, Types, help_only, replaced
 from typethon.middle.types import JSONV, present
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.branches import removed, settled, without_condition
@@ -176,7 +176,7 @@ def answered_fix(cx: FnCtxt, e: ast.expr, answer: bool, edit: Edit, sure: bool) 
     text = source_text(e)
     done = f"write `{answer}` for" if edit.content == str(answer) else "leave out"
     applicability = Applicability.SAFE if sure and not doubted else Applicability.UNSAFE
-    return Fix(f"{done} `{text}`, which is always {answer}", applicability, (edit,))
+    return Fix(f"{done} `{text}`, which is always {answer}", applicability, (edit,), types=Types.TRUSTED)
 
 
 def without_truth(cx: FnCtxt, e: ast.expr, answer: bool, sure: bool) -> Fix | None:

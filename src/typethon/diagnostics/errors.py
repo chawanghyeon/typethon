@@ -61,6 +61,12 @@ class Note:
     inherited: bool = False
 
 
+class Types(Enum):
+    UNUSED = "neither"
+    FOUND = "writes a type read from the calls or the body"
+    TRUSTED = "right only where the written types are"
+
+
 class Fit(Enum):
     AS_GIVEN = "as given"
     AFTER_PARAMS = "after the parameters"
@@ -87,6 +93,7 @@ class Fix:
     edits: tuple[Edit, ...]
     needs: tuple[tuple[str, str], ...] = ()
     instead: str = ""
+    types: Types = Types.UNUSED
 
 
 LISTED = ", "
@@ -504,7 +511,7 @@ class Diagnostics:
         if len(edits) < len(settled):
             return help_only(message)
         edits = with_imports(edits, at.file, fix.needs, self.tops)
-        return Fix(message, fix.applicability, tuple(edits), instead=instead)
+        return replace(fix, message=message, edits=tuple(edits), needs=(), instead=instead)
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         at = placed_in(d.span, file)

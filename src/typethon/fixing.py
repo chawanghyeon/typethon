@@ -1,9 +1,12 @@
 from pathlib import Path
 
+from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    Applicability,
     CompileError,
     Diagnostic,
     SourceFile,
+    Types,
     apply_fixes_to,
     file_slot,
     fixable,
@@ -50,6 +53,22 @@ def left_alone(target: Target, error: CompileError, unsafe: bool) -> str:
     return f"not fixed: {names} {verb} to another project; run `typethon check --fix` on {them} there\n"
 
 
+def finds_type(d: Diagnostic) -> bool:
+    guessed = d.code == Code.MISSING_ANNOTATION and d.fix is not None and d.fix.applicability == Applicability.UNSAFE
+    return guessed or (d.fix is not None and d.fix.types is Types.FOUND)
+
+
+class Rounds:
+    def __init__(self, unsafe: bool) -> None:
+        self.unsafe, self.typed, self.kept = unsafe, False, 0
+
+    def applied(self, found: list[Diagnostic]) -> list[Diagnostic]:
+        self.typed = self.typed or any(finds_type(d) for d in found if fixable(d, self.unsafe))
+        trusting = [d for d in found if d.fix is not None and d.fix.types is Types.TRUSTED and fixable(d, self.unsafe)]
+        self.kept = len(trusting) if self.typed else 0
+        return [d for d in found if d not in trusting] if self.typed else found
+
+
 def fixed_files(target: Target, error: CompileError, source: str, unsafe: bool) -> tuple[list[SourceFile], int]:
     files = error.files or [SourceFile(target.shown, source)]
     outside = outside_files(target, error)
@@ -60,15 +79,17 @@ def fixed_files(target: Target, error: CompileError, source: str, unsafe: bool) 
     return changed, count
 
 
-def fix_target(target: Target, unsafe: bool) -> tuple[int, dict[str, None]]:
-    total, names, source = 0, dict[str, None](), ""
+def fix_target(target: Target, unsafe: bool) -> tuple[int, dict[str, None], int]:
+    total, names, source, rounds = 0, dict[str, None](), "", Rounds(unsafe)
     for number in range(FIX_ROUNDS):
         try:
             source = source if number else target.source()
             target.check(source)
+            rounds.kept = 0
             break
         except CompileError as e:
-            changed, count = fixed_files(target, e, source, unsafe)
+            error = CompileError(*rounds.applied(e.diagnostics), files=e.files)
+            changed, count = fixed_files(target, error, source, unsafe)
         for file in changed:
             with Path(file.path).open("w", encoding="utf-8", newline="") as f:
                 f.write(file.text)
@@ -77,10 +98,13 @@ def fix_target(target: Target, unsafe: bool) -> tuple[int, dict[str, None]]:
         total += count
         if not count:
             break
-    return total, names
+    return total, names, rounds.kept
 
 
 def fix_targets(targets: list[Target], unsafe: bool) -> str:
     done = [fix_target(target, unsafe) for target in targets]
-    total, names = sum(count for count, _ in done), dict.fromkeys(name for _, changed in done for name in changed)
-    return f"fixed {total} error{'s' * (total != 1)} in {', '.join(names)}\n" if total else ""
+    total, names = sum(count for count, _, _ in done), dict.fromkeys(name for _, changed, _ in done for name in changed)
+    kept = sum(left for _, _, left in done)
+    tests = "test that has" if kept == 1 else "tests that have"
+    left = f"kept {kept} {tests} one answer by a type written now: check that type first\n" if kept else ""
+    return (f"fixed {total} error{'s' * (total != 1)} in {', '.join(names)}\n" if total else "") + left

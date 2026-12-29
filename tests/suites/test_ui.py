@@ -9,7 +9,7 @@ from support.native import build_beside, expected_file, runs_as_cpython
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to
 from typethon.diagnostics.printed import render_text
-from typethon.fixing import FIX_ROUNDS
+from typethon.fixing import FIX_ROUNDS, Rounds
 
 CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
 FIXED = [path for path in CASES if path.with_suffix(".fixed").exists()]
@@ -73,13 +73,14 @@ def test_rejected_with_expected_error(path: Path, bless: bool) -> None:
 @pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
 def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bless: bool, tmp_path: Path) -> None:
     source, found = path.read_text(), rejected(path, path.read_text())
-    fixed, left = source, found
+    fixed, left, rounds = source, found, Rounds(unsafe=True)
     for _ in range(FIX_ROUNDS):
         old = fixed
-        (fixed,), count = apply_fixes_to([old], left, unsafe=True)
+        given = rounds.applied(left)
+        (fixed,), count = apply_fixes_to([old], given, unsafe=True)
         if not count:
             break
-        given, left = left, remaining(path, fixed)
+        left = remaining(path, fixed)
         before, after = counted(given, old), counted(left, fixed)
         mended = counted([d for d in given if d.fix and d.fix.edits], old)
         assert not [key for key in mended if after[key] >= before[key]]

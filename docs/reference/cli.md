@@ -23,7 +23,8 @@ behaves under CPython as the original was meant to and there is one way to write
 what CPython does or guesses one of several intents, and `display` when only a person can choose, as ruff
 classifies its fixes; the help line names the kind. `check --fix` applies the safe fixes to the file and to the files of its project that it imports, names each file it changed, as in
 `fixed 3 errors in app/main.py, app/util.py`, and reports
-what is left, and `--unsafe-fixes` applies the unsafe ones too. The project of a file is the nearest folder above it with a `pyproject.toml` or a `.git`,
+what is left, and `--unsafe-fixes` applies the unsafe ones too. A run that writes the type of a parameter or a field keeps each `isinstance` or `is None` test that this type would make
+always true or always false, because such a test may show that the type is wrong: `kept 1 test that has one answer by a type written now: check that type first`. The project of a file is the nearest folder above it with a `pyproject.toml` or a `.git`,
 and a link counts as the file it leads to. A file of another project, as one in a git submodule or a linked folder, keeps its errors and is
 not changed, as `cargo fix` changes only the package it runs on: `not fixed: app/lib/tools.py belongs to another project`. Uncommitted changes do not stop
 a fix, as with `ruff check --fix`. `check --module` checks an extension module

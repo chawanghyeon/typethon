@@ -128,6 +128,37 @@ def test_fix_writes_the_contract_of_every_function_on_the_way_to_a_change(tmp_pa
     assert fixed.count("from typethon import inout\n") == fixed.count("from typing import Self\n") == 1
 
 
+TESTED = """class Element:
+    def __init__(self) -> None:
+        self.children = []
+
+    def add(self, child):
+        self.children.append(child)
+
+    def text(self) -> str:
+        return "".join(child if isinstance(child, str) else child.text() for child in self.children)
+
+
+def main() -> None:
+    stack = [Element(), Element()]
+    stack[-1].add("inner")
+    done = stack.pop()
+    stack[-1].add(done)
+    print(stack[-1].text())
+"""
+
+
+def test_a_run_keeps_a_test_whose_answer_follows_from_a_type_it_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "prog.py"
+    source.write_text(TESTED + GUARD)
+    assert main(["check", "--fix", "--unsafe-fixes", str(source)]) == 1
+    assert "isinstance(child, str)" in source.read_text()
+    kept = "kept 1 test that has one answer by a type written now: check that type first\n"
+    assert kept in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "line, first, second",
     [("code@ = 1\n", ": float", ": str"), ("def f()@: ...\n", " -> int", " -> str"), ("code: @T]\n", "inout[", "own[")],

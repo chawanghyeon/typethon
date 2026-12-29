@@ -11,6 +11,7 @@ from typethon.diagnostics.errors import (
     Edit,
     Fix,
     Span,
+    Types,
     error_at,
     help_only,
     inside_library,
@@ -424,7 +425,8 @@ def report_pending(cx: FnCtxt) -> None:
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
             with cx.errors.within(func.node):
                 outside = package_parameter(cx, func, arg, passed_to(cx, func, arg))
-                raise outside or missing_param(arg, no_call_fills(cx, func, arg) or param_fix(cx, func, arg))
+                found = replace(param_fix(cx, func, arg), types=Types.FOUND)
+                raise outside or missing_param(arg, no_call_fills(cx, func, arg) or found)
 
 
 def settle_result(cx: FnCtxt, func: Func) -> None:
