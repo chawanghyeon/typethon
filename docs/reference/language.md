@@ -885,6 +885,8 @@ if __name__ == "__main__":
   value from there on: in a `list[str]` its `repr` is `'red'`. `text in list(Color)` compares with the values. A
   member of any other enum, `(str, Enum)` included, needs `.value`.
 - `sorted`, `min`, `max` and `<` order the members of a `StrEnum`, an `IntEnum` or a `(str, Enum)` by their values.
+- A member of a `StrEnum`, an `IntEnum` or a `(str, Enum)` has the methods of its value, as `state.upper()`. Read its
+  characters from `state.value`.
 - `Flag` works, but not as a dict key or a set item: use `p.value`. `IntFlag` is refused, because it is also an `int`.
 - A `Protocol` is the type of a parameter, a list item, a dict value, a field, a result or a variable, and any class with
   its methods and fields, at the same types, fits it. `list[Shape]` holds objects of all of them. `isinstance` and `match`

@@ -169,6 +169,8 @@ def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
     found = object_builtin(cx, e, name, t) if isinstance(t, ClassT | DynT) else number_held(cx, e, name, t)
     if found is not None:
         return found
+    if name == "len" and held_value(cx, e.args[0], t) == STR:
+        t = STR
     if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and zero_is_false(t)):
         intrinsic, result = SIZED_BUILTINS[name]
         cx.calls[e] = intrinsic

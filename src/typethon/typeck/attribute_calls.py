@@ -242,6 +242,13 @@ def called_member(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv:
     return user_method(cx, e, f, variant(cx, e, callee), recv)
 
 
+def by_its_value(cx: FnCtxt, t: Type, method: str) -> bool:
+    if not isinstance(t, EnumT) or not cx.enums[t.name].mixin:
+        return False
+    tools, owner = cx.enums[t.name].tools, method_owner(cx.enums[t.name].value_type())
+    return method in METHOD_OWNERS.get(owner, ()) and method not in {*tools.methods, *tools.statics}
+
+
 def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     learn_added(cx, e, f)
     filled = fill_partial(cx, e, f)
@@ -253,6 +260,9 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     recv = base_type(cx, f.value)
     if is_open(recv):
         return call_open(cx, e, recv)
+    if by_its_value(cx, recv, f.attr):
+        f.value = part_of(f.value, "value", f.value)
+        recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or translated(cx, e, f, recv)
     made = made or get_or_other(cx, e, f, recv)
     made = made or special_receiver(cx, e, f, recv)
