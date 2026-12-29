@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `count` needs a type annotation
+ --> cached_without_types.py:5:10
+  |
+5 | def ways(count):
+  |          ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+1 error

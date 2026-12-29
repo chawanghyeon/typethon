@@ -1,4 +1,4 @@
-error[unsupported-syntax]: a cached function needs its return type
+error[missing-annotation]: function `steps` needs a return annotation
  --> decorated_result_left_out.py:6:1
   |
 6 | def steps(n: int):
