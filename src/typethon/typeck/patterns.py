@@ -32,12 +32,14 @@ from typethon.middle.types import (
     ClassT,
     DynT,
     EnumT,
+    ListT,
     LitT,
     Mode,
     NamedT,
     OptT,
     Type,
     UnionT,
+    VarTupleT,
     number_pairs,
     parted,
     parts_of,
@@ -120,6 +122,8 @@ class Space:
             return [KIND_TYPES[str(c[1])]] if c != NULL and c[1] not in TABLES else []
         if c[0] == "class":
             return list(self.classes[str(c[1])].fields.values())
+        if c[0] == "items" and isinstance(t, ListT | VarTupleT):
+            return [t.elem] * int(str(c[1]))
         if c[0] == "variant" and isinstance(t, UnionT):
             return [t.members[int(str(c[1]))]]
         return list(parts_of(t)) if c == TUPLE else []
@@ -411,12 +415,15 @@ def pattern_MatchSequence(cx: FnCtxt, p: ast.MatchSequence, t: Type) -> Pat:
 
 
 def sequence_pattern(cx: FnCtxt, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
-    if not parted(inner) or len(parts_of(inner)) != len(p.patterns):
-        raise mismatched(p, f"a sequence pattern of {len(p.patterns)} items", t)
+    size = len(p.patterns)
+    counted = isinstance(inner, ListT | VarTupleT)
+    held = (inner.elem,) * size if counted else parts_of(inner) if parted(inner) else ()
+    if len(held) != size or not (counted or parted(inner)):
+        raise mismatched(p, f"a sequence pattern of {size} items", t)
     cx.in_tuple += 1
-    items = tuple(pattern_of(cx, item, e) for item, e in zip(p.patterns, parts_of(inner), strict=True))
+    items = tuple(pattern_of(cx, item, e) for item, e in zip(p.patterns, held, strict=True))
     cx.in_tuple -= 1
-    return Pat(TUPLE, items)
+    return Pat(("items", size) if counted else TUPLE, items)
 
 
 def pattern_MatchClass(cx: FnCtxt, p: ast.MatchClass, t: Type) -> Pat:

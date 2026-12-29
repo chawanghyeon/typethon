@@ -31,7 +31,7 @@ from typethon.validate.function_rules import declared_global
 
 UNSUPPORTED_PATTERNS = {
     "MatchMapping": "a mapping pattern is not supported yet; look the keys up with `in` and `get`",
-    "MatchStar": "a starred pattern is not supported yet; a tuple pattern lists every item",
+    "MatchStar": "a starred pattern is not supported yet; match `case xs if len(xs) > 1:` and read `xs[1:]`",
 }
 Binding = tuple[str, ast.expr, ast.pattern]
 Matching = dict[str, list[str] | None]
@@ -159,7 +159,8 @@ class PatternLowering:
     def lower_MatchSequence(
         self, p: ast.MatchSequence, at: Callable[[], ast.expr]
     ) -> tuple[list[ast.expr], list[Binding]]:
-        tests: list[ast.expr] = [self.class_test(p, at, "tuple")]
+        size = compared(called("len", [at()], p), ast.Eq(), placed(ast.Constant(len(p.patterns)), p), p)
+        tests: list[ast.expr] = [self.class_test(p, at, "tuple"), size]
         binds: list[Binding] = []
         for index, item in enumerate(p.patterns):
             more_tests, more_binds = self.lower(item, partial(element, at, index, item))

@@ -23,6 +23,7 @@ from typethon.middle.types import (
     EitherT,
     EnumT,
     FnT,
+    ListT,
     Mode,
     NewT,
     OpaqueT,
@@ -264,7 +265,11 @@ def class_instance(cx: FnCtxt, e: ast.Call) -> Type:
         cx.enter.expr(cx, e.args[0], None, Mode.READ)
         return any_test(cx, e, e.args[0], classes)
     union, names = present(t), [instance_named(cx, n.id, t, e) or n.id for n in classes]
-    names = distinct_classes(cx, e, t, names)
+    names = (
+        [runtime_class(union)]
+        if e in cx.class_tests and isinstance(union, ListT)
+        else distinct_classes(cx, e, t, names)
+    )
     if isinstance(union, UnionT):
         return variant_test(cx, e, union, t, names)
     return any_class_test(cx, e, t, names)

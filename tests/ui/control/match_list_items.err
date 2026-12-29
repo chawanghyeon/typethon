@@ -1,0 +1,28 @@
+error[non-exhaustive-match]: the cases do not cover `_`
+ --> match_list_items.py:2:11
+  |
+2 |     match xs:
+  |           ^^
+  = help: add `case _:` that does nothing (unsafe fix)
+
+error[unreachable-pattern]: this case can never run: the cases before it match all it matches
+ --> match_list_items.py:8:14
+  |
+8 |         case [1, 2]:
+  |              ^^^^^^
+  = help: remove the case (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `xs`
+  --> match_list_items.py:16:13
+   |
+16 |             xs.append(a)
+   |             ^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-pattern]: a sequence pattern of 2 items can never match str
+  --> match_list_items.py:20:14
+   |
+20 |         case [a, b]:
+   |              ^^^^^^
+
+4 errors

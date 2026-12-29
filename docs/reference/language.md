@@ -755,7 +755,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - A parameter or a field whose default is `None` has the type `T | None`, which the fix writes for `x: T = None`.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is
-  `non-exhaustive-match`, and a case that can never run is `unreachable-pattern`. Mapping patterns (`{"k": v}`), starred
+  `non-exhaustive-match`, and a case that can never run is `unreachable-pattern`. A list matches by its items, as in
+  `case ["push", n]:`, `case [Item(name="a"), _]:` and `case []:`. Mapping patterns (`{"k": v}`), starred
   patterns (`[a, *rest]`), `|` alternatives that bind names, and a class pattern on a caught `Exception` are refused;
   write `isinstance(e, ParseError)` for the last.
 
