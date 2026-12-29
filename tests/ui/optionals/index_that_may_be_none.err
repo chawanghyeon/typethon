@@ -1,0 +1,15 @@
+error[invalid-index]: a list index must be int, got int | None
+ --> index_that_may_be_none.py:3:22
+  |
+3 |         return lines[number]
+  |                      ^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-index]: a list index must be int, got int | None
+ --> index_that_may_be_none.py:4:24
+  |
+4 |     text = "[" + lines[number] + "]"
+  |                        ^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+2 errors

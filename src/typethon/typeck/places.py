@@ -428,16 +428,17 @@ def unindexed(cx: FnCtxt, base: Type) -> str:
     return f"`{show(base)}` has no method `{missing}`"
 
 
-def wrong_index(index: ast.expr, got: Type, kind: str) -> CompileError:
+def wrong_index(cx: FnCtxt, index: ast.expr, got: Type, kind: str) -> CompileError:
     computed = got == FLOAT and not isinstance(index, ast.Constant)
-    advice = help_only("`/` gives a float, also of two ints; divide with `//` for an index") if computed else None
+    advice = help_only("`/` gives a float, also of two ints; divide with `//` for an index")
+    advice = advice if computed else held_help(cx, index, got)
     return error_at(index, Code.INVALID_INDEX, f"a {kind} index must be int, got {show(got)}", advice)
 
 
 def list_item(cx: FnCtxt, t: ListT, index: ast.expr) -> Type:
     got = cx.enter.expr(cx, index, INT, Mode.READ)
     if got != INT:
-        raise wrong_index(index, got, "list")
+        raise wrong_index(cx, index, got, "list")
     return t.elem
 
 
@@ -467,7 +468,7 @@ def slice_bounds(cx: FnCtxt, part: ast.expr, kind: str) -> None:
     for b in bounds:
         got = cx.enter.expr(cx, b, INT, Mode.READ)
         if got != INT:
-            raise wrong_index(b, got, kind)
+            raise wrong_index(cx, b, got, kind)
 
 
 def exception_object(cx: FnCtxt, e: ast.Attribute, base: Type) -> bool:
