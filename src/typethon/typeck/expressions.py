@@ -108,6 +108,7 @@ from typethon.typeck.places import (
     reads_of,
     variable_place,
 )
+from typethon.typeck.refinements import joined
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -452,11 +453,16 @@ def type_of_branches(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode)
         return optional
     body = branch_type(cx, e.body, expected, use, narrowed[0])
     apart = isinstance(body, NeverT) or (e in cx.mixed and isinstance(e.orelse, ast.IfExp))
+    apart = apart or not admitted_beside(e.orelse, body)
     wanted = body if unfit_beside(cx, e.orelse, body, expected) else expected or (None if apart else body)
     orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
     if expected is None and any_beside(cx, e.orelse, body):
         return infer_IfExp(cx, e, JSONV, use)
     return joined_branches(cx, e, (body, orelse), expected, use)
+
+
+def admitted_beside(e: ast.expr, beside: Type) -> bool:
+    return not isinstance(beside, LitT) or (isinstance(e, ast.Constant) and e.value in beside.values)
 
 
 def unfit_beside(cx: FnCtxt, e: ast.expr, beside: Type, expected: Type | None) -> bool:
@@ -474,10 +480,10 @@ def joined_branches(cx: FnCtxt, e: ast.IfExp, types: tuple[Type, Type], expected
     if isinstance(body, NeverT) or isinstance(orelse, NeverT):
         return orelse if isinstance(body, NeverT) else body
     if body == orelse:
-        return body
-    joined = one_of_both(cx, e, body, orelse) if expected is None else None
-    if joined is not None:
-        return infer_IfExp(cx, e, joined, use)
+        return body if expected is not None else joined(body, orelse)
+    either = one_of_both(cx, e, body, orelse) if expected is None else None
+    if either is not None:
+        return infer_IfExp(cx, e, either, use)
     message = f"{sides(e)} must have one type, got {show(body)} and {show(orelse)}"
     fix = compared_too(e) or converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
     raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
