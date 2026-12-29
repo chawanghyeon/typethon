@@ -303,9 +303,7 @@ def list_loop(b: BodyBuilder, s: ast.For) -> None:
     target = s.target
     assert isinstance(target, ast.Name)
     elem = variable(b, target)
-    lent = isinstance(b.prog.types.get(loop.source), DictT)
-    viewed = method_call(loop.source) if loop.view is not None and not lent else None
-    iterable = loop.source if viewed is None else viewed[1].value
+    iterable = loop.source if loop.view is None else viewed_dict(b, loop.source)
 
     def enter(items: list[Local], counter: Local) -> None:
         element_ref(b, elem, item_at(b, s, items[0], counter), where)
@@ -450,10 +448,10 @@ def tuple_loop(b: BodyBuilder, s: ast.For, how: LoopKind) -> None:
     assert isinstance(s.target, ast.Tuple)
     names, targets = loop_names(b, s), s.target.elts
     kinds = [b.locals[n].ref for n in names]
-    sources = tuple_sources(loop_source(b, s), how, kinds)
-
-    listed, where = b.prog.types.get(loop_source(b, s)), span_of(s.target)
-    held = listed.elem if isinstance(listed, ListT | SetT) else None
+    view, where = b.prog.for_loops[s].view, span_of(s.target)
+    iterable = loop_source(b, s) if view is None else viewed_dict(b, loop_source(b, s))
+    sources = tuple_sources(iterable, how, kinds, view)
+    held = row_type(b.prog.types.get(iterable), view)
 
     def enter(items: list[Local], counter: Local) -> None:
         row = item_at(b, s, items[0], counter) if how is LoopKind.ROWS else None
@@ -466,15 +464,26 @@ def tuple_loop(b: BodyBuilder, s: ast.For, how: LoopKind) -> None:
     sequence_loop(b, s, sources, enter)
 
 
+def viewed_dict(b: BodyBuilder, it: ast.expr) -> ast.expr:
+    viewed = None if isinstance(b.prog.types.get(it), DictT) else method_call(it)
+    return it if viewed is None else viewed[1].value
+
+
+def row_type(t: Type | None, view: DictView | None) -> Type | None:
+    if isinstance(t, DictT):
+        return t.key if view is DictView.KEYS else t.value
+    return t.elem if isinstance(t, ListT | SetT) else None
+
+
 def tuple_sources(
-    it: ast.expr, how: LoopKind, kinds: list[RefKind | None]
+    it: ast.expr, how: LoopKind, kinds: list[RefKind | None], view: DictView | None
 ) -> list[tuple[ast.expr, DictView | None, RefKind]]:
     if how is LoopKind.ITEMS:
-        view = method_call(it)
-        assert view is not None
-        d = view[1].value
+        call = method_call(it)
+        assert call is not None
+        d = call[1].value
         return [(d, DictView.KEYS, RefKind.SHARED), (d, DictView.VALS, kinds[-1] or RefKind.SHARED)]
-    return [(it, None, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
+    return [(it, view, RefKind.MUT if RefKind.MUT in kinds else RefKind.SHARED)]
 
 
 def length_of(b: BodyBuilder, items: Local, where: Span) -> Operand:

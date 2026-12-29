@@ -71,6 +71,7 @@ class Unpacked:
     elems: list[Type]
     parts: tuple[ForLoop, ...] = ()
     strict: bool = False
+    view: DictView | None = None
 
 
 def taken_items(by: Taken, item: Type) -> CompileError:
@@ -155,7 +156,7 @@ def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
 def tuple_loop(cx: FnCtxt, s: ast.For, target: ast.Tuple) -> None:
     it, backward = loop_source(cx, s)
     unpacked = tuple_elements(cx, it, len(target.elts), rest_of(cx, target))
-    record_loop(cx, s, ForLoop(unpacked.how, iterator_of(it), backward, None, unpacked.parts, unpacked.strict))
+    record_loop(cx, s, ForLoop(unpacked.how, iterator_of(it), backward, unpacked.view, unpacked.parts, unpacked.strict))
     if len(unpacked.elems) != len(target.elts):
         raise error_at(
             target,
@@ -197,10 +198,17 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
             raise error_at(call, Code.INVALID_ARGUMENTS, "`items()` takes no arguments")
         assert isinstance(t, DictT)
         return Unpacked(LoopKind.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value])
+    if view is not None:
+        _, elem, _, shown = dict_view_loop(cx, *view)
+        return viewed_rows(cx, it, elem, names, shown)
     if calls_builtin(it, "enumerate"):
         return enumerate_elements(cx, it, rest)
     if calls_builtin(it, "zip") and not turns_rows(it):
         return zip_elements(cx, it)
+    return row_elements(cx, it, names, rest)
+
+
+def row_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> Unpacked:
     cx.pinned.add(it)
     listed = any_rows(cx, it, names)
     if listed is not None:
@@ -210,16 +218,31 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
     if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and (parted(t.item) or of_any_length(t.item)):
         parts = (t.item.elem,) * names if of_any_length(t.item) else parts_of(t.item)
         return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(parts), list(parts))
-    if isinstance(t, ListT) and of_any_length(t.elem):
-        return Unpacked(LoopKind.ROWS, [Kind.LOOP] * names, [t.elem.elem] * names)
-    if not (isinstance(t, ListT | SetT) and parted(t.elem)):
-        raise error_at(
-            it,
-            Code.INVALID_LOOP,
-            f"can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got {show(t)}",
-            unpacked_keys(it, t, names) if rest is None else None,
-        )
-    return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(parts_of(t.elem)), list(parts_of(t.elem)))
+    if isinstance(t, DictT) and parted(t.key):
+        return rows_of(t.key, names, DictView.KEYS)
+    if not isinstance(t, ListT | SetT) or not unpacks(t.elem, isinstance(t, ListT)):
+        raise not_rows(it, t, unpacked_keys(it, t, names) if rest is None else None)
+    return rows_of(t.elem, names)
+
+
+def unpacks(row: Type, listed: bool) -> bool:
+    return parted(row) or (listed and of_any_length(row))
+
+
+def not_rows(it: ast.expr, t: Type, fix: Fix | None) -> CompileError:
+    taken = "a list or set of tuples, a list of lists, `items()` or `enumerate(...)`"
+    return error_at(it, Code.INVALID_LOOP, f"can only unpack {taken}, got {show(t)}", fix)
+
+
+def rows_of(row: Type, names: int, view: DictView | None = None) -> Unpacked:
+    held = [row.elem] * names if of_any_length(row) else list(parts_of(row))
+    return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(held), held, view=view)
+
+
+def viewed_rows(cx: FnCtxt, it: ast.expr, row: Type, names: int, view: DictView) -> Unpacked:
+    if not unpacks(row, view is DictView.VALS):
+        raise not_rows(it, ListT(row), None)
+    return rows_of(row, names, view)
 
 
 def enumerate_elements(cx: FnCtxt, it: ast.Call, rest: Taken | None) -> Unpacked:
