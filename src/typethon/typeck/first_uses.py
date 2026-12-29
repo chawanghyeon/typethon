@@ -86,6 +86,11 @@ class Uses:
             return self.cx.enter.expr(self.cx, self.twin(e), None, Mode.READ)
         return None
 
+    def leaves_open(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.Call) and e not in self.cx.unbound and named(e.func, self.cx.generic_classes):
+            self.read(e)
+        return items_of(self.cx, e) is not None
+
     def kept(self, e: ast.expr) -> Type | None:
         with suppress(CompileError):
             return item_value(self.cx, self.twin(e), None)
@@ -168,8 +173,42 @@ def values_given(uses: Uses, entry: Place) -> Iterator[ast.expr]:
             yield n.slice.elts[1]
 
 
+def items_of(cx: FnCtxt, made: ast.expr) -> DictT | ListT | SetT | None:
+    template = cx.unbound[made][0] if isinstance(made, ast.Call) and made in cx.unbound else ""
+    items = cx.libraries.contained.get(cx.errors.shown.get(template, ""))
+    pattern = None if items is None else cx.classes[template].fields.get(items)
+    return pattern if isinstance(pattern, DictT | ListT | SetT) else None
+
+
+def object_type(cx: FnCtxt, made: ast.Call, t: Type | None) -> Type | None:
+    pattern = items_of(cx, made)
+    if t is None or pattern is None:
+        return None
+    template, bound = cx.unbound[made][0], dict(cx.unbound[made][1])
+    params = cx.generic_classes[template]
+    with suppress(CompileError):
+        unify_type(cx, pattern, t, bound, made)
+        if all(p in bound for p in params):
+            return instance_of(cx, template, tuple(bound[p] for p in params), made)
+    return None
+
+
+def object_held(uses: Uses, place: Place, made: ast.expr) -> Type | None:
+    pattern = items_of(uses.cx, made)
+    if pattern is None or not isinstance(made, ast.Call):
+        return None
+    t = held(uses, place, type(pattern))
+    if t is None and isinstance(pattern, DictT) and pattern.value == INT:
+        items = held(uses, place, SetT)
+        t = DictT(items.elem, INT) if isinstance(items, SetT) else None
+    return object_type(uses.cx, made, t)
+
+
 def value_of(uses: Uses, entry: Place) -> Type | None:
     given = list(values_given(uses, entry))
+    made = next((value for value in given if uses.leaves_open(value)), None)
+    if made is not None:
+        return object_held(uses, with_names(uses, entry), made)
     for value in given:
         t = None if empty_table(value) or uses.names(value) else uses.kept(value)
         if t is not None:
@@ -253,6 +292,8 @@ def report_early(cx: FnCtxt) -> None:
     for n in own_nodes(cx.current().node) if cx.unbound else ():
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and n.value in cx.unbound:
             learn_object(cx, n.targets[0], n.value)
+        elif isinstance(n, ast.Subscript) and n in cx.entered and isinstance(n.slice, ast.Tuple):
+            learn_object(cx, n, n.slice.elts[1])
     for n in own_nodes(cx.current().node) if cx.poisoned else ():
         if isinstance(n, ast.Assign) and (holds_empties(n.value) or holds_nones(n.value)):
             learn_display(cx, n.targets[0], n.value)
@@ -356,26 +397,20 @@ def ask_key(cx: FnCtxt, name: str, made: ast.Call) -> None:
         cx.errors.forget([cx.errors.outside_library(d) for d in here if d.code == Code.INVALID_GENERIC])
 
 
-def counted(cx: FnCtxt, name: str, pattern: Type) -> Type | None:
-    items = look_ahead(cx, name, SetT) if isinstance(pattern, DictT) and pattern.value == INT else None
-    return DictT(items.elem, INT) if isinstance(items, SetT) else None
+def chosen(cx: FnCtxt, name: str, t: Type | None) -> None:
+    if t is not None and name not in cx.choices.tables:
+        cx.choices.tables[name] = t
+        raise Again()
 
 
-def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:
-    template, bound = cx.unbound.pop(made)
-    items = cx.libraries.contained.get(cx.errors.shown.get(template, ""))
-    pattern = None if items is None else cx.classes[template].fields.get(items)
-    if not isinstance(target, ast.Name) or not isinstance(pattern, DictT | ListT | SetT):
+def learn_object(cx: FnCtxt, target: ast.expr, made: ast.expr) -> None:
+    place = target.value if isinstance(target, ast.Subscript) else target
+    if items_of(cx, made) is None or not isinstance(place, ast.Name) or not isinstance(made, ast.Call):
         return
-    name = cx.bindings.key(target)
-    t = look_ahead(cx, name, type(pattern)) or counted(cx, name, pattern)
-    if t is None:
-        return ask_key(cx, name, made)
-    if name in cx.choices.tables:
-        return
-    with suppress(CompileError):
-        unify_type(cx, pattern, t, bound, made)
-        params = cx.generic_classes[template]
-        if all(p in bound for p in params):
-            cx.choices.tables[name] = instance_of(cx, template, tuple(bound[p] for p in params), made)
-            raise Again()
+    name = cx.bindings.key(place)
+    if place is not target:
+        return chosen(cx, name, look_ahead(cx, name, DictT))
+    lost, cx.poisoned = cx.poisoned, set()
+    t = object_held(Uses(cx, named_place(cx, name)), named_place(cx, name), made)
+    cx.poisoned = lost
+    return ask_key(cx, name, made) if t is None else chosen(cx, name, t)
