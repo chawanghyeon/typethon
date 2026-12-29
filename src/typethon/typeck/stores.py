@@ -81,7 +81,7 @@ from typethon.typeck.lineage import getter_of, library_type, method_named, typed
 from typethon.typeck.method_calls import operator_call, sliced_call
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.none_asserts import held_help
-from typethon.typeck.open_fields import learn_store
+from typethon.typeck.open_fields import learn_joined, learn_store
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.operators import binop_type, reflected_method
 from typethon.typeck.places import (
@@ -664,6 +664,8 @@ def regrown(cx: FnCtxt, s: ast.AugAssign, place: Type, result: Type) -> CompileE
 
 def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     keep_root(cx, s)
+    if isinstance(s.target, ast.Attribute):
+        learn_joined(cx, s.target, s.value, "update" if isinstance(s.op, ast.BitOr) else "extend")
     typed_augmented(cx, s.target)
     updating = updating_method(cx, s)
     if updating is not None:

@@ -36,13 +36,14 @@ from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.lineage import PENDING
 from typethon.typeck.narrowing import narrow
 from typethon.typeck.open_fields import field_start, learn, pending_field
-from typethon.typeck.open_types import PARTIALS, awaiting, item_value, used_early, with_nones
+from typethon.typeck.open_types import PARTIALS, awaiting, item_value, poured_item, poured_type, used_early, with_nones
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 
 Place = Callable[[ast.expr], bool]
 USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Dict, ast.Subscript)
 POURS = {"extend": ListT, "update": DictT}
+JOINS: dict[type[ast.operator], type] = {ast.Add: ListT, ast.BitOr: DictT}
 OF_JSON: dict[type, Type] = {ListT: ListT(JSONV), DictT: DictT(STR, JSONV)}
 
 
@@ -160,12 +161,14 @@ def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
 
 
 def poured(uses: Uses, value: ast.expr, kind: type) -> Type | None:
-    held = uses.read(value)
+    held = uses.told(value, lambda twin: poured_type(uses.cx, twin))
     if held == JSONV and kind in OF_JSON:
         return OF_JSON[kind]
     if isinstance(held, kind) and not isinstance(held, VarTupleT):
         return held
-    items = held.elem if kind is DictT and isinstance(held, ListT | SetT) else None
+    items = poured_item(held)
+    if kind is ListT:
+        return None if items is None else ListT(items)
     return None if items is None or isinstance(items, TupleT) else set_type(items, value)
 
 
@@ -190,8 +193,11 @@ def handed_beside(uses: Uses, n: ast.AST, place: Place) -> Type | None:
 
 def items_held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     for n in uses.nodes:
-        added = isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add) and place(n.target)
-        found = poured(uses, n.value, ListT) if added else list_or_set(uses, n, place) or handed_beside(uses, n, place)
+        joined = JOINS.get(type(n.op)) if isinstance(n, ast.AugAssign) and place(n.target) else None
+        if isinstance(n, ast.AugAssign) and joined is not None:
+            found = poured(uses, n.value, joined)
+        else:
+            found = list_or_set(uses, n, place) or handed_beside(uses, n, place)
         if found is not None and (kind is None or isinstance(found, kind)):
             return found
     return None

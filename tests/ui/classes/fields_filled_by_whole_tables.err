@@ -1,0 +1,50 @@
+error[missing-annotation]: function `Board.__init__` needs a return annotation
+ --> fields_filled_by_whole_tables.py:2:5
+  |
+2 |     def __init__(self, name):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> fields_filled_by_whole_tables.py:2:24
+  |
+2 |     def __init__(self, name):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Board.note` needs a return annotation
+  --> fields_filled_by_whole_tables.py:10:5
+   |
+10 |     def note(self, cells):
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `cells` needs a type annotation
+  --> fields_filled_by_whole_tables.py:10:20
+   |
+10 |     def note(self, cells):
+   |                    ^^^^^
+   = help: write the type its body reads it as: `: set[tuple[int, int]]` (unsafe fix)
+
+error[missing-annotation]: function `mark` needs a return annotation
+  --> fields_filled_by_whole_tables.py:16:1
+   |
+16 | def mark(board, cells):
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `board` needs a type annotation
+  --> fields_filled_by_whole_tables.py:16:10
+   |
+16 | def mark(board, cells):
+   |          ^^^^^
+   = help: write the type its calls pass: `: Board` (safe fix)
+
+error[missing-annotation]: parameter `cells` needs a type annotation
+  --> fields_filled_by_whole_tables.py:16:17
+   |
+16 | def mark(board, cells):
+   |                 ^^^^^
+   = help: write the type its calls pass: `: set[tuple[int, int]]` (safe fix)
+
+7 errors

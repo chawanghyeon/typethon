@@ -3,15 +3,24 @@ from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError, Span, span_of
 from typethon.middle.function_names import FIELD_LOCAL
-from typethon.middle.types import BOOL, NONE, PRIMS, ClassT, DictT, ListT, LitT, Mode, Type, dict_type, set_type
+from typethon.middle.types import (
+    BOOL,
+    NONE,
+    PRIMS,
+    ClassT,
+    ListT,
+    LitT,
+    Mode,
+    Type,
+    dict_type,
+    set_type,
+)
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.typeck.lineage import PENDING, lineage, written_class
-from typethon.typeck.open_types import PARTIALS, stored_value, type_with_gaps
+from typethon.typeck.open_types import PARTIALS, poured_item, poured_type, stored_value, type_with_gaps
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
-
-ADDS_ALL = {"extend": ListT, "update": DictT}
 
 
 def field_start(cx: FnCtxt, cls: str, field: str) -> Span:
@@ -88,8 +97,25 @@ def learn_store(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
     raise CompileError()
 
 
+def learn_joined(cx: FnCtxt, target: ast.expr, value: ast.expr, name: str) -> None:
+    field = pending_field(cx, target)
+    if field is None:
+        return
+    with suppress(CompileError):
+        t = type_with_gaps(cx, value) or poured_type(cx, value)
+        item = poured_item(t)
+        if item is not None:
+            t = ListT(item) if name == "extend" else set_type(item, value)
+        learn(cx, *field, t)
+    raise CompileError()
+
+
 def learn_added(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> None:
-    field = pending_field(cx, f.value) if len(e.args) == 1 else None
+    if len(e.args) != 1:
+        return
+    if f.attr in ("extend", "update"):
+        learn_joined(cx, f.value, e.args[0], f.attr)
+    field = pending_field(cx, f.value)
     if field is None:
         return
     with suppress(CompileError):
@@ -98,6 +124,4 @@ def learn_added(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> None:
             learn(cx, *field, ListT(t))
         elif f.attr == "add":
             learn(cx, *field, set_type(t, e))
-        elif isinstance(t, ADDS_ALL.get(f.attr, ())):
-            learn(cx, *field, t)
     raise CompileError()

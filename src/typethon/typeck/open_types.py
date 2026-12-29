@@ -18,6 +18,7 @@ from typethon.middle.types import (
     STR,
     ClassT,
     DictT,
+    IterT,
     ListT,
     Mode,
     OptT,
@@ -35,6 +36,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table, method_call
+from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import identifiers, loaded_names
@@ -61,6 +63,14 @@ STARTS: dict[type[ast.expr], tuple[str, frozenset[str]]] = {
     ast.Dict: ("{}", frozenset(("get", "items", "keys", "popitem", "setdefault", "values"))),
     ast.Call: ("set()", frozenset(("add", "discard"))),
 }
+
+
+def poured_type(cx: FnCtxt, e: ast.expr) -> Type:
+    return cx.enter.expr(cx, items_written(e), None, Mode.READ)
+
+
+def poured_item(t: Type | None) -> Type | None:
+    return t.item if type(t) is IterT else t.elem if isinstance(t, ListT | SetT) else None
 
 
 def loosened(cx: FnCtxt, e: ast.expr) -> bool:
