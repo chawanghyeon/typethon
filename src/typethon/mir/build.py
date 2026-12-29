@@ -194,7 +194,7 @@ def always(b: BodyBuilder, e: ast.expr) -> bool:
         return isinstance(e.op, ast.And) and all(always(b, part) for part in e.values)
     target = b.prog.calls.get(e) if isinstance(e, ast.Call) else None
     tested = isinstance(target, InstanceOf) and target.always and not target.optional
-    return tested or true_constant(e)
+    return tested or true_constant(rewritten.call if (rewritten := b.prog.rewrites.get(e)) else e)
 
 
 def stmt_Assert(b: BodyBuilder, s: ast.Assert) -> None:

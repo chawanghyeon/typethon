@@ -512,13 +512,26 @@ def none_last(e: ast.Compare) -> ast.cmpop:
     return e.ops[0]
 
 
+def length_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
+    call, other = e.left, e.comparators[0]
+    if not (calls_builtin(call, "len") and isinstance(e.ops[0], ast.Eq) and isinstance(other, ast.Constant)):
+        return None
+    t = base_type(cx, call.args[0]) if len(call.args) == 1 and is_variable_place(cx, call.args[0]) else None
+    if not isinstance(t, TupleT):
+        return None
+    cx.enter.expr(cx, call, None, Mode.READ)
+    answer = placed(ast.Constant(len(t.elems) == other.value), e)
+    cx.enter.expr(cx, answer, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(answer))
+
+
 def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     numbers = number_compare(cx, e)
     if numbers is not None:
         return numbers
     if len(e.ops) != 1:
         return chained_compare(cx, e)
-    typed = open_compare(cx, e) or type_test(cx, e)
+    typed = open_compare(cx, e) or type_test(cx, e) or length_test(cx, e)
     if typed is not None:
         return typed
     op = none_last(e)
