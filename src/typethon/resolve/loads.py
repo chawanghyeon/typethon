@@ -13,7 +13,7 @@ from typethon.diagnostics.load_order import SCRIPT
 from typethon.diagnostics.private_names import written_tree
 from typethon.middle.bundle import folders_above
 from typethon.middle.library import Libraries
-from typethon.resolve.decided import Place, decide, refuses_to_load
+from typethon.resolve.decided import Place, decide, is_type_checking, refuses_to_load
 from typethon.resolve.package_reads import Location, key_of, package_of
 from typethon.resolve.quiet_files import Import, QuietFile, Reach
 from typethon.syntax.astutil import keep_written, mark_looped
@@ -61,7 +61,9 @@ def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) 
     given = [i for s in first for i in imported_by(s)]
     last = {i.local: at_home(i.bound) for i in given}
     found = [i for i in given if i.absolute and last[i.local] == at_home(i.bound)]
-    names = tuple((i.module, i.name, i.local) for i in found if not i.whole)
+    checked = [s for s in tree.body if isinstance(s, ast.If) and is_type_checking(s.test)]
+    typed = [i for s in checked for inner in s.body for i in imported_by(inner) if i.absolute]
+    names = tuple((i.module, i.name, i.local) for i in [*typed, *found] if not i.whole)
     modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
     lists = tuple(
         (s.module, end.end_lineno or end.lineno, end.end_col_offset or 0)

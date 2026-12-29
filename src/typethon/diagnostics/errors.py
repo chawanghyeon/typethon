@@ -393,14 +393,20 @@ def import_edit(top: FileTop, module: str, name: str, file: int | None) -> Edit:
 
 def import_edits(files: list[int | None], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
     return [
-        import_for_types(top, import_line(module, name), file)
-        if top.module in loaded_by(module, {t.module: t.loads for t in tops.values()})
-        else import_edit(top, module, name, file)
+        needed_import(tops, (module, name), file)
         for file in files
-        for top in [top_of(tops, file)]
         for module, name in needs
-        if top.spelling(module, name) is None
+        if top_of(tops, file).spelling(module, name) is None
     ]
+
+
+def needed_import(tops: dict[int, FileTop], need: tuple[str, str], file: int | None) -> Edit:
+    top = top_of(tops, file)
+    if top.module in loaded_by(need[0], {t.module: t.loads for t in tops.values()}):
+        return import_for_types(top, import_line(*need), file)
+    for key in [key for key, t in tops.items() if t is top]:
+        tops[key] = replace(top, loads=top.loads | {need[0]})
+    return import_edit(top, *need, file)
 
 
 def spelled(edit: Edit, needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> Edit:

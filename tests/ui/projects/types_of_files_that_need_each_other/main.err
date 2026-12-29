@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `line` needs a type annotation
+ --> shop/cart.py:5:21
+  |
+5 |     def total(self, line) -> int:
+  |                     ^^^^
+  = help: write the type its calls pass: `: Line` (safe fix)
+
+error[missing-annotation]: parameter `cart` needs a type annotation
+  --> shop/line.py:17:21
+   |
+17 |     def asked(self, cart) -> str:
+   |                     ^^^^
+   = help: write the type its calls pass: `: Cart` (safe fix)
+
+2 errors
