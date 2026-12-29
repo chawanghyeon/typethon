@@ -55,11 +55,15 @@ def keyword_of(node: ast.Call, name: str) -> ast.keyword | None:
     return next((kw for kw in node.keywords if kw.arg == name), None)
 
 
+def read_late(e: ast.expr) -> bool:
+    return isinstance(e, ast.Name) or is_literal(e) or (isinstance(e, ast.Tuple) and all(map(read_late, e.elts)))
+
+
 def default_of(node: ast.Call, name: str) -> ast.expr | None:
     kw = keyword_of(node, "default")
     if kw is None or name not in EXTREMES or (keyword_of(node, "key") is None and not is_none(kw.value)):
         return None
-    if len(node.args) != 1 or not (isinstance(kw.value, ast.Name) or is_literal(kw.value)):
+    if len(node.args) != 1 or not read_late(kw.value):
         raise error_at(
             kw.value,
             Code.INVALID_ARGUMENTS,
