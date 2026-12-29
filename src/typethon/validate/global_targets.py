@@ -1,15 +1,17 @@
 import ast
+from collections.abc import Mapping
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import same_expression
 from typethon.syntax.names import read_names
-from typethon.syntax.new_nodes import assigning, loaded, store_name
+from typethon.syntax.new_nodes import annotated_assign, assigning, loaded, store_name
 from typethon.syntax.statements import assigned_names, late_value, paired
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, copied
 
 APART = "$global_"
 HELD = (ast.Attribute, ast.Subscript, ast.Tuple, ast.List)
+MADE = (ast.Constant, ast.Call, ast.Tuple, ast.List, ast.Set, ast.Dict)
 
 
 def takes_out(target: ast.expr, value: ast.expr | None, stored: set[str]) -> bool:
@@ -21,8 +23,9 @@ def takes_out(target: ast.expr, value: ast.expr | None, stored: set[str]) -> boo
 
 
 class GlobalTargets(Transformer):
-    def __init__(self, names: frozenset[str], errors: Diagnostics) -> None:
+    def __init__(self, names: frozenset[str], values: Mapping[str, ast.stmt], errors: Diagnostics) -> None:
         self.names = names
+        self.values = values
         self.errors = errors
         self.made = 0
 
@@ -64,7 +67,24 @@ class GlobalTargets(Transformer):
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.stmt:
         return node
 
+    def one_by_one(self, node: ast.Assign) -> list[ast.stmt]:
+        pairs = paired(node.targets[0], node.value) if len(node.targets) == 1 else None
+        given: list[ast.stmt] = []
+        stores: list[ast.stmt] = []
+        for target, value in pairs or ():
+            if not isinstance(target, ast.Name) or target.id not in self.names or not isinstance(value, MADE):
+                return []
+            written, name = self.values.get(target.id), self.apart(target.id, target.id)
+            part = assigning(name, value, target)
+            typed = isinstance(written, ast.AnnAssign)
+            given.append(annotated_assign(part, copied(written.annotation)) if typed else part)
+            stores.append(assigning(target.id, loaded(name, target), target))
+        return [*given, *stores]
+
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+        apart = self.one_by_one(node)
+        if apart:
+            return apart
         parts = [t for t in node.targets if isinstance(t, ast.Tuple | ast.List)]
         value = node.value if len(node.targets) == 1 else None
         return [node, *(s for t in parts for s in self.kept_apart(t, value, True))]

@@ -194,7 +194,7 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
                     "`global` is written in a top-level function or a method",
                 )
         elif declared:
-            GlobalTargets(frozenset(declared), errors).generic_visit(func)
+            GlobalTargets(frozenset(declared), module.values, errors).generic_visit(func)
             for name, at in declared.items():
                 with errors.within():
                     problem = global_problem(func, name, at, module)
