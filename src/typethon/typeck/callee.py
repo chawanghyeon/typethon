@@ -7,7 +7,7 @@ from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.contracts import contract_passed
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.natives import PREFIX
-from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, show
+from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, UnionT, show, sized
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_hidden, empty_set
@@ -26,12 +26,15 @@ from typethon.typeck.lineage import method_named
 from typethon.typeck.methods import frozenset_of, key_set, set_of, tuple_of
 from typethon.typeck.named_attributes import refuse_named
 from typethon.typeck.named_calls import call_named, named_value
+from typethon.typeck.narrowing import held_members
 from typethon.typeck.native_calls import library_call, native_call
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
+from typethon.typeck.places import variable_place
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.turned_rows import columns, turns_rows
+from typethon.typeck.union_members import by_member
 from typethon.typeck.variables import (
     is_field_parameter,
     is_type_call,
@@ -125,7 +128,14 @@ def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         no_keywords(e)
     if name in REDUCERS:
         return reduce_call(cx, e, name)
-    return typed_builtin(cx, e, name)
+    return size_by_member(cx, e, name) or typed_builtin(cx, e, name)
+
+
+def size_by_member(cx: FnCtxt, e: ast.Call, name: str) -> Type | None:
+    t = variable_place(cx, e.args[0]) if name == "len" and len(e.args) == 1 else None
+    if not isinstance(t, UnionT) or not all(map(sized, held_members(cx, e.args[0], t))):
+        return None
+    return by_member(cx, e, e.args[0], t, Mode.READ)
 
 
 def special_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:

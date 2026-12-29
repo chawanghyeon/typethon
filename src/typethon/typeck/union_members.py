@@ -14,6 +14,9 @@ APART = (Code.UNRESOLVED_ATTRIBUTE, Code.MISMATCHED_TYPES, Code.INVALID_CALL)
 
 def read_from(cx: FnCtxt, e: ast.expr, value: ast.expr) -> ast.expr:
     made = cx.bindings.copied(e)
+    if isinstance(made, ast.Call) and isinstance(made.func, ast.Name):
+        made.args = [cx.bindings.copied(value)]
+        return made
     held = made.func if isinstance(made, ast.Call) else made
     assert isinstance(held, ast.Attribute)
     held.value = cx.bindings.copied(value)
