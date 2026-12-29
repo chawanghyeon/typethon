@@ -58,6 +58,7 @@ DOCS_PAGE = (
     "call it in a route with arguments known when the program is compiled",
 )
 EVENT_FIELDS = ("data", "raw_data", "event", "id", "retry", "comment")
+EVENT_PARAMS = {"id": "ident"}
 REFUSED = {
     "run_in_threadpool": ("runs a function on a thread", "call the function, or make it an `async def`"),
     "EventSourceResponse": (
@@ -310,13 +311,16 @@ class Names(Transformer):
         self.needs.add("events")
         given = given_arguments(node, EVENT_FIELDS, "ServerSentEvent")
         data = given.get("data")
-        parts: list[ast.expr] = [placed(ast.Constant(None), node) for _ in EVENT_FIELDS]
-        for i, name in enumerate(EVENT_FIELDS):
-            if name in given and not (name == "data" and data is not None and is_none(data)):
-                parts[i] = self.visit(given[name])
+        parts = {
+            EVENT_PARAMS.get(name, name): self.visit(value)
+            for name, value in given.items()
+            if name != "data" or not is_none(value)
+        }
         if data is not None and not is_none(data):
-            parts[0] = intrinsic_call("line", [parts[0], placed(ast.Constant(1), node)], node)
-        return called("$sse_event", parts, node)
+            parts["data"] = intrinsic_call("line", [parts["data"], placed(ast.Constant(1), node)], node)
+        names = [EVENT_PARAMS.get(name, name) for name in EVENT_FIELDS]
+        parts |= {name: placed(ast.Constant(None), node) for name in names if name not in parts}
+        return called("$sse_event", [], node, **parts)
 
     def lowered_call(self, node: ast.Call, leaf: str | None) -> ast.expr | None:
         if leaf in ("BackgroundTask", "BackgroundTasks"):
@@ -331,9 +335,8 @@ class Names(Transformer):
         page = placed(ast.Constant(docs_html(node, leaf, self.literals)), node)
         status = placed(ast.Constant(200), node)
         media = placed(ast.Constant(MEDIA["HTMLResponse"]), node)
-        return self.made_response(
-            [encoded(page), status, media, placed(ast.Constant(None), node)], "made_response", node
-        )
+        parts = {"body": encoded(page), "status_code": status, "media_type": media}
+        return called("$made_response", [], node, **parts, headers=placed(ast.Constant(None), node))
 
     def task_value(self, node: ast.Call, leaf: str) -> ast.expr:
         self.scheduled.used = True
@@ -507,27 +510,33 @@ class Names(Transformer):
         first = RESPONSE_PARAMS[name][0]
         if first not in args and name in ("JSONResponse", "RedirectResponse", "StreamingResponse", "FileResponse"):
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` needs `{first}`")
-        content = args.get(first, placed(ast.Constant(None), node))
-        status = args.get("status_code", placed(ast.Constant(DEFAULT_STATUS.get(name, 200)), node))
-        headers = args.get("headers", placed(ast.Constant(None), node))
-        media = args.get("media_type", placed(ast.Constant(MEDIA[name]), node))
-        if name == "RedirectResponse":
-            target = intrinsic_call("quote_text", [content], node)
-            return self.made_response([target, status, headers], "redirect_response", node)
+        usual = {
+            first: placed(ast.Constant(None), node),
+            "status_code": placed(ast.Constant(DEFAULT_STATUS.get(name, 200)), node),
+            "media_type": placed(ast.Constant(MEDIA.get(name)), node),
+            "headers": placed(ast.Constant(None), node),
+        }
+        parts = args | {key: value for key, value in usual.items() if key not in args}
         if name == "StreamingResponse":
-            return self.streamed(content, [status, media, headers], node)
+            return self.streamed(parts[first], [parts[key] for key in ("status_code", "media_type", "headers")], node)
         if name == "FileResponse":
-            return self.file_response(args, status, headers, node)
+            return self.file_response(parts, node)
+        if name == "RedirectResponse":
+            parts["url"] = intrinsic_call("quote_text", [parts["url"]], node)
+            del parts["media_type"]
+            return called("$redirect_response", [], node, **parts)
         if name == "JSONResponse":
             orjson = (self.unit.imports.web_path(node.func) or "").endswith(".ORJSONResponse")
-            content = JsonText(None, True).text(content) if orjson else self.json_text(content)
-        return self.made_response([encoded(content), status, media, headers], "made_response", node)
+            content = parts[first]
+            parts[first] = JsonText(None, True).text(content) if orjson else self.json_text(content)
+        parts[first] = encoded(parts[first])
+        return called("$made_response", [], node, **{"body" if key == first else key: e for key, e in parts.items()})
 
     def streamed(self, content: ast.expr, rest: list[ast.expr], node: ast.Call) -> ast.expr:
         self.needs.add("stream")
         return collected(content, rest, makes_async(content, self.unit, self.stack), node)
 
-    def file_response(self, args: dict[str, ast.expr], status: ast.expr, headers: ast.expr, node: ast.Call) -> ast.expr:
+    def file_response(self, parts: dict[str, ast.expr], node: ast.Call) -> ast.expr:
         if self.current not in self.routes:
             raise error_at(
                 node,
@@ -535,13 +544,10 @@ class Names(Transformer):
                 "`FileResponse` reads the Range header of its request, so write it in the route function",
             )
         self.needs.add("files")
-        none = placed(ast.Constant(None), node)
-        kind = args.get("content_disposition_type", placed(ast.Constant("attachment"), node))
-        given = [args["path"], status, args.get("media_type", none), args.get("filename", none), kind, headers]
-        return self.made_response([loaded(REQUEST, node), *given], "file_response", node)
-
-    def made_response(self, args: list[ast.expr], function: str, node: ast.Call) -> ast.expr:
-        return placed(ast.Call(loaded(f"${function}", node), args, []), node)
+        given = {"disposition" if key == "content_disposition_type" else key: e for key, e in parts.items()}
+        usual = {"filename": placed(ast.Constant(None), node), "disposition": placed(ast.Constant("attachment"), node)}
+        given |= {key: value for key, value in usual.items() if key not in given}
+        return called("$file_response", [loaded(REQUEST, node)], node, **given)
 
 
 def encoded(content: ast.expr) -> ast.expr:

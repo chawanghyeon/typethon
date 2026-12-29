@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/plain"},
+  {"method": "GET", "path": "/json"},
+  {"method": "GET", "path": "/away"},
+  {"method": "GET", "path": "/events"}
+]
