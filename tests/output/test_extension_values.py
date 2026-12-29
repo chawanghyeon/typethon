@@ -379,3 +379,23 @@ def test_a_field_takes_a_copy_of_the_object_it_belongs_to(tmp_path: Path) -> Non
         "Already borrowed",
         "[2, 1]",
     ]
+
+
+EMPTY_FROZEN_SETS = """from dataclasses import dataclass
+
+
+@dataclass
+class Member:
+    name: str
+    tags: frozenset[str] = frozenset()
+
+
+def both(a: frozenset[int] = frozenset(), b: set[int] = set()) -> int:
+    return len(a) + len(b)
+"""
+
+
+def test_an_empty_frozenset_is_a_default(tmp_path: Path) -> None:
+    calls = "import mod\n\nprint(mod.Member('a'), mod.Member('b', frozenset('x')), mod.both(), mod.both(b={1}))\n"
+    got, want = both(tmp_path, EMPTY_FROZEN_SETS, calls)
+    assert got == want

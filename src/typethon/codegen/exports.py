@@ -73,7 +73,7 @@ from typethon.middle.types import (
     refinements,
     show,
 )
-from typethon.syntax.calls import called_name, empty_table
+from typethon.syntax.calls import called_name, empty_display, empty_set
 from typethon.syntax.expressions import blank, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.walk import Transformer, copied
@@ -297,7 +297,9 @@ def given_default(p: Param) -> ast.expr | None:
 
 
 def written_class(value: ast.expr) -> str:
-    return type(value.value).__name__ if isinstance(value, ast.Constant) else WRITTEN.get(type(value), "set")
+    if isinstance(value, ast.Constant):
+        return type(value.value).__name__
+    return WRITTEN.get(type(value)) or called_name(value) or "set"
 
 
 def json_default(e: ast.expr) -> bool:
@@ -318,7 +320,8 @@ def constant_default(t: Type, e: ast.expr) -> bool:
         return json_default(e)
     if not is_none(e) and member_for(written_class(e), t) is None:
         return False
-    return isinstance(e, ast.Constant) or empty_table(e) or (isinstance(e, ast.Tuple) and constant_items(t, e))
+    empty = empty_display(e) or empty_set(e)
+    return isinstance(e, ast.Constant) or empty or (isinstance(e, ast.Tuple) and constant_items(t, e))
 
 
 def kept_outside(t: Type) -> tuple[str, str] | None:

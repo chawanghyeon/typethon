@@ -43,7 +43,7 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
-from typethon.syntax.calls import empty_table
+from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import blank, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.statements import python_doc, written_doc
@@ -107,7 +107,7 @@ def default_value(t: Type, value: ast.expr) -> str:
     if t == JSONV:
         text = constant(json.dumps(ast.literal_eval(value), ensure_ascii=False))
         return f"({ctype(t)}){JSON_TWIN.literal.format(text=text)}"
-    if empty_table(value) or blank(value):
+    if empty_set(value) or blank(value):
         return zero(t)
     if isinstance(value, ast.Tuple):
         return tuple_default(t, value)
