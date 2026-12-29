@@ -29,10 +29,12 @@ from typethon.middle.types import (
     LitT,
     Mode,
     NewT,
+    OpaqueT,
     SetT,
     TupleT,
     Type,
     UnionT,
+    combined_by,
     has_error,
     json_native,
     or_none,
@@ -710,6 +712,10 @@ class Evidence:
             return FLOAT if {left, right} & {INT, FLOAT} else left
         if left == STR and isinstance(e.op, ast.Mod):
             return STR
+        ruled = next((t for t in (left, right) if isinstance(t, OpaqueT)), None)
+        if ruled is not None:
+            step = combined_by(ruled.rules, e.op, left or ruled, right or ruled)
+            return ruled if step is None else step[0] if None not in (left, right) or step[0] == ruled else None
         texts = [t for t in (left, right) if t in (STR, BYTES)]
         if isinstance(e.op, ast.Mult) and texts:
             return texts[0]

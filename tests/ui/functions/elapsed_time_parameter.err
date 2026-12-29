@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `delta` needs a type annotation
+  --> elapsed_time_parameter.py:10:11
+   |
+10 | def hours(delta):
+   |           ^^^^^
+   = help: write the type its calls pass: `: timedelta` (safe fix)
+
+error[missing-annotation]: parameter `at` needs a type annotation
+  --> elapsed_time_parameter.py:14:11
+   |
+14 | def later(at, by):
+   |           ^^
+   = help: write the type its calls pass: `: datetime` (safe fix)
+
+error[missing-annotation]: parameter `by` needs a type annotation
+  --> elapsed_time_parameter.py:14:15
+   |
+14 | def later(at, by):
+   |               ^^
+   = help: write the type its calls pass: `: timedelta` (safe fix)
+
+3 errors
