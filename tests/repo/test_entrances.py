@@ -79,6 +79,7 @@ NARROWED = {
     "tt_ldexp",
     "tt_net_span",
     "tt_proc_open_pipes",
+    "tt_one_byte",
     "tt_percent_int",
     "tt_percent_real",
     "tt_percent_wants",

@@ -12,6 +12,7 @@ from typethon.middle.program import Extern, Gather
 from typethon.middle.types import BOOL, BYTES, INT, JSONV, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments, typed_nth, value_fix
 from typethon.typeck.iteration import dict_view, listed_argument, looped_argument
 from typethon.typeck.method_calls import receive
@@ -199,15 +200,26 @@ def text_ranged(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
         raise error_at(
             e, Code.INVALID_ARGUMENTS, f"{what} takes {texts} to {texts + ints} arguments, got {len(e.args)}"
         )
-    if texts:
-        affix(cx, e.args[0], name in AFFIXES, what, text)
     given = cx.arguments[e] = list(e.args)
+    if texts and not (text == BYTES and ret == INT and one_byte(cx, given)):
+        affix(cx, e.args[0], name in AFFIXES, what, text)
     for i in range(texts, len(given)):
         if texts:
             read_or_default(cx, given, i, WHOLE[i - texts], what)
         else:
             typed_argument(cx, given[i], (INT, Mode.READ), i, what)
     return text if ret == STR else ret
+
+
+def one_byte(cx: FnCtxt, given: list[ast.expr]) -> bool:
+    number = given[0]
+    if cx.enter.expr(cx, number, BYTES, Mode.READ) not in (INT, BOOL):
+        return False
+    call = called("bytes", [number], number)
+    cx.types[call], cx.calls[call], cx.arguments[call] = BYTES, Extern("tt_one_byte"), [number]
+    cx.uses[call] = Mode.READ
+    given[0] = call
+    return True
 
 
 def affix(cx: FnCtxt, a: ast.expr, several: bool, what: str, text: Type) -> None:

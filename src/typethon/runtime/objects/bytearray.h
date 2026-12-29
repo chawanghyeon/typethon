@@ -1,8 +1,3 @@
-static bool tt_bytearray_byte(int64_t v, int line) {
-    if (!tt_fits_byte(v)) tt_raise(TT_VALUE_ERROR, "byte must be in range(0, 256)", line);
-    return tt_fits_byte(v);
-}
-
 static bool tt_bytearray_room(tt_bytes *b, int64_t n) {
     bool full = tt_str_static(b) || (uint64_t)n > tt_usable(b->ptr);
     return !full || tt_str_reserve(b, tt_grown(0, n, 16));
@@ -15,12 +10,12 @@ static int64_t tt_bytearray_item(tt_bytes *b, int64_t i, int line) {
 }
 
 static void tt_bytearray_store(tt_bytes *b, int64_t i, int64_t v, int line) {
-    if (!tt_bytearray_byte(v, line) || !tt_check_index(&i, b->len, "bytearray index out of range", line)) return;
+    if (!tt_byte_ok(v, line) || !tt_check_index(&i, b->len, "bytearray index out of range", line)) return;
     if (tt_bytearray_own(b)) b->ptr[i] = (char)v;
 }
 
 static void tt_bytearray_push(tt_bytes *b, int64_t v, int line) {
-    if (!tt_bytearray_byte(v, line) || !tt_bytearray_room(b, tt_size(b->len, 1, 1))) return;
+    if (!tt_byte_ok(v, line) || !tt_bytearray_room(b, tt_size(b->len, 1, 1))) return;
     b->ptr[b->len] = (char)v;
     b->chars = ++b->len;
 }

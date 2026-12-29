@@ -339,6 +339,18 @@ static tt_bytes tt_bytes_of_ints(const int64_t *v, int64_t n, int line) {
     return r;
 }
 
+static bool tt_byte_ok(int64_t v, int line) {
+    if (!tt_fits_byte(v)) tt_raise(TT_VALUE_ERROR, "byte must be in range(0, 256)", line);
+    return tt_fits_byte(v);
+}
+
+static tt_bytes tt_one_byte(int64_t v, int line) {
+    if (!tt_byte_ok(v, line)) return tt_no_str();
+    tt_bytes r = tt_str_alloc(1, 1);
+    r.ptr[0] = (char)v;
+    return r;
+}
+
 static const char *tt_codec_name(int64_t codec) {
     static const char *const names[] = {"utf-8", "ascii", "latin-1", "utf-8", "utf-16", "utf-16-le", "utf-16-be", "charmap"};
     return names[codec];
