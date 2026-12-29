@@ -29,8 +29,10 @@ from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
+from typethon.typeck.conditions import present_path
 from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.lineage import PENDING
+from typethon.typeck.narrowing import narrow
 from typethon.typeck.open_fields import field_start, learn, pending_field
 from typethon.typeck.open_types import PARTIALS, awaiting, item_value, used_early, with_nones
 from typethon.typeck.state import FnCtxt
@@ -81,10 +83,26 @@ class Uses:
     def twin(self, e: ast.expr) -> ast.expr:
         return self.cx.bindings.copied(e) if self.apart else e
 
-    def read(self, e: ast.expr) -> Type | None:
+    def told(self, e: ast.expr, typed: Callable[[ast.expr], Type]) -> Type | None:
         with suppress(CompileError):
-            return self.cx.enter.expr(self.cx, self.twin(e), None, Mode.READ)
+            return typed(self.twin(e))
+        cx, known = self.cx, dict(self.cx.narrowed)
+        try:
+            for part in walk(e):
+                if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Load):
+                    name = cx.bindings.copied(part)
+                    cx.enter.expr(cx, name, None, Mode.READ)
+                    narrow(cx, present_path(cx, name))
+            if cx.narrowed != known:
+                return typed(self.twin(e))
+        except CompileError:
+            pass
+        finally:
+            cx.narrowed = known
         return None
+
+    def read(self, e: ast.expr) -> Type | None:
+        return self.told(e, lambda twin: self.cx.enter.expr(self.cx, twin, None, Mode.READ))
 
     def leaves_open(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Call) and e not in self.cx.unbound and named(e.func, self.cx.generic_classes):
@@ -92,9 +110,7 @@ class Uses:
         return items_of(self.cx, e) is not None
 
     def kept(self, e: ast.expr) -> Type | None:
-        with suppress(CompileError):
-            return item_value(self.cx, self.twin(e), None)
-        return None
+        return self.told(e, lambda twin: item_value(self.cx, twin, None))
 
 
 class Defaults(Transformer):
@@ -121,6 +137,12 @@ def with_names(uses: Uses, entry: Place) -> Place:
     return lambda e: entry(e) or (isinstance(e, ast.Name) and uses.cx.bindings.key(e) in names)
 
 
+def item_added(uses: Uses, given: ast.expr) -> Type | None:
+    if not uses.names(given):
+        return uses.kept(given)
+    return uses.kept(Defaults(uses).visit(uses.cx.bindings.copied(given)))
+
+
 def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
     call = method_call(n) if isinstance(n, ast.Call) else None
     if call is None or len(call[0].args) != 1 or call[0].keywords or not place(call[1].value):
@@ -128,7 +150,7 @@ def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
     given, name = call[0].args[0], call[1].attr
     if name in POURS:
         return poured(uses, given, POURS[name])
-    item = uses.kept(given) if name in ("append", "add") else None
+    item = item_added(uses, given) if name in ("append", "add") else None
     if item is None:
         return None
     item = present(item) or item if uses.guarded(given) else item

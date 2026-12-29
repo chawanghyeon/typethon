@@ -1,0 +1,8 @@
+error[missing-annotation]: cannot infer the type of `LEDGER`; append to it or annotate it like `LEDGER: list[int] = []`
+ --> module_list_numbered_by_its_len.py:1:1
+  |
+1 | LEDGER = []
+  | ^^^^^^
+  = help: write the type of what it holds: `: list[tuple[int, str, int]]` (safe fix)
+
+1 error

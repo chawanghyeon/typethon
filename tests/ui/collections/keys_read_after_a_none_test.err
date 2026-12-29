@@ -1,0 +1,8 @@
+error[missing-annotation]: function `failures` needs a return annotation
+ --> keys_read_after_a_none_test.py:7:1
+  |
+7 | def failures(lines: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> tuple[dict[str, list[str]], dict[str, int]]` (safe fix)
+
+1 error
