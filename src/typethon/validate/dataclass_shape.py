@@ -129,13 +129,21 @@ def needs_default(item: ast.AnnAssign) -> CompileError:
     )
 
 
+def bound_in(factory: ast.Lambda) -> bool:
+    return bool(factory.args.args or factory.args.kwonlyargs)
+
+
+def unfit_part(factory: ast.Lambda) -> ast.AST | None:
+    return next((n for n in walk(factory.body) if isinstance(n, UNFIT)), None)
+
+
 def factory_expr(factory: ast.expr) -> ast.expr:
     if isinstance(factory, ast.Name):
         return placed(named_factory(factory), factory)
     if dotted_name(factory) is not None:
         return placed(ast.Call(copied(factory), [], []), factory)
-    if isinstance(factory, ast.Lambda) and not factory.args.args and not factory.args.kwonlyargs:
-        unfit = next((n for n in walk(factory.body) if isinstance(n, UNFIT)), None)
+    if isinstance(factory, ast.Lambda) and not bound_in(factory):
+        unfit = unfit_part(factory)
         if unfit is not None:
             raise error_at(unfit, Code.INVALID_CLASS_DEFINITION, "a `default_factory` lambda is a plain expression")
         return copied(factory.body)

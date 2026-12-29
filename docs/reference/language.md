@@ -141,7 +141,8 @@ if __name__ == "__main__":
   time.monotonic`.
 - A default may be any value that names only what is defined above it, as `root: Path = Path("data")` or
   `warn: Callable[[str], None] = lambda text: None`. It is made once, when the module loads. So is the default of a field
-  of a `@dataclass`, unless its value can change: that one is written `field(default_factory=lambda: ...)`.
+  of a `@dataclass`, unless its value can change: that one is written `field(default_factory=lambda: ...)`, whose
+  value may be any expression without parameters, as `lambda: [set(NAMES) for _ in range(3)]`.
 - `xs: list[int] = []`, `{}`, `set()` and one with items, as `names: list[str] = ["a", "b"]`, are defaults of a read-only
   parameter, which no call can change. A parameter of type `Sequence[T]` or `Iterable[T]` may have a tuple, as
   `keys: Iterable[str] = ()`. CPython shares one such value between calls, so a function that keeps it with `own` or lends

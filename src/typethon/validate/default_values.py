@@ -1,9 +1,10 @@
 import ast
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.middle.function_names import LAMBDA, SUPER, nested
 from typethon.syntax.annotation_parts import generic_name, type_names, unquoted
 from typethon.syntax.arguments import keyword_defaults, positional_defaults
-from typethon.syntax.astutil import in_library, source_text
+from typethon.syntax.astutil import in_library, placed, source_text
 from typethon.syntax.calls import called_name, empty_table, gives_stream
 from typethon.syntax.contracts import written_contract
 from typethon.syntax.declarations import definition_names
@@ -14,12 +15,12 @@ from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import children, copied, walk
 from typethon.validate.class_shape import based_on, is_field
 from typethon.validate.constant_shape import is_frozen_call
-from typethon.validate.dataclass_shape import is_field_call
+from typethon.validate.dataclass_shape import bound_in, is_field_call, unfit_part
 from typethon.validate.module_values import built_names
 from typethon.validate.type_names import ABSTRACT
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-INOUT, PROTOCOL, DATACLASS, DEFAULT = "inout", "Protocol", "dataclass", "default"
+INOUT, PROTOCOL, DATACLASS, DEFAULT, FACTORY = "inout", "Protocol", "dataclass", "default", "default_factory"
 WORKED_OUT = (
     ast.Call,
     ast.Lambda,
@@ -41,8 +42,16 @@ def is_dataclass(node: ast.ClassDef) -> bool:
     return any(named(d, (DATACLASS,)) or called_name(d) == DATACLASS for d in node.decorator_list)
 
 
-def default_keyword(value: ast.expr | None) -> ast.keyword | None:
-    return next((kw for kw in value.keywords if kw.arg == DEFAULT), None) if is_field_call(value) else None
+def field_keyword(value: ast.expr | None, name: str) -> ast.keyword | None:
+    return next((kw for kw in value.keywords if kw.arg == name), None) if is_field_call(value) else None
+
+
+def factory_function(name: str, written: ast.expr, annotation: ast.expr) -> ast.FunctionDef | None:
+    if not isinstance(written, ast.Lambda) or bound_in(written) or unfit_part(written) is None:
+        return None
+    given = ast.arguments([], [], None, [], [], None, [])
+    body: list[ast.stmt] = [ast.Return(written.body)]
+    return placed(ast.FunctionDef(name, given, body, [], copied(annotation)), written)
 
 
 def of_member(e: ast.AST, classes: set[str]) -> bool:
@@ -59,6 +68,7 @@ class Defaults:
         self.taken = read_names(tree) | definition_names(walk(tree))
         self.errors = errors
         self.made: list[ast.stmt] = []
+        self.factories: list[ast.stmt] = []
         self.values = set[str]()
         self.scoped = set[str]()
         classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
@@ -113,8 +123,18 @@ class Defaults:
             None if d is None else self.held(func.name, arg.arg, arg.annotation, d) for arg, d in keyword_defaults(a)
         ]
 
+    def of_factory(self, owner: str, item: ast.AnnAssign) -> None:
+        keyword = field_keyword(item.value, FACTORY)
+        if keyword is None:
+            return
+        name = nested(owner, f"{LAMBDA}{SUPER}{source_text(item.target)}")
+        function = factory_function(name, keyword.value, item.annotation)
+        if function is not None:
+            self.factories.append(function)
+            keyword.value = loaded(name, keyword.value)
+
     def of_field(self, owner: str, item: ast.AnnAssign) -> None:
-        keyword = default_keyword(item.value)
+        keyword = field_keyword(item.value, DEFAULT)
         value = item.value if keyword is None else keyword.value
         displayed = isinstance(value, ast.List | ast.Dict | ast.Set)
         if value is None or displayed or (keyword is None and is_field_call(value)):
@@ -133,6 +153,7 @@ class Defaults:
             if isinstance(item, FUNCTIONS):
                 self.of(item)
             elif is_field(item) and is_dataclass(node):
+                self.of_factory(node.name, item)
                 self.of_field(node.name, item)
         self.scoped = set()
 
@@ -145,6 +166,6 @@ def keep_default_values(tree: ast.Module, errors: Diagnostics) -> None:
         elif isinstance(node, ast.ClassDef) and not in_library(node):
             defaults.of_class(node)
         defaults.note(node)
-        body += [*defaults.made, node]
-        defaults.made = []
+        body += [*defaults.made, node, *defaults.factories]
+        defaults.made, defaults.factories = [], []
     tree.body = body
