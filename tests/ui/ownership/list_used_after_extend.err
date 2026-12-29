@@ -1,0 +1,10 @@
+error[moved-value]: `found` is used after it was moved
+  --> list_used_after_extend.py:17:15
+   |
+16 |     items.extend(found)
+   |                  ----- moved here
+17 |     print(len(found))
+   |               ^^^^^
+   = help: keep a copy: `copy.deepcopy(found)` (unsafe fix)
+
+1 error

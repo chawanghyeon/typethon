@@ -32,7 +32,6 @@ from typethon.middle.types import (
     or_none,
     refinements,
     set_type,
-    shared_items,
     show,
     wrapped_by,
 )
@@ -67,7 +66,15 @@ from typethon.typeck.joins import PLAIN, wider_items
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
-from typethon.typeck.places import callee_named, is_variable_place, lends, lends_default, settled, variable_place
+from typethon.typeck.places import (
+    callee_named,
+    is_variable_place,
+    lends,
+    lends_default,
+    only_lends,
+    settled,
+    variable_place,
+)
 from typethon.typeck.reductions import sort_order
 from typethon.typeck.shown import has_equality
 from typethon.typeck.state import FnCtxt
@@ -168,7 +175,7 @@ def poured(cx: FnCtxt, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
         extension_source(cx, e, name)
     if is_variable_place(cx, e.args[0]):
         e.args[0] = read_as_lent(cx, e.args[0], variable_place(cx, e.args[0]))
-    lent = not shared_items(recv) or is_variable_place(cx, e.args[0])
+    lent = only_lends(cx, recv, e.args[0])
     mode = Mode.READ if lent else Mode.OWN
     paired = False
     if isinstance(recv, DictT):

@@ -1,8 +1,10 @@
-error[shared-reference]: `+` puts the same Point objects in both lists in CPython
-  --> extend_shares_items.py:12:5
+error[moved-value]: `b` is used after it was moved
+  --> extend_shares_items.py:13:23
    |
 12 |     a += b
-   |     ^^^^^^
-   = help: copy what it holds first: `copy.deepcopy(b)` (unsafe fix)
+   |          - moved here
+13 |     print(len(a), len(b))
+   |                       ^
+   = help: keep a copy: `copy.deepcopy(b)` (unsafe fix)
 
 1 error

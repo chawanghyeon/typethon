@@ -3,7 +3,7 @@ def main() -> None:
     more = [[3], [4]]
     rows[1:] = more
     rows[:1] = rows[1:]
-    print(rows)
+    print(rows, more)
 
 
 if __name__ == "__main__":

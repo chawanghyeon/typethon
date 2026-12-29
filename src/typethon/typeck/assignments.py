@@ -40,7 +40,6 @@ from typethon.middle.types import (
     misfit,
     parted,
     present,
-    shared_items,
     show,
 )
 from typethon.syntax.annotation_parts import subscripted_name
@@ -83,6 +82,7 @@ from typethon.typeck.places import (
     lends,
     lends_default,
     name_type,
+    only_lends,
     owner_type,
     place_type,
     remember_optional,
@@ -421,7 +421,7 @@ def slice_target(cx: FnCtxt, target: ast.Subscript) -> ListT:
 
 def assign_slice(cx: FnCtxt, target: ast.Subscript, value: ast.expr) -> None:
     t = slice_target(cx, target)
-    lent = not shared_items(t) or is_variable_place(cx, value)
+    lent = only_lends(cx, t, value)
     got = cx.enter.expr(cx, value, t, Mode.READ if lent else Mode.OWN)
     require_assignable(value, got, t)
     if lent:

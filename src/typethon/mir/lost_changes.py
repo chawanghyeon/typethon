@@ -298,17 +298,37 @@ def seen_at(body: Body, held: Held, where: Point) -> Point | None:
     return held.left if held.body != body.name or held.away else where
 
 
+def takers(body: Body, place: Place) -> list[Node]:
+    nodes = [node_at(body, p) for p in points(body)]
+    return [n for n in nodes if any(isinstance(op, Move) and op.place == place for op in node_operands(n))]
+
+
+def poured(summaries: Summaries, body: Body, place: Place, t: Type) -> bool:
+    for n in takers(body, place):
+        if isinstance(n, Assign) and not n.place.projection and body.locals[n.place.local].name is None:
+            return poured(summaries, body, n.place, t)
+        if isinstance(n, Call) and not isinstance(n.callee, FnDef):
+            others = [a.place for a in n.args if isinstance(a, Copy | Move)]
+            changed = [p for p in others if body.locals[p.local].ref is RefKind.MUT]
+            if any(place_type(body, p, summaries.fields) == t for p in changed):
+                return True
+    return False
+
+
 def lost_change(summaries: Summaries, body: Body, at: Span) -> str | None:
     given = handed_over(body, at)
     if given is None:
         return None
     point, op = given
-    t, source = place_type(body, op.place, summaries.fields), Held(body.name, op.place.local, point, outward=True)
+    t, around = place_type(body, op.place, summaries.fields), False
+    if isinstance(t, ListT | DictT) and poured(summaries, body, op.place, t):
+        t, around = t.elem if isinstance(t, ListT) else t.value, True
+    source = Held(body.name, op.place.local, point, around=around, outward=True)
     kept, own = LostChanges(summaries, t), LostChanges(summaries, t)
     first = (source, point) if kept.changes(body, node_at(body, point), source, point) else kept.change()
     if first is not None:
         return told(kept, body, op.place.local, first[0])
-    own.give(source, Place(op.place.local), point)
+    own.give(source, Place(op.place.local), point, around)
     found = own.change()
     if found is None:
         return None

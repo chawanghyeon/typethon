@@ -36,7 +36,6 @@ from typethon.middle.types import (
     parts_of,
     plain,
     required_type,
-    shared_items,
     show,
     wrapped_by,
 )
@@ -90,6 +89,7 @@ from typethon.typeck.places import (
     key_of,
     lends,
     list_item,
+    only_lends,
     owner_type,
     place_type,
     remember_optional,
@@ -681,8 +681,7 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     joined = (isinstance(target, ListT) and isinstance(s.op, ast.Add)) or (
         isinstance(target, DictT) and isinstance(s.op, ast.BitOr)
     )
-    poured = joined and shared_items(target)
-    taken = poured and not is_variable_place(cx, s.value)
+    taken = joined and not only_lends(cx, target, s.value)
     if isinstance(s.op, ast.BitAnd | ast.Sub):
         read_beside(cx, target, s.value)
     value = held_value(cx, s.value, expr(cx, s.value, target, Mode.OWN if taken else Mode.READ))

@@ -208,6 +208,8 @@ alone. A slice of a list that a call has just made, as `load()[:3]`, moves its i
 and so does `return dict(found)` or `return list(found)` of a local variable, which ends there. `rows = rows[:10]` and
 `self.log = self.log[-50:]` keep a part of a list in place: the other items end there. So does a list filtered into its own
 name, `rows = [r for r in rows if r.active]` or `self.rows = [r for r in self.rows if r.id != id]`: it copies nothing.
+`rows.extend(found)`, `rows += found`, `rows[1:2] = found` and `table.update(found)` hand over a local `found`, which ends there; to go on
+using it, write `copy.deepcopy(found)`, as `check --fix --unsafe-fixes` does.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)`,
 `for user in admins + users`, `[first, *users]` or

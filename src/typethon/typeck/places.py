@@ -49,6 +49,7 @@ from typethon.middle.types import (
     parted,
     parts_of,
     present,
+    shared_items,
     show,
     stored,
 )
@@ -123,6 +124,14 @@ def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
     if is_opened(cx, e):
         return False
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute | ast.Subscript) and place_base(cx, e) is not None)
+
+
+def only_lends(cx: FnCtxt, taken: Type, value: ast.expr) -> bool:
+    if not shared_items(taken):
+        return True
+    var = named_variable(cx, value)
+    handed_over = var is not None and var.kind in (Kind.LOCAL, Kind.OWN) and var.type == taken
+    return is_variable_place(cx, value) and not handed_over
 
 
 def gives_place(cx: FnCtxt, e: ast.expr) -> bool:
