@@ -186,9 +186,13 @@ def bound_before_use(stmts: list[ast.stmt], name: str) -> bool:
     return True
 
 
+def bound_once(target: ast.AST | None, name: str) -> ast.Name | None:
+    found = mentions(target, name) if isinstance(target, ast.Name | ast.Tuple) else []
+    return found[0] if len(found) == 1 and isinstance(found[0].ctx, ast.Store) else None
+
+
 def bound_by_loop(loop: ast.For | ast.AsyncFor, tail: list[ast.stmt], name: str) -> Bound | None:
-    names = [loop.target, *(loop.target.elts if isinstance(loop.target, ast.Tuple) else [])]
-    target = next((n for n in names if isinstance(n, ast.Name) and n.id == name), None)
+    target = bound_once(loop.target, name)
     later = [*loop.orelse, *tail]
     return Bound(target, loop.body, later) if target is not None and bound_before_use(later, name) else None
 
@@ -209,9 +213,8 @@ def bound_at(step: Step, name: str) -> Bound | None:
     if isinstance(stmt, ast.With | ast.AsyncWith):
         return bound_by_with(stmt, tail, name)
     targets = stmt.targets if isinstance(stmt, ast.Assign) else [getattr(stmt, "target", None)]
-    parts = targets[0].elts if isinstance(targets[0], ast.Tuple) else targets[:1]
-    named = [t for t in parts if isinstance(t, ast.Name) and t.id == name]
-    return Bound(named[0], tail) if len(targets) == len(named) == 1 else None
+    target = bound_once(targets[0], name) if len(targets) == 1 else None
+    return None if target is None else Bound(target, tail)
 
 
 def read_later(path: list[Step], left: list[ast.Name], name: str) -> bool:

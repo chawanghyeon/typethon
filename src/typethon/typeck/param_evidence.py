@@ -101,6 +101,7 @@ FORMATS: dict[str, Type] = {**dict.fromkeys("bcdoxX", INT), "s": STR}
 BUILTIN_NAMES = {name for kind in (str, bytes, list, dict, set, int) for name in dir(kind)} | FILE_METHODS
 REPLACED_PARTS = 2
 Source = tuple[ast.expr, bool, int | None]
+UNREAD = ast.Constant(...)
 
 
 def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
@@ -212,6 +213,8 @@ class Evidence:
         for at, part in parts:
             if isinstance(part, ast.Name):
                 self.sources.setdefault(self.cx.bindings.key(part), []).append((value, looped, at))
+            elif isinstance(part, ast.Tuple | ast.List):
+                self.bind(part, UNREAD, looped)
 
     def once(self, key: str, find: Callable[[], Type | None]) -> Type | None:
         if key not in self.known:
@@ -629,7 +632,8 @@ class Evidence:
             with suppress(CompileError):
                 return resolve(self.cx, self.declared[key])
         sources = self.sources.get(key, [])
-        found = one_of([self.source_type(source) for source in sources])
+        given = [self.source_type(source) for source in sources]
+        found = None if None in given and (self.func.name, key) in self.cx.retyped else one_of(given)
         if found in (None, JSONV) and any(looped for _, looped, _ in sources):
             return self.of(key) or found
         return found or (self.filled(key) if all(started_empty(value) for value, _, _ in sources) else None)

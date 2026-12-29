@@ -1,0 +1,22 @@
+error[missing-annotation]: function `show` needs a return annotation
+ --> loop_pair_of_another_type.py:5:1
+  |
+5 | def show(time):
+  | ^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `time` needs a type annotation
+ --> loop_pair_of_another_type.py:5:10
+  |
+5 | def show(time):
+  |          ^^^^
+  = help: write its type after the name, as `time: TYPE`; the body uses it in `divmod(time, 100)`
+
+error[invalid-assignment]: cannot assign int to `time` of type str
+  --> loop_pair_of_another_type.py:14:17
+   |
+14 |     for place, (time, name) in enumerate(results(), 1):
+   |                 ^^^^
+   = help: a variable keeps one type; name the new value `time_int` (safe fix)
+
+3 errors

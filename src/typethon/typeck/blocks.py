@@ -142,6 +142,7 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
         recover(cx, e)
         learn_later_calls(cx, s)
         cx.failed.add(s)
+        given_again(cx, s)
         learn_inner(cx, s)
         cx.narrowed, cx.loops, cx.handling = before
         for held, depth in depths:
@@ -186,6 +187,12 @@ def declared_anyway(cx: FnCtxt, s: ast.AST) -> set[str]:
     if var is None:
         declare(cx, cx.current(), target, Kind.LOCAL, t)
     return {key} if var is None or same_kind(t, var.type) else set()
+
+
+def given_again(cx: FnCtxt, s: ast.AST) -> None:
+    func = cx.current()
+    stored = {cx.bindings.key(n) for n in names_within(s) if isinstance(n.ctx, ast.Store)}
+    cx.retyped |= {(func.name, key) for key in stored & func.vars.keys() - declared_anyway(cx, s)}
 
 
 def poison(cx: FnCtxt, s: ast.AST) -> None:
