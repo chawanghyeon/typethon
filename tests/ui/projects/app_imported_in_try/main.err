@@ -1,0 +1,8 @@
+error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
+  --> pkg/cli.py:13:9
+   |
+13 |         uvicorn.run("pkg.server:app", host=host, port=int(port))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give `uvicorn.run` the app itself (unsafe fix)
+
+1 error

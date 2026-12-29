@@ -419,6 +419,10 @@ def meanings_at_top(tops: Iterable[FileTop]) -> set[Meaning]:
     return given | {(local, name, False) for top in tops for _, name, local in top.names}
 
 
+def is_standard(i: Imported) -> bool:
+    return i.absolute and i.module.partition(".")[0] in sys.stdlib_module_names
+
+
 def written_need(i: Imported) -> tuple[str, str]:
     renamed = f" as {i.alias.asname}" if i.aliased else ""
     source = "." * i.level + i.module
@@ -464,12 +468,16 @@ class Surroundings:
     tried: set[ast.AST]
     folders: dict[int, list[Path]]
 
-    def is_known(self, i: Imported) -> bool:
-        if not i.absolute or i.module in self.known:
-            return True
+    def in_project(self, i: Imported) -> bool:
         root = i.module.partition(".")[0]
         above = self.folders.get(file_of(i.statement), [])
-        return any((folder / f"{root}.py").is_file() or (folder / root).is_dir() for folder in above)
+        return not i.absolute or any((folder / f"{root}.py").is_file() or (folder / root).is_dir() for folder in above)
+
+    def is_known(self, i: Imported) -> bool:
+        return i.module in self.known or self.in_project(i)
+
+    def stays_tried(self, i: Imported) -> bool:
+        return i.statement in self.tried and not is_standard(i) and not self.in_project(i)
 
     def frees(self, i: Imported) -> bool:
         plain = i.name != "*" and self.is_known(i)
@@ -483,11 +491,13 @@ class Surroundings:
         if hidden is not None:
             return hidden_builtin(hidden)
         whole = vars(node).get(GUARD, node)
-        if whole is None or node in self.tried or not stands_alone(whole, body) or not all(map(self.frees, found)):
+        if whole is None or any(map(self.stays_tried, found)) or not stands_alone(whole, body):
+            return help_only(message)
+        if not all(map(self.frees, found)):
             return help_only(message)
         emptied = all(isinstance(s, ast.Import | ast.ImportFrom) for s in body)
         edit = replaced(whole, "pass") if emptied else deleted_lines(whole)
-        standard = all(i.module.partition(".")[0] in sys.stdlib_module_names for i in found)
+        standard = all(map(is_standard, found)) and node not in self.tried
         needs = tuple(map(written_need, found))
         return Fix(message, Applicability.SAFE if standard else Applicability.UNSAFE, (edit,), needs)
 
