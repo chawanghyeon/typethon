@@ -90,6 +90,15 @@ def contents(holders: Holders, kind: type) -> Type | None:
     return ListT(item) if kind is ListT else SetT(STR if item == JSONV else item)
 
 
+def whole_program(cx: FnCtxt) -> list[Evidence]:
+    shared: dict[str, Evidence] = {}
+    return [Evidence(cx, f, shared) for f in cx.funcs.values() if f.node.lineno > 0]
+
+
+def told(t: Type | None) -> Type | None:
+    return t if t is not None and nameable(present(t) or t) else None
+
+
 def held_as(evidence: Evidence, owner: str, field: str) -> Held:
     return lambda e: isinstance(e, ast.Attribute) and e.attr == field and owner in holders_of(evidence, e)
 
@@ -97,7 +106,4 @@ def held_as(evidence: Evidence, owner: str, field: str) -> Held:
 def filled_field(cx: FnCtxt, owner: str, field: str, start: ast.expr | None) -> Type | None:
     if start is None or type(start) not in KINDS:
         return None
-    shared: dict[str, Evidence] = {}
-    written = [Evidence(cx, f, shared) for f in cx.funcs.values() if f.node.lineno > 0]
-    t = contents([(m, held_as(m, owner, field)) for m in written], KINDS[type(start)])
-    return t if t is not None and nameable(present(t) or t) else None
+    return told(contents([(m, held_as(m, owner, field)) for m in whole_program(cx)], KINDS[type(start)]))

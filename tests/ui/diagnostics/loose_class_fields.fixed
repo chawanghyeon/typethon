@@ -1,0 +1,53 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import NamedTuple
+
+
+@dataclass
+class Room:
+    wide: int
+    walls: set[tuple[int, int]]
+
+    @classmethod
+    def read(cls, rows: list[str]) -> Room:
+        walls = set()
+        for r, row in enumerate(rows):
+            for c, letter in enumerate(row):
+                if letter == "#":
+                    walls.add((r, c))
+        return cls(len(rows[0]), walls)
+
+    def free(self, place: tuple[int, int]) -> bool:
+        return place not in self.walls
+
+
+@dataclass
+class Crew:
+    names: list[str]
+    ages: dict[str, int]
+
+
+class Deadline(NamedTuple):
+    day: int
+    why: list[str]
+
+
+def due(day: int) -> Deadline:
+    why = []
+    if day > 3:
+        why.append("late")
+    return Deadline(day, why + ["x"])
+
+
+def main() -> None:
+    print(Room.read(["#.", ".#"]).free((0, 0)))
+    d = due(4)
+    print(d.day, d.why or "")
+    names = set()
+    names.add("a")
+    crew = Crew(sorted(names), ages={"a": 3})
+    print(crew.names, crew.ages)
+
+
+if __name__ == "__main__":
+    main()

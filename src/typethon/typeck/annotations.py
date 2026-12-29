@@ -18,6 +18,7 @@ from typethon.middle.types import (
     JSON_CONTAINERS,
     JSON_VALUE,
     JSONV,
+    LOST,
     NEVER,
     NONE,
     PRIMS,
@@ -72,7 +73,7 @@ from typethon.syntax.astutil import parsed_at, source_text, tree_text
 from typethon.syntax.contracts import BORROW, CONTRACTS, contract_of
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import display_items, dotted_name, int_literal, is_ellipsis, is_none, named
-from typethon.syntax.loose_types import CONTAINERS
+from typethon.syntax.loose_types import CONTAINERS, loose_annotation
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import copied, walk
@@ -435,7 +436,9 @@ def record_type(cx: FnCtxt, name: str) -> NamedT:
         )
     cx.resolving.add(name)
     fields = [item for item in node.body if is_field(item)]
-    elems = tuple(resolve(cx, f.annotation) for f in fields)
+    loose = {(name, field_name(f)): f for f in fields if loose_annotation(f.target) is not None}
+    cx.loose_records |= loose
+    elems = tuple(LOST if (name, field_name(f)) in loose else resolve(cx, f.annotation) for f in fields)
     cx.records[name] = NamedT(elems, name, tuple(field_name(f) for f in fields))
     cx.resolving.discard(name)
     return cx.records[name]

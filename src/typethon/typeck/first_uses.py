@@ -11,6 +11,7 @@ from typethon.middle.types import (
     JSONV,
     NONE,
     STR,
+    ClassT,
     DictT,
     ListT,
     Mode,
@@ -33,7 +34,7 @@ from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import present_path
 from typethon.typeck.instances import instance_of, unify_type
-from typethon.typeck.lineage import PENDING
+from typethon.typeck.lineage import PENDING, field_of_items
 from typethon.typeck.narrowing import narrow
 from typethon.typeck.open_fields import field_start, learn, pending_field
 from typethon.typeck.open_types import PARTIALS, awaiting, item_value, poured_item, poured_type, used_early, with_nones
@@ -125,7 +126,11 @@ class Uses:
 
     def leaves_open(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Call) and e not in self.cx.unbound and named(e.func, self.cx.generic_classes):
-            self.read(e)
+            twin = self.twin(e)
+            with suppress(CompileError):
+                self.cx.enter.expr(self.cx, twin, None, Mode.READ)
+            if isinstance(twin, ast.Call) and twin in self.cx.unbound:
+                self.cx.unbound[e] = self.cx.unbound[twin]
         return items_of(self.cx, e) is not None
 
     def hashed(self, t: Type, e: ast.expr) -> Type:
@@ -252,6 +257,21 @@ def items_of(cx: FnCtxt, made: ast.expr) -> DictT | ListT | SetT | None:
     return pattern if isinstance(pattern, DictT | ListT | SetT) else None
 
 
+def inner_items(cx: FnCtxt, t: Type) -> Type | None:
+    items = field_of_items(cx, t)
+    return cx.classes[t.name].fields.get(items) if items is not None and isinstance(t, ClassT) else None
+
+
+def unify_items(cx: FnCtxt, pattern: Type, got: Type, bound: dict[str, Type], at: ast.expr) -> None:
+    inner = inner_items(cx, pattern)
+    pattern = inner if type(inner) is type(got) and inner is not None else pattern
+    if isinstance(pattern, DictT) and isinstance(got, DictT):
+        unify_type(cx, pattern.key, got.key, bound, at)
+        unify_items(cx, pattern.value, got.value, bound, at)
+    else:
+        unify_type(cx, pattern, got, bound, at)
+
+
 def object_type(cx: FnCtxt, made: ast.Call, t: Type | None) -> Type | None:
     pattern = items_of(cx, made)
     if t is None or pattern is None:
@@ -259,7 +279,7 @@ def object_type(cx: FnCtxt, made: ast.Call, t: Type | None) -> Type | None:
     template, bound = cx.unbound[made][0], dict(cx.unbound[made][1])
     params = cx.generic_classes[template]
     with suppress(CompileError):
-        unify_type(cx, pattern, t, bound, made)
+        unify_items(cx, pattern, t, bound, made)
         if all(p in bound for p in params):
             return instance_of(cx, template, tuple(bound[p] for p in params), made)
     return None

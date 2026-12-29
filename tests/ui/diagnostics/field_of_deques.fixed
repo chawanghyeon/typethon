@@ -1,0 +1,37 @@
+from typethon import inout
+from typing import Self
+from collections import defaultdict, deque
+
+
+class Batch:
+    def __init__(self, count: int) -> None:
+        self.count: int = count
+
+
+class Store:
+    def __init__(self) -> None:
+        self.shelves: dict[str, deque[int]] = {}
+
+    def put(self: inout[Self], size: str, count: int) -> None:
+        shelf = self.shelves.setdefault(size, deque())
+        shelf.append(count)
+
+    def total(self, size: str) -> int:
+        return sum(n for n in self.shelves.get(size, deque()))
+
+    def take(self: inout[Self], size: str) -> None:
+        shelf = self.shelves[size]
+        n = shelf.popleft()
+        shelf.appendleft(n - 1)
+
+
+def main() -> None:
+    s = Store()
+    s.put("x", 3)
+    s.put("x", 4)
+    s.take("x")
+    print(s.total("x"), s.total("y"))
+
+
+if __name__ == "__main__":
+    main()

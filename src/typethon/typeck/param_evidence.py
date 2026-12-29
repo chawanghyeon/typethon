@@ -657,11 +657,11 @@ class Evidence:
 
     def filled(self, key: str) -> Type | None:
         around = [(n, self.parents.get(n)) for n in self.uses(key)]
-        read = [p for n, p in around if isinstance(p, ast.Attribute) and p.attr == "append"]
+        read = [p for n, p in around if isinstance(p, ast.Attribute) and p.attr in ADDED_TO]
         added = [call.args[0] for p in read if isinstance(call := self.parents.get(p), ast.Call) and call.args]
         if added:
             item = one_of([self.type_kept(value) for value in added])
-            return None if item is None else ListT(item)
+            return None if item is None else ADDED_TO[read[0].attr](item)
         stores = [(p, self.parents.get(p)) for n, p in around if isinstance(p, ast.Subscript) and p.value is n]
         kept = [(p.slice, s.value) for p, s in stores if isinstance(s, ast.Assign) and p in s.targets]
         return self.table_of([k for k, _ in kept], [value for _, value in kept])

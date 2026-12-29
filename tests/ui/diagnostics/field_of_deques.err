@@ -1,0 +1,57 @@
+error[missing-annotation]: field `self.count` needs a type annotation
+ --> field_of_deques.py:6:9
+  |
+6 |         self.count = count
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: field `self.shelves` needs a type annotation
+  --> field_of_deques.py:11:9
+   |
+11 |         self.shelves = {}
+   |         ^^^^^^^^^^^^
+   = help: write its type after the name, as `self.shelves: TYPE`
+
+error[missing-annotation]: function `Store.put` needs a return annotation
+  --> field_of_deques.py:13:5
+   |
+13 |     def put(self, size, count):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> field_of_deques.py:13:19
+   |
+13 |     def put(self, size, count):
+   |                   ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+  --> field_of_deques.py:13:25
+   |
+13 |     def put(self, size, count):
+   |                         ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> field_of_deques.py:17:21
+   |
+17 |     def total(self, size):
+   |                     ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Store.take` needs a return annotation
+  --> field_of_deques.py:20:5
+   |
+20 |     def take(self, size):
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> field_of_deques.py:20:20
+   |
+20 |     def take(self, size):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+8 errors

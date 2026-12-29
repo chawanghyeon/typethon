@@ -84,6 +84,7 @@ from typethon.syntax.shown import values_shown
 from typethon.syntax.statements import targets_given
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.bare_types import bare_parameter
+from typethon.typeck.built_fields import built_field
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_from_start, field_of, float_fields, reads_float, type_from_field
@@ -577,6 +578,14 @@ def report_fields(cx: FnCtxt) -> None:
             raise missing_type(first.at, f"field `self.{name}`", message, field_fix(cx, owner, name, first))
 
 
+def report_loose_records(cx: FnCtxt) -> None:
+    for (owner, name), item in cx.loose_records.items():
+        t = built_field(cx, owner, list(cx.records[owner].names), name)
+        with cx.errors.within():
+            fix = help_only(DESCRIBE) if t is None else typed_target(cx.errors, item.target, t, "the type it holds")
+            raise missing_type(item.target, f"field `{name}` of `{owner}`", "", fix)
+
+
 def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
     held = list(dict.fromkeys(t for t in passed if t != NONE and not awaits_type(t)))
     if {*held} == {INT, FLOAT}:
@@ -603,16 +612,23 @@ def joined_types(cx: FnCtxt, passed: list[Type], stored: bool = False) -> list[T
     return held if together is None else [together]
 
 
+def fits_loosely(target: ast.expr, t: Type) -> bool:
+    return described(loose_annotation(target), t) is not None
+
+
 def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     t = owner.fields[name]
     if t == PENDING:
-        passed = cx.passed_types.get(span_of(first.at), [])
+        passed = [t for t in cx.passed_types.get(span_of(first.at), []) if t == NONE or fits_loosely(first.at, t)]
         used = field_of(cx, owner.node.name, name) if not held_types(cx, passed) else None
         held = joined_types(cx, passed, stored=True) if used is None else [used]
         if len(held) != 1:
             if held:
                 return several(cx, held, "it is given")
             loose = loose_annotation(first.at) is not None
+            built = built_field(cx, owner.node.name, list(owner.fields), name) if loose else None
+            if built is not None:
+                return field_type_fix(cx, owner, name, first, built)
             filled = None if loose else filled_field(cx, owner.node.name, name, cx.started.get(span_of(first.at)))
             if filled is not None:
                 fix = field_type_fix(cx, owner, name, first, optional_with(filled, passed))

@@ -44,7 +44,13 @@ from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
 from typethon.typeck.expressions import coerce, condition, expr
 from typethon.typeck.first_uses import learn_captured, learn_outside, report_early
 from typethon.typeck.generics import iterable_uses
-from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
+from typethon.typeck.inferred_params import (
+    report_fields,
+    report_loose_records,
+    report_pending,
+    report_results,
+    settle_result,
+)
 from typethon.typeck.instances import (
     check_implements,
     class_instance,
@@ -611,6 +617,7 @@ def report_unsettled(cx: FnCtxt) -> None:
     report_bare(cx)
     report_results(cx)
     report_fields(cx)
+    report_loose_records(cx)
     for func in [f for f in cx.funcs.values() if f.name in cx.checked]:
         report_contracts(cx, func)
     withhold_copies(cx)

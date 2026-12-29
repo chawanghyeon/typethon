@@ -1,0 +1,57 @@
+error[missing-annotation]: field `self.walls` is `set`, which does not say what `set` holds
+ --> loose_class_fields.py:8:12
+  |
+8 |     walls: set
+  |            ^^^
+  = help: write the type it holds: `set[tuple[int, int]]` (safe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> loose_class_fields.py:11:19
+   |
+11 |     def read(cls, rows):
+   |                   ^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `place` needs a type annotation
+  --> loose_class_fields.py:19:20
+   |
+19 |     def free(self, place):
+   |                    ^^^^^
+   = help: write the type its body reads it as: `: tuple[int, int]` (unsafe fix)
+
+error[missing-annotation]: field `self.names` is `list`, which does not say what `list` holds
+  --> loose_class_fields.py:25:12
+   |
+25 |     names: list
+   |            ^^^^
+   = help: write the type it holds: `list[str]` (safe fix)
+
+error[missing-annotation]: field `self.ages` is `dict`, which does not say what `dict` holds
+  --> loose_class_fields.py:26:11
+   |
+26 |     ages: dict
+   |           ^^^^
+   = help: write the type it holds: `dict[str, int]` (safe fix)
+
+error[missing-annotation]: field `why` of `Deadline` is `list`, which does not say what `list` holds
+  --> loose_class_fields.py:31:10
+   |
+31 |     why: list
+   |          ^^^^
+   = help: write the type it holds: `list[str]` (safe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+  --> loose_class_fields.py:34:9
+   |
+34 | def due(day):
+   |         ^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> loose_class_fields.py:41:1
+   |
+41 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+8 errors

@@ -151,6 +151,7 @@ class FnCtxt:
     open_names: set[str] = field(default_factory=set)
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, NamedT] = field(default_factory=dict)
+    loose_records: dict[tuple[str, str], ast.AnnAssign] = field(default_factory=dict)
     record_defaults: dict[str, list[ast.expr | None]] = field(default_factory=dict)
     resolving: set[str] = field(default_factory=set)
     constant_values: dict[str, ast.expr] = field(default_factory=dict)
