@@ -44,7 +44,7 @@ def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return new_exception(cx, e, name)
     if name in cx.new_types and cx.libraries.distinct_named(name) is not None:
         return distinct_new(cx, e, name)
-    t = EnumT(name) if name in cx.enums else named_type(cx, name)
+    t = cx.enums[name].type() if name in cx.enums else named_type(cx, name)
     assert isinstance(t, EnumT | NewT)
     if name in cx.enums and cx.enums[name].data:
         raise error_at(

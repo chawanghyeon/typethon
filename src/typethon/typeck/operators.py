@@ -893,11 +893,11 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
     plain = plain_class(cx, left, e, "eq")
     if plain is not None:
         raise by_identity(cx, plain, e)
-    if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
-        return BOOL
-    if isinstance(left, EnumT) and cx.enums[left.name].mixin:
+    if isinstance(left, EnumT) and left.mixin and not isinstance(op, ast.Eq | ast.NotEq):
         for side in (e.left, e.comparators[0]):
             held_value(cx, side, left)
+        return BOOL
+    if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
         return BOOL
     raise unordered(left, e)
 

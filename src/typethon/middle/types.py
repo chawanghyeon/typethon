@@ -195,6 +195,7 @@ class DynT:
 @dataclass(frozen=True)
 class EnumT:
     name: str
+    mixin: str = ""
 
 
 @dataclass(frozen=True)
@@ -440,6 +441,8 @@ def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> boo
         return True
     if isinstance(t, ClassT) and leaves is KEYS and (class_number(t) or t.rules.key != ""):
         return True
+    if isinstance(t, EnumT) and leaves is ORDERED:
+        return t.mixin != ""
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
 

@@ -370,7 +370,7 @@ def named_type(cx: FnCtxt, name: str) -> Type | None:
             cx.stored_protocols.add(name)
         return class_type(cx, name)
     if name in cx.enums:
-        return EnumT(name)
+        return cx.enums[name].type()
     if name in cx.record_nodes:
         return record_type(cx, name)
     return declared_type(cx, name)

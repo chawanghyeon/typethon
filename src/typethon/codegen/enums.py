@@ -1,3 +1,4 @@
+from typethon.codegen.comparisons import compare_head
 from typethon.codegen.intrinsics import c_string, constant
 from typethon.codegen.keys import key_shown
 from typethon.codegen.shown import raise_shown
@@ -53,6 +54,21 @@ def lent_text(e: Enumeration, m: str) -> list[str]:
     return [f"static tt_str tt_etext_{m}(int64_t v) {{ {value_table(e)} return tt_str_view(t[v], t_n[v]); }}"]
 
 
+def order_function(e: Enumeration, m: str) -> list[str]:
+    if not e.mixin:
+        return []
+    texts = f"tt_str s = tt_etext_{m}(*a), t = tt_etext_{m}(*b); int c = tt_str_cmp(&s, &t);"
+    numbers = f"int c = tt_sign(tt_evalue_{m}(*a), tt_evalue_{m}(*b));"
+    held = texts if e.mixin == "str" else numbers
+    return [
+        f"{compare_head(e.type())} {{ {held} return tt_order(c, op); }}",
+        *(
+            f"static int64_t tt_{name}_{m}(int64_t a, int64_t b) {{ return tt_cmp_{m}(&b, &a, {op}) ? b : a; }}"
+            for name, op in (("min", "TT_LT"), ("max", "TT_GT"))
+        ),
+    ]
+
+
 def hash_function(e: Enumeration, m: str) -> str:
     text = f"tt_str s = tt_etext_{m}(*k); return (int64_t)tt_hash_str(&s);"
     number = f"return tt_pyhash_int({f'tt_evalue_{m}(*k)' if e.mixin == 'int' else '*k'});"
@@ -72,6 +88,7 @@ def enum_functions(e: Enumeration, name: str) -> list[str]:
         f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
         value_function(e, m),
         *lent_text(e, m),
+        *order_function(e, m),
         lookup(e, m, vars(e.node).get(QUALIFIED, name)),
         f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",

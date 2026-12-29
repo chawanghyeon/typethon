@@ -254,7 +254,7 @@ def enum_member(cx: FnCtxt, e: ast.Attribute, enum: Enumeration) -> Type:
     if not isinstance(e.ctx, ast.Load):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"`{enum.name}.{e.attr}` is a member and cannot be changed")
     cx.members[e] = enum.members.index(e.attr)
-    return EnumT(enum.name)
+    return enum.type()
 
 
 def enum_attribute(cx: FnCtxt, e: ast.Attribute, base: EnumT) -> Type:

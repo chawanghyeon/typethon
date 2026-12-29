@@ -14,7 +14,6 @@ from typethon.middle.types import (
     AsyncIterT,
     DictT,
     DynT,
-    EnumT,
     IterT,
     Kind,
     ListT,
@@ -122,7 +121,7 @@ def items_listed(cx: FnCtxt, it: ast.expr, t: TupleT) -> ast.List:
 
 def counted_over(cx: FnCtxt, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None] | None:
     if isinstance(it, ast.Name) and it.id in cx.enums:
-        return Kind.LOCAL, EnumT(it.id), LoopKind.MEMBERS, None
+        return Kind.LOCAL, cx.enums[it.id].type(), LoopKind.MEMBERS, None
     if not calls_builtin(it, "range"):
         return None
     if not 1 <= len(it.args) <= 3 or it.keywords:

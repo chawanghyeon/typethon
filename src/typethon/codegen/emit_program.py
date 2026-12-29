@@ -46,7 +46,6 @@ from typethon.middle.types import (
     ClosureT,
     CoroT,
     DictT,
-    EnumT,
     FrozenSetT,
     Kind,
     ListT,
@@ -265,7 +264,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
         *map(box_functions, found.fns),
     ]
     helpers += [*(union_functions(t, boxed) for t in found.unions), FOLD_DEFS]
-    enums = [EnumT(name) for name in prog.enums]
+    enums = [e.type() for e in prog.enums.values()]
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
     helpers += [shown_functions(t) for t in visible if printable(t) and not shown_apart(t)]
     helpers += [shown_as(t, functions_of(prog, t)) for t in found.apart if printable(t)]

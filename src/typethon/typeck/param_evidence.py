@@ -23,7 +23,6 @@ from typethon.middle.types import (
     ClassT,
     CoroT,
     DictT,
-    EnumT,
     FnT,
     ListT,
     LitT,
@@ -100,7 +99,7 @@ def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
     if isinstance(value, ast.UnaryOp):
         return None if is_not(value) else literal_type(cx, value.operand)
     if isinstance(value, ast.Attribute) and named(value.value, cx.enums):
-        return EnumT(value.value.id)
+        return cx.enums[value.value.id].type()
     if not isinstance(value, ast.Tuple) or not value.elts:
         return None
     parts = [t for t in (literal_type(cx, part) for part in value.elts) if t is not None and t != NONE]

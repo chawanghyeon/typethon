@@ -11,6 +11,7 @@ from typethon.middle.types import (
     INT,
     NUMBERS,
     STR,
+    EnumT,
     FrozenSetT,
     ListT,
     OpaqueT,
@@ -129,7 +130,7 @@ def hashed_whole(t: Type) -> bool:
 
 
 def conversion(target: object, t: Type, *others: Type) -> Conversion | None:
-    by_order = class_number(t) or (isinstance(t, TupleT) and extreme_item(t))
+    by_order = class_number(t) or (isinstance(t, TupleT | EnumT) and extreme_item(t))
     if by_order and isinstance(target, Intrinsic) and target in EXTREMES and others == (t,):
         return Conversion(t, f"tt_{target.value}_{{name}}({{0}}, {{1}})")
     if target is Intrinsic.HASH and hashed_whole(t):

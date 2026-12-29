@@ -531,6 +531,9 @@ class Enumeration:
     tools: ClassTools = field(default_factory=ClassTools, compare=False, repr=False)
     doc: str | None = field(default=None, compare=False, repr=False)
 
+    def type(self) -> EnumT:
+        return EnumT(self.name, self.mixin)
+
     def value_type(self) -> Type:
         return STR if isinstance(self.values[0], str) else INT
 

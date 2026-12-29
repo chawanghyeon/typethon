@@ -12,7 +12,6 @@ from typethon.middle.types import (
     NONE,
     OPEN_ANY,
     DictT,
-    EnumT,
     ListT,
     Mode,
     NewT,
@@ -131,7 +130,7 @@ def kept_types(cx: FnCtxt, name: str) -> tuple[Type, tuple[str, ...]] | None:
         covered = [k for k in cx.libraries.distinct.values() if k is kind or kind.name in k.above]
         return JSONV, tuple(k.twin.text_class for k in covered if k.twin is not None)
     if name in cx.enums:
-        return None if cx.enums[name].data else (EnumT(name), (name,))
+        return None if cx.enums[name].data else (cx.enums[name].type(), (name,))
     t = declared_type(cx, name)
     if not isinstance(t, OpaqueT) or t.rules.json is None:
         return None

@@ -33,7 +33,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import call_args, calls_builtin
 from typethon.syntax.expressions import is_constant, is_place, listed_items, named
-from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.new_nodes import called_method, loaded, part_of, store_name
 from typethon.typeck.annotations import narrowed_fix
 from typethon.typeck.any_paths import any_rows
 from typethon.typeck.blocks import after_loop, block, check_loop, poison
@@ -274,13 +274,22 @@ def zip_elements(cx: FnCtxt, it: ast.Call) -> Unpacked:
     return Unpacked(LoopKind.ZIP, [kind for _, kind, _ in found], [elem for _, _, elem in found], parts, strict)
 
 
+def every_member(cx: FnCtxt, enum: ast.Name) -> ast.List:
+    members = [part_of(loaded(enum.id, enum), name, enum) for name in cx.enums[enum.id].members]
+    return placed(ast.List(list(members), ast.Load()), enum)
+
+
 def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) -> tuple[ForLoop, Kind, Type]:
     view = dict_view(cx, it)
     if view is not None and view[1].attr == "items":
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
     if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")) and not turns_rows(it):
         raise unlisted(it, f"`{what}` reads the items of `{source_text(it)}` from a list")
-    kind, elem, how, shown = loop_over(cx, it, rest)
+    if isinstance(it, ast.Name) and it.id in cx.enums:
+        vars(it)["iterated_by"] = members = every_member(cx, it)
+        kind, elem, how, shown = loop_over(cx, members)
+    else:
+        kind, elem, how, shown = loop_over(cx, it, rest)
     if how not in PARTS:
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
     source = view[1].value if view is not None and shown is not None else iterator_of(it)
