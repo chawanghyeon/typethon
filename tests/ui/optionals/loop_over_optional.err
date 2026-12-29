@@ -1,0 +1,29 @@
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got list[int] | None
+ --> loop_over_optional.py:6:14
+  |
+6 |     for x in xs:
+  |              ^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unresolved-attribute]: `values` needs a dict, got dict[str, int] | None
+  --> loop_over_optional.py:12:28
+   |
+12 |     return [v * 2 for v in found.values()]
+   |                            ^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got list[str] | None
+  --> loop_over_optional.py:16:36
+   |
+16 |     return [row.upper() for row in rows]
+   |                                    ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got tuple[tuple[str, str | None, str | None, str | None, str | None, str | None, str | None], ...] | None
+  --> loop_over_optional.py:20:27
+   |
+20 |     return [d[0] for d in cur.description]
+   |                           ^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+4 errors

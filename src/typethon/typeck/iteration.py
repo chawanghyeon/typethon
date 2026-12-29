@@ -40,6 +40,7 @@ from typethon.typeck.annotations import given_none, union_type
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, user_method
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_objects import refuse_open_loop
 from typethon.typeck.places import reads_of, variable_place
 from typethon.typeck.state import FnCtxt
@@ -230,7 +231,8 @@ def unlooped(cx: FnCtxt, it: ast.expr, t: Type) -> Fix | None:
     if t == INT:
         text = f"range({source_text(it)})"
         return Fix(f"count up to it with `{text}`", Applicability.UNSAFE, (replaced(it, text),))
-    return as_table(cx, it, t)
+    loops = isinstance(t, OptT) and isinstance(t.inner, ListT | SetT | DictT)
+    return held_help(cx, it, t) if loops else as_table(cx, it, t)
 
 
 def or_other(cx: FnCtxt, e: ast.Call, default: ast.Name, t: OptT) -> Type:
