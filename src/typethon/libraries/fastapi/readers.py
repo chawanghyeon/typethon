@@ -241,11 +241,13 @@ def value_given(name: str, read: Read) -> str:
 def value_reader(name: str, read: Read, t: Type) -> str:
     source, ct = source_of(read, t), ctype(t)
     freed = "tt_free(n.items); " if source.many else ""
+    text = read.param.kind is ParamKind.BODY and (present(t) or t) != BYTES
+    whole = "if (tt_web_spoiled(tt_web_of(request), line)) return r; " if text else ""
     return request_function(
         ct,
         name,
         f"{ct} r = {zero(t)}; tt_json n = {{0}}; "
-        f"tt_errors *e = &tt_web_of(request)->errors; {source.location} "
+        f"tt_errors *e = &tt_web_of(request)->errors; {source.location} {whole}"
         f"if (!{source.find('&n')}) {{ tt_fail(e, &at, NULL, TT_ET_MISSING); return r; }} "
         f"{read_into(t, read.param.info.constraints, '&n, &r, e, &at')} {freed}return r;",
     )

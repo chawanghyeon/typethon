@@ -799,6 +799,14 @@ static bool tt_web_field(tt_web_ctx *c, const char *key, tt_json *found) {
     return value != NULL;
 }
 
+static bool tt_web_spoiled(tt_web_ctx *c, int line) {
+    tt_str *body = &c->request->body;
+    if (c->body != &c->raw || tt_json_utf8_valid(body->ptr, body->len)) return false;
+    tt_str text = tt_bytes_decode(body, 0, 0, line);
+    tt_drop_str(&text);
+    return true;
+}
+
 static bool tt_web_find(tt_web_ctx *c, int in, const char *key, bool many, tt_json *found) {
     if (in == TT_IN_BODY) {
         if (c->body && found) *found = *c->body;
@@ -829,11 +837,16 @@ static tt_str tt_web_part(void *request, int64_t part, int line) {
         return tt_text_take(&path);
     }
     if (part == 9) return tt_web_host_name(r);
-    if (part == 5) return tt_latin1_str(r->body.ptr, r->body.len);
     if (part == 6) return tt_web_root_path(c);
     if (part == 4) return tt_latin1_str(r->client_host.ptr, r->client_host.len);
     tt_str scheme = tt_request_scheme(r);
     return tt_copy_str(part == 0 ? &r->method : part == 1 ? &r->path : part == 2 ? &r->query : &scheme);
+}
+
+static tt_bytes tt_web_raw_body(void *request, int line) {
+    (void)line;
+    tt_str *body = &tt_web_of(request)->request->body;
+    return tt_bytes_new(body->ptr, body->len);
 }
 
 static int64_t tt_web_port(void *request, int line) {

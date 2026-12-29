@@ -24,6 +24,7 @@ SIGNATURES: dict[str, Signatures] = {
         "http_response": ((REQUEST, AS_INT, STR, STR), NONE),
         "server_error": ((REQUEST, EXCEPTION), NONE),
         "part": ((REQUEST, INT), STR),
+        "raw_body": ((REQUEST,), BYTES),
         "port": ((REQUEST,), INT),
         "pairs": ((REQUEST, INT), INT),
         "pair": ((REQUEST, INT, INT, BOOL), STR),

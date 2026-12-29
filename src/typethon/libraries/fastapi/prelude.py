@@ -178,7 +178,7 @@ class WebRequest:
         return ttw__pairs(self, 3)
 
     async def body(self) -> bytes:
-        return ttw__native_web_encoded(ttw__native_web_part(self, 5))
+        return ttw__native_web_raw_body(self)
 
     async def is_disconnected(self) -> bool:
         return ttw__native_web_is_gone(self)
