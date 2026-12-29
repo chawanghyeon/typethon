@@ -75,6 +75,7 @@ BYTES_WRITTEN = re.compile(
 )
 TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
 TAKES |= {"int.from_bytes": BYTES}
+LOOPS_OVER = ("all", "any", "enumerate", "iter", "len", "list", "reversed", "set", "sorted", "sum", "tuple", "zip")
 BY_KEY = ("get", "pop", "setdefault")
 COPIED = ("list", "dict", "set", "sorted", KEYS)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
@@ -235,7 +236,13 @@ class Evidence:
             return INT
         if isinstance(e.op, ast.Mod | ast.Div) and other in (STR, BYTES):
             return None
-        return other
+        return None if isinstance(e.op, ast.Mult) and other == INT and self.looped(e) else other
+
+    def looped(self, e: ast.expr) -> bool:
+        around = self.parents.get(e)
+        if isinstance(around, ast.Call):
+            return named(around.func, LOOPS_OVER) and e in around.args
+        return isinstance(around, ast.For | ast.comprehension) and around.iter is e
 
     def in_Compare(self, e: ast.Compare, use: ast.expr) -> Type | None:
         if len(e.ops) != 1:

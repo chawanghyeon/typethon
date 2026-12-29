@@ -230,7 +230,9 @@ def unlooped(cx: FnCtxt, it: ast.expr, t: Type) -> Fix | None:
         return help_only(f"write `def __iter__(self) -> Self:` and `return self` in `{show(t)}`")
     if t == INT:
         text = f"range({source_text(it)})"
-        return Fix(f"count up to it with `{text}`", Applicability.UNSAFE, (replaced(it, text),))
+        if isinstance(it, ast.Constant) or calls_builtin(it, "len") or calls_builtin(it, "int"):
+            return Fix(f"count up to it with `{text}`", Applicability.UNSAFE, (replaced(it, text),))
+        return help_only(f"count up to it with `{text}`, or give it the list to loop over")
     loops = isinstance(t, OptT) and isinstance(t.inner, ListT | SetT | DictT)
     return held_help(cx, it, t) if loops else as_table(cx, it, t)
 

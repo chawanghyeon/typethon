@@ -1,0 +1,50 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> untyped_list_repeated_in_loop.py:4:16
+  |
+4 | def read_sales(text):
+  |                ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `by_day` needs a type annotation
+  --> untyped_list_repeated_in_loop.py:12:12
+   |
+12 | def series(by_day, days):
+   |            ^^^^^^
+   = help: write its type after the name, as `by_day: TYPE`; the body uses it in `by_day.get(day, 0)`
+
+error[missing-annotation]: parameter `days` needs a type annotation
+  --> untyped_list_repeated_in_loop.py:12:20
+   |
+12 | def series(by_day, days):
+   |                    ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `stock` needs a type annotation
+  --> untyped_list_repeated_in_loop.py:16:14
+   |
+16 | def simulate(stock, values, lot):
+   |              ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `values` needs a type annotation
+  --> untyped_list_repeated_in_loop.py:16:21
+   |
+16 | def simulate(stock, values, lot):
+   |                     ^^^^^^
+   = help: write its type after the name, as `values: TYPE`; the body uses it in `values * 2`
+
+error[missing-annotation]: parameter `lot` needs a type annotation
+  --> untyped_list_repeated_in_loop.py:16:29
+   |
+16 | def simulate(stock, values, lot):
+   |                             ^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> untyped_list_repeated_in_loop.py:24:1
+   |
+24 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors
