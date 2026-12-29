@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> parameter_tested_for_its_kind.py:4:10
+  |
+4 | def cell(value):
+  |          ^^^^^
+  = help: write the type its body reads it as: `: Any` (unsafe fix)
+
+error[missing-annotation]: function `rows` needs a return annotation
+  --> parameter_tested_for_its_kind.py:12:1
+   |
+12 | def rows(key, held, out: list[str]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> parameter_tested_for_its_kind.py:12:10
+   |
+12 | def rows(key, held, out: list[str]):
+   |          ^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `held` needs a type annotation
+  --> parameter_tested_for_its_kind.py:12:15
+   |
+12 | def rows(key, held, out: list[str]):
+   |               ^^^^
+   = help: write the type its calls pass: `: Any` (safe fix)
+
+4 errors

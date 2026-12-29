@@ -272,16 +272,21 @@ def passed_to(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
     return passed + ([] if held_types(cx, passed) else overriding_types(cx, func, arg))
 
 
+def tested_kinds(callers: Callers, func: Func, p: Param) -> Type | None:
+    tested = tested_any(callers.of(func), p)
+    return None if tested is None or misfits(callers, func, p, tested) else tested
+
+
 def known_already(callers: Callers, func: Func, p: Param, arg: ast.arg) -> Type | None:
     cx, evidence = callers.cx, callers.of(func)
-    passed = passed_to(cx, func, arg)
-    held = joined_types(cx, passed)
-    if held:
+    passed, given = passed_to(cx, func, arg), callers.passed(func, p)
+    held, tested = joined_types(cx, passed), tested_kinds(callers, func, p)
+    if held and (tested is None or not {None, JSONV}.intersection(given)):
         whole = widened(callers, func, p, held[0]) if len(held) == 1 else None
-        return told_apart(cx, func, p.name, whole, [*passed, *callers.passed(func, p)])
-    distinct = evidence.distinct_with(evidence.uses(arg.arg))
-    if distinct is not None:
-        return distinct
+        return told_apart(cx, func, p.name, whole, [*passed, *given])
+    known = evidence.distinct_with(evidence.uses(arg.arg)) or tested
+    if known is not None:
+        return known
     asked = type_from_uses(cx, func, arg.arg)
     return None if asked is None or isinstance(present(asked), UnionT) else agreed(callers, func, p, asked)
 
@@ -362,7 +367,7 @@ def from_every_caller(callers: Callers, func: Func, p: Param) -> Type | None:
 
 def from_body(callers: Callers, func: Func, p: Param) -> Type | None:
     evidence = callers.of(func)
-    shown = tested_any(evidence, p) or type_from_operations(evidence, p)
+    shown = type_from_operations(evidence, p)
     t = shown or type_from_field(evidence, p.name) or type_from_json(evidence, p)
     return None if t is None else agreed(callers, func, p, t)
 

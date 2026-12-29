@@ -13,9 +13,10 @@ from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
 from typethon.typeck.lineage import PENDING
 from typethon.typeck.param_evidence import TABLE, Evidence, literal_type
-from typethon.typeck.param_uses import handed, other_kinds
+from typethon.typeck.param_uses import handed
 from typethon.typeck.state import FnCtxt
 
+KINDS = ("dict", "list", "str")
 READ_BY_KEY = ("get", "pop", "setdefault")
 TABLE_METHODS = {*READ_BY_KEY, "items", "keys", "values", "copy", "update"}
 
@@ -47,7 +48,7 @@ class JsonUses:
         call = self.parents.get(use)
         if not isinstance(call, ast.Call) or not calls_builtin(call, "isinstance") or call.args[0] is not use:
             return False
-        return any(named_target(part, ("dict",)) for part in walk(call.args[1]))
+        return any(named_target(part, KINDS) for part in walk(call.args[1]))
 
     def table(self, uses: list[ast.Name]) -> bool:
         around = [self.parents.get(n) for n in uses]
@@ -114,10 +115,8 @@ class JsonUses:
 def tested_any(evidence: Evidence, p: Param) -> Type | None:
     if JSON_VALUE not in evidence.cx.classes:
         return None
-    found, uses = JsonUses(evidence), evidence.uses(p.name)
-    if not any(map(found.tested, uses)):
-        return None
-    return JSONV if other_kinds(evidence.body, p.name, TABLE) or not found.table(uses) else None
+    found = JsonUses(evidence)
+    return JSONV if any(map(found.tested, evidence.uses(p.name))) else None
 
 
 def type_from_json(evidence: Evidence, p: Param) -> Type | None:
