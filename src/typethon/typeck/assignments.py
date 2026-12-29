@@ -20,6 +20,8 @@ from typethon.middle.program import FnDef, Func, Var
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import family, frozen_field
 from typethon.middle.types import (
+    FLOAT,
+    INT,
     JSONV,
     NONE,
     ClassT,
@@ -90,7 +92,7 @@ from typethon.typeck.places import (
     slice_bounds,
     unknown,
 )
-from typethon.typeck.renames import NEW, misdeclared, reassigned, rebinding, redeclared, rename
+from typethon.typeck.renames import NEW, misdeclared, reassigned, rebinding, redeclared, rename, turned_float
 from typethon.typeck.returns import is_view, lendable, lent_value
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import declare, module_value, named_variable, variable, visible
@@ -374,7 +376,8 @@ def assign_place(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
     require_same_target(cx, target, value)
     note_recut(cx, target, value)
     try:
-        require_assignable(value, cx.enter.expr(cx, value, place, Mode.OWN), place)
+        got = cx.enter.expr(cx, value, place, Mode.OWN)
+        require_assignable(value, got, place, turned_float(cx, target) if (place, got) == (INT, FLOAT) else None)
     except CompileError as error:
         root = subscripted_name(target)
         shown = None if root is None else cx.displays.get(cx.bindings.key(root))
@@ -743,9 +746,9 @@ def typed_start(var: Var) -> Fix | None:
     return help_only(f"give `{var.name}` a type where it starts, as `{var.name}: int = ...`, which checks the value")
 
 
-def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
+def require_assignable(node: ast.AST, t: Type, place: Type, fix: Fix | None = None) -> None:
     if t != place:
-        raise unassignable(node, t, place, "a place")
+        raise unassignable(node, t, place, "a place").advised(fix)
 
 
 def writable_place(cx: FnCtxt, target: ast.expr) -> Type:

@@ -1,0 +1,22 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+ --> int_field_given_a_float.py:8:9
+  |
+8 |         self.allowance = self.allowance + seconds * self.rate
+  |         ^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-assignment]: cannot assign float to a place of type int
+ --> int_field_given_a_float.py:8:26
+  |
+8 |         self.allowance = self.allowance + seconds * self.rate
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: start it as a float: `0.0` (unsafe fix)
+
+error[invalid-assignment]: cannot assign float to a place of type int
+ --> int_field_given_a_float.py:9:22
+  |
+9 |         self.spent = self.spent + seconds
+  |                      ^^^^^^^^^^^^^^^^^^^^
+  = help: start it as a float: `0.0` (unsafe fix)
+
+3 errors
