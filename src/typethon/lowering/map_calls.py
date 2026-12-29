@@ -3,6 +3,7 @@ from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.generator_loops import GeneratorLoops, is_plain
 from typethon.lowering.iterables import CONSUMERS, is_fromkeys, stays_same
 from typethon.lowering.key_arguments import key_function
 from typethon.lowering.unpacking import Reads, mapped_call
@@ -26,7 +27,10 @@ def reads_free(body: ast.expr, name: str) -> bool:
 
 
 class MapRewriter(Transformer):
-    def __init__(self, fresh: Callable[[], str], shadowed: Container[str], reads: Reads) -> None:
+    def __init__(
+        self, fresh: Callable[[], str], shadowed: Container[str], reads: Reads, opened: GeneratorLoops
+    ) -> None:
+        self.opened = opened
         self.fresh = fresh
         self.reads = reads
         self.shadowed = shadowed
@@ -62,7 +66,7 @@ class MapRewriter(Transformer):
         param, body, source = self.applied(call)
         picks = not self.is_map(call)
         loop = ast.comprehension(store_name(param, call), source, [body] if picks else [], 0)
-        return placed(ast.GeneratorExp(loaded(param, call) if picks else body, [loop]), call)
+        return placed(ast.GeneratorExp(loaded(param, call) if picks else body, self.opened.flat(loop)), call)
 
     def generated(self, e: ast.expr) -> ast.expr:
         call = mapped_call(e, self.shadowed)
@@ -88,7 +92,7 @@ class MapRewriter(Transformer):
         loop.iter = rows_listed(loop.iter)
         return mapped_call(loop.iter, self.shadowed)
 
-    def visit_For(self, node: ast.For) -> ast.stmt:
+    def visit_For(self, node: ast.For) -> ast.stmt | list[ast.stmt]:
         call = self.mapped_source(node)
         if call is None:
             self.generic_visit(node)
@@ -104,14 +108,18 @@ class MapRewriter(Transformer):
             steps = [placed(ast.If(body, steps, []), node)]
         made = ast.For(store_name(loop, node), source, steps, node.orelse)
         self.generic_visit(made)
-        return placed(made, node)
+        return self.opened.visit_For(placed(made, node)) if is_plain(source) else placed(made, node)
 
     def comprehension(self, node: Comprehension) -> ast.expr:
-        node.generators = [part for g in node.generators for part in self.expanded(g)]
+        node.generators = [part for g in node.generators for part in self.flat(g)]
         self.generic_visit(node)
         return node
 
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
+
+    def flat(self, g: ast.comprehension) -> list[ast.comprehension]:
+        parts = self.expanded(g)
+        return parts if parts == [g] else [inner for part in parts for inner in self.opened.flat(part)]
 
     def expanded(self, g: ast.comprehension) -> list[ast.comprehension]:
         call = self.mapped_source(g)

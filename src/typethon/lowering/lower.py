@@ -159,7 +159,8 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
         rewrite(func, local_names(func))
     PowCalls(local_names(func)).visit(func)
     YieldedLoops(fresh, lowered.taken).visit(func)
-    GeneratorLoops(fresh, lowered.taken).visit(func)
+    opened = GeneratorLoops(fresh, lowered.taken, scope.defined | local_names(func))
+    opened.visit(func)
     declare_before_assignment(func)
     GeneratorValues(fresh, lowered, scope).visit(func)
     if "iter" not in scope.defined | local_names(func):
@@ -181,7 +182,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     ChainRewriter(fresh, lowered.chained).visit(func)
     UnpackedItems(scope.defined | local_names(func)).visit(func)
     StarRewriter(fresh, lowered.taken, scope.reads).visit(func)
-    MapRewriter(fresh, scope.defined | local_names(func), scope.reads).visit(func)
+    MapRewriter(fresh, scope.defined | local_names(func), scope.reads, opened).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
     callables = scope.callables | callable_names(func)
     KeyRewriter(fresh, lowered.keyed, lowered.twins, callables, scope.reads.getters).visit(func)
