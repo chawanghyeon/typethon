@@ -1,0 +1,10 @@
+error[moved-value]: `now` is used after it was moved
+  --> list_that_starts_as_none.py:23:14
+   |
+22 |             out[line[1:]] = now
+   |                             --- moved here
+23 |         elif now is not None:
+   |              ^^^^^^^^^^^^^^^
+   = help: go on with the stored one: `now = out[line[1:]]` (safe fix)
+
+1 error

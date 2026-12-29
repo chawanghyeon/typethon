@@ -340,6 +340,8 @@ def report_early(cx: FnCtxt) -> None:
     for n in own_nodes(cx.current().node) if cx.poisoned else ():
         if isinstance(n, ast.Assign) and (holds_empties(n.value) or holds_nones(n.value)):
             learn_display(cx, n.targets[0], n.value)
+        elif isinstance(n, ast.Assign) and empty_table(n.value):
+            learn_after_none(cx, n.targets[0], n.value)
 
 
 def holds_empties(value: ast.expr) -> bool:
@@ -363,6 +365,16 @@ def beside_none(t: Type | None) -> Type | None:
     if isinstance(t, DictT):
         return DictT(t.key, OptT(t.value))
     return ListT(OptT(t.elem)) if isinstance(t, ListT) else None
+
+
+def learn_after_none(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    name = cx.bindings.key(target) if isinstance(target, ast.Name) else ""
+    if name not in cx.poisoned or name not in cx.nones or name in cx.choices.optional:
+        return
+    t = look_ahead(cx, name, PARTIALS[type(value)][0])
+    if t is not None:
+        cx.choices.optional[name] = t
+        raise Again()
 
 
 def learn_display(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
