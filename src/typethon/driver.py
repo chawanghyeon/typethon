@@ -96,6 +96,7 @@ T = TypeVar("T")
 
 C_FLAGS = ["-std=c11", "-O3", "-ffp-contract=off", "-fno-math-errno", "-Wall", "-Wextra"]
 C_FLAGS += ["-Wno-unused", "-Wno-unused-parameter", "-Wno-uninitialized"]
+C_FLAGS += ["-Werror=incompatible-pointer-types", "-Werror=int-conversion"]
 RELEASE_FLAGS = ["-fwrapv"]
 SANITIZE_FLAGS = [
     "-fsanitize=address,undefined,float-cast-overflow",
