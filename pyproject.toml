@@ -1640,6 +1640,7 @@ layers = [
     "never_returns",
     "tables",
     "joins",
+    "operand_fixes",
     "annotations",
     "open_objects",
     "lineage",
