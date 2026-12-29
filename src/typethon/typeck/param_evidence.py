@@ -572,8 +572,21 @@ class Evidence:
         return self.table_of([k for k, _ in kept], [value for _, value in kept])
 
     def table_of(self, keys: Sequence[ast.expr], values: Sequence[ast.expr]) -> Type | None:
-        held = [only([self.type_of(part) for part in parts]) for parts in (keys, values)]
+        held = [self.together(parts) for parts in (keys, values)]
         return None if held[0] is None or held[1] is None else DictT(held[0], held[1])
+
+    def may_be_none(self, e: ast.expr) -> bool:
+        param = self.params.get(e.id) if isinstance(e, ast.Name) and e.id not in self.sources else None
+        if param is None or not pending(param) or param.default is None or not is_none(param.default):
+            return False
+        around = self.parents.get(e)
+        while around is not None and not isinstance(around, ast.If | ast.IfExp | ast.BoolOp):
+            around = self.parents.get(around)
+        return around is None
+
+    def together(self, parts: Sequence[ast.expr]) -> Type | None:
+        t = only([self.type_of(part) for part in parts])
+        return or_none(t) if t is not None and any(map(self.may_be_none, parts)) else t
 
     def param_type(self, param: Param) -> Type | None:
         if not pending(param):
@@ -636,7 +649,8 @@ class Evidence:
 
     def type_List(self, e: ast.List) -> Type | None:
         item = self.one_type(e.elts)
-        return None if item is None else ListT(item)
+        lacking = item is not None and any(map(self.may_be_none, e.elts))
+        return None if item is None else ListT(or_none(item) if lacking else item)
 
     def type_Dict(self, e: ast.Dict) -> Type | None:
         keys = [key for key in e.keys if key is not None]

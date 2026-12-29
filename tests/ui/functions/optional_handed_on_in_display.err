@@ -1,0 +1,50 @@
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> optional_handed_on_in_display.py:1:9
+  |
+1 | def get(path, params=None):
+  |         ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `params` needs a type annotation
+ --> optional_handed_on_in_display.py:1:15
+  |
+1 | def get(path, params=None):
+  |               ^^^^^^
+  = help: write the type its body reads it as: `: dict[str, int | None] | None` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> optional_handed_on_in_display.py:5:10
+  |
+5 | def page(path, body):
+  |          ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `body` needs a type annotation
+ --> optional_handed_on_in_display.py:5:16
+  |
+5 | def page(path, body):
+  |                ^^^^
+  = help: write its type after the name, as `body: TYPE`; the body uses it in `str(body)`
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+ --> optional_handed_on_in_display.py:9:11
+  |
+9 | def items(limit=None, name=None):
+  |           ^^^^^
+  = help: write the type its calls pass: `: int | None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> optional_handed_on_in_display.py:9:23
+  |
+9 | def items(limit=None, name=None):
+  |                       ^^^^
+  = help: write the type its calls pass: `: str | None` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> optional_handed_on_in_display.py:15:1
+   |
+15 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

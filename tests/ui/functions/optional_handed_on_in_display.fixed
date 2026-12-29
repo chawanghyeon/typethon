@@ -1,0 +1,20 @@
+def get(path: str, params: dict[str, int | None] | None = None) -> str:
+    return path + str(params or {})
+
+
+def page(path: str, body: dict[str, int | None] | list[str | None]) -> str:
+    return path + str(body)
+
+
+def items(limit: int | None = None, name: str | None = None) -> str:
+    print(page("/x", {"limit": limit, "n": 3}))
+    print(page("/y", [name]))
+    return get("/items", {"limit": limit})
+
+
+def main() -> None:
+    print(items(), items(3, "k"))
+
+
+if __name__ == "__main__":
+    main()
