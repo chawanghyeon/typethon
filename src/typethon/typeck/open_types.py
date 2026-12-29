@@ -22,6 +22,7 @@ from typethon.middle.types import (
     Mode,
     OptT,
     SetT,
+    TupleT,
     Type,
     UnionT,
     dict_type,
@@ -33,7 +34,7 @@ from typethon.middle.types import (
     union_of,
 )
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.calls import empty_table
+from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import identifiers
@@ -42,6 +43,7 @@ from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type, extending, lineage
+from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.param_evidence import literal_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
@@ -224,9 +226,19 @@ def alternatives(t: Type) -> list[Type]:
     return [*t.declared()] if isinstance(t, UnionT) else [plain(t)]
 
 
+def with_gaps(cx: FnCtxt, rows: list[Type]) -> list[Type]:
+    tuples = [t for t in rows if isinstance(t, TupleT)]
+    gaps = any(part == NONE for t in tuples for part in t.elems)
+    if not gaps or len(tuples) != len(rows) or len({len(t.elems) for t in tuples}) != 1:
+        return rows
+    columns = [holder(cx, column) for column in zip(*(t.elems for t in tuples), strict=True)]
+    known = [t for t in columns if t is not None]
+    return [TupleT(tuple(known))] if len(known) == len(columns) else []
+
+
 def holder(cx: FnCtxt, held: Iterable[Type]) -> Type | None:
     found = dict.fromkeys(part for t in held for part in alternatives(t))
-    members = [t for t in found if t != NONE]
+    members = with_gaps(cx, [t for t in found if t != NONE])
     if JSONV in members:
         members = [t for t in members if t == JSONV] if all(json_shaped(t, ()) for t in members) else []
     bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
@@ -286,19 +298,63 @@ def asked_early(cx: FnCtxt, e: ast.expr) -> bool:
     return True
 
 
+def table_added(n: ast.AST) -> tuple[ast.expr, ast.expr] | None:
+    if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript):
+        return n.targets[0].value, n.value
+    call = method_call(n) if isinstance(n, ast.Call) else None
+    if call is None or call[1].attr not in ("append", "add") or len(call[0].args) != 1:
+        return None
+    return call[1].value, call[0].args[0]
+
+
+def values_added(cx: FnCtxt, name: str) -> list[ast.expr]:
+    added = [found for n in own_nodes(cx.current().node) if (found := table_added(n)) is not None]
+    mine = [value for table, value in added if isinstance(table, ast.Name) and cx.bindings.key(table) == name]
+    return [part for value in mine for part in leaves(value)]
+
+
+def gaps_of(value: ast.expr) -> list[ast.expr]:
+    return [part for part in value.elts if is_none(part)] if isinstance(value, ast.Tuple) else []
+
+
+def with_gap(t: Type, values: list[ast.expr]) -> Type:
+    if not isinstance(t, TupleT):
+        return t
+    rows = [value.elts for value in values if isinstance(value, ast.Tuple) and len(value.elts) == len(t.elems)]
+    lacks = [any(map(is_none, column)) for column in zip(*rows, strict=True)] or [False] * len(t.elems)
+    return TupleT(tuple(or_none(part) if lack else part for part, lack in zip(t.elems, lacks, strict=True)))
+
+
 def with_nones(cx: FnCtxt, name: str, t: Type) -> Type:
+    values = values_added(cx, name)
+    if isinstance(t, ListT | SetT):
+        return replace(t, elem=with_gap(t.elem, values))
     if not isinstance(t, DictT):
         return t
-    stores = [
-        n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign) and any(map(is_none, leaves(n.value)))
-    ]
-    tables = [n.targets[0].value for n in stores if isinstance(n.targets[0], ast.Subscript)]
-    held = any(isinstance(e, ast.Name) and cx.bindings.key(e) == name for e in tables)
-    return replace(t, value=or_none(t.value)) if held else t
+    value = with_gap(t.value, values)
+    return replace(t, value=or_none(value) if any(map(is_none, values)) else value)
+
+
+def later_told(cx: FnCtxt, table: ast.expr, name: str, value: ast.expr) -> None:
+    if name in cx.partial and gaps_of(value):
+        asked_early(cx, table)
+        raise CompileError()
+
+
+def type_with_gaps(cx: FnCtxt, value: ast.expr) -> Type | None:
+    if not isinstance(value, ast.Tuple) or not gaps_of(value):
+        return None
+    return TupleT(tuple(NONE if is_none(part) else item_value(cx, part, None) for part in value.elts))
 
 
 def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     e, (target, literal) = cx.early.pop(name), cx.partial[name]
+    gaps = [part for value in values_added(cx, name) for part in gaps_of(value)] if t is None else []
+    if gaps:
+        cx.partial.pop(name)
+        with cx.errors.within(cx.current().node):
+            raise needs_optional(gaps[0], as_any(cx, gaps[0]))
+        return
     assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
     if t is not None and cx.current().name != INIT and name not in cx.choices.tables:
         cx.choices.tables[name] = t
@@ -336,9 +392,24 @@ def fill_expected(cx: FnCtxt, e: ast.Name, expected: Type) -> None:
         raise CompileError()
 
 
+def learn_gaps(cx: FnCtxt, name: str, value: ast.expr, kind: type[ListT] | type[SetT]) -> None:
+    t = type_with_gaps(cx, value) if name not in cx.partial else None
+    if t is not None:
+        learn_table(cx, name, kind(t))
+
+
+def filled_out(cx: FnCtxt, name: str, t: Type, value: ast.expr) -> Type:
+    wide = with_gap(t, values_added(cx, name)) if name in cx.partial and name not in cx.early else t
+    return t if wide == t else stored_value(cx, value, wide)
+
+
 def fill_list(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    if len(e.args) == 1:
+        later_told(cx, f.value, name, e.args[0])
+        learn_gaps(cx, name, e.args[0], ListT)
     (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`append`")
-    fill(cx, name, ListT(as_item(cx, e.args[0], stored(item, e.args[0]))))
+    held = as_item(cx, e.args[0], stored(item, e.args[0]))
+    fill(cx, name, ListT(filled_out(cx, name, held, e.args[0])))
     cx.enter.expr(cx, f.value, None, Mode.INOUT)
     return NONE
 
@@ -362,7 +433,9 @@ def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> 
     if (empty_table(value) or is_none(value)) and asked_early(cx, target.value):
         raise CompileError()
     require_key(cx, target.slice, key)
-    item = item_value(cx, value, None)
+    later_told(cx, target.value, name, value)
+    item = type_with_gaps(cx, value) or item_value(cx, value, None)
+    item = filled_out(cx, name, item, value)
     t = dict_type(key, item, target.slice)
     fill(cx, name, t)
     cx.types[target.value] = t

@@ -7,7 +7,7 @@ from typethon.middle.types import BOOL, NONE, PRIMS, ClassT, DictT, ListT, LitT,
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.typeck.lineage import PENDING, lineage, written_class
-from typethon.typeck.open_types import PARTIALS, stored_value
+from typethon.typeck.open_types import PARTIALS, stored_value, type_with_gaps
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
 
@@ -79,7 +79,8 @@ def learn_store(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
     with suppress(CompileError):
         if keyed:
             key = cx.enter.expr(cx, target.slice, None, Mode.READ)
-            learn(cx, *field, dict_type(key, stored_value(cx, value, None), value))
+            held = type_with_gaps(cx, value) or stored_value(cx, value, None)
+            learn(cx, *field, dict_type(key, held, value))
         elif is_none(value):
             learn(cx, *field, NONE)
         elif not empty_table(value):
@@ -92,7 +93,7 @@ def learn_added(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> None:
     if field is None:
         return
     with suppress(CompileError):
-        t = stored_value(cx, e.args[0], None)
+        t = type_with_gaps(cx, e.args[0]) or stored_value(cx, e.args[0], None)
         if f.attr == "append":
             learn(cx, *field, ListT(t))
         elif f.attr == "add":

@@ -1,0 +1,39 @@
+from typethon import inout
+from typing import Self
+LEDGER: list[tuple[str | None, int | None]] = []
+
+
+class Queue:
+    def __init__(self) -> None:
+        self.timers: list[tuple[str, float | None]] = []
+        self.seen: dict[str, tuple[str | None, int | None]] = {}
+
+    def add(self: inout[Self], name: str) -> None:
+        self.timers.append((name, None))
+        self.timers.append((name, 1.5))
+        self.seen[name] = (None, 1)
+        self.seen[name + "x"] = ("q", None)
+
+
+def note(text: str, amount: int) -> None:
+    global LEDGER
+    LEDGER.append((text, None))
+    LEDGER.append((None, amount))
+
+
+def only_none() -> None:
+    steps = []
+    steps.append(("a", None))
+    print(steps)
+
+
+def main() -> None:
+    q = Queue()
+    q.add("n")
+    note("t", 4)
+    print(q.timers, q.seen, LEDGER)
+    only_none()
+
+
+if __name__ == "__main__":
+    main()

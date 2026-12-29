@@ -1,0 +1,28 @@
+error[missing-annotation]: cannot infer the type of `LEDGER`; append to it or annotate it like `LEDGER: list[int] = []`
+ --> tuples_with_none_in_open_fields.py:1:1
+  |
+1 | LEDGER = []
+  | ^^^^^^
+  = help: write the type of what it holds: `: list[tuple[str | None, int | None]]` (safe fix)
+
+error[missing-annotation]: field `self.timers` needs a type annotation
+ --> tuples_with_none_in_open_fields.py:6:9
+  |
+6 |         self.timers = []
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: list[tuple[str, float | None]]` (safe fix)
+
+error[missing-annotation]: field `self.seen` needs a type annotation
+ --> tuples_with_none_in_open_fields.py:7:9
+  |
+7 |         self.seen = {}
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: dict[str, tuple[str | None, int | None]]` (safe fix)
+
+error[optional-value]: `None` needs a `T | None` type here
+  --> tuples_with_none_in_open_fields.py:23:24
+   |
+23 |     steps.append(("a", None))
+   |                        ^^^^
+
+4 errors
