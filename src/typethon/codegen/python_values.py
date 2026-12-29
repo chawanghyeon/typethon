@@ -48,7 +48,7 @@ PY_CHECKS = {
 }
 TO_PYTHON: dict[Type, str] = {
     INT: "PyLong_FromLongLong(*{v})",
-    FLOAT: "PyFloat_FromDouble(*{v})",
+    FLOAT: "tt_py_float_of(*{v})",
     BOOL: "PyBool_FromLong(*{v})",
     STR: "PyUnicode_DecodeUTF8(({v})->ptr, ({v})->len, NULL)",
     BYTES: "PyBytes_FromStringAndSize(({v})->ptr, ({v})->len)",

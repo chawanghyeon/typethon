@@ -299,7 +299,8 @@ class Slots:
         fields = self.fields_without(self.prog.classes[self.type.name].uncompared)
         items = self.field_items("hashed", fields)
         body = (
-            f"PyObject *items = {items}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
+            f"tt_py_one_nan = true; PyObject *items = {items}(self); tt_py_one_nan = false; "
+            "Py_hash_t h = items ? PyObject_Hash(items) : -1; "
             "Py_XDECREF(items); return h;"
         )
         self.slot("tp_hash", "Py_hash_t ", "PyObject *self", body)
