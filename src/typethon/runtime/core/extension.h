@@ -594,6 +594,19 @@ static PyObject *tt_py_unequal(PyObject *equal) {
     return other;
 }
 
+static PyObject *tt_py_as_inherited(PyObject *answer, const char *base, const char *name, PyObject *self, PyObject *other) {
+    if (answer != Py_NotImplemented) return answer;
+    Py_DECREF(answer);
+    PyObject *module = PyImport_ImportModule("collections.abc");
+    PyObject *cls = module ? PyObject_GetAttrString(module, base) : NULL;
+    PyObject *method = cls ? PyObject_GetAttrString(cls, name) : NULL;
+    PyObject *made = method ? PyObject_CallFunctionObjArgs(method, self, other, NULL) : NULL;
+    Py_XDECREF(module);
+    Py_XDECREF(cls);
+    Py_XDECREF(method);
+    return made;
+}
+
 static Py_hash_t tt_py_identity(PyObject *o) { return PyBaseObject_Type.tp_hash(o); }
 
 static bool tt_py_leaving(const char *fn, PyObject *const *args, Py_ssize_t nargs, PyObject *kw, PyObject **given) {

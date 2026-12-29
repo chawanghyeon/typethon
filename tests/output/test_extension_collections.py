@@ -94,6 +94,38 @@ print(marks.isdisjoint([5]), marks.isdisjoint({1}), marks.isdisjoint(mod.Marks()
 """
 
 
+COMPARED = """import mod
+
+
+class Odd:
+    def __eq__(self, other):
+        return "asked"
+
+    __hash__ = None
+
+
+m = mod.Table()
+m.update({"q": 4, "r": 5})
+print(m == {"q": 4, "r": 5}, {"r": 5.0, "q": 4} == m, m != {"q": 4, "r": 5}, m == {"q": 4}, m == mod.Table(), m == m)
+print(m == [("q", 4)], m == None, m == Odd(), m != 3)
+marks = mod.Marks()
+for x in (1, 2, 3):
+    marks.add(x)
+print(marks == {1, 2, 3}, {1, 2, 3} == marks, marks == {1, 2}, marks != {1, 2})
+print(marks == [1, 2, 3], marks == frozenset({3, 2, 1}))
+print(marks <= {1, 2, 3, "x"}, marks < {1, 2, 3}, marks >= {2}, {1} < marks, marks > {1, 9})
+try:
+    print(marks < 3)
+except TypeError as e:
+    print(e)
+"""
+
+
+def test_an_object_equals_the_python_dict_or_set_with_the_same_items(tmp_path: Path) -> None:
+    got, want = both(tmp_path, COLLECTIONS, COMPARED)
+    assert got == want
+
+
 def test_a_class_gives_python_the_methods_of_its_collection_base(tmp_path: Path) -> None:
     got, want = both(tmp_path, COLLECTIONS, CALLS)
     assert got == want

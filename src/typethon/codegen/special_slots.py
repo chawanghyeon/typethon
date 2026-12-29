@@ -15,8 +15,8 @@ from typethon.codegen.python_calls import (
 from typethon.codegen.python_iterators import generator_steps, lapsing, resting, walker_steps, within
 from typethon.codegen.python_values import running, to_python, value_of
 from typethon.codegen.python_visits import see_object
-from typethon.middle.program import Func, Program
-from typethon.middle.special import BACKWARD, BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
+from typethon.middle.program import Func, Program, completion
+from typethon.middle.special import BACKWARD, BINARY, EXTENDS, REFLECTED, RETURNS_SELF, reached_classes, reached_types
 from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type
 from typethon.mir.body import Body
 
@@ -57,6 +57,7 @@ LOOKED_UP = {
     "__replace__",
 }
 ORDERS = {"__ne__": "Py_NE", "__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
+COMPARED_BASES = ("Mapping", "Set")
 MIRRORED = {"__gt__": "__lt__", "__ge__": "__le__"}
 UPDATING_SLOTS = {
     "__iadd__": "nb_inplace_add",
@@ -251,9 +252,16 @@ class Slots:
         )
         self.slot("mp_ass_subscript", "int ", "PyObject *self, PyObject *key, PyObject *value", body)
 
+    def comparison(self, name: str) -> str:
+        asked, node = self.asked(name, "&other", 1), self.prog.classes[self.type.name].node
+        base = next((b for b in COMPARED_BASES if b in vars(node).get(EXTENDS, ())), None)
+        if base is None or completion(self.funcs[name].node) is None:
+            return asked
+        return f'tt_py_as_inherited({asked}, "{base}", "{name}", self, other)'
+
     def equal(self) -> str:
         if "__eq__" in self.funcs:
-            return self.asked("__eq__", "&other", 1)
+            return self.comparison("__eq__")
         held = self.prog.classes[self.type.name]
         if not (held.by_fields and held.eq):
             return ""
@@ -274,9 +282,7 @@ class Slots:
         cases = [f"case Py_EQ: return {equal};"] if equal else []
         if equal and "__ne__" not in self.funcs:
             cases.append(f"case Py_NE: return tt_py_unequal({equal});")
-        cases += [
-            f"case {op}: return {self.asked(name, '&other', 1)};" for name, op in ORDERS.items() if name in self.funcs
-        ]
+        cases += [f"case {op}: return {self.comparison(name)};" for name, op in ORDERS.items() if name in self.funcs]
         if self.prog.classes[self.type.name].order:
             other = {name: twin for name, twin in MIRRORED.items() if name not in self.funcs}
             cases += [f"case {ORDERS[name]}: return {self.mirrored(twin)};" for name, twin in other.items()]
