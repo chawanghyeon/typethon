@@ -1,0 +1,19 @@
+error[invalid-argument-type]: argument `n` of `timed` must be int, got str
+  --> with_argument_type.py:25:22
+   |
+25 |     async with timed("3") as t:
+   |                      ^^^
+
+error[invalid-argument-type]: argument `title` of `drafting` must be str, got bytes
+  --> with_argument_type.py:30:19
+   |
+30 |     with drafting(b"one") as d:
+   |                   ^^^^^^
+
+error[invalid-argument-type]: argument `lines` of `drafting` must be int, got str
+  --> with_argument_type.py:32:32
+   |
+32 |     with drafting("two", lines="2") as d:
+   |                                ^^^
+
+3 errors

@@ -53,6 +53,7 @@ SHARED = "shared"
 LAST = "receiver_last"
 WHOLE = "whole"
 GIVEN = "given_for"
+FILLS = "fills"
 KEPT = ("written", "file", "rank", SHARED, INSIDE)
 
 
@@ -137,6 +138,15 @@ def put_for(made: N, source: ast.AST) -> N:
 def given_for(node: ast.AST) -> ast.AST:
     source = vars(node).get(GIVEN)
     return source.node if isinstance(source, Written) else node
+
+
+def fill_parameter(target: ast.Name, name: str, func: str) -> ast.Name:
+    vars(target)[FILLS] = f"argument `{name}` of `{func}`"
+    return target
+
+
+def filled_parameter(target: ast.AST) -> str | None:
+    return vars(target).get(FILLS)
 
 
 def source_text(node: ast.AST) -> str:

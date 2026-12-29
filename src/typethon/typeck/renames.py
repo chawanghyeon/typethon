@@ -32,7 +32,7 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import filled_parameter, source_text
 from typethon.syntax.branches import removed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.method_names import method_calls_written, part_written
@@ -54,7 +54,7 @@ from typethon.syntax.scope_renames import (
     renamed_everywhere,
 )
 from typethon.syntax.shown import function_at, prints_variable
-from typethon.typeck.annotations import mismatch
+from typethon.typeck.annotations import converted_fix, mismatch
 from typethon.typeck.float_starts import PRINTS_FLOAT, starts_as_float
 from typethon.typeck.json_evidence import declared_any
 from typethon.typeck.lineage import library_type
@@ -229,6 +229,10 @@ def turned_float(cx: FnCtxt, target: ast.expr) -> Fix | None:
 
 
 def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:
+    filled = filled_parameter(target)
+    if filled is not None:
+        message = f"{filled} must be {show(declared)}, got {show(t)}"
+        return error_at(value, Code.INVALID_ARGUMENT_TYPE, message, converted_fix(value, t, declared))
     error = mismatch(value, t, target.id, declared)
     if error.diagnostics[0].fix is not None:
         return error

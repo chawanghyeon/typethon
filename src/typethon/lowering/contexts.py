@@ -12,7 +12,7 @@ from typethon.middle.special import MANAGES, RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
 from typethon.syntax.annotation_parts import named_base, subscripts, unquoted
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind, fixed_parameters
-from typethon.syntax.astutil import is_coroutine, placed
+from typethon.syntax.astutil import fill_parameter, is_coroutine, placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import INOUT, contract_of
 from typethon.syntax.declarations import decorated_by, functions_by_name
@@ -883,7 +883,7 @@ class WithRewriter(Transformer):
         annotations = {arg.arg: unowned(func, arg) for arg in func.args.args}
         bound: list[ast.stmt] = []
         for name, value in values.items():
-            target = placed(ast.Name(names[name], ast.Store()), call)
+            target = fill_parameter(placed(ast.Name(names[name], ast.Store()), call), name, func.name)
             declared = ast.AnnAssign(target, copied(annotations[name]), copied(value), 1)
             bound.append(placed(declared, call))
         return bound
