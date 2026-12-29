@@ -3,13 +3,13 @@ error[shared-reference]: `copy.copy` copies only the outer list[list[int]] in CP
    |
 12 |     again = copy.copy(rows)
    |             ^^^^^^^^^^^^^^^
-   = help: use `copy.deepcopy(rows)` (unsafe fix)
+   = help: use `copy.deepcopy(rows)`, only where no later change of it has to show in both places
 
 error[shared-reference]: `copy.copy` copies only the outer Cart in CPython
   --> copy_shallow_shares.py:15:13
    |
 15 |     other = copy.copy(cart)
    |             ^^^^^^^^^^^^^^^
-   = help: use `copy.deepcopy(cart)` (unsafe fix)
+   = help: use `copy.deepcopy(cart)`, only where no later change of it has to show in both places
 
 2 errors

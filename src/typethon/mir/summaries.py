@@ -4,7 +4,7 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.callables import called_future
-from typethon.middle.function_names import shown_name, starts
+from typethon.middle.function_names import starts
 from typethon.middle.program import (
     ONCE,
     DerivedFn,
@@ -90,8 +90,6 @@ from typethon.mir.lending import (
     LentChange,
     Roots,
     changes,
-    changes_given,
-    given_on,
     lending_params,
     lent_by_signature,
     lent_on,
@@ -703,26 +701,6 @@ class Summaries:
             return [callee.name]
         names = [f"{name}.{method}" for name in family(self.prog.classes, DynT(owner))]
         return [name for name in names if name in self.prog.funcs]
-
-    def changed_later(self, body: Body, at: Span) -> str | None:
-        held = given_on(body, at)
-        given = [
-            (name, i + 1)
-            for node in nodes(body)
-            if isinstance(node, Call) and isinstance(node.callee, FnDef)
-            for i, op in enumerate(node.args)
-            if isinstance(op, Move) and op.place.local in held
-            for name in self.overrides(node.callee)
-        ]
-        changer = next((name for name, i in given if name in self.bodies and changes_given(self.bodies[name], i)), None)
-        if changer is not None and self.prog.funcs[changer].node.lineno < 1:
-            return "use it only before this line: a copy would miss the changes made through the result"
-        if changer is not None:
-            named = shown_name(changer)
-            return f"`{named}` changes it, which a copy would lose; return it there, or take it as `inout[...]`"
-        names = [(body.locals[local].name or "$", local) for local in held]
-        later = next((n for n, local in names if not n.startswith("$") and changes(body, local)), None)
-        return None if later is None else f"`{later}` is changed, which a copy would lose; go on with `{later}`"
 
     def at(self, body: Body, node: Node) -> Effect:
         return self.union(self.callees(body, node))

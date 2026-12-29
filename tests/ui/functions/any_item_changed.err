@@ -3,6 +3,6 @@ error[shared-reference]: `names` is a copy of `data['names']`, which CPython sha
   |
 8 |     names: list[str] = data["names"]
   |                        ^^^^^^^^^^^^^
-  = help: use `copy.deepcopy(data['names'])` (unsafe fix)
+  = help: change it in its place, as `data['names'][...]`
 
 1 error

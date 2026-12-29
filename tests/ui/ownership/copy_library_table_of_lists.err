@@ -3,7 +3,7 @@ error[shared-reference]: `.copy()` copies only the outer defaultdict[str, list[i
   |
 7 |     twin = groups.copy()
   |            ^^^^^^^^^^^
-  = help: use `copy.deepcopy(groups)` (unsafe fix)
+  = help: use `copy.deepcopy(groups)`, only where no later change of it has to show in both places
 
 error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `deque` called with list[list[int]], int | None)
  --> copy_library_table_of_lists.py:9:30
@@ -17,7 +17,7 @@ error[shared-reference]: `.copy()` copies only the outer deque[list[int]] in CPy
    |
 10 |     others = rows.copy()
    |              ^^^^^^^^^
-   = help: use `copy.deepcopy(rows)` (unsafe fix)
+   = help: use `copy.deepcopy(rows)`, only where no later change of it has to show in both places
 
 error[invalid-copy]: the ChainMap[str, int] of typethon has no `.copy()`
   --> copy_library_table_of_lists.py:13:12

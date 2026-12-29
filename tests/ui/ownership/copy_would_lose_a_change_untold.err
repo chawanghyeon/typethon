@@ -1,0 +1,15 @@
+error[readonly-parameter]: this keeps `app`, which the caller only lends
+ --> copy_would_lose_a_change_untold.py:9:25
+  |
+9 |         self.app: App = app
+  |                         ^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> copy_would_lose_a_change_untold.py:15:9
+   |
+15 |         self.app.log.append("hit")
+   |         ^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

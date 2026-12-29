@@ -37,7 +37,7 @@ def stored(e: ast.expr) -> ast.expr | None:
     return held if is_place(held) else None
 
 
-def apart_fix(node: ast.AST, advice: str) -> Fix:
+def apart_fix(node: ast.AST, advice: str, copies: tuple[Type, ...] = ()) -> Fix:
     if advice == TUPLE_ADVICE:
         return help_only(advice)
     places = [place for e in operands(stands_for(node)) if (place := stored(e)) is not None]
@@ -46,7 +46,7 @@ def apart_fix(node: ast.AST, advice: str) -> Fix:
     texts = [f"copy.deepcopy({source_text(place)})" for place in places]
     edits = tuple(replaced(place, text) for place, text in zip(places, texts, strict=True))
     shown = " and ".join(f"`{text}`" for text in texts)
-    return Fix(f"copy what it holds first: {shown}", Applicability.UNSAFE, edits, (("copy", ""),))
+    return Fix(f"copy what it holds first: {shown}", Applicability.UNSAFE, edits, (("copy", ""),), copies=copies)
 
 
 def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`+`") -> Type:
@@ -59,4 +59,4 @@ def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`
 def shared_copy(kind: type, item: Type, node: ast.AST, operation: str) -> CompileError:
     collection, advice = COPIED_KINDS[kind]
     message = f"{operation} puts the same {show(item)} objects in both {collection} in CPython"
-    return error_at(node, Code.SHARED_REFERENCE, message, apart_fix(node, advice))
+    return error_at(node, Code.SHARED_REFERENCE, message, apart_fix(node, advice, (item,)))

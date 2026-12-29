@@ -1,10 +1,11 @@
 import ast
+import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
 from support import cache
-from support.native import build_beside, expected_file, runs_as_cpython
+from support.native import build_beside, expected_file, run_cpython, runs_as_cpython
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to
@@ -58,6 +59,29 @@ def counted(found: list[Diagnostic], source: str) -> Counter[tuple[str, str, str
     return Counter((d.code, d.message, function_at(tree, d.span.line)) for d in found)
 
 
+ADDRESS = re.compile("0x[0-9a-f]+")
+ENDLESS = ("class_in_function_kept", "types_of_a_request_handler", "generator_borrows", "loop_appends_to_iterated_list")
+PRINTS_ANOTHER = {
+    "annotated_with_its_class": "a defaultdict annotated as a dict",
+    "datetime_as_date": "a datetime made a date where a date is declared",
+    "exception_traceback": "a traceback made one line",
+    "guard_missing": "main() that nothing called",
+    "guard_misspelt": "main() that nothing called",
+    "guard_twice": "main() that nothing called",
+    "guard_with_statements_before_definitions": "main() that nothing called",
+    "held_before_use": "a whole number made a float",
+    "int_for_float": "a whole number made a float",
+    "int_start_of_float": "a whole number made a float",
+    "int_where_float_wanted": "a whole number made a float",
+    "key_lambda_outside": "a lambda made a def",
+    "numbers_handed_on_by_keyword": "a whole number made a float",
+    "optional_import_installed": "a package that typethon lacks",
+    "path_in_any": "a path made a text",
+    "str_mixin_as_str": "a member of an enum made its value",
+    "zip_outside_loop": "an iterator made a list",
+}
+
+
 def compare(got: str, expected: Path, bless: bool) -> None:
     if bless:
         expected.write_text(got)
@@ -98,3 +122,13 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
 def test_a_second_fix_changes_nothing(path: Path) -> None:
     fixed = path.with_suffix(".fixed").read_text()
     assert apply_fixes_to([fixed], remaining(path, fixed), unsafe=True) == ([fixed], 0)
+
+
+@pytest.mark.parametrize(
+    "path", [p for p in FIXED if p.parent.name != "web" and p.stem not in ENDLESS], ids=lambda p: p.stem
+)
+def test_a_fixed_program_prints_what_the_original_printed(path: Path) -> None:
+    before = run_cpython(path.read_text())
+    after = run_cpython(path.with_suffix(".fixed").read_text())
+    same = ADDRESS.sub("", before.stdout) == ADDRESS.sub("", after.stdout) and before.returncode == after.returncode
+    assert before.returncode != 0 or same != (path.stem in PRINTS_ANOTHER)

@@ -211,7 +211,7 @@ A new list of items that belong to someone else, such as `[u for u in users if u
 `sorted(groups.items())`, borrows them, so `for name, group in sorted(groups.items())` copies no group:
 
 - It stays in the function that made it. Returning it, storing it or handing it over is `move-out-of-borrow`, and the fix
-  copies the items (unsafe).
+  copies the items (unsafe), unless the program changes such an item later.
 - One name holds lists of one kind: a list that owns its items and one that borrows them get two names, or the second
   is copied (`borrowed-mutation`).
 - `users` cannot change until the last use of the new list.
@@ -635,7 +635,7 @@ if __name__ == "__main__":
 - `part = x["a"]` is a copy, which CPython shares. Changing `part["b"]`, or `x["a"]` while `part` is read later, is
   `shared-reference`. Change it where it is stored, `x["a"]["b"] = v`, and in a loop by position, `x["rows"][i]["b"] = v`.
 - `tags: list[str] = x["tags"]` is a copy, which CPython shares. Changing it afterwards is `shared-reference`, and the
-  fix writes `copy.deepcopy(x["tags"])`. Store a changed list back: `x["tags"] = tags`.
+  help says `x["tags"][...]`, or the fix writes `copy.deepcopy(x["tags"])` where `x` is not read again. Store a changed list back: `x["tags"] = tags`.
 - `dict(d)`, `{**d}`, `d.copy()`, `list(xs)`, `xs[:3]`, `xs + ys` and `out.append(v)` of a loop variable copy a
   `dict[str, Any]` or `list[Any]` one level deep, as CPython does. Changing what lies inside an item afterwards, as
   `d["a"]["b"] = 1`, is `shared-reference`, or a `TypeError` when it is changed through the copy.
@@ -667,7 +667,8 @@ An error holds a code, the place, notes and a `help` line with the edit.
 | nothing | only the writer of the program can choose | you |
 
 Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe, as is the text of a path (`str(path)`), whose
-`repr` differs. An object with `__del__` that is used after it
+`repr` differs. `--fix` writes a copy only where no change of one would have to show in the other: where the program changes
+either one while the other is still read, the help names what changes it, and you choose. An object with `__del__` that is used after it
 is moved, raised out of its owner or passed twice gets advice in place of a copy, which would run `__del__` once more. An edit
 adds the imports it needs.
 `--format json` prints the same errors and edits as data.

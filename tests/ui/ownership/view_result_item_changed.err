@@ -3,6 +3,6 @@ error[move-out-of-borrow]: `active` returns a new list whose items it only borro
    |
 12 |     return [u for u in users if u.active]
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: return copies of the items (unsafe fix)
+   = help: return copies of the items, only where no later change of it has to show in both places
 
 1 error

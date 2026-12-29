@@ -1,0 +1,19 @@
+error[moved-value]: `app` is used after it was moved
+  --> copy_would_lose_a_change.py:34:11
+   |
+32 |     h = Handler(app)
+   |                 --- moved here
+34 |     print(app.port, app.log)
+   |           ^^^^^^^^
+   = help: `Handler.hit` changes it, which a copy would lose; read it from the object that keeps it
+
+error[moved-value]: `xs` is used after it was moved
+  --> copy_would_lose_a_change.py:44:11
+   |
+39 |     b = Box(xs)
+   |             -- moved here
+44 |     print(xs, b.items)
+   |           ^^
+   = help: `x` is changed, which a copy would lose; read it from the object that keeps it
+
+2 errors

@@ -4,6 +4,7 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     CompileError,
+    Edit,
     Fix,
     Note,
     Span,
@@ -96,6 +97,7 @@ from typethon.mir.conflicts import (
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.lending import Roots, handed_on, passes_on, results
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
+from typethon.mir.lost_changes import changed_in_call, lost_change, read_beside
 from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
 from typethon.mir.origins import may_return_new
 from typethon.mir.reaching_loans import Keeping, Kept, ReachingLoans
@@ -114,6 +116,7 @@ REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 LENT_KINDS = (Kind.GLOBAL, Kind.BORROW, Kind.LOOP, Kind.READ, Kind.INOUT)
 STORING = ("append", "__setitem__")
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
+IN_BOTH = "change the item where it is stored, as `xs[i]`, since CPython shows the change in both"
 ONE_END = "hand it over where it is used last, as a copy would run its `__del__` once more"
 
 
@@ -312,11 +315,10 @@ class BorrowChecker:
         t = place_type(self.body, place, self.fields)
         if uncopied(prog.funcs, prog.classes, prog.class_rules, t):
             return None
-        later = None if fix is None or not fix.edits else self.summaries.changed_later(self.body, fix.edits[0].span)
-        if later is not None:
-            return help_only(later)
-        finalized = fix is not None and runs_user_code(prog.funcs, prog.classes, t, ("__del__",))
-        return help_only(ONE_END) if finalized else fix
+        if fix is not None and runs_user_code(prog.funcs, prog.classes, t, ("__del__",)):
+            return help_only(ONE_END)
+        lost = None if fix is None or not fix.edits else lost_change(self.summaries, self.body, fix.edits[0].span)
+        return fix if lost is None else help_only(lost)
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
@@ -596,12 +598,19 @@ class BorrowChecker:
     def check_borrowed_items(self, place: Place, kind: Access, span: Span) -> None:
         decl = self.body.locals[place.local]
         if decl.kind is Kind.VIEW and (kind is not Access.WRITE or place.projection):
+            fix = sorted_copies(self.summaries.prog.funcs[self.body.name].node, decl.text)
+            if fix.edits and self.read_with(fix.edits, place.local, span):
+                fix = help_only(IN_BOTH)
             raise error_in(
                 span,
                 Code.BORROWED_MUTATION,
                 f"cannot change `{decl.text}`; {BORROWED_ITEMS}",
-                fix=sorted_copies(self.summaries.prog.funcs[self.body.name].node, decl.text),
+                fix=fix,
             )
+
+    def read_with(self, edits: tuple[Edit, ...], view: Local, at: Span) -> bool:
+        names = [e.content.removeprefix("copy.deepcopy(").removesuffix(")") for e in edits]
+        return any(read_beside(self.body, name, view, at) for name in names)
 
     def packed(self, local: Local) -> bool:
         return self.summaries.prog.funcs[self.body.name].params[local - 1].kind is ParamKind.PACKED
@@ -726,7 +735,8 @@ class BorrowChecker:
         apart = isinstance(place_type(self.body, place, self.fields), ClassT)
         func = self.summaries.prog.funcs[self.body.name].node
         copied = passed_copy(self.body, loan)
-        same = self.copying(Place(loan.holder), copied) is copied
+        same = copied is None or not changed_in_call(self.summaries, self.body, loan)
+        same = same and self.copying(Place(loan.holder), copied) is copied
         calls = [node for node in nodes(self.body) if isinstance(node, Call)]
         refills = [node.span for node in calls if self.refilled_by(node, loan.place)]
         moved = [node.span for node in calls if self.reordered_by(node)]

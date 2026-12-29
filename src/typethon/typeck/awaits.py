@@ -3,7 +3,7 @@ from collections.abc import Collection
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Fix, error_at, help_only
 from typethon.middle.callables import called_future
 from typethon.middle.contracts import contract_fix
 from typethon.middle.function_names import shown_name
@@ -303,7 +303,7 @@ def unconsumed(cx: FnCtxt, e: ast.expr) -> None:
     if cx.current().lam:
         fix = help_only("write `Callable[[...], Awaitable[T]]` where the type of this lambda is declared")
     elif cx.current().asynchronous:
-        fix = Fix("await it", Applicability.UNSAFE, (replaced(e, f"await {source_text(e)}"),))
+        fix = help_only(f"await it here, `await {source_text(e)}`, or start it with `asyncio.create_task`")
     raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 
 

@@ -5,10 +5,10 @@ from collections import ChainMap, defaultdict, deque
 def main() -> None:
     groups: defaultdict[str, list[int]] = defaultdict(list)
     groups["a"].append(1)
-    twin = copy.deepcopy(groups)
+    twin = groups.copy()
     twin["a"].append(2)
     rows: deque[list[int]] = deque([[1], [2]])
-    others = copy.deepcopy(rows)
+    others = rows.copy()
     others[0].append(3)
     names: ChainMap[str, int] = ChainMap({"a": 1})
     more = copy.deepcopy(names)

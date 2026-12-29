@@ -3,6 +3,6 @@ error[borrowed-mutation]: cannot change `ranked`; its items belong to the lists 
    |
 13 |     for r in ranked:
    |              ^^^^^^
-   = help: copy what it holds first: `copy.deepcopy(users)` (unsafe fix)
+   = help: change the item where it is stored, as `xs[i]`, since CPython shows the change in both
 
 1 error

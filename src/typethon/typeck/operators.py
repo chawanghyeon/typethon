@@ -1,6 +1,5 @@
 import ast
 from collections.abc import Sequence
-from dataclasses import replace
 from functools import partial
 
 from typethon.diagnostics.codes import Code
@@ -205,8 +204,8 @@ def member_value(cx: FnCtxt, left: Type, right: Type, e: ast.Compare) -> Fix | N
     for side, t, other in ((e.left, left, right), (e.comparators[0], right, left)):
         enum = cx.enums.get(t.name) if isinstance(t, EnumT) and len(e.ops) == 1 else None
         if enum is not None and not enum.data and enum.value_type() == other:
-            fix = narrowed_fix(side, "{}.value")
-            return replace(fix, message=f"compare the value of the member: `{fix.edits[0].content}`")
+            text = narrowed_fix(side, "{}.value").edits[0].content
+            return help_only(f"CPython never finds them equal; compare the value of the member: `{text}`")
     return None
 
 

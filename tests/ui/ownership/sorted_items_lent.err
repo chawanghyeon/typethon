@@ -10,7 +10,7 @@ error[borrowed-mutation]: cannot change `sorted(d.items())`; its items belong to
    |
 15 |     for k, v in sorted(d.items()):
    |                 ^^^^^^^^^^^^^^^^^
-   = help: copy what it holds first: `copy.deepcopy(d)` (unsafe fix)
+   = help: change the item where it is stored, as `xs[i]`, since CPython shows the change in both
 
 error[borrow-conflict]: cannot change `d` while the list `kept` still holds items borrowed from it
   --> sorted_items_lent.py:25:5
@@ -24,14 +24,14 @@ error[move-out-of-borrow]: `e` returns a new list whose items it only borrows
    |
 31 |     return sorted(d.items())
    |            ^^^^^^^^^^^^^^^^^
-   = help: return copies of the items (unsafe fix)
+   = help: return copies of the items, only where no later change of it has to show in both places
 
 error[move-out-of-borrow]: `f` returns a new list whose items it only borrows
   --> sorted_items_lent.py:36:12
    |
 36 |     return ys
    |            ^^
-   = help: return copies of the items (unsafe fix)
+   = help: return copies of the items, only where no later change of it has to show in both places
 
 error[borrow-conflict]: cannot change `xs` while `x` still refers to one of its items after the loop
   --> sorted_items_lent.py:42:9

@@ -20,12 +20,13 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import operand_text, order_of, source_text
 from typethon.syntax.calls import method_call
-from typethon.syntax.expressions import changes_part, is_place, leaves
+from typethon.syntax.expressions import is_place, leaves
 from typethon.syntax.names import is_store, plain_names
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.any_paths import Path, steps_of
 from typethon.typeck.assignments import binding
 from typethon.typeck.copying import copy_fix
+from typethon.typeck.lasting_copies import LATER, changed_places, read_beside
 from typethon.typeck.lineage import typed_decl
 from typethon.typeck.renames import in_its_place
 from typethon.typeck.state import FnCtxt
@@ -114,7 +115,7 @@ def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
     nodes = own_nodes(func.node)
     if JSON_VALUE in cx.classes:
         reject_outdated(cx, nodes)
-        reject_stale_parts(cx, nodes)
+        reject_stale_parts(cx, func, nodes)
     reject_changed_results(cx, nodes)
     copied = [n for n in nodes if isinstance(n, ast.expr) and copied_table(cx, n)]
     if not copied:
@@ -126,7 +127,7 @@ def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
             continue
         for source in [part for part in leaves(value) if part in copied and steps_of(part)]:
             if any(reaches(path, steps_of(place)) for path in changed for place in (target, source)):
-                raise changed_copy(target, source)
+                raise changed_copy(func, target, source)
 
 
 def from_outside(cx: FnCtxt, e: ast.expr) -> bool:
@@ -155,16 +156,17 @@ def changed_result(target: ast.expr, value: ast.expr, inside: bool) -> CompileEr
     name, text = source_text(target), source_text(value)
     message = f"`{name}` is a copy of what a Python package gave, and changing it does not change the package's own"
     copied = f"copy.deepcopy({text})" if inside else f"{operand_text(value)}.copy()"
-    return error_at(value, Code.SHARED_REFERENCE, message, copy_fix(value, copied))
+    return error_at(value, Code.SHARED_REFERENCE, message, help_only(f"use `{copied}`, {LATER}"))
 
 
-def changed_copy(target: ast.Name, source: ast.expr) -> CompileError:
+def changed_copy(func: Func, target: ast.Name, source: ast.expr) -> CompileError:
     name, text = source_text(target), source_text(source)
+    copied = copy_fix(source, f"copy.deepcopy({text})")
     return error_at(
         source,
         Code.SHARED_REFERENCE,
         f"`{name}` is a copy of `{text}`, which CPython shares, and this function changes one of them",
-        copy_fix(source, f"copy.deepcopy({text})"),
+        help_only(f"change it in its place, as `{text}[...]`") if read_beside(func, source) else copied,
     )
 
 
@@ -180,18 +182,6 @@ def changed_paths(cx: FnCtxt, nodes: list[ast.AST]) -> list[Path]:
     return found
 
 
-def changed_places(cx: FnCtxt, nodes: list[ast.AST]) -> list[ast.expr]:
-    places: list[ast.expr] = []
-    for n in nodes:
-        if isinstance(n, ast.expr) and cx.uses.get(n) is Mode.INOUT:
-            places.append(n)
-        elif changes_part(n):
-            places.append(n.value)
-        elif isinstance(n, ast.AugAssign) and not immutable(cx.types.get(n.target, NONE)):
-            places.append(n.target)
-    return places
-
-
 def read_part(cx: FnCtxt, e: ast.expr) -> bool:
     computed = e in cx.rewrites or isinstance(e, ast.Call)
     return cx.types.get(e) == JSONV and computed and len(steps_of(e)) > 1
@@ -201,7 +191,7 @@ def looped_part(cx: FnCtxt, source: ast.expr) -> bool:
     return cx.types.get(source) == JSONV and bool(steps_of(source))
 
 
-def reject_stale_parts(cx: FnCtxt, nodes: list[ast.AST]) -> None:
+def reject_stale_parts(cx: FnCtxt, func: Func, nodes: list[ast.AST]) -> None:
     changes = [place for place in changed_places(cx, nodes) if steps_of(place)]
     for n in nodes if changes else []:
         target, source = binding(n)
@@ -218,7 +208,7 @@ def reject_stale_parts(cx: FnCtxt, nodes: list[ast.AST]) -> None:
         if own is not None and cx.types.get(target) == JSONV:
             raise changed_part(cx, own, target, source, looped)
         if any(goes_stale(place, source, target, n, nodes) for place in changes):
-            raise changed_copy(target, source)
+            raise changed_copy(func, target, source)
 
 
 def reject_outdated(cx: FnCtxt, nodes: list[ast.AST]) -> None:

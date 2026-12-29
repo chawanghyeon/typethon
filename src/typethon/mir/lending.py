@@ -10,7 +10,6 @@ from typethon.middle.types import (
     Mode,
     OptT,
     Type,
-    UnionT,
     holds_loans,
     immutable,
     members_of,
@@ -31,7 +30,6 @@ from typethon.mir.body import (
     Use,
     assigns,
     borrow_of,
-    node_operands,
     nodes,
     rvalue_operands,
 )
@@ -122,32 +120,6 @@ def lent_on(body: Body) -> set[int]:
         return set()
     found = reaching_result(body, lambda s: {s.rvalue.place.local} if isinstance(s.rvalue, Ref) else set())
     return {local for local in found if local == 0 or body.locals[local].ref is not None}
-
-
-def kept_whole(s: Assign) -> bool:
-    wrapped = isinstance(s.rvalue, Aggregate) and isinstance(s.rvalue.ty, OptT | UnionT)
-    return not s.place.projection and (wrapped or isinstance(s.rvalue, Use))
-
-
-def taken_whole(body: Body) -> list[tuple[int, Move]]:
-    return [
-        (s.place.local, op) for s in assigns(body) if kept_whole(s) for op in node_operands(s) if isinstance(op, Move)
-    ]
-
-
-def moved_into(body: Body, held: list[int]) -> list[int]:
-    found, taken = [*held], taken_whole(body)
-    for owner in found:
-        found += [local for local, op in taken if op.place.local == owner and local not in found]
-    return found
-
-
-def given_on(body: Body, at: Span) -> list[int]:
-    return moved_into(body, [local for local, op in taken_whole(body) if op.span == at])
-
-
-def changes_given(body: Body, local: int) -> bool:
-    return any(changes(body, held) for held in moved_into(body, [local]))
 
 
 def changes(body: Body, local: int) -> bool:

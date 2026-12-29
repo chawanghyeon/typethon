@@ -19,13 +19,13 @@ error[shared-reference]: `d` is a copy of what a Python package gave, and changi
    |
 15 |     d: dict[str, int] = tinypkg.table()
    |                         ^^^^^^^^^^^^^^^
-   = help: use `tinypkg.table().copy()` (unsafe fix)
+   = help: use `tinypkg.table().copy()`, only where no later change of it has to show in both places
 
 error[shared-reference]: `rows` is a copy of what a Python package gave, and changing it does not change the package's own
   --> module_package_changed.py:21:29
    |
 21 |     rows: list[list[int]] = tinypkg.grid()
    |                             ^^^^^^^^^^^^^^
-   = help: use `copy.deepcopy(tinypkg.grid())` (unsafe fix)
+   = help: use `copy.deepcopy(tinypkg.grid())`, only where no later change of it has to show in both places
 
 4 errors

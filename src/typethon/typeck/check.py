@@ -55,6 +55,7 @@ from typethon.typeck.instances import (
     settle_bounds,
     subclass_copies,
 )
+from typethon.typeck.lasting_copies import withhold_copies
 from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, of_any_type, unresolved
 from typethon.typeck.named_calls import invoke
@@ -588,6 +589,7 @@ def report_unsettled(cx: FnCtxt) -> None:
     report_fields(cx)
     for func in [f for f in cx.funcs.values() if f.name in cx.checked]:
         report_contracts(cx, func)
+    withhold_copies(cx)
 
 
 ENTRIES = Entries(

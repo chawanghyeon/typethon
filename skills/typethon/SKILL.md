@@ -131,8 +131,8 @@ if __name__ == "__main__":
 4. Fix the rest by hand from `code`, `message`, `notes` and `fix`. `typethon explain CODE` shows the rule with a rejected
    and an accepted program.
 5. `typethon check --fix --unsafe-fixes app.py` also applies edits that may change what CPython prints, most often a
-   copy or `total = 0` to `total = 0.0`. Read each unsafe `fix` in the JSON first. A copy is right only when nobody expects a change of
-   one to show in the other. A type it wrote may be too narrow: where the run then says `kept 1 test that has one answer`,
+   copy or `total = 0` to `total = 0.0`. Read each unsafe `fix` in the JSON first. It writes no copy where the program changes one
+   and still reads the other; there the help names what changes it. A type it wrote may be too narrow: where the run then says `kept 1 test that has one answer`,
    read that test, as `isinstance(child, str)`, and correct the type before you run it again.
 6. `typethon run app.py`, then `python app.py`, and compare the output.
 

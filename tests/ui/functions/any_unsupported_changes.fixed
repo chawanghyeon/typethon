@@ -1,5 +1,4 @@
 from typethon import inout
-import copy
 from typing import Any
 
 
@@ -14,7 +13,7 @@ def ordered(other: Any) -> None:
 
 
 def shown_later(node: inout[Any]) -> None:
-    part = copy.deepcopy(node['a'])
+    part = node["a"]
     node["a"]["b"] = 1
     print(part)
 

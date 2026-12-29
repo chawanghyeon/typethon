@@ -3,6 +3,6 @@ error[unsupported-operator]: cannot compare Status with str
    |
 10 |     if status == "open":
    |        ^^^^^^^^^^^^^^^^
-   = help: compare the value of the member: `status.value` (unsafe fix)
+   = help: CPython never finds them equal; compare the value of the member: `status.value`
 
 1 error

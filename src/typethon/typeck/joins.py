@@ -1,6 +1,6 @@
 import ast
 
-from typethon.diagnostics.errors import Applicability, Fix, replaced
+from typethon.diagnostics.errors import Fix, help_only
 from typethon.middle.callables import callable_of
 from typethon.middle.types import (
     JSONV,
@@ -102,4 +102,4 @@ def compared_too(e: ast.expr) -> Fix | None:
     if any(type(v.value) is not type(wanted.value) for v in alone):
         return None
     tests = [tree_text(ast.Compare(first.left, [ast.Eq()], [v])) for v in (wanted, *alone)]
-    return Fix(f"compare each: `{' or '.join(tests)}`", Applicability.UNSAFE, (replaced(e, " or ".join(tests)),))
+    return help_only(f"CPython gives the other operand here; to compare each, write `{' or '.join(tests)}`")

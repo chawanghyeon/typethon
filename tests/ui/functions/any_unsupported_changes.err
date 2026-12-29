@@ -17,7 +17,7 @@ error[shared-reference]: `part` is a copy of `node['a']`, which CPython shares, 
    |
 15 |     part = node["a"]
    |            ^^^^^^^^^
-   = help: use `copy.deepcopy(node['a'])` (unsafe fix)
+   = help: change it in its place, as `node['a'][...]`
 
 error[readonly-parameter]: cannot change read-only parameter `node`
   --> any_unsupported_changes.py:16:5

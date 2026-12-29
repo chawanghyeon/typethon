@@ -1,0 +1,30 @@
+from typethon import own
+from typethon import inout
+from typing import Self
+class App:
+    def __init__(self, port: int) -> None:
+        self.port: int = port
+        self.log: list[str] = []
+
+
+class Handler:
+    def __init__(self, app: own[App]) -> None:
+        self.app: App = app
+
+    def go(self: inout[Self]) -> None:
+        self.hit()
+
+    def hit(self: inout[Self]) -> None:
+        self.app.log.append("hit")
+        self.app.port += 1
+
+
+def main() -> None:
+    app = App(3)
+    h = Handler(app)
+    h.go()
+    print(app.port, app.log)
+
+
+if __name__ == "__main__":
+    main()

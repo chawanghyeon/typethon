@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Iterable
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -81,7 +82,7 @@ def shallow_items(cx: FnCtxt, t: Type) -> list[Type]:
 
 def require_unshared(e: ast.Call, t: Type, shared: list[Type]) -> None:
     if shared or t == JSONV:
-        fix = copy_fix(e, f"copy.deepcopy({source_text(e.args[0])})")
+        fix = replace(copy_fix(e, f"copy.deepcopy({source_text(e.args[0])})"), copies=tuple(shared) or (t,))
         raise error_at(e, Code.SHARED_REFERENCE, f"`copy.copy` copies only the outer {show(t)} in CPython", fix)
 
 
@@ -136,19 +137,20 @@ def copied_value(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
     finalized = runs_user_code(cx.funcs, cx.classes, t, ("__del__",))
     if finalized or uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t):
         return None
-    return copy_fix(e, copied_text(e, t))
+    return replace(copy_fix(e, copied_text(e, t)), copies=(t,))
 
 
-def outer_copy(call: ast.Call, f: ast.Attribute, t: Type) -> CompileError:
-    fix = copy_fix(call, copied_text(f.value, t))
+def outer_copy(call: ast.Call, f: ast.Attribute, t: Type, shared: list[Type]) -> CompileError:
+    fix = replace(copy_fix(call, copied_text(f.value, t)), copies=tuple(shared))
     return error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
 
 
 def require_own_items(cx: FnCtxt, call: ast.Call, f: ast.Attribute, t: Type) -> None:
     if f.attr != "copy" or not isinstance(t, ClassT) or not made_by_library(cx, t.name):
         return
-    if any(map(shared_items, cx.classes[t.name].fields.values())):
-        raise outer_copy(call, f, t)
+    shared = [item for held in cx.classes[t.name].fields.values() for item in shared_items(held)]
+    if shared:
+        raise outer_copy(call, f, t, shared)
 
 
 def check_shallow_copy(cx: FnCtxt, call: ast.Call, f: ast.Attribute, t: Type) -> None:
@@ -160,4 +162,4 @@ def check_shallow_copy(cx: FnCtxt, call: ast.Call, f: ast.Attribute, t: Type) ->
     if not isinstance(t, ListT | DictT | SetT):
         raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython", fix)
     if shared_items(t):
-        raise outer_copy(call, f, t)
+        raise outer_copy(call, f, t, shared_items(t))

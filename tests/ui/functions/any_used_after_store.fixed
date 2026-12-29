@@ -28,7 +28,7 @@ def added() -> None:
 def bound() -> None:
     data: Any = json.loads("[1]")
     if isinstance(data, list):
-        items: list[Any] = copy.deepcopy(data)
+        items: list[Any] = data
         items.append(3)
         print(items, data)
 

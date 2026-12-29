@@ -1,5 +1,4 @@
 from typethon import own
-import copy
 import tinypkg
 
 
@@ -14,13 +13,13 @@ def read(xs: own[list[int]]) -> None:
 
 
 def changed() -> None:
-    d: dict[str, int] = tinypkg.table().copy()
+    d: dict[str, int] = tinypkg.table()
     d["a"] = 5
     print(d)
 
 
 def nested() -> None:
-    rows: list[list[int]] = copy.deepcopy(tinypkg.grid())
+    rows: list[list[int]] = tinypkg.grid()
     rows[0].append(3)
     kept: list[list[int]] = tinypkg.grid().copy()
     kept.append([1])

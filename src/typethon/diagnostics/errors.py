@@ -94,6 +94,7 @@ class Fix:
     needs: tuple[tuple[str, str], ...] = ()
     instead: str = ""
     types: Types = Types.UNUSED
+    copies: tuple[object, ...] = ()
 
 
 LISTED = ", "

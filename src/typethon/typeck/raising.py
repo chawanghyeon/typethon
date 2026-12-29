@@ -113,7 +113,7 @@ def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
         raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}", held_help(cx, exc, t))
     if isinstance(exc, ast.Attribute | ast.Subscript):
         text = f"copy.deepcopy({source_text(exc)})"
-        edit = Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),))
+        edit = Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),), copies=(t,))
         raise error_at(
             exc,
             Code.MOVE_OUT_OF_BORROW,

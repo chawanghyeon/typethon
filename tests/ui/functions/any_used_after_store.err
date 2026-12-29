@@ -32,6 +32,6 @@ error[moved-value]: `data` is used after it was moved
    |                            ---- moved here
 31 |         print(items, data)
    |                      ^^^^
-   = help: keep a copy: `copy.deepcopy(data)` (unsafe fix)
+   = help: `items` is changed, which a copy would lose; read it from the object that keeps it
 
 4 errors

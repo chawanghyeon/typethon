@@ -3,6 +3,6 @@ error[invalid-async]: `fetch(1)` makes a coroutine that nothing awaits
    |
 10 |     job = fetch(1)
    |           ^^^^^^^^
-   = help: await it (unsafe fix)
+   = help: await it here, `await fetch(1)`, or start it with `asyncio.create_task`
 
 1 error
