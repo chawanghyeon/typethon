@@ -19,6 +19,7 @@ from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import decorated_by
 from typethon.syntax.import_forms import (
     imports_module,
     reads_module,
@@ -36,6 +37,7 @@ LISTING = ("list", "tuple", "sorted", "set", "enumerate")
 RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **CLASSES}
 NAMED = {**RENAMED, "Cursor": ROW_CURSOR, "Row": ROW}
 SUPPORTED = "connect, Connection, Cursor, Row, " + ", ".join(CLASSES)
+LENDING = ("contextmanager", "asynccontextmanager")
 CONNECTING = "a connection in a `with` is bound to a name, alone"
 CONNECTING_FIX = help_only("write `with sqlite3.connect(path) as conn:`")
 IMPORT_FIX = help_only("write `import sqlite3` and use `sqlite3.NAME`")
@@ -92,11 +94,15 @@ class Scopes(Transformer):
         self.types: set[str | None] = {CONNECTION}
         self.types |= {last_name(assigned_target(n)) for n in assigns if self.mentions(n.value) and not calls(n.value)}
         functions = [n for n in walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
-        self.makers = {CONNECT, *(f.name for f in functions if self.mentions(f.returns))}
+        giving = [f for f in functions if self.mentions(f.returns)]
+        lending = {f.name for f in giving if any(decorated_by(f, name) for name in LENDING)}
+        self.makers = {CONNECT, *(f.name for f in giving)} - lending
+        entered = [i for n in walk(tree) if isinstance(n, ast.With | ast.AsyncWith) for i in n.items]
         self.held = {last_name(assigned_target(n)) for n in assigns if self.makes(n.value)}
         self.held |= {
             last_name(n.target) for n in assigns if isinstance(n, ast.AnnAssign) and self.mentions(n.annotation)
         }
+        self.held |= {last_name(i.optional_vars) for i in entered if called_name(i.context_expr) in lending}
         self.held |= {n.arg for n in walk(tree) if isinstance(n, ast.arg) and self.mentions(n.annotation)}
 
     def mentions(self, e: ast.expr | None) -> bool:

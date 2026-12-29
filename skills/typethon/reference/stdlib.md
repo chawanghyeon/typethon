@@ -5,7 +5,8 @@ the limits that change how a program is written.
 
 - A name of `contextlib` or `typethon` is imported without `as`. Names of the other standard modules may use `as`.
 - A variable, function or class cannot have the name of a module or name the file imports.
-- `with` takes a call: `open(...)`, a class with `__enter__` and `__exit__`, or a `@contextmanager` function.
+- `with` takes a call: `open(...)`, a class with `__enter__` and `__exit__`, or a `@contextmanager` function,
+  which may use what it gave again after its `yield`, as `conn.commit()`.
 
 ## Types and classes
 

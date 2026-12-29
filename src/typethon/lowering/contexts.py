@@ -20,6 +20,7 @@ from typethon.syntax.expressions import compares_identity, is_false, is_none, na
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
 from typethon.syntax.new_nodes import assigning, called, called_method, deleting, loaded, store_name
+from typethon.syntax.rebinding import start
 from typethon.syntax.scopes import assignments_of, bound_names, parameter_names, second_copy
 from typethon.syntax.statements import only_name, replaced_in, yielding
 from typethon.syntax.substitution import renamed_within
@@ -32,6 +33,7 @@ from typethon.validate.module import Module
 
 N = TypeVar("N", bound=ast.AST)
 FAILED = "$failed"
+SHARED = ("bool", "bytes", "float", "int", "str", "Path", "None")
 ENTERS = {False: "__enter__", True: "__aenter__"}
 EXITS = {False: "__exit__", True: "__aexit__"}
 CLOSES = {False: "close", True: "aclose"}
@@ -295,6 +297,30 @@ def entered_once(func: ast.FunctionDef, point: ast.Expr) -> None:
         )
 
 
+def stands_in_its_try(func: ast.FunctionDef, point: ast.Expr) -> bool:
+    nodes = own_nodes(func)
+    looped = [n.body for n in nodes if isinstance(n, ast.For | ast.While | ast.ExceptHandler)]
+    ended = [n.finalbody for n in nodes if isinstance(n, ast.Try)]
+    return not any(encloses(body, point) for body in [*looped, *ended])
+
+
+def gives_shared(func: ast.FunctionDef) -> bool:
+    item = func.returns.slice if isinstance(func.returns, ast.Subscript) else None
+    return item is None or named(item, SHARED)
+
+
+def lends_its_own(func: ast.FunctionDef) -> bool:
+    point, args = yield_statement(func), func.args
+    given = yielded_value(point)
+    if not isinstance(given, ast.Name) or gives_shared(func) or not stands_in_its_try(func, point):
+        return False
+    plain = not (args.vararg or args.kwarg or args.kwonlyargs) and first_return(func) is None
+    changed = any(a.annotation is not None and contract_of(a.annotation)[0] == INOUT for a in args.args)
+    inside = [n for n in own_nodes(func) if isinstance(n, ast.Name) and n.id == given.id]
+    again = any(start(n) > start(given) for n in inside)
+    return plain and not changed and again and func.name not in {called_name(n) for n in own_nodes(func)}
+
+
 def checked_async_manager(func: ast.FunctionDef) -> ast.FunctionDef:
     args = func.args
     entered_once(func, yield_statement(func, "asynccontextmanager"))
@@ -329,10 +355,14 @@ def collect_aiter(cls: ast.ClassDef) -> None:
 
 
 def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> set[str | None] | None:
-    if is_context_manager(func):
+    if is_context_manager(func) and lends_its_own(func):
+        func.decorator_list = []
+        managers.inlined[func.name] = func
+        module.funcs.remove(func)
+    elif is_context_manager(func):
         managers.generators[func.name] = lower_generator(func)
         return managers_around(func)
-    if is_async_context_manager(func):
+    elif is_async_context_manager(func):
         managers.inlined[func.name] = checked_async_manager(func)
         module.funcs.remove(func)
     elif (made := result_class(func)) in managers.classes[False]:
@@ -632,7 +662,7 @@ class WithRewriter(Transformer):
             return self.closing_scope(node, call, target, body, False)
         if name in self.managers.generators and not asynchronous:
             return self.generator_scope(node, call, target, body)
-        if name in self.managers.inlined and asynchronous:
+        if name in self.managers.inlined and asynchronous == is_coroutine(self.managers.inlined[name]):
             return self.inlined_scope(node, call, target, body)
         if name == "aclosing" and asynchronous:
             return self.closing_scope(node, self.closed_source(call), target, body, True)
@@ -934,7 +964,7 @@ def lower_with(func: ast.FunctionDef, managers: Managers, scopes: dict[ast.Try, 
             and n not in managers.entered
         ):
             assert isinstance(n.func, ast.Name)
-            asynchronous = n.func.id in managers.inlined
+            asynchronous = n.func.id in managers.inlined and is_coroutine(managers.inlined[n.func.id])
             kind, article, word = (
                 ("@asynccontextmanager", "an", "async with") if asynchronous else ("@contextmanager", "a", "with")
             )

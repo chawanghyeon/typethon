@@ -582,6 +582,9 @@ if __name__ == "__main__":
 - The parameters of `__exit__` may be written with `type[BaseException] | None`, `BaseException | None` and
   `TracebackType | None` of `types`. `__exit__` cannot swallow the exception. A `@contextmanager` function can,
   with `except` around its `yield`.
+- A `@contextmanager` function may `yield` an object that it made and use it after the block, as one that commits the
+  connection it lent. The function is then written into each `with` that enters it, so it is only called there, and its
+  one `yield` stands outside of a loop.
 - An `@asynccontextmanager` function has its `yield` outside of a loop, an `except` and a `finally`. What follows the
   `yield` also runs when the block is left by `return`, `break` or `continue`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
