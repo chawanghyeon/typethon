@@ -11,6 +11,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only
 from typethon.manifest import installed
 from typethon.middle.library import Libraries
+from typethon.resolve.declared_names import write_declared
 from typethon.resolve.package_files import RESOURCES
 from typethon.syntax.astutil import placed
 from typethon.syntax.branches import handled
@@ -273,4 +274,5 @@ def refuses_to_load(tree: ast.Module) -> bool:
 
 
 def decide(tree: ast.Module, place: Place) -> None:
+    write_declared(tree)
     Decided(tree, place).run(tree)

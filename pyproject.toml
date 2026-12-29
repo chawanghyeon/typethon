@@ -952,6 +952,7 @@ layers = [
     "packages",
     "decided",
     "package_files",
+    "declared_names",
     "package_versions",
     "project_rename",
     "resolve",

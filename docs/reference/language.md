@@ -454,6 +454,8 @@ if __name__ == "__main__":
 - A function holds no attributes: `f.shown = True` is `unresolved-attribute`. Keep such a value in a module value, which `f` names in `global`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
+- `version: str` alone at the top level gives the next `version = "1.2"` its type, as in the `_version.py` that `setuptools-scm` and
+  `hatch-vcs` write.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
   It may hold None, as `sampler: str | None = None`. A subclass that writes `sampler = None` or `sampler = "a"` keeps the type of its base. In a
   `@dataclass` it is written `ClassVar[str | None]`, as one without `ClassVar` is a field there.
