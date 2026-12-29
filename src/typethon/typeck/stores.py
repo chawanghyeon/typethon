@@ -87,6 +87,7 @@ from typethon.typeck.operators import binop_type, reflected_method
 from typethon.typeck.places import (
     is_variable_place,
     key_of,
+    lends,
     list_item,
     owner_type,
     place_type,
@@ -310,10 +311,20 @@ def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
     if len(names) != len(target.elts) or len(set(names)) != len(names) or read & set(names):
         return False
     calm = all(
-        isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0])
+        isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0]) or stays(cx, e)
         for e in value.elts[1:]
     )
-    return calm and any(any(each_leaf(cx, item, partial(lendable_part, cx))) for item in value.elts)
+    return calm and any(any(each_leaf(cx, item, partial(lent_whole, cx))) for item in value.elts)
+
+
+def lent_whole(cx: FnCtxt, item: ast.expr) -> bool:
+    return lendable_part(cx, item) or (isinstance(item, ast.Call) and lends(cx, item))
+
+
+def stays(cx: FnCtxt, e: ast.expr) -> bool:
+    if isinstance(e, ast.Call):
+        return lends(cx, e) and not any(map(impure, [*e.args, *(k.value for k in e.keywords)]))
+    return isinstance(e, ast.Subscript) and not impure(e) and is_variable_place(cx, e)
 
 
 def is_part(cx: FnCtxt, e: ast.expr, first: ast.expr) -> bool:
