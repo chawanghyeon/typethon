@@ -15,6 +15,7 @@ uv run typethon build --module examples/hello.py
 
 ## Documentation
 
+- [Install](docs/reference/install.md): from the wheel to a first program, a module that Python imports and a package.
 - [The language](docs/reference/language.md): the six rules with the error and the edit of each, types,
   differences from CPython and libraries.
 - [The command line](docs/reference/cli.md): the C compiler, error output, fixes and `typethon explain`.

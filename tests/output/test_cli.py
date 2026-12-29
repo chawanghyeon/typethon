@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from support.native import GUARD, run_importing
 
-from typethon import driver
+from typethon import driver, manifest
 from typethon.cli import main
 from typethon.codegen.headers import CProgram
 from typethon.diagnostics.codes import Code, explanation, summary
-from typethon.diagnostics.errors import Applicability, Diagnostic, Edit, Fix, Span, apply_fixes_to
+from typethon.diagnostics.errors import Applicability, Diagnostic, Edit, Fix, Span, UsageError, apply_fixes_to
 
 VALID = "def main() -> None:\n    print(1)\n" + GUARD
 
@@ -240,6 +240,45 @@ def test_c_code_the_c_compiler_rejects_is_an_internal_compiler_error(
     err = capsys.readouterr().err
     assert err.startswith(f"typethon: internal compiler error: the C compiler rejected {tmp_path / 'prog.c'}:\n")
     assert "missing" in err
+
+
+def test_a_c_compiler_that_is_not_there_is_named_with_how_to_install_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "prog.py"
+    source.write_text(VALID)
+    monkeypatch.setenv("CC", "no-such-cc")
+    assert main(["build", str(source)]) == 1
+    err = capsys.readouterr().err
+    assert err == f"typethon: the C compiler `no-such-cc` cannot run: No such file or directory; {driver.NO_COMPILER}\n"
+
+
+def test_another_c_compiler_stands_in_for_the_one_python_was_built_with(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CC", raising=False)
+    monkeypatch.setattr(manifest.sysconfig, "get_config_var", lambda _: "gone-cc -pthread")
+    monkeypatch.setattr(manifest.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "clang" else None)
+    assert manifest.c_compiler() == ["clang"]
+
+
+@pytest.mark.parametrize(
+    ("said", "named"),
+    [
+        ("ld: library 'sqlite3' not found\n", "library 'sqlite3' not found"),
+        ("/usr/bin/ld: cannot find -lz: No such file or directory\n", "cannot find -lz"),
+        ("prog.c:9:10: fatal error: zlib.h: No such file or directory\n", "zlib.h: No such file or directory"),
+        ("prog.c:9:10: fatal error: 'sqlite3.h' file not found\n", "'sqlite3.h' file not found"),
+    ],
+)
+def test_a_library_of_the_system_that_is_missing_is_no_bug_of_the_compiler(
+    said: str, named: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fails = tmp_path / "cc"
+    fails.write_text(f"#!/bin/sh\ncat >&2 <<'END'\n{said}END\nexit 1\n")
+    fails.chmod(0o755)
+    monkeypatch.setenv("CC", str(fails))
+    with pytest.raises(UsageError) as raised:
+        driver.compile_c(CProgram(""), tmp_path / "prog.c", [], tmp_path / "prog")
+    assert str(raised.value) == f"the C compiler does not find {named!r}: {driver.NO_LIBRARY}"
 
 
 WIDE_USAGE = """import argparse

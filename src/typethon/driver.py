@@ -60,7 +60,7 @@ from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
 from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
-from typethon.manifest import EXTENSION, c_compiler
+from typethon.manifest import EXTENSION, c_compiler, missing_library
 from typethon.middle.bundle import ModuleFile
 from typethon.middle.library import Expansion, Phase
 from typethon.middle.program import Fresh, Program
@@ -332,11 +332,23 @@ def to_c(source: str, origin: Origin | None = None) -> CProgram:
     return deep(generated)
 
 
+NO_COMPILER = (
+    "install one, as `xcode-select --install` does on macOS and `apt install gcc` on Ubuntu, or name yours in `CC`"
+)
+NO_LIBRARY = "install it, as `apt install libsqlite3-dev zlib1g-dev` does on Debian and Ubuntu"
+
+
 def compile_c(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code.text)
     given = shlex.split(os.environ.get("CFLAGS", ""))
     command = [*c_compiler(), *flags, *given, str(c_path), "-o", str(out), "-lm", *code.link]
-    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    try:
+        result = subprocess.run(command, check=False, capture_output=True, text=True)
+    except OSError as e:
+        raise UsageError(f"the C compiler `{command[0]}` cannot run: {e.strerror}; {NO_COMPILER}") from e
+    missing = missing_library(result.stderr) if result.returncode != 0 else None
+    if missing is not None:
+        raise UsageError(f"the C compiler does not find {missing!r}: {NO_LIBRARY}")
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")
     return c_path

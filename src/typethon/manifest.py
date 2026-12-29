@@ -2,6 +2,7 @@ import ast
 import functools
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -153,7 +154,23 @@ def compiler_contents() -> list[tuple[str, str]]:
 
 
 def c_compiler() -> list[str]:
-    return shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
+    if os.environ.get("CC"):
+        return shlex.split(os.environ["CC"])
+    given = shlex.split(sysconfig.get_config_var("CC") or "cc")
+    if shutil.which(given[0]):
+        return given
+    return next(([name] for name in ("cc", "clang", "gcc") if shutil.which(name)), given)
+
+
+MISSING = re.compile(
+    r"library '(?:sqlite3|z)' not found|library not found for -l(?:sqlite3|z)\b|(?:cannot find|unable to find library) "
+    r"-l(?:sqlite3|z)\b|'?\b(?:sqlite3|zlib)\.h'?(?: file not found|: No such file or directory)"
+)
+
+
+def missing_library(said: str) -> str | None:
+    found = MISSING.search(said)
+    return None if found is None else found[0]
 
 
 def build_key(group: list[Module]) -> str:
