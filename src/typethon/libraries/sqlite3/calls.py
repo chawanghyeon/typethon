@@ -164,6 +164,10 @@ def fetch_size(e: ast.Call) -> ast.expr:
 
 
 def rows_error(e: ast.Call, method: str, name: str, wanted: Type) -> CompileError:
+    if name == ONE and row_type(wanted):
+        message = f"`{method}` gives None when no row is left, which {show(wanted)} does not hold"
+        help_text = f"write `row: {show(OptT(wanted))} = ...`, then `assert row is not None` before you read it"
+        return error_at(e, Code.OPTIONAL_VALUE, message, help_only(help_text))
     example = help_only(f"say what a row is where you read it, as `{EXAMPLES[name]}`")
     message = f"`{method}` cannot read rows as {show(wanted)}: a row is a tuple of int, float, str or bytes columns"
     return error_at(e, Code.INVALID_ASSIGNMENT, message, example)

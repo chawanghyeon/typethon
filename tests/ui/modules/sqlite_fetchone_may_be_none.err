@@ -1,0 +1,8 @@
+error[optional-value]: `fetchone` gives None when no row is left, which tuple[int] does not hold
+ --> sqlite_fetchone_may_be_none.py:6:24
+  |
+6 |     left: tuple[int] = db.execute("SELECT 1").fetchone()
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `row: tuple[int] | None = ...`, then `assert row is not None` before you read it
+
+1 error
