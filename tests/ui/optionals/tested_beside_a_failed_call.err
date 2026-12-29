@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.table` needs a type annotation
+ --> tested_beside_a_failed_call.py:9:9
+  |
+9 |         self.table = {}
+  |         ^^^^^^^^^^
+  = help: write its type after the name, as `self.table: TYPE`
+
+error[missing-annotation]: parameter `root` needs a type annotation
+  --> tested_beside_a_failed_call.py:12:14
+   |
+12 |     def walk(root, nodes: list[Ref], filters: list[str]) -> None:
+   |              ^^^^
+   = help: write the type its calls pass: `: Doc` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> tested_beside_a_failed_call.py:23:9
+   |
+23 |         self.files = {}
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+3 errors

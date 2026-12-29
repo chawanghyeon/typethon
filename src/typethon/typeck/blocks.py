@@ -146,7 +146,7 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
         cx.narrowed, cx.loops, cx.handling = before
         for held, depth in depths:
             del held[depth:]
-        kill_assigned(cx, [s], lent=True)
+        kill_assigned(cx, [s])
         poison(cx, s)
 
 
