@@ -1,0 +1,8 @@
+error[readonly-parameter]: this keeps `self`, which the caller only lends
+  --> self_held_by_its_child.py:11:24
+   |
+11 |         child.parent = self
+   |                        ^^^^
+   = help: keep its name or its number in a list there, because one owner holds an object; only where every caller is done with the object, declare `self: own[Self]`
+
+1 error

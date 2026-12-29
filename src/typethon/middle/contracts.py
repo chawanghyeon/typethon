@@ -61,6 +61,10 @@ from typethon.syntax.walk import walk
 DOTTED = re.compile(r"\b([a-z_][\w.]*)\.([^\W\d_]\w*)")
 CHANGED = "cannot change read-only parameter `{name}`"
 KEEPS = "this keeps `{name}`, which the caller only lends"
+HELD_BY_ANOTHER = (
+    "keep its name or its number in a list there, because one owner holds an object; only where every caller is done "
+    "with the object, declare `self: own[Self]`"
+)
 MODULE_OF = {
     "Any": "typing",
     "Literal": "typing",
@@ -267,23 +271,45 @@ def contract_edits(args: list[ast.arg], mode: Mode, held: str) -> list[Edit]:
     return list(dict.fromkeys(edits))
 
 
-def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
+def stores_whole(n: ast.AST, name: str) -> bool:
+    if isinstance(n, ast.Assign | ast.AnnAssign):
+        targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+        return n.value is not None and named(n.value, (name,)) and any(not isinstance(t, ast.Name) for t in targets)
+    adds = isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("append", "add")
+    return adds and any(named(arg, (name,)) for arg in n.args)
+
+
+def no_contract(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix | None:
+    node, method = prog.funcs[func].node, func.rpartition(".")[2]
     if fixed_method(prog, func):
-        return help_only(f"CPython calls `{func.rpartition('.')[2]}` with objects others hold; work on a copy")
+        return help_only(f"CPython calls `{method}` with objects others hold; work on a copy")
     if param.kind is ParamKind.PACKED:
         return help_only(f"the call makes `*{param.name}` for this function alone; keep `copy.deepcopy({param.name})`")
     if mode is Mode.INOUT and param.default is not None and not gives_stream(param.default):
-        if isinstance(param.type, OptT) and is_none(param.default):
-            return contract_fix(prog, func, param, Mode.OWN)
         return help_only("an `inout[...]` parameter has no default; take the value from every caller")
     if prog.funcs[func].lam:
         return help_only("a `Callable[...]` lends its arguments read-only; call a function that takes `inout[...]`")
-    receives = prog.funcs[func].receiver and prog.funcs[func].params[0] is param
-    held = "Self" if receives else show(param.type)
+    if mode is Mode.OWN and receives(prog, func, param) and any(stores_whole(n, param.name) for n in walk(node)):
+        return help_only(HELD_BY_ANOTHER)
+    return None
+
+
+def receives(prog: Signatures, func: str, param: Param) -> bool:
+    return prog.funcs[func].receiver and prog.funcs[func].params[0] is param
+
+
+def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
+    absent = isinstance(param.type, OptT) and param.default is not None and is_none(param.default)
+    mode = Mode.OWN if absent and mode is Mode.INOUT else mode
+    refused = no_contract(prog, func, param, mode)
+    if refused is not None:
+        return refused
+    own_object = receives(prog, func, param)
+    held = "Self" if own_object else show(param.type)
     args = [arg for arg in written_args(prog, func, param.name) if not inside_library(arg)]
     edits = contract_edits(args, mode, held)
     needs = [("typethon", mode.value)]
-    needs += [("typing", "Self")] if receives and any(arg.annotation is None for arg in args) else []
+    needs += [("typing", "Self")] if own_object and any(arg.annotation is None for arg in args) else []
     turned = any(edit.content == OWN for edit in edits)
     safe = Applicability.UNSAFE if turned else Applicability.SAFE
     return Fix(SAID[mode], safe if edits else Applicability.DISPLAY, tuple(edits), tuple(needs))
