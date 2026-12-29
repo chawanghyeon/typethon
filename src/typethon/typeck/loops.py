@@ -111,6 +111,8 @@ def gives_any(cx: FnCtxt, it: ast.expr) -> bool:
         or calls_builtin(it, "zip")
     ):
         return False
+    if isinstance(it, ast.Call) and calls_builtin(it, "reversed") and len(it.args) == 1:
+        return gives_any(cx, it.args[0])
     cx.pinned.add(it)
     t = iterated_object(cx, it)
     return isinstance(t, IterT) and not isinstance(t, AsyncIterT) and t.item == JSONV
