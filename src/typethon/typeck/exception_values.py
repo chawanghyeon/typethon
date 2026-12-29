@@ -25,6 +25,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     components,
+    present,
     show,
 )
 from typethon.syntax.astutil import source_text
@@ -109,7 +110,7 @@ def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Ty
             "`add_note` is accepted on the name an `except ... as` gives, where no other name holds the exception",
             help_only("add the note there, or make a new exception with the note in its message"),
         )
-    cx.noted[key] = e
+    cx.noted.setdefault(key, []).append(e)
     receive(cx, target, recv, Mode.READ if thrown else Mode.INOUT)
     cx.receivers.add(e)
     typed_arguments(cx, e, [(STR, Mode.READ)], "`add_note`")
@@ -182,7 +183,7 @@ def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
 
 
 def exception_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
-    if expected != EXCEPTION or use is Mode.INOUT or not isinstance(t, ClassT):
+    if present(expected) != EXCEPTION or use is Mode.INOUT or not isinstance(t, ClassT):
         return None
     if t.name not in cx.module.thrown.bases:
         return None
@@ -191,10 +192,12 @@ def exception_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None
     made = Intrinsic.EXC_MADE if fresh or given else Intrinsic.EXC_OF
     held = caught_object(cx, e)
     if held and use is Mode.OWN and isinstance(e, ast.Name):
-        cx.handed.add(cx.bindings.key(e))
+        cx.handed.setdefault(cx.bindings.key(e), []).append(e)
     cx.json_calls[e] = Intrinsic.EXC_HELD if held else made
     cx.value_reads[e] = EXCEPTION
-    return EXCEPTION
+    if isinstance(expected, OptT):
+        cx.wraps[e] = expected
+    return expected
 
 
 def names_owner(cx: FnCtxt, e: ast.expr) -> bool:
@@ -221,8 +224,8 @@ def exception_test(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> bool:
     cx.calls[e] = InstanceOf(tested.id, optional=isinstance(t, OptT))
     key = path_key(cx, e.args[0])
     held = {} if key is None else {f"{key}{RAISED}": LitT("str", (tested.id,))}
-    present = {key: EXCEPTION} if key is not None and isinstance(t, OptT) else {}
-    cx.instance_tests[e] = ({**held, **present}, {})
+    shown = {key: EXCEPTION} if key is not None and isinstance(t, OptT) else {}
+    cx.instance_tests[e] = ({**held, **shown}, {})
     return True
 
 

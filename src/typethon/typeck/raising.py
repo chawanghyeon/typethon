@@ -6,6 +6,8 @@ from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Var
 from typethon.middle.types import EXCEPTION, GROUPS, KEY_KINDS, STR, ClassT, DynT, Kind, Mode, OptT, hashable, show
 from typethon.syntax.astutil import source_text
+from typethon.syntax.rebinding import start
+from typethon.syntax.walk import walk
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import common
 from typethon.typeck.copying import copied_value
@@ -52,21 +54,30 @@ def after_ending(cx: FnCtxt, body: list[ast.stmt], end: Narrowed, left: list[Nar
     return done if done is None or not left else left_by(cx, body, end) | done
 
 
+def noted_late(handler: ast.ExceptHandler, notes: list[ast.Call], stored: list[ast.expr]) -> ast.Call | None:
+    loops = [{*walk(n)} for n in walk(handler) if isinstance(n, ast.For | ast.While | ast.AsyncFor)]
+    for note in notes:
+        if any(start(e) < start(note) or any(e in loop and note in loop for loop in loops) for e in stored):
+            return note
+    return None
+
+
 def reject_shared_note(cx: FnCtxt, handler: ast.ExceptHandler) -> None:
     if handler.name is None:
         return
     key = cx.bindings.handlers[handler]
     if key in cx.noted and cx.bindings.rebinds(handler):
         raise error_at(
-            cx.noted[key],
+            cx.noted[key][0],
             Code.SHARED_REFERENCE,
             f"`{handler.name}` is assigned or deleted in this handler, so it holds a copy of the exception, and a "
             "bare `raise` would not show the note, which CPython does",
             help_only(f"give the new value another name and leave `{handler.name}` as the caught exception"),
         )
-    if key in cx.noted and key in cx.handed:
+    late = noted_late(handler, cx.noted.get(key, []), cx.handed.get(key, []))
+    if late is not None:
         raise error_at(
-            cx.noted[key],
+            late,
             Code.SHARED_REFERENCE,
             f"`{handler.name}` is stored or passed on in this handler, and CPython would show the note there too, "
             "where typethon holds a copy that does not change",

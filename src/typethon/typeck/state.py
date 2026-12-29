@@ -258,8 +258,8 @@ class FnCtxt:
     guards: dict[ast.ExceptHandler, ast.Call] = field(default_factory=dict)
     crossed: dict[Type, ast.expr] = field(default_factory=dict)
     catches: dict[ast.ExceptHandler, tuple[str, ...]] = field(default_factory=dict)
-    handed: set[str] = field(default_factory=set)
-    noted: dict[str, ast.Call] = field(default_factory=dict)
+    handed: dict[str, list[ast.expr]] = field(default_factory=dict)
+    noted: dict[str, list[ast.Call]] = field(default_factory=dict)
 
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]] = field(default_factory=dict)
     generators: dict[ast.GeneratorExp, Gather] = field(default_factory=dict)

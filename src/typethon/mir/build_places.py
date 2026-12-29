@@ -295,15 +295,24 @@ def ends_here(b: BodyBuilder, e: ast.expr) -> None:
 
 
 def into(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
+    wrap = b.prog.wraps.get(e)
     if e in b.prog.value_reads and e not in b.given:
-        into_value(b, e, dest)
+        into_value(b, e, dest) if wrap is None else into_wrapped(b, e, wrap, dest)
         return
     if isinstance(b.prog.types.get(e), NeverT):
         ends_here(b, e)
         return
-    wrap = b.prog.wraps.get(e)
     steps = [t for t in (wrap, *wrapping(wrap, b.prog.types[e]), b.prog.boxes.get(e)) if t is not None]
     convert_into(b, e, dest, steps)
+
+
+def into_wrapped(b: BodyBuilder, e: ast.expr, wrap: OptT | UnionT, dest: Place) -> None:
+    read = read_type(b, e)
+    held = Place(b.temp(read, e))
+    del b.prog.wraps[e]
+    into_value(b, e, held)
+    b.prog.wraps[e] = wrap
+    b.push(Assign(dest, Use(wrapped_part(b, e, moved(held, read), read, wrap)), span_of(e)))
 
 
 def into_value(b: BodyBuilder, e: ast.expr, dest: Place) -> None:

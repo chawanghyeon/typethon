@@ -388,7 +388,7 @@ def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Typ
     t = name_type(cx, e)
     unlent(cx, e, t, expected, use)
     if t == EXCEPTION and use is Mode.OWN:
-        cx.handed.add(cx.bindings.key(e))
+        cx.handed.setdefault(cx.bindings.key(e), []).append(e)
     return moved_whole(cx, e, t, expected) if use is Mode.OWN else t
 
 
