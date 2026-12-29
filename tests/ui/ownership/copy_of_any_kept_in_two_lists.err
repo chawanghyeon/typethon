@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of `keep_id`; it borrows a field or a list element
+  --> copy_of_any_kept_in_two_lists.py:12:37
+   |
+12 |         executed.append({"keep_id": keep_id, "dropped": 1})
+   |                                     ^^^^^^^
+   = help: copy it: `copy.deepcopy(keep_id)` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of `parts`; it borrows a field or a list element
+  --> copy_of_any_kept_in_two_lists.py:21:21
+   |
+21 |         kept.append(parts)
+   |                     ^^^^^
+   = help: use it only before this line: a copy would miss the changes made through the result
+
+2 errors

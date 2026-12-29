@@ -59,6 +59,7 @@ class Held:
     local: int
     since: Point
     inside: bool = False
+    around: bool = False
     outward: bool = False
     away: bool = False
     left: Point | None = None
@@ -93,6 +94,14 @@ def crosses(a: Type, b: Type) -> bool:
     return a == JSONV and isinstance(b, ListT | DictT)
 
 
+def steps_in(place: Place) -> list[int]:
+    return [i for i, step in enumerate(place.projection) if not isinstance(step, Deref | Downcast)]
+
+
+def puts_in(node: Call) -> bool:
+    return not isinstance(node.callee, FnDef) and node.callee is not Intrinsic.SWAP
+
+
 class LostChanges:
     def __init__(self, summaries: Summaries, t: Type) -> None:
         self.summaries, self.t = summaries, t
@@ -117,7 +126,7 @@ class LostChanges:
         self.seen.add(held)
         self.pending.append(held)
 
-    def give(self, near: Held, place: Place, at: Point) -> None:
+    def give(self, near: Held, place: Place, at: Point, around: bool = False) -> None:
         body = self.summaries.bodies[near.body]
         work, known = [place.local], set[int]()
         while work:
@@ -125,13 +134,14 @@ class LostChanges:
             if local in known:
                 continue
             known.add(local)
-            self.add(replace(near, local=local, since=at, inside=False))
+            self.add(replace(near, local=local, since=at, inside=False, around=around))
             borrowed = [s.rvalue.place.local for s in assigns(body) if s.defined == local and isinstance(s.rvalue, Ref)]
             work += borrowed if body.locals[local].ref is not None else []
 
     def beneath(self, body: Body, place: Place, held: Held, whole: bool) -> bool:
-        deep = [i for i, step in enumerate(place.projection) if not isinstance(step, Deref | Downcast)]
-        ends = range(len(place.projection) + 1 if whole else max(deep, default=-1) + 1)
+        deep = steps_in(place)
+        first = min(deep, default=len(place.projection)) + 1 if held.around else 0
+        ends = range(first, len(place.projection) + 1 if whole else max(deep, default=-1) + 1)
         root = body.locals[place.local].ty
         return held.inside or any(
             self.same(projected(root, Place(place.local, place.projection[:n]), self.fields)) for n in ends
@@ -188,9 +198,9 @@ class LostChanges:
 
     def taken(self, body: Body, source: Place, dest: Place, held: Held, at: Point) -> None:
         if self.beneath(body, source, held, False):
-            self.add(replace(held, local=dest.local, since=at, inside=not dest.projection))
+            self.add(replace(held, local=dest.local, since=at, inside=not dest.projection, around=False))
         elif self.can_hold(place_type(body, source, self.fields)):
-            self.give(held, dest, at)
+            self.give(held, dest, at, held.around and not steps_in(source))
 
     def passed(self, body: Body, node: Call, index: int, held: Held, at: Point) -> bool:
         op = node.args[index]
@@ -198,7 +208,8 @@ class LostChanges:
         if not isinstance(op, Copy | Move):
             return False
         if isinstance(node.callee, FnDef):
-            if any(self.enter(name, index + 1, held, at) for name in self.summaries.overrides(node.callee)):
+            given = replace(held, around=held.around and not steps_in(op.place))
+            if any(self.enter(name, index + 1, given, at) for name in self.summaries.overrides(node.callee)):
                 return True
         if ref is RefKind.SHARED:
             self.read_into(body, node, held, at)
@@ -210,7 +221,7 @@ class LostChanges:
         kept = [p for p in others if body.locals[p.local].ref is RefKind.MUT]
         for place in [*kept, *([] if node.destination is None else [node.destination])]:
             if self.can_hold(place_type(body, place, self.fields)):
-                self.give(held, place, at)
+                self.give(held, place, at, place in kept and puts_in(node))
         return False
 
     def read_into(self, body: Body, node: Call, held: Held, at: Point) -> None:
@@ -223,7 +234,7 @@ class LostChanges:
             self.unseen = name
             return True
         left = held.left if held.away or held.left is not None else at
-        self.add(Held(name, param, ENTRY, held.inside, away=held.away, left=left))
+        self.add(Held(name, param, ENTRY, held.inside, held.around, away=held.away, left=left))
         return False
 
     def climb(self, body: Body, held: Held) -> None:
@@ -302,6 +313,22 @@ def lost_change(summaries: Summaries, body: Body, at: Span) -> str | None:
     if found is None:
         return None
     return told(own, body, op.place.local, found[0]) if kept.read_after(body, seen_at(body, *found)) else None
+
+
+def items_change(summaries: Summaries, body: Body, view: int, sources: set[str]) -> bool:
+    t, made = body.locals[view].ty, [p for p in points(body) if node_at(body, p).written == Place(view)]
+    roots = [i for name in sources for i, d in enumerate(body.locals) if d.name == name]
+    if not isinstance(t, ListT | DictT) or len(made) != 1 or len(roots) < len(sources):
+        return True
+    item = t.elem if isinstance(t, ListT) else t.value
+    kept, own = LostChanges(summaries, item), LostChanges(summaries, item)
+    kept.add(Held(body.name, view, made[0], outward=True, around=True))
+    if kept.change() is not None:
+        return True
+    for root in roots:
+        own.give(Held(body.name, root, made[0], outward=True), Place(root), made[0], around=True)
+    found = own.change()
+    return found is not None and kept.read_after(body, seen_at(body, *found))
 
 
 def point_of(body: Body, at: Span) -> Point | None:

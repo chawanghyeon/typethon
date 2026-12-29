@@ -1,0 +1,29 @@
+error[borrowed-mutation]: cannot change `top`; its items belong to the lists it borrows from
+ --> view_grown_and_shared.py:3:5
+  |
+3 |     top.append([7])
+  |     ^^^
+  = help: collect `copy.deepcopy` of each item into a list of its own
+
+error[borrowed-mutation]: cannot change `top`; its items belong to the lists it borrows from
+  --> view_grown_and_shared.py:11:5
+   |
+11 |     top.append([7])
+   |     ^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+error[borrowed-mutation]: cannot change `top`; its items belong to the lists it borrows from
+  --> view_grown_and_shared.py:18:5
+   |
+18 |     top.append([7])
+   |     ^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+error[borrowed-mutation]: cannot change `top`; its items belong to the lists it borrows from
+  --> view_grown_and_shared.py:26:5
+   |
+26 |     top.append([7])
+   |     ^^^
+   = help: copy it: `copy.deepcopy(rows[:1])` (unsafe fix)
+
+4 errors

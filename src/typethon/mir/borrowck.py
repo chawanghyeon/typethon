@@ -98,7 +98,7 @@ from typethon.mir.conflicts import (
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.lending import Roots, handed_on, passes_on, results
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
-from typethon.mir.lost_changes import changed_in_call, lost_change, read_beside
+from typethon.mir.lost_changes import changed_in_call, items_change, lost_change, read_beside
 from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
 from typethon.mir.origins import may_return_new
 from typethon.mir.reaching_loans import Keeping, Kept, ReachingLoans
@@ -111,6 +111,8 @@ from typethon.mir.summaries import (
 )
 from typethon.syntax.astutil import is_handed_on, source_text
 from typethon.syntax.expressions import changes_part
+from typethon.syntax.names import is_store, loaded_names
+from typethon.syntax.statements import assigned_name, assigned_value
 from typethon.syntax.walk import walk
 
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
@@ -549,7 +551,7 @@ class BorrowChecker:
                 where,
                 Code.MOVE_OUT_OF_BORROW,
                 f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
-                fix=self.copy_hint(op) or help_only("keep it in this function"),
+                fix=self.changed_view(place.local) or self.copy_hint(op) or help_only("keep it in this function"),
             )
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
@@ -604,12 +606,30 @@ class BorrowChecker:
             fix = sorted_copies(self.summaries.prog.funcs[self.body.name].node, decl.text)
             if fix.edits and self.read_with(fix.edits, place.local, span):
                 fix = help_only(IN_BOTH)
+            elif not fix.edits:
+                fix = self.own_items(place.local) or fix
             raise error_in(
                 span,
                 Code.BORROWED_MUTATION,
                 f"cannot change `{decl.text}`; {BORROWED_ITEMS}",
                 fix=fix,
             )
+
+    def changed_view(self, view: Local) -> Fix | None:
+        given = [s.rvalue for block in self.body.blocks for s in block.statements if isinstance(s, Assign)]
+        lent = [ref for ref in given if isinstance(ref, Ref) and ref.place == Place(view)]
+        return self.own_items(view) if any(ref.kind is RefKind.MUT for ref in lent) else None
+
+    def own_items(self, view: Local) -> Fix | None:
+        func, name = self.summaries.prog.funcs[self.body.name].node, self.body.locals[view].name
+        made = [value for n in walk(func) if assigned_name(n) == name and (value := assigned_value(n)) is not None]
+        if name is None or len(made) != 1:
+            return None
+        inside = [n.id for n in walk(made[0]) if is_store(n)]
+        inside += [n.func.id for n in walk(made[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+        if items_change(self.summaries, self.body, view, loaded_names(made[0]).difference(inside)):
+            return None
+        return copy_fix(f"copy.deepcopy({source_text(made[0])})", span_of(made[0]), "copy it")
 
     def read_with(self, edits: tuple[Edit, ...], view: Local, at: Span) -> bool:
         names = [e.content.removeprefix("copy.deepcopy(").removesuffix(")") for e in edits]

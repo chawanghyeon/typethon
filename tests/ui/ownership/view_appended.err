@@ -3,6 +3,6 @@ error[borrowed-mutation]: cannot change `matching`; its items belong to the list
    |
 13 |     matching.append(User("c", True))
    |     ^^^^^^^^
-   = help: collect `copy.deepcopy` of each item into a list of its own
+   = help: copy it: `copy.deepcopy([u for u in users if u.active])` (unsafe fix)
 
 1 error
