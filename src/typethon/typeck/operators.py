@@ -63,7 +63,7 @@ from typethon.typeck.distinct import distinct_comparison, distinct_of, distinct_
 from typethon.typeck.enum_calls import held_value
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.given_nones import one_answer
-from typethon.typeck.instance_tests import type_test
+from typethon.typeck.instance_tests import length_test, type_test
 from typethon.typeck.item_evidence import item_type_shown
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
@@ -510,19 +510,6 @@ def none_last(e: ast.Compare) -> ast.cmpop:
     e.left, e.comparators = (sides[0], sides[1:]) if is_none(sides[1]) else (sides[1], sides[:1])
     e.ops = [kind()]
     return e.ops[0]
-
-
-def length_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
-    call, other = e.left, e.comparators[0]
-    if not (calls_builtin(call, "len") and isinstance(e.ops[0], ast.Eq) and isinstance(other, ast.Constant)):
-        return None
-    t = base_type(cx, call.args[0]) if len(call.args) == 1 and is_variable_place(cx, call.args[0]) else None
-    if not isinstance(t, TupleT):
-        return None
-    cx.enter.expr(cx, call, None, Mode.READ)
-    answer = placed(ast.Constant(len(t.elems) == other.value), e)
-    cx.enter.expr(cx, answer, None, Mode.READ)
-    return rewrite_as(cx, e, Rewrite(answer))
 
 
 def compare(cx: FnCtxt, e: ast.Compare) -> Type:

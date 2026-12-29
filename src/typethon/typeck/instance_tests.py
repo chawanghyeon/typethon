@@ -43,6 +43,7 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import display_items, is_place, named
 from typethon.syntax.new_nodes import called, conjunction, is_present, joined_text, loaded, tuple_of
 from typethon.typeck.any_paths import null_as_any
@@ -54,9 +55,10 @@ from typethon.typeck.distinct import distinct_classes
 from typethon.typeck.exception_values import caught_object, exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
-from typethon.typeck.method_calls import operator_call, rewrite_as
+from typethon.typeck.method_calls import base_type, operator_call, rewrite_as
 from typethon.typeck.narrowing import KIND_TYPES, held_members, path_key
 from typethon.typeck.never_returns import recover
+from typethon.typeck.places import is_variable_place
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import (
     CLASS_PATH,
@@ -521,3 +523,16 @@ def tested_class(cx: FnCtxt, e: ast.Call, t: Type, cls: str) -> str | None:
         hint = help_only(f"test the base with the `__init__`, or the first one, of the class that extends `{cls}`")
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, hint)
     return answered(cx, e, t, False, f"a `{t.name}` is never a `{cls}`, so the test is always False")
+
+
+def length_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
+    call, other = e.left, e.comparators[0]
+    if not (calls_builtin(call, "len") and isinstance(e.ops[0], ast.Eq) and isinstance(other, ast.Constant)):
+        return None
+    t = base_type(cx, call.args[0]) if len(call.args) == 1 and is_variable_place(cx, call.args[0]) else None
+    if not isinstance(t, TupleT):
+        return None
+    cx.enter.expr(cx, call, None, Mode.READ)
+    answer = placed(ast.Constant(len(t.elems) == other.value), e)
+    cx.enter.expr(cx, answer, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(answer))
