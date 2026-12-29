@@ -31,6 +31,7 @@ from typethon.libraries.xml.parts.definitions import (
     escaped_value,
     fail,
     fail_saying,
+    mark_width,
     numbered,
     one_line_end,
     other_instruction_end,
@@ -536,9 +537,9 @@ class Builder:
         return end
 
 
-def fromstring(text: str) -> Element:
+def root_after(text: str, mark: int) -> Element:
     source = one_line_end(text)
-    prolog = read_prolog(source)
+    prolog = read_prolog(source, mark)
     at = prolog.end
     builder = Builder(source, prolog)
     at = builder.start_tag(at)
@@ -548,8 +549,13 @@ def fromstring(text: str) -> Element:
     return builder.roots.pop()
 
 
+def fromstring(text: str) -> Element:
+    return root_after(text, mark_width(text))
+
+
 def fromstring__bytes(text: bytes) -> Element:
-    return fromstring(document_text(text))
+    source, mark = document_text(text)
+    return root_after(source, mark)
 
 
 def XML(text: str) -> Element:

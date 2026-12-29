@@ -112,6 +112,8 @@ STEPS: dict[str, dict[str, str]] = {
 }
 PREDEFINED: dict[str, str] = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
 
+UTF8_NAMES: Final = ("", "utf-8", "utf8")
+
 
 class ParseError(SyntaxError):
     def __init__(self, msg: str, code: int, position: tuple[int, int]) -> None:
@@ -646,9 +648,12 @@ def read_doctype(text: str, start: int, found: inout[Prolog]) -> None:
     found.end = at
 
 
-def read_prolog(text: str) -> Prolog:
+def mark_width(text: str) -> int:
+    return 1 if text.startswith("\ufeff") else 0
+
+
+def read_prolog(text: str, first: int) -> Prolog:
     found = Prolog()
-    first = 1 if text.startswith("\ufeff") else 0
     found.end = first
     if is_declaration(text, first):
         read_declaration(text, first, found)
@@ -716,23 +721,24 @@ def declared_encoding(data: bytes) -> str:
     return ""
 
 
-def document_text(data: bytes) -> str:
+def document_text(data: bytes) -> tuple[str, int]:
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return "\ufeff" + data.decode("utf-16")
+        return "\ufeff" + data.decode("utf-16"), 1
     if data.startswith(b"<\x00"):
-        return data.decode("utf-16-le")
+        return data.decode("utf-16-le"), 0
     if data.startswith(b"\x00<"):
-        return data.decode("utf-16-be")
+        return data.decode("utf-16-be"), 0
     if data.startswith(b"\xef\xbb\xbf"):
         rest = data[3:]
         encoding = declared_encoding(rest)
-        return utf8_text(data) if encoding == "" else "\ufeff" + declared_text(rest, encoding)
-    return declared_text(data, declared_encoding(data))
+        width = 1 if encoding.lower() in UTF8_NAMES else 3
+        return "\ufeff" * width + declared_text(rest, encoding), width
+    return declared_text(data, declared_encoding(data)), 0
 
 
 def declared_text(data: bytes, encoding: str) -> str:
     lowered = encoding.lower()
-    if lowered in ("", "utf-8", "utf8"):
+    if lowered in UTF8_NAMES:
         return utf8_text(data)
     if lowered in ("us-ascii", "ascii"):
         return plain_ascii(data)
