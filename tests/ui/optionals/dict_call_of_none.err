@@ -1,8 +1,8 @@
-error[optional-value]: `None` needs a `T | None` type here
- --> dict_call_of_none.py:2:24
+error[invalid-assignment]: cannot assign str to a place of type int | None
+ --> dict_call_of_none.py:3:22
   |
-2 |     result = dict(name=None, version=2)
-  |                        ^^^^
+3 |     result["name"] = "a"
+  |                      ^^^
   = help: annotate `result: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
 
 1 error

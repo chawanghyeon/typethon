@@ -38,7 +38,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import method_call, starred
+from typethon.syntax.calls import method_call, starred, viewed_result
 from typethon.syntax.comprehensions import each_of, gathered_first, stored_pair
 from typethon.syntax.expressions import (
     access_path,
@@ -249,15 +249,15 @@ def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather)
 
 
 def copy_from_dying(cx: FnCtxt, e: Comprehension) -> None:
-    given = method_call(e.generators[0].iter)
-    if given is None or given[1].attr not in ("items", "values") or not isinstance(given[1].value, ast.Call):
+    view = viewed_result(e.generators[0].iter)
+    if view is None or not isinstance(view.value, ast.Call):
         return
     names = {*plain_names(walk(e.generators[0].target))}
-    copied_whole = dotted_name(given[1].value.func) == "copy.deepcopy"
-    given[1].value = held_by_library(cx, given[1].value)
-    held = base_type(cx, given[1].value)
+    copied_whole = dotted_name(view.value.func) == "copy.deepcopy"
+    view.value = held_by_library(cx, view.value)
+    held = base_type(cx, view.value)
     shared = isinstance(held, DictT) and bool(shared_items(held))
-    if not (shared or (copied_whole and held == JSONV)) or is_variable_place(cx, given[1].value):
+    if not (shared or (copied_whole and held == JSONV)) or is_variable_place(cx, view.value):
         return
     if isinstance(e, ast.DictComp):
         e.value = with_copies(e.value, names)
@@ -569,7 +569,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         return expected
     if None in e.keys:
         return spread_entries(cx, e, expected if isinstance(expected, DictT) else None)
-    key_t = expected.key if isinstance(expected, DictT) else of_differing_lengths(cx, e.keys)
+    key_t = expected.key if isinstance(expected, DictT) else of_differing_lengths(cx, e.keys) or beside_none(cx, e.keys)
     value_t = expected.value if isinstance(expected, DictT) else with_nones(cx, e.values)
     for k, v in zip(e.keys, e.values, strict=True):
         assert k is not None
@@ -638,7 +638,17 @@ def shared_type(cx: FnCtxt, items: Sequence[ast.expr]) -> Type | None:
     return of_differing_lengths(cx, items) or with_nones(cx, items)
 
 
+def beside_none(cx: FnCtxt, items: Sequence[ast.expr | None]) -> Type | None:
+    others = [item for item in items if item is not None and not is_none(item)]
+    if len(others) in (0, len(items)):
+        return None
+    held = item_value(cx, others[0], None)
+    return held if held == JSONV or isinstance(held, OptT) else OptT(held)
+
+
 def with_nones(cx: FnCtxt, items: Sequence[ast.expr]) -> Type | None:
+    if is_none(items[0]):
+        return beside_none(cx, items)
     rows = [item.elts for item in items if isinstance(item, ast.Tuple) and not starred(item.elts)]
     if len(rows) != len(items) or len({len(row) for row in rows}) != 1:
         return None

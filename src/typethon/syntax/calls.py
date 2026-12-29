@@ -128,6 +128,13 @@ def calls_within(node: ast.AST) -> list[ast.Call]:
     return [n for n in walk(node) if isinstance(n, ast.Call)]
 
 
+def viewed_result(e: ast.expr) -> ast.Attribute | None:
+    view = method_call(e)
+    if view is None or view[1].attr not in ("items", "values") or not isinstance(view[1].value, ast.Call):
+        return None
+    return view[1]
+
+
 def viewed(e: ast.expr, views: tuple[str, ...]) -> ast.expr | None:
     call = method_call(e)
     return call[1].value if call is not None and call[1].attr in views and not call[0].args else None

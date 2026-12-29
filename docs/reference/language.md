@@ -765,7 +765,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - The branches of `a if c else b` may have different types: `x if ok else None` is a `T | None`, `Dog() if big else Cat()`
   their base `Animal`, and `1 if ok else "none"` an `int | str`. `fields.get("n", 60)` of a `dict[str, str]` is an
   `int | str` in the same way, and `query.get("k", [None])[0]` a `str | None`. An empty `[]` beside `xs` has the type of `xs`. The items
-  of a list display and the values of a dict display join in the first two ways, without a union.
+  of a list display and the values of a dict display join in the first two ways, without a union, also where the `None` comes
+  first: `[None, "a"]` is a `list[str | None]`, and `{None: " ", 1: "+"}` has the key type `int | None`.
 - `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
   `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
   whatever a condition takes.
