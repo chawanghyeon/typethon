@@ -214,14 +214,6 @@ def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
             f"`{decl.name}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
             help_only(CHANGED_COPY),
         )
-    if models.fields_set and decl.tracked and target is not None:
-        raise error_at(
-            node,
-            Code.INVALID_ASSIGNMENT,
-            f"assigning `{node.attr}` adds it to `model_fields_set` in pydantic, "
-            "which typethon records only when the object is built",
-            help_only(CHANGED_COPY),
-        )
 
 
 def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:

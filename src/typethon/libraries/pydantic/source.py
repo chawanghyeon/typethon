@@ -678,6 +678,10 @@ class NewValue(Transformer):
         return node
 
 
+def setter_head(f: FieldDecl) -> str:
+    return f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation, UNCHANGING)}) -> None:"
+
+
 def setter_function(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDef:
     title = decl.config.title or decl.name
     reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
@@ -685,18 +689,27 @@ def setter_function(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDe
     assigned, raw = replace(f, alias=None, choices=()), bool(raw_validators(decl, f.name))
     source = "ttw__native_model_output(value)"
     checks += raw_lines(decl, assigned, index, source) if raw else field_lines(decl, assigned, index)
-    head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation, UNCHANGING)}) -> None:"
     body = [*([] if raw else [f"_new: {tree_text(f.annotation)} = value"]), "_errors: list[str] = []", *checks]
     body += ["if _errors:", f"    _model_failed({title!r}, _errors)"]
-    function = parsed("\n".join([head, *indented(body)]), decl.node, ast.FunctionDef)
+    function = parsed("\n".join([setter_head(f), *indented(body)]), decl.node, ast.FunctionDef)
     function.body = replaced_in(function.body, NewValue(f.name))
-    function.body += statements([f"self.{f.name} = _new"], decl.node)
+    function.body += statements([f"self.{f.name} = _new", *seen_lines(decl, index)], decl.node)
     return function
 
 
-def setter_functions(decl: ModelDecl) -> list[ast.FunctionDef]:
+def seen_lines(decl: ModelDecl, index: int) -> list[str]:
+    return [marking(index)] if decl.tracked else []
+
+
+def marking_setter(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDef:
+    lines = [setter_head(f), f"    self.{f.name} = value", *indented(seen_lines(decl, index))]
+    return parsed("\n".join(lines), decl.node, ast.FunctionDef)
+
+
+def setter_functions(decl: ModelDecl, assigned: Container[str]) -> list[ast.FunctionDef]:
     if not decl.config.validate_assignment:
-        return []
+        marked = [(i, f) for i, f in enumerate(decl.fields) if decl.tracked and f.name in assigned]
+        return [marking_setter(decl, f, i) for i, f in marked]
     rechecked = [*decl.before_models, *(m for m in decl.model_validators if m.name != READY)]
     if rechecked:
         message = (
@@ -832,7 +845,7 @@ def method_functions(
     made = [parsed(text, decl.node, ast.FunctionDef) for text in texts]
     for method in [m for m in made if m.name == made_name(READS_BYTES)]:
         vars(method)[WRITTEN_AS] = "model_validate_json"
-    return [*made, *setter_functions(decl)]
+    return made
 
 
 def parsed(text: str, at: ast.AST, kind: type[S]) -> S:

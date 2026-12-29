@@ -117,6 +117,7 @@ class Scan(Visitor):
         self.updates: set[str] = set()
         self.keywords: set[str] = set()
         self.mutated: set[str] = set()
+        self.assigned: set[str] = set()
         self.passed: list[tuple[str, str]] = []
 
     def stored(self, targets: list[ast.expr]) -> None:
@@ -145,6 +146,8 @@ class Scan(Visitor):
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         self.used.add(node.attr)
+        if isinstance(node.ctx, ast.Store):
+            self.assigned.add(node.attr)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:

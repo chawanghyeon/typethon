@@ -87,6 +87,7 @@ from typethon.libraries.pydantic.source import (
     number_patterns,
     order_keywords,
     parsed,
+    setter_functions,
     validated,
 )
 from typethon.libraries.pydantic.specs import takes_spec, with_spec
@@ -183,7 +184,6 @@ class Models:
     decls: dict[str, ModelDecl] = field(default_factory=dict)
     drops_defaults: bool = False
     uses_json: bool = False
-    fields_set: bool = False
     specs: list[DumpSpec] = field(default_factory=list)
     patterns: list[Regex] = field(default_factory=list)
 
@@ -873,6 +873,7 @@ def lower_class(decl: ModelDecl, scan: Scan, diverges: bool, decls: Mapping[str,
         *method_functions(decl, used, scan.updates, diverges, scan.mutated),
         *extra_updates(decl, scan.updates - fields_below(decl, decls)),
     ]
+    body += setter_functions(decl, scan.assigned)
     body += v1_methods(decl, scan.used, decls)
     body += [] if kind is None else kind.methods(decl, decls)
     node.body = body
@@ -979,5 +980,5 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     drop_annotated(tree)
     dumped = bool(decls) and bool(scan.used & set(JSON_METHODS))
     uses_json = detailed or bool(adapters) or bool(used) or dumped or any(map(holds_json, decls.values()))
-    drops, fields_set = "exclude_defaults" in scan.keywords, "model_fields_set" in scan.used
-    return Models(decls, drops, uses_json, fields_set, list(sites.specs), patterns)
+    drops = "exclude_defaults" in scan.keywords
+    return Models(decls, drops, uses_json, list(sites.specs), patterns)
