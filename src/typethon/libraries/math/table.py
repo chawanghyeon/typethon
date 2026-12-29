@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typethon.middle.types import BOOL, FLOAT, INT, TupleT, Type
 
 FLOAT_UNARY = ("sqrt", "sin", "cos", "exp", "log", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh")
+FLOAT_UNARY += ("asinh", "acosh", "atanh")
 FLOAT_UNARY += ("log2", "log10", "log1p", "expm1", "fabs", "cbrt", "exp2", "erf", "erfc")
 FLOAT_BINARY = ("atan2", "copysign", "fmod", "pow")
 PREDICATES = ("isnan", "isinf", "isfinite")
