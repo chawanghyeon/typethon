@@ -52,7 +52,7 @@ from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import of_library_class
 from typethon.typeck.method_calls import base_type, receive
 from typethon.typeck.narrowing import any_held
-from typethon.typeck.places import is_variable_place
+from typethon.typeck.places import is_variable_place, reads_of
 from typethon.typeck.state import FnCtxt
 from typethon.validate.imports import unknown_member
 from typethon.validate.syntax import missing_module
@@ -200,6 +200,9 @@ class LibrarySite:
 
     def read_again(self, place: ast.expr) -> ast.expr:
         return read_again(self.cx, place)
+
+    def reads_of(self, e: ast.expr, times: int) -> list[ast.expr]:
+        return reads_of(self.cx, e, times)
 
     def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None:
         if any(part in self.cx.rewrites or isinstance(part, ast.Subscript) for part in access_path(place)):

@@ -232,19 +232,20 @@ def fields(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return site.call_instead(e, f"${owner}__fields", [], [])
 
 
+def settled(site: Site, first: ast.expr) -> bool:
+    return site.is_place(first) and not impure(first)
+
+
 def new_values(site: Site, e: ast.Call, owner: str) -> dict[str, ast.keyword]:
     first = e.args[0]
     given = {kw.arg: kw for kw in e.keywords if kw.arg is not None}
     alone = len(e.args) == 1 and len(given) == len(e.keywords)
-    stored = plain_path(first) or (site.is_place(first) and not impure(first))
-    if site.named_class(first) is not None or not alone or not stored:
-        raise error_at(
-            e,
-            Code.INVALID_ARGUMENTS,
-            "`replace` takes a variable, or a field or an item of one, then the new values as keywords",
-            help_only("keep the object in a variable first"),
-        )
+    if site.named_class(first) is not None or not alone:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`replace` takes an object, then the new values as keywords")
     held = site.dataclass_fields(owner) or {}
+    if given.keys() >= held.keys() and not settled(site, first):
+        message = "`replace` with a value for every field drops the object it is given"
+        raise error_at(first, Code.INVALID_ARGUMENTS, message, help_only(f"write `{owner}(...)` with the values"))
     unknown = next((k for k in given if k not in held), None)
     if unknown is not None:
         raise error_at(given[unknown], Code.INVALID_ARGUMENTS, f"`{owner}` has no field `{unknown}`")
@@ -263,10 +264,13 @@ def replace(site: Site, e: ast.Call, expected: Type | None) -> Type:
     owner = owner_class(site, e, "replace")
     first, given = e.args[0], new_values(site, e, owner)
     keywords = [placed(ast.keyword(name, kw.value), e) for name, kw in given.items()]
-    reads = {name: site.read_again(first) for name in site.dataclass_fields(owner) or () if name not in given}
-    keywords += [placed(ast.keyword(name, part_of(read, name, first)), e) for name, read in reads.items()]
-    site.work_out_once(e, first, list(reads.values()))
-    return site.call_instead(e, owner, [], keywords)
+    kept = [name for name in site.dataclass_fields(owner) or () if name not in given]
+    reads = site.reads_of(first, len(kept))
+    held = [placed(ast.keyword(name, part_of(r, name, first)), e) for name, r in zip(kept, reads, strict=True)]
+    if not settled(site, first):
+        return site.call_instead(e, owner, [], [*held, *keywords])
+    site.work_out_once(e, first, reads)
+    return site.call_instead(e, owner, [], [*keywords, *held])
 
 
 def write_asdict(tree: ast.Module, expansion: Expansion) -> None:

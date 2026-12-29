@@ -17,13 +17,6 @@ error[invalid-arguments]: `_replace` takes the new values as `name=value`
 27 |     print(entry._replace("b"))
    |           ^^^^^^^^^^^^^^^^^^^
 
-error[invalid-call]: `_replace` reads the fields that stay from a variable or a field of one
-  --> named_tuple_method_shape.py:31:11
-   |
-31 |     print(made("a")._replace(size=2))
-   |           ^^^^^^^^^
-   = help: keep the object in a variable first
-
 error[shared-reference]: the field `cells`, a list[int], would belong to the old and to the new object in CPython
   --> named_tuple_method_shape.py:35:11
    |
@@ -38,4 +31,4 @@ error[invalid-call]: `_fields` belongs to the class, and does not run `made('a')
    |           ^^^^^^^^^^^^^^^^^
    = help: write `Entry._fields` (unsafe fix)
 
-6 errors
+5 errors

@@ -55,14 +55,10 @@ def replaced_fields(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: NamedT) -> 
     unknown = next((kw for kw in e.keywords if kw.arg not in recv.names), None)
     if unknown is not None:
         raise error_at(unknown, Code.INVALID_ARGUMENTS, f"`{recv.name}` has no field `{unknown.arg}`")
-    if not settled(cx, f.value):
-        raise error_at(
-            f.value,
-            Code.INVALID_CALL,
-            "`_replace` reads the fields that stay from a variable or a field of one",
-            help_only("keep the object in a variable first"),
-        )
     kept = [name for name in recv.names if name not in given]
+    if not kept and not settled(cx, f.value):
+        message = "`_replace` with a value for every field drops the object it is called on"
+        raise error_at(f.value, Code.INVALID_CALL, message, help_only(f"write `{recv.name}(...)` with the values"))
     reads = zip(kept, field_reads(cx, f.value, recv, kept), strict=True)
     values = [ast.keyword(kw.arg, kw.value) for kw in e.keywords]
     keywords = [placed(kw, e) for kw in [*(ast.keyword(name, read) for name, read in reads), *values]]
