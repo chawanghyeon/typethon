@@ -52,7 +52,7 @@ from typethon.middle.types import (
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import operand_text, placed, put_for, side_by_side, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, named_argument, starred
-from typethon.syntax.expressions import is_place
+from typethon.syntax.expressions import impure, is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
@@ -274,9 +274,12 @@ def bind_packed(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: 
     bind_given(cx, e, [(p.name, p.default) for p in params], found.given)
 
 
-def starred_type(cx: FnCtxt, name: ast.Name) -> Type | None:
-    var = named_variable(cx, name)
-    return None if var is None else var.type
+def starred_type(cx: FnCtxt, e: ast.expr) -> Type | None:
+    if not isinstance(e, ast.Attribute | ast.Subscript):
+        var = named_variable(cx, e)
+        return None if var is None else var.type
+    t = None if impure(e) else cx.enter.expr(cx, e, None, Mode.READ)
+    return t if type(t) is TupleT else None
 
 
 def passed_mode(cx: FnCtxt, a: ast.expr, p: Param) -> Mode:
@@ -327,7 +330,7 @@ def names_of(cx: FnCtxt, callee: Func) -> tuple[str, str]:
 
 
 def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: tuple[str, str]) -> list[ast.expr]:
-    spread_arguments(e, partial(starred_type, cx))
+    spread_arguments(e, partial(starred_type, cx), cx.bindings.copied)
     only = set() if takes_keywords(params) else {p.name for p in params if p.only}
     by_name = next((kw for kw in e.keywords if kw.arg in only), None)
     if by_name is not None:

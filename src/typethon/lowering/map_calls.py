@@ -72,6 +72,11 @@ class MapRewriter(Transformer):
         call = mapped_call(e, self.shadowed)
         return e if call is None else self.generator(call)
 
+    def visit_Starred(self, node: ast.Starred) -> ast.Starred:
+        node.value = self.generated(node.value)
+        self.generic_visit(node)
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Attribute) and node.func.attr in READING_METHODS:
             node.args = [self.generated(a) for a in node.args]

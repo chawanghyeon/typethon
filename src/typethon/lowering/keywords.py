@@ -65,14 +65,15 @@ def lower_keywords(tree: ast.Module) -> None:
         tree.body[index:index] = built(CLASH_SOURCE, anchor_of(tree.body))
 
 
-def spread_arguments(e: ast.Call, held: Callable[[ast.Name], Type | None]) -> None:
+def spread_arguments(
+    e: ast.Call, held: Callable[[ast.expr], Type | None], copied: Callable[[ast.expr], ast.expr]
+) -> None:
     out: list[ast.expr] = []
     for a in e.args:
-        t = held(a.value) if isinstance(a, ast.Starred) and isinstance(a.value, ast.Name) else None
+        t = held(a.value) if isinstance(a, ast.Starred) else None
         if isinstance(a, ast.Starred) and type(t) is TupleT:
-            out += [
-                placed(ast.Subscript(a.value, placed(ast.Constant(i), a), ast.Load()), a) for i in range(len(t.elems))
-            ]
+            parts = [a.value if i == 0 else copied(a.value) for i in range(len(t.elems))]
+            out += [placed(ast.Subscript(v, placed(ast.Constant(i), a), ast.Load()), a) for i, v in enumerate(parts)]
         elif isinstance(a, ast.Starred) and type(t) is ListT:
             made = called("tuple", [called_method(a.value, "copy", [], a)], a)
             out.append(placed(ast.Starred(made, ast.Load()), a))

@@ -161,6 +161,11 @@ def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
 
 
+def as_list_text(e: ast.GeneratorExp) -> str:
+    text = source_text(e)
+    return f"[{text[1:-1]}]" if text.startswith("(") else f"list({text})"
+
+
 def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
     mode = cx.generators.get(e)
     if mode is None:
@@ -168,7 +173,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
             e,
             Code.INVALID_CALL,
             "a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join",
-            gathered_first(e, cx.errors.text_at(e), "[", f"make the items first, `[{source_text(e)[1:-1]}]`"),
+            gathered_first(e, cx.errors.text_at(e), "[", f"make the items first, `{as_list_text(e)}`"),
         )
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 

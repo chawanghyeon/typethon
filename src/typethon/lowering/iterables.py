@@ -251,6 +251,9 @@ class IterableRewriter(ItemRewriter):
     def shown(self, arg: ast.expr) -> ast.expr:
         if not isinstance(arg, ast.Starred):
             return text_of(arg, arg)
+        if isinstance(arg.value, ast.GeneratorExp):
+            made = ast.ListComp(text_of(arg.value.elt, arg), arg.value.generators)
+            return placed(ast.Starred(placed(made, arg), ast.Load()), arg)
         name = f"$p{self.fresh()}"
         each = each_of(name, arg.value, arg)
         return placed(ast.Starred(placed(ast.ListComp(text_of(loaded(name, arg), arg), [each]), arg), ast.Load()), arg)
