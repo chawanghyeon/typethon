@@ -46,6 +46,13 @@ class Versions(Transformer):
         self.facts = facts
         self.local = {i.path: path for i in imports_in(tree) if (path := path_of(i, facts.module)) is not None}
         self.absent = False
+        self.untyped = False
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
+        around, self.untyped = self.untyped, node.returns is None
+        self.generic_visit(node)
+        self.untyped = around
+        return node
 
     def named(self, e: ast.expr) -> str | None:
         return imported_path(e, self.local)
@@ -89,8 +96,17 @@ class Versions(Transformer):
             self.absent = self.absent or lost
             return node
         if lost and missing_first(node.body[0]):
-            return handler.body
-        return [*node.body, *node.orelse] if all(cannot_raise(s) for s in node.body) else node
+            return self.either(handler.body, node.body)
+        return [*self.either(node.body, handler.body), *node.orelse] if all(map(cannot_raise, node.body)) else node
+
+    def either(self, taken: list[ast.stmt], other: list[ast.stmt]) -> list[ast.stmt]:
+        ends = [part[0] for part in (taken, other) if len(part) == 1 and isinstance(part[0], ast.Return)]
+        given = [s.value for s in ends if isinstance(s, ast.Return) and s.value is not None]
+        if not self.untyped or len(given) < 2 or is_none(given[0]) == is_none(given[1]):
+            return taken
+        rest = placed(ast.Constant("" if is_none(given[0]) else None), taken[0])
+        whole = placed(ast.IfExp(placed(ast.Constant(True), taken[0]), given[0], rest), given[0])
+        return [placed(ast.Return(whole), taken[0])]
 
     def each(self, s: ast.stmt) -> list[ast.stmt]:
         made = self.visit(s)
@@ -158,10 +174,23 @@ def read_while_loading(tree: ast.Module, versions: Versions) -> None:
     tree.body = body
 
 
+def import_first(s: ast.stmt, module: str) -> list[ast.stmt]:
+    if not isinstance(s, ast.Try):
+        return [s]
+    count = next((i for i, held in enumerate(s.body) if not brings(held, module)), 0)
+    brought, s.body = s.body[:count], s.body[count:]
+    return [*brought, s]
+
+
+def brings(s: ast.stmt, module: str) -> bool:
+    return isinstance(s, ast.ImportFrom) and s.module == module
+
+
 def write_versions(tree: ast.Module, facts: Facts, errors: Diagnostics) -> None:
     versions = Versions(tree, facts)
     if not versions.local:
         return
+    tree.body = [part for s in tree.body for part in import_first(s, facts.module)]
     tree.body = [made for s in tree.body for made in versions.each(s)]
     if not facts.compiled:
         read_while_loading(tree, versions)

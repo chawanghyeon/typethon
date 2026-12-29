@@ -1,0 +1,15 @@
+error[missing-annotation]: function `found` needs a return annotation
+ --> version_or_none.py:9:1
+  |
+9 | def found():
+  | ^^^^^^^^^^^^
+  = help: write the type it returns: `-> str | None` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> version_or_none.py:21:1
+   |
+21 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+2 errors
