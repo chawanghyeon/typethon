@@ -1,0 +1,70 @@
+import ast
+from collections.abc import Callable, Iterator
+
+from typethon.diagnostics.errors import CompileError, Fix
+from typethon.middle.contracts import nameable, typed_target
+from typethon.middle.types import NONE, OptT, Type, present
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.rebinding import start
+from typethon.typeck.instances import instance_of, unify_type
+from typethon.typeck.lineage import generic_in
+from typethon.typeck.param_evidence import Evidence, one_of
+from typethon.typeck.param_uses import receiver_of, stored_field
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import named_place
+
+Held = Callable[[ast.expr], bool]
+Given = tuple[Type, ast.expr, Type | None]
+
+
+def filled_with(evidence: Evidence, template: str, held: Held) -> Iterator[Given]:
+    for call in evidence.calls:
+        if not isinstance(call.func, ast.Attribute) or not held(call.func.value):
+            continue
+        method = evidence.cx.funcs.get(f"{template}.{call.func.attr}")
+        taken = [] if method is None else method.params[bool(method.receiver) :]
+        for a, p in zip(call.args, taken, strict=False):
+            if generic_in(evidence.cx, p.type):
+                yield p.type, a, NONE if is_none(a) else evidence.type_of(a)
+
+
+def told_by(cx: FnCtxt, template: str, given: list[Given]) -> Type | None:
+    params, bound = cx.generic_classes[template], dict[str, Type]()
+    nones = any(t == NONE for _, _, t in given)
+    known = [(pattern, a, t) for pattern, a, t in given if t != NONE]
+    if not known or len(params) != 1 or one_of([t for _, _, t in known]) is None or None in [t for _, _, t in known]:
+        return None
+    for pattern, a, t in known:
+        if t is not None:
+            unify_type(cx, pattern, t, bound, a)
+    item = bound.get(params[0])
+    if item is None or not nameable(present(item) or item):
+        return None
+    return instance_of(cx, template, (OptT(item) if nones and not isinstance(item, OptT) else item,), known[0][1])
+
+
+def filled_fix(cx: FnCtxt, made: ast.Call, template: str) -> Fix | None:
+    func = cx.current()
+    evidence = Evidence(cx, func)
+    kept = next((s for s in evidence.assigns if start(s.value) == start(made) and len(s.targets) == 1), None)
+    if kept is None or func.node.lineno <= 0:
+        return None
+    target = kept.targets[0]
+    field = stored_field(target, receiver_of(func))
+    if field is not None:
+        methods = [evidence.other(f) for f in cx.funcs.values() if f.owner == func.owner and f.receiver]
+        given = [g for m in methods for g in filled_with(m, template, held_as_field(m, field))]
+    elif isinstance(target, ast.Name):
+        given = [*filled_with(evidence, template, named_place(cx, cx.bindings.key(target)))]
+    else:
+        return None
+    try:
+        t = told_by(cx, template, given)
+    except CompileError:
+        return None
+    return None if t is None else typed_target(cx.errors, target, t, "the type of what it is given")
+
+
+def held_as_field(evidence: Evidence, field: str) -> Held:
+    receiver = receiver_of(evidence.func)
+    return lambda e: isinstance(e, ast.Attribute) and e.attr == field and named(e.value, (receiver,))

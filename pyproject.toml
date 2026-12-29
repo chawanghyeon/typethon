@@ -1565,6 +1565,7 @@ layers = [
     "other_defaults",
     "union_members",
     "generic_constructors",
+    "filled_objects",
     "named_calls",
     "inferred_params",
     "generics",

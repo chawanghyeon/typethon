@@ -15,6 +15,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import pair
 from typethon.typeck.arguments import called_result, names_in, names_of
+from typethon.typeck.filled_objects import filled_fix
 from typethon.typeck.generics import (
     SIGNATURE,
     bind_result,
@@ -69,7 +70,8 @@ def construct_generic(cx: FnCtxt, e: ast.Call, name: str, expected: Type | None)
     if missing:
         if expected is None:
             cx.unbound[e] = name, bound
-        raise unsaid_type(e, name, missing[0], annotated_as(cx, e) or named_types(cx, name, ""))
+        fix = annotated_as(cx, e) or filled_fix(cx, e, name) or named_types(cx, name, "")
+        raise unsaid_type(e, name, missing[0], fix)
     inst = instance_of(cx, name, tuple(bound[p] for p in cx.generic_classes[name]), e).name
     for a, p, held in zip(given, constructor_params(cx, inst), got, strict=True):
         t = lent_argument(cx, a, p.type, p) if held is None else passed_as(cx, a, held, p.type, p)

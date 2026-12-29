@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, already_named, error_at, help_only
@@ -215,3 +215,7 @@ def near_variable(cx: FnCtxt, e: ast.Name) -> Fix | None:
     local = [var.name for var in cx.current().vars.values()]
     named = [*local, *cx.module.constants, *cx.module.values, *cx.funcs, *named_classes(cx)]
     return near_fix(cx.errors, e, e.id, [*written_names(cx.errors, e, named), *BUILTINS])
+
+
+def named_place(cx: FnCtxt, name: str) -> Callable[[ast.expr], bool]:
+    return lambda e: isinstance(e, ast.Name) and cx.bindings.key(e) == name

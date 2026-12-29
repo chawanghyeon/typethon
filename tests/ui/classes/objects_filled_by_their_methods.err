@@ -1,0 +1,71 @@
+error[missing-annotation]: function `Job.__init__` needs a return annotation
+  --> objects_filled_by_their_methods.py:22:5
+   |
+22 |     def __init__(self, kind):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `kind` needs a type annotation
+  --> objects_filled_by_their_methods.py:22:24
+   |
+22 |     def __init__(self, kind):
+   |                        ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Line.__init__` needs a return annotation
+  --> objects_filled_by_their_methods.py:27:5
+   |
+27 |     def __init__(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[invalid-generic]: no argument says what `T` of `deque` is
+  --> objects_filled_by_their_methods.py:28:24
+   |
+28 |         self.pending = deque()
+   |                        ^^^^^^^
+   = help: name the types, as `deque[T](...)`
+
+error[invalid-generic]: no argument says what `T` of `Stack` is
+  --> objects_filled_by_their_methods.py:29:22
+   |
+29 |         self.names = Stack()
+   |                      ^^^^^^^
+   = help: name the types, as `Stack[T](...)`
+
+error[missing-annotation]: function `Line.push` needs a return annotation
+  --> objects_filled_by_their_methods.py:31:5
+   |
+31 |     def push(self, job):
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `job` needs a type annotation
+  --> objects_filled_by_their_methods.py:31:20
+   |
+31 |     def push(self, job):
+   |                    ^^^
+   = help: write the type its body reads it as: `: Job` (unsafe fix)
+
+error[missing-annotation]: function `Line.drain` needs a return annotation
+  --> objects_filled_by_their_methods.py:35:5
+   |
+35 |     def drain(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `queue` needs a type annotation
+  --> objects_filled_by_their_methods.py:41:16
+   |
+41 | async def work(queue):
+   |                ^^^^^
+   = help: write its type after the name, as `queue: TYPE`; the body uses it in `queue.get()`
+
+error[invalid-generic]: no argument says what `AsyncioT` of `asyncio.Queue` is
+  --> objects_filled_by_their_methods.py:55:13
+   |
+55 |     queue = asyncio.Queue(maxsize=5)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type of what it is given: `: asyncio.Queue[int | None]` (safe fix)
+
+10 errors

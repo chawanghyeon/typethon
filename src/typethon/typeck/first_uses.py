@@ -39,6 +39,7 @@ from typethon.typeck.open_fields import field_start, learn, pending_field
 from typethon.typeck.open_types import PARTIALS, awaiting, item_value, poured_item, poured_type, used_early, with_nones
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
+from typethon.typeck.variables import named_place
 
 Place = Callable[[ast.expr], bool]
 USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Dict, ast.Subscript)
@@ -299,10 +300,6 @@ def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
             found = None if key is None or value is None else dict_type(key[0], value, key[1])
         found = found or spread_beside(uses, place)
     return found if kind is None or isinstance(found, kind) else None
-
-
-def named_place(cx: FnCtxt, name: str) -> Place:
-    return lambda e: isinstance(e, ast.Name) and cx.bindings.key(e) == name
 
 
 def look_ahead(cx: FnCtxt, name: str, kind: type) -> Type | None:
