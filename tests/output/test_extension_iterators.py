@@ -160,6 +160,96 @@ def test_what_a_running_generator_reads_stays_borrowed(tmp_path: Path) -> None:
     ]
 
 
+UNSTARTED = """from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Self
+
+from typethon import inout
+
+TOTALS: dict[str, int] = {}
+
+
+class Log:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def add(self: inout[Self], line: str) -> int:
+        self.lines.append(line)
+        return len(self.lines)
+
+
+@contextmanager
+def noted(log: inout[Log], name: str) -> Iterator[int]:
+    global TOTALS
+    TOTALS[name] = TOTALS.get(name, 0) + 1
+    yield log.add(name)
+    log.add("/" + name)
+
+
+def drained(log: inout[Log]) -> Iterator[str]:
+    global TOTALS
+    while log.lines:
+        TOTALS["drained"] = TOTALS.get("drained", 0) + 1
+        yield log.lines.pop()
+
+
+def totals() -> dict[str, int]:
+    return TOTALS.copy()
+"""
+UNSTARTED_CALLS = """import mod
+
+log = mod.Log()
+
+
+@mod.noted(log, "job")
+def job(n):
+    return n
+
+
+print(job(1), job(2), log.lines, mod.totals())
+log.lines = []
+first, second = mod.drained(log), mod.drained(log)
+log.add("a")
+log.add("b")
+print(next(first))
+first.close()
+print(list(second), log.lines, mod.totals())
+third = mod.drained(log)
+third.close()
+print(log.add("c"), list(third))
+fourth = mod.drained(log)
+try:
+    fourth.throw(KeyError("k"))
+except KeyError as e:
+    print(repr(e), log.add("d"))
+del fourth
+print(log.lines)
+"""
+
+
+def test_a_generator_borrows_from_its_first_step_on(tmp_path: Path) -> None:
+    got, want = both(tmp_path, UNSTARTED, UNSTARTED_CALLS)
+    assert got == want
+
+
+def test_a_generator_that_cannot_borrow_at_its_first_step_may_be_stepped_again(tmp_path: Path) -> None:
+    calls = """import mod
+
+log = mod.Log()
+log.add("a")
+log.add("b")
+first, second = mod.drained(log), mod.drained(log)
+print(next(first))
+try:
+    next(second)
+except RuntimeError as e:
+    print(e)
+first.close()
+print(next(second), list(second))
+"""
+    assert module_output(UNSTARTED, calls, tmp_path).splitlines() == ["b", "Already borrowed", "a []"]
+
+
 UNSETTLED = """from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from fractions import Fraction

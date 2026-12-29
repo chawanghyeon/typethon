@@ -413,7 +413,9 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         Kept(p, k, borrowed, ref, k in watched)
         for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
     ]
-    iterator = Walker(func, kept, uses.holds_library([func.name])) if isinstance(func.ret, IterT) else None
+    iterator = (
+        Walker(func, kept, uses.holds_library([func.name]), (taken, given)) if isinstance(func.ret, IterT) else None
+    )
     driven = Driven(func, kept, entry.lead) if func.coroutine else None
     called = [
         call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
@@ -422,9 +424,9 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     if driven:
         called = driven.begun(given)
     elif iterator:
-        called = iterator.begun(undo, given)
+        called = iterator.begun(undo)
     lines = [
-        iterator.declared(given, uses.visits) if iterator else driven.declared() if driven else "",
+        iterator.declared(uses.visits) if iterator else driven.declared() if driven else "",
         entry.head,
         *binding(label, func.params[self:], counted, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",

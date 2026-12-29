@@ -261,8 +261,8 @@ A `@contextmanager` function gives Python what CPython's gives, so `with mod.ope
 A generator function gives Python an iterator with `send`, `throw` and `close`, which is an instance of
 `collections.abc.Generator`. `throw` raises the exception at the `yield` where the function stands, also inside a generator
 that it reads with `yield from`, and gives the next item when the function catches it. What is sent has no reader, as `yield`
-gives no value in typethon, so `send(x)` steps the function as `next` does. What the function borrowed stays borrowed until the
-iterator ends, is closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes
+gives no value in typethon, so `send(x)` steps the function as `next` does. The function borrows at its first step what it was given,
+and keeps it until the iterator ends, is closed or is dropped; the objects inside a list or dict are borrowed from the call on. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes
 to `sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
 Python code that makes the item, raises `ValueError: generator already executing`. A function that yields again when it is closed makes `close`
 raise `RuntimeError: generator ignored GeneratorExit` and goes on from there at the next step. The iterator has no `gi_frame`, `gi_code`, `gi_running` or `__name__`, and

@@ -478,8 +478,8 @@ if __name__ == "__main__":
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
   `NUMBERS = (int, float)` names several, for `isinstance(x, NUMBERS)` and `except`; a tuple inside a tuple is for `isinstance` only.
 - A class in a class body is read as `Outer.Inner`, and in the methods of `Outer` and its subclasses as `self.Inner`.
-- A generator that an extension module exports gives Python an iterator with `close()`. Until it ends, the objects it was given
-  and the module values it reads stay borrowed, so a call that would change one raises `RuntimeError`.
+- A generator that an extension module exports gives Python an iterator with `close()`. From its first step until it ends, the objects
+  it was given and the module values it reads stay borrowed, so a call that would change one raises `RuntimeError`.
 - `__all__` of a program that runs lists any name of the file, imported names and modules too. In an extension module
   it lists what Python sees: functions, classes, exceptions, and constants of numbers, texts, `bytes`, and tuples and
   frozensets of them.
