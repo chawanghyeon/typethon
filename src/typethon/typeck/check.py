@@ -520,9 +520,13 @@ def check_body(cx: FnCtxt, func: Func) -> None:
         closes_later(func)
 
 
+def crosses(t: Type) -> bool:
+    return made_of(t, (*SCALARS, BYTES), TupleT | VarTupleT | FrozenSetT)
+
+
 def exported_constant(cx: FnCtxt, name: str, value: ast.expr, expected: Type | None) -> Type:
     t = expected or constant_type(cx, value, None)
-    if not made_of(t, (*SCALARS, BYTES), TupleT | VarTupleT | FrozenSetT):
+    if not crosses(t):
         raise error_at(
             value,
             Code.INVALID_EXPORT,
@@ -541,9 +545,25 @@ def declared_constant(cx: FnCtxt, name: str, value: ast.expr) -> ast.expr:
     made = constant_value(cx, value, expected, name)
     if isinstance(expected, VarTupleT | FrozenSetT):
         cx.constant_types[name] = expected
-    if name in (cx.module.exports or ()):
+    if offered_unasked(cx, name):
+        t = expected or constant_type(cx, value, None)
+        cx.exported |= {name: (t, made)} if crosses(t) else {}
+    elif name in (cx.module.exports or ()):
         cx.exported[name] = (exported_constant(cx, name, value, expected), made)
     return made
+
+
+def offered_unasked(cx: FnCtxt, name: str) -> bool:
+    exports = cx.module.exports
+    if exports is None:
+        return not cx.module.executable and public(name)
+    return name in exports and name not in cx.module.asked
+
+
+def drop_hidden(cx: FnCtxt) -> None:
+    hidden = cx.module.constants.keys() - cx.module.asked - cx.exported.keys()
+    if cx.module.exports is not None:
+        cx.module.exports = [name for name in cx.module.exports if name not in hidden]
 
 
 def declare_constants(cx: FnCtxt) -> None:
@@ -556,6 +576,7 @@ def declare_constants(cx: FnCtxt) -> None:
             continue
         del values[name]
         drop_failed(cx)
+    drop_hidden(cx)
 
 
 def constants(cx: FnCtxt) -> None:

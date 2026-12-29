@@ -196,7 +196,7 @@ class Loader:
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.refused: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
-        self.callables: set[tuple[str, str | None]] = set()
+        self.visible: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
         self.joining = len(origin.listed) > 1
         self.left = set[str]()
@@ -462,7 +462,7 @@ class Loader:
         runtime = existing is not None and not existing.typing_only
         unit.namespace[local] = replace(bound, typing_only=typing and not runtime)
 
-    def define(self, unit: Unit, name: str, node: ast.stmt, callable_: bool) -> None:
+    def define(self, unit: Unit, name: str, node: ast.stmt, visible: bool) -> None:
         own = Binding(unit.key, name)
         if self.clashes(unit, name, own):
             raise already_named(node, name, "definition")
@@ -471,8 +471,8 @@ class Loader:
         if name not in unit.defs:
             unit.defs.append(name)
             unit.nodes[name] = node
-        if callable_:
-            self.callables.add(own.target())
+        if visible:
+            self.visible.add(own.target())
 
     def stmt_FunctionDef(self, unit: Unit, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
         self.define(unit, node.name, node, True)
@@ -486,7 +486,7 @@ class Loader:
             self.record_exports(unit, node)
             return
         for name in assigned_names(node):
-            self.define(unit, name, node, False)
+            self.define(unit, name, node, assigned_name(node) is not None)
         self.emit(unit, node)
 
     stmt_AnnAssign = stmt_Assign
@@ -787,7 +787,7 @@ class Loader:
         return [
             (local, b.definition())
             for local, b in unit.namespace.items()
-            if public(local) and b.name == local and b.target() in self.callables and not b.typing_only
+            if public(local) and b.name == local and b.target() in self.visible and not b.typing_only
             if not self.units[b.module].installed
         ]
 

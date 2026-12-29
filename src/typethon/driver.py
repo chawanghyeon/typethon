@@ -216,6 +216,8 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
     prog.renames, prog.unfolded, prog.bundle = joined.renames, joined.unfolded, joined.bundle
+    if prog.exports is not None:
+        prog.bundle = joined.bundle.offering(prog.exports)
     given_names = {name: text for name, text in errors.shown.items() if "." in text} | errors.sources
     given_names |= {name: f"{module}.{name}" for name, module in LIBRARIES.error_homes.items()}
     known = {*prog.exceptions, *(base for name in prog.exceptions for base in prog.exceptions.bases_of(name))}

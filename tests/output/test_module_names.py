@@ -238,6 +238,78 @@ def test_a_class_may_have_the_name_of_a_type_of_another_file(tmp_path: Path, mon
     assert (got.stdout, got.stderr) == (want.stdout, "")
 
 
+TOP_CONSTANTS = """import math
+import re
+from typing import Literal
+
+Kind = Literal["a", "b"]
+VERSION = "1.0"
+SUFFIXES: frozenset[str] = frozenset({".txt", ".csv"})
+SIZES: tuple[int, ...] = (1, 2)
+TURN = 2 * math.pi
+RAW = b"x"
+WORD = re.compile("a+")
+TABLE = {"a": 1}
+_LEAST = -3
+
+
+def least(kind: Kind) -> int:
+    return _LEAST * TABLE[kind] if WORD.search(kind) else 0
+"""
+TOP_CONSTANTS_CALLER = """import mod
+print(mod.VERSION, sorted(mod.SUFFIXES), mod.SIZES, mod.TURN, mod.RAW, mod.least("a"))
+"""
+TOP_CONSTANTS_STUB = """from typing import Literal
+
+
+VERSION: str
+SUFFIXES: frozenset[str]
+SIZES: tuple[int, ...]
+TURN: float
+RAW: bytes
+
+
+def least(kind: Literal['a', 'b']) -> int: ...
+"""
+
+
+def test_python_sees_each_public_constant_of_a_module(tmp_path: Path) -> None:
+    got, want = both(tmp_path, TOP_CONSTANTS, TOP_CONSTANTS_CALLER)
+    assert got == want
+    assert next((tmp_path / "compiled").rglob("*.pyi")).read_text() == TOP_CONSTANTS_STUB
+
+
+FILE_CONSTANTS = {
+    "src/v/__init__.py": "",
+    "src/v/base.py": 'LIMIT = 3\nNAMES = ["a"]\n\n\ndef first() -> str:\n    return NAMES[0]\n',
+    "src/v/other.py": """from v.base import LIMIT, first
+from v.plain import DEPTH
+
+STEP = LIMIT * 2
+ROWS = [1]
+
+
+def run() -> str:
+    return f"{first()} {STEP} {DEPTH} {ROWS}"
+""",
+    "src/v/plain.py": "DEPTH = 7\n",
+}
+FILE_CONSTANTS_CALLER = """from v import base, other
+print(base.LIMIT, other.LIMIT, other.STEP, other.DEPTH, other.run())
+"""
+
+
+@pytest.mark.parametrize("listed", ['"src/v/base.py", "src/v/other.py"', '"src/v/other.py"'])
+def test_a_constant_of_another_file_is_one_of_the_file_that_imports_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listed: str
+) -> None:
+    head = f'[project]\nname = "proj"\nversion = "1"\n\n[tool.typethon]\nmodules = [{listed}]\n'
+    entered(tmp_path, monkeypatch, {"pyproject.toml": head, **FILE_CONSTANTS})
+    got = run_importing(FILE_CONSTANTS_CALLER, unpacked(tmp_path))
+    want = run_importing(FILE_CONSTANTS_CALLER, Path.cwd() / "src")
+    assert (got.stdout, got.stderr) == (want.stdout, "")
+
+
 HINTS = """from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path

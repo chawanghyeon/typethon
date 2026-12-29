@@ -1,6 +1,6 @@
 import ast
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass, field, replace
 
 Start = tuple[str, int]
 LOADED: Start = ("", 0)
@@ -65,6 +65,12 @@ class Bundle:
     @property
     def several(self) -> bool:
         return len(self.listed) > 1
+
+    def offering(self, names: Collection[str]) -> "Bundle":
+        def left(file: ModuleFile) -> ModuleFile:
+            return replace(file, exports=tuple(pair for pair in file.exports if pair[1] in names))
+
+        return replace(self, files={key: left(file) for key, file in self.files.items()})
 
     def tagged(self, node: ast.AST) -> str:
         tag = vars(node).get("file")

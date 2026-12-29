@@ -288,6 +288,7 @@ def top_level(node: ast.stmt, module: Module, position: int, source: str) -> Non
 def declare_exports(node: ast.stmt, value: ast.expr, module: Module) -> None:
     file = vars(node).get("file")
     module.listings[file] = export_names(node, value, module.listings.get(file))
+    module.asked |= {*module.listings[file]} if node.lineno else set()
     module.exports = list(dict.fromkeys(name for names in module.listings.values() for name in names))
 
 
@@ -314,7 +315,10 @@ def settle_exports(tree: ast.Module, module: Module, gone: set[str]) -> None:
     if module.executable:
         module.exports = None
         return
-    validate_exports(tree, module.exports or [], {*module.definitions(), *module.bases(), *module.constants, *gone})
+    known = {*module.definitions(), *module.bases(), *module.constants, *gone}
+    if module.exports is not None:
+        module.exports = [name for name in module.exports if name in known or name in module.asked]
+    validate_exports(tree, module.exports or [], known)
 
 
 NO_SURROGATE = (
