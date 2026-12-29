@@ -54,6 +54,9 @@ COUNTS = {"_model_digits": "tt_dec_digit_count({0})", "_model_places": "tt_dec_p
 
 def make(site: Site, e: ast.Call, expected: Type | None) -> Type:
     no_keywords(e)
+    if not e.args:
+        site.template(e, "tt_dec_from_int(0)")
+        return DECIMAL
     return one_argument(site, e, DECIMAL, MADE, "a str, int, float or Decimal")
 
 
