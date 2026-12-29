@@ -1,0 +1,15 @@
+error[borrow-conflict]: the key gives a part of each item, the Size, while `sorted` moves the items
+  --> key_gives_part_of_moved_item.py:22:48
+   |
+22 |     print([b.name for b in sorted(boxes(), key=lambda b: b.size)])
+   |                                                ^^^^^^^^^^^^^^^^
+   = help: let the key give the numbers or texts that the order compares
+
+error[borrow-conflict]: the key gives a part of each item, the Size, while `sort` moves the items
+  --> key_gives_part_of_moved_item.py:23:19
+   |
+23 |     kept.sort(key=lambda b: b.size)
+   |                   ^^^^^^^^^^^^^^^^
+   = help: let the key give the numbers or texts that the order compares
+
+2 errors

@@ -45,7 +45,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import called_name, method_call, starred
-from typethon.syntax.expressions import is_place, named, same_expression
+from typethon.syntax.expressions import access_path, is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
 from typethon.typeck.any_lending import holds_any, read_as_lent
@@ -389,19 +389,36 @@ def sort_keywords(cx: FnCtxt, e: ast.Call, what: str) -> ast.expr:
     return reverse
 
 
+def key_order(cx: FnCtxt, e: ast.Call, key: Type, moving: str | None) -> None:
+    reject_mixed_order(cx, e, ListT(key), "key")
+    keys = cx.keyed[e].keys
+    if ordered(key):
+        return
+    if key == JSONV or not orders_by_user(cx, key):
+        raise error_at(
+            keys,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"a key must give {ORDER_KINDS}, or an object of a class with `__lt__`; got {show(key)}",
+            key_help(cx, keys, key),
+        )
+    target = keys.generators[0].target
+    if moving is not None and isinstance(target, ast.Name) and named(access_path(keys.elt)[0], (target.id,)):
+        raise error_at(
+            keys,
+            Code.BORROW_CONFLICT,
+            f"the key gives a part of each item, the {show(key)}, while `{moving}` moves the items",
+            help_only("let the key give the numbers or texts that the order compares"),
+        )
+
+
 def keyed_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     keyed = cx.keyed[e]
     reverse = sort_keywords(cx, e, name)
     hidden = hidden_list(cx, e, name, keyed.hidden)
     keys = cx.enter.expr(cx, keyed.keys, None, Mode.READ)
     assert isinstance(keys, ListT)
-    if not ordered(keys.elem):
-        raise error_at(
-            keyed.keys,
-            Code.INVALID_ARGUMENT_TYPE,
-            f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
-            key_help(cx, keyed.keys, keys.elem),
-        )
+    moved = hidden is not None and e not in cx.lent_items
+    key_order(cx, e, keys.elem, name if moved or name == "sort" else None)
     if isinstance(e.func, ast.Attribute):
         return sort_by(cx, e, e.func.value, [keyed.keys, e.func.value, reverse])
     if hidden is None:

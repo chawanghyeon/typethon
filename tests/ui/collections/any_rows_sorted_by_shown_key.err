@@ -1,4 +1,4 @@
-error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, or an object of a class with `__lt__`; got Any
  --> any_rows_sorted_by_shown_key.py:8:19
   |
 8 |     rows.sort(key=lambda row: row["name"])
