@@ -1,0 +1,9 @@
+import mod
+
+for error in (StopIteration(3), ValueError("v"), StopAsyncIteration("a")):
+    c = mod.later(1)
+    try:
+        c.throw(error)
+    except BaseException as e:
+        print(type(e).__name__, e, e.__cause__ is error, e.__context__ is error, e is error)
+    c.close()

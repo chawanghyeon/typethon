@@ -421,6 +421,19 @@ static PySendResult tt_host_thrown(tt_py_coroutine *c, PyObject *value, PyObject
     return tt_host_step(c, out);
 }
 
+static void tt_host_unstarted(PyObject *value) {
+    if (!PyErr_GivenExceptionMatches(value, PyExc_StopIteration)) {
+        tt_py_again(value);
+        return;
+    }
+    PyObject *told = PyObject_CallFunction(PyExc_RuntimeError, "s", "coroutine raised StopIteration");
+    if (!told) return;
+    PyException_SetCause(told, Py_NewRef(value));
+    PyException_SetContext(told, Py_NewRef(value));
+    PyErr_SetObject(PyExc_RuntimeError, told);
+    Py_DECREF(told);
+}
+
 static PyObject *tt_host_throw(PyObject *self, PyObject *const *given, Py_ssize_t n) {
     tt_py_coroutine *c = tt_host_own(self);
     PyObject *value = tt_py_error_given(given, n), *out = NULL;
@@ -429,7 +442,7 @@ static PyObject *tt_host_throw(PyObject *self, PyObject *const *given, Py_ssize_
         PySendResult how = tt_host_thrown(c, value, &out);
         return tt_host_handed(how, out);
     }
-    if (!PyErr_Occurred() && tt_host_end(c)) tt_py_again(value);
+    if (!PyErr_Occurred() && tt_host_end(c)) tt_host_unstarted(value);
     Py_DECREF(value);
     return NULL;
 }

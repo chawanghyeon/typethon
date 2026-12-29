@@ -328,7 +328,8 @@ async def squares(count: int) -> list[int]:
 tasks; the module's tasks, locks, queues and timers run on the same loop. The arguments are converted when the coroutine is
 made and the result when it ends. A coroutine that changes an argument (`inout[...]`), one that lends a result and an async generator
 are refused where Python could call them: return the new value or a list, or start the name with `_`. A module value that the coroutine changes
-is taken only while the module's code runs, not while it waits. `inspect.iscoroutinefunction(mod.squares)` is False, as for any
+is taken only while the module's code runs, not while it waits. Making such a coroutine or closing it before it began takes the value too, so a
+callback that does either while the module reads that value gets `RuntimeError: Already borrowed`. `inspect.iscoroutinefunction(mod.squares)` is False, as for any
 function written in C, although the call gives a coroutine. A coroutine goes on and ends on the thread where it began, and a module works
 on one event loop of a thread at a time: either raises `RuntimeError` where CPython would go on. In a module `asyncio.wait_for`
 runs its coroutine in the task that awaits it, as CPython does from 3.12 on. So under 3.11 a context variable that the inner coroutine
