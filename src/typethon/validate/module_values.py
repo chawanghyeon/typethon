@@ -185,6 +185,7 @@ class Receivers:
         self.owners = {id(m): c for c in self.classes for m in methods_of([c]) if m.args.args}
         self.families: dict[str, list[ast.ClassDef]] = {}
         self.types: dict[str, list[ast.expr]] = {}
+        self.runs: dict[tuple[ast.AST, bool], tuple[set[str], list[ast.AST]]] = {}
         for node in tree.body:
             self.types |= types_given(node, self.defined) if built_names(node) else {}
 
@@ -229,14 +230,18 @@ class Receivers:
         return found
 
 
-def callees(node: ast.AST, receivers: Receivers, shown: bool) -> list[ast.AST]:
-    parts, defined = run_by(node, shown), receivers.defined
+def reads_and_callees(node: ast.AST, receivers: Receivers, shown: bool) -> tuple[set[str], list[ast.AST]]:
+    if (node, shown) in receivers.runs:
+        return receivers.runs[node, shown]
+    parts, defined, reads = run_by(node, shown), receivers.defined, reads_of(node, shown)
     named = {n.id for part in parts for n in set(names_within(part)) - names_held(node)}
-    run = (named & reads_of(node, shown)) - {lent(node)}
+    run = (named & reads) - {lent(node)}
     kept = [n for n in receivers.tree.body if run.intersection(built_names(n))]
     run |= {name.id for n in kept for name in names_held(n)}
     called = [method for part in parts for method in receivers.methods(part)]
-    return [*kept, *(defined[name] for name in run & set(defined)), *called]
+    found = [*kept, *(defined[name] for name in run & set(defined)), *called]
+    receivers.runs[node, shown] = reads, found
+    return reads, found
 
 
 def reached_from(start: ast.AST, receivers: Receivers, shown: bool) -> list[ast.AST]:
@@ -245,7 +250,7 @@ def reached_from(start: ast.AST, receivers: Receivers, shown: bool) -> list[ast.
         node = pending.pop()
         if id(node) not in walked:
             walked[id(node)] = node
-            pending += callees(node, receivers, shown)
+            pending += reads_and_callees(node, receivers, shown)[1]
     return list(walked.values())
 
 
@@ -253,7 +258,7 @@ def reached_names(start: ast.AST, receivers: Receivers) -> set[str]:
     reached = reached_from(start, receivers, shown=False)
     shown = any(shown_in(part) for node in reached for part in run_by(node, shown=False))
     found = reached_from(start, receivers, shown=True) if shown else reached
-    return set().union(*(reads_of(node, shown) for node in found))
+    return set().union(*(reads_and_callees(node, receivers, shown)[0] for node in found))
 
 
 def built_early(at: ast.AST, name: str, later: str) -> CompileError:
