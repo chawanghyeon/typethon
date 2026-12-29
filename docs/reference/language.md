@@ -1377,6 +1377,7 @@ out when the program is compiled, so their options are literals or constants.
 - A model takes its fields by keyword. A keyword that names no field is refused, unless the model has `extra="allow"`.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
+- `model_validate_json` and the `validate_json` of a `TypeAdapter` take a `str` or `bytes`, as `Order.model_validate_json(body)`.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
 - A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
   Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.

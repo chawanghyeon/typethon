@@ -895,8 +895,14 @@ class Libraries:
         owner, _, method = name.rpartition(".")
         template = owner.partition("[")[0]
         first = next((made for made in self.copied if template.startswith(f"{made}_")), template)
-        found = self.variants.get(f"{first}.{method}" if owner else name, ())
+        found = self.variants.get(f"{first}.{method}" if owner else name) or self.shaped(name)
         return [(f"{owner}.{v.name.rpartition('.')[2]}" if owner else v.name, v) for v in found]
+
+    def shaped(self, name: str) -> list[Variant]:
+        shapes = [(*key.split("*"), found) for key, found in self.variants.items() if "*" in key]
+        fits = [(a, b, found) for a, b, found in shapes if name.startswith(a) and name.endswith(b)]
+        stems = [(name[len(a) : len(name) - len(b)], v) for a, b, found in fits for v in found]
+        return [replace(v, name=v.name.replace("*", stem)) for stem, v in stems]
 
     def whole_of(self, name: str) -> str | None:
         return next((library.whole[name] for library in self.known if name in library.whole), None)

@@ -324,7 +324,25 @@ static void tt_errors_json(tt_errors *e, tt_text *out) {
     tt_json_puts(out, "]}");
 }
 
-static void tt_errors_json_invalid(tt_errors *e, tt_json_doc *d, const tt_loc *loc) {
+static tt_json tt_json_text_node(const char *s, int64_t n) { return (tt_json){.kind = TT_JSON_STR, .ptr = s, .len = n}; }
+
+static void tt_errors_bytes_invalid(tt_errors *e, const tt_json_doc *d, const tt_loc *loc, tt_str msg, tt_str ctx) {
+    tt_text repr = {0};
+    tt_bytes given = tt_str_view(d->text, d->text_len);
+    tt_text *was = tt_capture(&repr);
+    tt_repr_bytes(&given);
+    tt_capture(was);
+    tt_json parts[TT_KEPT_PARTS], shown = tt_json_text_node(repr.ptr, (int64_t)repr.len), name = tt_json_text_node("bytes", 5);
+    parts[TT_KEPT_REPR] = parts[TT_KEPT_STR] = shown;
+    parts[TT_KEPT_JSON] = tt_json_utf8_valid(d->text, d->text_len) ? tt_json_text_node(d->text, d->text_len) : (tt_json){0};
+    parts[TT_KEPT_NAME] = parts[TT_KEPT_CLASS] = name;
+    parts[TT_KEPT_TRAITS] = (tt_json){.kind = TT_JSON_INT};
+    tt_json raw = {.kind = TT_JSON_KEPT, .items = parts, .len = TT_KEPT_PARTS};
+    tt_errors_add(e, "json_invalid", loc, msg, &raw, ctx);
+    tt_free(repr.ptr);
+}
+
+static void tt_errors_json_invalid(tt_errors *e, tt_json_doc *d, bool bytes, const tt_loc *loc) {
     tt_text what = {0}, ctx = {0};
     tt_json_describe(d, &what);
     tt_json_puts(&ctx, "{\"error\":");
@@ -338,7 +356,9 @@ static void tt_errors_json_invalid(tt_errors *e, tt_json_doc *d, const tt_loc *l
         tt_text msg = {0};
         tt_json_puts(&msg, "Invalid JSON: ");
         tt_text_put(&msg, what.ptr, what.len);
-        tt_errors_add(e, "json_invalid", loc, tt_str_view(msg.ptr, (int64_t)msg.len), &raw, tt_str_view(ctx.ptr, (int64_t)ctx.len));
+        tt_str said = tt_str_view(msg.ptr, (int64_t)msg.len), about = tt_str_view(ctx.ptr, (int64_t)ctx.len);
+        if (bytes) tt_errors_bytes_invalid(e, d, loc, said, about);
+        else tt_errors_add(e, "json_invalid", loc, said, &raw, about);
         tt_free(msg.ptr);
     }
     tt_free(what.ptr);

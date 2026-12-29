@@ -522,7 +522,7 @@ static bool tt_web_body(void *request, int64_t mode, int line) {
     }
     if (c->doc.code == TT_JE_BODY || c->doc.code == TT_JE_DEPTH) return false;
     tt_loc body = {NULL, "body", 0};
-    tt_errors_json_invalid(&c->errors, &c->doc, &body);
+    tt_errors_json_invalid(&c->errors, &c->doc, false, &body);
     return true;
 }
 

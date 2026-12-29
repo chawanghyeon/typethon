@@ -47,6 +47,7 @@ from typethon.libraries.pydantic.fields import (
 )
 from typethon.libraries.pydantic.types import ZONED
 from typethon.libraries.re.regex_compile import Regex, compile_regex
+from typethon.middle.function_names import WRITTEN_AS
 from typethon.middle.natives import Native, indented
 from typethon.middle.types import BOOL, INT, STR
 from typethon.syntax.annotation_parts import generic_name, immutable, parameter_type, subscripts
@@ -54,6 +55,7 @@ from typethon.syntax.astutil import placed, relocated, tree_text
 from typethon.syntax.calls import empty_set
 from typethon.syntax.contracts import OWN, mode_of
 from typethon.syntax.expressions import named
+from typethon.syntax.made_names import made_name
 from typethon.syntax.made_names import parsed as parsed_module
 from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.scopes import hide_locals
@@ -826,8 +828,11 @@ def method_functions(
     if "model_dump_json" in used:
         texts.append(DUMP_JSON)
     if "model_validate_json" in used:
-        texts.append(VALIDATE_JSON)
-    return [*(parsed(text, decl.node, ast.FunctionDef) for text in texts), *setter_functions(decl)]
+        texts += [VALIDATE_JSON, VALIDATE_JSON.replace("model_validate_json(text: str)", f"{READS_BYTES}(text: bytes)")]
+    made = [parsed(text, decl.node, ast.FunctionDef) for text in texts]
+    for method in [m for m in made if m.name == made_name(READS_BYTES)]:
+        vars(method)[WRITTEN_AS] = "model_validate_json"
+    return [*made, *setter_functions(decl)]
 
 
 def parsed(text: str, at: ast.AST, kind: type[S]) -> S:
@@ -885,7 +890,14 @@ def model_validate_json(text: str) -> Self:
     try:
         return ttw__native_model_loads(text, Self)
     except ValueError as _caught:
-        raise ValidationError(str(_caught))"""
+        raise ValidationError(str(_caught)) from None"""
+VALIDATE_MODEL = """@staticmethod
+def model_validate(value: JsonValue) -> Self:
+    try:
+        return ttw__native_model_loads(value, Self)
+    except ValueError as _caught:
+        raise ValidationError(str(_caught)) from None"""
+READS_BYTES = "ttw__model_validate_bytes"
 DUMP_MODEL = (
     """def model_dump(
     self,
@@ -902,7 +914,4 @@ DUMP_MODEL = (
     + DUMP_FLAGS
     + DUMP_EXTRAS
     + """PYTHON    return ttw__json_held(ttw__native_model_dumps(self, flags, -1))"""
-)
-VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
-    "ttw__native_model_loads(text,", "ttw__native_model_loads(value,"
 )

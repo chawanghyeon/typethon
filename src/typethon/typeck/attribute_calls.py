@@ -124,7 +124,9 @@ def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     if made is not None:
         return made
     static = static_method(cx, f)
-    return None if static is None else invoke_static(cx, e, f, static_copy(cx, e, f, static))
+    if static is None:
+        return None
+    return invoke_static(cx, e, f, variant(cx, e, static_copy(cx, e, f, static)))
 
 
 def closed_by_hand(cx: FnCtxt, e: ast.Call, name: ast.Name) -> CompileError:

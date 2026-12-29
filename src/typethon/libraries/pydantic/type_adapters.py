@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode, statements
+from typethon.middle.function_names import WRITTEN_AS
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named
@@ -20,7 +21,7 @@ OPTIONS = {"dump_json": ("indent", *DUMP_KEYS), "dump_python": ("mode", *DUMP_KE
 METHODS = ("validate_python", "validate_json", "dump_python", "dump_json")
 READ = (
     "try:\n        return ttw__native_model_loads(SOURCE, TYPE)\n"
-    "    except ValueError as _caught:\n        raise ValidationError(str(_caught))"
+    "    except ValueError as _caught:\n        raise ValidationError(str(_caught)) from None"
 )
 FLAG_PARAMS = (
     "by_alias: bool = False, exclude_none: bool = False, exclude_defaults: bool = False, exclude_unset: bool = False"
@@ -153,7 +154,9 @@ def dump_python_text(adapter: Adapter, json_only: bool) -> str:
 
 def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:
     if method == "validate_json":
-        return validate_text(adapter, method, "text: str", "text")
+        text = validate_text(adapter, method, "text: str", "text")
+        name = adapter.function("validate_")
+        return f"{text}\n\n{text.replace(f'{name}json(text: str)', f'ttw__{name}bytes(text: bytes)')}"
     if method == "validate_python":
         return validate_text(adapter, method, "value: JsonValue", "value")
     if method == "dump_json":
@@ -161,9 +164,16 @@ def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:
     return dump_python_text(adapter, json_only)
 
 
+def written_method(function: ast.stmt) -> str:
+    assert isinstance(function, ast.FunctionDef)
+    return next((m for m in METHODS if function.name.endswith(m)), "validate_json")
+
+
 def replace_adapters(tree: ast.Module, adapters: dict[str, Adapter], diverges: Callable[[ast.expr], bool]) -> None:
     for adapter in adapters.values():
         texts = [adapter_text(adapter, m, diverges(adapter.annotation)) for m in adapter.used]
         made = statements(texts, adapter.node)
+        for function in made:
+            vars(function)[WRITTEN_AS] = written_method(function)
         index = tree.body.index(adapter.node)
         tree.body[index : index + 1] = made

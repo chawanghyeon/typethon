@@ -1,0 +1,15 @@
+error[invalid-argument-type]: argument 1 of `words` must be str, got bytes
+ --> bytes_given_for_a_text.py:6:18
+  |
+6 |     return words(body)
+  |                  ^^^^
+  = help: pass its text: `body.decode()`
+
+error[invalid-argument-type]: argument 1 of `words` must be str, got bytes
+  --> bytes_given_for_a_text.py:10:31
+   |
+10 |     print(read(b"a b"), words(b"c"))
+   |                               ^^^^
+   = help: pass its text: `b'c'.decode()`
+
+2 errors

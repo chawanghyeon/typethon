@@ -113,7 +113,7 @@ if __name__ == "__main__":
 - `json.loads(text, object_pairs_hook=unique, parse_constant=refuse)` takes functions of the program:
   `def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]` and `def refuse(text: str) -> Any`. `object_hook=` gets a
   `dict[str, Any]`, written `own[dict[str, Any]]` when the hook returns it. For exact numbers give `parse_float=str`, not `Decimal`.
-- For a larger shape use a pydantic model and `Model.model_validate_json(text)`.
+- For a larger shape use a pydantic model and `Model.model_validate_json(text)`, which also takes `bytes`.
 
 ## Files
 

@@ -22,8 +22,21 @@ from typethon.libraries.pydantic.v1 import lower_v1
 from typethon.libraries.pydantic.v1_imports import refuse_older
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
-from typethon.middle.library import Derived, Emitted, Expansion, Header, Library, LiteralCalls, Phase, Stage, Support
+from typethon.middle.library import (
+    Derived,
+    Emitted,
+    Expansion,
+    Header,
+    Library,
+    LiteralCalls,
+    Phase,
+    Picked,
+    Stage,
+    Support,
+    Variant,
+)
 from typethon.middle.program import Program
+from typethon.middle.types import BYTES
 from typethon.syntax.expressions import named
 
 NAME = "pydantic"
@@ -120,5 +133,9 @@ LIBRARY = Library(
     finish=finish,
     literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS),
     pure=(f"{NAME}.Field",),
+    variants={
+        "*.model_validate_json": (Variant("*.$model_validate_bytes", 0, "text", Picked.TYPE, (BYTES,)),),
+        "TypeAdapter__*_validate_json": (Variant("$TypeAdapter__*_validate_bytes", 0, "text", Picked.TYPE, (BYTES,)),),
+    },
     writes=("NameEmail", "SecretStr", "TypeAdapter__*", "ValidationError", "_model_*", *BASES, *DERIVED),
 )

@@ -10,6 +10,7 @@ from typethon.libraries.json.trees import TREE, Trees
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.types import (
     BOOL,
+    BYTES,
     FLOAT,
     FROM_ANY,
     INT,
@@ -108,7 +109,7 @@ def takers(t: Type) -> list[str]:
 
 
 def loaded(t: Type) -> str:
-    return f"{model_loader(t)}(NULL, &v->f_$tree, v->f_$objects, line)"
+    return f"{model_loader(t)}(NULL, &v->f_$tree, v->f_$objects, false, line)"
 
 
 def taken(t: Type) -> str:
@@ -171,7 +172,8 @@ def dumps(call: DerivedCall) -> CText:
 def loads(call: DerivedCall) -> CText:
     t = call.result
     [text] = call.args
-    given = f"NULL, &({text})->f_$tree, ({text})->f_$objects" if call.types[0] == JSONV else f"{text}, NULL, false"
+    written = f"{text}, NULL, false, {'true' if call.types[0] == BYTES else 'false'}"
+    given = f"NULL, &({text})->f_$tree, ({text})->f_$objects, false" if call.types[0] == JSONV else written
     return CText(f"{model_loader(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 

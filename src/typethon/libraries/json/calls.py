@@ -7,6 +7,7 @@ from typethon.middle.library import Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
 from typethon.middle.types import (
+    BYTES,
     INT,
     JSONV,
     STR,
@@ -99,7 +100,9 @@ def loaded(site: Site, e: ast.Call, expected: Type | None) -> Type:
     text, target = e.args
     site.arguments[e] = [text]
     [given] = site.args(e, [(None, Mode.READ)], "`model_validate_json`")
-    if given not in (STR, JSONV):
-        raise error_at(text, Code.INVALID_ARGUMENT_TYPE, f"a model is read from a `str` or an `Any`, not {show(given)}")
+    if given not in (STR, BYTES, JSONV):
+        raise error_at(
+            text, Code.INVALID_ARGUMENT_TYPE, f"a model is read from a `str`, a `bytes` or an `Any`, not {show(given)}"
+        )
     site.derive(e, "model_loads")
     return site.annotation(target)
