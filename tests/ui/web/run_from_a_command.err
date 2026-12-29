@@ -10,7 +10,7 @@ error[unsupported-syntax]: a compiled server cannot load a changed file again, s
    |
 29 |         uvicorn.run(app, reload=os.getenv("RELOAD") == "1")
    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: take `reload` out, and run `typethon serve FILE --reload` while you write the program
+   = help: take `reload` out, and run `typethon serve FILE --reload` while you write the program (unsafe fix)
 
 error[name-conflict]: a program serves one app, and `uvicorn.run` is given `admin` in one place and `app` here
   --> run_from_a_command.py:33:9

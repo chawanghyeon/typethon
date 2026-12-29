@@ -1,8 +1,9 @@
 import ast
 from collections.abc import Collection
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Applicability, Diagnostics, Edit, Fix, error_at, help_only, span_of
 from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.params import Function, Literals, Unit, keywords, unit_of
 from typethon.libraries.fastapi.routes import reject_unknown
@@ -30,7 +31,7 @@ IDLE = {"reload": (False,), "factory": (False,), "workers": (None, 1)}
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
 LATE_OPTIONS = ("host", "port")
 NO_RELOAD = "a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here"
-RELOAD_ADVICE = help_only("take `reload` out, and run `typethon serve FILE --reload` while you write the program")
+RELOAD_ADVICE = "take `reload` out, and run `typethon serve FILE --reload` while you write the program"
 NO_FACTORY = "`factory=True` has uvicorn import the file again and call the function, which a compiled server cannot"
 FACTORY_ADVICE = help_only("write `app = create_app()` with your function at the top level, and `uvicorn.run(app)`")
 QUIET_LEVELS = ("critical", "error", "warning")
@@ -100,11 +101,23 @@ def held_guards(tree: ast.Module, unit: Unit, runs: Collection[ast.Call], errors
     return held
 
 
+def without_reload(call: ast.Call) -> Fix:
+    parts = [*map(span_of, (*call.args, *call.keywords))]
+    at = len(call.args) + [k.arg for k in call.keywords].index("reload")
+    gone, before = parts[at], parts[at - 1]
+    if at + 1 < len(parts):
+        after = parts[at + 1]
+        gone = replace(gone, end_line=after.line, end_col=after.col)
+    elif at > 0:
+        gone = replace(gone, line=before.end_line, col=before.end_col)
+    return Fix(RELOAD_ADVICE, Applicability.UNSAFE, (Edit(gone, ""),))
+
+
 def serve_options(call: ast.Call) -> dict[str, ast.expr]:
     given = keywords(call)
     options = {k: v for k, v in given.items() if not (isinstance(v, ast.Constant) and v.value in IDLE.get(k, ()))}
     if "reload" in options:
-        raise error_at(options["reload"], Code.UNSUPPORTED_SYNTAX, NO_RELOAD, RELOAD_ADVICE)
+        raise error_at(options["reload"], Code.UNSUPPORTED_SYNTAX, NO_RELOAD, without_reload(call))
     if "factory" in options:
         raise error_at(options["factory"], Code.UNSUPPORTED_SYNTAX, NO_FACTORY, FACTORY_ADVICE)
     reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
