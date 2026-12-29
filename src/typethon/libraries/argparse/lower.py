@@ -43,6 +43,7 @@ NAMES = (
     ("typethon", "own"),
     ("typethon", "borrow"),
 )
+BAD_VALUE = "_argp_ArgumentTypeError"
 NAMESPACE, PARSER = "argparse.Namespace", "argparse.ArgumentParser"
 HANDED = ("ArgumentParser", "_SubParsersAction", "_ArgumentGroup", "_MutuallyExclusiveGroup")
 PARSER_MEMBERS = frozenset(dir(ArgumentParser()))
@@ -577,7 +578,7 @@ class Consumers(Transformer):
 
     def module_name(self, node: ast.Attribute) -> ast.expr:
         if node.attr == "ArgumentTypeError":
-            return loaded("_argp_ArgumentTypeError", node)
+            return loaded(BAD_VALUE, node)
         if node.attr == "Namespace":
             return self.namespace(node)
         if node.attr in HANDED:
@@ -694,7 +695,7 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     head: list[ast.stmt] = [module_import(m, anchor) for m in wanted if not imports_whole(tree, m)]
     head += [name_import(module, name, anchor) for module, name in NAMES if not imports_by_name(tree, name)]
     at = after_imports(tree.body)
-    errors.shown |= dict.fromkeys(generated.namespaces, NAMESPACE)
+    errors.shown |= dict.fromkeys(generated.namespaces, NAMESPACE) | {BAD_VALUE: "argparse.ArgumentTypeError"}
     made = built(generated.source, anchor)
     for name in generated.namespaces:
         when_used(classes_by_name(made)[name], anchor)
