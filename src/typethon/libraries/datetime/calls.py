@@ -16,7 +16,7 @@ from typethon.libraries.datetime.table import (
 from typethon.libraries.datetime.type import DATE, DATETIME, TIME, TIMEDELTA, TIMEZONE, TZINFO, ZONEINFO
 from typethon.middle.library import ANY_METHOD, CallCheck, Site
 from typethon.middle.limits import C_INT, SIGNED, Limit
-from typethon.middle.types import FLOAT, INT, JSONV, STR, Mode, OptT, Type, UnionT, show
+from typethon.middle.types import FLOAT, INT, JSONV, STR, EnumT, Mode, OptT, Type, UnionT, show
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import impure, is_none, string_literal
@@ -165,6 +165,8 @@ def literal_format(op: str, flat: list[ast.expr]) -> None:
 def wanted_type(site: Site, p: Param, a: ast.expr) -> Type | None:
     read = p.kind == "number" and isinstance(a, ast.Name | ast.Attribute | ast.Subscript)
     given = site.base_type(a) if read else INT
+    if isinstance(given, EnumT) and given.mixin == "int":
+        return INT
     return FLOAT if given == JSONV or isinstance(given, UnionT) else KIND_TYPES.get(p.kind, INT)
 
 
