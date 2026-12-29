@@ -370,8 +370,7 @@ def owner_name(cx: FnCtxt, func: Func) -> str:
     return cx.funcs.get(head, func).owner or head
 
 
-def forget_signatures(cx: FnCtxt, lost: set[str]) -> None:
-    classes = lost & cx.classes.keys()
+def forget_signatures(cx: FnCtxt, lost: set[str], classes: set[str]) -> None:
     for name, func in list(cx.funcs.items()):
         types = [func.ret, *(p.type for p in func.params)]
         if not names_lost(owner_name(cx, func), lost) and not any(names_lost(show(t), classes) for t in types):
@@ -382,11 +381,12 @@ def forget_signatures(cx: FnCtxt, lost: set[str]) -> None:
 
 
 def drop_failed(cx: FnCtxt) -> None:
+    types = {*cx.classes, *cx.enums, *cx.record_nodes}
     lost = cx.module.settle(cx.errors)
     left = cx.errors.survivors(cx.class_nodes)
     cx.class_nodes = [node for node in cx.class_nodes if node in left and not names_lost(node.name, lost)]
     cx.reading_values = [node for node in cx.reading_values if node in cx.class_nodes]
-    forget_signatures(cx, lost)
+    forget_signatures(cx, lost, lost & types)
     forget_lost(cx.classes, lost)
     forget_lost(cx.instances, lost)
     forget_lost(cx.class_args, lost)

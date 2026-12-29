@@ -1,0 +1,20 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> enum_with_a_failed_method.py:8:24
+  |
+8 |     def spots(self) -> Missing:  # noqa: F821
+  |                        ^^^^^^^
+
+error[invalid-type-form]: unknown type `Gone`
+  --> enum_with_a_failed_method.py:15:24
+   |
+15 |     def moved(self) -> Gone:  # noqa: F821
+   |                        ^^^^
+
+error[invalid-assignment]: cannot assign str to `left` of type int
+  --> enum_with_a_failed_method.py:21:17
+   |
+21 |     left: int = "text"
+   |                 ^^^^^^
+   = help: annotate `left: str`, or give it a value of type int
+
+3 errors
