@@ -496,6 +496,12 @@ def ordered(t: Type) -> bool:
     return made_of(t, ORDERED, ListT | TupleT) and not (isinstance(t, OpaqueT) and not t.rules.ordered)
 
 
+def ordered_by(t: Type, own: Callable[[str], bool]) -> bool:
+    if isinstance(t, ListT | TupleT):
+        return all(ordered_by(part, own) for part in components(t))
+    return ordered(t) or (isinstance(t, ClassT) and own(t.name))
+
+
 def shares(item: Type) -> bool:
     return not immutable(item)
 

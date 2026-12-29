@@ -2,7 +2,7 @@ from typethon.codegen.c_names import list_names, mangle
 from typethon.codegen.folds import EMPTY, less_than
 from typethon.codegen.headers import instantiate
 from typethon.codegen.values import members
-from typethon.middle.types import BOOL, FLOAT, INT, TEXTS, ClassT, ListT, TupleT, Type, ordered
+from typethon.middle.types import BOOL, FLOAT, INT, TEXTS, ListT, TupleT, Type, ordered_by
 
 
 def nan_test(t: Type, ptr: str) -> str | None:
@@ -99,7 +99,7 @@ def best_at(t: ListT, name: str, better: str) -> str:
 
 
 def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:
-    if not (ordered(t.elem) or (isinstance(t.elem, ClassT) and t.elem.name in lesser)):
+    if not ordered_by(t.elem, lesser.__contains__):
         return []
     nan = nan_test(t.elem, "&k->data[i]")
     refused = "false" if nan is None else f"tt_refused_{mangle(t)}(k, line)"

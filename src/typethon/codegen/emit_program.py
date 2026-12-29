@@ -260,7 +260,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
         *(opt_functions(t, is_boxed(t, boxed)) for t in opts),
         *map(key_functions, found.records),
         *(tuple_functions(t, prog.class_names) for t in tuples),
-        *map(order_functions, [*lists, *tuples]),
+        *(order_functions(t, equal, lesser) for t in [*lists, *tuples]),
         *map(box_functions, found.fns),
     ]
     helpers += [*(union_functions(t, boxed) for t in found.unions), FOLD_DEFS]

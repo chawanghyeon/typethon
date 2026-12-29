@@ -1,0 +1,27 @@
+error[unsupported-operator]: unsupported comparison for tuple[Point, int]
+  --> tuple_with_an_unordered_object.py:21:11
+   |
+21 |     print((Point(1), 2) < (Point(2), 1))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define `__lt__` in `Point`
+
+error[unsupported-operator]: unsupported comparison for tuple[Only, int]
+  --> tuple_with_an_unordered_object.py:23:11
+   |
+23 |     print((Only(1), 2) <= (Only(2), 1))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define `__le__` in `Only`
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[Point, int]]
+  --> tuple_with_an_unordered_object.py:24:15
+   |
+24 |     print(len(sorted([(Point(1), 2)])))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, or an object of a class with `__lt__`; got tuple[Point, int]
+  --> tuple_with_an_unordered_object.py:25:30
+   |
+25 |     print(sorted([1, 2], key=lambda n: (Point(n), n)))
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

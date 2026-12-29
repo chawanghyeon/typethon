@@ -57,10 +57,11 @@ from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.library_objects import held_by_library, held_by_result
-from typethon.typeck.lineage import made_by_library, method_named, orders_by_user
+from typethon.typeck.lineage import made_by_library, method_named, orders_by_user, orders_objects
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.places import gathers_lent, is_variable_place, variable_place
 from typethon.typeck.returns import lent_value
+from typethon.typeck.shown import plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import converted_here, typed_first
 
@@ -382,9 +383,13 @@ def reject_mixed_order(cx: FnCtxt, e: ast.Call, items: Type, what: str) -> None:
         )
 
 
+def orders_with_objects(cx: FnCtxt, t: Type, e: ast.expr) -> bool:
+    return orders_objects(cx, t) and plain_class(cx, t, e, "eq") is None
+
+
 def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
     reject_mixed_order(cx, e, items, what)
-    by_user = isinstance(items, ListT) and orders_by_user(cx, items.elem)
+    by_user = isinstance(items, ListT) and (orders_by_user(cx, items.elem) or orders_with_objects(cx, items.elem, e))
     if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
         raise error_at(
             e,
@@ -421,7 +426,7 @@ def key_order(cx: FnCtxt, e: ast.Call, key: Type, moving: str | None) -> None:
     keys = cx.keyed[e].keys
     if ordered(key):
         return
-    if key == JSONV or not orders_by_user(cx, key):
+    if key == JSONV or not (orders_by_user(cx, key) or orders_with_objects(cx, key, keys)):
         raise error_at(
             keys,
             Code.INVALID_ARGUMENT_TYPE,

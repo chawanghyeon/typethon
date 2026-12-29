@@ -3,5 +3,6 @@ error[unsupported-operator]: unsupported comparison for P
    |
 10 |     print(P(1) < P(2))
    |           ^^^^^^^^^^^
+   = help: define `__lt__` in `P`
 
 1 error

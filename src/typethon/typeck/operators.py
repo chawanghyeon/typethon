@@ -20,6 +20,7 @@ from typethon.middle.types import (
     NUMBERS,
     STR,
     TEXTS,
+    ClassT,
     DictT,
     EnumT,
     ListT,
@@ -34,6 +35,7 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     combined_by,
+    components,
     fits,
     hashable,
     immutable,
@@ -65,7 +67,7 @@ from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.given_nones import one_answer
 from typethon.typeck.instance_tests import length_test, type_test
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
-from typethon.typeck.lineage import method_named
+from typethon.typeck.lineage import method_named, orders_objects
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import NUMBER, any_held, narrow, path_key, tested_key
 from typethon.typeck.none_asserts import held_help
@@ -842,11 +844,26 @@ def by_identity(cx: FnCtxt, plain: str, e: ast.Compare) -> CompileError:
     return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only(f"{written} to compare fields"))
 
 
-def unordered(t: Type, e: ast.Compare) -> CompileError:
+def without_order(cx: FnCtxt, t: Type, op: type[ast.cmpop]) -> tuple[str, str] | None:
+    if isinstance(t, ClassT) and not isinstance(t, ParamT) and t != JSONV and op in MIRRORED:
+        return None if orders_objects(cx, ListT(t), (COMPARING[op], MIRRORED[op])) else (show(t), COMPARING[op])
+    found = [without_order(cx, part, op) for part in components(t)] if isinstance(t, ListT | TupleT) else []
+    return next((name for name in found if name is not None), None)
+
+
+def unordered(cx: FnCtxt, t: Type, e: ast.Compare) -> CompileError:
     if not isinstance(t, EnumT):
-        return error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(t)}", stands_open(t))
+        missing = without_order(cx, t, type(e.ops[0]))
+        advice = help_only(f"define `{missing[1]}` in `{missing[0]}`") if missing else stands_open(t)
+        return error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(t)}", advice)
     text = f"the members of `{t.name}` have no order, as in CPython"
     return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only("compare their `.value`s"))
+
+
+def has_order(cx: FnCtxt, op: ast.cmpop, t: Type) -> bool:
+    if isinstance(op, ast.Eq | ast.NotEq):
+        return t != NONE
+    return ordered(t) or isinstance(t, SetT) or orders_objects(cx, t, (COMPARING[type(op)], MIRRORED[type(op)]))
 
 
 def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
@@ -873,9 +890,9 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
         for side in (e.left, e.comparators[0]):
             held_value(cx, side, left)
         return BOOL
-    if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
+    if has_order(cx, op, left):
         return BOOL
-    raise unordered(left, e)
+    raise unordered(cx, left, e)
 
 
 def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:

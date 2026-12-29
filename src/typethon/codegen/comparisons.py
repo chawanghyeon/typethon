@@ -25,13 +25,14 @@ from typethon.middle.types import (
     held_function,
     is_copy,
     library_number,
-    ordered,
+    ordered_by,
     plain,
     without_none,
 )
 
 NOT_EQUAL = "return false;"
 Enums = dict[str, Enumeration]
+MIRRORED = {"lt": "gt", "le": "ge", "gt": "lt", "ge": "le"}
 
 
 def by_identity(t: Type, own: Container[str]) -> bool:
@@ -240,8 +241,8 @@ def equality_functions(t: Type, prog: Program, given: dict[str, str], own: Conta
     return [f"{head} {{ (void)a; (void)b; {equality_body(t, prog, own)} return true; }}", *same]
 
 
-def order_functions(t: ListT | TupleT) -> list[str]:
-    if not ordered(t):
+def order_functions(t: ListT | TupleT, equal: Container[str], lesser: Container[str]) -> list[str]:
+    if not ordered_by(t, lesser.__contains__):
         return []
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
@@ -252,7 +253,7 @@ def order_functions(t: ListT | TupleT) -> list[str]:
         head = ""
         tail = "tt_order(0, op)"
     cmp = head + " ".join(
-        f"if (!tt_eq_{mangle(e)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
+        f"if (!{item_equal(e, equal)}(&{x}, &{y})) return tt_cmp_{mangle(e)}(&{x}, &{y}, op);" for e, x, y in pairs
     )
     return [f"{compare_head(t)} {{ {cmp} return {tail}; }}"]
 
@@ -261,11 +262,15 @@ def compare_head(t: Type) -> str:
     return f"static bool tt_cmp_{mangle(t)}({ctype(t)} *a, {ctype(t)} *b, tt_op op)"
 
 
-def class_less(prog: Program, name: str) -> list[str]:
-    body = user_compare(prog, name, "__lt__")
-    ct = ctype(ClassT(name))
-    return [] if body is None else [f"static bool tt_lt_{mangle(ClassT(name))}({ct} *a, {ct} *b) {{ {body} }}"]
+def class_order(prog: Program, name: str) -> list[str]:
+    ct, m = ctype(ClassT(name)), mangle(ClassT(name))
+    bodies = without_none({op: user_compare(prog, name, f"__{op}__") for op in MIRRORED})
+    chosen = {op: f"{op}_{m}(a, b)" if op in bodies else f"{other}_{m}(b, a)" for op, other in MIRRORED.items()}
+    found = {op: call for op, call in chosen.items() if call[:2] in bodies}
+    tests = [f"if (op == TT_{op.upper()}) return tt_{call};" for op, call in found.items()]
+    each = [f"static bool tt_{op}_{m}({ct} *a, {ct} *b) {{ {body} }}" for op, body in bodies.items()]
+    return [*each, f"{compare_head(ClassT(name))} {{ {' '.join(tests)} return false; }}"] if each else []
 
 
 def user_less(prog: Program) -> frozenset[str]:
-    return frozenset(name for name in prog.classes if class_less(prog, name))
+    return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__lt__") is not None)

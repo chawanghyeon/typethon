@@ -7,7 +7,7 @@ from typethon.middle.function_names import UNFINISHED
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.key_calls import KEY_OPERATORS, key_sides
 from typethon.middle.program import SET_OPERATORS, Inline
-from typethon.middle.special import recurses, runs_user_code
+from typethon.middle.special import reached_types, recurses, runs_user_code
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -318,6 +318,14 @@ def short_circuit(
     b.current = end
 
 
+ORDERS = {
+    "Lt": Intrinsic.VALUE_LT,
+    "LtE": Intrinsic.VALUE_LE,
+    "Gt": Intrinsic.VALUE_GT,
+    "GtE": Intrinsic.VALUE_GE,
+}
+
+
 def equality_raises(b: BodyBuilder, left: Type, right: Type) -> bool:
     if runs_user_code(b.prog.funcs, b.prog.classes, right, ("__eq__",)):
         return True
@@ -335,6 +343,9 @@ def compare_into(b: BodyBuilder, name: str, sides: tuple[Side, Side], dest: Plac
         equal = Place(b.temp(BOOL, e))
         b.emit_call(Intrinsic.VALUE_EQ, [left, right], equal, None, where)
         b.push(Assign(dest, Use(Copy(equal)) if name == "Eq" else UnaryOp("Not", Copy(equal), e.lineno), where))
+        return
+    if name in ORDERS and any(isinstance(part, ClassT) for part in reached_types(b.prog.classes, right_type)):
+        b.emit_call(ORDERS[name], [left, right], dest, None, where)
         return
     if name in ("In", "NotIn") and (left_type, right_type) == (INT, BYTES):
         b.assert_holds(Fits("Byte", (left,)), e, "byte must be in range(0, 256)", where, "ValueError")

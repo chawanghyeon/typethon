@@ -7,6 +7,7 @@ from typethon.middle.program import Func, Param, ParamKind, completion
 from typethon.middle.special import SPECIAL, ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
+    JSONV,
     PARAMETER,
     STR,
     BoxFnT,
@@ -15,10 +16,13 @@ from typethon.middle.types import (
     DictT,
     DynT,
     FnT,
+    ListT,
     ParamT,
     Prim,
+    TupleT,
     Type,
     components,
+    ordered_by,
     plain,
     present,
     runtime_lineage,
@@ -225,6 +229,13 @@ def method_named(cx: FnCtxt, t: Type, name: str) -> Func | None:
 
 def orders_by_user(cx: FnCtxt, t: Type) -> bool:
     return isinstance(t, ClassT) and method_named(cx, t, "__lt__") is not None
+
+
+def orders_objects(cx: FnCtxt, t: Type, methods: tuple[str, ...] = ("__lt__",)) -> bool:
+    def own(name: str) -> bool:
+        return name != JSONV.name and any(method_named(cx, ClassT(name), method) is not None for method in methods)
+
+    return isinstance(t, ListT | TupleT) and ordered_by(t, own)
 
 
 def no_truth_method(cx: FnCtxt, t: Type) -> bool:

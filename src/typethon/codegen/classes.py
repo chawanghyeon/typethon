@@ -1,5 +1,5 @@
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.comparisons import class_less
+from typethon.codegen.comparisons import class_order
 from typethon.codegen.error_codes import exception_code
 from typethon.codegen.shown import holds_text, shown_fields
 from typethon.codegen.values import drop, owner_functions
@@ -100,5 +100,5 @@ def class_functions(prog: Program) -> list[str]:
             copies = f"if (tt_too_deep()) return ({ctype(t)}){{0}}; {copies}"
         defs += owner_functions(t, drops, copies)
         defs += class_shown(prog, name)
-        defs += class_less(prog, name)
+        defs += class_order(prog, name)
     return defs
