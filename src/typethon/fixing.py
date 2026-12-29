@@ -55,7 +55,14 @@ def left_alone(target: Target, error: CompileError, unsafe: bool) -> str:
 
 def finds_type(d: Diagnostic) -> bool:
     guessed = d.code == Code.MISSING_ANNOTATION and d.fix is not None and d.fix.applicability == Applicability.UNSAFE
-    return guessed or (d.fix is not None and d.fix.types is Types.FOUND)
+    return guessed or (d.fix is not None and d.fix.types in (Types.FOUND, Types.GUESSED))
+
+
+def known_first(found: list[Diagnostic], unsafe: bool) -> list[Diagnostic]:
+    guessed = [d for d in found if d.fix is not None and d.fix.types is Types.GUESSED]
+    return (
+        [d for d in found if d not in guessed] if any(fixable(d, unsafe) for d in found if d not in guessed) else found
+    )
 
 
 class Rounds:
@@ -66,14 +73,17 @@ class Rounds:
         self.typed = self.typed or any(finds_type(d) for d in found if fixable(d, self.unsafe))
         trusting = [d for d in found if d.fix is not None and d.fix.types is Types.TRUSTED and fixable(d, self.unsafe)]
         self.kept = len(trusting) if self.typed else 0
-        return [d for d in found if d not in trusting] if self.typed else found
+        return known_first([d for d in found if d not in trusting] if self.typed else found, self.unsafe)
+
+
+def ours(target: Target, error: CompileError) -> list[Diagnostic]:
+    outside = outside_files(target, error)
+    return [d for d in error.diagnostics if reached_files(d, error).isdisjoint(outside)]
 
 
 def fixed_files(target: Target, error: CompileError, source: str, unsafe: bool) -> tuple[list[SourceFile], int]:
     files = error.files or [SourceFile(target.shown, source)]
-    outside = outside_files(target, error)
-    ours = [d for d in error.diagnostics if reached_files(d, error).isdisjoint(outside)]
-    texts, count = apply_fixes_to([f.text for f in files], ours, unsafe)
+    texts, count = apply_fixes_to([f.text for f in files], [*error.diagnostics], unsafe)
     paths = [*(f.path for f in files[:-1]), target.shown]
     changed = [SourceFile(path, text) for path, f, text in zip(paths, files, texts, strict=True) if text != f.text]
     return changed, count
@@ -88,7 +98,7 @@ def fix_target(target: Target, unsafe: bool) -> tuple[int, dict[str, None], int]
             rounds.kept = 0
             break
         except CompileError as e:
-            error = CompileError(*rounds.applied(e.diagnostics), files=e.files)
+            error = CompileError(*rounds.applied(ours(target, e)), files=e.files)
             changed, count = fixed_files(target, error, source, unsafe)
         for file in changed:
             with Path(file.path).open("w", encoding="utf-8", newline="") as f:

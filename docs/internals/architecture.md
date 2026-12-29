@@ -41,7 +41,7 @@ Entry points: the command line, the build backend, the import hook, and the driv
 |---|---|---|
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
 | `targets.py` | what `check` is given: one file, or a folder, as the modules its project lists, each program or app in it with the files it imports, and each file that none of these reads | `cargo check` over the targets of a package |
-| `fixing.py` | `check --fix`: the fixes of each round written to the files of the same project, where two errors with the same edits get them once and a second type for one place waits for the next round, and the message for a file of another project | `cargo fix` |
+| `fixing.py` | `check --fix`: the fixes of each round written to the files of the same project, where two errors with the same edits get them once, a second type for one place waits for the next round and a guessed type waits until every other fix is written, and the message for a file of another project | `cargo fix` |
 | `metadata.py` | `[project]` of a `pyproject.toml` read into the core metadata, the entry points and the license files of a wheel or an sdist | `pyproject-metadata`, PEP 621, PEP 639 |
 | `start.py` | the `typethon` command: has Python look for unused objects less often, as a compiler ends soon, before it loads `cli.py` | `rustc`'s arenas, freed at the end |
 | `cli.py` | command line | |

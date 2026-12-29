@@ -46,7 +46,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import whole_function
 from typethon.syntax.calls import STREAM_CALL, called_name, empty_display, empty_set, method_call, reads_bytes, starred
 from typethon.syntax.expressions import dotted_name, is_none, is_not, named, string_literal
-from typethon.syntax.names import is_store
+from typethon.syntax.names import is_store, read_names
 from typethon.syntax.rebinding import end, start
 from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.statements import assigned_target, assigned_value, caught_classes
@@ -99,6 +99,7 @@ ITEMS: dict[Type, Type] = {STR: STR, BYTES: INT, JSONV: JSONV, **FILES}
 TABLE = DictT(STR, JSONV)
 FORMATS: dict[str, Type] = {**dict.fromkeys("bcdoxX", INT), "s": STR}
 BUILTIN_NAMES = {name for kind in (str, bytes, list, dict, set, int) for name in dir(kind)} | FILE_METHODS
+REPLACED_PARTS = 2
 Source = tuple[ast.expr, bool, int | None]
 
 
@@ -136,6 +137,10 @@ def one_number(found: list[Type]) -> Type | None:
     return FLOAT if set(found) == {INT, FLOAT} else one_of([*found])
 
 
+def of_text(call: ast.Call, method: str) -> bool:
+    return method != "replace" or len(call.args) >= REPLACED_PARTS
+
+
 def started_empty(value: ast.expr) -> bool:
     return empty_display(value) or empty_set(value, ("list", "dict", "set"))
 
@@ -147,6 +152,10 @@ def only(found: list[Type | None]) -> Type | None:
     if JSONV in known:
         return JSONV if all(map(json_native, known)) else None
     return one_of([*known])
+
+
+def is_loop(s: ast.AST | None) -> TypeGuard[ast.For | ast.AsyncFor]:
+    return isinstance(s, ast.For | ast.AsyncFor)
 
 
 def gives_again(s: ast.stmt, uses: list[ast.Name]) -> TypeGuard[ast.Assign]:
@@ -212,7 +221,9 @@ class Evidence:
 
     def uses(self, name: str) -> list[ast.Name]:
         found = [n for n in self.nodes if self.cx.bindings.key(n) == name]
-        given = next((s for s in self.body.body if name in self.params and gives_again(s, found)), None)
+        looped = next((s.body for n in found if is_loop(s := self.parents.get(n)) and s.target is n), [])
+        block = self.body.body if name in self.params else looped
+        given = next((s for s in block if gives_again(s, found)), None)
         return found if given is None else [n for n in found if start(n) < end(given) and n not in given.targets]
 
     def of(self, name: str) -> Type | None:
@@ -304,7 +315,10 @@ class Evidence:
         return self.type_of(e.orelse if e.body is use else e.body)
 
     def in_Assign(self, s: ast.Assign, use: ast.expr) -> Type | None:
-        return self.type_of(s.value) if use in s.targets else self.target_type(s, use)
+        if use not in s.targets:
+            return self.target_type(s, use)
+        turned = isinstance(s.value, ast.Call) and isinstance(use, ast.Name) and use.id in read_names(s.value)
+        return None if turned else self.type_of(s.value)
 
     def target_type(self, s: ast.Assign, use: ast.expr) -> Type | None:
         target = assigned_target(s)
@@ -399,7 +413,7 @@ class Evidence:
         if not isinstance(call, ast.Call) or call.func is not e or e.attr in self.methods:
             return None
         if e.attr in SHARED_METHODS:
-            return self.text_type(e.attr, call)
+            return self.text_type(e.attr, call) if of_text(call, e.attr) else None
         if e.attr == "decode":
             return BYTES if all(map(is_text, call.args)) else None
         if e.attr in ADDED_TO and len(call.args) == 1:
@@ -759,6 +773,9 @@ class Evidence:
         if left == STR and isinstance(e.op, ast.Mod):
             return STR
         ruled = next((t for t in (left, right) if isinstance(t, OpaqueT)), None)
+        moved = isinstance(e.op, ast.Add | ast.Sub) and None in (left, right)
+        if ruled is not None and moved and not ruled.rules.number:
+            return None
         if ruled is not None:
             step = combined_by(ruled.rules, e.op, left or ruled, right or ruled)
             return ruled if step is None else step[0] if None not in (left, right) or step[0] == ruled else None
@@ -795,7 +812,8 @@ class Evidence:
             return (
                 self.found_by_key(table, e, f) if f.attr in BY_KEY and e.args else table if f.attr == "copy" else None
             )
-        unknown = held is None and self.texts_only and f.attr in ONLY_OF_TEXTS and f.attr not in self.methods
+        told = f.attr in ONLY_OF_TEXTS and f.attr not in self.methods and of_text(e, f.attr)
+        unknown = held is None and self.texts_only and told
         text = STR if unknown else held
         return self.text_result(text, f.attr) if text is not None and text in (STR, BYTES) else None
 

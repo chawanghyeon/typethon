@@ -318,6 +318,10 @@ def known_already(callers: Callers, func: Func, p: Param, arg: ast.arg) -> Type 
     held, tested = joined_types(cx, passed), tested_kinds(callers, func, p)
     if p.kind is ParamKind.KWARGS and None in given and JSON_VALUE in cx.classes and all(map(json_native, held)):
         return JSONV
+    if held == [JSONV] and tested is None:
+        shown = type_from_operations(evidence, p)
+        if shown is not None and shown != JSONV and json_native(shown):
+            return optional_with(shown, passed)
     if held and (tested is None or not {None, JSONV}.intersection(given)):
         whole = widened(callers, func, p, held[0]) if len(held) == 1 else None
         return told_apart(cx, func, p.name, whole, [*passed, *given])
@@ -468,13 +472,15 @@ def waits(func: Func, p: Param) -> bool:
 def guess_with(
     callers: Callers, guess: Callable[[Callers, Func, Param], Type | None], waiting: dict[Span, tuple[Func, Param]]
 ) -> bool:
+    cx = callers.cx
     found = {place: (f, p, guess(callers, f, p)) for place, (f, p) in waiting.items()}
-    answers = {
-        place: called_by_default(callers.cx, p, maybe_none(callers, f, p, t)) for place, (f, p, t) in found.items()
-    }
+    answers = {place: called_by_default(cx, p, maybe_none(callers, f, p, t)) for place, (f, p, t) in found.items()}
+    unread = {place for place, t in answers.items() if t is not None and None in callers.passed(*waiting[place])}
+    early = {*answers} if cx.early_guesses else unread
     for place, t in answers.items():
-        keep_guess(callers.cx, place, t)
-    return any(place in callers.cx.guessed for place in answers)
+        keep_guess(cx, place, t)
+    cx.early_guesses |= early.intersection(cx.guessed)
+    return any(place in cx.guessed for place in answers)
 
 
 def maybe_none(callers: Callers, func: Func, p: Param, t: Type | None) -> Type | None:
@@ -495,7 +501,8 @@ def report_pending(cx: FnCtxt) -> None:
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
             with cx.errors.within(func.node):
                 outside = package_parameter(cx, func, arg, passed_to(cx, func, arg))
-                found = replace(param_fix(cx, func, arg), types=Types.FOUND)
+                types = Types.GUESSED if span_of(arg) in cx.early_guesses else Types.FOUND
+                found = replace(param_fix(cx, func, arg), types=types)
                 raise outside or missing_param(arg, no_call_fills(cx, func, arg) or found)
 
 

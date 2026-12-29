@@ -10,7 +10,7 @@ def save(path: Path, data: dict[str, int], mode: int | None = None) -> None:
         os.chmod(path, mode)
 
 
-def remove(paths: Any) -> int:
+def remove(paths: list[str]) -> int:
     n = 0
     for p in paths:
         p_path = Path(p)

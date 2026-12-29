@@ -170,6 +170,7 @@ class FnCtxt:
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
     passed_empties: dict[Span, list[Type]] = field(default_factory=dict)
     guessed: dict[Span, Type] = field(default_factory=dict)
+    early_guesses: set[Span] = field(default_factory=set)
     lambda_tables: dict[Span, FunctionValue] = field(default_factory=dict)
     bare_given: dict[Span, list[Type | Span | None]] = field(default_factory=dict)
     widened: dict[ast.expr, Type] = field(default_factory=dict)

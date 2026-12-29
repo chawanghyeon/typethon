@@ -1,0 +1,106 @@
+error[missing-annotation]: parameter `day` needs a type annotation
+ --> calls_known_before_guesses.py:4:8
+  |
+4 | def at(day, text):
+  |        ^^^
+  = help: write the type its calls pass: `: datetime` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> calls_known_before_guesses.py:4:13
+  |
+4 | def at(day, text):
+  |             ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `a_start` needs a type annotation
+ --> calls_known_before_guesses.py:9:14
+  |
+9 | def overlaps(a_start, a_end, b_start, b_end):
+  |              ^^^^^^^
+  = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `a_end` needs a type annotation
+ --> calls_known_before_guesses.py:9:23
+  |
+9 | def overlaps(a_start, a_end, b_start, b_end):
+  |                       ^^^^^
+  = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `b_start` needs a type annotation
+ --> calls_known_before_guesses.py:9:30
+  |
+9 | def overlaps(a_start, a_end, b_start, b_end):
+  |                              ^^^^^^^
+  = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `b_end` needs a type annotation
+ --> calls_known_before_guesses.py:9:39
+  |
+9 | def overlaps(a_start, a_end, b_start, b_end):
+  |                                       ^^^^^
+  = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: function `Room.__init__` needs a return annotation
+  --> calls_known_before_guesses.py:14:5
+   |
+14 |     def __init__(self, opens, buffer=5):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `opens` needs a type annotation
+  --> calls_known_before_guesses.py:14:24
+   |
+14 |     def __init__(self, opens, buffer=5):
+   |                        ^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `buffer` needs a type annotation
+  --> calls_known_before_guesses.py:14:31
+   |
+14 |     def __init__(self, opens, buffer=5):
+   |                               ^^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+  --> calls_known_before_guesses.py:18:20
+   |
+18 |     def fits(self, day, start, end):
+   |                    ^^^
+   = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `start` needs a type annotation
+  --> calls_known_before_guesses.py:18:25
+   |
+18 |     def fits(self, day, start, end):
+   |                         ^^^^^
+   = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `end` needs a type annotation
+  --> calls_known_before_guesses.py:18:32
+   |
+18 |     def fits(self, day, start, end):
+   |                                ^^^
+   = help: write the type its body reads it as: `: datetime` (unsafe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+  --> calls_known_before_guesses.py:22:20
+   |
+22 |     def free(self, day, minutes):
+   |                    ^^^
+   = help: write the type its calls pass: `: datetime` (safe fix)
+
+error[missing-annotation]: parameter `minutes` needs a type annotation
+  --> calls_known_before_guesses.py:22:25
+   |
+22 |     def free(self, day, minutes):
+   |                         ^^^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> calls_known_before_guesses.py:27:1
+   |
+27 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+15 errors

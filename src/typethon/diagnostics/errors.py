@@ -65,6 +65,7 @@ class Note:
 class Types(Enum):
     UNUSED = "neither"
     FOUND = "writes a type read from the calls or the body"
+    GUESSED = "read from the body, while a call passes a value of a type not known yet"
     TRUSTED = "right only where the written types are"
 
 

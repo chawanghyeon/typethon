@@ -24,6 +24,6 @@ error[missing-annotation]: parameter `paths` needs a type annotation
    |
 13 | def remove(paths) -> int:
    |            ^^^^^
-   = help: write the type its calls pass: `: Any` (safe fix)
+   = help: write the type its body reads it as: `: list[str]` (unsafe fix)
 
 4 errors
