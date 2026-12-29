@@ -1,0 +1,21 @@
+from typethon import inout
+from typing import Any
+
+
+def add(stock: inout[Any], name: str, count: int) -> None:
+    count_number: int = stock["items"][name]["count"]
+    stock["items"][name]["count"] = count_number + count
+
+
+def main() -> None:
+    stock: Any = {"items": {"pen": {"count": 1, "price": 0.5}}, "log": ["new"]}
+    add(stock, "pen", 2)
+    price: float = stock["items"]["pen"]["price"]
+    stock["items"]["pen"]["price"] = price * 2.0
+    text: str = stock["log"][0]
+    stock["log"][0] = text + "er"
+    print(stock)
+
+
+if __name__ == "__main__":
+    main()

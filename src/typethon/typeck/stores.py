@@ -51,7 +51,7 @@ from typethon.syntax.scopes import parameter_names
 from typethon.syntax.statements import paired, unpack_iterator, unpacks_iterator
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import mismatch, unassignable, wrong_count
-from typethon.typeck.any_paths import any_parts, item_change_within
+from typethon.typeck.any_paths import any_parts, item_change_within, path_within
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
     assign_value,
@@ -696,7 +696,7 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     if updating is not None:
         update_in_place(cx, s, updating)
         return
-    if set_by_method(cx, s.target) or operator_augmented(cx, s):
+    if set_by_method(cx, s.target) or operator_augmented(cx, s) or path_within(cx, s.target) is not None:
         augmented_assignment(cx, s)
         return
     cx.grown.add(s.target)
