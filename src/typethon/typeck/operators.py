@@ -60,6 +60,7 @@ from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
 from typethon.typeck.conditions import each_leaf, narrowing, unnarrowed
 from typethon.typeck.distinct import distinct_comparison, distinct_of, distinct_operator, read_as_base, read_beside
+from typethon.typeck.enum_calls import held_value
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.given_nones import one_answer
 from typethon.typeck.instance_tests import type_test
@@ -331,16 +332,6 @@ def reflected_binop(cx: FnCtxt, e: ast.BinOp, right: Type) -> Type:
     call, _ = operator_call(cx, e, REFLECTED[type(e.op)], [e.right, e.left], right)
     cx.reflected.add(call)
     return rewrite_as(cx, e, Rewrite(call))
-
-
-def held_value(cx: FnCtxt, e: ast.expr, t: Type, wanted: Type | None = None) -> Type:
-    if not isinstance(t, EnumT) or not cx.enums[t.name].mixin:
-        return t
-    value = cx.enums[t.name].value_type()
-    if wanted not in (None, value):
-        return t
-    cx.value_reads[e] = value
-    return value
 
 
 def by_method(cx: FnCtxt, e: ast.expr, method: str | None, operands: list[ast.expr], t: Type) -> Type | None:
@@ -635,6 +626,11 @@ def range_test(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type | None:
     return found_by(cx, e, call, negate)
 
 
+def among_parts(cx: FnCtxt, e: ast.Compare, left: Type, parts: Sequence[Type]) -> Type:
+    kinds = set(parts)
+    return held_value(cx, e.left, left, kinds.pop()) if len(kinds) == 1 else left
+
+
 def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     cx.pinned.add(e.comparators[0])
     if asked_early(cx, e.comparators[0]):
@@ -654,6 +650,8 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         left = held_value(cx, e.left, left, item)
     if isinstance(left, OptT) and right not in TEXTS and contains(right, left.inner):
         return tested_first(cx, e, e.left, negate)
+    elif parted(right):
+        left = among_parts(cx, e, left, parts_of(right))
     if not contains(right, left):
         of_left = isinstance(left, OptT) and not isinstance(e.left, ast.Constant)
         raise error_at(

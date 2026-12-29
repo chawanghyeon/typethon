@@ -34,7 +34,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
-from typethon.typeck.enum_calls import lifted_text
+from typethon.typeck.enum_calls import held_value, lifted_text
 from typethon.typeck.float_starts import all_floats
 from typethon.typeck.iteration import dict_view, listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
@@ -112,6 +112,8 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         made = converted_object(cx, e, CONVERTING.get(name, ""), left) if isinstance(left, ClassT | DynT) else None
         if made is not None:
             return made
+        if name not in EXTREMES:
+            left, right = held_value(cx, e.args[0], left), held_value(cx, e.args[1], right)
         found = conversion(intrinsic, left, right)
         if found is None:
             text = f"`{name}` does not take {show(left)} and {show(right)}"
@@ -157,6 +159,10 @@ def byte_items(cx: FnCtxt, e: ast.Call) -> Type:
     return ListT(INT)
 
 
+SHOWING = ("str", "repr")
+EXTREMES = ("min", "max")
+
+
 def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
     intrinsic = Intrinsic(name)
     found = object_builtin(cx, e, name, t) if isinstance(t, ClassT | DynT) else number_held(cx, e, name, t)
@@ -166,7 +172,7 @@ def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
         intrinsic, result = SIZED_BUILTINS[name]
         cx.calls[e] = intrinsic
         return result
-    converted = conversion(intrinsic, t)
+    converted = conversion(intrinsic, t if name in SHOWING else held_value(cx, e.args[0], t))
     if converted is not None:
         return converted.result
     if name == "bool" and isinstance(t, OptT | UnionT):

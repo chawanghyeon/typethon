@@ -35,3 +35,13 @@ def lifted_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: EnumT | Named
 def lifted_text(cx: FnCtxt, a: ast.expr, t: Type) -> ast.Call | None:
     made = tools_of(cx, t).text
     return written_call(made, [a], a) if made else None
+
+
+def held_value(cx: FnCtxt, e: ast.expr, t: Type, wanted: Type | None = None) -> Type:
+    if not isinstance(t, EnumT) or not cx.enums[t.name].mixin:
+        return t
+    value = cx.enums[t.name].value_type()
+    if wanted not in (None, value):
+        return t
+    cx.value_reads[e] = value
+    return value

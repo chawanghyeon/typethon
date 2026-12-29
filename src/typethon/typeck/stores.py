@@ -74,6 +74,7 @@ from typethon.typeck.assignments import (
 from typethon.typeck.conditions import each_leaf
 from typethon.typeck.displays import stmt_Steps
 from typethon.typeck.distinct import kept_apart, read_beside
+from typethon.typeck.enum_calls import held_value
 from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import in_a_list, listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
@@ -82,7 +83,7 @@ from typethon.typeck.method_calls import operator_call, sliced_call
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.open_fields import learn_store
 from typethon.typeck.open_types import partial_kind
-from typethon.typeck.operators import binop_type, held_value, reflected_method
+from typethon.typeck.operators import binop_type, reflected_method
 from typethon.typeck.places import (
     is_variable_place,
     key_of,
