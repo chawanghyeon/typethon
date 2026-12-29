@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `items` while the list `kept` still holds items borrowed from it
+  --> lent_list_handed_on_kept_alive.py:16:5
+   |
+16 |     items.clear()
+   |     ^^^^^^^^^^^^^
+   = help: finish with the list `kept` first, or fill it with copies
+
+1 error

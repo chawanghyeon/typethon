@@ -7,6 +7,7 @@ from typethon.libraries.fastapi.params import Function, Unit
 from typethon.syntax.arguments import Bound, Parameters, bind
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, is_method, sole_argument
+from typethon.syntax.comprehensions import sole_loop
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import int_literal, is_place, named
 from typethon.syntax.flow import falls_through, has_yield
@@ -63,10 +64,8 @@ class Live:
 
 def joined_items(body: ast.expr) -> ast.comprehension | None:
     items = sole_argument(body) if isinstance(body, ast.Call) and is_method(body, "join") else None
-    if not isinstance(items, ast.ListComp) or len(items.generators) != 1:
-        return None
-    gen = items.generators[0]
-    return gen if isinstance(gen.target, ast.Name) and gen.target.id == CHUNK else None
+    gen = sole_loop(items)
+    return gen if gen is not None and named(gen.target, (CHUNK,)) else None
 
 
 def held_parts(value: ast.Call) -> Live | None:

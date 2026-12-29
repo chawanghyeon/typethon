@@ -3,10 +3,22 @@ import re
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, help_only, source_lines, span_of
 from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import store_name
 from typethon.syntax.rebinding import is_written
 
 CALLING = re.compile(r"[\w)\]]$")
+
+
+def sole_loop(e: ast.expr | None) -> ast.comprehension | None:
+    return e.generators[0] if isinstance(e, ast.ListComp) and len(e.generators) == 1 else None
+
+
+def filtered_list(e: ast.expr) -> ast.expr | None:
+    loop = sole_loop(e)
+    if loop is None or not isinstance(e, ast.ListComp) or not isinstance(e.elt, ast.Name):
+        return None
+    return loop.iter if named(loop.target, (e.elt.id,)) and loop.ifs and not loop.is_async else None
 
 
 def each_of(name: str, source: ast.expr, at: ast.AST) -> ast.comprehension:

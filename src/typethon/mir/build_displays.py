@@ -14,6 +14,7 @@ from typethon.middle.types import (
     ClosureT,
     EnumT,
     Kind,
+    ListT,
     Mode,
     OptT,
     TupleT,
@@ -64,7 +65,19 @@ from typethon.syntax.expressions import dict_entries
 from typethon.syntax.walk import walk
 
 
+def refilter(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
+    assert isinstance(e, ast.ListComp)
+    numbers = temp_place(b, b.prog.refilters[e])
+    call = b.next_call()
+    read = b.ref_to(numbers, ListT(INT), RefKind.SHARED, call, span_of(e))
+    source = operand_of(b, e.generators[0].iter, call)
+    b.emit_call(Intrinsic.LIST_KEEP, [source, read], dest, call, span_of(e))
+
+
 def into_ListComp(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
+    if e in b.prog.refilters:
+        refilter(b, e, dest)
+        return
     name, _, mode = b.prog.comprehensions[e]
     t = b.locals[b.vars[name]].ty
     start = (

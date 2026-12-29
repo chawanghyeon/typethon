@@ -1,0 +1,78 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> untyped_lists_filtered.py:13:10
+   |
+13 | def load(text):
+   |          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `findings` needs a type annotation
+  --> untyped_lists_filtered.py:17:11
+   |
+17 | def fatal(findings, only):
+   |           ^^^^^^^^
+   = help: write the type its body reads it as: `: list[Finding]` (unsafe fix)
+
+error[missing-annotation]: parameter `only` needs a type annotation
+  --> untyped_lists_filtered.py:17:21
+   |
+17 | def fatal(findings, only):
+   |                     ^^^^
+   = help: write the type its calls pass: `: bool` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> untyped_lists_filtered.py:23:14
+   |
+23 | def diagnose(text, only):
+   |              ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `only` needs a type annotation
+  --> untyped_lists_filtered.py:23:20
+   |
+23 | def diagnose(text, only):
+   |                    ^^^^
+   = help: write the type its calls pass: `: bool` (safe fix)
+
+error[missing-annotation]: parameter `findings` needs a type annotation
+  --> untyped_lists_filtered.py:30:9
+   |
+30 | def top(findings, n):
+   |         ^^^^^^^^
+   = help: write the type its body reads it as: `: list[Finding]` (unsafe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> untyped_lists_filtered.py:30:19
+   |
+30 | def top(findings, n):
+   |                   ^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> untyped_lists_filtered.py:35:10
+   |
+35 | def pick(rows, name):
+   |          ^^^^
+   = help: write the type its calls pass: `: list[dict[str, Any]]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> untyped_lists_filtered.py:35:16
+   |
+35 | def pick(rows, name):
+   |                ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `findings` needs a type annotation
+  --> untyped_lists_filtered.py:41:10
+   |
+41 | def peel(findings):
+   |          ^^^^^^^^
+   = help: write the type its body reads it as: `: list[Finding]` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> untyped_lists_filtered.py:52:1
+   |
+52 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+11 errors

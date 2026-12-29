@@ -132,6 +132,7 @@ def __init__(self, paths: own[list[str]]) -> None:
 `[u for u in users if u.active]`, `users[1:]`, `sorted(users, key=...)` and `{u.name: u for u in users}` borrow their items.
 Such a list can be read, sorted and reversed in the function. It cannot be appended to, stored or returned, and `users`
 cannot change while it is used. A list of numbers or texts has no such limit.
+Filtered into its own name, `users = [u for u in users if u.active]`, the list keeps its items and stays an ordinary list.
 
 ```python
 import copy

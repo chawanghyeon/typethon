@@ -132,7 +132,24 @@ def rows_of_any(cx: FnCtxt, e: ast.ListComp) -> ast.expr | None:
     return part.iter if made and isinstance(part.target, ast.Tuple) else None
 
 
+def refiltered(cx: FnCtxt, e: ast.ListComp) -> Type | None:
+    loop = e.generators[0]
+    t = variable_place(cx, loop.iter)
+    if type(t) is not ListT or not shared_items(t):
+        return None
+    place = f"$i{cx.fresh()}"
+    pair = placed(ast.Tuple([store_name(place, e), loop.target], ast.Store()), e)
+    counted = called("enumerate", [loop.iter], e)
+    kept = placed(ast.ListComp(loaded(place, e), [ast.comprehension(pair, counted, loop.ifs, 0)]), e)
+    cx.enter.expr(cx, kept, None, Mode.OWN)
+    cx.enter.expr(cx, loop.iter, None, Mode.INOUT)
+    cx.refilters[e] = kept
+    return t
+
+
 def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
+    if e in cx.recut and (t := refiltered(cx, e)) is not None:
+        return t
     rows = rows_of_any(cx, e)
     if rows is not None:
         cx.pinned.add(rows)

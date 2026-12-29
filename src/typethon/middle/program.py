@@ -620,6 +620,7 @@ class Program:
     lent_items: set[ast.expr] = field(default_factory=set)
     taken_slices: set[ast.expr] = field(default_factory=set)
     recut: set[ast.expr] = field(default_factory=set)
+    refilters: dict[ast.expr, ast.expr] = field(default_factory=dict)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     guards: dict[ast.ExceptHandler, ast.Call] = field(default_factory=dict)

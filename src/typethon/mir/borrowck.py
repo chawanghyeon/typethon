@@ -109,7 +109,7 @@ from typethon.mir.summaries import (
     Summaries,
     spread,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import is_handed_on, source_text
 from typethon.syntax.expressions import changes_part
 from typethon.syntax.walk import walk
 
@@ -543,6 +543,8 @@ class BorrowChecker:
             fix = self.copy_hint(op) or readonly_fix(root.text)
             raise error_in(where, Code.READONLY_GLOBAL, readonly_value(root.text, "moved out"), fix=fix)
         if root.kind is Kind.VIEW and root.name and not place.projection:
+            if op.written is not None and is_handed_on(op.written):
+                return
             raise error_in(
                 where,
                 Code.MOVE_OUT_OF_BORROW,

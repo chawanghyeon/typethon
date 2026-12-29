@@ -185,6 +185,7 @@ def checked_program(cx: FnCtxt) -> Program:
         lent_items=cx.lent_items,
         taken_slices=cx.taken_slices,
         recut=cx.recut,
+        refilters=cx.refilters,
         bound_values=cx.bound_values,
         causes=cx.causes,
         crossed=cx.crossed,

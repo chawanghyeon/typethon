@@ -1,0 +1,64 @@
+import copy
+from typing import Any
+import argparse
+import json
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Finding:
+    rule: str
+    level: int
+    notes: list[str] = field(default_factory=list)
+
+
+def load(text: str) -> list[Finding]:
+    return [Finding(r["rule"], r["level"]) for r in json.loads(text)]
+
+
+def fatal(findings: list[Finding], only: bool) -> int:
+    findings_new = findings
+    if only:
+        findings_new = [copy.deepcopy(f) for f in findings_new if f.level > 2]
+    return len(findings_new)
+
+
+def diagnose(text: str, only: bool) -> list[Finding]:
+    findings = load(text)
+    if only:
+        findings = [f for f in findings if f.level > 2]
+    return sorted(copy.deepcopy(findings), key=lambda f: f.level)
+
+
+def top(findings: list[Finding], n: int) -> list[Finding]:
+    ranked = sorted(findings, key=lambda f: -f.level)
+    return copy.deepcopy(ranked)[:n]
+
+
+def pick(rows: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    rows_new = [r for r in rows if r["name"] == name]
+    rows_new = sorted(rows_new, key=lambda r: int(r["n"]))
+    return copy.deepcopy(rows_new)
+
+
+def peel(findings: list[Finding]) -> list[str]:
+    remaining = list(findings)
+    out = []
+    while remaining:
+        first = remaining[0]
+        out.append(first.rule)
+        still = [f for f in remaining if f.rule != first.rule]
+        remaining = still
+    return out
+
+
+def main() -> None:
+    text = '[{"rule": "a", "level": 3}, {"rule": "b", "level": 1}, {"rule": "a", "level": 5}]'
+    found = diagnose(text, True)
+    print(len(found), fatal(found, True), [f.rule for f in top(found, 1)])
+    print(pick([{"name": "a", "n": 2}, {"name": "b", "n": 1}, {"name": "a", "n": 1}], "a"))
+    print(peel(load(text)))
+
+
+if __name__ == "__main__":
+    main()

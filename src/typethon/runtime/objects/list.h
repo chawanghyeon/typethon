@@ -190,6 +190,17 @@ static $ct tt_slice_out_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t g
     if (step) *l = ($ct){0};
     return tt_slice_take_$m(held, a, b, step, given, line);
 }
+static $ct tt_keep_$m($ct *l, const int64_t *kept, int64_t count) {
+    $ct r = {0};
+    if (count == 0 || !tt_resize_$m(&r, count)) return r;
+    int64_t left = 0;
+    for (int64_t i = 0; i < l->len; i++) {
+        if (r.len < count && kept[r.len] == i) r.data[r.len++] = l->data[i];
+        else l->data[left++] = l->data[i];
+    }
+    l->len = left;
+    return r;
+}
 static void tt_reverse_$m($ct *l) {
     for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) {
         $e t = l->data[i];

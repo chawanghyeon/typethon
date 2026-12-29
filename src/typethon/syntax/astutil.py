@@ -37,6 +37,17 @@ def is_looped(node: ast.AST) -> bool:
     return bool(vars(stands_for(node)).get(LOOPED))
 
 
+HANDED_ON = "handed_on"
+
+
+def hand_on(node: ast.AST) -> None:
+    vars(node)[HANDED_ON] = True
+
+
+def is_handed_on(node: ast.AST) -> bool:
+    return bool(vars(node).get(HANDED_ON))
+
+
 COROUTINE = "coroutine"
 SHARED = "shared"
 LAST = "receiver_last"

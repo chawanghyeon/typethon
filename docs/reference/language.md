@@ -205,7 +205,8 @@ written out with items that never change repeats, as `slots: list[Event | None] 
 `[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value. `copy.deepcopy(rows[1:3])` copies the slice
 alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
 and so does `return dict(found)` or `return list(found)` of a local variable, which ends there. `rows = rows[:10]` and
-`self.log = self.log[-50:]` keep a part of a list in place: the other items end there.
+`self.log = self.log[-50:]` keep a part of a list in place: the other items end there. So does a list filtered into its own
+name, `rows = [r for r in rows if r.active]` or `self.rows = [r for r in self.rows if r.id != id]`: it copies nothing.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)` or
 `sorted(groups.items())`, borrows them, so `for name, group in sorted(groups.items())` copies no group:

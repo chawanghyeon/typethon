@@ -44,7 +44,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.annotation_parts import subscripted_name
-from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.astutil import hand_on, source_text, stands_for
+from typethon.syntax.comprehensions import filtered_list
 from typethon.syntax.expressions import (
     access_path,
     dotted_name,
@@ -274,7 +275,8 @@ def learn_optional(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
 
 
 def note_recut(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
-    if not takes_slice(value) or dotted_name(value.value) is None or not same_expression(value.value, target):
+    source = value.value if takes_slice(value) else filtered_list(value)
+    if source is None or dotted_name(source) is None or not same_expression(source, target):
         return
     var = named_variable(cx, target) if isinstance(target, ast.Name) else None
     if not isinstance(target, ast.Name) or (var is not None and var.kind in (Kind.LOCAL, Kind.OWN)):
@@ -282,9 +284,13 @@ def note_recut(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
 
 
 def list_kind(cx: FnCtxt, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
-    lent = lent_value(cx, value)
+    held = named_variable(cx, value) if isinstance(value, ast.Name) and var is not None else None
+    passed = held is not None and held.kind is Kind.VIEW
+    lent = lent_value(cx, value) or passed
     if var is not None and (var.kind is Kind.VIEW) != lent:
         raise item_ownership(cx, target, value, lent)
+    if passed:
+        hand_on(value)
     return Kind.VIEW if lent else Kind.LOCAL
 
 
