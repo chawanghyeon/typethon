@@ -1,0 +1,64 @@
+error[missing-annotation]: field `self.budget` needs a type annotation
+ --> module_number_of_library_result.py:7:9
+  |
+7 |         self.budget = budget
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: float` (safe fix)
+
+error[missing-annotation]: parameter `rate` needs a type annotation
+ --> module_number_of_library_result.py:9:20
+  |
+9 |     def over(self, rate, months):
+  |                    ^^^^
+  = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `months` needs a type annotation
+ --> module_number_of_library_result.py:9:26
+  |
+9 |     def over(self, rate, months):
+  |                          ^^^^^^
+  = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+  --> module_number_of_library_result.py:13:10
+   |
+13 | def side(count):
+   |          ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `side` needs a type annotation
+  --> module_number_of_library_result.py:17:12
+   |
+17 | def longer(side, count: int):
+   |            ^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `start` needs a type annotation
+  --> module_number_of_library_result.py:22:9
+   |
+22 | def due(start=None, days: int = 3):
+   |         ^^^^^
+   = help: write the type its body reads it as: `: date | None` (unsafe fix)
+
+error[missing-annotation]: field `self.chances` needs a type annotation
+  --> module_number_of_library_result.py:29:9
+   |
+29 |         self.chances = dict(chances)
+   |         ^^^^^^^^^^^^
+   = help: write the type it holds: `: dict[int, int]` (safe fix)
+
+error[missing-annotation]: parameter `other` needs a type annotation
+  --> module_number_of_library_result.py:31:23
+   |
+31 |     def __add__(self, other):
+   |                       ^^^^^
+   = help: write the type its body reads it as: `: Odds` (unsafe fix)
+
+error[missing-annotation]: parameter `other` needs a type annotation
+  --> module_number_of_library_result.py:34:23
+   |
+34 |     def combine(self, other):
+   |                       ^^^^^
+   = help: write the type its body reads it as: `: Odds` (unsafe fix)
+
+9 errors

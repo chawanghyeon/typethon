@@ -188,6 +188,7 @@ class FnCtxt:
     declared: dict[ast.expr, Type] = field(default_factory=dict)
     inlined: dict[ast.FunctionDef, dict[ast.expr, str]] = field(default_factory=dict)
     loops: int = 0
+    probing: bool = False
     handling: int = 0
     strict: int = 0
     in_tuple: int = 0

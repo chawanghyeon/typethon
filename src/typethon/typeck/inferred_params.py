@@ -405,6 +405,8 @@ def from_every_caller(callers: Callers, func: Func, p: Param) -> Type | None:
 def from_body(callers: Callers, func: Func, p: Param) -> Type | None:
     evidence = callers.of(func)
     shown = type_from_operations(evidence, p)
+    if shown == INT and evidence.number(p.name) is not None:
+        return None
     t = shown or type_from_field(evidence, p.name) or type_from_json(evidence, p)
     return None if t is None else agreed(callers, func, p, t)
 
@@ -419,6 +421,12 @@ def from_wide_use(callers: Callers, func: Func, p: Param) -> Type | None:
     return None if asked is None else agreed(callers, func, p, asked)
 
 
+def from_arithmetic(callers: Callers, func: Func, p: Param) -> Type | None:
+    evidence = callers.of(func)
+    t = evidence.number(p.name) if type_from_operations(evidence, p) == INT else None
+    return None if t is None else agreed(callers, func, p, t)
+
+
 def from_unread_file(callers: Callers, func: Func, p: Param) -> Type | None:
     t = callers.of(func).unread_file(p.name)
     return None if t is None else agreed(callers, func, p, t)
@@ -429,6 +437,7 @@ GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
     from_body,
     from_some_caller,
     from_wide_use,
+    from_arithmetic,
     from_unread_file,
 )
 

@@ -8,7 +8,7 @@ from typethon.diagnostics.errors import CompileError
 from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.function_names import INIT
 from typethon.middle.library import QUALIFIER
-from typethon.middle.program import Func, Param, ParamKind
+from typethon.middle.program import Func, Param, ParamKind, Var
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -25,6 +25,7 @@ from typethon.middle.types import (
     DictT,
     DynT,
     FnT,
+    Kind,
     ListT,
     LitT,
     Mode,
@@ -34,6 +35,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
     combined_by,
     has_error,
     json_native,
@@ -50,6 +52,7 @@ from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.statements import assigned_target, assigned_value, caught_classes
 from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.annotations import new_type, resolve
+from typethon.typeck.choices import Again
 from typethon.typeck.lineage import PENDING, lineage, method_named, pending
 from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.param_uses import (
@@ -82,8 +85,11 @@ LOOPS_OVER = ("all", "any", "enumerate", "iter", "len", "list", "reversed", "set
 ADDED_TO = {"append": ListT, "add": SetT}
 BY_KEY = ("get", "pop", "setdefault")
 COPIED = ("list", "dict", "set", "sorted", KEYS)
+CHECKED = (ast.Call, ast.List, ast.Dict, ast.Set, ast.Tuple)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div)
+SIZED = ("abs", "round", "min", "max")
 SCALARS = (STR, INT, FLOAT, BYTES)
 RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "repr": STR, "chr": STR, "float": FLOAT}
 RESULTS |= {"input": STR, "bool": BOOL, "isinstance": BOOL, "hex": STR, "oct": STR, "bin": STR, "bytes": BYTES}
@@ -124,6 +130,10 @@ def one_of(found: list[Type | None]) -> Type | None:
     known = {show(t): t for t in found if t is not None}
     typed = [t for t in known.values() if t != JSONV] or [*known.values()]
     return typed[0] if len(typed) == 1 else None
+
+
+def one_number(found: list[Type]) -> Type | None:
+    return FLOAT if set(found) == {INT, FLOAT} else one_of([*found])
 
 
 def started_empty(value: ast.expr) -> bool:
@@ -214,7 +224,7 @@ class Evidence:
             return kind
         shown = [t for use in uses for t in self.shown_by(use) if t is not None]
         typed = [t for t in shown if t != JSONV]
-        found = (one_of([*typed]) if typed else self.taken(uses)) or self.class_with(uses)
+        found = (one_number(typed) if typed else self.taken(uses)) or self.class_with(uses)
         return found or (JSONV if shown and not typed else None)
 
     def taken(self, uses: Sequence[ast.expr]) -> Type | None:
@@ -230,6 +240,25 @@ class Evidence:
         parent = self.parents.get(use)
         if parent is not None:
             yield getattr(self, f"in_{type(parent).__name__}", self.nowhere)(parent, use)
+
+    def around_number(self, use: ast.expr) -> list[ast.expr] | None:
+        whole, beside = use, list[ast.expr]()
+        while (parent := self.parents.get(whole)) is not None:
+            if isinstance(parent, ast.BinOp) and isinstance(parent.op, ARITHMETIC):
+                beside.append(parent.right if parent.left is whole else parent.left)
+            elif isinstance(parent, ast.Compare) and all(isinstance(op, COMPARED) for op in parent.ops):
+                return [*beside, *(e for e in (parent.left, *parent.comparators) if e is not whole)]
+            elif not isinstance(parent, ast.UnaryOp) and called_name(parent) not in SIZED:
+                break
+            whole = parent
+        return beside if whole is not use else None
+
+    def number(self, name: str) -> Type | None:
+        around = [(use, self.around_number(use)) for use in self.uses(name)]
+        if not around or any(others is None and any(self.shown_by(use)) for use, others in around):
+            return None
+        beside = [self.scalar(e) for _, others in around for e in others or ()]
+        return FLOAT if FLOAT in beside else INT
 
     def nowhere(self, parent: ast.AST, use: ast.expr) -> Type | None:
         return None
@@ -468,9 +497,15 @@ class Evidence:
             if found is not None:
                 return found
         if len(read) < 2 or read <= BUILTIN_NAMES:
-            return None
+            return self.own_class(read)
         public = [name for name in known if name not in written and name in cx.errors.shown]
         return self.widest([name for name in public if read <= self.members(name)])
+
+    def own_class(self, read: set[str]) -> Type | None:
+        own = self.func.owner
+        written = [name for name in self.cx.classes if self.cx.classes[name].node.lineno > 0]
+        alone = own in written and [name for name in written if read <= self.members(name)] == [own]
+        return ClassT(own) if own is not None and alone and own not in self.cx.generic_classes else None
 
     def takes_calls(self, name: str, uses: Sequence[ast.expr]) -> bool:
         read = [p for n in uses if isinstance(p := self.parents.get(n), ast.Attribute)]
@@ -502,7 +537,7 @@ class Evidence:
         if checked is not None:
             return checked
         found = literal_type(self.cx, e) or getattr(self, f"type_{type(e).__name__}", self.unknown)(e)
-        return plain(found)
+        return plain(found or (self.checked(e) if isinstance(e, CHECKED) and not empty_display(e) else None))
 
     def unknown(self, e: ast.expr) -> Type | None:
         return None
@@ -541,6 +576,9 @@ class Evidence:
                 return INT
             if called_name(value) == "zip" and at < len(value.args) and not starred(value.args):
                 return self.item_of(value.args[at])
+        whole = self.type_of(value) if looped and at is not None else None
+        if isinstance(whole, DictT) and at in (0, 1) and not isinstance(whole.key, TupleT):
+            return whole.value if at else whole.key
         held = self.item_of(value) if looped else self.type_of(value)
         if at is None or held == JSONV:
             return held
@@ -782,7 +820,7 @@ class Evidence:
 
     def type_Call(self, e: ast.Call) -> Type | None:
         if isinstance(e.func, ast.Attribute):
-            return self.method_result(e, e.func) or self.checked(e) or library_result(self.cx, e, self.local)
+            return self.method_result(e, e.func) or self.made_by(e.func) or library_result(self.cx, e, self.local)
         if not isinstance(e.func, ast.Name):
             return None
         name = e.func.id
@@ -792,8 +830,16 @@ class Evidence:
             return new_type(self.cx, name)
         known = self.cx.funcs.get(name)
         if known is not None:
-            return self.result_of(known)
-        return RESULTS.get(name) or self.builtin_result(name, e) or self.checked(e)
+            return self.checked(e) if known.patterns and known.node.lineno < 1 else self.result_of(known)
+        return RESULTS.get(name) or self.builtin_result(name, e) or self.opaque(e.func)
+
+    def opaque(self, e: ast.expr) -> Type | None:
+        name = e.id if isinstance(e, ast.Name) and e.id not in self.local else ""
+        return self.cx.libraries.scoped_type(name, self.cx.module.brought) or self.cx.libraries.types.get(name)
+
+    def made_by(self, f: ast.Attribute) -> Type | None:
+        t = self.opaque(f.value)
+        return t if isinstance(t, OpaqueT) and f.attr in self.cx.libraries.classes.get(t.name, ()) else None
 
     def builtin_result(self, name: str, e: ast.Call) -> Type | None:
         if name == STREAM_CALL:
@@ -805,6 +851,9 @@ class Evidence:
         if name in ("list", "sorted", "set", KEYS) and e.args:
             item = self.item_of(e.args[0])
             return None if item is None else SetT(item) if name in ("set", KEYS) else ListT(item)
+        if name == "tuple" and e.args:
+            item = self.item_of(e.args[0])
+            return None if item is None else VarTupleT(item)
         return self.picked(name, e) if name in ("min", "max", "sum") else None
 
     def picked(self, name: str, e: ast.Call) -> Type | None:
@@ -814,20 +863,25 @@ class Evidence:
         t = only_one([*map(self.item_of, e.args), *other])
         return t if name != "sum" or t in (INT, FLOAT) else None
 
-    def checked(self, e: ast.Call) -> Type | None:
+    def checked(self, e: ast.expr) -> Type | None:
         inside = [*walk(e)]
-        if self.body is not self.func.node or any(isinstance(n, SCOPED) for n in inside):
+        if self.cx.probing or self.body is not self.func.node or any(isinstance(n, SCOPED) for n in inside):
             return None
-        if self.local & {n.id for n in inside if isinstance(n, ast.Name)}:
+        read = [n for n in inside if isinstance(n, ast.Name) and n.id in self.local]
+        held = {self.cx.bindings.key(n): self.type_of(n) for n in read}
+        if None in held.values():
             return None
-        outer = self.cx.func
+        outer, self.cx.probing = self.cx.func, True
         self.cx.func = outer or self.func
+        whole = self.cx.func.vars
+        self.cx.func.vars = {**whole, **{name: Var(Kind.READ, t, name) for name, t in held.items() if t is not None}}
         try:
             return self.cx.enter.expr(self.cx, self.cx.bindings.copied(e), None, Mode.READ)
-        except CompileError:
+        except (CompileError, Again):
             return None
         finally:
-            self.cx.func = outer
+            self.cx.func.vars = whole
+            self.cx.func, self.cx.probing = outer, False
 
     def type_Subscript(self, e: ast.Subscript) -> Type | None:
         held = self.type_of(e.value)

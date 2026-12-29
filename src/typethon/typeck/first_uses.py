@@ -65,6 +65,7 @@ class Uses:
     apart: bool = False
     nodes: list[ast.AST] = field(init=False)
     also: set[str] = field(default_factory=set)
+    begun: dict[str, ast.expr] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.nodes = sorted((n for n in own_nodes(self.cx.current().node) if isinstance(n, USES)), key=order_of)
@@ -73,7 +74,21 @@ class Uses:
         return any(isinstance(n, ast.expr) and (self.root(n) or self.renamed(n)) for n in walk(e))
 
     def renamed(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Name) and self.cx.bindings.key(e) in self.also
+        return isinstance(e, ast.Name) and self.cx.bindings.key(e) in self.also | self.begun.keys()
+
+    def begin(self, place: Place) -> None:
+        for n in self.nodes:
+            call = method_call(n.value) if isinstance(n, ast.Assign) and len(n.targets) == 1 else None
+            given = [] if call is None or call[1].attr != "get" or not place(call[1].value) else call[0].args
+            if isinstance(n, ast.Assign) and len(given) == 2:
+                self.start(n.targets[0], given[1])
+
+    def start(self, target: ast.expr, default: ast.expr) -> None:
+        if isinstance(target, ast.Name):
+            self.begun[self.cx.bindings.key(target)] = default
+        elif isinstance(target, ast.Tuple) and isinstance(default, ast.Tuple):
+            for part, value in zip(target.elts, default.elts, strict=False):
+                self.start(part, value)
 
     def tests(self, e: ast.expr) -> bool:
         guards = [n.test for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
@@ -120,6 +135,10 @@ class Uses:
 class Defaults(Transformer):
     def __init__(self, uses: Uses) -> None:
         self.uses = uses
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        begun = self.uses.begun.get(self.uses.cx.bindings.key(node))
+        return node if begun is None else self.uses.cx.bindings.copied(begun)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
@@ -294,6 +313,7 @@ def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
         found = None if inner is None else ListT(inner)
     if found is None and kind in (DictT, None):
         entry = entry_of(place)
+        uses.begin(place)
         key = key_of(uses, entry)
         value = None if key is None else value_of(uses, entry)
         with suppress(CompileError):
