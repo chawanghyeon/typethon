@@ -658,6 +658,8 @@ class Scanner(Frontends):
         if not steps or (len(steps) == 1 and call is not None and named(call.func, self.errors.gone)):
             return True
         if call is None or call not in self.runs:
+            if self.errors.gone:
+                return True
             raise error_at(steps[0], Code.INVALID_ENTRY_POINT, NEVER_SERVED, SERVE_ADVICE)
         options, self.serving = serve_options(call), self.app_of(call)
         self.serve, self.late = known_options(options, self.literals)

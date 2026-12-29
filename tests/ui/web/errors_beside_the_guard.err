@@ -11,11 +11,4 @@ error[unsupported-syntax]: `workers=...` is not supported in `uvicorn.run(...)` 
 15 |         workers=4,
    |                 ^
 
-error[invalid-entry-point]: the program makes an app, but nothing it runs starts the server, so no route would ever answer
-  --> errors_beside_the_guard.py:20:5
-   |
-20 |     print("starting")
-   |     ^^^^^^^^^^^^^^^^^
-   = help: call `uvicorn.run(app)` in the guard or in a function it calls, or take the guard out, so that the built program serves the app
-
-3 errors
+2 errors
