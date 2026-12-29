@@ -69,7 +69,7 @@ if __name__ == "__main__":
   Inside a `Callable` it goes around the parameter: `Callable[[inout[Store], str], None]`.
 - A caller that hands its own parameter on needs the same contract: if `f` calls `bump(items)`, `f` takes `inout` too.
 - An overriding method writes the contract of the method it overrides.
-- `__init__` and `__post_init__` write no `inout` on `self`. A setter, `__setitem__` and `__delitem__` do.
+- `__init__` and `__post_init__` write no `inout` on `self`. A setter, `__setitem__` and `__delitem__` do. A setter that keeps its value writes `own[T]` on it.
 - Numbers, texts and tuples of them need no `own` and no `borrow`. `text = text.strip()` on such a parameter is accepted.
 - A list, dict, set or object parameter takes no whole new value. Write `ordered = sorted(xs)`, not `xs = sorted(xs)`.
 

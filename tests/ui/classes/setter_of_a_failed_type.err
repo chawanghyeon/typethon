@@ -1,0 +1,27 @@
+error[move-out-of-borrow]: `Box.names` returns a part of `self`, which its caller only lends
+ --> setter_of_a_failed_type.py:6:24
+  |
+6 |     def names(self) -> list[str]:
+  |                        ^^^^^^^^^
+  = help: declare the result `borrow[...]` (safe fix)
+
+error[readonly-parameter]: this keeps `value`, which the caller only lends
+  --> setter_of_a_failed_type.py:11:23
+   |
+11 |         self._names = value
+   |                       ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[invalid-type-form]: unknown type `Missing`
+  --> setter_of_a_failed_type.py:14:24
+   |
+14 |     def first(self) -> Missing:
+   |                        ^^^^^^^
+
+error[invalid-class-definition]: the setter takes `str`, but the property gives `Missing`
+  --> setter_of_a_failed_type.py:18:28
+   |
+18 |     def first(self, value: str) -> None:
+   |                            ^^^
+
+4 errors

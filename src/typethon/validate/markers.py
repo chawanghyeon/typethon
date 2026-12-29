@@ -4,10 +4,11 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import SETTER
 from typethon.syntax.annotation_parts import named_base, type_names, unquoted
 from typethon.syntax.astutil import in_order, placed, tree_text
-from typethon.syntax.contracts import mode_of
+from typethon.syntax.contracts import mode_of, written_contract
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import assigning, loaded
@@ -197,13 +198,16 @@ def check_setter(item: ast.FunctionDef, getter: ast.FunctionDef) -> None:
         )
     if item.returns is not None and not is_none(item.returns):
         raise error_at(item.returns, Code.INVALID_RETURN_TYPE, "a setter returns None, as CPython ignores its result")
-    value = args.args[1].annotation if item.lineno > 0 else None
-    if value is not None and getter.returns is not None and tree_text(value) != tree_text(getter.returns):
-        raise error_at(
-            value,
-            Code.INVALID_CLASS_DEFINITION,
-            f"the setter takes `{tree_text(value)}`, but the property gives `{tree_text(getter.returns)}`",
-        )
+    if item.lineno > 0 and args.args[1].annotation is not None and getter.returns is not None:
+        check_setter_type(args.args[1].annotation, getter.returns)
+
+
+def check_setter_type(written: ast.expr, given: ast.expr) -> None:
+    taken = written_contract(written)[1]
+    known = not any(named(n, (UNKNOWN,)) for t in (taken, given) for n in walk(t))
+    if known and tree_text(taken) != tree_text(given):
+        message = f"the setter takes `{tree_text(taken)}`, but the property gives `{tree_text(given)}`"
+        raise error_at(written, Code.INVALID_CLASS_DEFINITION, message)
 
 
 def rename_setter(node: ast.ClassDef, item: ast.FunctionDef) -> None:
