@@ -80,7 +80,7 @@ FORMATS = {
 }
 FIXED: dict[str, Json] = {
     "JsonValue": {},
-    "SecretStr": {"type": "string", "format": "password", "writeOnly": True},
+    "SecretStr": {"type": "string", "writeOnly": True, "format": "password"},
     "NameEmail": {"type": "string", "format": "name-email"},
 }
 LENGTHS = ("minLength", "maxLength")

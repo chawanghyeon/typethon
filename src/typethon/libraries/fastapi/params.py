@@ -8,6 +8,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam, SecurityScheme, WebApp
 from typethon.libraries.json.crossing import Constraints, ModelField
+from typethon.libraries.pydantic.crossing import SECRET
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
 from typethon.libraries.pydantic.types import ZONED, nested
@@ -366,7 +367,8 @@ READ_AT_START = (
     "an option of a middleware, and `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url` and "
     "`redoc_url` of `FastAPI(...)`, may hold one"
 )
-LOOSE = {"EmailStr": EMAIL, "Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
+ONE_TEXT = (NAME_EMAIL, SECRET)
+LOOSE = {"EmailStr": EMAIL, "SecretStr": SECRET, "Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
 STANDARD = (
     "uuid.UUID",
     "datetime.datetime",
@@ -470,7 +472,7 @@ def parts_of(t: Type) -> list[Type]:
 
 
 def is_complex(t: Type) -> bool:
-    if is_url(t) or t == NAME_EMAIL:
+    if is_url(t) or t in ONE_TEXT:
         return False
     if isinstance(t, ListT | SetT | DictT | TupleT | ClassT):
         return True
@@ -494,7 +496,7 @@ def is_file(t: Type) -> bool:
 
 
 def is_scalar(t: Type) -> bool:
-    if isinstance(t, Prim | EnumT) or is_url(t) or t == NAME_EMAIL:
+    if isinstance(t, Prim | EnumT) or is_url(t) or t in ONE_TEXT:
         return True
     if isinstance(t, ListT | SetT):
         return is_scalar(t.elem)
