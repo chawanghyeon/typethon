@@ -89,6 +89,7 @@ TYPE_FORMS = (
     "list",
     "dict",
     "set",
+    "frozenset",
     "tuple",
     "Optional",
     "Union",
