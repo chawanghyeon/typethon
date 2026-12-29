@@ -1,0 +1,36 @@
+error[invalid-key-type]: a dict key needs a known type, got Any
+ --> any_key_of_a_defaultdict.py:9:17
+  |
+9 |         by_name[job["name"]].append(job)
+  |                 ^^^^^^^^^^^
+  = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: a dict key needs a known type, got Any
+  --> any_key_of_a_defaultdict.py:12:15
+   |
+12 |         order[rec.get("env", "")][rec["run"]] = i
+   |               ^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `env: str`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: a dict key needs a known type, got Any
+  --> any_key_of_a_defaultdict.py:15:16
+   |
+15 |         counts[job["name"]] += 1
+   |                ^^^^^^^^^^^
+   = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: a dict key needs a known type, got Any
+  --> any_key_of_a_defaultdict.py:18:15
+   |
+18 |         tries[job["name"], job.get("env", "")][0] += 1
+   |               ^^^^^^^^^^^
+   = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: a dict key needs a known type, got Any
+  --> any_key_of_a_defaultdict.py:18:28
+   |
+18 |         tries[job["name"], job.get("env", "")][0] += 1
+   |                            ^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `env: str`, which checks the value (unsafe fix)
+
+5 errors

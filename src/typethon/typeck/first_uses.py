@@ -3,7 +3,8 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import CompileError, Span
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, Span, span_of
 from typethon.middle.function_names import INIT
 from typethon.middle.types import (
     JSONV,
@@ -211,11 +212,13 @@ def look_ahead(cx: FnCtxt, name: str, kind: type) -> Type | None:
 
 def known_key(cx: FnCtxt, name: str) -> None:
     lost, cx.poisoned = cx.poisoned, set()
-    place = named_place(cx, name)
-    key = key_of(Uses(cx, place), entry_of(place))
+    place, keys = named_place(cx, name), list[tuple[Type, ast.expr]]()
+    while (key := key_of(Uses(cx, place), entry_of(place))) is not None:
+        place = entry_of(place)
+        keys.append(key)
     cx.poisoned = lost
-    if key is not None:
-        require_key(cx, key[1], key[0])
+    for t, e in keys:
+        require_key(cx, e, t)
 
 
 def report_early(cx: FnCtxt) -> None:
@@ -282,6 +285,15 @@ def learn_outside(cx: FnCtxt) -> None:
                 learn_module_table(cx, n)
 
 
+def ask_key(cx: FnCtxt, name: str, made: ast.Call) -> None:
+    before, at = list(cx.errors.found), span_of(made)
+    with cx.errors.within(cx.current().node):
+        known_key(cx, name)
+    if len(cx.errors.found) > len(before):
+        here = [d for d in before if (d.span.line, d.span.col) == (at.line, at.col)]
+        cx.errors.forget([cx.errors.outside_library(d) for d in here if d.code == Code.INVALID_GENERIC])
+
+
 def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:
     template, bound = cx.unbound.pop(made)
     items = cx.libraries.contained.get(cx.errors.shown.get(template, ""))
@@ -290,7 +302,9 @@ def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:
         return
     name = cx.bindings.key(target)
     t = look_ahead(cx, name, type(pattern))
-    if t is None or name in cx.choices.tables:
+    if t is None:
+        return ask_key(cx, name, made)
+    if name in cx.choices.tables:
         return
     with suppress(CompileError):
         unify_type(cx, pattern, t, bound, made)
