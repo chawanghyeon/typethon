@@ -1202,6 +1202,7 @@ if __name__ == "__main__":
 - `rows = cur.fetchall()` without a type is a `list[Any]`, and `cur.fetchone()` an `Any` that is `None` after the last row. Each
   row holds what `sqlite3` gives, `row[0]` or `name, score = row`, and a typed variable checks a column. A `bytes` column
   raises `sqlite3.DataError` there, as no JSON value is one: name the row, as `tuple[int, bytes]`.
+- `for name, score in db.execute(...)` unpacks such a row, and a row of another length raises `ValueError`.
 - A written row is a `tuple[int, str]`, a `tuple[str, ...]` or a `tuple[Any, ...]`. A column is an `int`, `float`, `str`,
   `bytes` or `Any`, with `| None` where it may be NULL.
 - A parameter is an `int`, `float`, `bool`, `str`, `bytes` or `None`, or an `Any` that holds one: `params: list[Any] = [name, 3]`.

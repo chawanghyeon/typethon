@@ -162,7 +162,7 @@ if __name__ == "__main__":
 ## sqlite3
 
 A row takes the type of the variable that receives it. A column of another type raises `sqlite3.DataError`. Without a type a row is
-an `Any`, as in `for row in cur.fetchall(): print(row[0])`, and a `bytes` column raises `sqlite3.DataError`.
+an `Any`, as in `for row in cur.fetchall(): print(row[0])` or `for name, score in db.execute(...)`, and a `bytes` column raises `sqlite3.DataError`.
 
 ```python
 import sqlite3

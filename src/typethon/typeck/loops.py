@@ -35,7 +35,7 @@ from typethon.syntax.calls import call_args, calls_builtin
 from typethon.syntax.expressions import is_constant, is_place, listed_items, named
 from typethon.syntax.new_nodes import called_method, loaded, part_of, store_name
 from typethon.typeck.annotations import narrowed_fix
-from typethon.typeck.any_paths import any_rows
+from typethon.typeck.any_paths import PARTS, any_rows
 from typethon.typeck.blocks import after_loop, block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr
@@ -61,7 +61,7 @@ from typethon.typeck.turned_rows import turns_rows
 from typethon.typeck.variables import declare, variable
 
 GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT, Taking.REST: ListT}
-PARTS = (LoopKind.ELEMENTS, LoopKind.VIEW, LoopKind.STR, LoopKind.RANGE, LoopKind.ITERATOR)
+PART_KINDS = (LoopKind.ELEMENTS, LoopKind.VIEW, LoopKind.STR, LoopKind.RANGE, LoopKind.ITERATOR)
 PARTS_TAKEN = "a list, a `tuple[T, ...]`, a set, a dict, a dict view, a str, `range(...)` or an iterator"
 
 
@@ -103,6 +103,26 @@ def assign_optionals(cx: FnCtxt, s: ast.For) -> None:
     s.target = placed(ast.Tuple(parts, ast.Store()), s.target) if isinstance(s.target, ast.Tuple) else parts[0]
 
 
+def gives_any(cx: FnCtxt, it: ast.expr) -> bool:
+    if (
+        PARTS not in cx.funcs
+        or dict_view(cx, it) is not None
+        or calls_builtin(it, "enumerate")
+        or calls_builtin(it, "zip")
+    ):
+        return False
+    cx.pinned.add(it)
+    t = iterated_object(cx, it)
+    return isinstance(t, IterT) and not isinstance(t, AsyncIterT) and t.item == JSONV
+
+
+def unpack_inside(cx: FnCtxt, s: ast.For, target: ast.Tuple) -> None:
+    name = f"$i{cx.fresh()}"
+    s.target = store_name(name, target)
+    write_as(s.target, target)
+    s.body.insert(0, placed(ast.Assign([target], loaded(name, target)), target))
+
+
 def stmt_For(cx: FnCtxt, s: ast.For) -> None:
     try:
         heading(cx, s)
@@ -124,6 +144,8 @@ def stmt_For(cx: FnCtxt, s: ast.For) -> None:
 
 def heading(cx: FnCtxt, s: ast.For) -> None:
     assign_optionals(cx, s)
+    if isinstance(s.target, ast.Tuple) and gives_any(cx, s.iter):
+        unpack_inside(cx, s, s.target)
     if isinstance(s.target, ast.Tuple):
         tuple_loop(cx, s, s.target)
     elif isinstance(s.target, ast.Name):
@@ -292,7 +314,7 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
         kind, elem, how, shown = loop_over(cx, members)
     else:
         kind, elem, how, shown = loop_over(cx, it, rest)
-    if how not in PARTS:
+    if how not in PART_KINDS:
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
     return ForLoop(how, part_source(cx, it, shown), False, shown), kind, elem
 
