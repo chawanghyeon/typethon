@@ -5,7 +5,7 @@ from typethon.middle.contracts import nameable
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import NONE, FnT, Type, present
 from typethon.syntax.calls import before_star, method_call
-from typethon.syntax.expressions import display_items, is_none, named
+from typethon.syntax.expressions import display_items, is_none, leaves, named
 from typethon.syntax.names import free_name
 from typethon.syntax.scopes import names_module
 from typethon.syntax.statements import assigned_value
@@ -62,38 +62,43 @@ def function_named(e: ast.expr, local: set[str]) -> str | None:
     return e.id if free_name(e, local) else None
 
 
-def functions_held(evidence: Evidence, called: ast.expr) -> list[Func]:
+def items_named(cx: FnCtxt, table: ast.expr, local: set[str]) -> list[ast.expr]:
+    tables = [part for e in (table.values if isinstance(table, ast.BoolOp) else [table]) for part in leaves(e)]
+    values = [cx.module.values[t.id] for t in tables if free_name(t, local) and t.id in cx.module.values]
+    return [held for held in map(assigned_value, values) if held is not None]
+
+
+def functions_held(evidence: Evidence, called: ast.expr, funcs: dict[str, Func]) -> list[Func]:
     cx, read = evidence.cx, table_read(source_of(evidence, called))
     if read is None:
         return []
     table, key = read
-    if free_name(table, evidence.local):
-        value = assigned_value(cx.module.values[table.id]) if table.id in cx.module.values else None
-    else:
-        value = source_of(evidence, table)[0]
-    names = [function_named(item, evidence.local) for item in items_read(value, key)]
-    return [cx.funcs[name] for name in names if name is not None and name in cx.funcs]
+    given = table if free_name(table, evidence.local) else source_of(evidence, table)[0]
+    held = items_named(cx, given, evidence.local) or ([] if given is table else [given])
+    names = [function_named(item, evidence.local) for value in held for item in items_read(value, key)]
+    return [funcs[name] for name in names if name is not None and name in funcs]
 
 
 class Callers:
-    def __init__(self, cx: FnCtxt) -> None:
+    def __init__(self, cx: FnCtxt, loose: dict[str, Func] | None = None) -> None:
         self.cx = cx
+        self.funcs = {**cx.funcs, **(loose or {})}
         self.shared: dict[str, Evidence] = {}
         self.calls: dict[str, list[tuple[Evidence, ast.Call]]] = {}
         self.through: dict[ast.Call, set[str]] = {}
         self.copies: dict[Span, list[Func]] = {}
         self.methods: dict[str, list[Func]] = {}
-        for func in cx.funcs.values():
+        for func in self.funcs.values():
             self.copies.setdefault(span_of(func.node), []).append(func)
             if func.owner is not None:
                 self.methods.setdefault(func.node.name, []).append(func)
-        for func in [f for f in cx.funcs.values() if f.node.lineno >= 0]:
+        for func in [f for f in self.funcs.values() if f.node.lineno >= 0]:
             evidence = Evidence(cx, func, self.shared)
             for call in evidence.calls:
                 f = call.func
                 name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
                 self.calls.setdefault(name, []).append((evidence, call))
-                for held in functions_held(evidence, f):
+                for held in functions_held(evidence, f, self.funcs):
                     self.calls.setdefault(held.node.name, []).append((evidence, call))
                     self.through.setdefault(call, set()).add(held.name)
 

@@ -88,6 +88,7 @@ from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_of, type_from_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
+from typethon.typeck.lambda_tables import loose_lambdas, report_tables
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
     PENDING,
@@ -391,10 +392,12 @@ GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
 
 
 def guess_pending(cx: FnCtxt) -> None:
-    waiting = {param_place(f, p.name): (f, p) for f in cx.funcs.values() for p in f.params if waits(f, p)}
-    if not waiting:
+    loose = loose_lambdas(cx)
+    every = [*cx.funcs.values(), *loose.values()]
+    waiting = {param_place(f, p.name): (f, p) for f in every for p in f.params if waits(f, p)}
+    if not waiting and not cx.lambda_tables:
         return
-    callers = Callers(cx)
+    callers = Callers(cx, loose)
     for place, (func, p) in waiting.items():
         arg = next(a for a in own_parameters(func.node.args) if a.arg == p.name)
         keep_guess(cx, place, called_by_default(cx, p, known_already(callers, func, p, arg)))
@@ -404,6 +407,7 @@ def guess_pending(cx: FnCtxt) -> None:
     while found:
         waiting = {place: held for place, held in waiting.items() if place not in cx.guessed}
         found = any(guess_with(callers, guess, waiting) for guess in GUESSES)
+    report_tables(callers)
 
 
 def waits(func: Func, p: Param) -> bool:

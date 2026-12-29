@@ -1615,6 +1615,7 @@ layers = [
     "constant_tests",
     "renames",
     "float_starts",
+    "lambda_tables",
     "caller_evidence",
     "json_evidence",
     "field_evidence",

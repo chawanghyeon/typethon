@@ -1,0 +1,64 @@
+error[missing-annotation]: function `paint` needs a return annotation
+ --> table_of_lambdas.py:1:1
+  |
+1 | def paint(code, s):
+  | ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `code` needs a type annotation
+ --> table_of_lambdas.py:1:11
+  |
+1 | def paint(code, s):
+  |           ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `s` needs a type annotation
+ --> table_of_lambdas.py:1:17
+  |
+1 | def paint(code, s):
+  |                 ^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+ --> table_of_lambdas.py:6:12
+  |
+6 |     "red": lambda s: paint("31", s),
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type of the table: `: dict[str, Callable[[str], str]]` (safe fix)
+
+error[missing-annotation]: parameter `s` needs a type annotation
+  --> table_of_lambdas.py:11:11
+   |
+11 | def plain(s):
+   |           ^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> table_of_lambdas.py:18:1
+   |
+18 | def show(name, colors=None):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> table_of_lambdas.py:18:10
+   |
+18 | def show(name, colors=None):
+   |          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `colors` needs a type annotation
+  --> table_of_lambdas.py:18:16
+   |
+18 | def show(name, colors=None):
+   |                ^^^^^^
+   = help: write its type after the name, as `colors: TYPE | None`; the body uses it in `colors or PLAIN`
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> table_of_lambdas.py:23:1
+   |
+23 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+9 errors

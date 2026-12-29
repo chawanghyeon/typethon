@@ -1,0 +1,32 @@
+from typethon import own
+from collections.abc import Callable
+def paint(code: str, s: str) -> str:
+    return f"<{code}>{s}"
+
+
+COLORS: dict[str, Callable[[str], str]] = {
+    "red": lambda s: paint("31", s),
+    "dim": lambda s: paint("2", s),
+}
+
+
+def plain(s: str) -> str:
+    return s
+
+
+PLAIN = {"red": plain, "dim": plain}
+
+
+def show(name: str, colors: own[dict[str, Callable[[str], str]] | None] = None) -> str:
+    colors_new = colors or PLAIN
+    return f"{colors_new['red'](name)} {colors_new['dim'](str(len(name)))}"
+
+
+def main() -> None:
+    print(COLORS["red"]("a"))
+    print(show("abc"))
+    print(show("abc", COLORS.copy()))
+
+
+if __name__ == "__main__":
+    main()

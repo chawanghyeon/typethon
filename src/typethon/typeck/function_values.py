@@ -49,6 +49,7 @@ from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.coroutine_values import awaited_body, check_starts_late
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
+from typethon.typeck.lambda_tables import TELL, UNTYPED, keep_table
 from typethon.typeck.lineage import extending, method_named, of_library, unresolved
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.open_objects import is_open
@@ -131,15 +132,10 @@ def defined_instead(cx: FnCtxt, e: FunctionValue) -> Fix | None:
 
 def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func:
     expected = signature_of(expected)
+    if expected is None and keep_table(cx, e):
+        raise CompileError()
     if expected is None:
-        raise error_at(
-            e,
-            Code.LENT_FUNCTION,
-            "a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from "
-            "the `key` of sorted, list.sort, min and max",
-            defined_instead(cx, e)
-            or help_only("annotate the variable or field `Callable[...]`, or define the function with `def`"),
-        )
+        raise error_at(e, Code.LENT_FUNCTION, UNTYPED, defined_instead(cx, e) or TELL)
     node = cx.lifted[e.func].node
     a = node.args
     own = a.args[len(e.captures) :]

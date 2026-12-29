@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `on` needs a type annotation
+ --> returned_table_of_lambdas.py:1:13
+  |
+1 | def palette(on):
+  |             ^^
+  = help: write the type its calls pass: `: bool` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> returned_table_of_lambdas.py:11:1
+   |
+11 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+2 errors
