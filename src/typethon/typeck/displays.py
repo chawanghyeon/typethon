@@ -422,7 +422,7 @@ def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
 
 
 def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
-    lent = lent_item(cx, s, s.value) if s.mode is Gather.LIST and prior != JSONV else None
+    lent = lent_item(cx, s, s.value, prior) if s.mode is Gather.LIST and prior != JSONV else None
     return item_value(cx, s.value, prior) if lent is None else lent
 
 
@@ -430,9 +430,11 @@ def stays_lent(cx: FnCtxt, part: ast.expr) -> bool:
     return not looped_any(cx, part) and lendable_part(cx, part) and not is_opened(cx, part)
 
 
-def lent_item(cx: FnCtxt, s: Collect, value: ast.expr) -> Type | None:
+def lent_item(cx: FnCtxt, s: Collect, value: ast.expr, prior: Type | None = None) -> Type | None:
     parts = leaves(value)
     if not cx.lending.issuperset(parts) or not all(each_leaf(cx, value, partial(stays_lent, cx))):
+        return None
+    if prior is not None and any(base_type(cx, part) == JSONV for part in parts):
         return None
     if any(dies_with_item(cx, s, p) for p in parts):
         return copied_out(cx, s, value)
@@ -478,7 +480,7 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     assert prior is None or isinstance(prior, DictT)
     k = cx.enter.expr(cx, key, None if prior is None else prior.key, Mode.READ)
     wanted = None if prior is None else prior.value
-    lent = lent_item(cx, s, value) if wanted != JSONV else None
+    lent = lent_item(cx, s, value, wanted) if wanted != JSONV else None
     held = item_value(cx, value, wanted) if lent is None else lent
     require_key(cx, key, k, whole=lambda known: DictT(known, held))
     t = dict_type(k, held, key)
