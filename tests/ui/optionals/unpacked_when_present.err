@@ -1,0 +1,15 @@
+error[invalid-assignment]: cannot unpack tuple[int, int] | None into 2 targets
+ --> unpacked_when_present.py:8:5
+  |
+8 |     a, b = p
+  |     ^^^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-assignment]: cannot unpack tuple[int, int] | None into 2 targets
+  --> unpacked_when_present.py:13:5
+   |
+13 |     low, left = box([(3, 1), (2, 2)])
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+2 errors

@@ -81,6 +81,7 @@ from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
 from typethon.typeck.method_calls import operator_call, sliced_call
 from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_fields import learn_store
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.operators import binop_type, reflected_method
@@ -398,11 +399,16 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         expr(cx, s.value, t, Mode.READ)
     elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
     if len(elems) != len(target.elts):
-        listed = in_a_list(s.value, t) if loopable(cx, t) and not parted(t) else None
-        raise wrong_count(s, t, len(target.elts)).advised(listed)
+        raise wrong_count(s, t, len(target.elts)).advised(unpacked_after(cx, s, t))
     values = s.value.elts if isinstance(s.value, ast.Tuple) and len(s.value.elts) == len(elems) else target.elts
     bind_parts(cx, target, values, elems)
     cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
+
+
+def unpacked_after(cx: FnCtxt, s: ast.Assign, t: Type) -> Fix | None:
+    if isinstance(t, OptT):
+        return held_help(cx, s.value, t)
+    return in_a_list(s.value, t) if loopable(cx, t) and not parted(t) else None
 
 
 def bind_parts(cx: FnCtxt, target: ast.Tuple, values: list[ast.expr], elems: tuple[Type, ...]) -> None:

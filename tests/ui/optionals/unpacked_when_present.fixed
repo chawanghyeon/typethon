@@ -1,0 +1,21 @@
+def box(cells: list[tuple[int, int]]) -> tuple[int, int] | None:
+    if not cells:
+        return None
+    return min(r for r, c in cells), min(c for r, c in cells)
+
+
+def width(p: tuple[int, int] | None) -> int:
+    assert p is not None
+    a, b = p
+    return b - a
+
+
+def main() -> None:
+    found = box([(3, 1), (2, 2)])
+    assert found is not None
+    low, left = found
+    print(low, left, width((1, 4)))
+
+
+if __name__ == "__main__":
+    main()
