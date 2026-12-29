@@ -1,0 +1,36 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> field_of_a_base_class_handed_on.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.cost` needs a type annotation
+ --> field_of_a_base_class_handed_on.py:4:9
+  |
+4 |         self.cost = cost
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: function `line` needs a return annotation
+  --> field_of_a_base_class_handed_on.py:15:1
+   |
+15 | def line(name, cost):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> field_of_a_base_class_handed_on.py:15:10
+   |
+15 | def line(name, cost):
+   |          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `cost` needs a type annotation
+  --> field_of_a_base_class_handed_on.py:15:16
+   |
+15 | def line(name, cost):
+   |                ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+5 errors

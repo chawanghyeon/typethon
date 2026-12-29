@@ -23,6 +23,7 @@ from typethon.middle.types import (
     ClassT,
     CoroT,
     DictT,
+    DynT,
     FnT,
     ListT,
     LitT,
@@ -623,7 +624,7 @@ class Evidence:
         held = present(self.type_of(e.value))
         if isinstance(held, NewT):
             return self.distinct_result(held, e.attr)
-        owner = self.cx.classes.get(held.name) if isinstance(held, ClassT) else None
+        owner = self.cx.classes.get(held.name) if isinstance(held, ClassT | DynT) else None
         if held is None or owner is None:
             return None
         if e.attr in owner.fields:
