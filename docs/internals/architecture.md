@@ -984,6 +984,7 @@ the modules below it.
 | `typeck/builtin_calls.py` | the other builtins that take values (`print`, `pow`, `len`, `str`, `int` and the conversions of `middle/conversions.py`), and an object given to one that its class answers with `__len__`, `__str__` or the like | CPython `Python/bltinmodule.c` |
 | `typeck/enum_calls.py` | a method, property or field of an enum member as a call of the function `expand/enum_lower.py` lifted out of the class, and `str(m)`, `print(m)` and an f-string field of a member whose enum defines `__str__` as a call of it; the same for the methods and `__str__` of a named tuple | `rustc_hir_typeck::method` |
 | `typeck/shown.py` | whether a value can be printed and compared: a class without a `repr` or with another `__eq__` in a subclass is refused | CPython `Objects/object.c` `PyObject_Repr` |
+| `typeck/written_reprs.py` | the edit for a class without a `repr` that is printed: a `__repr__` that shows its fields | clippy, `#[derive(Debug)]` |
 | `typeck/files.py` | `open` of a path or a descriptor, `input` and the methods of a file: the modes, the types each method takes and gives, and a file kept in its variable | `rustc_hir_typeck::method`, Rust's `std::fs::File` |
 | `typeck/byte_methods.py` | the `bytes` type's methods, `bytes.fromhex` and `bytes.maketrans` | `rustc_hir_typeck::method` |
 | `typeck/text_methods.py` | the methods of `str`, those `bytes` shares with it, and `str.encode` and `bytes.decode` with the codec and error handler as literals the checker turns into constants | `rustc_hir_typeck::method` |

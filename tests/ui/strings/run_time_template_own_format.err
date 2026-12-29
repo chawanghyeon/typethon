@@ -10,6 +10,6 @@ error[invalid-format]: cannot show `Echo`: CPython prints its address
    |
 14 |     return template % echo
    |                       ^^^^
-   = help: add `@dataclass` for a repr
+   = help: add `@dataclass` for a repr, or a `__repr__` that shows its fields (unsafe fix)
 
 2 errors

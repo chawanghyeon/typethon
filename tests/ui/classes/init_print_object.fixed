@@ -1,0 +1,14 @@
+class Box:
+    def __init__(self, width: int) -> None:
+        self.width: int = width
+
+    def __repr__(self) -> str:
+        return f"Box(width={self.width!r})"
+
+
+def main() -> None:
+    print(Box(3))
+
+
+if __name__ == "__main__":
+    main()

@@ -7,6 +7,9 @@ class Plain:
     def __init__(self) -> None:
         self.n: int = 1
 
+    def __repr__(self) -> str:
+        return f"Plain(n={self.n!r})"
+
 
 class Spoken:
     def __init__(self) -> None:

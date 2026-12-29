@@ -24,7 +24,7 @@ error[invalid-format]: cannot show `Plain`: CPython prints its address
    |
 24 |     print(template.format(Plain()))
    |                           ^^^^^^^
-   = help: add `@dataclass` for a repr
+   = help: add `@dataclass` for a repr, or a `__repr__` that shows its fields (unsafe fix)
 
 error[invalid-format]: a template may ask for the `repr` of `Spoken`, where CPython prints its address
   --> run_time_template_values.py:25:27

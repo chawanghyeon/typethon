@@ -10,6 +10,6 @@ error[invalid-argument-type]: cannot show `Page`: CPython prints its address
   |
 8 |         print(self)
   |               ^^^^
-  = help: add `@dataclass` for a repr
+  = help: add `@dataclass` for a repr, or a `__repr__` that shows its fields (unsafe fix)
 
 2 errors

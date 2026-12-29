@@ -11,6 +11,7 @@ from typethon.typeck.arguments import read_again
 from typethon.typeck.lineage import from_library, method_named
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import CLASS_PATH, is_type_call
+from typethon.typeck.written_reprs import written_repr
 
 
 def compares_apart(cx: FnCtxt, name: str, base: str) -> bool:
@@ -98,7 +99,7 @@ def refuse_unusable(cx: FnCtxt) -> None:
 def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
     name = plain_class(cx, t, node, kind)
     if name is not None:
-        fix = None if name.startswith(("Callable[", "asyncio.Task[")) else help_only("add `@dataclass` for a repr")
+        fix = None if name.startswith(("Callable[", "asyncio.Task[")) else written_repr(cx, name)
         raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)
 
 

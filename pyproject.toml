@@ -1601,6 +1601,7 @@ layers = [
     "builtin_calls",
     "enum_calls",
     "shown",
+    "written_reprs",
     "files",
     "byte_methods",
     "text_methods",

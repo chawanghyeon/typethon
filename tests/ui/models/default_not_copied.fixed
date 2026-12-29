@@ -8,6 +8,9 @@ class Door:
     def __del__(self) -> None:
         print("closed", self.name)
 
+    def __repr__(self) -> str:
+        return f"Door(name={self.name!r})"
+
 
 def opened(name: str) -> Door:
     return Door(name)

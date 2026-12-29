@@ -3,6 +3,6 @@ error[invalid-argument-type]: cannot show `Box`: CPython prints its address
   |
 7 |     print(Box(3))
   |           ^^^^^^
-  = help: add `@dataclass` for a repr
+  = help: add `@dataclass` for a repr, or a `__repr__` that shows its fields (unsafe fix)
 
 1 error

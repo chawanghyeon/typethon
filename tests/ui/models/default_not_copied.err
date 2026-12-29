@@ -10,7 +10,7 @@ error[invalid-argument-type]: cannot show `Door`: CPython prints its address
    |
 16 | class Room(BaseModel):
    | ^^^^^^^^^^^^^^^^^^^^^^
-   = help: add `@dataclass` for a repr
+   = help: add `@dataclass` for a repr, or a `__repr__` that shows its fields (unsafe fix)
 
 error[invalid-copy]: each object takes a copy of the default of `door`, and Door cannot be copied
   --> default_not_copied.py:20:18
