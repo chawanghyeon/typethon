@@ -33,7 +33,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import empty_table, steps_of
-from typethon.syntax.expressions import bool_literal, is_none, leaves, named
+from typethon.syntax.expressions import access_path, bool_literal, is_none, leaves, named, takes_slice
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
@@ -92,6 +92,12 @@ def lent_form(cx: FnCtxt, part: ast.expr) -> bool:
     return is_view(cx, part) if isinstance(part, ast.Name) else lent_value(cx, part)
 
 
+def ends_here(cx: FnCtxt, func: Func, part: ast.expr) -> bool:
+    var = named_variable(cx, access_path(part)[0]) if takes_slice(part) else None
+    after = any(isinstance(n, ast.Try) and n.finalbody for n in own_nodes(func.node))
+    return var is not None and var.kind is Kind.LOCAL and not after
+
+
 def view_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> Type:
     parts = view_parts(cx, value, ret)
     for part in parts:
@@ -101,7 +107,8 @@ def view_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> Type:
     if lent:
         texts = [(part, copy_call(cx.types[part], source_text(part))) for part in lent]
         fix = Fix(RETURN_COPIES, Applicability.UNSAFE, tuple(replaced(p, t) for p, t in texts), (("copy", ""),))
-        fix = replace(fix, copies=tuple(item for part in lent for item in shared_items(cx.types[part])))
+        stays = [part for part in lent if not ends_here(cx, func, part)]
+        fix = replace(fix, copies=tuple(item for part in stays for item in shared_items(cx.types[part])))
         made = "dict" if isinstance(cx.types[lent[0]], DictT) else "list"
         kept = all(copied_value(cx, part, cx.types[part]) for part in lent)
         message = f"`{shown_name(func.name)}` returns a new {made} whose items it only borrows"

@@ -1,0 +1,22 @@
+error[move-out-of-borrow]: `found` returns a new list whose items it only borrows
+ --> first_items_of_local_returned.py:5:12
+  |
+5 |     return items[:2]
+  |            ^^^^^^^^^
+  = help: return copies of the items (unsafe fix)
+
+error[move-out-of-borrow]: `kept` returns a new list whose items it only borrows
+ --> first_items_of_local_returned.py:9:12
+  |
+9 |     return rows[:1]
+  |            ^^^^^^^^
+  = help: return copies of the items, only where no later change of it has to show in both places
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> first_items_of_local_returned.py:13:5
+   |
+13 |     rows[0]["state"] = "done"
+   |     ^^^^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+3 errors
