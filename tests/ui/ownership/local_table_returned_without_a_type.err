@@ -1,0 +1,22 @@
+error[missing-annotation]: function `by_name` needs a return annotation
+ --> local_table_returned_without_a_type.py:5:1
+  |
+5 | def by_name(entries: list[tuple[str, float]]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> dict[str, list[tuple[str, float]]]` (safe fix)
+
+error[missing-annotation]: function `kept` needs a return annotation
+  --> local_table_returned_without_a_type.py:12:1
+   |
+12 | def kept(entries: list[tuple[str, float]]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[list[str]]` (safe fix)
+
+error[missing-annotation]: parameter `samples` needs a type annotation
+  --> local_table_returned_without_a_type.py:17:11
+   |
+17 | def loose(samples):
+   |           ^^^^^^^
+   = help: write the type its calls pass: `: Any` (safe fix)
+
+3 errors

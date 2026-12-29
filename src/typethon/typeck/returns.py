@@ -331,7 +331,7 @@ def returned_fix(cx: FnCtxt, value: ast.expr, got: Type, ret: Type) -> Fix | Non
     return help_only(f"annotate the result `{show(got)}`, or return another value where this one is None")
 
 
-def handed_over(cx: FnCtxt, value: ast.expr, ret: Type) -> ast.expr | None:
+def handed_over(cx: FnCtxt, value: ast.expr, ret: Type | None) -> ast.expr | None:
     call = stands_for(value)
     loop = value.generators[0] if isinstance(value, ast.DictComp | ast.ListComp) else None
     if loop is None or not isinstance(call, ast.Call) or not named(call.func, ("dict", "list")):
@@ -341,9 +341,9 @@ def handed_over(cx: FnCtxt, value: ast.expr, ret: Type) -> ast.expr | None:
     if var is None or var.kind not in (Kind.LOCAL, Kind.OWN):
         return None
     held = held_by_library(cx, source)
-    whole = present(ret)
-    same = isinstance(whole, DictT | ListT) and variable_place(cx, held) == whole
-    return held if same and shared_items(whole) else None
+    whole = variable_place(cx, held)
+    made = isinstance(whole, DictT if named(call.func, ("dict",)) else ListT) and ret in (None, whole, OptT(whole))
+    return held if made and shared_items(whole) else None
 
 
 def bare_end(s: ast.Return, value: ast.expr) -> Fix:
@@ -415,11 +415,11 @@ def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> T
     tell_choices(cx, value, ret)
     if func.may_borrow:
         cx.given_back.update(*each_leaf(cx, value, lambda part: {part} if lends(cx, part) else set[ast.expr]()))
-    whole = None if ret is None else handed_over(cx, value, ret)
-    if whole is not None and ret is not None:
+    whole = handed_over(cx, value, ret)
+    if whole is not None:
         cx.rewrites[value] = Rewrite(whole)
-        cx.types[value] = cx.enter.expr(cx, whole, None, Mode.OWN)
-        return cx.enter.coerce(cx, value, cx.types[value], ret, Mode.OWN)
+        t = cx.types[value] = cx.enter.expr(cx, whole, None, Mode.OWN)
+        return t if ret is None else cx.enter.coerce(cx, value, t, ret, Mode.OWN)
     if ret is not None and holds_views(ret):
         return view_return(cx, func, value, ret)
     return cx.enter.expr(cx, value, ret, Mode.OWN)
