@@ -252,7 +252,7 @@ def report_early(cx: FnCtxt) -> None:
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and n.value in cx.unbound:
             learn_object(cx, n.targets[0], n.value)
     for n in own_nodes(cx.current().node) if cx.poisoned else ():
-        if isinstance(n, ast.Assign) and holds_empties(n.value):
+        if isinstance(n, ast.Assign) and (holds_empties(n.value) or holds_nones(n.value)):
             learn_display(cx, n.targets[0], n.value)
 
 
@@ -268,11 +268,23 @@ def holds_empties(value: ast.expr) -> bool:
     return bool(held) and all(map(empty_table, held)) and len(set(map(type, held))) == 1
 
 
+def holds_nones(value: ast.expr) -> bool:
+    held = value.elts if isinstance(value, ast.List) else value.values if isinstance(value, ast.Dict) else []
+    return bool(held) and all(map(is_none, held))
+
+
+def beside_none(t: Type | None) -> Type | None:
+    if isinstance(t, DictT):
+        return DictT(t.key, OptT(t.value))
+    return ListT(OptT(t.elem)) if isinstance(t, ListT) else None
+
+
 def learn_display(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
     name = cx.bindings.key(target) if isinstance(target, ast.Name) else ""
     if name not in cx.poisoned or name in cx.choices.tables:
         return
     t = look_ahead(cx, name, ListT if isinstance(value, ast.List | ast.ListComp) else DictT)
+    t = beside_none(t) if holds_nones(value) else t
     if t is not None:
         cx.choices.tables[name] = t
         raise Again()

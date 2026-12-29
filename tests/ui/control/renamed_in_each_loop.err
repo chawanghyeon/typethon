@@ -1,8 +1,8 @@
-error[invalid-assignment]: cannot assign Path | None to `dep` of type Path
+error[invalid-assignment]: cannot assign str to `dep` of type Path
   --> renamed_in_each_loop.py:18:15
    |
 18 |         dep = find(v)
    |               ^^^^^^^
-   = help: a variable keeps one type; name the new value `dep_path` (safe fix)
+   = help: a variable keeps one type; name the new value `dep_str` (safe fix)
 
 1 error

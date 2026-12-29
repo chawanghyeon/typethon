@@ -159,7 +159,14 @@ def given_value(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | 
         t = new_type_of(cx, value)
         if t is None or same_kind(t, expected):
             raise
+        turns_optional(cx, target, t, expected)
         raise rebinding(cx, target, value, t, expected) from None
+
+
+def turns_optional(cx: FnCtxt, target: ast.Name, given: Type, held: Type) -> None:
+    var = variable(cx, target)[1]
+    if var is not None and given == OptT(held):
+        becomes_none(cx, target, var)
 
 
 def new_type_of(cx: FnCtxt, value: ast.expr) -> Type | None:
@@ -230,6 +237,7 @@ def new_value(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, an
     expected = annot or (var.type if var else None)
     t = given_value(cx, target, value, expected) if annot is None else stored_value(cx, lendable(cx, value), expected)
     if expected is not None and t != expected:
+        turns_optional(cx, target, t, expected)
         raise rebinding(cx, target, value, t, expected) if annot is None else misdeclared(cx, target, value, t, annot)
     if var is not None and var.kind is Kind.READ and not immutable(var.type):
         raise reassigned(cx, target, var.type)
@@ -271,7 +279,17 @@ def becomes_none(cx: FnCtxt, target: ast.Name, var: Var) -> None:
 
 
 def learn_optional(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    name = cx.bindings.key(target)
+    given = [end for end in leaves(value) if not is_none(end)] if reads_key(cx, value, name) else []
+    for end in given:
+        t = None if reads_key(cx, end, name) else new_type_of(cx, end)
+        if t is not None:
+            remember_optional(cx, target, t)
     remember_optional(cx, target, stored_value(cx, value, None))
+
+
+def reads_key(cx: FnCtxt, e: ast.expr, name: str) -> bool:
+    return any(isinstance(n, ast.Name) and cx.bindings.key(n) == name for n in walk(e))
 
 
 def note_recut(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:

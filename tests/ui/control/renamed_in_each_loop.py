@@ -5,8 +5,8 @@ def need(v: str) -> Path:
     return Path(v)
 
 
-def find(v: str) -> Path | None:
-    return Path(v) if v else None
+def find(v: str) -> str:
+    return v
 
 
 def work(vs: list[str]) -> list[str]:
@@ -16,8 +16,7 @@ def work(vs: list[str]) -> list[str]:
         out.append(str(dep))
     for v in vs:
         dep = find(v)
-        if dep:
-            out.append(dep.name)
+        out.append(dep)
     for v in vs:
         dep = need(v + "x")
         out.append(dep.name)
