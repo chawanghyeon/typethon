@@ -526,6 +526,8 @@ if __name__ == "__main__":
   `except GeneratorExit` run, as in CPython. Because that code may read what the generator borrows, an iterator of a generator with a
   `finally` or a `with` borrows it until the iterator is dropped, where another one lets go after its last use.
 - `found = (f(x) for x in xs)` keeps a generator expression in a variable, which one loop or `next` reads. A function that
+- A loop variable is read after a loop that surely runs, over a display written out or a constant of the module that holds
+  one, a text or a `range` of numbers: `for unit in ("B", "KiB"): ... break` and then `unit`.
   takes an `Iterable[T]` is given `[f(x) for x in xs]`, which `check --fix --unsafe-fixes` writes. A generator given to `xs.extend` or `counts.update` does not read `xs` or `counts` itself, and a generator function given to `xs.extend` or `xs +=` is not given `xs`.
 - `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`
   does not change while `it` is still used. Items that are objects are not handed out. `for x in iter(f, last)` calls `f()`

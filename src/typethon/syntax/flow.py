@@ -26,6 +26,17 @@ def endless(stmt: ast.While) -> bool:
     return true_constant(stmt.test)
 
 
+def never_empty(e: ast.expr) -> bool:
+    if isinstance(e, ast.Tuple | ast.List | ast.Set):
+        return not all(isinstance(item, ast.Starred) for item in e.elts)
+    if isinstance(e, ast.Constant):
+        return bool(e.value)
+    if not isinstance(e, ast.Call) or not isinstance(e.func, ast.Name) or e.func.id != "range":
+        return False
+    bounds = [a.value for a in e.args if isinstance(a, ast.Constant) and isinstance(a.value, int)]
+    return len(bounds) == len(e.args) and len(range(*bounds)) > 0
+
+
 def stops_while(stmt: ast.While) -> bool:
     return endless(stmt) and not any(isinstance(n, ast.Break) for n in walk(stmt))
 

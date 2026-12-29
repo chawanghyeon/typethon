@@ -1,10 +1,10 @@
-error[moved-value]: `last` is used after it was moved
-  --> stored_by_own_append.py:34:11
+error[moved-value]: `entry` is used after it was moved
+  --> stored_by_own_append.py:31:23
    |
-33 |     journal["z"] = last
-   |                    ---- moved here
-34 |     print(last.text, journal["z"])
-   |           ^^^^^^^^^
-   = help: keep a copy: `copy.deepcopy(last)` (unsafe fix)
+30 |         journal.append(entry)
+   |                        ----- moved here
+31 |         print("kept", entry.text, len(journal.entries))
+   |                       ^^^^^^^^^^
+   = help: keep a copy: `copy.deepcopy(entry)` (unsafe fix)
 
 1 error

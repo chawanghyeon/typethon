@@ -60,7 +60,7 @@ from typethon.mir.build_places import (
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
 from typethon.syntax.calls import method_call
-from typethon.syntax.flow import endless
+from typethon.syntax.flow import endless, never_empty
 
 R = TypeVar("R")
 
@@ -79,6 +79,7 @@ class LoopHead:
     step: tuple[Local, Operand] | None = None
     missed: tuple[BlockId, ...] = ()
     finish: Callable[[], None] | None = None
+    first: BlockId | None = None
 
 
 def stmt_While(b: BodyBuilder, s: ast.While) -> None:
@@ -114,6 +115,8 @@ def loop_body(b: BodyBuilder, s: ast.For | ast.While, head: LoopHead, enter: Cal
     forever = head.more == Constant(True, BOOL)
     b.blocks[tested].terminator = Goto(start) if forever else SwitchInt(head.more, start, exit_block, span_of(s))
     b.jump(head.missed, exit_block)
+    if head.first is not None:
+        b.blocks[head.first].terminator = Goto(start)
     b.current = exit_block
     if head.finish is not None:
         head.finish()
@@ -205,11 +208,12 @@ def counted_loop(
 ) -> None:
     counter = b.temp(INT, s.iter)
     b.push(Assign(Place(counter), Use(start), span_of(s)))
-    header = b.current = b.jump_to_new([b.current])
+    first = b.current if never_empty(s.iter) else None
+    header = b.current = b.new_block() if first is not None else b.jump_to_new([b.current])
     below = b.temp(BOOL, s.iter)
     b.push(Assign(Place(below), BinaryOp("Lt", Copy(Place(counter)), bound(), s.lineno), span_of(s)))
     step = None if b.prog.for_loops[s].kind is LoopKind.STR else (counter, Constant(1, INT))
-    loop_body(b, s, LoopHead(Copy(Place(below)), header, step), lambda: enter(counter))
+    loop_body(b, s, LoopHead(Copy(Place(below)), header, step, first=first), lambda: enter(counter))
 
 
 def entered_if(b: BodyBuilder, s: ast.For, flag: Local) -> BlockId:
