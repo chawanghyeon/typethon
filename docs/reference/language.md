@@ -1389,6 +1389,8 @@ out when the program is compiled, so their options are literals or constants.
 - A limit, as in `Count = Annotated[int, Field(gt=0)]`, works on a whole field of a model, also with `| None`, and on a
   parameter of a route. On the items of a container, in a `TypeAdapter`, as the type argument of a generic model or in a
   class that is no model it is refused.
+- `Field(discriminator="kind")` also works on the items of a container and in a `TypeAdapter`, as
+  `Event = Annotated[Opened | Closed, Field(discriminator="kind")]` in `list[Event]`.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
 - A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
   Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.

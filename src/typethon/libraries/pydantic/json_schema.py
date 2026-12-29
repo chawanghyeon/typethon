@@ -637,6 +637,7 @@ class SchemaBook:
         if isinstance(t, OptT):
             return union_of([self.value_schema(t.inner, optional_inner(ann), mode, cons), null()])
         if isinstance(t, UnionT):
+            cons = cons.told(t)
             pairs = sorted(union_pairs(t, ann), key=lambda pair: cons.rank(pair[0]))
             members = [self.value_schema(m, a, mode, cons) for m, a in pairs]
             if cons.discriminator is None:

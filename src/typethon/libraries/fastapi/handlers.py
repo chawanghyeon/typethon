@@ -18,7 +18,7 @@ from typethon.libraries.fastapi.stream import (
 )
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.middle.natives import COPIED
-from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.annotation_parts import WRITTEN_TYPE, subscripts, unquoted
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import parsed_at, placed, tree_text
 from typethon.syntax.contracts import mode_of
@@ -41,6 +41,12 @@ Part = ast.expr | str
 
 def literal_node(value: str | int | None, at: ast.AST) -> ast.Constant:
     return placed(ast.Constant(value), at)
+
+
+def type_node(ann: ast.expr | None, at: ast.AST) -> ast.Constant:
+    made = literal_node("" if ann is None else tree_text(ann), at)
+    vars(made)[WRITTEN_TYPE] = copied(ann) if ann is not None else None
+    return made
 
 
 def separated(items: list[list[Part]]) -> list[Part]:
@@ -71,8 +77,7 @@ class JsonText:
         e = kept_items(e)
         if self.python:
             return [intrinsic_call("json", [e], e)]
-        shown = tree_text(ann) if ann is not None else ""
-        return [intrinsic_call(self.kind, [e, literal_node(shown, e), literal_node(self.lenient, e)], e)]
+        return [intrinsic_call(self.kind, [e, type_node(ann, e), literal_node(self.lenient, e)], e)]
 
     def literal(self, e: ast.Constant, ann: ast.expr | None) -> bool:
         if ann is None:
@@ -160,10 +165,12 @@ class RouteReturns(OwnStatements):
         spec.flags = ModelFlags() if self.python else spec.flags
         either = spec.unmodeled and mentions(returns, {"WebResponse"})
         self.returns = None if untyped(returns) or either else returns
-        self.model = "" if spec.model is None or untyped(spec.model) else tree_text(spec.model)
-        remodeled = self.model != "" and (self.returns is None or self.model != tree_text(self.returns))
+        self.model = spec_model(spec)
+        remodeled = self.model is not None and (
+            self.returns is None or tree_text(self.model) != tree_text(self.returns)
+        )
         self.lenient = mentions(self.returns, models)
-        self.model = self.model or (tree_text(self.returns) if self.lenient and self.returns is not None else "")
+        self.model = self.model or (self.returns if self.lenient else None)
         self.plain = spec.response_class == "JSONResponse" and spec.flags.plain and not remodeled and not spec.style
 
     def streamed(self, node: ast.Return, wrap: bool) -> list[ast.stmt]:
@@ -183,7 +190,7 @@ class RouteReturns(OwnStatements):
         return [placed(ast.Expr(self.answer(value)), node), placed(ast.Return(None), node)]
 
     def details(self, at: ast.AST) -> list[ast.expr]:
-        return [literal_node(self.k, at), literal_node(self.model, at), literal_node(int(self.lenient), at)]
+        return [literal_node(self.k, at), type_node(self.model, at), literal_node(int(self.lenient), at)]
 
     def answer(self, value: ast.expr) -> ast.Call:
         request = loaded(self.request, value)
@@ -191,8 +198,9 @@ class RouteReturns(OwnStatements):
             text = JsonText(self.returns, self.python, self.spec.explicit, self.lenient).text(value)
             return intrinsic_call("text", [request, text, *self.details(value)], value)
         context = self.returns if self.returns is not None else spec_model(self.spec) if blank(value) else None
-        ann = literal_node(tree_text(context) if context is not None else "", value)
-        return intrinsic_call("respond", [request, kept_items(value), ann, *self.details(value)], value)
+        return intrinsic_call(
+            "respond", [request, kept_items(value), type_node(context, value), *self.details(value)], value
+        )
 
     def empty(self, at: ast.AST) -> list[ast.stmt]:
         call = intrinsic_call("empty", [loaded(self.request, at), *self.details(at)], at)

@@ -973,7 +973,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
     for i, spec in enumerate(program.specs, 1):
         errors.shown.update(dict.fromkeys((f"{HANDLER}{i}", f"$route{i}", f"{GEN}{i}"), spec.route.func))
         with errors.within():
-            generated += RouteWriter(program, spec, i).function()
+            generated += program.with_written_types(RouteWriter(program, spec, i).function())
     with errors.within():
         generated += lifespan_function(program, anchor)
     for app in program.apps:

@@ -1,12 +1,14 @@
 import zlib
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
-from typethon.libraries.json.crossing import Constraints
+from typethon.libraries.json.crossing import Constraints, Model
 from typethon.middle.program import Enumeration
 from typethon.middle.types import (
+    ClassT,
     DictT,
     EnumT,
     FrozenSetT,
@@ -44,8 +46,13 @@ def orders(t: Type) -> list[tuple[str, ...]]:
     return [*found, *(order for part in components(t) for order in orders(part))]
 
 
+def told_by(t: Type) -> list[str]:
+    found = [t.told_by] if isinstance(t, UnionT) and t.told_by else []
+    return [*found, *(key for part in components(t) for key in told_by(part))]
+
+
 def refined(t: Type) -> str:
-    marked = [*(r for r in refinements(t) if isinstance(r, LitT)), *formats(t), *orders(t)]
+    marked = [*(r for r in refinements(t) if isinstance(r, LitT)), *formats(t), *orders(t), *told_by(t)]
     return f"_l{zlib.crc32(repr(marked).encode()):08x}" if marked else ""
 
 
@@ -147,22 +154,33 @@ def enum_label(enum: Enumeration) -> str:
     return f"{kind}[{enum.name}]"
 
 
-def label(t: Type, enums: Mapping[str, Enumeration]) -> str:
-    if isinstance(t, VarTupleT):
-        return f"tuple[{label(t.elem, enums)}, ...]"
-    if isinstance(t, ListT | SetT):
-        kind = "frozenset" if isinstance(t, FrozenSetT) else "set"
-        return f"{'list' if isinstance(t, ListT) else kind}[{label(t.elem, enums)}]"
-    if isinstance(t, DictT):
-        return f"dict[{label(t.key, enums)},{label(t.value, enums)}]"
-    if parted(t) and not isinstance(t, OpaqueT):
-        return f"tuple[{', '.join(label(part, enums) for part in parts_of(t))}]"
-    return f"nullable[{label(t.inner, enums)}]" if isinstance(t, OptT) else leaf_label(t, enums)
+@dataclass(frozen=True)
+class Labels:
+    enums: Mapping[str, Enumeration]
+    models: Mapping[str, Model]
 
+    def of(self, t: Type) -> str:
+        if isinstance(t, VarTupleT):
+            return f"tuple[{self.of(t.elem)}, ...]"
+        if isinstance(t, ListT | SetT):
+            kind = "frozenset" if isinstance(t, FrozenSetT) else "set"
+            return f"{'list' if isinstance(t, ListT) else kind}[{self.of(t.elem)}]"
+        if isinstance(t, DictT):
+            return f"dict[{self.of(t.key)},{self.of(t.value)}]"
+        if parted(t) and not isinstance(t, OpaqueT):
+            return f"tuple[{', '.join(map(self.of, parts_of(t)))}]"
+        return f"nullable[{self.of(t.inner)}]" if isinstance(t, OptT) else self.leaf(t)
 
-def leaf_label(t: Type, enums: Mapping[str, Enumeration]) -> str:
-    if isinstance(t, LitT):
-        return f"literal[{','.join(map(repr, t.values))}]"
-    if isinstance(t, EnumT):
-        return enum_label(enums[t.name])
-    return t.name.lower() if isinstance(t, OpaqueT) else show(t)
+    def leaf(self, t: Type) -> str:
+        if isinstance(t, UnionT) and t.told_by:
+            return f"tagged-union[{','.join(name for m in t.declared() for name in self.tagged(m, t.told_by))}]"
+        if isinstance(t, LitT):
+            return f"literal[{','.join(map(repr, t.values))}]"
+        if isinstance(t, EnumT):
+            return enum_label(self.enums[t.name])
+        return t.name.lower() if isinstance(t, OpaqueT) else show(t)
+
+    def tagged(self, t: Type, key: str) -> list[str]:
+        model = self.models.get(t.name) if isinstance(t, ClassT) else None
+        tags = None if model is None else model.tag_values(key)
+        return [self.of(t)] * len(tags or [key])

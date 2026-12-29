@@ -23,6 +23,7 @@ from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS, Models, lower_mode
 from typethon.libraries.pydantic.schemas import fill_schemas
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN
 from typethon.libraries.pydantic.source import NATIVES as PATTERNS
+from typethon.libraries.pydantic.tagged_items import mark_tagged
 from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
@@ -135,6 +136,7 @@ LIBRARY = Library(
     stages=(
         Stage(Phase.WRITTEN, unalias),
         Stage(Phase.WRITTEN, lower_older),
+        Stage(Phase.NAMED, lambda tree, given: mark_tagged(tree, given.errors)),
         Stage(Phase.ENUMS, lambda tree, given: lower_urls(tree, given.errors)),
         Stage(Phase.TYPED_DICTS, refuse),
         Stage(Phase.TYPED_DICTS, take_emails),

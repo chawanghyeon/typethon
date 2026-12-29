@@ -1,0 +1,138 @@
+[
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": {
+      "kind": "opened",
+      "by": "kim"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": {
+      "kind": "merged",
+      "after": 2
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": {
+      "kind": "lost"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": {
+      "kind": "closed",
+      "after": -1
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": {}
+  },
+  {
+    "method": "POST",
+    "path": "/one",
+    "json": 3
+  },
+  {
+    "method": "POST",
+    "path": "/body",
+    "json": {
+      "kind": "opened",
+      "by": "kim"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/body",
+    "json": {
+      "kind": "lost"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/body",
+    "json": {}
+  },
+  {
+    "method": "POST",
+    "path": "/many",
+    "json": [
+      {
+        "kind": "opened",
+        "by": "kim"
+      },
+      {
+        "kind": "merged",
+        "after": 2
+      }
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/many",
+    "json": [
+      {
+        "kind": "opened",
+        "by": "kim"
+      },
+      {
+        "kind": "lost"
+      },
+      {
+        "kind": "closed",
+        "after": -1
+      },
+      {}
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/many",
+    "json": {
+      "kind": "opened",
+      "by": "kim"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/batch",
+    "json": {
+      "events": [
+        {
+          "kind": "opened",
+          "by": "kim"
+        }
+      ],
+      "named": {
+        "a": {
+          "kind": "merged",
+          "after": 2
+        }
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/batch",
+    "json": {
+      "events": [
+        {
+          "kind": "closed",
+          "after": -1
+        }
+      ],
+      "named": {
+        "a": {
+          "kind": "lost"
+        }
+      }
+    }
+  }
+]

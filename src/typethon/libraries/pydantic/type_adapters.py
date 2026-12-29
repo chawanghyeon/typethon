@@ -6,17 +6,18 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode, statements
 from typethon.middle.function_names import WRITTEN_AS
-from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, recalled
 from typethon.syntax.scopes import names_elsewhere
-from typethon.syntax.statements import assigned_target
+from typethon.syntax.statements import assigned_target, replaced_in
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import constant, declared_alias
 
-HEAD = "TypeAdapter__"
+HEAD, HELD = "TypeAdapter__", "TYPE"
 DUMP_KEYS = ("by_alias", "exclude_none", "exclude_defaults", "exclude_unset")
 OPTIONS = {"dump_json": ("indent", *DUMP_KEYS), "dump_python": ("mode", *DUMP_KEYS)}
 METHODS = ("validate_python", "validate_json", "dump_python", "dump_json")
@@ -142,13 +143,13 @@ def rewrite_calls(tree: ast.Module, adapters: dict[str, Adapter], errors: Diagno
 
 
 def validate_text(adapter: Adapter, method: str, parameter: str, source: str) -> str:
-    head = f"def {adapter.function(method)}({parameter}) -> {tree_text(adapter.annotation)}:"
-    body = READ.replace("SOURCE", source).replace("TYPE", tree_text(adapter.annotation))
+    head = f"def {adapter.function(method)}({parameter}) -> {HELD}:"
+    body = READ.replace("SOURCE", source)
     return f"{head}\n    {body}"
 
 
 def dump_json_text(adapter: Adapter) -> str:
-    params = f"value: {tree_text(adapter.annotation)}, *, {FLAG_PARAMS}, indent: int | None = None"
+    params = f"value: {HELD}, *, {FLAG_PARAMS}, indent: int | None = None"
     head = f"def {adapter.function('dump_json')}({params}) -> bytes:"
     tail = (
         '    if indent is None:\n        return ttw__native_model_dumps(value, flags, -1).encode("utf-8")\n'
@@ -159,7 +160,7 @@ def dump_json_text(adapter: Adapter) -> str:
 
 def dump_python_text(adapter: Adapter, json_only: bool) -> str:
     mode = dump_mode(json_only)
-    params = f"value: {tree_text(adapter.annotation)}, *, {mode}, {FLAG_PARAMS}"
+    params = f"value: {HELD}, *, {mode}, {FLAG_PARAMS}"
     head = f"def {adapter.function('dump_python')}({params}) -> JsonValue:"
     python = "" if json_only else PYTHON_FLAG
     return f"{head}\n{DUMP_FLAGS}{python}    return ttw__json_held(ttw__native_model_dumps(value, flags, -1))"
@@ -185,7 +186,7 @@ def written_method(function: ast.stmt) -> str:
 def replace_adapters(tree: ast.Module, adapters: dict[str, Adapter], diverges: Callable[[ast.expr], bool]) -> None:
     for adapter in adapters.values():
         texts = [adapter_text(adapter, m, diverges(adapter.annotation)) for m in adapter.used]
-        made = statements(texts, adapter.node)
+        made = replaced_in(statements(texts, adapter.node), Replaced({HELD: adapter.annotation}))
         for function in made:
             vars(function)[WRITTEN_AS] = written_method(function)
         index = tree.body.index(adapter.node)

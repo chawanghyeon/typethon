@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 
 from typethon.middle.library import Part
 from typethon.middle.program import Program
-from typethon.middle.types import ClassT, LitT, Type, show
+from typethon.middle.types import ClassT, LitT, Type, UnionT, show
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
@@ -48,6 +48,9 @@ class Constraints:
     def rank(self, member: Type) -> int:
         text = show(member)
         return self.order.index(text) if text in self.order else len(self.order)
+
+    def told(self, t: UnionT) -> "Constraints":
+        return Constraints(discriminator=t.told_by, order=tuple(map(show, t.declared()))) if t.told_by else self
 
 
 @dataclass(frozen=True)

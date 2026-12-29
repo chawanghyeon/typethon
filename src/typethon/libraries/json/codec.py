@@ -24,12 +24,12 @@ from typethon.libraries.json.names import (
     CLOSE,
     COMMA,
     OPEN,
+    Labels,
     checker,
     codec,
     define,
     dropped,
     expected,
-    label,
     lent_name,
     none_fits,
     put,
@@ -480,7 +480,7 @@ class Codec:
         choice = held_as(t, member, "v")
         return (
             "{ tt_errors t = {0}; t.json_mode = e->json_mode; t.held = e->held; t.objects = e->objects; "
-            f"tt_loc at = {{loc, {c_string(label(member, self.enums))[0]}, 0}}; "
+            f"tt_loc at = {{loc, {c_string(Labels(self.enums, self.models).of(member))[0]}, 0}}; "
             f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
             f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
             f"tt_errors_drop(&t); tt_errors_drop(&fail); return true; }} "
@@ -491,6 +491,9 @@ class Codec:
         )
 
     def defs_union(self, t: UnionT) -> list[str]:
+        chosen = variants(t, lambda member, name: f"{writer(member)}(out, &v->{name});", "v->tag")
+        if t.told_by:
+            return codec(t, self.tagged_body(t, Constraints().told(t)), chosen)
         blocks = " ".join(self.member_block(t, t.members.index(member), member) for member in t.declared())
         read = (
             f"{past_int(t)}int best = -1, rank = 0; int64_t fields = 0; {ctype(t)} result = {{0}}; "
@@ -498,7 +501,6 @@ class Codec:
             "if (best >= 0) { *out = result; tt_v_floor(e, rank); if (fields) e->fields = tt_v_fields(e, fields - 1); "
             f"tt_errors_drop(&fail); return true; }} {none_fits(t)}"
         )
-        chosen = variants(t, lambda member, name: f"{writer(member)}(out, &v->{name});", "v->tag")
         return codec(t, read, chosen)
 
     def defs_enum(self, t: EnumT) -> list[str]:

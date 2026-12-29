@@ -20,7 +20,7 @@ from typethon.libraries.json.crossing import (
     crossing,
     pydantic_version,
 )
-from typethon.libraries.json.names import label, model_loader, writer
+from typethon.libraries.json.names import Labels, model_loader, writer
 from typethon.libraries.json.stages import Stages
 from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Emitted, Header, Part, Support
@@ -210,7 +210,7 @@ def json_prelude(detailed: bool) -> list[Part]:
 
 def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
     if not isinstance(t, ClassT):
-        return label(t, prog.enums)
+        return Labels(prog.enums, models).of(t)
     model = models.get(t.name)
     return (model.title if model is not None else None) or prog.shown_as.get(t.name, t.name)
 

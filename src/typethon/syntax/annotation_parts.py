@@ -10,6 +10,8 @@ from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import children, walk
 
 ANNOTATED = "Annotated"
+TOLD_BY = "told_by"
+WRITTEN_TYPE = "written_type"
 LITERAL = "Literal"
 QUOTED = "quoted"
 GIVEN = "given"

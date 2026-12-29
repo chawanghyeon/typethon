@@ -93,7 +93,7 @@ CONSTRAINT_OPTIONS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_
 DIGIT_OPTIONS = ("max_digits", "decimal_places")
 EXTRA_OPTIONS = {
     ParamKind.HEADER: ("convert_underscores",),
-    ParamKind.BODY: ("embed",),
+    ParamKind.BODY: ("embed", "discriminator"),
     ParamKind.FORM: ("discriminator",),
 }
 SCALARS = (INT, FLOAT, BOOL, STR, BYTES)

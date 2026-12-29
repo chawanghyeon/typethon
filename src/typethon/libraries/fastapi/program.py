@@ -5,11 +5,15 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.fastapi.lifespan import reading
+from typethon.libraries.fastapi.names import made
 from typethon.libraries.fastapi.params import Function, Unit, cache_key, written_return
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.web_model import Dependency, RouteParam, RouteSpec, UrlRoute, WebApp, WebServer
 from typethon.syntax.annotation_parts import subscripts
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.contracts import contract_of
+from typethon.syntax.walk import copied, walk
 from typethon.validate.function_rules import GENERATOR
 
 
@@ -49,6 +53,16 @@ class WebProgram:
 
     def without(self, names: Collection[str]) -> list[ast.stmt]:
         return [s for s in self.body if not (isinstance(s, Function) and s.name in names)]
+
+    def with_written_types(self, stmts: list[ast.stmt]) -> list[ast.stmt]:
+        for s in (n for stmt in stmts for n in walk(stmt) if isinstance(n, ast.AnnAssign) and n.value is not None):
+            calls = [n for n in walk(s) if isinstance(n, ast.Call) and called_name(n) == made("read")]
+            index = calls[0].args[1] if calls else None
+            held = index.value if isinstance(index, ast.Constant) else None
+            node = self.server.reads[held].param.info.node if isinstance(held, int) else None
+            if isinstance(node, ast.arg) and node.annotation is not None:
+                s.annotation = contract_of(copied(node.annotation))[1]
+        return stmts
 
     def life_value(self, dep: Dependency) -> str:
         keys = [cache_key(d) for d in self.life]

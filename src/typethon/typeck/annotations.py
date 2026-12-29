@@ -59,6 +59,8 @@ from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
 from typethon.syntax.annotation_parts import (
     GIVEN,
+    TOLD_BY,
+    WRITTEN_TYPE,
     annotated_parts,
     awaited_part,
     generic_name,
@@ -92,7 +94,7 @@ CONCRETE = {"Mapping": "dict", "Sequence": "list", "Iterable": "list"}
 
 
 def written_type(cx: FnCtxt, text: str, at: ast.expr) -> Type:
-    return resolve(cx, parsed_at(text, at), allow_none=True)
+    return resolve(cx, vars(at).get(WRITTEN_TYPE) or parsed_at(text, at), allow_none=True)
 
 
 def signed_literal(e: ast.expr) -> int | None:
@@ -468,7 +470,13 @@ def resolved_union(cx: FnCtxt, node: ast.expr, parts: list[ast.expr]) -> Type:
         members += t.declared() if isinstance(t, UnionT) else [] if t == NONE else [t]
     if nones - given > 1:
         raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
-    return union_type(cx, node, merged_literals(members), nones > 0)
+    return told_apart(union_type(cx, node, merged_literals(members), nones > 0), vars(node).get(TOLD_BY, ""))
+
+
+def told_apart(t: Type, key: str) -> Type:
+    if isinstance(t, OptT):
+        return OptT(told_apart(t.inner, key))
+    return replace(t, told_by=key) if key and isinstance(t, UnionT) else t
 
 
 def reject_beside_protocol(cx: FnCtxt, node: ast.expr, members: list[Type]) -> None:

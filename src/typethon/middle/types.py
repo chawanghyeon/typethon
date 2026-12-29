@@ -218,6 +218,7 @@ class NamedT(TupleT):
 class UnionT:
     members: tuple["Type", ...]
     written: tuple["Type", ...] = field(default=(), compare=False, repr=False)
+    told_by: str = field(default="", compare=False, repr=False)
 
     def declared(self) -> tuple["Type", ...]:
         return self.written or self.members
