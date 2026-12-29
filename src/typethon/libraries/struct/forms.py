@@ -2,6 +2,7 @@ import ast
 import re
 import struct
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from typing import TypeGuard
 
@@ -30,6 +31,7 @@ from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, check_items, own_nodes, visit_items, walk
 
 MODULE = "struct"
+SELVES = ("self", "cls")
 BUFFER = "bytearray"
 NAMES = ("pack", "pack_into", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
 ERROR = "_struct_error"
@@ -360,10 +362,29 @@ def object_format(e: ast.expr) -> str | None:
 
 
 class Formats(Replaced):
+    def __init__(self, values: dict[str, ast.expr], members: dict[tuple[str, str], ast.expr]) -> None:
+        super().__init__(values)
+        self.members = members
+        self.owner = ""
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        outer, self.owner = self.owner, node.name
+        self.generic_visit(node)
+        self.owner = outer
+        return node
+
+    def member(self, e: ast.Attribute) -> ast.expr:
+        if not isinstance(e.value, ast.Name) or (self.hides(e.value.id) and e.value.id not in SELVES):
+            return e
+        value = self.members.get((self.owner if e.value.id in SELVES else e.value.id, e.attr))
+        return e if value is None else placed(ast.Constant(string_literal(value)), e)
+
     def visit_Name(self, node: ast.Name) -> ast.expr:
         return node
 
     def written(self, e: ast.expr) -> ast.expr:
+        if isinstance(e, ast.Attribute):
+            return self.member(e)
         return super().visit_Name(e) if isinstance(e, ast.Name) else e
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
@@ -444,6 +465,18 @@ def module_constants(tree: ast.Module) -> dict[str, ast.expr]:
     return {name: e for name, e in given if name in once and e is not None and string_literal(e) is not None}
 
 
+def class_constants(tree: ast.Module) -> dict[tuple[str, str], ast.expr]:
+    classes = [n for n in walk(tree) if isinstance(n, ast.ClassDef)]
+    bodies = [(c.name, name, assigned_value(s)) for c in classes for s in c.body if (name := assigned_name(s))]
+    given = Counter(name for _, name, _ in bodies)
+    given.update(n.attr for n in walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load))
+    return {
+        (owner, name): value
+        for owner, name, value in bodies
+        if given[name] == 1 and value is not None and string_literal(value) is not None
+    }
+
+
 def struct_object(node: ast.stmt, made: ast.Call, name: str, fixed: bool) -> ast.expr:
     if object_format(made) is None:
         raise error_at(node, Code.INVALID_ARGUMENTS, "`struct.Struct` takes a format written out as a text")
@@ -501,7 +534,7 @@ def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
     unfold_imports(tree, MODULE, NAMES, errors)
-    tree.body = replaced_in(tree.body, Formats(module_constants(tree)))
+    tree.body = replaced_in(tree.body, Formats(module_constants(tree), class_constants(tree)))
     known = len(errors.found)
     structs = Structs(inline_objects(tree, errors))
     errors.settle_after(known, tree)

@@ -9,6 +9,7 @@ class Reference:
 
 
 class Header:
+    kind: int
     LAYOUT = "<B2s2s"
 
 

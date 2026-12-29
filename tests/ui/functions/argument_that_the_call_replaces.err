@@ -19,11 +19,11 @@ error[invalid-class-definition]: `first` has a value in the class body, which ev
    |     ^^^^^^^^^^^^
    = help: set it in `__init__` (unsafe fix)
 
-error[invalid-arguments]: `struct.unpack` takes a format written out as a text
-  --> argument_that_the_call_replaces.py:16:44
+error[missing-annotation]: field `self.kind` needs a type annotation
+  --> argument_that_the_call_replaces.py:16:9
    |
 16 |         self.kind, self.first, self.last = struct.unpack(self.LAYOUT, data)
-   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write the format as a string literal
+   |         ^^^^^^^^^
+   = help: write the type it holds in the class body: `kind: int` (safe fix)
 
 4 errors
