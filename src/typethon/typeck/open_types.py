@@ -30,6 +30,7 @@ from typethon.middle.types import (
     json_shaped,
     or_none,
     plain,
+    present,
     show,
     stored,
     union_of,
@@ -404,7 +405,7 @@ def fill(cx: FnCtxt, name: str, t: Type) -> None:
 
 
 def fill_expected(cx: FnCtxt, e: ast.Name, expected: Type) -> None:
-    name = cx.bindings.key(e)
+    name, expected = cx.bindings.key(e), present(expected) or expected
     if name in cx.partial and isinstance(expected, PARTIALS[type(cx.partial[name][1])][0]):
         cx.early.setdefault(name, e)
         fill(cx, name, expected)
