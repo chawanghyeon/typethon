@@ -145,8 +145,8 @@ def default_of(func: Func, arg: ast.arg) -> ast.expr | None:
 
 def any_length(func: Func, arg: ast.arg, t: Type) -> Type:
     default = default_of(func, arg)
-    empty = isinstance(default, ast.Tuple) and not default.elts
-    return VarTupleT(t.elems[0]) if empty and type(t) is TupleT and len({*t.elems}) == 1 else t
+    short = isinstance(default, ast.Tuple) and len(default.elts) < 2
+    return VarTupleT(t.elems[0]) if short and type(t) is TupleT and len({*t.elems}) == 1 else t
 
 
 def listed_default(cx: FnCtxt, func: Func, arg: ast.arg, t: Type, fix: Fix) -> Fix:

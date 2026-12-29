@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `names` needs a type annotation
+ --> tuple_of_one_as_a_default.py:1:12
+  |
+1 | def picked(names, suffixes=(".py",)):
+  |            ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `suffixes` needs a type annotation
+ --> tuple_of_one_as_a_default.py:1:19
+  |
+1 | def picked(names, suffixes=(".py",)):
+  |                   ^^^^^^^^
+  = help: write the type its calls pass: `: tuple[str, ...]` (safe fix)
+
+error[missing-annotation]: parameter `prices` needs a type annotation
+ --> tuple_of_one_as_a_default.py:5:11
+  |
+5 | def total(prices, extra=(1,)):
+  |           ^^^^^^
+  = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `extra` needs a type annotation
+ --> tuple_of_one_as_a_default.py:5:19
+  |
+5 | def total(prices, extra=(1,)):
+  |                   ^^^^^
+  = help: write the type its calls pass: `: tuple[int, ...]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+ --> tuple_of_one_as_a_default.py:9:1
+  |
+9 | def main():
+  | ^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+5 errors
