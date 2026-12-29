@@ -60,7 +60,7 @@ NAMES = (
     "AsyncioTimeout",
     "AsyncioTaskGroup",
 )
-IMPORTS = "from typing import Generic, TypeVar\nfrom typethon import own\n"
+IMPORTS = "from collections.abc import Callable\nfrom typing import Generic, TypeVar\nfrom typethon import own\n"
 FOREVER = 9223372036854775807
 
 SOURCE = f"""
@@ -231,6 +231,11 @@ class AsyncioCondition:
                 cancelled = True
         if cancelled:
             raise CancelledError()
+        return True
+
+    async def wait_for(self, predicate: Callable[[], bool]) -> bool:
+        while not predicate():
+            await self.wait()
         return True
 
     def notify(self, n: int = 1) -> None:
