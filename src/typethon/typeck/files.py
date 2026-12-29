@@ -20,6 +20,7 @@ from typethon.middle.types import (
     Type,
 )
 from typethon.syntax.astutil import placed
+from typethon.syntax.calls import reads_bytes
 from typethon.syntax.expressions import int_literal, is_none
 from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments, typed_nth
@@ -52,7 +53,6 @@ WRITTEN_MODE = help_only(
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
 NEWLINE_SHIFTS = {"\n": 32, "": 96}
-BUFFERS = (3, 4, 5, 12, 13, 14)
 OWN_STREAMS = (1, 7, 10)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
@@ -256,11 +256,11 @@ def input_line(cx: FnCtxt, e: ast.Call) -> Type:
 def std_stream(cx: FnCtxt, e: ast.Call) -> Type:
     stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
     if stream not in OWN_STREAMS and not cx.module.executable:
-        out = "the `buffer` of a stream is out" if stream in BUFFERS else "`sys.stdin` and `sys.stderr` are out"
+        out = "the `buffer` of a stream is out" if reads_bytes(e) else "`sys.stdin` and `sys.stderr` are out"
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"{out}: {OWNED_BY_PYTHON}")
     typed_arguments(cx, e, [(INT, Mode.READ)], "`sys` stream")
     cx.calls[e] = Intrinsic.STD_STREAM
-    return BFILE if stream in BUFFERS else FILE
+    return BFILE if reads_bytes(e) else FILE
 
 
 def file_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:

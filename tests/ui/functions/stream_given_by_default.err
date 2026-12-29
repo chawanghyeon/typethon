@@ -1,0 +1,29 @@
+error[missing-annotation]: function `write_all` needs a return annotation
+ --> stream_given_by_default.py:4:1
+  |
+4 | def write_all(lines, out=None, err=None):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `lines` needs a type annotation
+ --> stream_given_by_default.py:4:15
+  |
+4 | def write_all(lines, out=None, err=None):
+  |               ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `out` needs a type annotation
+ --> stream_given_by_default.py:4:22
+  |
+4 | def write_all(lines, out=None, err=None):
+  |                      ^^^
+  = help: write the type its body reads it as: `: TextIO | None` (unsafe fix)
+
+error[missing-annotation]: parameter `err` needs a type annotation
+ --> stream_given_by_default.py:4:32
+  |
+4 | def write_all(lines, out=None, err=None):
+  |                                ^^^
+  = help: write the type its body reads it as: `: TextIO | None` (unsafe fix)
+
+4 errors

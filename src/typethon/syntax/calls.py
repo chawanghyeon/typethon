@@ -6,6 +6,7 @@ from typethon.syntax.expressions import impure
 from typethon.syntax.walk import Transformer, walk
 
 STREAM_CALL = "$std_stream"
+BUFFERS = (3, 4, 5, 12, 13, 14)
 
 
 def has_keyword(call: ast.Call, name: str) -> bool:
@@ -89,6 +90,10 @@ def runs_code(e: ast.expr) -> bool:
 
 def calls_hidden(e: ast.Call, prefix: str) -> bool:
     return (called_name(e) or "").startswith(prefix)
+
+
+def reads_bytes(stream: ast.Call) -> bool:
+    return isinstance(stream.args[0], ast.Constant) and stream.args[0].value in BUFFERS
 
 
 def gives_stream(e: ast.AST | None) -> TypeGuard[ast.Call]:

@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> text_read_from_a_path.py:4:11
+  |
+4 | def prose(text):
+  |           ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `shown` needs a return annotation
+ --> text_read_from_a_path.py:8:1
+  |
+8 | def shown(name):
+  | ^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> text_read_from_a_path.py:8:11
+  |
+8 | def shown(name):
+  |           ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `audit` needs a return annotation
+  --> text_read_from_a_path.py:12:1
+   |
+12 | def audit(paths):
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `paths` needs a type annotation
+  --> text_read_from_a_path.py:12:11
+   |
+12 | def audit(paths):
+   |           ^^^^^
+   = help: write the type its calls pass: `: list[Path]` (safe fix)
+
+5 errors

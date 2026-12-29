@@ -1,0 +1,15 @@
+from typethon import own
+from typing import TextIO
+import sys
+
+
+def write_all(lines: list[str], out: own[TextIO | None] = None, err: own[TextIO | None] = None) -> None:
+    out = sys.stdout if out is None else out
+    err = err or sys.stderr
+    for line in lines:
+        print(line, file=out)
+    print(len(lines), file=err)
+
+
+if __name__ == "__main__":
+    write_all(["a", "b"])

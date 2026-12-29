@@ -40,7 +40,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import whole_function
-from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.calls import STREAM_CALL, called_name, method_call, reads_bytes
 from typethon.syntax.expressions import is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.rebinding import end, start
@@ -67,6 +67,7 @@ from typethon.validate.function_rules import values_returned
 
 TEXT_METHODS = set(dir(str)) - set(dir(bytes)) - set(dir(list))
 SHARED_METHODS = set(dir(str)) - set(dir(list)) - set(dir(dict))
+ONLY_OF_TEXTS = SHARED_METHODS - {"replace", "split", "join", "format", "encode"}
 FILE_METHODS = {"read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"}
 LISTED = {"split", "rsplit", "splitlines"}
 COUNTED = {"find", "rfind", "index", "rindex", "count"}
@@ -81,7 +82,7 @@ COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 SCALARS = (STR, INT, FLOAT, BYTES)
 RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "repr": STR, "chr": STR, "float": FLOAT}
 RESULTS |= {"input": STR, "bool": BOOL, "isinstance": BOOL, "hex": STR, "oct": STR, "bin": STR, "bytes": BYTES}
-TEXT_RESULTS = {"strftime", "isoformat", "hexdigest"}
+TEXT_RESULTS = {"strftime", "isoformat", "hexdigest", "read_text", "as_posix"}
 FILES: dict[Type, Type] = {ClassT("TextIO"): STR, ClassT("BinaryIO"): BYTES}
 ITEMS: dict[Type, Type] = {STR: STR, BYTES: INT, JSONV: JSONV, **FILES}
 TABLE = DictT(STR, JSONV)
@@ -536,7 +537,7 @@ class Evidence:
         read = [p for n, p in around if isinstance(p, ast.Attribute) and p.attr == "append"]
         added = [call.args[0] for p in read if isinstance(call := self.parents.get(p), ast.Call) and call.args]
         if added:
-            item = only([self.type_of(value) for value in added])
+            item = one_of([self.type_of(value) for value in added])
             return None if item is None else ListT(item)
         stores = [(p, self.parents.get(p)) for n, p in around if isinstance(p, ast.Subscript) and p.value is n]
         kept = [(p.slice, s.value) for p, s in stores if isinstance(s, ast.Assign) and p in s.targets]
@@ -676,7 +677,9 @@ class Evidence:
         table = TABLE if held == JSONV and f.attr in BY_KEY else held
         if isinstance(table, DictT):
             return table.value if f.attr in BY_KEY and e.args else table if f.attr == "copy" else None
-        return self.text_result(held, f.attr) if held is not None and held in (STR, BYTES) else None
+        unknown = held is None and self.texts_only and f.attr in ONLY_OF_TEXTS and f.attr not in self.methods
+        text = STR if unknown else held
+        return self.text_result(text, f.attr) if text is not None and text in (STR, BYTES) else None
 
     def text_result(self, held: Type, name: str) -> Type | None:
         if name in ("encode", "decode", "hex"):
@@ -709,6 +712,8 @@ class Evidence:
         return RESULTS.get(name) or self.builtin_result(name, e) or self.checked(e)
 
     def builtin_result(self, name: str, e: ast.Call) -> Type | None:
+        if name == STREAM_CALL:
+            return ClassT("BinaryIO" if reads_bytes(e) else "TextIO")
         if name == "open":
             given = [*e.args[1:2], *(kw.value for kw in e.keywords if kw.arg == "mode")]
             mode = string_literal(given[0]) if given else "r"

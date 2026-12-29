@@ -1,0 +1,43 @@
+error[missing-annotation]: function `report` needs a return annotation
+ --> items_of_a_filled_list.py:4:1
+  |
+4 | def report(source, text):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `source` needs a type annotation
+ --> items_of_a_filled_list.py:4:12
+  |
+4 | def report(source, text):
+  |            ^^^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> items_of_a_filled_list.py:4:20
+  |
+4 | def report(source, text):
+  |                    ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `run` needs a return annotation
+ --> items_of_a_filled_list.py:8:1
+  |
+8 | def run(texts, stdin_text=None):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `texts` needs a type annotation
+ --> items_of_a_filled_list.py:8:9
+  |
+8 | def run(texts, stdin_text=None):
+  |         ^^^^^
+  = help: write the type its calls pass: `: dict[str, str]` (safe fix)
+
+error[missing-annotation]: parameter `stdin_text` needs a type annotation
+ --> items_of_a_filled_list.py:8:16
+  |
+8 | def run(texts, stdin_text=None):
+  |                ^^^^^^^^^^
+  = help: write the type its body reads it as: `: str | None` (unsafe fix)
+
+6 errors
