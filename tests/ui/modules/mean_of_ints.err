@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `median` of ints gives an int in CPython where the answer is whole, and here it always gives a float
+ --> mean_of_ints.py:5:21
+  |
+5 |     middle = median(sizes.values())
+  |                     ^^^^^^^^^^^^^^
+  = help: give it floats: `[float(x) for x in sizes.values()]` (unsafe fix)
+
+error[invalid-argument-type]: `mean` of ints gives an int in CPython where the answer is whole, and here it always gives a float
+  --> mean_of_ints.py:13:19
+   |
+13 |     print(f"{mean(counted):.2f}")
+   |                   ^^^^^^^
+   = help: give it floats: `[float(x) for x in counted]` (unsafe fix)
+
+2 errors

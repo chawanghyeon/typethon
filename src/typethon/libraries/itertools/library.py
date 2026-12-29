@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.libraries.itertools.iterators import MODULE, TEE_ONLY, Iterators
-from typethon.middle.library import Forms, Library, defined_in
+from typethon.middle.library import Forms, Library, defined_in, internal_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, called_on, has_keyword
 from typethon.syntax.expressions import int_literal
@@ -83,9 +83,14 @@ class ItertoolsForms(Forms):
         return None
 
 
+GATHERS = (
+    *("combinations", "combinations_with_replacement", "permutations"),
+    *("product", "product_three", "product_twice", "product_thrice"),
+)
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
+    gathers=tuple(internal_name(MODULE, name) for name in GATHERS),
     since={"batched": (3, 12)},
     pure=tuple(f"{MODULE}.{name}" for name in ("accumulate", "chain", "product", "repeat")),
     only_as={"tee": TEE_ONLY},

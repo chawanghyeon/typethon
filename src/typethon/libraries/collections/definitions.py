@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Final, Generic, Self, TypeVar
 
 from typethon import borrow, inout, own
@@ -145,7 +145,7 @@ class deque(Generic[T]):
         return f"deque({self.ttw__items}, maxlen={limit})"
 
 
-def deque__of(items: list[T], maxlen: int | None = None) -> deque[T]:
+def deque__of(items: Collection[T], maxlen: int | None = None) -> deque[T]:
     held: deque[T] = deque(maxlen=maxlen)
     held.extend(items)
     return held

@@ -20,7 +20,8 @@ from typethon.validate.class_shape import constant, declared_alias, is_type_form
 from typethon.validate.markers import protocol_parameters, protocol_tests, taking_protocols
 from typethon.validate.module import Module, forget_names
 
-ABSTRACT = ("Sequence", "Iterable")
+ABSTRACT = ("Sequence", "Iterable", "Collection")
+BY_INDEX = ("Sequence", "Collection")
 
 
 def declares_type(node: ast.stmt, module: Module) -> bool:

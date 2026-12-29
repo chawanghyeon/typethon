@@ -3,13 +3,24 @@ from dataclasses import dataclass
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Note, error_at, help_only, inside_library, span_of
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Fix,
+    Note,
+    error_at,
+    help_only,
+    inside_library,
+    replaced,
+    span_of,
+)
 from typethon.lowering.iterables import require_unread
 from typethon.lowering.lower import lower_function
 from typethon.middle.callables import callable_of, future_of_call, value_result
 from typethon.middle.library import MAPPING, MAYBE, SAME_CLASS, sibling_name
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import (
+    BOOL,
     BYTES,
     INFERRED,
     INT,
@@ -23,6 +34,7 @@ from typethon.middle.types import (
     DynT,
     FnT,
     FrozenSetT,
+    IterT,
     ListT,
     Mode,
     OptT,
@@ -47,6 +59,7 @@ from typethon.syntax.calls import called_name, calls_builtin, is_method
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import dotted_name, is_none, named
+from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
 from typethon.typeck.arguments import arity, bind_call, called_result, names_of, passed_mode
@@ -55,7 +68,7 @@ from typethon.typeck.dispatch import callback_fix, stand_in
 from typethon.typeck.distinct import kept_apart, require_fit
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
-from typethon.typeck.iteration import dict_view, listed_argument, walked
+from typethon.typeck.iteration import dict_view, listed_argument, listed_over, walked
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import of_library, seen_as, template_of
 from typethon.typeck.method_values import function_from, plan_of
@@ -66,7 +79,7 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing, require_settled, visible
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.builtin_names import BUILTINS
-from typethon.validate.type_names import ABSTRACT
+from typethon.validate.type_names import ABSTRACT, BY_INDEX
 
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
 SIGNATURE = "a `Callable` lists its parameter types and its return type"
@@ -246,6 +259,41 @@ def spread_item(t: Type, p: Param) -> Type | None:
     return next(iter(t.elems), None) if type(t) is TupleT else item_type(t)
 
 
+def collected(cx: FnCtxt, generic: Func, a: ast.expr) -> ast.expr:
+    name = cx.errors.shown.get(generic.name, generic.node.name)
+    if isinstance(a, ast.GeneratorExp) and not cx.libraries.gathers(generic.name):
+        return a
+    a = listed_argument(cx, a, name)
+    if isinstance(a, ast.List | ast.ListComp):
+        return a
+    held = held_by_library(cx, a)
+    if held is not a and isinstance(variable_place(cx, held), ListT):
+        return held
+    cx.pinned.add(a)
+    t = cx.enter.expr(cx, a, None, Mode.READ)
+    kept = isinstance(t, ListT) or (isinstance(t, IterT) and not cx.libraries.gathers(generic.name))
+    return a if kept else listed_over(cx, a, t, name)
+
+
+def floats_given(given: ast.expr) -> Fix:
+    each = given.elt if isinstance(given, ast.ListComp | ast.GeneratorExp) else given
+    text = f"[float(x) for x in {source_text(given)}]" if each is given else f"float({source_text(each)})"
+    return Fix(f"give it floats: `{text}`", Applicability.UNSAFE, (replaced(each, text),))
+
+
+def as_floats(cx: FnCtxt, generic: Func, a: ast.expr, given: ast.expr) -> ast.expr:
+    cx.pinned.add(a)
+    got = cx.enter.expr(cx, a, None, Mode.READ)
+    if not isinstance(got, ListT) or got.elem not in (INT, BOOL):
+        return a
+    told = cx.libraries.whole_of(generic.name)
+    if told is not None:
+        raise error_at(given, Code.INVALID_ARGUMENT_TYPE, told, floats_given(given))
+    each = listed_over(cx, a, got, generic.node.name)
+    each.elt = called("float", [each.elt], a)
+    return each
+
+
 def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     pattern = generic.patterns.get(p.name)
     if pattern is not None and waits(cx, a, pattern):
@@ -253,6 +301,10 @@ def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     if of_library(generic) and walked(cx, a, variable_place(cx, a)) is not None:
         return listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     kind = abstract_name(pattern)
+    if kind == "Collection":
+        given, a = a, collected(cx, generic, a)
+        assert isinstance(pattern, ast.Subscript)
+        return as_floats(cx, generic, a, given) if named(subscripts(pattern)[0], ("float",)) else a
     if kind != "Iterable" and (kind != "Sequence" or generic.name not in cx.errors.shown):
         return a
     if kind == "Iterable" and (of_library(generic) or calls_builtin(a, "range") or dict_view(cx, a) is not None):
@@ -455,7 +507,7 @@ def unify_generic(cx: FnCtxt, ann: ast.Subscript, got: Type, bound: dict[str, Ty
         unify_optional(cx, optional_part(ann, [ann.slice, ast.Constant(None)]), got, bound, at)
     elif name in CONTAINERS and type(got) is CONTAINERS[name]:
         unify(cx, parts[0], components(got)[0], bound, at)
-    elif name == "Sequence" and isinstance(got, ListT):
+    elif name in BY_INDEX and isinstance(got, ListT):
         unify(cx, parts[0], got.elem, bound, at)
     elif name == "Iterable" and (item := scanned(got)) is not None:
         unify(cx, parts[0], item, bound, at)

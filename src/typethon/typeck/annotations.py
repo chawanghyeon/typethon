@@ -81,6 +81,7 @@ from typethon.validate.builtin_names import undefined
 from typethon.validate.class_shape import final_type, is_field
 from typethon.validate.constant_shape import is_frozen_call, validate_constant_shape
 from typethon.validate.imports import NO_RETURN, UNTYPED, misplaced_no_return, untyped_error
+from typethon.validate.type_names import BY_INDEX
 
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
@@ -537,7 +538,7 @@ def abstract_type(cx: FnCtxt, func: Func, arg: ast.arg, ann: ast.Subscript, kind
     if arg.arg not in func.patterns:
         generic_Sequence(cx, ann)
     elem = resolve(cx, ann.slice)
-    return cx.given.get(arg.arg) or (VarTupleT(elem) if kind == "Sequence" else ListT(elem))
+    return cx.given.get(arg.arg) or (VarTupleT(elem) if kind in BY_INDEX else ListT(elem))
 
 
 def generic_Callable(cx: FnCtxt, node: ast.Subscript) -> Type:
@@ -608,6 +609,7 @@ GENERICS: dict[str, Callable[..., Type]] = {
     "Coroutine": generic_Awaitable,
     "Literal": generic_Literal,
     "Sequence": generic_Sequence,
+    "Collection": generic_Sequence,
     "Iterable": generic_Sequence,
     "Mapping": generic_Sequence,
 }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator
 from typing import TypeVar
 
 from typethon import inout, own
@@ -88,7 +88,7 @@ def nlargest_key(n: int, iterable: Iterable[T], key: Callable[[T], K]) -> list[T
     return sorted(iterable, key=key, reverse=True)[: max(n, 0)]
 
 
-def merge(first: Sequence[T], second: Sequence[T], /) -> Iterator[T]:
+def merge(first: Collection[T], second: Collection[T], /) -> Iterator[T]:
     i = 0
     j = 0
     while i < len(first) and j < len(second):

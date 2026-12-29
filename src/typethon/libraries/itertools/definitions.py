@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator
 from typing import TypeVar
 
 T = TypeVar("T")
@@ -36,37 +36,37 @@ def chain_four(first: Iterable[T], second: Iterable[T], third: Iterable[T], four
         yield x
 
 
-def chain__from_iterable(iterables: Sequence[list[T]], /) -> Iterator[T]:
+def chain__from_iterable(iterables: Collection[list[T]], /) -> Iterator[T]:
     for items in iterables:
         for x in items:
             yield x
 
 
-def pairwise(xs: Sequence[T], /) -> Iterator[tuple[T, T]]:
+def pairwise(xs: Collection[T], /) -> Iterator[tuple[T, T]]:
     for i in range(1, len(xs)):
         yield xs[i - 1], xs[i]
 
 
-def product(first: Sequence[T], second: Sequence[U], /) -> Iterator[tuple[T, U]]:
+def product(first: Collection[T], second: Collection[U], /) -> Iterator[tuple[T, U]]:
     for x in first:
         for y in second:
             yield x, y
 
 
-def product_three(first: Sequence[T], second: Sequence[U], third: Sequence[V], /) -> Iterator[tuple[T, U, V]]:
+def product_three(first: Collection[T], second: Collection[U], third: Collection[V], /) -> Iterator[tuple[T, U, V]]:
     for x in first:
         for y in second:
             for z in third:
                 yield x, y, z
 
 
-def product_twice(xs: Sequence[T], /) -> Iterator[tuple[T, T]]:
+def product_twice(xs: Collection[T], /) -> Iterator[tuple[T, T]]:
     for x in xs:
         for y in xs:
             yield x, y
 
 
-def product_thrice(xs: Sequence[T], /) -> Iterator[tuple[T, T, T]]:
+def product_thrice(xs: Collection[T], /) -> Iterator[tuple[T, T, T]]:
     for x in xs:
         for y in xs:
             for z in xs:
@@ -79,7 +79,7 @@ def islice_stop(stop: int | None) -> int | None:
     return stop
 
 
-def islice(xs: Sequence[T], stop: int | None, /) -> Iterator[T]:
+def islice(xs: Collection[T], stop: int | None, /) -> Iterator[T]:
     islice_stop(stop)
     end = len(xs) if stop is None else min(stop, len(xs))
     for i in range(end):
@@ -111,7 +111,7 @@ def islice_steps(start: int | None, stop: int | None, step: int | None) -> tuple
     return 0 if first is None else first, 1 if by is None else by
 
 
-def islice_range(xs: Sequence[T], start: int | None, stop: int | None, step: int | None = None, /) -> Iterator[T]:
+def islice_range(xs: Collection[T], start: int | None, stop: int | None, step: int | None = None, /) -> Iterator[T]:
     first, by = islice_steps(start, stop, step)
     last = len(xs) if stop is None else min(stop, len(xs))
     for i in range(first, last, by):
@@ -138,7 +138,7 @@ def count(start: int = 0, step: int = 1) -> Iterator[int]:
         n += step
 
 
-def cycle(xs: Sequence[T], /) -> Iterator[T]:
+def cycle(xs: Collection[T], /) -> Iterator[T]:
     if len(xs) == 0:
         return
     while True:
@@ -155,7 +155,7 @@ def repeat(object: T, times: int | None = None) -> Iterator[T]:
             yield object
 
 
-def accumulate(iterable: Sequence[T], func: Callable[[T, T], T]) -> Iterator[T]:
+def accumulate(iterable: Collection[T], func: Callable[[T, T], T]) -> Iterator[T]:
     total: list[T] = []
     for i in range(len(iterable)):
         if i == 0:
@@ -165,21 +165,21 @@ def accumulate(iterable: Sequence[T], func: Callable[[T, T], T]) -> Iterator[T]:
         yield total[0]
 
 
-def accumulate_sum(iterable: Sequence[int]) -> Iterator[int]:
+def accumulate_sum(iterable: Collection[int]) -> Iterator[int]:
     total = 0
     for x in iterable:
         total += x
         yield total
 
 
-def takewhile(predicate: Callable[[T], bool], xs: Sequence[T], /) -> Iterator[T]:
+def takewhile(predicate: Callable[[T], bool], xs: Collection[T], /) -> Iterator[T]:
     for x in xs:
         if not predicate(x):
             break
         yield x
 
 
-def dropwhile(predicate: Callable[[T], bool], xs: Sequence[T], /) -> Iterator[T]:
+def dropwhile(predicate: Callable[[T], bool], xs: Collection[T], /) -> Iterator[T]:
     dropping = True
     for x in xs:
         if dropping and not predicate(x):
@@ -188,14 +188,14 @@ def dropwhile(predicate: Callable[[T], bool], xs: Sequence[T], /) -> Iterator[T]
             yield x
 
 
-def zip_longest(first: Sequence[T], second: Sequence[T], /, fillvalue: T) -> Iterator[tuple[T, T]]:
+def zip_longest(first: Collection[T], second: Collection[T], /, fillvalue: T) -> Iterator[tuple[T, T]]:
     for i in range(max(len(first), len(second))):
         x = first[i] if i < len(first) else fillvalue
         y = second[i] if i < len(second) else fillvalue
         yield x, y
 
 
-def zip_longest_none(first: Sequence[T], second: Sequence[U], /) -> Iterator[tuple[T | None, U | None]]:
+def zip_longest_none(first: Collection[T], second: Collection[U], /) -> Iterator[tuple[T | None, U | None]]:
     for i in range(max(len(first), len(second))):
         x = first[i] if i < len(first) else None
         y = second[i] if i < len(second) else None
@@ -203,7 +203,7 @@ def zip_longest_none(first: Sequence[T], second: Sequence[U], /) -> Iterator[tup
 
 
 def zip_longest_three(
-    first: Sequence[T], second: Sequence[T], third: Sequence[T], /, fillvalue: T
+    first: Collection[T], second: Collection[T], third: Collection[T], /, fillvalue: T
 ) -> Iterator[tuple[T, T, T]]:
     longest = max(len(first), len(second))
     for i in range(max(longest, len(third))):
@@ -214,7 +214,7 @@ def zip_longest_three(
 
 
 def zip_longest_three_none(
-    first: Sequence[T], second: Sequence[U], third: Sequence[V], /
+    first: Collection[T], second: Collection[U], third: Collection[V], /
 ) -> Iterator[tuple[T | None, U | None, V | None]]:
     longest = max(len(first), len(second))
     for i in range(max(longest, len(third))):
@@ -224,24 +224,24 @@ def zip_longest_three_none(
         yield x, y, z
 
 
-def starmap(function: Callable[[T, U], V], pairs: Sequence[tuple[T, U]], /) -> Iterator[V]:
+def starmap(function: Callable[[T, U], V], pairs: Collection[tuple[T, U]], /) -> Iterator[V]:
     for left, right in pairs:
         yield function(left, right)
 
 
-def filterfalse(predicate: Callable[[T], bool], xs: Sequence[T], /) -> Iterator[T]:
+def filterfalse(predicate: Callable[[T], bool], xs: Collection[T], /) -> Iterator[T]:
     for x in xs:
         if not predicate(x):
             yield x
 
 
-def compress(data: Sequence[T], selectors: Sequence[bool]) -> Iterator[T]:
+def compress(data: Collection[T], selectors: Collection[bool]) -> Iterator[T]:
     for i in range(min(len(data), len(selectors))):
         if selectors[i]:
             yield data[i]
 
 
-def groupby(iterable: Sequence[T], key: Callable[[T], K]) -> Iterator[tuple[K, list[T]]]:
+def groupby(iterable: Collection[T], key: Callable[[T], K]) -> Iterator[tuple[K, list[T]]]:
     keys = [key(iterable[i]) for i in range(min(1, len(iterable)))]
     start = 0
     while start < len(iterable):
@@ -256,7 +256,7 @@ def groupby(iterable: Sequence[T], key: Callable[[T], K]) -> Iterator[tuple[K, l
         start = end
 
 
-def groupby_values(iterable: Sequence[T]) -> Iterator[tuple[T, list[T]]]:
+def groupby_values(iterable: Collection[T]) -> Iterator[tuple[T, list[T]]]:
     start = 0
     while start < len(iterable):
         end = start + 1
@@ -282,7 +282,7 @@ def batch_size(n: int) -> int:
     return n
 
 
-def combinations(iterable: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
+def combinations(iterable: Collection[T], r: int) -> Iterator[tuple[T, ...]]:
     n = len(iterable)
     taken(r)
     if r > n:
@@ -301,7 +301,7 @@ def combinations(iterable: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
         yield tuple([iterable[k] for k in indices])
 
 
-def combinations_with_replacement(iterable: Sequence[T], r: int) -> Iterator[tuple[T, ...]]:
+def combinations_with_replacement(iterable: Collection[T], r: int) -> Iterator[tuple[T, ...]]:
     n = len(iterable)
     taken(r)
     if n == 0 and r > 0:
@@ -320,7 +320,7 @@ def combinations_with_replacement(iterable: Sequence[T], r: int) -> Iterator[tup
         yield tuple([iterable[k] for k in indices])
 
 
-def permutations(iterable: Sequence[T], r: int | None = None) -> Iterator[tuple[T, ...]]:
+def permutations(iterable: Collection[T], r: int | None = None) -> Iterator[tuple[T, ...]]:
     n = len(iterable)
     size = taken(n if r is None else r)
     if size > n:
@@ -344,7 +344,7 @@ def permutations(iterable: Sequence[T], r: int | None = None) -> Iterator[tuple[
             return
 
 
-def batched(iterable: Sequence[T], n: int) -> Iterator[tuple[T, ...]]:
+def batched(iterable: Collection[T], n: int) -> Iterator[tuple[T, ...]]:
     batch_size(n)
     for start in range(0, len(iterable), n):
         yield tuple([iterable[k] for k in range(start, min(start + n, len(iterable)))])

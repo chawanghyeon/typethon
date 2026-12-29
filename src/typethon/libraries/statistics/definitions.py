@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection
 from typing import Final, TypeVar
 
 T = TypeVar("T")
@@ -13,17 +13,17 @@ class StatisticsError(ValueError):
     pass
 
 
-def exact_sum(data: Sequence[float]) -> float:
+def exact_sum(data: Collection[float]) -> float:
     return math.fsum(data)
 
 
-def fmean(data: Sequence[float]) -> float:
+def fmean(data: Collection[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("fmean requires at least one data point")
     return exact_sum(data) / len(data)
 
 
-def mean(data: Sequence[float]) -> float:
+def mean(data: Collection[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("mean requires at least one data point")
     total = exact_sum(data)
@@ -32,7 +32,7 @@ def mean(data: Sequence[float]) -> float:
     return math.ldexp(exact_sum([math.ldexp(x, -SPARE_BITS) for x in data]) / len(data), SPARE_BITS)
 
 
-def median(data: Sequence[float]) -> float:
+def median(data: Collection[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("no median for empty data")
     ordered = sorted(data)
@@ -42,7 +42,7 @@ def median(data: Sequence[float]) -> float:
     return (ordered[n // 2 - 1] + ordered[n // 2]) / 2
 
 
-def median_low(data: Sequence[float]) -> float:
+def median_low(data: Collection[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("no median for empty data")
     ordered = sorted(data)
@@ -50,13 +50,13 @@ def median_low(data: Sequence[float]) -> float:
     return ordered[n // 2] if n % 2 == 1 else ordered[n // 2 - 1]
 
 
-def median_high(data: Sequence[float]) -> float:
+def median_high(data: Collection[float]) -> float:
     if len(data) == 0:
         raise StatisticsError("no median for empty data")
     return sorted(data)[len(data) // 2]
 
 
-def mode(data: Sequence[T]) -> T:
+def mode(data: Collection[T]) -> T:
     if len(data) == 0:
         raise StatisticsError("no mode for empty data")
     counts: dict[T, int] = {}
@@ -71,7 +71,7 @@ def mode(data: Sequence[T]) -> T:
     raise StatisticsError("no mode for empty data")
 
 
-def multimode(data: Sequence[T]) -> list[T]:
+def multimode(data: Collection[T]) -> list[T]:
     counts: dict[T, int] = {}
     for x in data:
         counts[x] = counts.get(x, 0) + 1
@@ -85,7 +85,7 @@ def multimode(data: Sequence[T]) -> list[T]:
     return found
 
 
-def quantiles(data: Sequence[float], *, n: int = 4, method: str = "exclusive") -> list[float]:
+def quantiles(data: Collection[float], *, n: int = 4, method: str = "exclusive") -> list[float]:
     if n < 1:
         raise StatisticsError("n must be at least 1")
     ordered = sorted(data)
@@ -110,7 +110,7 @@ def quantiles(data: Sequence[float], *, n: int = 4, method: str = "exclusive") -
     raise ValueError(f"Unknown method: {method!r}")
 
 
-def exponent_of(data: Sequence[float]) -> int:
+def exponent_of(data: Collection[float]) -> int:
     largest = 0.0
     for x in data:
         largest = max(largest, abs(x)) if math.isfinite(x) else largest
@@ -118,7 +118,7 @@ def exponent_of(data: Sequence[float]) -> int:
     return exponent
 
 
-def mean_square(data: Sequence[float], exponent: int, count: int) -> float:
+def mean_square(data: Collection[float], exponent: int, count: int) -> float:
     unbounded = exact_sum([x for x in data if not math.isfinite(x)])
     if unbounded != 0.0:
         return unbounded
@@ -128,7 +128,7 @@ def mean_square(data: Sequence[float], exponent: int, count: int) -> float:
     return exact_sum([(x - center) ** 2 for x in scaled]) / count
 
 
-def root_mean_square(data: Sequence[float], count: int) -> float:
+def root_mean_square(data: Collection[float], count: int) -> float:
     exponent = exponent_of(data)
     square = mean_square(data, exponent, count)
     if math.isfinite(square):
@@ -138,27 +138,27 @@ def root_mean_square(data: Sequence[float], count: int) -> float:
     raise AttributeError("'float' object has no attribute 'numerator'")
 
 
-def pvariance(data: Sequence[float]) -> float:
+def pvariance(data: Collection[float]) -> float:
     if len(data) < 1:
         raise StatisticsError("pvariance requires at least one data point")
     exponent = exponent_of(data)
     return math.ldexp(mean_square(data, exponent, len(data)), 2 * exponent)
 
 
-def variance(data: Sequence[float]) -> float:
+def variance(data: Collection[float]) -> float:
     if len(data) < 2:
         raise StatisticsError("variance requires at least two data points")
     exponent = exponent_of(data)
     return math.ldexp(mean_square(data, exponent, len(data) - 1), 2 * exponent)
 
 
-def pstdev(data: Sequence[float]) -> float:
+def pstdev(data: Collection[float]) -> float:
     if len(data) < 1:
         raise StatisticsError("pstdev requires at least one data point")
     return root_mean_square(data, len(data))
 
 
-def stdev(data: Sequence[float]) -> float:
+def stdev(data: Collection[float]) -> float:
     if len(data) < 2:
         raise StatisticsError("stdev requires at least two data points")
     return root_mean_square(data, len(data) - 1)

@@ -507,7 +507,13 @@ def imported(node: ast.stmt) -> str | None:
 
 
 def is_allowed_import(node: ast.stmt, libraries: Libraries) -> bool:
-    return isinstance(node, ast.ImportFrom) and all(provided_plainly(i, libraries) for i in imported_by(node))
+    if not isinstance(node, ast.ImportFrom):
+        return False
+    return all(provided_plainly(i, libraries) for i in imported_by(node)) or from_library(node)
+
+
+def from_library(node: ast.ImportFrom) -> bool:
+    return inside_library(node) and node.module == "collections.abc"
 
 
 REFUSED_BUILTINS = {

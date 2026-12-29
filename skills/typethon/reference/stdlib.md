@@ -30,7 +30,7 @@ the limits that change how a program is written.
 | `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names, and `cm.new_child()` and `cm.parents` take `cm`: write `scope = scope.parents`; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
 | `fractions` | `Fraction` combines and compares with `int` and `float`; `sum(xs, Fraction(0))` needs its start; the exponent of `**` is an `int` or a `float`; its two numbers are 64-bit `int`s; an extension module takes and returns Python's own `Fraction` |
-| `statistics` | takes a `list[float]`, not a `list[int]`; `mode` and `multimode` take any items |
+| `statistics` | takes any iterable of numbers; `mean`, `median` and `variance` of `int`s are refused, as CPython gives an `int` where the answer is whole: write `[float(x) for x in xs]` |
 | `operator` | `itemgetter` and `attrgetter` only in a call, as `key=itemgetter(1)` |
 
 ```python

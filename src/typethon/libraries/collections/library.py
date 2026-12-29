@@ -134,6 +134,7 @@ def with_default(name: str) -> dict[str, tuple[Variant, ...]]:
 
 LIBRARY = Library(
     MODULE,
+    gathers=(internal_name(MODULE, "deque__of"),),
     sources=defined_in(MODULE),
     overloads={
         "deque": (("deque__of", gives_items),),

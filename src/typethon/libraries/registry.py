@@ -74,13 +74,23 @@ from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.libraries.warnings.library import LIBRARY as WARNINGS
 from typethon.libraries.xml.library import ELEMENT_TREE, SAXUTILS
 from typethon.libraries.zipfile.library import LIBRARY as ZIPFILE
-from typethon.middle.library import Libraries, Library, defined_in
+from typethon.middle.library import Libraries, Library, defined_in, internal_name, written_names
 
 
 def source_only(*modules: str) -> tuple[Library, ...]:
     return tuple(Library(module, sources=defined_in(module)) for module in modules)
 
 
+WHOLE = "`{name}` of ints gives an int in CPython where the answer is whole, and here it always gives a float"
+STATISTICS = Library(
+    "statistics",
+    sources=defined_in("statistics"),
+    gathers=tuple(internal_name("statistics", name) for name in written_names("statistics")),
+    whole={
+        internal_name("statistics", name): WHOLE.format(name=name)
+        for name in ("mean", "median", "median_low", "median_high", "pvariance", "variance")
+    },
+)
 LIBRARIES = Libraries(
     (
         JSON,
@@ -116,7 +126,7 @@ LIBRARIES = Libraries(
         BISECT,
         HEAPQ,
         OPERATOR,
-        *source_only("statistics"),
+        STATISTICS,
         FRACTIONS,
         COLLECTIONS,
         COLLECTIONS_ABC,

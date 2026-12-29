@@ -506,6 +506,8 @@ class Library:
     lower: Callable[[Lowering], FunctionRewrite] | None = None
     variants: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
     otherwise: Mapping[str, Otherwise] = field(default_factory=dict)
+    whole: Mapping[str, str] = field(default_factory=dict)
+    gathers: tuple[str, ...] = ()
     made_by: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)
     copied: tuple[str, ...] = ()
     support: Callable[[Emitted], Support] | None = None
@@ -895,6 +897,12 @@ class Libraries:
         first = next((made for made in self.copied if template.startswith(f"{made}_")), template)
         found = self.variants.get(f"{first}.{method}" if owner else name, ())
         return [(f"{owner}.{v.name.rpartition('.')[2]}" if owner else v.name, v) for v in found]
+
+    def whole_of(self, name: str) -> str | None:
+        return next((library.whole[name] for library in self.known if name in library.whole), None)
+
+    def gathers(self, name: str) -> bool:
+        return any(name in library.gathers for library in self.known)
 
     def otherwise_of(self, name: str) -> Otherwise | None:
         return next((library.otherwise[name] for library in self.known if name in library.otherwise), None)
