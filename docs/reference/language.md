@@ -528,7 +528,8 @@ if __name__ == "__main__":
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin. `for i, (k, v) in enumerate(d.items())` is one loop, and
   `for p in d.items()` reads `p[0]` and `p[1]` in place. `zip(*rows)` turns rows of values that never change into columns, and
-  `a, b = zip(*pairs)` gives each column its type. `enumerate` and `zip` of a generator expression are read by a `for` loop, and
+  `a, b = zip(*pairs)` gives each column its type; a row may be a `str`.
+  `enumerate` and `zip` of a generator expression are read by a `for` loop, and
   by a comprehension, `list` or `dict` where it has one loop without a test, as `dict(zip(names, (len(n) for n in names)))`.
 - A generator annotated `Generator[T, None, R]` ends with `return value`. `x = yield from g()`, `return (yield from g())` and
   `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give

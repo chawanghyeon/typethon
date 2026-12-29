@@ -3,7 +3,7 @@ import string
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.types import ListT, Mode, TupleT, Type, immutable, of_any_length, show
+from typethon.middle.types import STR, ListT, Mode, TupleT, Type, immutable, of_any_length, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import calls_builtin, starred
 from typethon.syntax.expressions import bool_literal
@@ -17,6 +17,11 @@ COLUMNS = string.Template("""def ttw__columns(ttw__rows) -> list[tuple[$item, ..
     width = min((len(row) for row in ttw__rows), default=0)
     return [tuple([row[i] for row in ttw__rows]) for i in range(width)]
 """)
+LETTERS = """def ttw__columns(ttw__rows) -> list[tuple[str, ...]]:
+    letters = [[letter for letter in row] for row in ttw__rows]
+    width = min((len(row) for row in letters), default=0)
+    return [tuple([row[i] for row in letters]) for i in range(width)]
+"""
 FIXED = string.Template("""def ttw__columns(ttw__rows) -> list[tuple[$item, ...]]:
     return [$parts] if ttw__rows else []
 """)
@@ -36,6 +41,10 @@ def is_strict(e: ast.Call) -> bool | None:
     return given[0] if given else False
 
 
+def item_of(row: Type) -> Type:
+    return row.elem if isinstance(row, ListT) else STR
+
+
 def rows_given(cx: FnCtxt, e: ast.Call) -> tuple[ast.expr, Type]:
     first, strict = e.args[0], is_strict(e)
     if len(e.args) != 1 or strict is None or not isinstance(first, ast.Starred):
@@ -46,11 +55,11 @@ def rows_given(cx: FnCtxt, e: ast.Call) -> tuple[ast.expr, Type]:
         )
     rows = listed_argument(cx, first.value, "zip")
     t = cx.enter.expr(cx, rows, None, Mode.READ)
-    if not isinstance(t, ListT) or not (isinstance(t.elem, TupleT) or of_any_length(t.elem)):
+    if not isinstance(t, ListT) or not (isinstance(t.elem, TupleT) or t.elem == STR or of_any_length(t.elem)):
         raise error_at(
             first,
             Code.INVALID_ARGUMENT_TYPE,
-            f"`zip(*rows)` turns the rows of a list of lists or tuples into columns, got {show(t)}",
+            f"`zip(*rows)` turns the rows of a list of lists, tuples or texts into columns, got {show(t)}",
         )
     if strict and not isinstance(t.elem, TupleT):
         raise error_at(
@@ -59,7 +68,7 @@ def rows_given(cx: FnCtxt, e: ast.Call) -> tuple[ast.expr, Type]:
             "`zip(*rows, strict=True)` takes rows that are tuples of one length",
             help_only("compare the lengths of the lists first, and leave out `strict=True`"),
         )
-    held = t.elem.elems if isinstance(t.elem, TupleT) else (t.elem.elem,)
+    held = t.elem.elems if isinstance(t.elem, TupleT) else (item_of(t.elem),)
     shared = next((item for item in held if not immutable(item)), None)
     if shared is not None:
         raise error_at(
@@ -88,8 +97,7 @@ def columns(cx: FnCtxt, e: ast.Call) -> Type:
     if isinstance(t.elem, TupleT):
         source = FIXED.substitute(item=show(t.elem.elems[0]), parts=column_parts(t.elem))
     else:
-        assert isinstance(t.elem, ListT)
-        source = COLUMNS.substitute(item=show(t.elem.elem))
+        source = LETTERS if t.elem == STR else COLUMNS.substitute(item=show(item_of(t.elem)))
     name = define(Uses(cx, e), f"$columns({show(t)})", source, [t])
     return rewritten_call(cx, e, called(name, [rows], e))
 
