@@ -1,0 +1,85 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+  --> members_beside_library_bases.py:10:9
+   |
+10 |         self.name = name
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> members_beside_library_bases.py:16:16
+   |
+16 |         return self.name + 1
+   |                ^^^^^^^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(1)`
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> members_beside_library_bases.py:19:9
+   |
+19 |         self.name += "x"
+   |         ^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[missing-annotation]: field `self.side` needs a type annotation
+  --> members_beside_library_bases.py:25:9
+   |
+25 |         self.side = side
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: float` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> members_beside_library_bases.py:42:9
+   |
+42 |         self.items.append(item)
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> members_beside_library_bases.py:45:16
+   |
+45 |         return "a" + 1
+   |                ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(1)`
+
+error[missing-annotation]: field `self.held` needs a type annotation
+  --> members_beside_library_bases.py:50:9
+   |
+50 |         self.held = ["a"]
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: list[str]` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> members_beside_library_bases.py:56:9
+   |
+56 |         self.held[i] = value
+   |         ^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> members_beside_library_bases.py:59:13
+   |
+59 |         del self.held[i]
+   |             ^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-syntax]: `slice` is not supported: a slice is written inside `[...]`, where the compiler checks its bounds
+  --> members_beside_library_bases.py:64:31
+   |
+64 |     def insert(self, i: int | slice, value: str) -> None:
+   |                               ^^^^^
+   = help: write `xs[a:b:c]`
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> members_beside_library_bases.py:65:9
+   |
+65 |         self.held.insert(i, value)
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> members_beside_library_bases.py:68:16
+   |
+68 |         return "a" + 1
+   |                ^^^^^^^
+   = help: `+` joins two texts; write the number as one: `str(1)`
+
+12 errors

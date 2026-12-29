@@ -1,11 +1,13 @@
 import ast
+import collections.abc
 from collections.abc import Callable, Set
 from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import UNKNOWN
+from typethon.syntax.annotation_parts import named_base
 from typethon.syntax.astutil import keep_whole, placed
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.flow import has_yield
 from typethon.syntax.names import is_dunder, names_within, read_names
 from typethon.syntax.new_nodes import called, loaded
@@ -18,6 +20,7 @@ FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 Annotated = ast.arg | FunctionNode | ast.AnnAssign
 Loop = ast.For | ast.AsyncFor
 Around = ast.With | ast.AsyncWith
+PLAIN_BASES = {"ABC", "Generic", "Protocol", *collections.abc.__all__}
 PLAIN = {"staticmethod", "classmethod", "property", "abstractmethod", "override"}
 
 
@@ -36,8 +39,12 @@ def is_special(s: ast.stmt) -> bool:
     return isinstance(s, FunctionNode) and is_dunder(s.name)
 
 
+def extends_library(node: ast.ClassDef, imported: Set[str]) -> bool:
+    return any(named_base(base) not in PLAIN_BASES and read_names(base) & imported for base in node.bases)
+
+
 def can_go(node: ast.ClassDef, s: ast.stmt, imported: Set[str]) -> bool:
-    if any(read_names(base) & imported for base in node.bases):
+    if extends_library(node, imported):
         return False
     if isinstance(s, FunctionNode):
         return not is_special(s)
@@ -73,7 +80,7 @@ def annotation_of(part: Annotated) -> ast.expr:
 
 
 def annotation_spans(node: ast.stmt) -> list[Span]:
-    return [whole_span(annotation_of(part)) for part in annotated_parts(node)]
+    return [whole_span(written) for written in map(annotation_of, annotated_parts(node)) if not is_none(written)]
 
 
 def signature_parts(node: ast.stmt) -> list[ast.AST]:
@@ -87,7 +94,7 @@ def signature_parts(node: ast.stmt) -> list[ast.AST]:
 def held_parts(node: ast.stmt, imported: Set[str]) -> list[Span]:
     if isinstance(node, FunctionNode):
         return [*map(whole_span, node.body), *annotation_spans(node)]
-    if not isinstance(node, ast.ClassDef) or any(read_names(base) & imported for base in node.bases):
+    if not isinstance(node, ast.ClassDef) or extends_library(node, imported):
         return []
     kept = [s for s in node.body if not can_go(node, s, imported)]
     inner = [part for s in kept if is_special(s) for part in held_parts(s, imported)]
@@ -100,7 +107,7 @@ def needed_parts(node: ast.stmt, imported: Set[str]) -> list[ast.AST]:
         return signature_parts(node)
     if not isinstance(node, ast.ClassDef):
         return [node]
-    if any(read_names(base) & imported for base in node.bases):
+    if extends_library(node, imported):
         return [node]
     kept = [s for s in node.body if not can_go(node, s, imported)]
     return [
@@ -164,6 +171,8 @@ class Cutter:
     def mend(self, node: ast.stmt) -> None:
         for part in annotated_parts(node):
             written = annotation_of(part)
+            if is_none(written):
+                continue
             lost = Lost(set(self.unknown_types(written))).visit(written)
             setattr(part, "returns" if isinstance(part, FunctionNode) else "annotation", lost)
 

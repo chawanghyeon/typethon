@@ -1,0 +1,78 @@
+error[missing-annotation]: field `self._sample` needs a type annotation
+ --> signature_with_slice.py:6:9
+  |
+6 |         self._sample = sample
+  |         ^^^^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self._rows` needs a type annotation
+ --> signature_with_slice.py:7:9
+  |
+7 |         self._rows = rows
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[str] | None` (safe fix)
+
+error[readonly-parameter]: this keeps `rows`, which the caller only lends
+ --> signature_with_slice.py:7:22
+  |
+7 |         self._rows = rows
+  |                      ^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[missing-annotation]: field `self._count` needs a type annotation
+ --> signature_with_slice.py:8:9
+  |
+8 |         self._count = 0
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> signature_with_slice.py:11:9
+   |
+11 |         self._count += 1
+   |         ^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-syntax]: `slice` is not supported: a slice is written inside `[...]`, where the compiler checks its bounds
+  --> signature_with_slice.py:13:40
+   |
+13 |     def __getitem__(self, index: int | slice) -> str | list[str]:
+   |                                        ^^^^^
+   = help: write `xs[a:b:c]`
+
+error[optional-value]: this value is list[str] | None
+  --> signature_with_slice.py:14:16
+   |
+14 |         return self._rows[index]
+   |                ^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[missing-annotation]: field `self._sample` needs a type annotation
+  --> signature_with_slice.py:22:9
+   |
+22 |         self._sample = sample
+   |         ^^^^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self._count` needs a type annotation
+  --> signature_with_slice.py:23:9
+   |
+23 |         self._count = 0
+   |         ^^^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> signature_with_slice.py:26:9
+   |
+26 |         self._count += 1
+   |         ^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-syntax]: `slice` is not supported: a slice is written inside `[...]`, where the compiler checks its bounds
+  --> signature_with_slice.py:28:40
+   |
+28 |     def __getitem__(self, index: int | slice) -> str | list[str]:
+   |                                        ^^^^^
+   = help: write `xs[a:b:c]`
+
+11 errors

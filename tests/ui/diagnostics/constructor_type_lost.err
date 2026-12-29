@@ -4,6 +4,20 @@ error[invalid-type-form]: unknown type `Missing`
 5 |     def request(self, method: str, **options: Missing) -> str: ...
   |                                               ^^^^^^^
 
+error[missing-annotation]: field `self.transport` needs a type annotation
+  --> constructor_type_lost.py:11:9
+   |
+11 |         self.transport = transport
+   |         ^^^^^^^^^^^^^^
+   = help: write the type it holds: `: Transport` (safe fix)
+
+error[readonly-parameter]: this keeps `transport`, which the caller only lends
+  --> constructor_type_lost.py:11:26
+   |
+11 |         self.transport = transport
+   |                          ^^^^^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
 error[unsupported-operator]: unsupported operand types int and str
   --> constructor_type_lost.py:18:11
    |
@@ -11,4 +25,4 @@ error[unsupported-operator]: unsupported operand types int and str
    |           ^^^^^^^
    = help: `+` joins two texts; write the number as one: `str(1)`
 
-2 errors
+4 errors
