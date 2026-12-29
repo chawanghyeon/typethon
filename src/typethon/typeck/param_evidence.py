@@ -2,6 +2,7 @@ import ast
 import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
+from typing import TypeGuard
 
 from typethon.diagnostics.errors import CompileError
 from typethon.lowering.builtin_lowering import KEYS
@@ -42,6 +43,7 @@ from typethon.syntax.astutil import whole_function
 from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.expressions import is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
+from typethon.syntax.rebinding import end, start
 from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.statements import assigned_target, assigned_value, caught_classes
 from typethon.syntax.walk import parents_in, walk
@@ -91,10 +93,10 @@ Source = tuple[ast.expr, bool, int | None]
 def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
     if isinstance(value, ast.Constant):
         return NONE if value.value is None else PRIMS.get(type(value.value).__name__)
-    if isinstance(value, ast.UnaryOp):
-        return None if is_not(value) else literal_type(cx, value.operand)
     if isinstance(value, ast.JoinedStr):
         return STR
+    if isinstance(value, ast.UnaryOp):
+        return None if is_not(value) else literal_type(cx, value.operand)
     if isinstance(value, ast.Attribute) and named(value.value, cx.enums):
         return EnumT(value.value.id)
     if not isinstance(value, ast.Tuple) or not value.elts:
@@ -125,6 +127,10 @@ def only(found: list[Type | None]) -> Type | None:
     if JSONV in known:
         return JSONV if all(map(json_native, known)) else None
     return one_of([*known])
+
+
+def gives_again(s: ast.stmt, uses: list[ast.Name]) -> TypeGuard[ast.Assign]:
+    return isinstance(s, ast.Assign) and any(target in uses for target in s.targets)
 
 
 class Evidence:
@@ -185,7 +191,9 @@ class Evidence:
         return self.known[key]
 
     def uses(self, name: str) -> list[ast.Name]:
-        return [n for n in self.nodes if self.cx.bindings.key(n) == name]
+        found = [n for n in self.nodes if self.cx.bindings.key(n) == name]
+        given = next((s for s in self.body.body if name in self.params and gives_again(s, found)), None)
+        return found if given is None else [n for n in found if start(n) < end(given) and n not in given.targets]
 
     def of(self, name: str) -> Type | None:
         return self.once(f"of {name}", lambda: self.read_as(self.uses(name)))

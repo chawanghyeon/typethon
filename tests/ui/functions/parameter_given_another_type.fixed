@@ -1,0 +1,11 @@
+def after(text: str) -> int:
+    text_int = int(text)
+    return text_int + 1
+
+
+def main() -> None:
+    print(after("4"))
+
+
+if __name__ == "__main__":
+    main()

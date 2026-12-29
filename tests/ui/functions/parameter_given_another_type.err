@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> parameter_given_another_type.py:1:11
+  |
+1 | def after(text):
+  |           ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+1 error
