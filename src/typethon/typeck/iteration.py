@@ -4,7 +4,18 @@ from collections.abc import Sequence
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.iterables import items_of, loop_only
-from typethon.middle.program import DictView, FnDef, Func, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
+from typethon.middle.program import (
+    DictView,
+    FnDef,
+    Func,
+    Gather,
+    Intrinsic,
+    LoopKind,
+    Rewrite,
+    Taken,
+    Taking,
+    taken_from,
+)
 from typethon.middle.special import ITEMS
 from typethon.middle.types import (
     INT,
@@ -34,7 +45,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.comprehensions import items_written
-from typethon.syntax.new_nodes import as_list, called, called_method, loaded, part_of, store_name
+from typethon.syntax.new_nodes import as_list, called, called_method, is_present, loaded, part_of, store_name
 from typethon.syntax.walk import copied
 from typethon.typeck.annotations import given_none, union_type
 from typethon.typeck.library_objects import held_by_library, held_items
@@ -233,6 +244,15 @@ def unlooped(cx: FnCtxt, it: ast.expr, t: Type) -> Fix | None:
     return as_table(cx, it, t)
 
 
+def or_other(cx: FnCtxt, e: ast.Call, default: ast.Name, t: OptT) -> Type:
+    found, source = f"$t{cx.fresh()}", cx.bindings.copied(e.args[0])
+    step = called("next", [source, placed(ast.Constant(None), e)], e)
+    first = placed(ast.NamedExpr(store_name(found, e), step), e)
+    made = placed(ast.IfExp(is_present(first, e), loaded(found, e), cx.bindings.copied(default)), e)
+    cx.rewrites[e] = Rewrite(made)
+    return cx.enter.expr(cx, made, t, Mode.OWN)
+
+
 def next_item(cx: FnCtxt, e: ast.Call) -> Type:
     if e.keywords or not 1 <= len(e.args) <= 2:
         raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
@@ -252,6 +272,8 @@ def next_item(cx: FnCtxt, e: ast.Call) -> Type:
     default = e.args[1]
     if given_none(cx, default):
         return or_none(item)
+    if isinstance(default, ast.Name) and cx.enter.expr(cx, default, None, Mode.READ) == OptT(item):
+        return or_other(cx, e, default, OptT(item))
     if cx.enter.expr(cx, default, item, Mode.OWN) != item:
         raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(item)} or None")
     return item

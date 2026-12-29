@@ -520,7 +520,8 @@ if __name__ == "__main__":
   `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give
   `R | None`, as an iterator that has already ended gives None. `send`, `throw` and `x = yield v` are refused, and `del it`
   closes a generator.
-- `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
+- `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, also a
+  variable that may be None, and
   `next(iter(xs))` the first of a value.
 - A generator that is closed before its end raises `GeneratorExit` at the `yield` where it stopped, so its `finally`, `except BaseException` and
   `except GeneratorExit` run, as in CPython. Because that code may read what the generator borrows, an iterator of a generator with a
