@@ -67,7 +67,7 @@ def read_tracebacks(tree: ast.Module, errors: Diagnostics) -> None:
     if not imported:
         return
     tracebacks = Tracebacks(imported, errors)
-    visit_items(tree, tracebacks.visit, errors)
+    visit_items(tree, tracebacks, errors)
     used = read_names(tree)
     drop_imports(tree, lambda i: path_of(i) == TRACEBACK)
     if tracebacks.found:

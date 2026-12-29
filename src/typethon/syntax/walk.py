@@ -5,7 +5,7 @@ from collections.abc import Callable, Container, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, TypeVar, cast
 
-from typethon.diagnostics.errors import Diagnostics
+from typethon.diagnostics.errors import CompileError, Diagnostics
 
 T = TypeVar("T")
 
@@ -26,6 +26,7 @@ NAMED: dict[type[ast.AST], set[str]] = {
     **{kind: {"name", "rest"} for kind in (ast.MatchStar, ast.MatchAs, ast.MatchMapping)},
     **({ast.TypeAlias: set()} if sys.version_info >= (3, 12) else {}),
 }
+SIMPLE = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return, ast.Raise, ast.Assert, ast.Delete)
 PARTS: dict[type[ast.AST], tuple[str, ...]] = {}
 
 
@@ -109,12 +110,23 @@ class Visitor(ast.NodeVisitor):
 
 
 class Transformer(Visitor, ast.NodeTransformer):
+    recorder: Diagnostics | None = None
+
+    def visit_step(self, node: ast.AST) -> object:
+        if self.recorder is None or not isinstance(node, SIMPLE):
+            return self.visit(node)
+        try:
+            return self.visit(node)
+        except CompileError as e:
+            self.recorder.record(e)
+            return node
+
     def generic_visit(self, node: ast.AST) -> ast.AST:
         held = node.__dict__
         for name in parts_of(node.__class__):
             old = held.get(name)
             if old.__class__ is list:
-                old[:] = visited(old, self.visit)
+                old[:] = visited(old, self.visit_step)
             elif isinstance(old, ast.AST):
                 new = self.visit(old)
                 if new is None:
@@ -135,12 +147,13 @@ def visited(nodes: list[ast.AST], visit: Callable[[ast.AST], object]) -> list[ob
     return kept
 
 
-def visit_items(tree: ast.Module, visit: Callable[[ast.AST], object], errors: Diagnostics) -> None:
+def visit_items(tree: ast.Module, visitor: Transformer, errors: Diagnostics) -> None:
+    visitor.recorder = errors
     known, body = len(errors.found), list[object]()
     for stmt in tree.body:
         made: list[object] = [stmt]
         with errors.within():
-            made = visited([stmt], visit)
+            made = visited([stmt], visitor.visit)
         body += made
     tree.body = cast(list[ast.stmt], body)
     errors.settle_after(known, tree)

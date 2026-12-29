@@ -155,7 +155,7 @@ def lower_contextlib(tree: ast.Module, errors: Diagnostics) -> None:
         return
     unfold_imports(tree, MODULE, (*FORMS, *ABSTRACT), errors)
     forms = Forms()
-    visit_items(tree, forms.visit, errors)
+    visit_items(tree, forms, errors)
     check_items(tree, check_reads, errors)
     dropped = dropped_imports(tree, MODULE)
     if forms.kept and dropped is not None:

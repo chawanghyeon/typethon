@@ -4,4 +4,10 @@ error[invalid-arguments]: struct.error: pack_into expected 2 items for packing (
 6 |     struct.pack_into("<HH", header, 0, 1)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1 error
+error[invalid-arguments]: `pack_into` takes a `bytearray`, an offset and the values
+ --> struct_pack_into_items.py:7:5
+  |
+7 |     struct.pack_into("<H", header)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

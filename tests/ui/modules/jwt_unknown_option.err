@@ -1,3 +1,10 @@
+error[invalid-arguments]: `verify_expiry` is not an option of `jwt.decode`, so nothing would read it
+ --> jwt_unknown_option.py:3:12
+  |
+3 | OPTIONS = {"verify_expiry": False}
+  |            ^^^^^^^^^^^^^^^
+  = help: it has verify_signature, verify_exp, verify_iat, verify_nbf, verify_aud, verify_iss, verify_sub, verify_jti, require, strict_aud, enforce_minimum_key_length
+
 error[invalid-arguments]: `strict_audience` is not an option of `jwt.decode`, so nothing would read it
  --> jwt_unknown_option.py:7:90
   |
@@ -5,4 +12,11 @@ error[invalid-arguments]: `strict_audience` is not an option of `jwt.decode`, so
   |                                                                                          ^^^^^^^^^^^^^^^^^
   = help: it has verify_signature, verify_exp, verify_iat, verify_nbf, verify_aud, verify_iss, verify_sub, verify_jti, require, strict_aud, enforce_minimum_key_length
 
-1 error
+error[invalid-arguments]: `require_exp` is not an option of `jwt.decode`, so nothing would read it
+ --> jwt_unknown_option.py:8:50
+  |
+8 |     print(jwt.decode("a.b.c", "key", ["HS256"], {"require_exp": True}))
+  |                                                  ^^^^^^^^^^^^^
+  = help: it has verify_signature, verify_exp, verify_iat, verify_nbf, verify_aud, verify_iss, verify_sub, verify_jti, require, strict_aud, enforce_minimum_key_length
+
+3 errors

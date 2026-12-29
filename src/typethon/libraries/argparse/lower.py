@@ -686,7 +686,7 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     check_parsers(tree, found, errors)
     hand_parsers(tree, found)
     generated = generate(found, names_in(tree), runs)
-    visit_items(tree, Consumers(tree, found, generated, errors).visit, errors)
+    visit_items(tree, Consumers(tree, found, generated, errors), errors)
     errors.settle(tree)
     without_argparse(tree)
     anchor = anchor_of(tree.body)

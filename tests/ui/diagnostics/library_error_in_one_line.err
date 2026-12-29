@@ -1,0 +1,57 @@
+error[missing-annotation]: parameter `repo` needs a type annotation
+ --> library_error_in_one_line.py:4:11
+  |
+4 | def fetch(repo, workflow=None):
+  |           ^^^^
+  = help: write its type after the name, as `repo: TYPE`
+
+error[missing-annotation]: parameter `workflow` needs a type annotation
+ --> library_error_in_one_line.py:4:17
+  |
+4 | def fetch(repo, workflow=None):
+  |                 ^^^^^^^^
+  = help: write its type after the name, as `workflow: TYPE | None`; the body uses it in `f"/{workflow}" if workflow else ""`
+
+error[missing-annotation]: parameter `repo` needs a type annotation
+ --> library_error_in_one_line.py:8:14
+  |
+8 | def backfill(repo, out, workflow=None):
+  |              ^^^^
+  = help: write its type after the name, as `repo: TYPE`; the body uses it in `fetch(repo, workflow)`
+
+error[missing-annotation]: parameter `out` needs a type annotation
+ --> library_error_in_one_line.py:8:20
+  |
+8 | def backfill(repo, out, workflow=None):
+  |                    ^^^
+  = help: write its type after the name, as `out: TYPE`
+
+error[missing-annotation]: parameter `workflow` needs a type annotation
+ --> library_error_in_one_line.py:8:25
+  |
+8 | def backfill(repo, out, workflow=None):
+  |                         ^^^^^^^^
+  = help: write its type after the name, as `workflow: TYPE | None`; the body uses it in `fetch(repo, workflow)`
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> library_error_in_one_line.py:13:9
+   |
+13 | def run(args):
+   |         ^^^^
+   = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+error[unsupported-syntax]: `history` holds `str` for one command and `list[str]` for another, and no test here says which command it is
+  --> library_error_in_one_line.py:14:11
+   |
+14 |     print(args.history)
+   |           ^^^^^^^^^^^^
+   = help: read it in the function of its command, or after a test such as `if args.command == "add":`
+
+error[missing-annotation]: parameter `argv` needs a type annotation
+  --> library_error_in_one_line.py:22:10
+   |
+22 | def main(argv=None):
+   |          ^^^^
+   = help: write the type its calls pass: `: list[str] | None` (safe fix)
+
+8 errors

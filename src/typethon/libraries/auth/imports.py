@@ -275,7 +275,7 @@ def lower_auth(tree: ast.Module, errors: Diagnostics) -> bool:
     if anchor is None:
         return False
     rewriter = Rewriter(imports, constants_of(tree))
-    visit_items(tree, rewriter.visit, errors)
+    visit_items(tree, rewriter, errors)
     keys = wanted(imports)
     start = after_imports(tree.body)
     tree.body[start:start] = prelude(tree, keys, anchor)

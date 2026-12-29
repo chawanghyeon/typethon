@@ -68,4 +68,4 @@ class Unreached(Transformer):
 
 def check_unreached(tree: ast.Module, errors: Diagnostics) -> None:
     if drop_imports(tree, lambda i: i.absolute and i.module == "typing" and i.name == NAME):
-        visit_items(tree, Unreached(errors).visit, errors)
+        visit_items(tree, Unreached(errors), errors)

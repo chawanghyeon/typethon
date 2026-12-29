@@ -509,7 +509,7 @@ def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     if anchor is None:
         return
     tree.body = [stmt for stmt in tree.body if not plain_import(stmt, MODULE)]
-    visit_items(tree, structs.visit, errors)
+    visit_items(tree, structs, errors)
     check_items(tree, leftovers, errors)
     start = after_imports(tree.body)
     made = built(prelude(structs.sources), anchor_of([anchor]))

@@ -434,6 +434,6 @@ def expand_imports(tree: ast.Module, errors: Diagnostics) -> None:
     ]
     errors.shown[BASE64_ERROR] = "binascii.Error"
     errors.shown |= {internal(m, name): f"{m}.{name}" for m in imports.used() for name in given_names(m)}
-    visit_items(tree, Rewriter(imports.names, imports.modules).visit, errors)
+    visit_items(tree, Rewriter(imports.names, imports.modules), errors)
     start = after_imports(tree.body)
     tree.body[start:start] = prelude(tree, imports.used(), anchor)

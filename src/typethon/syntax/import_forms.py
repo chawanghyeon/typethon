@@ -172,7 +172,7 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str], errors:
     put_module_before(tree, taken, module)
     if taken:
         members = {i.path: None if i.whole else i.name for i in taken}
-        visit_items(tree, Unfolding(module, members).visit, errors)
+        visit_items(tree, Unfolding(module, members), errors)
 
 
 def rewrites_module(

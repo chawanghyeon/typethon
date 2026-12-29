@@ -4,4 +4,10 @@ error[invalid-arguments]: typethon signs and verifies HS256, HS384 and HS512 onl
 8 |     print(jwt.encode({"sub": "ann"}, KEY, algorithm=ALGORITHM))
   |                                                     ^^^^^^^^^
 
-1 error
+error[invalid-arguments]: typethon signs and verifies HS256, HS384 and HS512 only, not ES256
+ --> jwt_public_key_algorithm.py:9:47
+  |
+9 |     print(jwt.decode("a.b.c", KEY, algorithms=["HS256", "ES256"]))
+  |                                               ^^^^^^^^^^^^^^^^^^
+
+2 errors

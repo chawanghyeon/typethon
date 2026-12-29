@@ -148,7 +148,7 @@ class Sites(Transformer):
 
     def lower(self, tree: ast.Module) -> None:
         self.scopes.append(scope_for(self.ctx, [], tree.body, None))
-        visit_items(tree, self.visit, self.errors)
+        visit_items(tree, self, self.errors)
 
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         with self.errors.within(node):
