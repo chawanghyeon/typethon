@@ -112,7 +112,7 @@ class Rewriter(StreamForms):
         star = sole_arg(node)
         if isinstance(star, ast.Starred) and isinstance(star.value, ast.ListComp):
             made = star.value
-            if isinstance(made.elt, ast.Call):
+            if isinstance(made.elt, ast.Call) and not reads_member(made.elt.func, MODULE, "create_task"):
                 create = part_of(module_named(MODULE, made.elt), PREPARED, made.elt)
                 made.elt = placed(ast.Call(create, [made.elt], []), made.elt)
         return node
