@@ -350,6 +350,7 @@ def infer_UnaryOp(cx: FnCtxt, e: ast.UnaryOp, expected: Type | None, use: Mode) 
     if called is not None:
         return called
     require_value(cx, t, e, e.operand)
+    t = held_value(cx, e.operand, t, INT)
     step = t.rules.unary(e.op) if isinstance(t, OpaqueT) else None
     if step is not None:
         return step[0]

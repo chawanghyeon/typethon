@@ -22,7 +22,7 @@ def main() -> None:
         round(a),
         int(Level["LOW"]),
     )
-    print(a in (1, 7), a & 3, a / 2, f"{a:03d}", divmod(a, 2), bin(a), pow(a, 2))
+    print(a in (1, 7), a & 3, a / 2, f"{a:03d}", divmod(a, 2), bin(a), pow(a, 2), -a, ~a, +a, -xs[1])
 
 
 if __name__ == "__main__":

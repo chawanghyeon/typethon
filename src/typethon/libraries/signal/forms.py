@@ -2,10 +2,11 @@ import ast
 import signal
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.middle.library import internal_name
 from typethon.middle.limits import AS_INT, Waits
-from typethon.middle.natives import native_table
+from typethon.middle.natives import built, native_table
 from typethon.middle.types import BOOL, NONE
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import sole_arg, visit_arguments
 from typethon.syntax.import_forms import (
     imports_module,
@@ -16,13 +17,18 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.imports import loads_from
-from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.new_nodes import called, loaded, name_import, part_of
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
 SIGNALS = "system/signals.h"
 NATIVES = native_table({"signal_set": ((AS_INT, BOOL), Waits(NONE)), "signal_raise": ((AS_INT,), NONE)}, (SIGNALS,))
 NUMBERS = {s.name: s.value for s in signal.Signals}
+ENUM = "Signals"
+NAMED = internal_name(MODULE, ENUM)
+MEMBERS = "".join(f"    {name} = {value}\n" for name, value in NUMBERS.items())
+SOURCE = f"class {NAMED}(IntEnum):\n{MEMBERS}"
 CHOICES = {"SIG_IGN": True, "SIG_DFL": False}
 STATEMENT = "`signal.signal` is written as a statement, with a signal and `signal.SIG_IGN` or `signal.SIG_DFL`"
 HANDLER = (
@@ -43,6 +49,11 @@ class SignalForms(Transformer):
     def __init__(self, errors: Diagnostics, frames: set[str]) -> None:
         self.errors = errors
         self.frames = frames
+        self.named = False
+
+    def signals(self, node: ast.AST) -> ast.Name:
+        self.named = True
+        return loaded(NAMED, node)
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt:
         call = node.value
@@ -68,9 +79,9 @@ class SignalForms(Transformer):
             self.generic_visit(node)
             return node
         if node.attr in NUMBERS:
-            return placed(ast.Constant(NUMBERS[node.attr]), node)
-        if node.attr == "Signals":
-            return loaded("int", node)
+            return part_of(self.signals(node), node.attr, node)
+        if node.attr == ENUM:
+            return self.signals(node)
         said = STATEMENT if node.attr in ("signal", *CHOICES) else f"typethon has no `{MODULE}.{node.attr}`"
         self.errors.unresolved(node, said)
         return node
@@ -96,9 +107,15 @@ def lower_signals(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
     unfold_imports(tree, MODULE, {a.name for s in tree.body if loads_from(s, (MODULE,)) for a in s.names}, errors)
-    SignalForms(errors, frame_names(tree)).visit(tree)
+    forms = SignalForms(errors, frame_names(tree))
+    forms.visit(tree)
     errors.settle(tree)
     for stmt in tree.body:
         if isinstance(stmt, ast.Import):
             taken_aliases(stmt, lambda a: a.name == MODULE)
     tree.body = [s for s in tree.body if not isinstance(s, ast.Import) or s.names]
+    if forms.named:
+        errors.shown[NAMED] = f"{MODULE}.{ENUM}"
+        at = after_imports(tree.body)
+        anchor = anchor_of(tree.body)
+        tree.body[at:at] = [name_import("enum", "IntEnum", anchor), *built(SOURCE, anchor)]

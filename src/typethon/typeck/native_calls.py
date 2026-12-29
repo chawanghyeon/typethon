@@ -45,6 +45,7 @@ from typethon.typeck.arguments import (
 from typethon.typeck.awaits import spawned, waited
 from typethon.typeck.builtin_calls import typed_builtin
 from typethon.typeck.distinct import named_here, read_as_base
+from typethon.typeck.enum_calls import held_value
 from typethon.typeck.iteration import in_a_list, listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import of_library_class
@@ -247,6 +248,10 @@ def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:
     if any(isinstance(t, ParamT) for t in types):
         return overloads[0].result
     found = lookup(natives, name, types)
+    if found is None:
+        given = cx.arguments.get(e, e.args)
+        types = [held_value(cx, a, t) for a, t in zip(given, types, strict=True)]
+        found = lookup(natives, name, types)
     if found is None:
         shown = ", ".join(show(t) for t in types)
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this function of the standard library does not take ({shown})")

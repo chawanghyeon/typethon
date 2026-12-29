@@ -845,7 +845,7 @@ Installed Python packages that an extension module calls, over `runtime/core/pac
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/signal/library.py` | what `signal` gives the compiler | |
-| `libraries/signal/forms.py` | `import signal`: each signal as its number, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, which in a module calls `signal.signal` of Python, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
+| `libraries/signal/forms.py` | `import signal`: each signal as a member of the `IntEnum` `Signals`, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, which in a module calls `signal.signal` of Python, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
 
 ### `libraries/smtplib/`
 
