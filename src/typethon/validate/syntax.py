@@ -158,6 +158,7 @@ def register(
         if node in nodes:
             with errors.within():
                 names |= top_level_item(node, module, errors, position)
+                module.brought = module.libraries.scoped & names
                 left.remove(node)
     return names, left
 

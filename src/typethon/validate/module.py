@@ -77,7 +77,8 @@ class Module:
         return set(self.aliases) | set(self.new_types)
 
     def known_types(self) -> set[str]:
-        return {*PRIMS, *self.libraries.types, *self.libraries.hidden, *self.definitions(), *self.type_names()}
+        given = {name for name in self.libraries.scoped_types if self.libraries.scoped_type(name, self.brought)}
+        return {*PRIMS, *self.libraries.types, *self.libraries.hidden, *given, *self.definitions(), *self.type_names()}
 
     def settle(self, errors: Diagnostics) -> set[str]:
         errors.drop_failed()
