@@ -51,7 +51,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import operand_text, placed, put_for, side_by_side, source_text, stands_for, write_as
-from typethon.syntax.calls import calls_builtin, named_argument
+from typethon.syntax.calls import calls_builtin, named_argument, starred
 from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
@@ -164,6 +164,7 @@ def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i:
 def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tuple[int, str]) -> Type:
     i, what = place
     if t is not None and got != t:
+        reject_packed(cx, a, t, place)
         wanted = cx.libraries.asked(t)
         raise undelivered(cx, a, place, wanted, got) or error_at(
             a,
@@ -172,6 +173,13 @@ def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tupl
             value_fix(cx, a, got, wanted),
         )
     return got
+
+
+def reject_packed(cx: FnCtxt, a: ast.expr, t: Type, place: tuple[int, str]) -> None:
+    if not isinstance(t, VarTupleT) or not isinstance(a, ast.Tuple) or starred(a.elts):
+        return
+    for k, part in enumerate(a.elts):
+        require_type(cx, part, cx.types.get(part, t.elem), t.elem, (place[0] + k, place[1]))
 
 
 def undelivered(cx: FnCtxt, a: ast.expr, place: tuple[int, str], wanted: Type, got: Type) -> CompileError | None:

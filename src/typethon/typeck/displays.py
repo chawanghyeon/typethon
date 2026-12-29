@@ -660,7 +660,11 @@ def one_type(cx: FnCtxt, items: Sequence[ast.expr], e: ast.expr, kinds: tuple[Ty
     if t != expected:
         message = f"{what} must share one type, got {show(expected)} and {show(t)}"
         fix = as_floats(cx, items) if {*kinds} == {INT, FLOAT} else converted_fix(e, t, expected)
-        raise error_at(e, Code.MISMATCHED_TYPES, message, fix or as_any(cx, e))
+        raise error_at(e, Code.MISMATCHED_TYPES, message, fix or held_item(cx, e, t, expected) or as_any(cx, e))
+
+
+def held_item(cx: FnCtxt, e: ast.expr, t: Type, expected: Type) -> Fix | None:
+    return held_help(cx, e, t) if isinstance(t, OptT) and t.inner == expected else None
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
@@ -684,7 +688,8 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
     elem = expected.elem if isinstance(expected, ListT) else shared_type(cx, e.elts)
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
     start = item_value(cx, e.elts[0], elem)
-    first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
+    known = elem is not None and (converted_fix(e.elts[0], start, elem) or held_item(cx, e.elts[0], start, elem))
+    first = elem if elem is not None and known else start
     for el in e.elts:
         t = start if el is e.elts[0] else item_value(cx, el, first)
         wider = value_joined(cx, el, first, t) if expected is None else None

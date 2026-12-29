@@ -1,0 +1,42 @@
+error[mismatched-types]: list elements must share one type, got str and str | None
+  --> none_among_packed_arguments.py:11:22
+   |
+11 |     xs: list[str] = [flag]
+   |                      ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got str and str | None
+  --> none_among_packed_arguments.py:16:35
+   |
+16 |     found: dict[str, str] = {"a": flag}
+   |                                   ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[mismatched-types]: tuple items must share one type, got str and str | None
+  --> none_among_packed_arguments.py:21:22
+   |
+21 |     return Path("x", args.path).name
+   |                      ^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[mismatched-types]: tuple items must share one type, got str and str | None
+  --> none_among_packed_arguments.py:28:17
+   |
+28 |     path = Path(args.path)
+   |                 ^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[mismatched-types]: tuple items must share one type, got str and str | None
+  --> none_among_packed_arguments.py:32:26
+   |
+32 |     print(len(shown("a", home)) > 2)
+   |                          ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `shown` must be str, got int
+  --> none_among_packed_arguments.py:33:17
+   |
+33 |     print(shown(1))
+   |                 ^
+
+6 errors
