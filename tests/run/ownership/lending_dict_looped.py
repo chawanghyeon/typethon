@@ -22,6 +22,10 @@ def main() -> None:
         print(i, k)
     for k, w in zip(parser.keys(), parser.values(), strict=True):
         print(k, w)
+    for i, k in enumerate(reversed(parser.defaults())):
+        print(i, k)
+    for i, w in enumerate(reversed(parser.keys().values())):
+        print(i, w)
     print(list(parser.defaults()), sorted(parser.keys()), {k: 1 for k in parser.defaults()})
     for k in parser.defaults().keys():
         print(k)

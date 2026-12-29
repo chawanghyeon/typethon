@@ -285,6 +285,8 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
     if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")) and not turns_rows(it):
         raise unlisted(it, f"`{what}` reads the items of `{source_text(it)}` from a list")
+    if calls_builtin(it, "reversed"):
+        return reversed_part(cx, it)
     if isinstance(it, ast.Name) and it.id in cx.enums:
         vars(it)["iterated_by"] = members = every_member(cx, it)
         kind, elem, how, shown = loop_over(cx, members)
@@ -292,24 +294,40 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
         kind, elem, how, shown = loop_over(cx, it, rest)
     if how not in PARTS:
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")
-    source = view[1].value if view is not None and shown is not None else iterator_of(it)
-    return ForLoop(how, source, False, shown), kind, elem
+    return ForLoop(how, part_source(cx, it, shown), False, shown), kind, elem
+
+
+def part_source(cx: FnCtxt, it: ast.expr, shown: DictView | None) -> ast.expr:
+    view = None if shown is None else dict_view(cx, it)
+    return iterator_of(it) if view is None else view[1].value
+
+
+def reversed_part(cx: FnCtxt, it: ast.Call) -> tuple[ForLoop, Kind, Type]:
+    _, source, backward = reversed_source(cx, it)
+    kind, elem, how, shown = loop_over(cx, source)
+    loop = ForLoop(how, part_source(cx, source, shown), backward, shown)
+    check_reversible(cx, it, source, loop)
+    return loop, kind, elem
 
 
 def loop_source(cx: FnCtxt, s: ast.For) -> tuple[ast.expr, bool]:
-    it = s.iter
-    if not calls_builtin(it, "reversed"):
-        return it, False
+    if not calls_builtin(s.iter, "reversed"):
+        return s.iter, False
+    s.iter, source, backward = reversed_source(cx, s.iter)
+    return source, backward
+
+
+def reversed_source(cx: FnCtxt, it: ast.Call) -> tuple[ast.expr, ast.expr, bool]:
     if len(it.args) != 1 or it.keywords:
         raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, dict, str or range(...)")
     source = it.args[0]
     if is_place(source) and base_type(cx, source) == JSONV:
-        s.iter = placed(ast.Call(it.func, [listed_over(cx, source, JSONV, "reversed")], []), it)
-        return s.iter.args[0], True
+        listed = listed_over(cx, source, JSONV, "reversed")
+        return placed(ast.Call(it.func, [listed], []), it), listed, True
     if not is_place(source) or method_named(cx, base_type(cx, source), BACKWARD) is None:
-        return source, True
-    s.iter = called_method(source, BACKWARD, [], it)
-    return s.iter, False
+        return it, source, True
+    made = called_method(source, BACKWARD, [], it)
+    return made, made, False
 
 
 def loop_element(cx: FnCtxt, s: ast.For) -> tuple[Kind, Type]:
@@ -338,9 +356,14 @@ def reversible(cx: FnCtxt, it: ast.expr, loop: ForLoop) -> bool:
     return iterator_of(it) is it or held_by_library(cx, it) is not it
 
 
+def check_reversible(cx: FnCtxt, at: ast.expr, it: ast.expr, loop: ForLoop) -> None:
+    if loop.backward and not reversible(cx, it, loop):
+        raise error_at(at, Code.INVALID_ARGUMENTS, "`reversed` takes a list, a dict, a str or range(...)")
+
+
 def record_loop(cx: FnCtxt, s: ast.For, loop: ForLoop) -> None:
-    if loop.backward and isinstance(s.iter, ast.Call) and not reversible(cx, s.iter.args[0], loop):
-        raise error_at(s.iter, Code.INVALID_ARGUMENTS, "`reversed` takes a list, a dict, a str or range(...)")
+    if isinstance(s.iter, ast.Call) and loop.backward:
+        check_reversible(cx, s.iter, s.iter.args[0], loop)
     cx.for_loops[s] = loop
 
 

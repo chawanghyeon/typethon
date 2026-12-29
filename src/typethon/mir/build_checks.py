@@ -131,3 +131,9 @@ def check_all_bounds(b: BodyBuilder) -> None:
         check_node_bounds(b, term)
         b.blocks[b.current].terminator = term
     b.landings = []
+
+
+def above_zero(b: BodyBuilder, count: Local, where: Span) -> Local:
+    got = b.temp(BOOL, "position")
+    b.push(Assign(Place(got), BinaryOp("Gt", Copy(Place(count)), Constant(0, INT), where.line), where))
+    return got

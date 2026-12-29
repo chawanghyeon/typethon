@@ -37,7 +37,7 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
 )
-from typethon.mir.build_checks import length_of_place, take_last
+from typethon.mir.build_checks import above_zero, length_of_place, take_last
 from typethon.mir.build_loops import break_loop
 from typethon.mir.build_order import changed_beside, in_order
 from typethon.mir.build_places import (
@@ -132,10 +132,9 @@ def first_found(b: BodyBuilder, e: ast.expr) -> tuple[Local, Local, Callable[[],
     where = span_of(e)
     found = Place(comprehend(b, e, Aggregate(accumulator(Gather.FIRST, type_of(b, e)), ())))
     t = b.locals[found.local].ty
-    count, more, item = b.temp(INT, e), b.temp(BOOL, e), b.temp(type_of(b, e), e)
+    count, item = b.temp(INT, e), b.temp(type_of(b, e), e)
     b.emit_call(Intrinsic.LEN, [b.ref_to(found, t, RefKind.SHARED, None, where)], Place(count), None, where)
-    b.push(Assign(Place(more), BinaryOp("Gt", Copy(Place(count)), Constant(0, INT), where.line), where))
-    return item, more, lambda: take_last(b, found, t, item, where)
+    return item, above_zero(b, count, where), lambda: take_last(b, found, t, item, where)
 
 
 def stmt_Steps(b: BodyBuilder, s: Steps) -> None:

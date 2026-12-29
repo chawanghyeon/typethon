@@ -23,7 +23,7 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
 )
-from typethon.mir.build_checks import guard_int
+from typethon.mir.build_checks import above_zero, guard_int
 from typethon.mir.build_loops import (
     LoopHead,
     advance,
@@ -53,9 +53,7 @@ class Cursor:
 
 
 def counter(b: BodyBuilder, where: Span) -> Local:
-    local = b.temp(INT, "position")
-    b.push(Assign(Place(local), Use(Constant(0, INT)), where))
-    return local
+    return starting(b, Constant(0, INT), where)
 
 
 def split(b: BodyBuilder, cond: Local, inside: int, outside: int, where: Span) -> None:
@@ -66,6 +64,27 @@ def split(b: BodyBuilder, cond: Local, inside: int, outside: int, where: Span) -
 def bump(b: BodyBuilder, count: Local, index: Local, where: Span) -> None:
     b.push(Assign(Place(index), Use(Copy(Place(count))), where))
     b.push(Assign(Place(count), BinaryOp("Add", Copy(Place(count)), Constant(1, INT), where.line), where))
+
+
+def starting(b: BodyBuilder, first: Operand, where: Span) -> Local:
+    local = b.temp(INT, "position")
+    b.push(Assign(Place(local), Use(first), where))
+    return local
+
+
+def lower(b: BodyBuilder, count: Local, index: Local, where: Span) -> None:
+    b.push(Assign(Place(count), BinaryOp("Sub", Copy(Place(count)), Constant(1, INT), where.line), where))
+    b.push(Assign(Place(index), Use(Copy(Place(count))), where))
+
+
+def still_inside(b: BodyBuilder, count: Local, size: Operand, where: Span) -> Local:
+    got = above_zero(b, count, where)
+    inside, done = b.new_block(), b.new_block()
+    split(b, got, inside, done, where)
+    b.push(Assign(Place(got), BinaryOp("LtE", Copy(Place(count)), size, where.line), where))
+    b.terminate(Goto(done))
+    b.current = done
+    return got
 
 
 def below(b: BodyBuilder, count: Local, limit: Operand, where: Span) -> Local:
@@ -80,17 +99,23 @@ def liveness(b: BodyBuilder, items: Local) -> tuple[Intrinsic, Local] | None:
     return (Intrinsic.DICT_LIVE, b.gone[items]) if items in b.gone else None
 
 
-def next_index(b: BodyBuilder, where: Span, items: Local, at: Local, index: Local) -> Local:
-    live = liveness(b, items)
+def next_index(b: BodyBuilder, where: Span, items: Local, spots: tuple[Local, Local], backward: bool) -> Local:
+    at, index = spots
+    live, move = liveness(b, items), lower if backward else bump
+
+    def left() -> Local:
+        size = length_of(b, items, where)
+        return still_inside(b, at, size, where) if backward else below(b, at, size, where)
+
     if live is None:
-        got = below(b, at, length_of(b, items, where), where)
-        bump(b, at, index, where)
+        got = left()
+        move(b, at, index, where)
         return got
     top = b.current = b.jump_to_new([b.current])
-    got = below(b, at, length_of(b, items, where), where)
+    got = left()
     inside, done = b.new_block(), b.new_block()
     split(b, got, inside, done, where)
-    bump(b, at, index, where)
+    move(b, at, index, where)
     flag = b.temp(BOOL, "position")
     intrinsic, entries = live
     b.emit_call(intrinsic, [Copy(Place(entries)), Copy(Place(index))], Place(flag), None, where)
@@ -100,34 +125,36 @@ def next_index(b: BodyBuilder, where: Span, items: Local, at: Local, index: Loca
     return got
 
 
-def indexed_cursor(b: BodyBuilder, where: Span, items: Local, owned: list[Local]) -> Cursor:
-    at, index = counter(b, where), counter(b, where)
+def indexed_cursor(b: BodyBuilder, where: Span, items: Local, owned: list[Local], backward: bool) -> Cursor:
+    at = starting(b, length_of(b, items, where), where) if backward else counter(b, where)
+    index = counter(b, where)
 
     def bind(target: ast.Name) -> None:
         place = loop_slot(b, items, index, where.line)
         element_ref(b, variable(b, target), place, span_of(target))
 
-    return Cursor(lambda: next_index(b, where, items, at, index), bind, owned)
+    return Cursor(lambda: next_index(b, where, items, (at, index), backward), bind, owned)
 
 
-def text_cursor(b: BodyBuilder, where: Span, text: Local, owned: list[Local]) -> Cursor:
+def text_cursor(b: BodyBuilder, where: Span, text: Local, owned: list[Local], backward: bool) -> Cursor:
     offset = counter(b, where)
     return Cursor(
         lambda: below(b, offset, length_of(b, text, where), where),
-        lambda target: next_char(b, target, text, offset),
+        lambda target: next_char(b, target, text, offset, backward),
         owned,
     )
 
 
-def range_cursor(b: BodyBuilder, where: Span, bounds: tuple[Operand, Operand, Operand]) -> Cursor:
+def range_cursor(b: BodyBuilder, where: Span, bounds: tuple[Operand, Operand, Operand], backward: bool) -> Cursor:
     start, _, stride = bounds
     size = b.temp(INT, "range length")
     b.emit_call(Intrinsic.RANGE_LEN, list(bounds), Place(size), None, where)
-    at, index = counter(b, where), counter(b, where)
+    at = starting(b, Copy(Place(size)), where) if backward else counter(b, where)
+    index = counter(b, where)
 
     def step() -> Local:
-        got = below(b, at, Copy(Place(size)), where)
-        bump(b, at, index, where)
+        got = above_zero(b, at, where) if backward else below(b, at, Copy(Place(size)), where)
+        (lower if backward else bump)(b, at, index, where)
         return got
 
     def bind(target: ast.Name) -> None:
@@ -173,12 +200,12 @@ def cursor_over(b: BodyBuilder, s: ast.For, part: ForLoop, name: ast.Name) -> Cu
     where, ref = span_of(s), b.locals[variable(b, name)].ref
     if part.kind is LoopKind.RANGE:
         start, stop, step, _ = range_bounds(b, s, part.source)
-        return range_cursor(b, where, (start, stop, step))
+        return range_cursor(b, where, (start, stop, step), part.backward)
     if part.kind is LoopKind.ITERATOR:
         return iterator_cursor(b, where, part.source)
     sources = loop_sources(b, [(part.source, part.view, ref or RefKind.SHARED)])
     make = text_cursor if part.kind is LoopKind.STR else indexed_cursor
-    return make(b, where, sources.items[0], sources.owned)
+    return make(b, where, sources.items[0], sources.owned, part.backward)
 
 
 def loop_targets(s: ast.For) -> list[ast.Name]:
