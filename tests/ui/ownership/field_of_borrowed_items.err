@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of `self.rows`; its items belong to the lists it borrows from
+ --> field_of_borrowed_items.py:5:38
+  |
+5 |         self.rows: list[list[str]] = rows[1:]
+  |                                      ^^^^^^^^
+  = help: copy it: `copy.deepcopy(rows[1:])` (unsafe fix)
+
+1 error

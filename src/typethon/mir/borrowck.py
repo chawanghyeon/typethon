@@ -547,11 +547,15 @@ class BorrowChecker:
         if root.kind is Kind.VIEW and root.name and not place.projection:
             if op.written is not None and is_handed_on(op.written):
                 return
+            kept = self.own_items(place.local) if root.text.startswith(FIELD_LOCAL) else None
             raise error_in(
-                where,
+                kept.edits[0].span if kept is not None and kept.edits else where,
                 Code.MOVE_OUT_OF_BORROW,
                 f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
-                fix=self.changed_view(place.local) or self.copy_hint(op) or help_only("keep it in this function"),
+                fix=kept
+                or self.changed_view(place.local)
+                or self.copy_hint(op)
+                or help_only("keep it in this function"),
             )
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
