@@ -862,6 +862,7 @@ layers = [
     "library",
     "key_calls",
     "program",
+    "intrinsic",
     "held_classes",
     "bundle",
     "natives",

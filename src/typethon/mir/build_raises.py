@@ -5,7 +5,8 @@ from functools import partial
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import MATCH_SUBJECT
-from typethon.middle.program import DerivedFn, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DerivedFn
 from typethon.middle.special import runs_user_code
 from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind
 from typethon.mir.body import (

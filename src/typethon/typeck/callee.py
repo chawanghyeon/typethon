@@ -5,8 +5,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.contracts import contract_passed
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.natives import PREFIX
-from typethon.middle.program import Intrinsic
 from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, show
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed

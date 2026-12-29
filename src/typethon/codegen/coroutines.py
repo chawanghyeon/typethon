@@ -3,8 +3,8 @@ from dataclasses import replace
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.values import drop, zero
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import CText, DerivedCall
-from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
     ALWAYS_NONE,
     NONE,

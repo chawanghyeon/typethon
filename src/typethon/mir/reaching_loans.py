@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from typethon.middle.program import FnDef, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FnDef
 from typethon.mir.body import (
     Assign,
     Await,

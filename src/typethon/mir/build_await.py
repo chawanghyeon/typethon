@@ -2,7 +2,7 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.errors import span_of
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import NONE, SLEEP, CoroT, TaskT
 from typethon.mir.body import Await, Operand, Place, RefKind
 from typethon.mir.build_places import into, operand_of, temp_place, value_of

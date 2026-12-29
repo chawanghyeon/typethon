@@ -9,6 +9,7 @@ from typethon.lowering.lowered import Lowered
 from typethon.lowering.patterns import Matched
 from typethon.middle.exceptions import Exceptions
 from typethon.middle.format_spec import FormatField
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Libraries
 from typethon.middle.program import (
     Bindings,
@@ -23,7 +24,6 @@ from typethon.middle.program import (
     Func,
     FunctionValue,
     Gather,
-    Intrinsic,
     Keyed,
     Once,
     Param,

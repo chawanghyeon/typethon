@@ -17,7 +17,8 @@ from typethon.lowering.closures import Lifted, template
 from typethon.middle.callables import callable_of, called_future, gives_future, value_result
 from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.function_names import FIELD_LOCAL, LAMBDA, MEANT, nested, shown_name
-from typethon.middle.program import Func, FunctionValue, Intrinsic, NestedDef, Param, ParamKind
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Func, FunctionValue, NestedDef, Param, ParamKind
 from typethon.middle.types import (
     INFERRED,
     NONE,

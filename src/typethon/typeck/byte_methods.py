@@ -4,7 +4,8 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.keywords import matched_call
-from typethon.middle.program import CallTarget, Extern, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import CallTarget, Extern
 from typethon.middle.types import BOOL, BYTES, INT, STR, Mode, TupleT, Type, show
 from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import placed

@@ -2,8 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import MAKE, QUALIFIER
-from typethon.middle.program import Func, Intrinsic, Param, field_params
+from typethon.middle.program import Func, Param, field_params
 from typethon.middle.types import LOST, PRIMS, EnumT, Mode, NewT, Type, members_of
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.expressions import dotted_name

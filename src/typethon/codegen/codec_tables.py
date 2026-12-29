@@ -3,8 +3,8 @@ from functools import cache
 
 from typethon.codegen.headers import CODECS, CODED
 from typethon.middle.encoding_names import CODEC_ORDER, spellings
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Header
-from typethon.middle.program import Intrinsic
 from typethon.mir.body import Call
 
 NAMED_CODECS = (Intrinsic.ENCODE_NAMED, Intrinsic.DECODE_NAMED, Intrinsic.OPEN_ENCODED)

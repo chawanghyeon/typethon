@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import (
     BFILE,
     BOOL,

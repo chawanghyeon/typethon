@@ -3,7 +3,7 @@ import sys
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Span
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import BOOL, INT, ListT, Type, VarTupleT, immutable
 from typethon.mir.body import (
     Assign,

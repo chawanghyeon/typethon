@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import ancestors
-from typethon.middle.program import InstanceOf, Intrinsic, NewException
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import InstanceOf, NewException
 from typethon.middle.special import family, generated_from_fields, runs_user_code
 from typethon.middle.types import (
     BASE_GROUP,

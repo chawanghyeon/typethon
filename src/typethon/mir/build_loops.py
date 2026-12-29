@@ -5,7 +5,8 @@ from functools import partial
 from typing import TypeVar
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import DictView, Intrinsic, LoopKind
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DictView, LoopKind
 from typethon.middle.special import DELEGATES
 from typethon.middle.types import (
     BOOL,

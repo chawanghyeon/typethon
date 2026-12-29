@@ -2,7 +2,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import Span
-from typethon.middle.program import Func, Intrinsic, Program
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Func, Program
 from typethon.middle.special import family, reached_types
 from typethon.middle.types import (
     ClassT,

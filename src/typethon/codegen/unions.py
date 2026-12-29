@@ -6,8 +6,8 @@ from typethon.codegen.shown import repr_item, str_item
 from typethon.codegen.structs import in_box
 from typethon.codegen.values import drop, duplicate, held_as, owner_functions, passed, variants, zero
 from typethon.middle.conversions import conversion
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import CText, DerivedCall
-from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
     BYTES,
     CHANGED_KIND,

@@ -5,18 +5,8 @@ from functools import partial
 from typethon.diagnostics.errors import Span
 from typethon.middle.callables import called_future
 from typethon.middle.function_names import starts
-from typethon.middle.program import (
-    ONCE,
-    DerivedFn,
-    Extern,
-    FnDef,
-    Func,
-    Inline,
-    Intrinsic,
-    NewException,
-    Param,
-    Program,
-)
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import ONCE, DerivedFn, Extern, FnDef, Func, Inline, NewException, Param, Program
 from typethon.middle.special import (
     MOVING,
     SHOWING,

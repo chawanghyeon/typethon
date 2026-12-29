@@ -4,7 +4,8 @@ from dataclasses import dataclass, replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.lowering.iterables import one_for_all
-from typethon.middle.program import DictView, ForLoop, Intrinsic, LoopKind, Taken, Taking
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
 from typethon.middle.shared_copies import shared_copy
 from typethon.middle.special import BACKWARD
 from typethon.middle.types import (

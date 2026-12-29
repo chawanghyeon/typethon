@@ -3,8 +3,9 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, span_of
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.near_names import near_fix
-from typethon.middle.program import Func, Intrinsic
+from typethon.middle.program import Func
 from typethon.middle.types import (
     BYTES,
     JSONV,

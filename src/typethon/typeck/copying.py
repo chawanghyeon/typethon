@@ -16,7 +16,8 @@ from typethon.diagnostics.errors import (
     span_of,
 )
 from typethon.middle.function_names import INIT
-from typethon.middle.program import Intrinsic, Rewrite
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Rewrite
 from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     JSONV,

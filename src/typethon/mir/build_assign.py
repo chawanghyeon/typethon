@@ -3,7 +3,8 @@ from collections.abc import Callable
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import MATCH_SUBJECT, SWAP_LOCAL
-from typethon.middle.program import SET_OPERATORS, Destructure, Inline, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import SET_OPERATORS, Destructure, Inline
 from typethon.middle.types import (
     INT,
     TEXTS,

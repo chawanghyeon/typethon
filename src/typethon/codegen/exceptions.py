@@ -4,8 +4,9 @@ from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.error_codes import exception_code
 from typethon.codegen.values import held_as
 from typethon.middle.exceptions import ancestors
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import CText, DerivedCall
-from typethon.middle.program import Intrinsic, Program
+from typethon.middle.program import Program
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,

@@ -3,7 +3,8 @@ from dataclasses import dataclass, replace
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.function_names import shown_name
-from typethon.middle.program import FnDef, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FnDef
 from typethon.middle.special import family, reached_types
 from typethon.middle.types import (
     JSONV,

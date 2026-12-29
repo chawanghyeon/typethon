@@ -3,7 +3,7 @@ import string
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import (
     INT,
     NONE,

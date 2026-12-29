@@ -7,7 +7,8 @@ from typing import cast
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.format_spec import FormatField
-from typethon.middle.program import DerivedFn, FnDef, Inline, Intrinsic, Native, NewException
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DerivedFn, FnDef, Inline, Native, NewException
 from typethon.middle.types import (
     NONE,
     ClassT,

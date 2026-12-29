@@ -14,8 +14,9 @@ from typethon.middle.conversions import (
     shown,
 )
 from typethon.middle.format_spec import FLOAT_TYPES, FormatField
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.limits import C_INT, Limit
-from typethon.middle.program import SET_CHAINS, SET_METHODS, Intrinsic
+from typethon.middle.program import SET_CHAINS, SET_METHODS
 from typethon.middle.types import (
     BOOL,
     BYTES,

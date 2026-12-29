@@ -1288,6 +1288,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/bundle.py` | the files of a joined program: where each definition stands, what each file imports and before which statement, which ones are listed, and what a listed one gives Python | |
 | `middle/held_classes.py` | which classes the fields of a class hold, and the classes that hold themselves, whose optional fields stand behind a pointer | `rustc_middle::ty::layout` |
 | `middle/key_calls.py` | the set operators whose operands are the keys of a dict, read in place where the checker made a set of them, and `d.get(k, other)` | |
+| `middle/intrinsic.py` | the name of each builtin operation that the checker picks and the emitter writes as C | `rustc_middle::ty::IntrinsicDef` |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
 | `middle/encoding_names.py` | every spelling of an encoding that the running CPython knows, and the codec it means | CPython `Lib/encodings/` |
 | `middle/format_spec.py` | f-string format specs written out in the code, parsed once for checking and emitting; `runtime/objects/format_spec.h` parses the others while the program runs | CPython `Python/formatter_unicode.c` |

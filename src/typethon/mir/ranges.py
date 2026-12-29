@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import BOOL, INT, INT_MAX, INT_MIN, Kind, ListT, Type
 from typethon.mir.body import (
     Assert,

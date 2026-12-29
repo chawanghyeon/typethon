@@ -3,8 +3,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Span, span_of
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.key_calls import defaulted_get
-from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Once, Rewrite
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Once, Rewrite
 from typethon.middle.types import (
     BOOL,
     CHANGED_KIND,

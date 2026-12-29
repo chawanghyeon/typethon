@@ -4,8 +4,9 @@ import sys
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.lowering.keywords import matched_call
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.natives import Native
-from typethon.middle.program import Extern, Intrinsic
+from typethon.middle.program import Extern
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, STR, Mode, TupleT, Type, show
 from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import placed

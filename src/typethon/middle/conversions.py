@@ -2,7 +2,7 @@ import sys
 from dataclasses import dataclass
 
 from typethon.middle.format_spec import FormatField, field
-from typethon.middle.program import Intrinsic
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.types import (
     BOOL,
     BYTES,

@@ -4,10 +4,11 @@ from collections.abc import Callable, Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import ANY_METHOD
 from typethon.middle.limits import Limit
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, UNPACKED, lookup
-from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
+from typethon.middle.program import DerivedFn, Func, Inline, Once
 from typethon.middle.special import ancestry, generated_from_fields, nearest_dataclass
 from typethon.middle.types import (
     BOOL,

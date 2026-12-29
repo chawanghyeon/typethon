@@ -5,8 +5,9 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.builtin_lowering import IN_RANGE, KEYS
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.key_calls import key_sides
-from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
+from typethon.middle.program import SET_OPERATORS, Rewrite, Taken, Taking
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import BINARY, REFLECTED, UNARY, ancestry, shown_by_class
 from typethon.middle.types import (

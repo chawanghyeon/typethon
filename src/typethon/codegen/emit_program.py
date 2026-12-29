@@ -34,8 +34,9 @@ from typethon.diagnostics.errors import span_of
 from typethon.middle.callables import called_future
 from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import INIT, WRITTEN_AS, starts
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Emitted, Header, Libraries, Support
-from typethon.middle.program import DerivedFn, Extern, Intrinsic, Program
+from typethon.middle.program import DerivedFn, Extern, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import (
     BYTES,

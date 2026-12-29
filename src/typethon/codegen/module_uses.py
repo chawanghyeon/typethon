@@ -5,8 +5,9 @@ from operator import or_
 
 from typethon.codegen.python_visits import Visits
 from typethon.middle.function_names import starts
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Libraries
-from typethon.middle.program import DerivedFn, Func, Intrinsic, Program
+from typethon.middle.program import DerivedFn, Func, Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import AsyncIterT, BoxFnT, FnT, Kind, OpaqueT
 from typethon.mir.body import Body, Call, Node, node_operands

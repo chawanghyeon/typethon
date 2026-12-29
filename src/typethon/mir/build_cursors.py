@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import ForLoop, Intrinsic, LoopKind
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import ForLoop, LoopKind
 from typethon.middle.types import BOOL, INT, IterT, Kind, SetT
 from typethon.mir.body import (
     Assign,

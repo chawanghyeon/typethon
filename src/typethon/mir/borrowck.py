@@ -17,7 +17,8 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import CHANGED, KEEPS, contract_fix, lending_error
 from typethon.middle.function_names import FIELD_LOCAL, shown_name
-from typethon.middle.program import FnDef, Intrinsic, ParamKind
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FnDef, ParamKind
 from typethon.middle.special import runs_user_code, uncopied
 from typethon.middle.types import (
     BoxFnT,

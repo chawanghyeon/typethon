@@ -7,7 +7,8 @@ from typethon.diagnostics.errors import Fix, error_at, help_only
 from typethon.middle.callables import called_future
 from typethon.middle.contracts import contract_fix
 from typethon.middle.function_names import shown_name
-from typethon.middle.program import DerivedFn, Func, Intrinsic, Param
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DerivedFn, Func, Param
 from typethon.middle.types import (
     ALWAYS_NONE,
     BOOL,

@@ -4,8 +4,9 @@ from typing import NoReturn, TypeGuard
 
 from typethon.diagnostics.errors import CompileError, span_of
 from typethon.middle.function_names import INIT, PART_LOCAL
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.natives import PREFIX
-from typethon.middle.program import DerivedFn, Extern, FnDef, Intrinsic
+from typethon.middle.program import DerivedFn, Extern, FnDef
 from typethon.middle.special import CLASS_CONSTANT, MOVING, SHOWN_BY, method_of, reached_classes
 from typethon.middle.types import (
     BOOL,

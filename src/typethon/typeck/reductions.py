@@ -13,7 +13,8 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.middle.conversions import REDUCIBLE
-from typethon.middle.program import Gather, Intrinsic, Keyed
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Gather, Keyed
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import family
 from typethon.middle.types import (

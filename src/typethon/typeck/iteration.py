@@ -4,18 +4,8 @@ from collections.abc import Sequence
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.iterables import items_of, loop_only
-from typethon.middle.program import (
-    DictView,
-    FnDef,
-    Func,
-    Gather,
-    Intrinsic,
-    LoopKind,
-    Rewrite,
-    Taken,
-    Taking,
-    taken_from,
-)
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DictView, FnDef, Func, Gather, LoopKind, Rewrite, Taken, Taking, taken_from
 from typethon.middle.special import ITEMS
 from typethon.middle.types import (
     INT,

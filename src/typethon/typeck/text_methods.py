@@ -7,7 +7,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.conversions import STR_CASES, STR_PREDICATES
 from typethon.middle.encoding_names import CODEC_ORDER
-from typethon.middle.program import Extern, Gather, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Extern, Gather
 from typethon.middle.types import BOOL, BYTES, INT, JSONV, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, string_literal

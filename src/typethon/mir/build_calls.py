@@ -4,7 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.conversions import conversion
-from typethon.middle.program import FOLDED, IN_PLACE, CallTarget, InstanceOf, Intrinsic, NewException
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FOLDED, IN_PLACE, CallTarget, InstanceOf, NewException
 from typethon.middle.special import SHOWING
 from typethon.middle.types import (
     BOOL,

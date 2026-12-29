@@ -7,8 +7,9 @@ from typethon.codegen.error_codes import raised_test
 from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_function, resume_prototype
 from typethon.codegen.values import zero
 from typethon.middle.callables import called_future
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import Libraries
-from typethon.middle.program import Intrinsic, Program
+from typethon.middle.program import Program
 from typethon.middle.types import NONE, AsyncIterT, CoroT, DynT, IterT, Kind, OptT, Type, UnionT
 from typethon.mir.body import (
     Aggregate,

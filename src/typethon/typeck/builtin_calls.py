@@ -4,7 +4,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Fix, error_at
 from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
 from typethon.middle.conversions import PAIRED, conversion, shown
-from typethon.middle.program import DerivedFn, Intrinsic, Rewrite
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import DerivedFn, Rewrite
 from typethon.middle.special import CONVERTING
 from typethon.middle.types import (
     BOOL,

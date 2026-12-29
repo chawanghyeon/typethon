@@ -27,9 +27,10 @@ from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.exceptions import ancestors
 from typethon.middle.format_spec import FormatField
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import DerivedCall, Libraries
 from typethon.middle.limits import Limit
-from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Program
 from typethon.middle.special import SHOWN_BY, ancestry, runs_user_code
 from typethon.middle.types import (
     BOOL,

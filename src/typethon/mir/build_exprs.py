@@ -4,8 +4,9 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import UNFINISHED
+from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.key_calls import KEY_OPERATORS, key_sides
-from typethon.middle.program import SET_OPERATORS, Inline, Intrinsic
+from typethon.middle.program import SET_OPERATORS, Inline
 from typethon.middle.special import recurses, runs_user_code
 from typethon.middle.types import (
     BOOL,

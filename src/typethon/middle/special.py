@@ -3,7 +3,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from typethon.middle.function_names import WRITTEN_IN
-from typethon.middle.program import Class, Func, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import Class, Func
 from typethon.middle.types import (
     BFILE,
     BOOL,

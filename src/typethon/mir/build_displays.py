@@ -4,17 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.format_spec import AS_IS, given_arguments
-from typethon.middle.program import (
-    FOLD_ENDS,
-    FOLDED,
-    GATHERED,
-    Collect,
-    FunctionValue,
-    Gather,
-    Intrinsic,
-    Steps,
-    accumulator,
-)
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FOLD_ENDS, FOLDED, GATHERED, Collect, FunctionValue, Gather, Steps, accumulator
 from typethon.middle.types import (
     BOOL,
     FLOAT,

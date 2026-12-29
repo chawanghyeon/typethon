@@ -2,7 +2,8 @@ import ast
 from collections.abc import Mapping
 from typing import TypeGuard
 
-from typethon.middle.program import CallTarget, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import CallTarget
 
 KEY_OPERATORS: dict[type[ast.operator], Intrinsic] = {
     ast.BitOr: Intrinsic.KEYS_OR,

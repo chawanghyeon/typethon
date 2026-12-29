@@ -3,15 +3,8 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import (
-    SET_CHANGES,
-    SET_MANY,
-    SET_METHODS,
-    SET_OPERATORS,
-    SET_RESULTS,
-    Gather,
-    Intrinsic,
-)
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import SET_CHANGES, SET_MANY, SET_METHODS, SET_OPERATORS, SET_RESULTS, Gather
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,

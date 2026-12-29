@@ -4,7 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Note, Span, error_in, help_only
-from typethon.middle.program import FnDef, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import FnDef
 from typethon.middle.types import (
     CHANGED_KIND,
     JSON_VALUE,

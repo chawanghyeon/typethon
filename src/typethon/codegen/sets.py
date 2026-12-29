@@ -7,7 +7,8 @@ from typethon.codegen.headers import instantiate
 from typethon.codegen.keys import key_functions, python_hash
 from typethon.codegen.shown import repr_item
 from typethon.codegen.values import drop, passed
-from typethon.middle.program import SET_CHAINS, Intrinsic
+from typethon.middle.intrinsic import Intrinsic
+from typethon.middle.program import SET_CHAINS
 from typethon.middle.types import STR, FrozenSetT, ListT, SetT, is_copy
 
 REBUILT = sys.version_info < (3, 14)
