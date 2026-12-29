@@ -194,7 +194,8 @@ def loads(t: Type, title: str) -> str:
     return (
         f"static {ct} {model_loader(t)}(tt_str *text, const tt_JsonTree *tree, bool objects, bool bytes, int line) {{ "
         f"{ct} r = {zero(t)}; "
-        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = tree != NULL; e.objects = objects; "
+        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = e.kept = tree != NULL; "
+        "e.objects = objects; e.line = line; "
         "tt_json *node = tree ? tt_json_of_tree(tree, &doc) : tt_json_parse(text, &doc) ? doc.root : NULL; "
         "if (!node) tt_errors_json_invalid(&e, &doc, bytes, NULL); "
         f"else if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, NULL')} }} "

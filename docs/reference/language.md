@@ -661,7 +661,9 @@ if __name__ == "__main__":
   `d["a"]["b"] = 1`, is `shared-reference`, or a `TypeError` when it is changed through the copy.
 - A `dict[str, str]` or `list[int]` goes where a `dict[str, Any]` or `list[Any]` is read or kept, as a copy. Where the
   function changes its argument, the fix declares the variable `dict[str, Any]` from the start.
-- An object put into an `Any` is held as its JSON. It can be returned or written, and not read. A `Path`, `Decimal`, `UUID` or
+- An object put into an `Any` is held as its JSON. It can be returned or written, and not read. A model that is read back,
+  as by `Outer(**{"inner": Inner(size=4)})`, is checked again and counts every field as given, where CPython keeps the object; one
+  with a `SecretStr`, a field of `exclude=True` or a serializer raises `TypeError`. Write `Outer(inner=Inner(size=4))`. A `Path`, `Decimal`, `UUID` or
   other value that JSON lacks does not go into one: write `str(p)`.
 - A dict whose keys are `int`, `bool` or `None` goes into an `Any` and into `json.dumps`, which writes each key as text, as
   CPython does. Inside an `Any`, write `for key in d:` and `d[key]`: `d.keys()` and `d.items()` give texts, and raise `TypeError`
@@ -1399,7 +1401,8 @@ out when the program is compiled, so their options are literals or constants.
   A `SecretStr` field takes `min_length` and `max_length`.
 - `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.
 - `BaseSettings` comes from `pydantic_settings`. `env_file` may be worked out, as `FOLDER / ".env"`, once when the class is made.
-  Refused there: `_env_file=` in the call and `env_nested_delimiter`.
+  Refused there: `_env_file=` in the call and `env_nested_delimiter`. A model that a call gives, as `Settings(db=Db(token=t))`, is
+  read from its values, so one that has a secret, an alias or a check of its own is written `Settings(db={"token": t})`.
 - `AwareDatetime` and `NaiveDatetime` are the type of a whole field or parameter, also with `| None`, not of the items of a
   list. A `datetime` read from JSON prints its zone as `datetime.timezone.utc`, where pydantic prints `TzInfo(0)`.
 - `pydantic.v1` is refused, and `--fix --unsafe-fixes` writes the import from `pydantic`.

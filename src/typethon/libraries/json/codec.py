@@ -30,12 +30,15 @@ from typethon.libraries.json.names import (
     define,
     dropped,
     expected,
+    extra_read,
+    kept_whole,
     lent_name,
     none_fits,
     put,
     read_head,
     reader,
     released,
+    served,
     text_def,
     text_reader,
     texts_reader,
@@ -102,6 +105,7 @@ PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"
+EXTRAS_READ = f"{reader(EXTRAS)}(&sub, &r.f_{EXTRA_FIELD}, e, loc);"
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
 DIGITS = ("max_digits", "decimal_places")
@@ -479,7 +483,7 @@ class Codec:
         better = "(fields && t.fields && fields != t.fields ? fields < t.fields : t.degree < rank)"
         choice = held_as(t, member, "v")
         return (
-            "{ tt_errors t = {0}; t.json_mode = e->json_mode; t.held = e->held; t.objects = e->objects; "
+            "{ tt_errors t = tt_errors_like(e); "
             f"tt_loc at = {{loc, {c_string(Labels(self.enums, self.models).of(member))[0]}, 0}}; "
             f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
             f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
@@ -620,7 +624,8 @@ class Codec:
         word, bit = flag_of(SET_FIELD, i)
         seen = f"r.f_{word} |= INT64_C({bit}); " if model.tracked else ""
         seen += f"used[{i}] = at.name; " if model.extra != "ignore" else ""
-        absent = f"{default} got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
+        filled = f"got[{i}] = !{kept_whole(model, f)};" if f.exclude else f"got[{i}] = true;"
+        absent = f"{default} {filled}" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
         taken, stages = f"{call} {steps}", self.stages_of(model, f)
         if stages is not None and stages.before:
             objects = str(not json_native(f.type)).lower()
@@ -643,20 +648,6 @@ class Codec:
         )
         parsed = "tt_json_doc dd = {0}; tt_json *v = tt_jv(&ds, &dd, 0);"
         return f"{{ {shown} {parsed} {steps} tt_json_free(&dd); tt_drop_str(&ds); }}"
-
-    def extra_read(self, count: int) -> str:
-        known = f"tt_v_used(used, {count}, &node->names[j])"
-        copied = f"if (!{known}) {{ sub.names[k] = node->names[j]; sub.items[k++] = node->items[j]; }}"
-        return (
-            "if (!node->attributes) { int64_t n = 0; "
-            f"for (int64_t j = 0; j < node->len; j++) if (!{known}) n++; "
-            "tt_json sub = *node; sub.len = n; sub.names = NULL; sub.items = NULL; "
-            "if (n) { sub.names = tt_alloc((size_t)n * sizeof(tt_json)); "
-            "sub.items = tt_alloc((size_t)n * sizeof(tt_json)); } "
-            f"int64_t k = 0; for (int64_t j = 0; j < node->len; j++) {copied} "
-            f"{reader(EXTRAS)}(&sub, &r.f_{EXTRA_FIELD}, e, loc); "
-            "if (n) { tt_free(sub.names); tt_free(sub.items); } set += n; } "
-        )
 
     def after_hook(self, model: Model, cleanup: str) -> str:
         hook, node = self.model_hooks.get(model.name), "given" if model.name in self.model_stages else "node"
@@ -725,9 +716,9 @@ class Codec:
         read = (
             f'if (node->kind != TT_JSON_OBJECT{unread}) return tt_fail_model(e, loc, node, "{model.name}", '
             f"{str(model.dataclass).lower()}); "
-            f"{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
+            f"{served(model)}{ctype(t)} r = {{0}}; bool ok = true, got[{max(len(fields), 1)}] = {{false}}; int64_t set "
             f"= 0; {used}{blocks} {extra}if (!ok) {{ {guarded} return false; }} "
-            f"{self.extra_read(len(fields)) if allowed else ''}{self.private_steps(model)}"
+            f"{extra_read(len(fields), EXTRAS_READ) if allowed else ''}{self.private_steps(model)}"
             f"{after}e->fields = tt_v_fields(e, set); *out = r; return true;"
         )
         return [*self.entered(t, model, read), self.model_write(t, model)]

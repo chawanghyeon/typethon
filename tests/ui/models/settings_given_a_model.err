@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `S` reads `inner` again from its values, so a finished `Inner` would lose `Inner.token`
+  --> settings_given_a_model.py:20:17
+   |
+20 |     s = S(inner=Inner(token=SecretStr("abc"), Size=4, hidden=9))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give its values: `{"token": 'abc', "Size": 4, "hidden": 9}` (unsafe fix)
+
+1 error

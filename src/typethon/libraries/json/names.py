@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
-from typethon.libraries.json.crossing import Constraints, Model
+from typethon.libraries.json.crossing import Constraints, Model, ModelField
 from typethon.middle.program import Enumeration
 from typethon.middle.types import (
     ClassT,
@@ -184,3 +184,29 @@ class Labels:
         model = self.models.get(t.name) if isinstance(t, ClassT) else None
         tags = None if model is None else model.tag_values(key)
         return [self.of(t)] * len(tags or [key])
+
+
+def kept_whole(model: Model, f: ModelField) -> str:
+    return f"tt_fail_lost(e, {c_string(f'`{model.name}.{f.name}`')[0]})"
+
+
+def served(model: Model) -> str:
+    changed = next((f for f in model.fields if f.serializer is not None), None)
+    if changed is not None:
+        return f"if ({kept_whole(model, changed)}) return false; "
+    whole = c_string(f"`{model.name}`")[0]
+    return "" if model.serializer is None else f"if (tt_fail_lost(e, {whole})) return false; "
+
+
+def extra_read(count: int, read: str) -> str:
+    known = f"tt_v_used(used, {count}, &node->names[j])"
+    copied = f"if (!{known}) {{ sub.names[k] = node->names[j]; sub.items[k++] = node->items[j]; }}"
+    return (
+        "if (!node->attributes) { int64_t n = 0; "
+        f"for (int64_t j = 0; j < node->len; j++) if (!{known}) n++; "
+        "tt_json sub = *node; sub.len = n; sub.names = NULL; sub.items = NULL; "
+        "if (n) { sub.names = tt_alloc((size_t)n * sizeof(tt_json)); "
+        "sub.items = tt_alloc((size_t)n * sizeof(tt_json)); } "
+        f"int64_t k = 0; for (int64_t j = 0; j < node->len; j++) {copied} {read} "
+        "if (n) { tt_free(sub.names); tt_free(sub.items); } set += n; } "
+    )

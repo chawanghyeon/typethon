@@ -130,6 +130,14 @@ static bool tt_fail_class(tt_errors *e, const tt_loc *loc, tt_json *input, const
     return false;
 }
 
+static bool tt_fail_lost(const tt_errors *e, const char *name) {
+    const char *format = "an `Any` keeps the JSON of the model it is given, which lacks the value of %s: "
+                         "give the model by its own type, as `Model(field=value)`";
+    if (!e->kept || !e->objects) return false;
+    if (!tt_unwinding) tt_raise_said(TT_TYPE_ERROR, e->line, format, name);
+    return true;
+}
+
 static bool tt_fail_model(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name, bool dataclass) {
     if (dataclass || (e->json_mode && e->held)) return tt_fail_class(e, loc, input, name, dataclass);
     if (!e->json_mode) return tt_fail(e, loc, input, TT_ET_MODEL_ATTRIBUTES);

@@ -6,7 +6,17 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.json.crossing import flag_masks, flag_words
 from typethon.libraries.pydantic.extra import allows, known_key
-from typethon.libraries.pydantic.fields import SIZED, Config, FieldDecl, FieldOf, Fitted, ModelDecl, core_of, kind_of
+from typethon.libraries.pydantic.fields import (
+    SECRET,
+    SIZED,
+    Config,
+    FieldDecl,
+    FieldOf,
+    Fitted,
+    ModelDecl,
+    core_of,
+    kind_of,
+)
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
 from typethon.syntax.annotation_parts import generic_name, union_parts
 from typethon.syntax.astutil import placed
@@ -60,8 +70,8 @@ def _settings_value(raw: str, complex_field: bool, strict: bool, label: str, sou
 
 def _settings_joined(low: JsonValue, high: JsonValue) -> JsonValue:
     if not (ttw__native_json_is(low.ttw__tree, "dict") and ttw__native_json_is(high.ttw__tree, "dict")):
-        return JsonValue(ttw__native_json_same(high.ttw__tree))
-    joined = JsonValue(ttw__native_json_same(low.ttw__tree))
+        return JsonValue(ttw__native_json_same(high.ttw__tree), high.ttw__objects)
+    joined = JsonValue(ttw__native_json_same(low.ttw__tree), low.ttw__objects or high.ttw__objects)
     for i in range(ttw__native_json_size(high.ttw__tree)):
         name = ttw__native_json_name(high.ttw__tree, i)
         part = ttw__json_kid(high, i)
@@ -290,6 +300,11 @@ def joins_sources(f: FieldDecl, value: ast.expr) -> bool:
     return not f.choices and (kind_of(core_of(f.annotation)[0]) == "dict" or isinstance(value, ast.Dict))
 
 
+def revealed(value: ast.expr, f: FieldDecl) -> ast.expr:
+    plain = kind_of(core_of(f.annotation)[0]) != SECRET or is_none(value) or string_literal(value) is not None
+    return value if plain else called_method(value, "get_secret_value", [], value)
+
+
 def settings_call(node: ast.Call, decl: ModelDecl, field_of: FieldOf, fitted: Fitted) -> ast.expr:
     if node.args:
         message = f"`{decl.name}` takes keyword arguments only, as pydantic's settings do"
@@ -309,7 +324,7 @@ def settings_call(node: ast.Call, decl: ModelDecl, field_of: FieldOf, fitted: Fi
         target = field_of(kw)
         given[next(i for i, f in enumerate(decl.fields) if f is target)] = not joins_sources(target, kw.value)
         keys.append(placed(ast.Constant(target.alias or target.name), node))
-        values.append(fitted(kw.value, target))
+        values.append(revealed(fitted(kw.value, target), target))
     masks = [placed(ast.Constant(mask), node) for mask in flag_masks(GIVEN, given).values()]
     env = called_method(copied(node.func), ENV_METHOD, [*masks], node)
     if keys:

@@ -1,0 +1,6 @@
+{"secret":{"token":"**********"},"partly":{"size":5},"shown":{"size":"70"},"plain":null}
+{"secret":null,"partly":null,"shown":null,"plain":{"size":4}}
+an `Any` keeps the JSON of the model it is given, which lacks the value of a `SecretStr`: give the model by its own type, as `Model(field=value)`
+an `Any` keeps the JSON of the model it is given, which lacks the value of `Partly.hidden`: give the model by its own type, as `Model(field=value)`
+an `Any` keeps the JSON of the model it is given, which lacks the value of `Shown.size`: give the model by its own type, as `Model(field=value)`
+secret=Secret(token=SecretStr('**********')) partly=Partly(hidden=9, size=2) shown=None plain=None

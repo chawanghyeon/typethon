@@ -260,11 +260,15 @@ static tt_loc tt_loc_key(const tt_loc *up, const tt_json *key) {
 struct tt_errors {
     tt_text data;
     int64_t count;
-    bool json_mode, held, objects, fronted;
-    int degree;
+    bool json_mode, held, objects, fronted, kept;
+    int degree, line;
     int64_t fields;
 };
 typedef struct tt_errors tt_errors;
+
+static tt_errors tt_errors_like(const tt_errors *e) {
+    return (tt_errors){.json_mode = e->json_mode, .held = e->held, .objects = e->objects, .kept = e->kept, .line = e->line};
+}
 
 static void tt_loc_put(tt_text *o, const tt_loc *l) {
     if (!l) return;

@@ -22,7 +22,9 @@ class Patterns:
 
 def secret_form() -> Form:
     read = (
-        f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(SECRET)} r = {{0}}; "
+        "tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; "
+        'if (s.len == 10 && memcmp(s.ptr, "**********", 10) == 0 && tt_fail_lost(e, "a `SecretStr`")) '
+        f"{{ tt_drop_str(&s); return false; }} {ctype(SECRET)} r = {{0}}; "
         "r.f_$secret_value = s; *out = r; return true;"
     )
     write = 'tt_json_put_str(out, "**********", v->f_$secret_value.len > 0 ? 10 : 0);'

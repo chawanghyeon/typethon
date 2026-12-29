@@ -57,6 +57,7 @@ from typethon.libraries.pydantic.generics import (
     open_bounds,
     type_variables,
 )
+from typethon.libraries.pydantic.given import refuse_models
 from typethon.libraries.pydantic.held_defaults import hold_defaults, known_names
 from typethon.libraries.pydantic.info import rewrite_info
 from typethon.libraries.pydantic.raw import (
@@ -813,6 +814,8 @@ class Sites(Transformer):
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        with self.errors.within():
+            refuse_models(node, self.decls)
         self.generic_visit(node)
         if takes_spec(node, self.own):
             with self.errors.within():

@@ -307,7 +307,7 @@ def read_field(call: DerivedCall) -> CText:
     text = (
         f"static {ct} {name}({ctype(JSONV)} *v, tt_str *where, bool wanted, int line) {{ "
         f"{ct} r = {zero(t)}; if (!wanted) return r; tt_json_doc doc = {{0}}; tt_errors e = {{0}}; "
-        "e.json_mode = e.held = true; e.objects = v->f_$objects; "
+        "e.json_mode = e.held = e.kept = true; e.objects = v->f_$objects; e.line = line; "
         "tt_loc at = {NULL, where->ptr, where->len}; const tt_loc *loc = where->len ? &at : NULL; "
         "tt_json *node = tt_json_of_tree(&v->f_$tree, &doc); "
         f"if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, loc')} }} "
