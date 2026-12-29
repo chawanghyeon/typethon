@@ -125,3 +125,14 @@ def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
         code = emit_func.error_code(name)
         placed = name in LIBRARIES.error_homes or f"[{code}] = &PyExc_{name}," in extension
         assert f"    {code},\n" in runtime and placed
+
+
+STEPS = re.compile(r"^static \S+ tt_(?:step|resume)_[^;\n]*\{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
+SUSPENDED = [path for path in PROGRAMS if re.search(r"\basync def\b|\byield\b", path.read_text())]
+
+
+@pytest.mark.parametrize("path", SUSPENDED, ids=lambda p: p.stem)
+def test_what_a_suspended_function_lends_stands_in_its_frame(path: Path) -> None:
+    assert [
+        found for body in STEPS.findall(generated_c(path)) for found in re.findall(r"= &\(tt_\w+\)\{.*", body)
+    ] == []
