@@ -53,6 +53,7 @@ STEPPING = ("next", "anext")
 UNASKED = ("__eq__", "__lt__", "__format__", *SHOWN_BY)
 NUMERIC = ("int", "float", "bool")
 RAISED = ".$raised"
+ONE_OF = ".$one_of"
 ONLY_NONE = UnionT((NONE,))
 KIND_TYPES: dict[str, Type] = {
     "dict": DictT(STR, JSONV),
@@ -178,6 +179,11 @@ def stays_any(cx: FnCtxt, e: ast.expr, t: Type) -> bool:
 def is_opened(cx: FnCtxt, e: ast.expr) -> bool:
     t = any_held(cx, e)
     return t is not None and e not in cx.whole and not stays_any(cx, e, t)
+
+
+def told_values(cx: FnCtxt, e: ast.expr) -> LitT | None:
+    told = cx.narrowed.get(f"{cx.bindings.key(e)}{ONE_OF}") if isinstance(e, ast.Name) else None
+    return told if isinstance(told, LitT) else None
 
 
 def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:

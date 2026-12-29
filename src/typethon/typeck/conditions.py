@@ -6,8 +6,10 @@ from typing import TypeGuard, TypeVar
 from typethon.middle.program import Rewrite
 from typethon.middle.types import (
     BOOL,
+    INT,
     JSONV,
     NONE,
+    STR,
     ClassT,
     DictT,
     DynT,
@@ -16,6 +18,8 @@ from typethon.middle.types import (
     Mode,
     NewT,
     OptT,
+    Prim,
+    RefinedT,
     SetT,
     Type,
     UnionT,
@@ -29,7 +33,18 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
-from typethon.typeck.narrowing import MEMBERS, kill_assigned, names_path, narrow, outlasting, path_key, possible
+from typethon.typeck.narrowing import (
+    MEMBERS,
+    ONE_OF,
+    changed_elsewhere,
+    kill_assigned,
+    names_path,
+    narrow,
+    outlasting,
+    path_key,
+    possible,
+    told_values,
+)
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.typed_dict_calls import typed_narrowing
 
@@ -152,7 +167,7 @@ def equal_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
     if not compares_once(test, ast.Eq | ast.NotEq):
         return {}, {}
     left, right = compared_pair(test)
-    told = present_when_equal(cx, left, right) or literal_narrowing(cx, left, right)
+    told = present_when_equal(cx, left, right) or literal_narrowing(cx, left, [right])
     same, other = told_before(cx, told, right)
     return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
 
@@ -161,6 +176,10 @@ def member_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed] | 
     if not compares_once(test, ast.In | ast.NotIn):
         return None
     held = test.comparators[0]
+    if isinstance(held, DISPLAYS):
+        told = literal_narrowing(cx, test.left, held.elts)
+        if any(told):
+            return told if isinstance(test.ops[0], ast.In) else (told[1], told[0])
     found = {} if may_hold_none(cx, held) else present_path(cx, test.left)
     other = present_path(cx, test.left) if isinstance(held, DISPLAYS) and any(map(is_none, held.elts)) else {}
     inside, apart = told_before(cx, (found, other), held)
@@ -182,14 +201,29 @@ def present_when_equal(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Nar
     return present_path(cx, left), {}
 
 
-def literal_narrowing(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Narrowed, Narrowed]:
-    t = cx.types.get(left)
-    value = right.value if isinstance(right, ast.Constant) else None
-    key = path_key(cx, left) if isinstance(t, LitT) and value in t.values else None
-    if key is None or not isinstance(t, LitT):
+def literal_narrowing(cx: FnCtxt, left: ast.expr, given: list[ast.expr]) -> tuple[Narrowed, Narrowed]:
+    t, key = cx.types.get(left), path_key(cx, left)
+    values = [v.value for v in given if isinstance(v, ast.Constant) and isinstance(v.value, int | str)]
+    if key is None or t is None or not values or len(values) < len(given):
         return {}, {}
-    held, rest = [tuple(v for v in t.values if (v == value) is same) for same in (True, False)]
-    return {key: LitT(t.name, held)}, {key: LitT(t.name, rest)} if rest else {}
+    known = t if isinstance(t, LitT) else told_values(cx, left)
+    if known is None:
+        return first_told(cx, left, t, values), {}
+    if any(v not in known.values for v in values):
+        return {}, {}
+    held, rest = [tuple(v for v in known.values if (v in values) is same) for same in (True, False)]
+    key = key if known is t else f"{key}{ONE_OF}"
+    return {key: LitT(known.name, held)}, {key: LitT(known.name, rest)} if rest else {}
+
+
+def first_told(cx: FnCtxt, left: ast.expr, t: Type, values: list[int | str]) -> Narrowed:
+    kind = {STR: str, INT: int}.get(t)
+    if not isinstance(t, Prim) or isinstance(t, RefinedT) or not isinstance(left, ast.Name) or kind is None:
+        return {}
+    if any(type(v) is not kind for v in values):
+        return {}
+    key = cx.bindings.key(left)
+    return {} if changed_elsewhere(cx, key) else {f"{key}{ONE_OF}": LitT(t.name, tuple(dict.fromkeys(values)))}
 
 
 def none_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:

@@ -43,10 +43,12 @@ from typethon.middle.types import (
     may_be_empty,
     member_for,
     member_help,
+    members_of,
     parted,
     parts_of,
     present,
     refined_slot,
+    required_type,
     show,
     sized,
     stored,
@@ -91,7 +93,7 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.mixins import stub_fix
-from typethon.typeck.narrowing import end_picked, kill_assigned, kill_paths, narrow, path_key
+from typethon.typeck.narrowing import end_picked, kill_assigned, kill_paths, narrow, path_key, told_values
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import give_left, refuse_kept, refuse_one_open, tell_choices
@@ -287,11 +289,17 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         return t
     t = stand_in(cx, e, t, member_target(cx, t, expected), use)
     kept_apart(cx, e, t, expected)
+    t = t if use is Mode.INOUT or not awaits_literal(t, expected) else told_values(cx, e) or t
     given, t = t, refined_slot(e, t, expected)
     require_fit(cx, e, given if use is Mode.INOUT else t, expected, use)
     t = json_conversion(cx, e, t, expected, use) or coerce(cx, e, t, expected, use)
     note_taken(cx, e, use)
     return t
+
+
+def awaits_literal(t: Type, expected: Type | None) -> bool:
+    held = [] if expected is None else [expected, *members_of(required_type(expected))]
+    return any(isinstance(m, LitT) and m == t for m in held)
 
 
 def absent_as(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
