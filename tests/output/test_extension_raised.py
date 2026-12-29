@@ -237,6 +237,10 @@ def by(n: int) -> None:
         socket.create_connection(("127.0.0.1", 1), 1)
     elif n == 21:
         raise TimeoutError
+    elif n == 22:
+        raise http.client.IncompleteRead(b"ab", 3)
+    elif n == 23:
+        raise smtplib.SMTPRecipientsRefused({"a": (5, b"x")})
 
 
 def pattern(p: str) -> bool:
@@ -276,7 +280,7 @@ SEEN = ("code", "position", "smtp_code", "smtp_error", "pos", "lineno", "pattern
 
 {SHOWN}
 
-raised = [show(mod.by, n) for n in range(22)] + [show(mod.pattern, "(")]
+raised = [show(mod.by, n) for n in range(24)] + [show(mod.pattern, "(")]
 for e in raised:
     show(mod.catches, throws(e))
 show(mod.catches, throws(FileNotFoundError(2, "no", b"bytes")))

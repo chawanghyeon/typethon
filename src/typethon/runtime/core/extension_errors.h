@@ -691,6 +691,11 @@ static PyObject *tt_py_instance(PyObject *type, tt_str text, tt_str form) {
     return tt_py_instance_of(type, tt_py_args(text, form));
 }
 
+static PyObject *tt_py_library_instance(PyObject *type, tt_str text, tt_str form) {
+    bool numbered = PyType_IsSubtype((PyTypeObject *)type, (PyTypeObject *)PyExc_OSError);
+    return tt_py_instance(type, text, numbered ? tt_no_str() : form);
+}
+
 static bool tt_py_set(PyObject *o, const char *name, PyObject *value) {
     bool ok = value && PyObject_SetAttrString(o, name, value) == 0;
     Py_XDECREF(value);

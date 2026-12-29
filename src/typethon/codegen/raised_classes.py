@@ -74,7 +74,11 @@ def raiser(c: ThrownClass, uses: ModuleUses) -> str:
     names = "".join(f'"{name}", ' for name in c.given)
     args = f" && tt_py_told_args(o, (const char *const[]){{{names}NULL}}, e->text)" if names else ""
     kept = args if c.whole else " && (e->outside || tt_py_keep_raised(o, e))"
-    fresh = made_of(c.type, "v", "type") if c.maker else f"tt_py_instance(type, {text})"
+    fresh = (
+        made_of(c.type, "v", "type")
+        if c.maker
+        else f"tt_py_{'library_instance' if c.given else 'instance'}(type, {text})"
+    )
     made = f"e->outside ? Py_NewRef((PyObject *)e->outside) : {fresh}"
     filled = f"tt_py_fill_{m}(o, v){kept}"
     ready = f"(!e->outside || ({filled}))" if c.maker else f"({filled})"
