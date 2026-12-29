@@ -321,3 +321,38 @@ def test_a_callable_at_the_end_of_a_long_chain_of_links_is_found(tmp_path: Path)
     got, want = both(tmp_path, LINKS, LINKS_CALLER)
     assert got == want
     assert sanitized_lines(LINKS, LINKS_CALLER, tmp_path / "address") == want.splitlines()
+
+
+LEFT_OUT = """from collections.abc import Callable, Iterator
+
+
+class Ranked:
+    def __init__(self, numbers: list[int], better: Callable[[int, int], bool] | None = None) -> None:
+        self.best: int = numbers[0]
+        for number in numbers:
+            if number < self.best if better is None else better(number, self.best):
+                self.best = number
+
+
+def above(numbers: list[int]) -> Iterator[int]:
+    ranked = Ranked(numbers)
+    for number in numbers:
+        yield number - ranked.best
+"""
+
+LEFT_OUT_CALLER = """import gc
+
+import mod
+
+steps = mod.above([4, 2, 9])
+print(next(steps))
+gc.collect()
+print(list(steps), mod.Ranked([4, 2, 9], lambda new, old: new > old).best)
+gc.collect()
+"""
+
+
+def test_a_generator_waits_beside_an_optional_callable_that_was_left_out(tmp_path: Path) -> None:
+    got, want = both(tmp_path, LEFT_OUT, LEFT_OUT_CALLER)
+    assert got == want
+    assert sanitized_lines(LEFT_OUT, LEFT_OUT_CALLER, tmp_path / "address") == want.splitlines()

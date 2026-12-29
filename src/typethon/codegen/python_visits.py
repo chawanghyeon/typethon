@@ -9,7 +9,7 @@ from typethon.codegen.vtables import boxed_as
 from typethon.middle.program import Program
 from typethon.middle.special import reached_types
 from typethon.middle.types import EXCEPTION, BoxFnT, ClassT, DictT, DynT, IterT, ListT, OptT, TupleT, Type, UnionT
-from typethon.mir.body import Body
+from typethon.mir.body import Body, Kind
 from typethon.mir.dataflow import solve
 from typethon.mir.drops import MaybeInit, tracked_paths
 
@@ -116,7 +116,7 @@ class Visits:
         body = self.bodies[t.func]
         analysis = MaybeInit(body, tracked_paths(body))
         states = solve(body, analysis)
-        owned = [i for i, d in enumerate(body.locals) if i and d.owns_heap]
+        owned = [i for i, d in enumerate(body.locals) if i and d.owns_heap and d.kind is not Kind.ABSENT]
         yield [i for i in owned if i <= body.arg_count]
         for point in suspensions(body):
             state = states[point.target]
