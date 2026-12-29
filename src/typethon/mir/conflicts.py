@@ -25,7 +25,18 @@ from typethon.diagnostics.errors import (
 from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.shared_copies import apart_fix
-from typethon.middle.types import JSONV, BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
+from typethon.middle.types import (
+    JSONV,
+    BoxFnT,
+    ClassT,
+    ClosureT,
+    CoroT,
+    FnT,
+    IterT,
+    Kind,
+    copy_call,
+    holds_loans,
+)
 from typethon.mir.body import (
     Assign,
     Await,

@@ -98,6 +98,7 @@ from typethon.mir.conflicts import (
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.lending import Roots, handed_on, passes_on, results
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
+from typethon.mir.looped_copies import disturbed, field_of, in_order, looped_copy, loops_around, place_looped_over
 from typethon.mir.lost_changes import changed_in_call, items_change, lost_change, read_beside
 from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
 from typethon.mir.origins import may_return_new
@@ -767,7 +768,26 @@ class BorrowChecker:
         calls = [node for node in nodes(self.body) if isinstance(node, Call)]
         refills = [node.span for node in calls if self.refilled_by(node, loan.place)]
         moved = [node.span for node in calls if self.reordered_by(node)]
-        return holder_fix(self.body, func, loan, Conflict(kind, span, apart, refills, moved), copied if same else None)
+        looped = None if kind in READS else self.loop_fix(func, place, loan, span)
+        conflict = Conflict(kind, span, apart, refills, moved)
+        return looped or holder_fix(self.body, func, loan, conflict, copied if same else None)
+
+    def loop_fix(self, func: ast.AST, place: Place, loan: Loan, span: Span) -> Fix | None:
+        *steps, last = loan.place.projection or (None,)
+        whole = Place(loan.place.local, tuple(steps)) if last == Field("gone") else loan.place
+        field, looped = field_of(whole), place_looped_over(self.body, func, loan, span)
+        if field is None or looped is None or len(place.projection) >= len(whole.projection):
+            return None
+        held = place_type(self.body, whole, self.fields)
+        loops = loops_around(func, span)
+        funcs = self.summaries.prog.funcs
+        calls = [n for n in nodes(self.body) if isinstance(n, Call) and any(within(n.span, span_of(e)) for e in loops)]
+        called = self.summaries.reached_calls({name for n in calls for name in self.summaries.callees(self.body, n)})
+        if in_order(held, looped[1]) and disturbed(
+            [*loops, *(funcs[name].node for name in called if name in funcs)], field
+        ):
+            return None
+        return looped_copy(held, self.body.locals[loan.holder].text, *looped)
 
     def refilled_by(self, node: Call, place: Place) -> bool:
         return self.summaries.refilled(self.body, place, self.summaries.at(self.body, node).stores)

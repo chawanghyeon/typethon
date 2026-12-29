@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_changed.py:24:13
+   |
+24 |             self.run(job)
+   |             ^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_changed.py:28:13
+   |
+28 |             self.grown(job * size)
+   |             ^^^^^^^^^^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+2 errors

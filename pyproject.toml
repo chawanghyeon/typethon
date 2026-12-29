@@ -931,6 +931,7 @@ layers = [
     "drops",
     "bounds",
     "dataflow",
+    "looped_copies",
     "conflicts",
     "origins",
     "loans",

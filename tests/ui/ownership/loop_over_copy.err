@@ -1,0 +1,36 @@
+error[borrow-conflict]: cannot change `self` while `parts` borrows it
+  --> loop_over_copy.py:23:31
+   |
+23 |             total += amount * self.cost(part)
+   |                               ^^^^^^^^^^^^^^^
+   = help: loop over a copy: `parts.copy()` (unsafe fix)
+
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_copy.py:32:21
+   |
+32 |         return sum([self.cost(name) for name in self.names])
+   |                     ^^^^^^^^^^^^^^^
+   = help: loop over a copy: `self.names.copy()` (unsafe fix)
+
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_copy.py:36:35
+   |
+36 |             self.seen[name * i] = self.cost(name)
+   |                                   ^^^^^^^^^^^^^^^
+   = help: loop over a copy: `self.names.copy()` (unsafe fix)
+
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_copy.py:43:19
+   |
+43 |             print(self.raised(name))
+   |                   ^^^^^^^^^^^^^^^^^
+   = help: loop over a list of the keys: `list(self.parts)` (unsafe fix)
+
+error[borrow-conflict]: cannot change `self` while looping over it
+  --> loop_over_copy.py:47:13
+   |
+47 |             self.note("tag", tag)
+   |             ^^^^^^^^^^^^^^^^^^^^^
+   = help: loop over a copy: `self.tags.copy()` (unsafe fix)
+
+5 errors
