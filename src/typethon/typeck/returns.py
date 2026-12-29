@@ -173,7 +173,7 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
     if s.value is None or without_value(cx, s.value):
         cx.bare_returns.setdefault(func.name, s)
         return
-    if empty_table(s.value):
+    if empty_table(s.value) or (isinstance(s.value, ast.Tuple) and not s.value.elts):
         cx.empty_returns.setdefault(func.name, s.value)
         return
     if part_is_none(s.value) or func.name in cx.open_results:

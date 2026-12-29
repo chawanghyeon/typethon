@@ -1,0 +1,8 @@
+error[missing-annotation]: function `shape` needs a return annotation
+ --> empty_tuple_beside_another_result.py:1:1
+  |
+1 | def shape(cells: set[tuple[int, int]]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> tuple[tuple[int, int], ...]` (safe fix)
+
+1 error
