@@ -30,6 +30,8 @@ uv run typethon build --module examples/hello.py
   led to.
 - [Target structure](docs/design/structure.md): the plan that brings the compiler in line with the concept, with the state
   of each step
+- [Next features](docs/design/next-features.md): what the six rules leave out, as threads, with the programs each stops and a
+  recommendation
 - [Module state](docs/design/module-state.md): module-level values, which are read-only today, and the ways a store
   that handlers change could be allowed.
 - [External libraries](docs/design/external-libraries.md): a proposal, not built: how a program could use packages from PyPI and C
