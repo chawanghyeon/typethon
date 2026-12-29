@@ -7,7 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, import_fix, inside_library
 from typethon.middle.library import Expansion, Libraries
 from typethon.middle.types import GROUPS
-from typethon.syntax.astutil import is_looped, placed, stands_for
+from typethon.syntax.astutil import is_looped, placed, source_text, stands_for
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path
 from typethon.syntax.imports import imported_by
@@ -368,9 +368,15 @@ def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
 
 
+def unknown_decorator(node: ast.FunctionDef) -> CompileError:
+    mark = node.decorator_list[0]
+    message = f"typethon does not know the decorator `{source_text(mark)}`"
+    return error_at(mark, Code.UNRESOLVED_REFERENCE, message)
+
+
 def validate_plain_function(node: ast.FunctionDef) -> None:
     if node.decorator_list and not (is_context_manager(node) or is_async_context_manager(node)):
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
+        raise unknown_decorator(node)
     validate_function(node, inferring=not node.decorator_list)
 
 

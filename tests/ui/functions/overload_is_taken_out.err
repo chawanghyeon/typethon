@@ -1,0 +1,29 @@
+error[unresolved-import]: typethon has no `typing.overload`: write one function with a union parameter, or one function for each signature
+ --> overload_is_taken_out.py:2:1
+  |
+2 | from typing import Any, overload
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: take out the `@overload` lines: Python runs, and typethon checks, the one function below them (safe fix)
+
+error[missing-annotation]: field `self.values` needs a type annotation
+ --> overload_is_taken_out.py:7:9
+  |
+7 |         self.values = values
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: list[int]` (safe fix)
+
+error[readonly-parameter]: this keeps `values`, which the caller only lends
+ --> overload_is_taken_out.py:7:23
+  |
+7 |         self.values = values
+  |                       ^^^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> overload_is_taken_out.py:21:9
+   |
+21 |         self.values.append(value)
+   |         ^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+4 errors

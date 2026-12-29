@@ -1502,6 +1502,7 @@ containers = ["typethon.syntax"]
 layers = [
     "method_names",
     "claimed_types",
+    "overloads",
     "typed_before",
     "handed_keywords",
     "keyword_reads",

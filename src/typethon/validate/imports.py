@@ -32,6 +32,7 @@ from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, PACKAGE, Imported, imported_by, imports_in
 from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
 from typethon.syntax.needless_tracebacks import TRACEBACK, is_traceback, without_tracebacks
+from typethon.syntax.overloads import OVERLOAD, without_overloads
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import own_nodes, walk
 
@@ -322,12 +323,25 @@ def cast_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
     return Fix(message, how, (without_name(statement, CAST), *edits))
 
 
+def overload_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
+    text = errors.text_at(node)
+    statement, edits = written_import(node, ast.parse(text)), without_overloads(text)
+    if statement is None or not edits:
+        return None
+    message = "take out the `@overload` lines: Python runs, and typethon checks, the one function below them"
+    return Fix(message, Applicability.SAFE, (without_name(statement, OVERLOAD), *edits))
+
+
 def edit_for(node: ast.stmt, refused: Imported, errors: Diagnostics) -> Fix | None:
     if refused.module == TRACEBACK:
         return without_tracebacks(errors.text_at(node))
     if refused.module == THREADING:
         return lock_free(node, errors)
-    return cast_free(node, errors) if (refused.module, refused.name) == ("typing", CAST) else None
+    free = TYPING_FREE.get(refused.name) if refused.module == "typing" else None
+    return None if free is None else free(node, errors)
+
+
+TYPING_FREE = {CAST: cast_free, OVERLOAD: overload_free}
 
 
 def package_advice(module: str, errors: Diagnostics) -> str:

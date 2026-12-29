@@ -26,10 +26,10 @@ error[unsupported-syntax]: a method is registered by a statement that runs at st
    |      ^^^^^^^^
    = help: a decorator is a function whose last statement returns the function it defines, as `return wrapper`
 
-error[unsupported-syntax]: function decorators are not supported
-  --> decorator_registration.py:20:1
+error[unresolved-reference]: typethon does not know the decorator `register`
+  --> decorator_registration.py:19:2
    |
-20 | def double(x: int) -> int:
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+19 | @register
+   |  ^^^^^^^^
 
 5 errors
