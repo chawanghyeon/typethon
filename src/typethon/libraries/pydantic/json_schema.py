@@ -83,6 +83,7 @@ FIXED: dict[str, Json] = {
     "SecretStr": {"type": "string", "format": "password", "writeOnly": True},
     "NameEmail": {"type": "string", "format": "name-email"},
 }
+LENGTHS = ("minLength", "maxLength")
 JSON_TYPES: dict[type, str] = {
     str: "string",
     int: "integer",
@@ -272,7 +273,7 @@ def number_schema(kind: str, cons: Constraints) -> Json:
 
 
 def string_schema(cons: Constraints) -> Json:
-    schema: Json = {"type": "string", **sized(cons, "minLength", "maxLength")}
+    schema: Json = {"type": "string", **sized(cons, *LENGTHS)}
     if cons.pattern is not None:
         schema["pattern"] = cons.pattern
     return schema
@@ -718,7 +719,7 @@ class SchemaBook:
         if found is not None:
             return found
         if name in FIXED or name == "Decimal":
-            return dict(FIXED[name]) if name in FIXED else decimal_schema(mode, cons)
+            return {**FIXED[name], **sized(cons, *LENGTHS)} if name in FIXED else decimal_schema(mode, cons)
         if isinstance(t, ClassT) and is_url(t):
             return url_schema(t)
         if name in FORMATS:

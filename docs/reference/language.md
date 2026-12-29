@@ -1382,6 +1382,7 @@ out when the program is compiled, so their options are literals or constants.
 - A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
   Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
+  A `SecretStr` field takes `min_length` and `max_length`.
 - `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.
 - `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
 - `AwareDatetime` and `NaiveDatetime` are the type of a whole field or parameter, also with `| None`, not of the items of a

@@ -4,7 +4,7 @@ from collections.abc import Collection
 
 from typethon.libraries.json.crossing import FAILURE as ERROR
 from typethon.libraries.json.support import DETAILS
-from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
+from typethon.libraries.pydantic.fields import COUNTED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
 from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
 from typethon.syntax.astutil import placed
@@ -177,7 +177,7 @@ def bound_context(f: FieldDecl, key: str, kind: str) -> str:
 
 
 def size_context(f: FieldDecl, key: str, kind: str) -> str:
-    what = "Value" if f.later else SIZED[kind]
+    what = "Value" if f.later else COUNTED[kind]
     head = json.dumps({"field_type": what, key: f.limits[key]}).removesuffix("}") + ', "actual_length": '
     if kind in ("set", "dict") and key == "max_length" and not f.later:
         return repr(head + "null}")

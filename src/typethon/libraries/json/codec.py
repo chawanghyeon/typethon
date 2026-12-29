@@ -965,7 +965,10 @@ class Codec:
     def check_code(self, t: Type, c: Constraints) -> str:
         used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern", "zoned") if getattr(c, n) is not None}
         rules = json_rules(t)
-        allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
+        form = self.form_of(t)
+        held = form.length if form is not None else ""
+        sized = held or type(t) in SIZES
+        allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if sized else ())
         stray = used - set(allowed)
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
@@ -979,7 +982,7 @@ class Codec:
             return f"{decl} tt_json held = tt_v_text_node(v); return tt_v_check_pattern(&c, v, &held, e, loc);"
         if t == STR and not c.later:
             return f"{decl} return tt_v_check_str(&c, v, node, e, loc);"
-        count, what = SIZES.get(type(t), ("v->chars", ""))
+        count, what = SIZES.get(type(t), (held or "v->chars", "Value"))
         return f'{decl} return tt_v_check_items(&c, {count}, "{"Value" if c.later else what}", node, e, loc);'
 
 

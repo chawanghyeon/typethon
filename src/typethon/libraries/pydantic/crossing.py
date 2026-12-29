@@ -25,7 +25,8 @@ def secret_form() -> Form:
         f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(SECRET)} r = {{0}}; "
         "r.f_$secret_value = s; *out = r; return true;"
     )
-    return Form(read, 'tt_json_put_str(out, "**********", v->f_$secret_value.len > 0 ? 10 : 0);')
+    write = 'tt_json_put_str(out, "**********", v->f_$secret_value.len > 0 ? 10 : 0);'
+    return Form(read, write, "v->f_$secret_value.chars")
 
 
 def mailbox_form() -> Form:

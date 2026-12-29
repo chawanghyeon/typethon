@@ -21,13 +21,13 @@ from typethon.libraries.pydantic.details import (
 from typethon.libraries.pydantic.extra import EXTRA_FIELD, allows, extra_entry, extra_parameter, extra_store
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
+    COUNTED,
     DATACLASS_MODEL,
     DEFAULT,
     DIGIT_KEYS,
     POST_INIT,
     READY,
     SERIALIZE,
-    SIZED,
     UNCHANGING,
     FieldDecl,
     ModelDecl,
@@ -157,7 +157,7 @@ def plural(count: int | float) -> str:
 
 def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     value, checks = f"self.{f.name}", []
-    what = "Value" if f.later else SIZED.get(kind, "")
+    what = "Value" if f.later else COUNTED.get(kind, "")
     for key, operator, words, error in (
         ("min_length", "<", "least", "too_short"),
         ("max_length", ">", "most", "too_long"),
@@ -238,8 +238,8 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
         return zone_checks(f)
     sized = [k for k in f.limits if k in LENGTH_KEYS]
     numeric = [k for k in f.limits if k not in LENGTH_KEYS]
-    if sized and kind not in ("str", *SIZED):
-        message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict` and `tuple` fields"
+    if sized and kind not in ("str", *COUNTED):
+        message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict`, `tuple` and `SecretStr` fields"
         raise error_at(f.node, Code.INVALID_ARGUMENTS, message, help_only(CHECK_ADVICE))
     if numeric and kind not in ("int", "float", "Decimal"):
         raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int`, `float` and `Decimal` fields")

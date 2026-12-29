@@ -110,6 +110,8 @@ def decimal_text(v: int | float) -> str:
 
 SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
+SECRET = "SecretStr"
+COUNTED = {**SIZED, SECRET: "Value"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
 DEFAULT = "$model_default_"
 SERIALIZE = "$model_ser_"
@@ -594,7 +596,7 @@ def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:
 
 
 def kind_of(core: ast.expr) -> str:
-    if isinstance(core, ast.Name) and core.id in SCALARS:
+    if isinstance(core, ast.Name) and core.id in (*SCALARS, SECRET):
         return core.id
     name = generic_name(core)
     return name if name in SIZED else "other"

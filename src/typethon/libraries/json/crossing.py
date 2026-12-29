@@ -217,6 +217,7 @@ class JsonUse:
 class Form:
     read: str
     write: str = ""
+    length: str = ""
 
 
 @dataclass

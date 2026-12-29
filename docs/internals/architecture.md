@@ -549,7 +549,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/json/any_values.py` | the C of the conversions between a typed value and the tree of an `Any`, and of a model read from or written as a text | |
 | `libraries/json/trees.py` | the C that makes the tree of an `Any` from a typed value, one function per type | |
 | `libraries/json/typed_dicts.py` | the C that reads and writes a `TypedDict` as JSON, with its keys in the order they were set | CPython `Modules/_json.c` |
-| `libraries/json/crossing.py` | how a class crosses JSON, as data: its fields with their keys, limits, defaults and functions, which `libraries/pydantic/finish.py` fills for a model and `support.py` for a plain class; `Form`, the C that reads and writes a class of its own form such as a URL; and `JsonUse`, what a call asks to be read or written | pydantic-core `core_schema` |
+| `libraries/json/crossing.py` | how a class crosses JSON, as data: its fields with their keys, limits, defaults and functions, which `libraries/pydantic/finish.py` fills for a model and `support.py` for a plain class; `Form`, the C that reads, writes and counts a class of its own form such as a URL or a secret; and `JsonUse`, what a call asks to be read or written | pydantic-core `core_schema` |
 
 ### `libraries/locale/`
 
