@@ -8,10 +8,23 @@ from typethon.middle.program import Func, Param, field_params
 from typethon.middle.types import DynT, Type, members_of, required_type, show
 from typethon.syntax.annotation_parts import type_names
 from typethon.syntax.calls import call_args, empty_display, empty_set
+from typethon.syntax.contracts import written_contract
+from typethon.syntax.declarations import annotated_fields
 from typethon.syntax.expressions import named
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
+from typethon.typeck.annotations import pair
 from typethon.typeck.arguments import called_result, names_in, names_of
-from typethon.typeck.generics import given_arguments, lent_argument, passed_as
+from typethon.typeck.generics import (
+    SIGNATURE,
+    bind_result,
+    callable_part,
+    given_arguments,
+    is_lambda,
+    lent_argument,
+    passed_as,
+    unbound,
+)
 from typethon.typeck.instances import copy_wanted, instance_of, unify_type
 from typethon.typeck.lineage import generic_in, seen_as, template_of
 from typethon.typeck.named_calls import call_named, new_object
@@ -46,12 +59,12 @@ def construct_generic(cx: FnCtxt, e: ast.Call, name: str, expected: Type | None)
     params = constructor_params(cx, name)
     given = given_arguments(cx, e, params, name, names_in(cx, f"{name}.__init__", cx.classes[name].node))
     bound: dict[str, Type] = {}
-    got = [
-        None if left_empty(cx, e, a) else inferred_argument(cx, a, p, bound) for a, p in zip(given, params, strict=True)
-    ]
+    pairs = list(zip(given, params, strict=True))
+    got = [None if left_open(cx, e, a) else inferred_argument(cx, a, p, bound) for a, p in pairs]
     typed = [(a, p, t) for a, p, t in zip(given, params, got, strict=True) if t is not None]
     flows = [Given(a, t, is_written(a), partial(unify_type, cx, p.type, based(cx, p, t), at=a)) for a, p, t in typed]
     settle(cx.types, flows, bound)
+    bind_lambdas(cx, name, pairs, bound)
     missing = [p for p in cx.generic_classes[name] if p not in bound]
     if missing:
         if expected is None:
@@ -80,6 +93,10 @@ def based(cx: FnCtxt, p: Param, got: Type) -> Type:
     return seen_as(cx, got, template_of(cx, required_type(p.type)))
 
 
+def left_open(cx: FnCtxt, e: ast.Call, a: ast.expr) -> bool:
+    return is_lambda(cx, a) or left_empty(cx, e, a)
+
+
 def left_empty(cx: FnCtxt, e: ast.Call, a: ast.expr) -> bool:
     if a in call_args(e):
         return False
@@ -95,6 +112,24 @@ def inferred_argument(cx: FnCtxt, a: ast.expr, p: Param, bound: dict[str, Type])
     got = lent_argument(cx, a, None, p)
     unify_type(cx, p.type, based(cx, p, got), bound, a)
     return got
+
+
+def bind_lambdas(cx: FnCtxt, name: str, given: list[tuple[ast.expr, Param]], bound: dict[str, Type]) -> None:
+    written = written_types(cx, name)
+    for a, p in given:
+        pattern = callable_part(written_contract(written[p.name])[1]) if is_lambda(cx, a) else None
+        taken = None if pattern is None else pair(pattern, SIGNATURE)[0]
+        if pattern is not None and taken is not None and not unbound(cx, taken, bound):
+            bind_result(cx, a, pattern, bound)
+
+
+def written_types(cx: FnCtxt, name: str) -> dict[str, ast.expr]:
+    func = cx.funcs.get(name) or cx.funcs.get(f"{name}.__init__")
+    if func is None:
+        return {
+            f.target.id: f.annotation for f in annotated_fields(cx.classes[name].node) if isinstance(f.target, ast.Name)
+        }
+    return {arg.arg: arg.annotation for arg in own_parameters(func.node.args) if arg.annotation is not None}
 
 
 def static_copy(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -> Func:
@@ -113,8 +148,9 @@ def inferred_copy(cx: FnCtxt, e: ast.Call, name: str, callee: Func) -> str:
     if not callee.patterns:
         given = given_arguments(cx, e, callee.params, callee.name, names_of(cx, callee))
         for a, p in zip(given, callee.params, strict=True):
-            if generic_in(cx, p.type):
+            if generic_in(cx, p.type) and not is_lambda(cx, a):
                 inferred_argument(cx, a, p, bound)
+        bind_lambdas(cx, callee.name, list(zip(given, callee.params, strict=True)), bound)
     outer = cx.funcs.get(cx.current().name.split(LOCALS)[0]) or cx.current()
     around = cx.instances.get(outer.owner or "")
     if around is not None and around.template == name:

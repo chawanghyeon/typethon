@@ -759,6 +759,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   `case ["push", n]:`, `case [Item(name="a"), _]:` and `case []:`. Mapping patterns (`{"k": v}`), starred
   patterns (`[a, *rest]`), `|` alternatives that bind names, and a class pattern on a caught `Exception` are refused;
   write `isinstance(e, ParseError)` for the last.
+- A class may hold itself in a list, as `C | None` or as a member of a union, as the `left` and `right` of a syntax tree
+  whose type is `Expr = Num | Binary`. Such an object is kept on the heap. A field that is always a `C` in a `C` is an error.
 
 ### Generics
 
@@ -809,7 +811,8 @@ if __name__ == "__main__":
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
   over or passed on. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.
 - A function passed for a `Callable[[T], R]`, or a `Callable` parameter handed on, says what `T` and `R` are, as any
-  other argument does. A lambda takes its parameter types from the other arguments and says what `R` is.
+  other argument does. A lambda takes its parameter types from the other arguments and says what `R` is. The same holds for a
+  generic class: `Index(cities, lambda c: c.code)`.
 - The arguments of `*args: T` and `**kwargs: T` say what `T` is. A list or an object among them moves into the tuple
   or dict the function reads.
 - A generic function is called, not passed for a `Callable`; a lambda that calls it is.

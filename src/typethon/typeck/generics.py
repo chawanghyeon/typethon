@@ -374,12 +374,7 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
         bound_to = cx.bounds.get(pattern.id) if isinstance(pattern, ast.Name) else None
         message = f"`{p.name}` does not take a function"
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message, callback_fix(cx, bound_to))
-    params, ret = pair(ann, SIGNATURE)
-    if known_signature(cx, a) is None and isinstance(params, ast.List) and unbound(cx, ret, bound):
-        taken = [contract_of(unquoted(part)) for part in params.elts]
-        given = [(substituted(cx, part, bound, a), Mode(mode or Mode.READ.value)) for mode, part in taken]
-        open_result = INFERRED if awaited_part(ret) is None else future_of_call(INFERRED)
-        unify(cx, ret, result_given(cx, a, callable_of(given, open_result)), bound, a)
+    bind_result(cx, a, ann, bound)
     expected = taken_type(cx, pattern, p, bound, a)
     got = lent_argument(cx, a, expected, p)
     if got != expected:
@@ -387,6 +382,15 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
             a, Code.INVALID_ARGUMENT_TYPE, f"`{source_text(a)}` is {show(got)}, but `{p.name}` takes {show(expected)}"
         )
     return got
+
+
+def bind_result(cx: FnCtxt, a: ast.expr, ann: ast.Subscript, bound: dict[str, Type]) -> None:
+    params, ret = pair(ann, SIGNATURE)
+    if known_signature(cx, a) is None and isinstance(params, ast.List) and unbound(cx, ret, bound):
+        taken = [contract_of(unquoted(part)) for part in params.elts]
+        given = [(substituted(cx, part, bound, a), Mode(mode or Mode.READ.value)) for mode, part in taken]
+        open_result = INFERRED if awaited_part(ret) is None else future_of_call(INFERRED)
+        unify(cx, ret, result_given(cx, a, callable_of(given, open_result)), bound, a)
 
 
 def result_given(cx: FnCtxt, a: ast.expr, given: FnT) -> Type:
