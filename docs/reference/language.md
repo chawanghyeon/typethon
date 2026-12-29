@@ -1377,6 +1377,8 @@ out when the program is compiled, so their options are literals or constants.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
 - `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.
 - `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
+- `AwareDatetime` and `NaiveDatetime` are the type of a whole field or parameter, also with `| None`, not of the items of a
+  list. A `datetime` read from JSON prints its zone as `datetime.timezone.utc`, where pydantic prints `TzInfo(0)`.
 - `pydantic.v1` is refused, and `--fix --unsafe-fixes` writes the import from `pydantic`.
 - Refused: `use_enum_values`, `strict`, `WrapValidator`, `WrapSerializer`, `InstanceOf`, `FilePath`,
   `Json`, and `model_validator` in the mode `wrap`.

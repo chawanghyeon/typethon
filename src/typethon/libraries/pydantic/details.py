@@ -80,6 +80,7 @@ def _model_failed(title: str, errors: list[str]) -> None:
 FAILED = "_model_failed"
 LINES = ("_model_error", "_model_custom")
 BOUNDS = ("le", "lt", "ge", "gt", "multiple_of")
+ZONE_ERRORS = ("timezone_aware", "timezone_naive")
 LIMIT_KEYS = {
     "less_than_equal": "le",
     "less_than": "lt",
@@ -184,6 +185,8 @@ def size_context(f: FieldDecl, key: str, kind: str) -> str:
 
 
 def limit_context(f: FieldDecl, error: str) -> str:
+    if error in ZONE_ERRORS:
+        return repr("")
     kind = kind_of(core_of(f.annotation)[0])
     if error in ("too_short", "too_long"):
         return size_context(f, "min_length" if error == "too_short" else "max_length", kind)

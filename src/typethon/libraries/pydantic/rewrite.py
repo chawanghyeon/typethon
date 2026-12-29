@@ -163,7 +163,7 @@ REASONS = {
     "FiniteFloat": "refuses `inf` and `nan` in a `float`, which typethon's `float` fields do not take apart",
     **dict.fromkeys(("Json", "Base64Bytes", "Base64Str", "Base64UrlBytes", "Base64UrlStr"), CONVERTED),
     **dict.fromkeys(("ByteSize", "PastDate", "FutureDate", "PastDatetime", "FutureDatetime"), UNSEEN),
-    **dict.fromkeys(("AwareDatetime", "NaiveDatetime", "conbytes"), UNSEEN),
+    **dict.fromkeys(("conbytes",), UNSEEN),
     "SerializationInfo": "gives a serializer the dump options, which a typed serializer does not take",
     "InstanceOf": "tests the class of a value without reading it, which a typed field never needs",
     "SkipValidation": "keeps a value unchecked, which a typed field never holds",

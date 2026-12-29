@@ -11,6 +11,7 @@ from typethon.syntax.imports import imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.walk import Transformer, walk
 
+ZONED_NAMES = ("AwareDatetime", "NaiveDatetime")
 DATACLASSES = "pydantic.dataclasses"
 MODEL_IMPORT = "from pydantic import BaseModel, Field"
 
@@ -96,6 +97,23 @@ def unalias_pydantic(tree: ast.Module, errors: Diagnostics, modules: Container[s
                 alias.asname = None
     if names:
         Unaliased(names).visit(tree)
+    name_datetimes(tree, errors)
+
+
+def name_datetimes(tree: ast.Module, errors: Diagnostics) -> None:
+    imported = imports_in(tree)
+    zoned = [i for i in imported if i.module == "pydantic" and not i.whole and i.name in ZONED_NAMES]
+    times = [i for i in imported if i.module == "datetime"]
+    if not zoned or any(i.name == "datetime" and not i.whole and not i.aliased for i in times):
+        return
+    names = {i.name: f"${i.name}" for i in zoned}
+    errors.shown.update({made: name for name, made in names.items()})
+    for i in zoned:
+        i.alias.name = names[i.name]
+    Unaliased(names).visit(tree)
+    if not any(i.whole for i in times):
+        at = tree.body.index(zoned[0].statement)
+        tree.body.insert(at, placed(ast.Import([ast.alias("datetime")]), zoned[0].statement))
 
 
 def mentioned(item: ast.stmt, names: Container[str]) -> str | None:

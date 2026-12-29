@@ -39,6 +39,7 @@ class Constraints:
     discriminator: str | None = None
     order: tuple[str, ...] = ()
     later: bool = False
+    zoned: int | None = None
 
     @property
     def limited(self) -> bool:

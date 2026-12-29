@@ -1,0 +1,9 @@
+[
+  {"method": "GET", "path": "/at?when=2024-05-01T09:00:00%2B09:00&local=2024-05-01T09:00:00"},
+  {"method": "GET", "path": "/at?when=2024-05-01T09:00:00&local=2024-05-01T09:00:00Z"},
+  {"method": "GET", "path": "/at?when=1714521600"},
+  {"method": "GET", "path": "/at"},
+  {"method": "POST", "path": "/slots", "json": {"start": "2024-05-01T09:00:00Z"}},
+  {"method": "POST", "path": "/slots", "json": {"start": "2024-05-01T09:00:00"}},
+  {"method": "POST", "path": "/slots", "json": {"start": 5.5}}
+]

@@ -10,7 +10,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.pydantic.email_tables import EMAIL
-from typethon.libraries.pydantic.types import expand, joined, nullable_member
+from typethon.libraries.pydantic.types import ZONED, expand, joined, nullable_member
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, named_base
 from typethon.syntax.astutil import placed, relocated
@@ -21,7 +21,7 @@ from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
-LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
+LIMITS = (ZONED, "gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
 LATER_KEYS = (
     ("gt", "ge", "lt", "le"),
     ("multiple_of",),
@@ -334,7 +334,7 @@ def field_settings(call: ast.Call) -> dict[str, ast.expr]:
         values["default"] = call.args[0]
     for kw in call.keywords:
         if kw.arg is None or kw.arg not in FIELD_KEYS:
-            allowed = ", ".join(sorted(FIELD_KEYS))
+            allowed = ", ".join(sorted(key for key in FIELD_KEYS if key != ZONED))
             raise error_at(kw.value, Code.UNSUPPORTED_SYNTAX, f"`Field` takes {allowed}; typethon has no more")
         values[kw.arg] = kw.value
     return values

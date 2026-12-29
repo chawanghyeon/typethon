@@ -2,7 +2,7 @@ import ast
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.annotation_parts import generic_name, union_parts
 from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import placed, source_text
@@ -10,6 +10,7 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import Transformer, walk
 
+ZONED = "$zoned"
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "PositiveInt": ("int", {"gt": 0}),
     "NegativeInt": ("int", {"lt": 0}),
@@ -19,6 +20,10 @@ ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "NegativeFloat": ("float", {"lt": 0}),
     "NonPositiveFloat": ("float", {"le": 0}),
     "NonNegativeFloat": ("float", {"ge": 0}),
+    "AwareDatetime": ("datetime", {ZONED: 1}),
+    "NaiveDatetime": ("datetime", {ZONED: 0}),
+    "$AwareDatetime": ("datetime.datetime", {ZONED: 1}),
+    "$NaiveDatetime": ("datetime.datetime", {ZONED: 0}),
 }
 NUMBER_KEYS = ("gt", "ge", "lt", "le", "multiple_of")
 SIZE_KEYS = ("min_length", "max_length")
@@ -32,6 +37,7 @@ CONSTRUCTORS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 CONSTRAINED = (*ALIASES, *CONSTRUCTORS)
 ITEMS = ("list", "set")
+FIELD_ADVICE = "write the limit with `Field(...)` on the field"
 
 
 def is_constructor(node: ast.AST) -> bool:
@@ -105,12 +111,10 @@ def replaced(annotation: ast.expr, member: ast.expr, base: ast.expr) -> ast.expr
 def nested(annotation: ast.expr) -> None:
     for node in walk(annotation):
         if is_alias(node) or is_constructor(node):
-            raise error_at(
-                node,
-                Code.UNSUPPORTED_SYNTAX,
-                f"`{source_text(node)}` limits the whole value of a field, not the items inside `list[...]` or "
-                "a union; write the limit with `Field(...)` on the field",
-            )
+            message = f"`{source_text(node)}` limits a whole field, not the items inside `list[...]` or a union"
+            zoned = is_alias(node) and ZONED in ALIASES[node.id][1]
+            advice = "write `datetime` there, and test each in a `@field_validator`" if zoned else FIELD_ADVICE
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
 
 
 def expand(annotation: ast.expr) -> tuple[ast.expr, dict[str, ast.expr]]:

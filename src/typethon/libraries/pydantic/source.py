@@ -45,6 +45,7 @@ from typethon.libraries.pydantic.fields import (
     type_name,
     typed_validators,
 )
+from typethon.libraries.pydantic.types import ZONED
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import Native, indented
 from typethon.middle.types import BOOL, INT, STR
@@ -223,7 +224,16 @@ def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
     return checks
 
 
+def zone_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
+    zoned = f.limits[ZONED]
+    kind, words = ("aware", "have") if zoned else ("naive", "not have")
+    test = f"self.{f.name}.tzinfo is {'' if zoned else 'not '}None"
+    return [(test, f"timezone_{kind}", repr(f"Input should {words} timezone info"))]
+
+
 def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
+    if ZONED in f.limits:
+        return zone_checks(f)
     sized = [k for k in f.limits if k in LENGTH_KEYS]
     numeric = [k for k in f.limits if k not in LENGTH_KEYS]
     if sized and kind not in ("str", *SIZED):

@@ -963,7 +963,7 @@ class Codec:
         return f"{table} static const tt_cons c = {{{', '.join(parts)}}};"
 
     def check_code(self, t: Type, c: Constraints) -> str:
-        used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern") if getattr(c, n) is not None}
+        used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern", "zoned") if getattr(c, n) is not None}
         rules = json_rules(t)
         allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
         stray = used - set(allowed)

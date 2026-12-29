@@ -10,6 +10,7 @@ from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RoutePar
 from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
+from typethon.libraries.pydantic.types import ZONED
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (
@@ -411,8 +412,9 @@ def union_of(parts: list[Type]) -> Type:
 def named_type(e: ast.Name, unit: Unit) -> Type:
     if e.id in LOOSE:
         return LOOSE[e.id]
-    if unit.imports.names.get(e.id) in STANDARD:
-        return Prim(unit.imports.names[e.id].rsplit(".", 1)[-1])
+    standard = unit.imports.names.get(e.id, e.id)
+    if standard in STANDARD:
+        return Prim(standard.rsplit(".", 1)[-1])
     primitive = next((t for t in SCALARS if isinstance(t, Prim) and t.name == e.id), None)
     if primitive is not None:
         return primitive
@@ -787,11 +789,12 @@ def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constrai
         max_digits=length(options, "max_digits", literals),
         decimal_places=length(options, "decimal_places", literals),
         discriminator=text_option(options, "discriminator", literals),
+        zoned=length(options, ZONED, literals),
     )
 
 
 def check_options(name: str, kind: ParamKind, options: dict[str, ast.expr]) -> None:
-    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *DIGIT_OPTIONS, *EXTRA_OPTIONS.get(kind, ()))
+    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *DIGIT_OPTIONS, ZONED, *EXTRA_OPTIONS.get(kind, ()))
     for option, value in options.items():
         if option not in allowed:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}({option}=...)` is not supported yet")
