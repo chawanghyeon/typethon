@@ -8,13 +8,15 @@ from typethon.syntax.expressions import int_literal, named
 from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import assigning, called, loaded, store_name
 from typethon.syntax.statements import assigned_name
-from typethon.syntax.walk import Transformer, own_nodes
+from typethon.syntax.walk import Transformer, copied, own_nodes
 from typethon.validate.class_shape import members
 from typethon.validate.generator_types import yields
 
 MODULE = "itertools"
 ISLICE: Key = (MODULE, "islice")
 TEE: Key = (MODULE, "tee")
+COUNT: Key = (MODULE, "count")
+COUNTER = "count_object"
 MOST_ARGUMENTS = 4
 STEPPED = ("range", "zip")
 VIEWS = ("keys", "values")
@@ -42,6 +44,7 @@ class Iterators(Transformer):
         self.functions, self.methods = generators_in(tree)
         self.held: frozenset[str] = frozenset()
         self.made = 0
+        self.inside = False
 
     def fresh(self, kind: str) -> str:
         self.made += 1
@@ -77,10 +80,23 @@ class Iterators(Transformer):
         return [name] if name is not None and self.steps(s.value) else []
 
     def scoped(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
-        before = self.held
-        self.held = before.union(*(self.bound_by(s) for s in own_nodes(node)))
+        before, inside = self.held, self.inside
+        self.held, self.inside = before.union(*(self.bound_by(s) for s in own_nodes(node))), True
         self.generic_visit(node)
-        self.held = before
+        self.held, self.inside = before, inside
+        return node
+
+    def kept_count(self, target: ast.expr, value: ast.expr | None) -> ast.expr | None:
+        kept = isinstance(target, ast.Attribute) or not self.inside
+        if not kept or not isinstance(value, ast.Call) or self.program.target(value.func) != COUNT:
+            return None
+        value.func = self.helper(value.func, COUNTER, "itertools.count")
+        return value.func
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign:
+        made = self.kept_count(node.target, node.value)
+        node.annotation = node.annotation if made is None else placed(copied(made), node.annotation)
+        self.generic_visit(node)
         return node
 
     visit_FunctionDef = visit_AsyncFunctionDef = scoped
@@ -135,6 +151,7 @@ class Iterators(Transformer):
             names = self.copies(node, call)
             if names:
                 return self.teed(node, call, names)
+        self.kept_count(node.targets[0], call)
         self.generic_visit(node)
         return node
 

@@ -25,7 +25,7 @@ the limits that change how a program is written.
 
 | module | limit |
 |---|---|
-| `itertools` | every function except `chain` and `islice` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; `a, b = tee(xs)` over a list |
+| `itertools` | every function except `chain` and `islice` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; `a, b = tee(xs)` over a list; a field keeps `count()` as `self.ids: itertools.count = itertools.count(1)`, and a method that calls `next(self.ids)` takes `self: inout[Self]` |
 | `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; `partial` takes any function, kept in a name that is called or passed on later, or passed directly to `key=`, `map`, `reduce` or a `Callable[[int], str]`; in a list or a dict write a lambda; no `cached_property` |
 | `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names, and `cm.new_child()` and `cm.parents` take `cm`: write `scope = scope.parents`; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |

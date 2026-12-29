@@ -1,0 +1,29 @@
+error[missing-annotation]: function `Client.__init__` needs a return annotation
+ --> count_in_untyped_client.py:6:5
+  |
+6 |     def __init__(self, name):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> count_in_untyped_client.py:6:24
+  |
+6 |     def __init__(self, name):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `method` needs a type annotation
+  --> count_in_untyped_client.py:10:19
+   |
+10 |     def rpc(self, method, params):
+   |                   ^^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `params` needs a type annotation
+  --> count_in_untyped_client.py:10:27
+   |
+10 |     def rpc(self, method, params):
+   |                           ^^^^^^
+   = help: write the type its calls pass: `: dict[str, int]` (safe fix)
+
+4 errors

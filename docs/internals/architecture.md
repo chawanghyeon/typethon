@@ -530,7 +530,7 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/itertools/library.py` | what `itertools` gives the compiler: the definition the arguments of `islice`, `accumulate`, `zip_longest`, `chain`, `groupby` and `product` pick, `tee` in its one form, the counts and bounds checked where the call stands, and the refusal of more inputs than those have | CPython `Modules/itertoolsmodule.c` |
-| `libraries/itertools/iterators.py` | `islice` of an iterator (a generator call, a name that holds one, `iter(xs)`, `count()`, `zip`, `range`) where it is read, as a `zip` of the picks and the iterator, so the iterator goes on after it; and `a, b = tee(xs)` as one iterator over `xs` for each name | CPython `Modules/itertoolsmodule.c`, `rustc_ast_lowering` |
+| `libraries/itertools/iterators.py` | `islice` of an iterator (a generator call, a name that holds one, `iter(xs)`, `count()`, `zip`, `range`) where it is read, as a `zip` of the picks and the iterator, so the iterator goes on after it; `a, b = tee(xs)` as one iterator over `xs` for each name; and a `count()` that a field or a module value keeps as an object of the class `count_object` | CPython `Modules/itertoolsmodule.c`, `rustc_ast_lowering` |
 
 ### `libraries/json/`
 

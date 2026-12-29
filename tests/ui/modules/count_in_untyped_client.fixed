@@ -1,0 +1,22 @@
+from typethon import inout
+from typing import Self
+import itertools
+import json
+
+
+class Client:
+    def __init__(self, name: str) -> None:
+        self._ids: itertools.count = itertools.count(1)
+        self.name: str = name
+
+    def rpc(self: inout[Self], method: str, params: dict[str, int]) -> str:
+        req_id = next(self._ids)
+        return json.dumps({"id": req_id, "method": method, "params": params})
+
+    def status(self: inout[Self]) -> str:
+        return self.rpc("status", {})
+
+
+if __name__ == "__main__":
+    c = Client("a")
+    print(c.status(), c.rpc("x", {"a": 1}))

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator
-from typing import TypeVar
+from typing import Self, TypeVar
+
+from typethon import inout
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -136,6 +138,23 @@ def count(start: int = 0, step: int = 1) -> Iterator[int]:
     while True:
         yield n
         n += step
+
+
+class count_object:
+    def __init__(self, start: int = 0, step: int = 1) -> None:
+        self.at: int = start
+        self.step: int = step
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self: inout[Self]) -> int:
+        n = self.at
+        self.at += self.step
+        return n
+
+    def __repr__(self) -> str:
+        return f"count({self.at})" if self.step == 1 else f"count({self.at}, {self.step})"
 
 
 def cycle(xs: Collection[T], /) -> Iterator[T]:
