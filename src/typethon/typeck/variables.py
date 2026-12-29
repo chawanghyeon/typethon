@@ -139,11 +139,24 @@ def is_lambda_func(cx: FnCtxt, func: Func) -> bool:
     return lifted is not None and lifted.lam
 
 
+def shown_result(cx: FnCtxt, func: Func) -> Fix | None:
+    evidence, given = Evidence(cx, func), values_returned(func.node)
+    shown = (
+        NONE if type(func.ret) is not IterT and all(map(is_none, given)) else one_of(list(map(evidence.type_of, given)))
+    )
+    return None if shown is None else result_error(cx.errors, func, shown).diagnostics[0].fix
+
+
 def require_settled(cx: FnCtxt, func: Func, at: ast.AST) -> None:
     if not func.unsettled or is_lambda_func(cx, func):
         return
     if reads_unbuilt(cx, func):
-        raise error_at(at, Code.MISSING_ANNOTATION, UNBUILT.format(name=shown_name(func.name)), UNBUILT_FIX)
+        raise error_at(
+            at,
+            Code.MISSING_ANNOTATION,
+            UNBUILT.format(name=shown_name(func.name)),
+            shown_result(cx, func) or UNBUILT_FIX,
+        )
     cx.enter.check_aside(cx, func)
     if not func.unsettled:
         return
@@ -152,11 +165,8 @@ def require_settled(cx: FnCtxt, func: Func, at: ast.AST) -> None:
     if type(func.ret) is not IterT and all(map(is_none, values_returned(func.node))):
         func.ret = CoroT(func.ret.func, NONE) if isinstance(func.ret, CoroT) else NONE
         return
-    evidence = Evidence(cx, func)
-    shown = one_of([evidence.type_of(value) for value in values_returned(func.node)])
-    fix = None if shown is None else result_error(cx.errors, func, shown).diagnostics[0].fix
     message = UNSETTLED.format(name=shown_name(func.name))
-    raise error_at(at, Code.MISSING_ANNOTATION, message, fix or help_only(UNSETTLED_FIX))
+    raise error_at(at, Code.MISSING_ANNOTATION, message, shown_result(cx, func) or help_only(UNSETTLED_FIX))
 
 
 def reads_unbuilt(cx: FnCtxt, func: Func) -> bool:

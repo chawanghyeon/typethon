@@ -1,0 +1,15 @@
+error[missing-annotation]: function `rate` needs a return annotation
+ --> result_needed_early.py:5:1
+  |
+5 | def rate(name: str):
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `shout` needs a return annotation
+ --> result_needed_early.py:9:1
+  |
+9 | def shout(name: str):
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+2 errors

@@ -1,0 +1,8 @@
+error[missing-annotation]: the return type of `Store.validate_category` is needed before the module values are built, so it must be written
+  --> validator_result_needed_early.py:12:5
+   |
+12 |     category: str = Field("general", max_length=50)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+1 error
