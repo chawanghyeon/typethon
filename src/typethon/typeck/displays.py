@@ -4,7 +4,7 @@ from contextlib import suppress
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.iterables import loop_only
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Rewrite, Steps, Taking, accumulator, taken_from
@@ -174,12 +174,23 @@ def infer_DictComp(cx: FnCtxt, e: ast.DictComp, expected: Type | None, use: Mode
     return gathered(cx, e, (name, Steps([Collect(name, table, Gather.MERGE, e)], e), Gather.DICT), known)
 
 
+def is_mapping(cx: FnCtxt, t: Type) -> bool:
+    return method_named(cx, t, "keys") is not None and method_named(cx, t, "__getitem__") is not None
+
+
+def as_dict(cx: FnCtxt, value: ast.expr, t: Type) -> Fix | None:
+    if not is_mapping(cx, t):
+        return None
+    text = f"dict({source_text(value)})"
+    return Fix(f"make a dict of it: `{text}`", Applicability.SAFE, (replaced(value, text),))
+
+
 def read_by_key(cx: FnCtxt, e: ast.DictComp) -> None:
     given = e.generators[0].iter
     if not turned_to_dict(cx, e) or not is_place(given):
         return
     t = base_type(cx, given)
-    if method_named(cx, t, "keys") is None or method_named(cx, t, "__getitem__") is None:
+    if not is_mapping(cx, t):
         return
     key = f"$k{cx.fresh()}"
     e.generators[0].target = store_name(key, e.key)
@@ -366,7 +377,8 @@ def pour(cx: FnCtxt, s: Collect) -> None:
         elem = t.elem
     else:
         what = "`**` takes a dict" if merge else "`*` takes a list"
-        raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}")
+        fix = as_dict(cx, s.value, t) if merge else None
+        raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}", fix)
     if prior is not None and (elem != prior or not fits(elem, prior)):
         if not fits_by_entry(prior, elem):
             message = f"items must share one type, got {show(prior)} and {show(elem)}"

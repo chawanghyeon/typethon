@@ -3,6 +3,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
 from typethon.syntax.astutil import is_shared, placed
+from typethon.syntax.calls import calls_builtin
 from typethon.syntax.names import identifiers, is_dunder
 from typethon.syntax.walk import walk
 
@@ -55,13 +56,19 @@ def reached(parts: list[Part], names: set[str], chosen: Callable[[str], list[str
     return found
 
 
+def read_as_mapping(nodes: Iterable[ast.AST]) -> set[str]:
+    parts = [part for top in nodes for part in walk(top)]
+    spread = any(isinstance(part, ast.Dict) and None in part.keys for part in parts)
+    return {"keys"} if spread or any(calls_builtin(p, "dict") for p in parts if isinstance(p, ast.expr)) else set()
+
+
 def drop_unused(tree: ast.Module, called: Collection[str], chosen: Callable[[str], list[str]]) -> None:
     library = [n for n in tree.body if isinstance(n, Definition) and is_shared(n)]
     if not library:
         return
     rest = [n for n in tree.body if not (isinstance(n, Definition) and is_shared(n))]
     parts = [part for node in library for part in parts_of(node)]
-    kept = reached(parts, names_in(rest) | {*called}, chosen)
+    kept = reached(parts, names_in(rest) | read_as_mapping(rest) | {*called}, chosen)
     gone = {id(n) for n in library if n.name not in kept}
     tree.body = [n for n in tree.body if id(n) not in gone]
     for node in library:

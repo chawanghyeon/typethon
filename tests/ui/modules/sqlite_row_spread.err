@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `**` takes a dict, got sqlite3.Row
+ --> sqlite_row_spread.py:7:16
+  |
+7 |     return [{**row, "seen": True} for row in conn.execute("SELECT * FROM a").fetchall()]
+  |                ^^^
+  = help: make a dict of it: `dict(row)` (safe fix)
+
+error[unsupported-operator]: unsupported operand types Any and list[Any]
+  --> sqlite_row_spread.py:11:13
+   |
+11 |     found = json.loads(text) + more
+   |             ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `values: list[Any]`, which checks the value (unsafe fix)
+
+2 errors
