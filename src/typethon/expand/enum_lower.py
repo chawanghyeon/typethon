@@ -10,7 +10,7 @@ from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import is_class_in
 from typethon.syntax.names import plain_names
-from typethon.syntax.new_nodes import loaded, membership, written_call
+from typethon.syntax.new_nodes import called, loaded, membership, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.syntax.statements import is_docstring, only_name
 from typethon.validate.class_shape import class_parts, distinct_members, plain_enum_kind
@@ -29,6 +29,8 @@ REASONS = {
     "__bool__": "`__bool__` would change the truth of a member",
     "__format__": "`__format__` would change how an f-string shows a member",
 }
+READERS = {"enumerate", "frozenset", "iter", "max", "min", "reversed", "set", "sorted", "sum", "zip"}
+READERS |= {"chain", "combinations", "cycle", "extend", "fromkeys", "join", "permutations", "product", "update"}
 BEYOND = "an int or float that fits 64 bits, a str or a bool, or a tuple of them"
 
 
@@ -413,8 +415,19 @@ class Uses(Statics):
         self.needs.setdefault(info.name, set()).add(helper)
         return written_call(f"${info.name}__{helper}", args, node)
 
+    def listed(self, e: ast.expr) -> ast.expr:
+        return e if self.active(e) is None else called("list", [e], e)
+
+    def visit_Starred(self, node: ast.Starred) -> ast.Starred:
+        self.generic_visit(node)
+        node.value = self.listed(node.value)
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else called_name(node)
+        if name in READERS:
+            node.args = [self.listed(e) for e in node.args]
         info = self.active(node.args[0]) if called_name(node) == "len" and len(node.args) == 1 else None
         if info is None or node.keywords:
             return node

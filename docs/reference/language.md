@@ -877,6 +877,7 @@ if __name__ == "__main__":
 
 - The values are all `int` or all `str`. A plain `Enum` may also hold `float`s, or tuples of one shape.
 - `auto()` numbers every member or none.
+- An enum class is read like a list of its members: `sorted(Color, key=f)`, `set(Color)`, `", ".join(Word)`, `[*Color]`.
 - A `StrEnum` or `IntEnum` member is taken where a `str` or an `int` is, also in a union or with `| None`, and is that
   value from there on: in a `list[str]` its `repr` is `'red'`. `text in list(Color)` compares with the values. A
   member of any other enum, `(str, Enum)` included, needs `.value`.
