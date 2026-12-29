@@ -1,0 +1,8 @@
+error[readonly-parameter]: cannot change read-only parameter `names`
+ --> table_constant_beside_an_error.py:5:5
+  |
+5 |     names.append("x")
+  |     ^^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+1 error

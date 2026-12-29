@@ -496,7 +496,8 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.narrowed = {}
     cx.killed = []
     cx.exits, cx.endings = [], []
-    inlined = inline_constants(func.node, cx.free[func.node], cx.constant_values)
+    inlined = cx.inlined.setdefault(func.node, {})
+    inlined |= inline_constants(func.node, cx.free[func.node], cx.constant_values)
     cx.declared = {e: cx.constant_types[name] for e, name in inlined.items() if name in cx.constant_types}
     cx.frozen |= frozen_displays(func.node)
     settle_result(cx, func)

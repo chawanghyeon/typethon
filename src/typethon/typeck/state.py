@@ -186,6 +186,7 @@ class FnCtxt:
     type_args: dict[str, Type] = field(default_factory=dict)
     given: dict[str, Type] = field(default_factory=dict)
     declared: dict[ast.expr, Type] = field(default_factory=dict)
+    inlined: dict[ast.FunctionDef, dict[ast.expr, str]] = field(default_factory=dict)
     loops: int = 0
     handling: int = 0
     strict: int = 0
