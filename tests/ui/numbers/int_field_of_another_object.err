@@ -1,0 +1,57 @@
+error[missing-annotation]: field `self.tag` needs a type annotation
+ --> int_field_of_another_object.py:3:9
+  |
+3 |         self.tag = tag
+  |         ^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.stress` needs a type annotation
+ --> int_field_of_another_object.py:4:9
+  |
+4 |         self.stress = 0
+  |         ^^^^^^^^^^^
+  = help: write the type it holds: `: float` (safe fix)
+
+error[missing-annotation]: field `self.temperature` needs a type annotation
+ --> int_field_of_another_object.py:9:9
+  |
+9 |         self.temperature = room
+  |         ^^^^^^^^^^^^^^^^
+  = help: write the type it holds: `: float` (safe fix)
+
+error[missing-annotation]: field `self.eggs` needs a type annotation
+  --> int_field_of_another_object.py:10:9
+   |
+10 |         self.eggs = [Egg("a"), Egg("b")]
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: list[Egg]` (safe fix)
+
+error[missing-annotation]: function `Incubator.warm` needs a return annotation
+  --> int_field_of_another_object.py:12:5
+   |
+12 |     def warm(self, power):
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `power` needs a type annotation
+  --> int_field_of_another_object.py:12:20
+   |
+12 |     def warm(self, power):
+   |                    ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> int_field_of_another_object.py:18:1
+   |
+18 | def show(temperature):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `temperature` needs a type annotation
+  --> int_field_of_another_object.py:18:10
+   |
+18 | def show(temperature):
+   |          ^^^^^^^^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+8 errors

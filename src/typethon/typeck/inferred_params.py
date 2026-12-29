@@ -86,7 +86,7 @@ from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
-from typethon.typeck.field_evidence import field_from_start, field_of, type_from_field
+from typethon.typeck.field_evidence import field_from_start, field_of, float_fields, reads_float, type_from_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
 from typethon.typeck.lambda_tables import loose_lambdas, report_tables
 from typethon.typeck.library_objects import read_items
@@ -231,6 +231,7 @@ def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.e
         return []
     try:
         got = NONE if is_none(a) else passable(a, p, callee, passed_type(cx, p, a, whole))
+        got = FLOAT if got == INT and reads_float(cx, a) else got
     except CompileError as e:
         record = record_type(cx, a)
         if record is None:
@@ -616,6 +617,11 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     elif awaits_type(t):
         return help_only(type_advice(f"self.{name}"))
     t = PRIMS[t.name] if isinstance(t, LitT) else t
+    return field_type_fix(cx, owner, name, first, t)
+
+
+def field_type_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped, t: Type) -> Fix:
+    t = FLOAT if t == INT and (owner.node.name, name) in float_fields(cx) else t
     if first.alone:
         return typed_target(cx.errors, first.at, t, "the type it holds")
     text = cx.errors.show(show(t))

@@ -38,7 +38,7 @@ error[missing-annotation]: field `self.total` needs a type annotation
    |
 26 |         self.total = 0
    |         ^^^^^^^^^^
-   = help: write the type it holds: `: int` (safe fix)
+   = help: write the type it holds: `: float` (safe fix)
 
 error[missing-annotation]: field `self.n` needs a type annotation
   --> int_start_of_float.py:27:9

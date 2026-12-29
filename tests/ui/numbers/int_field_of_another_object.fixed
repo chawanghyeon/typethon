@@ -1,0 +1,33 @@
+from typethon import inout
+from typing import Self
+class Egg:
+    def __init__(self, tag: str) -> None:
+        self.tag: str = tag
+        self.stress: float = 0.0
+
+
+class Incubator:
+    def __init__(self, room: int) -> None:
+        self.temperature: float = float(room)
+        self.eggs: list[Egg] = [Egg("a"), Egg("b")]
+
+    def warm(self: inout[Self], power: int) -> None:
+        self.temperature += power * 0.5
+        for egg in self.eggs:
+            egg.stress += abs(self.temperature - 37.5)
+
+
+def show(temperature: float) -> str:
+    return f"{temperature:.2f}"
+
+
+def main() -> None:
+    box = Incubator(30)
+    box.warm(3)
+    print(show(box.temperature))
+    for egg in box.eggs:
+        print(egg.tag, f"{egg.stress:.2f}")
+
+
+if __name__ == "__main__":
+    main()

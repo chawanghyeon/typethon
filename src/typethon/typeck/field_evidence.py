@@ -1,7 +1,8 @@
 import ast
+from collections.abc import Collection, Iterator
 
 from typethon.middle.program import Func
-from typethon.middle.types import FnT, OptT, Type
+from typethon.middle.types import FLOAT, ClassT, DynT, FnT, OptT, Type, present
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import named
 from typethon.syntax.statements import assigned_target, assigned_value
@@ -75,3 +76,44 @@ def field_from_start(cx: FnCtxt, owner: str, field: str) -> Type | None:
         if stored_field(s.target if isinstance(s, ast.AugAssign) else assigned_target(s), own_name(m)) == field
     ]
     return None if None in kept else one_of(kept)
+
+
+def holders_of(evidence: Evidence, target: ast.Attribute) -> list[str]:
+    cx, func = evidence.cx, evidence.func
+    if func.owner is not None and named(target.value, (own_name(evidence),)):
+        return [func.owner]
+    held = present(evidence.type_of(target.value))
+    if held is not None:
+        return [held.name] if isinstance(held, ClassT | DynT) else []
+    found = [name for name, c in cx.classes.items() if target.attr in c.fields or target.attr in untyped_in(cx, name)]
+    return found if len(found) == 1 else []
+
+
+def untyped_in(cx: FnCtxt, owner: str) -> Collection[str]:
+    return cx.lowered.untyped.get(owner, {})
+
+
+def made_float(evidence: Evidence) -> Iterator[tuple[str, str]]:
+    for s in walk(evidence.body):
+        if isinstance(s, ast.AugAssign) and isinstance(s.target, ast.Attribute):
+            if isinstance(s.op, ast.Div) or evidence.scalar(s.value) == FLOAT:
+                yield from ((owner, s.target.attr) for owner in holders_of(evidence, s.target))
+
+
+def float_fields(cx: FnCtxt) -> set[tuple[str, str]]:
+    if cx.float_fields is None:
+        shared: dict[str, Evidence] = {}
+        written = [f for f in cx.funcs.values() if f.node.lineno > 0]
+        cx.float_fields = {found for f in written for found in made_float(Evidence(cx, f, shared))}
+    return cx.float_fields
+
+
+def reads_float(cx: FnCtxt, e: ast.expr) -> bool:
+    held = present(cx.types.get(e.value)) if isinstance(e, ast.Attribute) else None
+    if (
+        not isinstance(e, ast.Attribute)
+        or not isinstance(held, ClassT | DynT)
+        or e.attr not in untyped_in(cx, held.name)
+    ):
+        return False
+    return (held.name, e.attr) in float_fields(cx)
