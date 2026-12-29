@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `sorted` hands out items of `by_letter(['b', 'a', 'B'])`, which has no name and ends with its statement
+  --> sorted_items_of_returned_defaultdict.py:12:32
+   |
+12 |     for letter, held in sorted(by_letter(["b", "a", "B"]).items()):
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give it a name on the line before: `table = by_letter(['b', 'a', 'B'])` (safe fix)
+
+1 error

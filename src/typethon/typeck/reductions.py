@@ -8,6 +8,10 @@ from typethon.diagnostics.errors import (
     argument_added,
     error_at,
     help_only,
+    inserted,
+    of_file,
+    replaced,
+    span_of,
     written_after,
     written_before,
 )
@@ -44,14 +48,15 @@ from typethon.middle.types import (
     summed,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import called_name, method_call, starred
+from typethon.syntax.calls import called_name, method_call, starred, viewed_result
 from typethon.syntax.expressions import access_path, is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
+from typethon.syntax.unconditional import kept_before
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
-from typethon.typeck.library_objects import held_by_library
+from typethon.typeck.library_objects import held_by_library, held_by_result
 from typethon.typeck.lineage import made_by_library, method_named, orders_by_user
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.places import gathers_lent, is_variable_place, variable_place
@@ -87,6 +92,7 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if not e.args or len(e.args) > (2 if name == "sum" else 1):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
     if name == "sorted":
+        refuse_unnamed(cx, e.args[0])
         return (entries_in_order(cx, e) if e in cx.viewable else None) or sorted_call(cx, e)
     mode = Gather(name)
     given = gathered_items(cx, e, mode)
@@ -139,6 +145,27 @@ def sorted_call(cx: FnCtxt, e: ast.Call) -> Type:
 def copied_when_held(cx: FnCtxt, e: ast.Call, source: ast.expr, t: ListT) -> None:
     if still_held(cx, source):
         copied_items(t, e, "`sorted`")
+
+
+def refuse_unnamed(cx: FnCtxt, source: ast.expr) -> None:
+    view = viewed_result(source.generators[0].iter if pairs_listed(source) else source)
+    if view is None:
+        return
+    table = view.value
+    held = held_by_result(cx, table)
+    if held is table or not shared_items(cx.enter.expr(cx, held, None, Mode.READ)):
+        return
+    kept = kept_before(cx.errors.text_at(table), table, "table")
+    edits = (
+        ()
+        if kept is None
+        else (of_file(inserted(kept[0].lineno, kept[2]), span_of(table).file), replaced(table, kept[1]))
+    )
+    text = source_text(table)
+    sure = Applicability.SAFE if edits else Applicability.DISPLAY
+    fix = Fix(f"give it a name on the line before: `table = {text}`", sure, edits)
+    message = f"`sorted` hands out items of `{text}`, which has no name and ends with its statement"
+    raise error_at(table, Code.MOVE_OUT_OF_BORROW, message, fix)
 
 
 def entries_in_order(cx: FnCtxt, e: ast.Call) -> Type | None:

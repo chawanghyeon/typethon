@@ -1,6 +1,6 @@
 import ast
 
-from typethon.middle.program import DictView, Func
+from typethon.middle.program import DictView, Func, Mode
 from typethon.middle.types import ClassT, DictT, IterT, ListT, SetT, Type
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import dotted_name, is_place, named
@@ -44,6 +44,16 @@ def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
         e.args = [held_by_library(cx, e.args[0])]
         return e
     t = variable_place(cx, e) if is_place(e) else None
+    return e if t is None else holding(cx, e, t)
+
+
+def held_by_result(cx: FnCtxt, e: ast.expr) -> ast.expr:
+    if not isinstance(e, ast.Call) or dotted_name(e.func) == "copy.deepcopy":
+        return held_by_library(cx, e)
+    return holding(cx, e, cx.enter.expr(cx, e, None, Mode.READ))
+
+
+def holding(cx: FnCtxt, e: ast.expr, t: Type) -> ast.expr:
     made = cx.instances.get(t.name) if isinstance(t, ClassT) else None
     name = None if made is None else cx.libraries.contained.get(cx.errors.shown.get(made.template, ""))
     return e if name is None else part_of(e, name, e)

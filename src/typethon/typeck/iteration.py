@@ -37,7 +37,7 @@ from typethon.syntax.comprehensions import items_written
 from typethon.syntax.new_nodes import as_list, called, called_method, is_present, loaded, part_of, store_name
 from typethon.syntax.walk import copied
 from typethon.typeck.annotations import given_none, union_type
-from typethon.typeck.library_objects import held_by_library, held_items
+from typethon.typeck.library_objects import held_by_result, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, user_method
 from typethon.typeck.none_asserts import held_help
@@ -323,7 +323,7 @@ def dict_view(cx: FnCtxt, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None
     view = method_call(it)
     if view is None or view[1].attr not in (*DICT_VIEWS, "items"):
         return None
-    view[1].value = held_by_library(cx, view[1].value)
+    view[1].value = held_by_result(cx, view[1].value)
     return view if isinstance(base_type(cx, view[1].value), DictT) else None
 
 
