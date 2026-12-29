@@ -40,7 +40,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import whole_function
-from typethon.syntax.calls import STREAM_CALL, called_name, method_call, reads_bytes, starred
+from typethon.syntax.calls import STREAM_CALL, called_name, empty_display, empty_set, method_call, reads_bytes, starred
 from typethon.syntax.expressions import dotted_name, is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.rebinding import end, start
@@ -120,6 +120,10 @@ def one_of(found: list[Type | None]) -> Type | None:
     known = {show(t): t for t in found if t is not None}
     typed = [t for t in known.values() if t != JSONV] or [*known.values()]
     return typed[0] if len(typed) == 1 else None
+
+
+def started_empty(value: ast.expr) -> bool:
+    return empty_display(value) or empty_set(value, ("list", "dict", "set"))
 
 
 def only(found: list[Type | None]) -> Type | None:
@@ -555,7 +559,7 @@ class Evidence:
         found = one_of([self.source_type(source) for source in sources])
         if found in (None, JSONV) and any(looped for _, looped, _ in sources):
             return self.of(key) or found
-        return found or self.filled(key)
+        return found or (self.filled(key) if all(started_empty(value) for value, _, _ in sources) else None)
 
     def filled(self, key: str) -> Type | None:
         around = [(n, self.parents.get(n)) for n in self.uses(key)]
