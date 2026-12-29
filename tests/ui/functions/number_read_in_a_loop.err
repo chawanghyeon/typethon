@@ -1,0 +1,29 @@
+error[invalid-assignment]: cannot assign float to `amount` of type str
+  --> number_read_in_a_loop.py:10:22
+   |
+10 |             amount = float(amount)
+   |                      ^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `amount_float` (safe fix)
+
+error[invalid-assignment]: cannot assign int to `count` of type str
+  --> number_read_in_a_loop.py:26:21
+   |
+26 |             count = int(count)
+   |                     ^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `count_int` (safe fix)
+
+error[invalid-assignment]: cannot assign int to `count` of type str
+  --> number_read_in_a_loop.py:39:21
+   |
+39 |             count = int(count)
+   |                     ^^^^^^^^^^
+   = help: a variable keeps one type; give the new value a name of its own
+
+error[invalid-assignment]: cannot assign int to `size` of type str
+  --> number_read_in_a_loop.py:54:20
+   |
+54 |             size = int(size)
+   |                    ^^^^^^^^^
+   = help: a variable keeps one type; give the new value a name of its own
+
+4 errors

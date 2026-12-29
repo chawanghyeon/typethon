@@ -8,7 +8,7 @@ from itertools import chain, count, pairwise
 from typethon.diagnostics.private_names import read_at, written_tree
 from typethon.syntax.astutil import COMPOUND, source_text
 from typethon.syntax.declarations import defines
-from typethon.syntax.expressions import access_path, leaves
+from typethon.syntax.expressions import access_path, leaves, true_constant
 from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside, parameter_names
 from typethon.syntax.statements import is_docstring
@@ -17,6 +17,8 @@ from typethon.syntax.walk import children, copied, walk
 TEXT_PART = re.compile(r"\{\{|'\w*'|\"\w*\"|\.?\w+|.", re.DOTALL)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SEQUENTIAL = (ast.Try, ast.TryStar, ast.For, ast.AsyncFor, ast.While)
+LOOPS = (ast.For, ast.AsyncFor, ast.While)
+LEAVES = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 Position = tuple[int, int]
 CHANGING_METHODS = frozenset(
     "add append clear discard extend insert pop popitem remove reverse setdefault sort update".split()
@@ -39,7 +41,7 @@ class Step:
 class Bound:
     target: ast.Name
     scope: Sequence[ast.AST]
-    later: Sequence[ast.stmt] = ()
+    later: Sequence[ast.AST] = ()
 
 
 def start(node: ast.expr | ast.stmt | ast.arg | ast.pattern) -> Position:
@@ -234,9 +236,36 @@ def last_used(source: str, place: Position, name: str) -> bool:
     return after and not carried and not read_later(path, left, name)
 
 
+def leaves_try(s: ast.stmt, body: list[ast.stmt]) -> bool:
+    if not isinstance(s, ast.Try) or s.body is not body or s.finalbody:
+        return False
+    return all(isinstance(h.body[-1], LEAVES) for h in s.handlers)
+
+
+def leaves_loop(s: ast.stmt, scope: Sequence[ast.AST]) -> bool:
+    inside = {n for part in scope for n in walk(part)}
+    ends = [n for n in walk(s) if isinstance(n, ast.Break)]
+    return isinstance(s, ast.While) and true_constant(s.test) and bool(ends) and inside.issuperset(ends)
+
+
+def reached_from(path: list[Step], bound: Bound) -> Bound:
+    scope, kept = [*bound.scope], [*bound.later]
+    for step, inner in reversed([*pairwise(path)]):
+        if isinstance(step.stmt, ast.Try) and leaves_try(step.stmt, inner.block):
+            scope += step.stmt.orelse
+            kept += step.stmt.handlers if inner is path[-1] and inner.stmt is inner.block[-1] else []
+        elif not isinstance(step.stmt, LOOPS):
+            continue
+        elif not leaves_loop(step.stmt, scope):
+            break
+        scope += step.block[step.index + 1 :]
+    return Bound(bound.target, scope, kept)
+
+
 def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:
     last, function = path[-1], path[0].parent
-    bound = bound_at(last, name)
+    found = bound_at(last, name)
+    bound = None if found is None else reached_from(path, found)
     if bound is None or bound.target.id != name or held_elsewhere(function, bound.scope, name):
         return None
     moved = {bound.target, *(n for s in bound.scope for n in mentions(s, name))}
