@@ -1,0 +1,50 @@
+error[missing-annotation]: field `self.size` is `tuple`, which does not say what `tuple` holds
+ --> bare_field_of_a_dataclass.py:7:11
+  |
+7 |     size: tuple
+  |           ^^^^^
+  = help: write the type it holds: `tuple[int, int, int]` (safe fix)
+
+error[missing-annotation]: field `self.tags` is `list`, which does not say what `list` holds
+ --> bare_field_of_a_dataclass.py:8:11
+  |
+8 |     tags: list
+  |           ^^^^
+  = help: write the type it holds: `list[str]` (safe fix)
+
+error[missing-annotation]: field `self.marks` is `dict`, which does not say what `dict` holds
+ --> bare_field_of_a_dataclass.py:9:12
+  |
+9 |     marks: dict = field(default_factory=dict)
+  |            ^^^^
+  = help: write the type it holds: `dict[str, int]` (safe fix)
+
+error[missing-annotation]: field `self.seen` is `list`, which does not say what `list` holds
+  --> bare_field_of_a_dataclass.py:10:11
+   |
+10 |     seen: list = field(default_factory=list)
+   |           ^^^^
+   = help: write the type it holds: `list[str]` (safe fix)
+
+error[missing-annotation]: field `self.near` is `list`, which does not say what `list` holds
+  --> bare_field_of_a_dataclass.py:11:11
+   |
+11 |     near: list = None
+   |           ^^^^
+   = help: write the type it holds: `list[float] | None` (safe fix)
+
+error[missing-annotation]: parameter `item` needs a type annotation
+  --> bare_field_of_a_dataclass.py:14:12
+   |
+14 | def volume(item):
+   |            ^^^^
+   = help: write the type its calls pass: `: Item` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> bare_field_of_a_dataclass.py:19:1
+   |
+19 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

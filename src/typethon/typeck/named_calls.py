@@ -5,9 +5,11 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import MAKE, QUALIFIER
 from typethon.middle.program import Func, Param, field_params
-from typethon.middle.types import LOST, PRIMS, EnumT, Mode, NewT, Type, members_of
+from typethon.middle.special import MADE_IN_ORDER
+from typethon.middle.types import LOST, NONE, PRIMS, EnumT, Mode, NewT, Type, members_of
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.expressions import dotted_name
+from typethon.syntax.calls import empty_table
+from typethon.syntax.expressions import dotted_name, is_none
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.arguments import (
@@ -20,6 +22,7 @@ from typethon.typeck.arguments import (
     rewritten_call,
     strict_arguments,
     typed_arguments,
+    typed_nth,
 )
 from typethon.typeck.assignments import copy_borrowed
 from typethon.typeck.bare_types import note_bare
@@ -28,11 +31,11 @@ from typethon.typeck.exception_values import new_exception
 from typethon.typeck.generics import call_generic
 from typethon.typeck.given_nones import taken_none
 from typethon.typeck.inferred_params import learn_arguments
-from typethon.typeck.lineage import of_library
+from typethon.typeck.lineage import PENDING, of_library
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.native_calls import prepare_arguments
-from typethon.typeck.open_fields import opened
+from typethon.typeck.open_fields import learn, opened
 from typethon.typeck.places import is_variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import names_exception
@@ -108,8 +111,35 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     else:
         cls = cx.classes[name]
         bind_call(cx, e, field_params(cls), f"`{name}`", names_in(cx, f"{name}.__init__", cls.node))
-        typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
+        if not learned_fields(cx, name, cx.arguments.get(e, e.args)):
+            typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
     return new_object(cx, e, name)
+
+
+def learned_fields(cx: FnCtxt, name: str, given: list[ast.expr]) -> bool:
+    fields = cx.classes[name].fields
+    if PENDING not in fields.values():
+        return False
+    for i, (a, (field, t)) in enumerate(zip(given, fields.items(), strict=False)):
+        if t != PENDING:
+            typed_nth(cx, given, i, (t, Mode.OWN), f"`{name}`")
+        else:
+            learn_field_from(cx, name, field, a)
+    return True
+
+
+def learn_field_from(cx: FnCtxt, name: str, field: str, a: ast.expr) -> None:
+    if not empty_table(a):
+        learn(cx, name, field, NONE if is_none(a) else cx.enter.expr(cx, a, None, Mode.READ))
+
+
+def learn_made(cx: FnCtxt, callee: Func, given: list[ast.expr]) -> None:
+    if callee.owner is None or MADE_IN_ORDER not in vars(callee.node):
+        return
+    fields = cx.classes[callee.owner].fields
+    for a, p in zip(given, callee.params, strict=False):
+        if p.type == LOST and fields.get(p.name) == PENDING:
+            learn_field_from(cx, callee.owner, p.name, a)
 
 
 def assemble(cx: FnCtxt, e: ast.Call, name: str) -> None:
@@ -140,6 +170,7 @@ def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str
     bind_call(cx, e, params, what, names_of(cx, callee))
     given = cx.arguments.get(e, e.args)
     learn_arguments(cx, callee, params, given)
+    learn_made(cx, callee, given)
     for a, p in zip(given, params, strict=False):
         passed_mode(cx, a, p)
     if of_library(callee):
