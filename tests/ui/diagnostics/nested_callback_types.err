@@ -1,0 +1,63 @@
+error[missing-annotation]: parameter `match` needs a type annotation
+ --> nested_callback_types.py:4:11
+  |
+4 | def spell(match):
+  |           ^^^^^
+  = help: write the type its body reads it as: `: re.Match` (unsafe fix)
+
+error[missing-annotation]: parameter `template` needs a type annotation
+ --> nested_callback_types.py:8:10
+  |
+8 | def fill(template, match):
+  |          ^^^^^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `match` needs a type annotation
+ --> nested_callback_types.py:8:20
+  |
+8 | def fill(template, match):
+  |                    ^^^^^
+  = help: write the type its body reads it as: `: re.Match` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> nested_callback_types.py:12:16
+   |
+12 | def apply_rule(text, line, rule, log):
+   |                ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `line` needs a type annotation
+  --> nested_callback_types.py:12:22
+   |
+12 | def apply_rule(text, line, rule, log):
+   |                      ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `rule` needs a type annotation
+  --> nested_callback_types.py:12:28
+   |
+12 | def apply_rule(text, line, rule, log):
+   |                            ^^^^
+   = help: write the type its calls pass: `: tuple[str, str, str]` (safe fix)
+
+error[missing-annotation]: parameter `log` needs a type annotation
+  --> nested_callback_types.py:12:34
+   |
+12 | def apply_rule(text, line, rule, log):
+   |                                  ^^^
+   = help: write the type its body reads it as: `: list[tuple[int, int, str, str, str]]` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> nested_callback_types.py:24:1
+   |
+24 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: `log` is used before its item type is known; append to it first or annotate it like `log: list[int] = []`
+  --> nested_callback_types.py:29:42
+   |
+29 |         text = apply_rule(text, 1, rule, log)
+   |                                          ^^^
+
+9 errors

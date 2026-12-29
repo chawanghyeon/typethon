@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Iterator
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.contracts import nameable
@@ -10,9 +11,10 @@ from typethon.syntax.expressions import display_items, is_none, leaves, named
 from typethon.syntax.names import free_name
 from typethon.syntax.scopes import names_module
 from typethon.syntax.statements import assigned_target, assigned_value
+from typethon.syntax.walk import walk
 from typethon.typeck.lineage import method_named
 from typethon.typeck.param_evidence import BUILTIN_NAMES, Evidence, Source
-from typethon.typeck.param_uses import callee_of, each_value, paired
+from typethon.typeck.param_uses import callee_of, each_value, handed, paired
 from typethon.typeck.state import FnCtxt
 
 Given = list[tuple[ast.expr, Param, bool]]
@@ -92,6 +94,7 @@ class Callers:
         self.funcs = {**cx.funcs, **(loose or {})}
         self.shared: dict[str, Evidence] = {}
         self.calls: dict[str, list[tuple[Evidence, ast.Call]]] = {}
+        self.made: dict[str, list[tuple[Evidence, FunctionValue]]] = {}
         self.through: dict[ast.Call, set[str]] = {}
         self.copies: dict[Span, list[Func]] = {}
         self.methods: dict[str, list[Func]] = {}
@@ -101,6 +104,8 @@ class Callers:
                 self.methods.setdefault(func.node.name, []).append(func)
         for func in [f for f in self.funcs.values() if f.node.lineno >= 0]:
             evidence = Evidence(cx, func, self.shared)
+            for made in [n for n in walk(evidence.body) if isinstance(n, FunctionValue) and n.captures]:
+                self.made.setdefault(made.func, []).append((evidence, made))
             for call in evidence.calls:
                 f = call.func
                 name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
@@ -128,8 +133,13 @@ class Callers:
     def passed(self, func: Func, p: Param) -> list[Type | None]:
         copies = self.copies.get(span_of(func.node), [func])
         built = {f.owner for f in copies if f.owner is not None and f.node.name == "__init__"}
-        found: list[Type | None] = []
         self.of(func).start()
+        found = [
+            self.argument(evidence, a, None)
+            for evidence, made in self.made.get(func.name, [])
+            for a, to in zip(made.captures, func.params, strict=False)
+            if to.name == p.name
+        ]
         for evidence, call in [pair for name in sorted(built or {func.node.name}) for pair in self.calls.get(name, [])]:
             callee = func if func.name in self.through.get(call, ()) else self.callee(evidence, call)
             if callee is None or span_of(callee.node) != span_of(func.node):
@@ -142,6 +152,13 @@ class Callers:
                 for a, spread in given
             ]
         return found
+
+    def lent(self, func: Func) -> Iterator[tuple[FnT, int]]:
+        for evidence, call in [pair for pairs in self.calls.values() for pair in pairs]:
+            for a, t in handed(self.cx, evidence.func, call, evidence.local, guess=True):
+                name = a.func if isinstance(a, FunctionValue) else function_named(a, evidence.local)
+                if isinstance(t, FnT) and name == func.name:
+                    yield t, len(a.captures) if isinstance(a, FunctionValue) else 0
 
     def argument(self, evidence: Evidence, a: ast.expr, spread: ParamKind | None) -> Type | None:
         if is_none(a):

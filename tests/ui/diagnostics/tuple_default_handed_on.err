@@ -1,0 +1,71 @@
+error[missing-annotation]: function `MissingPrice.__init__` needs a return annotation
+ --> tuple_default_handed_on.py:2:5
+  |
+2 |     def __init__(self, name, path):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> tuple_default_handed_on.py:2:24
+  |
+2 |     def __init__(self, name, path):
+  |                        ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> tuple_default_handed_on.py:2:30
+  |
+2 |     def __init__(self, name, path):
+  |                              ^^^^
+  = help: write the type its body reads it as: `: tuple[str, ...]` (unsafe fix)
+
+error[missing-annotation]: function `Book.__init__` needs a return annotation
+ --> tuple_default_handed_on.py:8:5
+  |
+8 |     def __init__(self, recipes):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `recipes` needs a type annotation
+ --> tuple_default_handed_on.py:8:24
+  |
+8 |     def __init__(self, recipes):
+  |                        ^^^^^^^
+  = help: write the type its calls pass: `: dict[str, list[str]]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> tuple_default_handed_on.py:11:20
+   |
+11 |     def cost(self, name, path=()):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> tuple_default_handed_on.py:11:26
+   |
+11 |     def cost(self, name, path=()):
+   |                          ^^^^
+   = help: write the type its body reads it as: `: tuple[str, ...]` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> tuple_default_handed_on.py:20:1
+   |
+20 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[unsupported-syntax]: the type of `()` is not known here
+  --> tuple_default_handed_on.py:22:11
+   |
+22 |     print(book.cost("egg"))
+   |           ^^^^^^^^^^^^^^^^
+   = help: annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`
+
+error[unsupported-syntax]: the type of `()` is not known here
+  --> tuple_default_handed_on.py:24:15
+   |
+24 |         print(book.cost("cake"))
+   |               ^^^^^^^^^^^^^^^^^
+   = help: annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`
+
+10 errors

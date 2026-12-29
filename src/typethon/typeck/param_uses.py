@@ -1,4 +1,5 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.errors import Fix, Span, help_only, span_of
 from typethon.diagnostics.private_names import written_tree
@@ -126,7 +127,9 @@ def other_kinds(body: ast.AST, name: str, held: Type) -> bool:
 
 
 def param_place(func: Func, name: str) -> Span:
-    return next(span_of(arg) for arg in own_parameters(func.node.args) if arg.arg == name)
+    at, arg = next((at, arg) for at, arg in enumerate(own_parameters(func.node.args)) if arg.arg == name)
+    where = span_of(arg)
+    return replace(where, end_col=-1 - at) if where == span_of(func.node) else where
 
 
 def guessed(cx: FnCtxt, func: Func, p: Param) -> Type | None:

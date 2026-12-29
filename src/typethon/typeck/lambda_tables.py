@@ -1,15 +1,18 @@
 import ast
+from contextlib import suppress
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Fix, error_at, help_only, span_of, written_after
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of, written_after
 from typethon.middle.contracts import result_error, type_fix
 from typethon.middle.program import Func, FunctionValue, Param
 from typethon.middle.types import INFERRED, STR, DictT, FnT, Mode, Type, show
+from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
+from typethon.typeck.annotations import resolve
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.lineage import PENDING, pending
 from typethon.typeck.param_evidence import one_of
@@ -38,15 +41,20 @@ def keep_table(cx: FnCtxt, e: FunctionValue) -> bool:
     return True
 
 
-def loose_lambdas(cx: FnCtxt) -> dict[str, Func]:
-    if not cx.lambda_tables:
-        return {}
-    loose = {name: held.node for name, held in cx.lifted.items() if held.lam and name not in cx.funcs}
-    found = {name: node for name, node in loose.items() if node.lineno > 0}
+def loose_functions(cx: FnCtxt) -> dict[str, Func]:
+    loose = {name: held for name, held in cx.lifted.items() if name not in cx.funcs and held.node.lineno > 0}
     return {
-        name: Func(name, [Param(a.arg, PENDING, Mode.READ) for a in node.args.args], INFERRED, node, lam=True)
-        for name, node in found.items()
+        name: Func(name, [loose_parameter(cx, a) for a in held.node.args.args], INFERRED, held.node, lam=held.lam)
+        for name, held in loose.items()
+        if bool(cx.lambda_tables) or not held.lam
     }
+
+
+def loose_parameter(cx: FnCtxt, a: ast.arg) -> Param:
+    with suppress(CompileError):
+        if a.annotation is not None:
+            return Param(a.arg, resolve(cx, contract_of(a.annotation)[1]), Mode.READ)
+    return Param(a.arg, PENDING, Mode.READ)
 
 
 def merged(callers: Callers, held: list[tuple[Func, int]]) -> FnT | None:

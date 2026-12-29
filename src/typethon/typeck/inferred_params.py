@@ -90,7 +90,7 @@ from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_from_start, field_of, float_fields, reads_float, type_from_field
 from typethon.typeck.filled_fields import filled_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
-from typethon.typeck.lambda_tables import loose_lambdas, report_tables
+from typethon.typeck.lambda_tables import loose_functions, report_tables
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
     PENDING,
@@ -110,7 +110,7 @@ from typethon.typeck.open_objects import holds_open, package_parameter
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
 from typethon.typeck.param_evidence import literal_type, only, plain, type_from_operations
-from typethon.typeck.param_uses import each_value, note_passed, param_place, type_from_uses, written_by_hand
+from typethon.typeck.param_uses import each_value, note_passed, only_one, param_place, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none, values_returned
 
@@ -145,8 +145,7 @@ def default_of(func: Func, arg: ast.arg) -> ast.expr | None:
     return next((p.default for p in func.params if p.name == arg.arg), None)
 
 
-def any_length(func: Func, arg: ast.arg, t: Type) -> Type:
-    default = default_of(func, arg)
+def any_length(default: ast.expr | None, t: Type) -> Type:
     short = isinstance(default, ast.Tuple) and len(default.elts) < 2
     return VarTupleT(t.elems[0]) if short and type(t) is TupleT and len({*t.elems}) == 1 else t
 
@@ -201,7 +200,7 @@ def default_types(cx: FnCtxt, func: Func, name: str) -> list[Type]:
 
 def called_by_default(cx: FnCtxt, p: Param, t: Type | None) -> Type | None:
     misfit = p.default is not None and gives_function(cx, p.default) and not isinstance(present(t), FnT | BoxFnT)
-    return None if misfit else t
+    return None if misfit or t is None else any_length(p.default, t)
 
 
 def given_values(p: Param, a: ast.expr) -> list[ast.expr]:
@@ -434,6 +433,12 @@ def from_arithmetic(callers: Callers, func: Func, p: Param) -> Type | None:
     return None if t is None else agreed(callers, func, p, t)
 
 
+def from_callable(callers: Callers, func: Func, p: Param) -> Type | None:
+    at = func.params.index(p)
+    taken = [t.params[at - held] for t, held in callers.lent(func) if 0 <= at - held < len(t.params)]
+    return only_one([*taken])
+
+
 def from_unread_file(callers: Callers, func: Func, p: Param) -> Type | None:
     t = callers.of(func).unread_file(p.name)
     return None if t is None else agreed(callers, func, p, t)
@@ -441,6 +446,7 @@ def from_unread_file(callers: Callers, func: Func, p: Param) -> Type | None:
 
 GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
     from_every_caller,
+    from_callable,
     from_body,
     from_some_caller,
     from_wide_use,
@@ -450,7 +456,7 @@ GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
 
 
 def guess_pending(cx: FnCtxt) -> None:
-    loose = loose_lambdas(cx)
+    loose = cx.loose = loose_functions(cx)
     every = [*cx.funcs.values(), *loose.values()]
     waiting = {param_place(f, p.name): (f, p) for f in every for p in f.params if waits(f, p)}
     if not waiting and not cx.lambda_tables:
@@ -692,7 +698,7 @@ def option_types(cx: FnCtxt, func: Func, arg: ast.arg, passed: list[Type]) -> se
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     guess = plain(cx.guessed.get(span_of(arg)))
-    t = None if guess is None else described(loose_annotation(arg), any_length(func, arg, guess))
+    t = None if guess is None else described(loose_annotation(arg), any_length(default_of(func, arg), guess))
     if t is None or awaits_type(t) or not (nameable(t) or isinstance(present(t), FnT)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
@@ -757,7 +763,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     t = told_apart(cx, func, arg.arg, t, passed)
     if t is None or (told is not None and told != t):
         return from_operations(cx, func, arg, NONE in passed)
-    t = described(loose_annotation(arg), any_length(func, arg, t))
+    t = described(loose_annotation(arg), any_length(default_of(func, arg), t))
     if t is None:
         return written_by_hand(cx, func, arg, NONE in passed)
     text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)

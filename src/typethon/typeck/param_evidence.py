@@ -7,8 +7,8 @@ from typing import TypeGuard
 from typethon.diagnostics.errors import CompileError
 from typethon.lowering.builtin_lowering import KEYS
 from typethon.middle.function_names import INIT
-from typethon.middle.library import QUALIFIER
-from typethon.middle.program import Func, Param, ParamKind, Var
+from typethon.middle.library import QUALIFIER, Picked
+from typethon.middle.program import Func, FunctionValue, Param, ParamKind, Var
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -45,7 +45,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import whole_function
 from typethon.syntax.calls import STREAM_CALL, called_name, empty_display, empty_set, method_call, reads_bytes, starred
-from typethon.syntax.expressions import dotted_name, is_none, is_not, named, string_literal
+from typethon.syntax.expressions import dotted_name, int_literal, is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store, read_names
 from typethon.syntax.rebinding import end, start
 from typethon.syntax.scopes import bound_names, names_module
@@ -245,8 +245,17 @@ class Evidence:
         found = (one_number(typed) if typed else self.taken(uses)) or self.class_with(uses)
         return found or (JSONV if shown and not typed else None)
 
+    def captured(self) -> Iterator[tuple[ast.expr, Type]]:
+        for made in [n for n in walk(self.body) if isinstance(n, FunctionValue)]:
+            inner = self.cx.loose.get(made.func)
+            for a, p in zip(made.captures, [] if inner is None else inner.params, strict=False):
+                t = None if inner is None else guessed(self.cx, inner, p)
+                if t is not None:
+                    yield a, t
+
     def taken(self, uses: Sequence[ast.expr]) -> Type | None:
         given = [pair for call in self.calls for pair in handed(self.cx, self.func, call, self.local, guess=True)]
+        given += self.captured()
         found = [present(t) for a, t in given if any(a is use for use in uses)]
         exact = [t for t in found if t is not None and t != JSONV and not isinstance(t, UnionT)]
         return one_of([t for t in exact if usable(t) or isinstance(t, NewT)])
@@ -821,7 +830,7 @@ class Evidence:
         if isinstance(held, NewT):
             return self.distinct_result(held, f.attr)
         if method is not None:
-            return self.result_of(method)
+            return self.result_of(form_of(self.cx, method, e.args))
         if f.attr in TEXT_RESULTS and f.attr not in self.methods:
             return STR
         if held is not None and held in FILES:
@@ -928,7 +937,16 @@ class Evidence:
         if isinstance(held, TupleT):
             at = e.slice.value if isinstance(e.slice, ast.Constant) else None
             return held.elems[at] if isinstance(at, int) and at < len(held.elems) else None
+        method = method_named(self.cx, held, "__getitem__") if isinstance(held, ClassT) else None
+        if method is not None:
+            return self.result_of(form_of(self.cx, method, [e.slice]))
         return held.elem if isinstance(held, ListT) else held.value if isinstance(held, DictT) else None
+
+
+def form_of(cx: FnCtxt, method: Func, args: list[ast.expr]) -> Func:
+    first = not args or (len(args) == 1 and int_literal(args[0]) == 0)
+    others = [name for name, other in cx.libraries.variants_of(method.name) if other.picked is Picked.NOTHING]
+    return next((cx.funcs[name] for name in others if first and name in cx.funcs), method)
 
 
 def type_from_operations(evidence: Evidence, param: Param) -> Type | None:
