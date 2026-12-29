@@ -30,6 +30,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     components,
+    immutable,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -93,12 +94,6 @@ def asdict(site: Site, e: ast.Call, expected: Type | None) -> Type:
         raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message, help_only(ASDICT_ADVICE))
     site.derive(e, "as_dict")
     return JSONV
-
-
-def copyable(t: Type) -> bool:
-    if isinstance(t, OptT):
-        return copyable(t.inner)
-    return t in (INT, FLOAT, BOOL, STR, NONE) or isinstance(t, EnumT)
 
 
 def plain_path(e: ast.expr) -> bool:
@@ -249,7 +244,7 @@ def new_values(site: Site, e: ast.Call, owner: str) -> dict[str, ast.keyword]:
     if unknown is not None:
         raise error_at(given[unknown], Code.INVALID_ARGUMENTS, f"`{owner}` has no field `{unknown}`")
     for name, t in held.items():
-        if name not in given and not copyable(t):
+        if name not in given and not immutable(t):
             raise error_at(
                 first,
                 Code.INVALID_ARGUMENT_TYPE,
