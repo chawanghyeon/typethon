@@ -649,7 +649,7 @@ if __name__ == "__main__":
   `shared-reference`. Change it where it is stored, `x["a"]["b"] = v`, and in a loop by position, `x["rows"][i]["b"] = v`.
 - `tags: list[str] = x["tags"]` is a copy, which CPython shares. Changing it afterwards is `shared-reference`, and the
   help says `x["tags"][...]`, or the fix writes `copy.deepcopy(x["tags"])` where `x` is not read again. Store a changed list back: `x["tags"] = tags`.
-- `dict(d)`, `{**d}`, `d.copy()`, `list(xs)`, `xs[:3]`, `xs + ys` and `out.append(v)` of a loop variable copy a
+- `dict(d)`, `{**d}`, `d.copy()`, `list(xs)`, `xs[:3]`, `sorted(xs)`, `xs + ys` and `out.append(v)` of a loop variable copy a
   `dict[str, Any]` or `list[Any]` one level deep, as CPython does. Changing what lies inside an item afterwards, as
   `d["a"]["b"] = 1`, is `shared-reference`, or a `TypeError` when it is changed through the copy.
 - A `dict[str, str]` or `list[int]` goes where a `dict[str, Any]` or `list[Any]` is read or kept, as a copy. Where the

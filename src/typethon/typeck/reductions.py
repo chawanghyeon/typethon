@@ -48,6 +48,7 @@ from typethon.syntax.calls import called_name, method_call, starred
 from typethon.syntax.expressions import is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
+from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.library_objects import held_by_library
@@ -128,8 +129,16 @@ def sorted_call(cx: FnCtxt, e: ast.Call) -> Type:
     if not isinstance(given, ListT) and not isinstance(source, ast.GeneratorExp):
         given = read_one_by_one(cx, e, given, Gather.LIST)
     assert isinstance(given, ListT)
+    if e.args[0] is source:
+        source = e.args[0] = read_as_lent(cx, source, given, Mode.READ)
     sort_order(cx, e, given, "sorted", [e.args[0]])
-    return copied_items(ListT(given.elem), e, "`sorted`") if still_held(cx, source) else ListT(given.elem)
+    copied_when_held(cx, e, source, given)
+    return ListT(given.elem)
+
+
+def copied_when_held(cx: FnCtxt, e: ast.Call, source: ast.expr, t: ListT) -> None:
+    if still_held(cx, source):
+        copied_items(t, e, "`sorted`")
 
 
 def entries_in_order(cx: FnCtxt, e: ast.Call) -> Type | None:
@@ -430,7 +439,9 @@ def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr]
     assert isinstance(t, ListT)
     kind = sorted_view(cx, e, source, t) if lending else Kind.LOCAL
     if copying and kind is Kind.LOCAL:
-        copied_items(t, e, "`sorted`")
+        source = read_as_lent(cx, source, t)
+        cx.keyed[e] = Keyed(cx.keyed[e].keys, (local, source))
+        copied_when_held(cx, e, source, t)
     cx.define_local(local, t, source_text(source), kind)
     listed = loaded(local, source)
     cx.enter.expr(cx, listed, None, Mode.OWN)
@@ -440,7 +451,7 @@ def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr]
 def sorted_view(cx: FnCtxt, e: ast.Call, source: ast.expr, t: ListT) -> Kind:
     gathered = gathers_lent(cx, source)
     placed_items = is_variable_place(cx, source) and type(t) is ListT and lendable_type(t.elem)
-    if not (gathered or (placed_items and shared_items(t))):
+    if holds_any(t) or not (gathered or (placed_items and shared_items(t))):
         return Kind.LOCAL
     cx.lent_items.add(e)
     return Kind.GATHER
