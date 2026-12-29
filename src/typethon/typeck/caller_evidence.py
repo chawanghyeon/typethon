@@ -149,6 +149,6 @@ class Callers:
         t = evidence.type_of(a)
         if t is not None and spread is not None:
             t = each_value(spread, t)
-        if t is not None and not isinstance(a, ast.Call):
+        if t is not None and not isinstance(a, ast.Call | ast.IfExp):
             t = present(t)
         return t if t is not None and (nameable(t) or isinstance(t, FnT)) else None
