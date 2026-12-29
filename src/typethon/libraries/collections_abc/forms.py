@@ -18,7 +18,7 @@ from typethon.expand.library_definitions import moved_into_library
 from typethon.libraries.collections_abc.prelude import PRELUDE
 from typethon.libraries.dataclasses.functions import decorated
 from typethon.lowering.inherit import TypeArguments
-from typethon.middle.function_names import inherited, shown_name
+from typethon.middle.function_names import PYTHON, inherited, shown_name
 from typethon.middle.library import QUALIFIER, Expansion, sibling_name, sibling_of
 from typethon.middle.program import DEFAULTED, UNSET, completes
 from typethon.middle.special import CHANGING, EXTENDS, SPECIAL
@@ -51,6 +51,7 @@ PARAMETERS = {
 }
 BASE_ONLY = {"MutableMapping": "dict", "MutableSequence": "list", "MutableSet": "set", "Set": "set"}
 GETTER, EQUAL, SETDEFAULT = "__getitem__", "__eq__", "setdefault"
+SHARED = {"int", "float", "bool", "str", "bytes", "tuple", "None"}
 FROM_ITERABLE = "_from_iterable"
 
 Methods = dict[str, ast.FunctionDef]
@@ -58,7 +59,7 @@ Methods = dict[str, ast.FunctionDef]
 
 def hidden_name(name: str) -> str:
     stem, _, kind = name.rpartition(QUALIFIER)
-    if stem and kind in (DEFAULTED, UNSET):
+    if stem and kind in (DEFAULTED, UNSET, PYTHON):
         return inherited(stem, kind)
     base, suffix = sibling_of(name)
     return sibling_name(f"self.{base}", suffix).partition(".")[2] if suffix else name
@@ -181,6 +182,11 @@ class Completion:
             found |= {n: m for n, m in provided(other).items() if n in found}
         return found
 
+    def outside(self, name: str, types: dict[str, ast.expr]) -> Methods:
+        listed, held = f"Listed{name}", types.get("V") or types.get("T")
+        copied_freely = held is not None and type_names(held) <= SHARED
+        return provided(listed) if copied_freely and not self.executable and listed in prelude_classes() else {}
+
     def add_methods(self, node: ast.ClassDef, base: ast.expr, above: Methods) -> None:
         types, name = held_types(base), named_base(base) or ""
         types["Made"] = maker(node, base)
@@ -189,7 +195,7 @@ class Completion:
         if getter is not None and "T" in types and lends_result(getter):
             raise lent_items(node, getter, name)
         skipped = {*taken, *self.unread, *([EQUAL] if decorated(node) else [])}
-        for written, method in self.chosen(name, getter).items():
+        for written, method in (self.chosen(name, getter) | self.outside(name, types)).items():
             stem = shown_name(sibling_of(written)[0])
             if stem in skipped:
                 continue

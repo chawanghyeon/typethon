@@ -25,6 +25,7 @@ from typethon.codegen.extension import (
 )
 from typethon.codegen.python_annotations import outside_imports
 from typethon.codegen.python_values import refined_header
+from typethon.middle.function_names import python_method
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
 from typethon.middle.special import CLASS_CONSTANT, MANAGES, RETURNS_SELF, SETTER
 from typethon.middle.types import ClassT, DictT, IterT, ListT, Mode, Type, diverges, show
@@ -67,7 +68,7 @@ def signature(func: Func, indent: str) -> str:
     managed = vars(func.node).get(MANAGES)
     ret = "Iterator[None]" if managed is False else show(func.returned if func.coroutine else func.ret)
     decorator = f"{indent}@{func.decorator}\n" if func.decorator else "" if managed is None else "@contextmanager\n"
-    head = f"{'async ' if func.coroutine else ''}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}"
+    head = f"{'async ' if func.coroutine else ''}def {python_method(func.name)}({', '.join(params)}) -> {ret}"
     return decorator + declared(head, func.params, indent)
 
 

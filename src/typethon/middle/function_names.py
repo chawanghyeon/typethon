@@ -59,6 +59,17 @@ def inherited(name: str, base: str) -> str:
     return f"{name}{SUPER}{base}"
 
 
+PYTHON = "python"
+
+
+def for_python(name: str) -> bool:
+    return name.endswith(SUPER + PYTHON)
+
+
+def python_method(name: str) -> str:
+    return name.rpartition(".")[2].removesuffix(SUPER + PYTHON)
+
+
 def given_name(name: str) -> str:
     return f"{name}{SUPER}given"
 
@@ -71,6 +82,8 @@ def public(name: str) -> bool:
 
 def written_path(name: str, node: ast.stmt) -> str:
     owner, _, last = name.rpartition(".")
+    if for_python(name):
+        return f"{owner}.{python_method(name)}"
     if not owner or node.lineno < 1:
         return name
     marks = vars(node)

@@ -20,6 +20,7 @@ from typethon.codegen.python_coroutines import Driven
 from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import dropped, from_python, lent, local_type, running, to_python, value_of
 from typethon.codegen.values import declared_type, held_as, zero
+from typethon.middle.function_names import python_method
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
 from typethon.middle.types import (
@@ -337,7 +338,7 @@ def passed_as(func: Func) -> str:
 
 
 def method_row(func: Func, signature: str | None = None) -> str:
-    name = func.name.rpartition(".")[2]
+    name = python_method(func.name)
     bound = ["$self" if func.receiver else "$module", "/"]
     signature = signature or text_signature(name, bound, func.params[int(func.receiver) :], written_doc(func.node))
     static = func.decorator == "staticmethod" and name != "__init__"

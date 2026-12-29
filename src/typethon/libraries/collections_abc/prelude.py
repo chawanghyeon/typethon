@@ -185,6 +185,47 @@ class Listed:
         return [(key, self[key]) for key in self]
 
 
+class ListedMutableMapping:
+    def update__python(self: inout[Self], items: Self | dict[K, V] | list[tuple[K, V]]) -> None:
+        if isinstance(items, dict):
+            for key, value in items.items():
+                self[key] = value
+        elif isinstance(items, list):
+            for key, value in items:
+                self[key] = value
+        else:
+            for key in items:
+                self[key] = items[key]
+
+    def pop__python(self: inout[Self], key: K, *default: V | None) -> V | None:
+        if default and key not in self:
+            return default[0]
+        return self.pop(key)
+
+
+class ListedMutableSequence:
+    def extend__python(self: inout[Self], values: Self | list[T]) -> None:
+        if isinstance(values, list):
+            for item in values:
+                self.append(item)
+        else:
+            for value in values:
+                self.append(value)
+
+
+class ListedSet:
+    def isdisjoint__python(self, other: Self | list[T] | set[T]) -> bool:
+        if isinstance(other, list):
+            return self.isdisjoint(other)
+        if isinstance(other, set):
+            return self.isdisjoint(other)
+        return self.isdisjoint(other)
+
+
+class ListedMutableSet(ListedSet):
+    pass
+
+
 class Sequence:
     @abstractmethod
     def __getitem__(self, index: int) -> T: ...

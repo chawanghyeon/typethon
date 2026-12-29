@@ -19,7 +19,7 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.middle.callables import gives_future
-from typethon.middle.function_names import MEANT, public
+from typethon.middle.function_names import MEANT, for_python, public, python_method
 from typethon.middle.program import Class, Func, Param, Program
 from typethon.middle.special import (
     ANSWERS_OTHERS,
@@ -270,7 +270,10 @@ def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
 
 
 def methods(prog: Program, t: ClassT) -> list[Func]:
-    return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name) and not f.lends]
+    owned = [f for f in prog.funcs.values() if f.owner == t.name and not f.lends]
+    given = [f for f in owned if for_python(f.name)]
+    replaced = {python_method(f.name) for f in given}
+    return [f for f in owned if public(f.name) and python_method(f.name) not in replaced] + given
 
 
 def setters(prog: Program, t: ClassT) -> dict[str, Func]:
@@ -724,12 +727,12 @@ class Crossing:
         return True
 
     def calls(self, t: ClassT, public: bool) -> list[Func]:
-        own = {f.name.rpartition(".")[2]: f for f in methods(self.prog, t)}
+        own = {python_method(f.name): f for f in methods(self.prog, t)}
         own |= special_methods(self.prog, t)
         if public:
             return list(own.values())
         base = methods(self.prog, ClassT(self.prog.exceptions[t.name]))
-        overridden = {*SHOWN_BY, *(f.name.rpartition(".")[2] for f in base)}
+        overridden = {*SHOWN_BY, *(python_method(f.name) for f in base)}
         return [f for name, f in own.items() if name in overridden]
 
     def called(self, func: Func) -> list[Type]:
