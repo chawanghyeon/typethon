@@ -1,0 +1,15 @@
+error[mismatched-types]: dict values must share one type, got float and int
+ --> whole_numbers_in_a_table.py:2:39
+  |
+2 |     "hay": {"energy": 8.9, "protein": 95},
+  |                                       ^^
+  = help: make it a float: `95.0` (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got float and int
+ --> whole_numbers_in_a_table.py:5:31
+  |
+5 | SHOWN = {"a": {"x": 1.5, "y": 2}}
+  |                               ^
+  = help: make it a float: `2.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+2 errors

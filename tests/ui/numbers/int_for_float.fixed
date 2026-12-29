@@ -24,9 +24,9 @@ def main() -> None:
     b = 1.5
     b = float(n)
     c: float | None = 7.0
-    xs = [1.5, 2.0]
-    ys: dict[str, float] = {"a": 1.0}
-    zs: list[float] = [1.0, 2.5]
+    xs = [1.5, 2]
+    ys: dict[str, float] = {"a": 1}
+    zs: list[float] = [1, 2.5]
     print(a, b, c, xs, ys, zs, shifted(2))
 
 

@@ -14,6 +14,7 @@ SHOWING = ("print", "str", "repr")
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
 LOGGED = ("debug", "info", "warning", "error", "critical", "exception")
 FIELD = re.compile(r"%(?:\((\w+)\))?([-#0 +]*(?:\*|\d+)?(?:\.(?:\*|\d+)?)?)([a-zA-Z%])")
+SHELVES = (ast.List, ast.Dict, ast.Set)
 PARTS = (ast.BinOp, ast.UnaryOp, ast.Tuple, ast.List, ast.Dict)
 
 
@@ -103,6 +104,46 @@ def column_stays_inside(tree: ast.Module, row: Position, column: int) -> bool:
     apart, looped = worked_with(tree), {n.iter for n in over}
     inside = all(n in apart if n.id in names else n in looped for n in read if n.id in names or n.id in tables)
     return inside and len(names) > 0 and len(parts) == len(over)
+
+
+def shelf_around(tree: ast.Module, display: Position) -> tuple[Position, int]:
+    values = {id(part): n for n in walk(tree) if isinstance(n, SHELVES) for part in children(n)}
+    held = next((n for n in walk(tree) if start_of_shelf(n) == display), None)
+    depth = 1
+    while held is not None and id(held) in values:
+        held, depth = values[id(held)], depth + 1
+    outer = None if held is None else start_of_shelf(held)
+    return outer or display, depth
+
+
+def item_read(e: ast.expr, depth: int) -> ast.expr | None:
+    for _ in range(depth):
+        if not isinstance(e, ast.Subscript):
+            return None
+        e = e.value
+    return e
+
+
+def items_stay_inside(tree: ast.Module, display: Position) -> bool:
+    outer, depth = shelf_around(tree, display)
+    tables = names_given(tree, lambda value: start(value) == outer and isinstance(value, SHELVES))
+    held = [n for n in walk(tree) if start_of_shelf(n) == outer or (isinstance(n, ast.Name) and n.id in tables)]
+    apart = worked_with(tree)
+    loops = [n for n in walk(tree) if isinstance(n, ast.For | ast.comprehension) and n.iter in held and depth == 1]
+    names = {n.target.id for n in loops if isinstance(n.target, ast.Name)}
+    read = [n for n in walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in names]
+    counted = {a for n in walk(tree) if isinstance(n, ast.Call) and called_name(n) in ("len", "sum") for a in n.args}
+    items = {item_read(n, depth) for n in apart if isinstance(n, ast.expr)}
+    kept = {s.value for s in walk(tree) if isinstance(s, ast.Assign | ast.AnnAssign) and assigned_name(s) in tables}
+    tests = [n for n in walk(tree) if isinstance(n, ast.Compare) and isinstance(n.ops[0], ast.In | ast.NotIn)]
+    looked = {n.comparators[0] for n in tests}
+    inside = {*counted, *items, *kept, *looked, *(n.iter for n in loops if isinstance(n.target, ast.Name))}
+    stored = {n for n in held if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return all(n in inside or n in stored for n in held) and all(n in apart for n in read)
+
+
+def start_of_shelf(n: ast.AST) -> Position | None:
+    return start(n) if isinstance(n, SHELVES) else None
 
 
 def function_at(tree: ast.Module, place: Position) -> ast.AST:

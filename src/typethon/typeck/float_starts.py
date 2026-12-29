@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced, span_of
@@ -9,7 +9,7 @@ from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named
 from typethon.syntax.rebinding import function_path, path_to, start
-from typethon.syntax.shown import column_stays_inside, may_stay_whole, prints_result
+from typethon.syntax.shown import column_stays_inside, items_stay_inside, may_stay_whole, prints_result
 from typethon.syntax.statements import assigned_targets, paired
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import converted_fix, signed_literal
@@ -124,5 +124,12 @@ def floats_in_rows(cx: FnCtxt, rows: list[ast.Tuple], columns: list[int]) -> Fix
         return fix
     tree = written_tree(text)
     if all(column_stays_inside(tree, start(rows[0]), i) for i in columns):
+        return fix
+    return help_only(f"{fix.message}; {PRINTS_FLOAT}")
+
+
+def floats_in_display(cx: FnCtxt, e: ast.expr, items: Sequence[ast.expr]) -> Fix | None:
+    fix, text = as_floats(cx, items), cx.errors.text_at(e)
+    if fix is None or not text or items_stay_inside(written_tree(text), start(e)):
         return fix
     return help_only(f"{fix.message}; {PRINTS_FLOAT}")

@@ -38,7 +38,7 @@ error[mismatched-types]: list elements must share one type, got int and float
    |
 23 |     xs = [1, 2.5]
    |              ^^^
-   = help: make it a float: `1.0` (unsafe fix)
+   = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[mismatched-types]: dict values must share one type, got int and float
   --> int_where_float_wanted.py:24:23
@@ -59,7 +59,7 @@ error[mismatched-types]: list elements must share one type, got float and int
    |
 27 |     zs: list[float] = [1, 2]
    |                        ^
-   = help: make each a float: `1.0`, `2.0` (unsafe fix)
+   = help: make each a float: `1.0`, `2.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[invalid-argument-type]: argument 1 of `append` must be float, got int
   --> int_where_float_wanted.py:28:15

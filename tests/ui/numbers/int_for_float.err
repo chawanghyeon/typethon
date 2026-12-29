@@ -59,20 +59,20 @@ error[mismatched-types]: list elements must share one type, got float and int
    |
 27 |     xs = [1.5, 2]
    |                ^
-   = help: make it a float: `2.0` (unsafe fix)
+   = help: make it a float: `2.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[mismatched-types]: dict values must share one type, got float and int
   --> int_for_float.py:28:34
    |
 28 |     ys: dict[str, float] = {"a": 1}
    |                                  ^
-   = help: make it a float: `1.0` (unsafe fix)
+   = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[mismatched-types]: list elements must share one type, got float and int
   --> int_for_float.py:29:24
    |
 29 |     zs: list[float] = [1, 2.5]
    |                        ^
-   = help: make it a float: `1.0` (unsafe fix)
+   = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 11 errors

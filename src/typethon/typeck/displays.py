@@ -62,7 +62,7 @@ from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch, each_leaf
-from typethon.typeck.float_starts import as_floats, floats_in_rows
+from typethon.typeck.float_starts import floats_in_display, floats_in_rows
 from typethon.typeck.iteration import iterated
 from typethon.typeck.joins import optional_of, sides, value_joined
 from typethon.typeck.library_objects import held_by_library
@@ -580,7 +580,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         if wider is not None:
             return infer_Dict(cx, e, DictT(key_t, wider), use)
         if value_t is not None:
-            one_type(cx, e.values if isinstance(v, ast.Tuple) else [v], v, (value_t, t), "dict values")
+            one_type(cx, e, v, (value_t, t), "dict values")
         value_t = t
     assert key_t is not None and value_t is not None
     return dict_type(key_t, value_t, e)
@@ -663,13 +663,20 @@ def with_nones(cx: FnCtxt, items: Sequence[ast.expr]) -> Type | None:
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
     t = item_value(cx, e, expected)
     if expected is not None:
-        one_type(cx, [e], e, (expected, t), f"dict {what}")
+        one_type(cx, e, e, (expected, t), f"dict {what}")
     return t
 
 
-def made_floats(cx: FnCtxt, items: Sequence[ast.expr], kinds: tuple[Type, Type]) -> Fix | None:
+def beside(display: ast.expr, e: ast.expr) -> Sequence[ast.expr]:
+    if isinstance(display, ast.Dict) and isinstance(e, ast.Tuple):
+        return display.values
+    return display.elts if isinstance(display, ast.List | ast.Tuple | ast.Set) and display is not e else [e]
+
+
+def made_floats(cx: FnCtxt, display: ast.expr, e: ast.expr, kinds: tuple[Type, Type]) -> Fix | None:
+    items = beside(display, e)
     if {*kinds} == {INT, FLOAT}:
-        return as_floats(cx, items)
+        return floats_in_display(cx, display, items)
     rows = [item for item in items if isinstance(item, ast.Tuple)]
     one, other = (t.elems if type(t) is TupleT else () for t in kinds)
     if len(rows) != len(items) or not one or {len(other), *(len(row.elts) for row in rows)} != {len(one)}:
@@ -678,11 +685,11 @@ def made_floats(cx: FnCtxt, items: Sequence[ast.expr], kinds: tuple[Type, Type])
     return floats_in_rows(cx, rows, apart) if all({one[i], other[i]} == {INT, FLOAT} for i in apart) else None
 
 
-def one_type(cx: FnCtxt, items: Sequence[ast.expr], e: ast.expr, kinds: tuple[Type, Type], what: str) -> None:
+def one_type(cx: FnCtxt, display: ast.expr, e: ast.expr, kinds: tuple[Type, Type], what: str) -> None:
     expected, t = kinds
     if t != expected:
         message = f"{what} must share one type, got {show(expected)} and {show(t)}"
-        fix = made_floats(cx, items, kinds) or converted_fix(e, t, expected)
+        fix = made_floats(cx, display, e, kinds) or converted_fix(e, t, expected)
         raise error_at(e, Code.MISMATCHED_TYPES, message, fix or held_item(cx, e, t, expected) or as_any(cx, e))
 
 
@@ -697,7 +704,7 @@ def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
     for el in e.elts:
         t = item_value(cx, el, elem)
         if elem is not None:
-            one_type(cx, e.elts, el, (elem, t), "set items")
+            one_type(cx, e, el, (elem, t), "set items")
         elem = t
     assert elem is not None
     return set_type(elem, e)
@@ -718,5 +725,5 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
         wider = value_joined(cx, el, first, t) if expected is None else None
         if wider is not None:
             return list_literal(cx, e, ListT(wider))
-        one_type(cx, e.elts, el, (first, t), kind)
+        one_type(cx, e, el, (first, t), kind)
     return ListT(first)
