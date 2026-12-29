@@ -3,9 +3,11 @@ from collections.abc import Callable, Iterator
 
 from typethon.diagnostics.errors import CompileError, Fix
 from typethon.middle.contracts import nameable, typed_target
-from typethon.middle.types import NONE, OptT, Type, present
+from typethon.middle.types import NONE, DictT, ListT, OptT, SetT, Type, or_none, present
+from typethon.syntax.calls import called_on
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.rebinding import start
+from typethon.syntax.walk import walk
 from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.lineage import generic_in
 from typethon.typeck.param_evidence import Evidence, one_of
@@ -26,6 +28,36 @@ def filled_with(evidence: Evidence, template: str, held: Held) -> Iterator[Given
         for a, p in zip(call.args, taken, strict=False):
             if generic_in(evidence.cx, p.type):
                 yield p.type, a, NONE if is_none(a) else evidence.type_of(a)
+
+
+def stored_in(evidence: Evidence, pattern: Type, held: Held) -> Iterator[tuple[Type, ast.expr]]:
+    if isinstance(pattern, ListT | SetT):
+        for call in evidence.calls:
+            table = called_on(call, "append") or called_on(call, "add")
+            if table is not None and held(table) and len(call.args) == 1:
+                yield pattern.elem, call.args[0]
+    if not isinstance(pattern, DictT):
+        return
+    for n in walk(evidence.body):
+        if isinstance(n, ast.Subscript) and held(n.value):
+            yield pattern.key, n.slice
+        elif isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript) and held(n.targets[0].value):
+            yield pattern.value, n.value
+    yield from stored_in(evidence, pattern.value, lambda e: isinstance(e, ast.Subscript) and held(e.value))
+
+
+def told_by_stores(methods: list[Evidence], made: ast.Call, template: str, field: str) -> Type | None:
+    cx = methods[0].cx
+    held = cx.classes[template].fields.get(cx.libraries.contained.get(cx.errors.shown.get(template, ""), ""), NONE)
+    found = [(kind, m.type_of(e)) for m in methods for kind, e in stored_in(m, held, held_as_field(m, field))]
+    bound = dict(cx.unbound[made][1]) if made in cx.unbound else {}
+    for pattern in dict.fromkeys(kind for kind, _ in found):
+        given = [t for kind, t in found if kind == pattern]
+        t = one_of([t for t in given if t != NONE])
+        if t is not None and nameable(present(t) or t):
+            unify_type(cx, pattern, or_none(t) if NONE in given else t, bound, made)
+    params = cx.generic_classes[template]
+    return instance_of(cx, template, tuple(bound[p] for p in params), made) if bound.keys() >= {*params} else None
 
 
 def told_by(cx: FnCtxt, template: str, given: list[Given]) -> Type | None:
@@ -51,6 +83,7 @@ def filled_fix(cx: FnCtxt, made: ast.Call, template: str) -> Fix | None:
         return None
     target = kept.targets[0]
     field = stored_field(target, receiver_of(func))
+    methods = list[Evidence]()
     if field is not None:
         methods = [evidence.other(f) for f in cx.funcs.values() if f.owner == func.owner and f.receiver]
         given = [g for m in methods for g in filled_with(m, template, held_as_field(m, field))]
@@ -59,7 +92,8 @@ def filled_fix(cx: FnCtxt, made: ast.Call, template: str) -> Fix | None:
     else:
         return None
     try:
-        t = told_by(cx, template, given)
+        stored = told_by_stores(methods, made, template, field) if field is not None and methods else None
+        t = stored or told_by(cx, template, given)
     except CompileError:
         return None
     return None if t is None else typed_target(cx.errors, target, t, "the type of what it is given")
