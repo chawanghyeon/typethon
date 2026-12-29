@@ -1,0 +1,36 @@
+from typethon import own
+from typing import Any, NoReturn
+import json
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, body: own[Any]) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status: int = status
+        self.body: Any = body
+
+
+def fetch(text: str) -> NoReturn:
+    try:
+        body = json.loads(text)
+    except ValueError:
+        body = {"message": text}
+    raise ApiError(400, body)
+
+
+def report(text: str) -> None:
+    try:
+        fetch(text)
+    except ApiError as err:
+        shown = err.body.get("message", "none") if isinstance(err.body, dict) else str(err.body)
+        print(err.status, shown)
+
+
+def main() -> None:
+    report("down")
+    report('{"message": "late"}')
+    report("[1, 2]")
+
+
+if __name__ == "__main__":
+    main()

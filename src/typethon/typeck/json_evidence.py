@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Fix, span_of, written_after
@@ -13,12 +14,16 @@ from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
 from typethon.typeck.lineage import PENDING
 from typethon.typeck.param_evidence import TABLE, Evidence, literal_type
-from typethon.typeck.param_uses import handed
+from typethon.typeck.param_uses import handed, receiver_of, stored_field
 from typethon.typeck.state import FnCtxt
 
 KINDS = ("dict", "list", "str")
 READ_BY_KEY = ("get", "pop", "setdefault")
 TABLE_METHODS = {*READ_BY_KEY, "items", "keys", "values", "copy", "update"}
+
+
+def tests_kind(call: ast.Call) -> bool:
+    return calls_builtin(call, "isinstance") and any(named_target(part, KINDS) for part in walk(call.args[1]))
 
 
 class JsonUses:
@@ -46,9 +51,12 @@ class JsonUses:
 
     def tested(self, use: ast.Name) -> bool:
         call = self.parents.get(use)
-        if not isinstance(call, ast.Call) or not calls_builtin(call, "isinstance") or call.args[0] is not use:
-            return False
-        return any(named_target(part, KINDS) for part in walk(call.args[1]))
+        return isinstance(call, ast.Call) and call.args[:1] == [use] and tests_kind(call)
+
+    def kept_in(self, use: ast.Name) -> str | None:
+        s = self.parents.get(use)
+        kept = isinstance(s, ast.Assign | ast.AnnAssign) and s.value is use
+        return stored_field(assigned_target(s), receiver_of(self.func)) if kept else None
 
     def table(self, uses: list[ast.Name]) -> bool:
         around = [self.parents.get(n) for n in uses]
@@ -112,11 +120,12 @@ class JsonUses:
         return len(kinds) > 1
 
 
-def tested_any(evidence: Evidence, p: Param) -> Type | None:
+def tested_any(evidence: Evidence, p: Param, tests: Sequence[ast.Call]) -> Type | None:
     if JSON_VALUE not in evidence.cx.classes:
         return None
-    found = JsonUses(evidence)
-    return JSONV if any(map(found.tested, evidence.uses(p.name))) else None
+    found, uses = JsonUses(evidence), evidence.uses(p.name)
+    fields = {call.args[0].attr for call in tests if isinstance(call.args[0], ast.Attribute) and tests_kind(call)}
+    return JSONV if any(found.tested(use) or found.kept_in(use) in fields for use in uses) else None
 
 
 def type_from_json(evidence: Evidence, p: Param) -> Type | None:

@@ -273,7 +273,7 @@ def passed_to(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
 
 
 def tested_kinds(callers: Callers, func: Func, p: Param) -> Type | None:
-    tested = tested_any(callers.of(func), p)
+    tested = tested_any(callers.of(func), p, [call for _, call in callers.calls.get("isinstance", [])])
     return None if tested is None or misfits(callers, func, p, tested) else tested
 
 
