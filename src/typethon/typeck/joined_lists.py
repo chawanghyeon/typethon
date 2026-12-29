@@ -21,8 +21,14 @@ def joined_parts(e: ast.expr) -> list[ast.expr]:
     return [placed(ast.Starred(e, ast.Load()), e)]
 
 
+def whole_steps(part: ast.expr) -> bool:
+    return isinstance(part, ast.Slice) and part.step is None
+
+
 def lent_elem(cx: FnCtxt, part: ast.expr) -> Type | None:
     place = part.value if isinstance(part, ast.Starred) else part
+    if part is not place and isinstance(place, ast.Subscript) and whole_steps(place.slice):
+        place = place.value
     if not is_place(place) or not is_variable_place(cx, place):
         return None
     held = base_type(cx, place)

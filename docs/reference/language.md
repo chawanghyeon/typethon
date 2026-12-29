@@ -212,7 +212,7 @@ name, `rows = [r for r in rows if r.active]` or `self.rows = [r for r in self.ro
 using it, write `copy.deepcopy(found)`, as `check --fix --unsafe-fixes` does.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)`,
-`for user in admins + users`, `[first, *users]` or
+`for user in admins + users`, `users[:i] + users[i + 1:]`, `[first, *users]` or
 `sorted(groups.items())`, borrows them, so `for name, group in sorted(groups.items())` copies no group:
 
 - It stays in the function that made it. Returning it, storing it or handing it over is `move-out-of-borrow`, and the fix
