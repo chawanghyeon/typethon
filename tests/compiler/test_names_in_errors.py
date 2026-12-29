@@ -25,6 +25,7 @@ SHOWN_BY = (
     "collections.abc",
     "asyncio",
     "warnings",
+    "time",
     "subprocess",
     "re",
     "fractions",

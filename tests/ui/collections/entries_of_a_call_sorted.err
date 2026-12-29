@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.n` needs a type annotation
+ --> entries_of_a_call_sorted.py:3:9
+  |
+3 |         self.n = n
+  |         ^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, list[Task]]]
+  --> entries_of_a_call_sorted.py:14:24
+   |
+14 |     for name, items in sorted(group([1, 2, 3]).items()):
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
+
+2 errors

@@ -44,7 +44,7 @@ from typethon.middle.types import (
     summed,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import method_call
+from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.expressions import is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
@@ -306,7 +306,9 @@ def sorted_whole(listed: ast.expr) -> ast.expr | None:
     made, loop = listed.elt, listed.generators[0]
     if len(listed.generators) > 1 or not isinstance(made, ast.Tuple) or not isinstance(loop.target, ast.Tuple):
         return None
-    return loop.iter if same_expression(made.elts[:1], loop.target.elts[:1]) else None
+    key = made.elts[0]
+    read = key.args[0] if isinstance(key, ast.Call) and called_name(key) == "$native_copy" else key
+    return loop.iter if same_expression([read], loop.target.elts[:1]) else None
 
 
 def keys_differ(cx: FnCtxt, table: ast.expr) -> bool:
