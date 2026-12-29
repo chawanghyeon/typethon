@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from functools import partial
 from typing import cast
 
@@ -46,8 +47,9 @@ from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import access_path, impure, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.scopes import parameter_names
 from typethon.syntax.statements import paired, unpack_iterator, unpacks_iterator
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import mismatch, unassignable, wrong_count
 from typethon.typeck.any_paths import any_parts, item_change_within
 from typethon.typeck.arguments import read_again
@@ -331,7 +333,14 @@ def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
         isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0]) or stays(cx, e)
         for e in value.elts[1:]
     )
-    return calm and any(any(each_leaf(cx, item, partial(lent_whole, cx))) for item in value.elts)
+    lent = any(any(each_leaf(cx, item, partial(lent_whole, cx))) for item in value.elts)
+    return lent and (calm or bound_only_here(cx, names))
+
+
+def bound_only_here(cx: FnCtxt, names: list[str]) -> bool:
+    node = cx.current().node
+    found = Counter(n.id for n in own_nodes(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+    return all(found[name] == 1 and name not in parameter_names(node.args) for name in names)
 
 
 def lent_whole(cx: FnCtxt, item: ast.expr) -> bool:
