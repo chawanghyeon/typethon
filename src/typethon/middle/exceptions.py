@@ -16,6 +16,7 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "NotImplementedError": ("RuntimeError",),
     "RecursionError": ("RuntimeError",),
     "MemoryError": ("Exception",),
+    "BufferError": ("Exception",),
     "StopIteration": ("Exception",),
     "StopAsyncIteration": ("Exception",),
     "UnicodeError": ("ValueError",),

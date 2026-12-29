@@ -26,6 +26,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_KEY_ERROR] = &PyExc_KeyError,
     [TT_LOOKUP_ERROR] = &PyExc_LookupError,
     [TT_MEMORY_ERROR] = &PyExc_MemoryError,
+    [TT_BUFFER_ERROR] = &PyExc_BufferError,
     [TT_NOT_A_DIRECTORY_ERROR] = &PyExc_NotADirectoryError,
     [TT_NOT_IMPLEMENTED_ERROR] = &PyExc_NotImplementedError,
     [TT_O_S_ERROR] = &PyExc_OSError,
