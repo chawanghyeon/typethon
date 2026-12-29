@@ -209,7 +209,7 @@ def union_pairs(t: UnionT, ann: ast.expr | None) -> list[tuple[Type, ast.expr | 
     found = [(m, a) for m, a in zip(matched, written, strict=True) if m is not None]
     if len(written) == len(t.members) and len(found) == len(written) and len({m for m, _ in found}) == len(found):
         return [(m, a) for m, a in found]
-    return [(m, None) for m in t.members]
+    return [(m, None) for m in t.declared()]
 
 
 def literal_values(ann: ast.expr | None) -> list[object] | None:

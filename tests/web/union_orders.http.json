@@ -1,0 +1,5 @@
+[{"method":"GET","path":"/a"},{"method":"GET","path":"/b"},{"method":"GET","path":"/c"},{"method":"GET","path":"/d"},{"method":"GET","path":"/h"},
+{"method":"POST","path":"/e","json":{"cells":{"a":1,"b":"true","c":true},"rows":[[1,"2",true]],"pairs":[1,"3"],"named":[1],"models":[{"a":"q"},{"z":"3"}]}},
+{"method":"POST","path":"/e","json":{"cells":{"a":"x","b":null,"c":true},"rows":[[1,"2"]],"pairs":[true,"3"],"models":[{"a":"q"},{"z":"3"}]}},
+{"method":"POST","path":"/f","json":["2020-01-01",1.0]},{"method":"POST","path":"/f","json":[1.0]},{"method":"POST","path":"/f","json":[1.5]},
+{"method":"POST","path":"/g?q=1","json":{"a":"1","b":2,"c":true}},{"method":"POST","path":"/g","json":{"a":1}}]
