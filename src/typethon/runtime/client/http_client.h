@@ -402,7 +402,8 @@ static void tt_net_build(tt_net_req *r) {
         tt_net_put_text(o, r->answer);
         tt_net_put(o, "\r\n", 2);
     }
-    bool chunked = r->client->newer && !r->plain && tt_net_find_header(r->headers, "transfer-encoding", &seen, &size);
+    bool splits = r->client->newer || (r->client->style == TT_NS_REQUESTS && r->body.len == 0);
+    bool chunked = splits && !r->plain && tt_net_find_header(r->headers, "transfer-encoding", &seen, &size);
     if (!chunked && (r->body.len > 0 || tt_net_sends(r))) {
         char length[64];
         snprintf(length, sizeof length, "Content-Length: %lld\r\n", (long long)r->body.len);

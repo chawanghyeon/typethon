@@ -217,6 +217,7 @@ with requests.Session() as s:
     except requests.exceptions.HTTPError as e:
         print(e)
 print(requests.post(URL + "/echo", data={"u": "v"}).text)
+print([requests.get(URL + "/wide/" + coding).json() for coding in ("16", "32", "32-be")])
 try:
     requests.post(URL + "/echo", json={"k": float("inf")})
 except requests.exceptions.InvalidJSONError:
@@ -230,7 +231,7 @@ except requests.ConnectionError:
         ),
         "200 True hello yes OK\n1\n404 Client Error: Not Found for url: http://127.0.0.1:@PORT@/missing\n"
         + echoed("POST", "/echo", FORM, "u=v")
-        + "\nno Infinity in JSON\nconnection error\n",
+        + "\n[{'a': '한'}, {'a': '한'}, {'a': '한'}]\nno Infinity in JSON\nconnection error\n",
     ),
 }
 ASYNC = asynchronous(

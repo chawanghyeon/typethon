@@ -89,7 +89,7 @@ class $cls:
     def __getitem__(self, name: str) -> str:
         found = self.get(name)
         if found is None:
-            raise KeyError(name)
+            raise KeyError($missing)
         return found
 
     def __setitem__(self, name: str, value: str) -> None:
@@ -246,9 +246,11 @@ def cookies_class(cls: str) -> str:
     if cls == REQUESTS_COOKIES:
         conflict = f'{CONFLICT}(f"There are multiple cookies with name, {{name!r}}")'
         used = {"more": REQUESTS_MORE, "codec": "latin-1", "holds": "name in self.keys()", "conflict": conflict}
+        used["missing"] = 'f"name={name!r}, domain=None, path=None"'
     else:
         conflict = 'HttpxCookieConflict(f"Multiple cookies exist with name={name}")'
         used = {"more": HTTPX_MORE, "codec": "ascii", "holds": "self.get(name) is not None", "conflict": conflict}
+        used["missing"] = "name"
     return render(COOKIES_CLASS, cls=cls, **used)
 
 

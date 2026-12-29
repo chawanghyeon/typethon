@@ -118,8 +118,20 @@ class $name($base):
 """
 
 RESPONSE_CLASS = r"""
+def ttw__requests_wide_text(content: bytes, big: bool) -> str:
+    letters: list[str] = []
+    for i in range(0, len(content), 4):
+        number = int.from_bytes(content[i : i + 4] if big else content[i : i + 4][::-1], "big")
+        if i + 4 > len(content) or number > 0x10FFFF or 0xD800 <= number < 0xE000:
+            return b"\xff".decode()
+        letters.append(chr(number))
+    return "".join(letters)
+
+
 def ttw__requests_json_text(content: bytes) -> str:
     start = content[:4]
+    if start in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+        return ttw__requests_wide_text(content[4:], start[0] == 0)
     if start.startswith((b"\xff\xfe", b"\xfe\xff")):
         return content.decode("utf-16")
     empty = [byte == 0 for byte in start]
@@ -127,6 +139,8 @@ def ttw__requests_json_text(content: bytes) -> str:
         return content.decode("utf-16-be")
     if empty == [False, True, False, True]:
         return content.decode("utf-16-le")
+    if empty == [True, True, True, False] or empty == [False, True, True, True]:
+        return ttw__requests_wide_text(content, empty[0])
     return content.removeprefix(b"\xef\xbb\xbf").decode()
 
 
@@ -309,14 +323,79 @@ def ttw__requests_header(kind: str, part: str) -> None:
         )
 
 
-def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
+def ttw__requests_reads(headers: str) -> None:
     for name, value in ttw__http_given(headers):
         ttw__requests_header("name", name)
         ttw__requests_header("value", value)
+
+
+def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
     for letter in method:
         if not ttw__http_token(letter):
             raise ValueError(f"Method cannot contain non-token characters {method!r} (found at least {letter!r})")
     ttw__http_fits(headers, cookies)
+
+
+def ttw__requests_unfit(kind: str, place: str) -> str:
+    for letter in place:
+        if letter <= " " or letter == "\x7f":
+            return f"{kind} {place!r} contains invalid character {letter!r}"
+    return ""
+
+
+def ttw__requests_place(place: str, whole: str) -> str:
+    host, port = place, ""
+    colon = place.rfind(":")
+    if colon > place.rfind("]"):
+        host, port = place[:colon], place[colon + 1 :]
+    number = port.lstrip("0")
+    named = "[" not in host and "]" not in host and ":" not in host
+    escaped = all(ttw__requests_hex(part) for part in host.split("%")[1:])
+    boxed = host.startswith("[") and host.endswith("]") and ":" in host
+    digits = number == "" or (number.isascii() and number.isdigit() and len(number) < 6)
+    if not digits or not (boxed or (named and escaped)):
+        said = ttw__requests_unfit("Host", place)
+        raise RequestsInvalidURL("Failed to parse: " + (said or f"{place!r} is not a valid host or port"))
+    if number != "" and int(number) > 65535:
+        raise RequestsInvalidURL(f"Failed to parse: {whole}")
+    said = ttw__requests_unfit("Host", host)
+    if said != "":
+        raise RequestsInvalidURL(f"Failed to parse: {said}")
+    return host
+
+
+def ttw__requests_scheme(url: str) -> str:
+    scheme, colon, _ = url.partition(":")
+    if colon == "" or not scheme[:1].isalpha():
+        return ""
+    return scheme if all(c.isascii() and (c.isalnum() or c in "+-") for c in scheme) else ""
+
+
+def ttw__requests_address(url: str) -> str:
+    given = url.lstrip()
+    if ":" in given and not given.lower().startswith("http"):
+        return given
+    scheme = ttw__requests_scheme(given)
+    whole = given if scheme != "" or given.startswith("/") or given == "" else "//" + given
+    rest = whole[len(scheme) + 1 :] if scheme != "" else whole
+    host = ""
+    if rest.startswith("//"):
+        place = rest[2:]
+        for mark in "\\/?#":
+            place = place.partition(mark)[0]
+        host = ttw__requests_place(place.rpartition("@")[2], whole)
+    if scheme == "":
+        raise RequestsMissingSchema(f"Invalid URL {given!r}: No scheme supplied. Perhaps you meant https://{given}?")
+    if host == "":
+        raise RequestsInvalidURL(f"Invalid URL {given!r}: No host supplied")
+    if host.startswith(("*", ".")):
+        raise RequestsInvalidURL("URL has an invalid label.")
+    return given
+
+
+def ttw__requests_reached(url: str) -> None:
+    if not url.lower().startswith(("http://", "https://")):
+        raise RequestsInvalidSchema(f"No connection adapters were found for {url!r}")
 
 
 def ttw__requests_pool(url: str) -> str:
@@ -352,8 +431,6 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
         raise RequestsReadTimeout(f"{ttw__requests_pool(raw.url)}: {late}")
     if raw.error == 8:
         raise RequestsTooManyRedirects(raw.text, ttw__requests_made(raw))
-    if raw.error == 9 and raw.text.startswith("Request URL is missing") and ":" not in url:
-        raise RequestsMissingSchema(f"Invalid URL {url!r}: No scheme supplied. Perhaps you meant https://{url}?")
     if raw.error == 9:
         raise RequestsInvalidSchema(f"No connection adapters were found for '{url}'")
     if raw.error == 10:
@@ -685,26 +762,31 @@ class RequestsSession:
         ttw__native_net_note(self.ttw__handle, 5, "" if value else "no")
 
     def send(self, method: str, url: str, content: bytes, $everything) -> RequestsResponse:
+        address = ttw__requests_address(url)
         merged = ttw__native_net_noted(self.ttw__handle, 0)
         if headers is not None:
             for name, value in headers.items():
                 merged = ttw__http_put(merged, name, value)
+        ttw__requests_reads(merged)
         body = ttw__requests_body(data, content, files, json)
         if body.kind != "":
             merged = ttw__http_with(merged, "Content-Type", body.kind)
+        if body.kind != "" and len(body.content) == 0:
+            merged = ttw__http_with(merged, "Transfer-Encoding", "chunked")
         pair = None if auth is not None or ttw__native_net_keeps(self.ttw__handle) else self.auth
         if pair is not None:
             merged = ttw__http_put(merged, "Authorization", ttw__requests_basic(pair[0], pair[1]))
-        waits = ttw__requests_waits(timeout)
         method_name = method.upper()
         jar = ttw__http_jar(cookies)
-        ttw__requests_check(method_name, merged, jar)
         asked = ttw__requests_all_params(ttw__native_net_noted(self.ttw__handle, 2), params)
-        target = ttw__http_target(ttw__requests_quoted(url), asked)
+        target = ttw__http_target(ttw__requests_quoted(address), asked)
+        ttw__requests_reached(target)
         through = ttw__requests_proxies(dict(self.proxies.items()), proxies, target, self.trust_env)
         place = ttw__requests_trusted() if self.trust_env and (verify is None or verify) else ""
         if place != "" and target.lower().startswith("https") and not os.path.exists(place):
             raise OSError(f"Could not find a suitable TLS CA certificate bundle, invalid path: {place}")
+        waits = ttw__requests_waits(timeout)
+        ttw__requests_check(method_name, merged, jar)
         ask = RequestsAsk(
             method_name,
             url,
