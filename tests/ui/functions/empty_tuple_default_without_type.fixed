@@ -1,0 +1,24 @@
+class Sheet:
+    def __init__(self) -> None:
+        self.cells: dict[str, str] = {"a": "b", "b": "3"}
+
+    def value(self, name: str, seen: tuple[str, ...] = ()) -> int:
+        if name in seen:
+            raise ValueError(f"cycle at {name}")
+        text = self.cells[name]
+        return int(text) if text.isdigit() else self.value(text, seen + (name,))
+
+
+def fill(value: str, names: tuple[str, ...] = ()) -> str:
+    for n in names:
+        value = value.replace(n, "-")
+    return value
+
+
+def main() -> None:
+    print(Sheet().value("a"))
+    print(fill("abc", ("a", "b")), fill("abc"), fill("abc", ("c",)))
+
+
+if __name__ == "__main__":
+    main()

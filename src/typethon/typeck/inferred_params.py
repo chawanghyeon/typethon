@@ -143,6 +143,12 @@ def default_of(func: Func, arg: ast.arg) -> ast.expr | None:
     return next((p.default for p in func.params if p.name == arg.arg), None)
 
 
+def any_length(func: Func, arg: ast.arg, t: Type) -> Type:
+    default = default_of(func, arg)
+    empty = isinstance(default, ast.Tuple) and not default.elts
+    return VarTupleT(t.elems[0]) if empty and type(t) is TupleT and len({*t.elems}) == 1 else t
+
+
 def listed_default(cx: FnCtxt, func: Func, arg: ast.arg, t: Type, fix: Fix) -> Fix:
     default = default_of(func, arg)
     if type(t) is not ListT or not isinstance(default, ast.Tuple) or len(fix.edits) != 1:
@@ -629,7 +635,7 @@ def option_types(cx: FnCtxt, func: Func, arg: ast.arg, passed: list[Type]) -> se
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     guess = plain(cx.guessed.get(span_of(arg)))
-    t = None if guess is None else described(loose_annotation(arg), guess)
+    t = None if guess is None else described(loose_annotation(arg), any_length(func, arg, guess))
     if t is None or awaits_type(t) or not (nameable(t) or isinstance(present(t), FnT)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
@@ -694,7 +700,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     t = told_apart(cx, func, arg.arg, t, passed)
     if t is None or (told is not None and told != t):
         return from_operations(cx, func, arg, NONE in passed)
-    t = described(loose_annotation(arg), t)
+    t = described(loose_annotation(arg), any_length(func, arg, t))
     if t is None:
         return written_by_hand(cx, func, arg, NONE in passed)
     text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)

@@ -1,0 +1,50 @@
+error[missing-annotation]: function `Sheet.__init__` needs a return annotation
+ --> empty_tuple_default_without_type.py:2:5
+  |
+2 |     def __init__(self):
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.cells` needs a type annotation
+ --> empty_tuple_default_without_type.py:3:9
+  |
+3 |         self.cells = {"a": "b", "b": "3"}
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: dict[str, str]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> empty_tuple_default_without_type.py:5:21
+  |
+5 |     def value(self, name, seen=()):
+  |                     ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `seen` needs a type annotation
+ --> empty_tuple_default_without_type.py:5:27
+  |
+5 |     def value(self, name, seen=()):
+  |                           ^^^^
+  = help: write the type its body reads it as: `: tuple[str, ...]` (unsafe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> empty_tuple_default_without_type.py:12:10
+   |
+12 | def fill(value, names=()):
+   |          ^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> empty_tuple_default_without_type.py:12:17
+   |
+12 | def fill(value, names=()):
+   |                 ^^^^^
+   = help: write the type its calls pass: `: tuple[str, ...]` (safe fix)
+
+error[unsupported-syntax]: the type of `()` is not known here
+  --> empty_tuple_default_without_type.py:19:11
+   |
+19 |     print(Sheet().value("a"))
+   |           ^^^^^^^^^^^^^^^^^^
+   = help: annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`
+
+7 errors
