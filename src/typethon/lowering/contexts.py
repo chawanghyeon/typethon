@@ -513,7 +513,7 @@ def maker(managers: Managers, call: ast.Call) -> str | None:
 
 def binder_names(s: ast.AST) -> list[str]:
     if isinstance(s, ast.Assign):
-        return [n.id for t in s.targets for n in walk(t) if isinstance(n, ast.Name)]
+        return [n.id for t in s.targets for n in walk(t) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
     return [s.target.id] if isinstance(s, ast.AnnAssign | ast.For) and isinstance(s.target, ast.Name) else []
 
 
