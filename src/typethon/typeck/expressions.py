@@ -106,6 +106,7 @@ from typethon.typeck.places import (
     lost_change,
     name_type,
     reads_of,
+    variable_place,
 )
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
@@ -243,12 +244,21 @@ def given_to_lost(cx: FnCtxt, e: ast.expr, use: Mode) -> Type:
     return LOST
 
 
+def lent_to_refill(cx: FnCtxt, e: ast.expr, expected: OptT | UnionT | LitT) -> None:
+    key = path_key(cx, e)
+    held = None if key is None else cx.narrowed.get(key)
+    kill_paths(cx, {key}, set())
+    cx.refilled.add(e)
+    known = held == expected or (isinstance(expected, UnionT) and held in expected.members)
+    if key is not None and known and variable_place(cx, e) == OptT(expected):
+        narrow(cx, {key: expected})
+
+
 def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     if expected == LOST:
         return given_to_lost(cx, e, use)
     if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
-        kill_paths(cx, {path_key(cx, e)}, set())
-        cx.refilled.add(e)
+        lent_to_refill(cx, e, expected)
     if use is Mode.READ and isinstance(e, VIEWED):
         cx.viewable.add(e)
     note_shown(cx, e, use)
