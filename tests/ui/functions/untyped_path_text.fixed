@@ -1,0 +1,13 @@
+from pathlib import Path
+
+
+def extension(name: str) -> str:
+    return Path(name).suffix
+
+
+def both(folder: str) -> str:
+    return Path(folder).name
+
+
+if __name__ == "__main__":
+    print(both("a"), both(str(Path('b/c'))))

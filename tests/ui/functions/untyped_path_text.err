@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> untyped_path_text.py:4:15
+  |
+4 | def extension(name):
+  |               ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `folder` needs a type annotation
+ --> untyped_path_text.py:8:10
+  |
+8 | def both(folder):
+  |          ^^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+2 errors

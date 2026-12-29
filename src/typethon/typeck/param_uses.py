@@ -90,6 +90,11 @@ def handed_to_library(cx: FnCtxt, e: ast.Call, args: list[ast.expr], local: set[
     return [] if found is None else [(a, t) for a, t in zip(args, found.takes, strict=False) if t is not None]
 
 
+def text_made_into(cx: FnCtxt, e: ast.Call, local: set[str]) -> Handed:
+    kind = cx.libraries.distinct_named(library_path(cx, e, local) or "")
+    return [(e.args[0], STR)] if kind is not None and kind.newtype == STR and len(e.args) == 1 else []
+
+
 def library_path(cx: FnCtxt, e: ast.Call, local: set[str]) -> str | None:
     path = dotted_name(e.func)
     first = access_path(e.func)[0]
@@ -132,7 +137,8 @@ def guessed(cx: FnCtxt, func: Func, p: Param) -> Type | None:
 def handed(cx: FnCtxt, func: Func, e: ast.Call, local: set[str], *, guess: bool = False) -> Handed:
     callee = callee_of(cx, func, e, local)
     if callee is None:
-        return handed_to_library(cx, e, before_star(e), local)
+        named_text = text_made_into(cx, e, local) if guess else []
+        return named_text or handed_to_library(cx, e, before_star(e), local)
     if callee.patterns or callee.template is not None:
         return []
     return [(a, (guessed(cx, callee, p) if guess else None) or p.type) for a, p in paired(callee, e, before_star(e))]
