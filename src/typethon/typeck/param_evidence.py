@@ -587,11 +587,19 @@ class Evidence:
         read = [p for n, p in around if isinstance(p, ast.Attribute) and p.attr == "append"]
         added = [call.args[0] for p in read if isinstance(call := self.parents.get(p), ast.Call) and call.args]
         if added:
-            item = one_of([self.type_of(value) for value in added])
+            item = one_of([self.type_kept(value) for value in added])
             return None if item is None else ListT(item)
         stores = [(p, self.parents.get(p)) for n, p in around if isinstance(p, ast.Subscript) and p.value is n]
         kept = [(p.slice, s.value) for p, s in stores if isinstance(s, ast.Assign) and p in s.targets]
         return self.table_of([k for k, _ in kept], [value for _, value in kept])
+
+    def type_kept(self, value: ast.expr) -> Type | None:
+        t = self.type_of(value)
+        return present(t) if isinstance(value, ast.Name) and self.asked_none(value.id) else t
+
+    def asked_none(self, name: str) -> bool:
+        asked = [n for n in walk(self.body) if isinstance(n, ast.Compare) and named(n.left, (name,))]
+        return any(is_none(n.comparators[0]) for n in asked)
 
     def table_of(self, keys: Sequence[ast.expr], values: Sequence[ast.expr]) -> Type | None:
         held = [self.together(parts) for parts in (keys, values)]

@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.size` needs a type annotation
+ --> list_appended_after_a_none_test.py:3:9
+  |
+3 |         self.size = size
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: function `pack` needs a return annotation
+  --> list_appended_after_a_none_test.py:13:1
+   |
+13 | def pack(needs: list[int]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[Box]` (safe fix)
+
+error[missing-annotation]: function `report` needs a return annotation
+  --> list_appended_after_a_none_test.py:23:1
+   |
+23 | def report(boxes):
+   | ^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `boxes` needs a type annotation
+  --> list_appended_after_a_none_test.py:23:12
+   |
+23 | def report(boxes):
+   |            ^^^^^
+   = help: write the type its calls pass: `: list[Box]` (safe fix)
+
+4 errors
