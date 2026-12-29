@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> untyped_after_escape_constant.py:7:22
+  |
+7 |     def framed(self, text):
+  |                      ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+1 error

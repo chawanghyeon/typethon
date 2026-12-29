@@ -4,7 +4,7 @@ from typing import TypeVar
 
 from typethon.diagnostics.errors import INSIDE
 from typethon.syntax.made_names import parsed
-from typethon.syntax.walk import Transformer, Written, walk
+from typethon.syntax.walk import Transformer, Written, copied, walk
 
 N = TypeVar("N", bound=ast.AST)
 E = TypeVar("E", bound=ast.expr)
@@ -151,8 +151,29 @@ def operand_text(node: ast.AST) -> str:
     return f"({text})" if isinstance(stands_for(node), COMPOUND) else text
 
 
+CONVERSIONS = {115: "str", 114: "repr", 97: "ascii"}
+
+
+class JoinedParts(Transformer):
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.expr:
+        parts = [self.part(value) for value in node.values]
+        return ast.Call(ast.Attribute(ast.Constant(""), "join", ast.Load()), [ast.List(parts, ast.Load())], [])
+
+    def part(self, value: ast.expr) -> ast.expr:
+        if not isinstance(value, ast.FormattedValue):
+            return value
+        shown = self.visit(value.value)
+        if value.conversion != -1:
+            shown = ast.Call(ast.Name(CONVERSIONS[value.conversion], ast.Load()), [shown], [])
+        spec = ast.Constant("") if value.format_spec is None else self.visit(value.format_spec)
+        return ast.Call(ast.Name("format", ast.Load()), [shown, spec], [])
+
+
 def tree_text(node: ast.AST) -> str:
-    return ast.unparse(node)
+    try:
+        return ast.unparse(node)
+    except ValueError:
+        return ast.unparse(JoinedParts().visit(copied(node)))
 
 
 def parsed_at(text: str, at: ast.AST) -> ast.expr:
