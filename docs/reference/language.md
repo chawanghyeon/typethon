@@ -1356,6 +1356,8 @@ out when the program is compiled, so their options are literals or constants.
   parameter, a parameter is read-only without `own`, and a module value that the function changes stands in `global`.
   Refused, each with its edit (`invalid-entry-point`): a second call, a call in a function that does something else too,
   `nonlocal`, a class in the body that reads its locals, a default that is worked out, and `factory=True` of `uvicorn.run`.
+- A dependency is a function, a class, a method or an object with `__call__`, also one made in place, as `Depends(AtLeast(1))`,
+  which is made once, when the program starts.
 - `app.mount`, `app.include_router` and a route do not stand under an `if`, in a loop or in a `try`, as only the running
   program knows whether that part runs.
 - A `def` handler runs on the event loop, so one that blocks holds up every request.

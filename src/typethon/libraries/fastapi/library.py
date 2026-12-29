@@ -5,6 +5,7 @@ from itertools import pairwise
 from typethon.diagnostics.errors import Diagnostics, Fix, help_only
 from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS, check_answers
+from typethon.libraries.fastapi.callables import name_made_callables
 from typethon.libraries.fastapi.calls import check_of, encode, plain
 from typethon.libraries.fastapi.collect import collect_web
 from typethon.libraries.fastapi.dataclasses import routed_dataclasses
@@ -145,6 +146,7 @@ LIBRARY = Library(
     packages=("starlette", "uvicorn"),
     stages=(
         Stage(Phase.WRITTEN, without_tests),
+        Stage(Phase.WRITTEN, lambda tree, given: name_made_callables(tree, given.errors)),
         Stage(Phase.NAMED, lambda tree, given: routed_dataclasses(tree, given.errors)),
         Stage(Phase.INCLUDED, lambda tree, given: lower_origins(tree, given.errors)),
         Stage(Phase.PROGRAMS, collect),

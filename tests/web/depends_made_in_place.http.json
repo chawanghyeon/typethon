@@ -1,0 +1,6 @@
+[{"method":"GET","path":"/edit","headers":{"x-rank":"1"}},
+{"method":"GET","path":"/edit"},
+{"method":"GET","path":"/publish","headers":{"x-rank":"1"}},
+{"method":"GET","path":"/publish","headers":{"x-rank":"2"}},
+{"method":"GET","path":"/publish","headers":{"x-rank":"3"}},
+{"method":"GET","path":"/publish","headers":{"x-rank":"a"}}]
