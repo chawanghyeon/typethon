@@ -13,12 +13,15 @@ from typethon.middle.types import (
     CHANGED_KIND,
     INT,
     NUMBER,
+    OPENED,
     REBASED,
     STR,
     WIDENED,
     OpaqueT,
+    TupleT,
     Type,
     UnionT,
+    VarTupleT,
     hashable,
     is_copy,
     present,
@@ -124,6 +127,16 @@ def rebased(name: str, source: Type, target: Type) -> str:
     return f"{head} {{ (void)line; {ctype(source)} *p = {value}; {absent}return {made}; }}"
 
 
+def opened(name: str, source: Type, target: Type) -> str:
+    held = present(target)
+    assert isinstance(source, TupleT) and isinstance(held, VarTupleT)
+    (param, value), m = passed(source, "v"), mangle(held)
+    items = " ".join(f"tt_push_{m}(&r, {duplicate(t, f'p->f{i}')});" for i, t in enumerate(source.elems))
+    made = "r" if held == target else f"tt_some_{mangle(target)}(r)"
+    start = f"{ctype(source)} *p = {value}; {ctype(held)} r = tt_new_{m}({len(source.elems)});"
+    return f"static {ctype(target)} {name}({param}, int line) {{ (void)line; {start} {items} return {made}; }}"
+
+
 def converted(write: Callable[[str, Type, Type], str], kind: str, call: DerivedCall) -> CText:
     (source,) = call.types
     name = f"tt_{kind}_{mangle(source)}_to_{mangle(call.result)}"
@@ -142,4 +155,8 @@ def rebasing(call: DerivedCall) -> CText:
     return converted(rebased, "rebased", call)
 
 
-CONVERSIONS = {NUMBER: held_number, WIDENED: widening, REBASED: rebasing}
+def opening(call: DerivedCall) -> CText:
+    return converted(opened, "opened", call)
+
+
+CONVERSIONS = {NUMBER: held_number, WIDENED: widening, REBASED: rebasing, OPENED: opening}

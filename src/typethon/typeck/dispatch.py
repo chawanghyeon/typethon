@@ -9,6 +9,7 @@ from typethon.middle.special import nearest_dataclass, shown_by_class
 from typethon.middle.types import (
     JSONV,
     NONE,
+    OPENED,
     REBASED,
     WIDENED,
     ClassT,
@@ -21,8 +22,10 @@ from typethon.middle.types import (
     OpaqueT,
     OptT,
     ParamT,
+    TupleT,
     Type,
     UnionT,
+    VarTupleT,
     diverges,
     has_error,
     immutable,
@@ -95,6 +98,16 @@ def rebased(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) 
     if target not in held.rules.bases or (isinstance(t, OptT) and not isinstance(expected, OptT)):
         return None
     cx.json_calls[e], cx.value_reads[e] = DerivedFn(REBASED), expected
+    return expected
+
+
+def opened(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+    target = present(expected)
+    if use is Mode.INOUT or expected is None or not isinstance(target, VarTupleT) or type(t) is not TupleT:
+        return None
+    if not t.elems or set(t.elems) != {target.elem} or not immutable(target.elem):
+        return None
+    cx.json_calls[e], cx.value_reads[e] = DerivedFn(OPENED), expected
     return expected
 
 

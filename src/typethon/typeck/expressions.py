@@ -72,7 +72,7 @@ from typethon.typeck.callee import infer_Call
 from typethon.typeck.conditions import each_branch, narrowing, union_truth
 from typethon.typeck.constant_tests import stands_as_test, without_truth
 from typethon.typeck.copying import copied_value, owner_first
-from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, takes_whole, widened
+from typethon.typeck.dispatch import member_target, moved_whole, opened, rebased, stand_in, takes_whole, widened
 from typethon.typeck.displays import (
     infer_Dict,
     infer_DictComp,
@@ -323,7 +323,8 @@ def converted_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use:
         return exception
     if e in cx.opened_reads and expected is not None and wrapped_by(t, expected):
         return rewrap(cx, e, expected)
-    return widened(cx, e, t, expected, use) or rebased(cx, e, t, expected, use)
+    changed = widened(cx, e, t, expected, use) or rebased(cx, e, t, expected, use)
+    return changed or opened(cx, e, t, expected, use)
 
 
 def read_as_value(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
