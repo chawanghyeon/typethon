@@ -76,6 +76,7 @@ BYTES_WRITTEN = re.compile(
 TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
 TAKES |= {"int.from_bytes": BYTES}
 LOOPS_OVER = ("all", "any", "enumerate", "iter", "len", "list", "reversed", "set", "sorted", "sum", "tuple", "zip")
+ADDED_TO = {"append": ListT, "add": SetT}
 BY_KEY = ("get", "pop", "setdefault")
 COPIED = ("list", "dict", "set", "sorted", KEYS)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
@@ -526,6 +527,11 @@ class Evidence:
 
     def source_type(self, source: Source) -> Type | None:
         value, looped, at = source
+        if looped and at is not None and isinstance(value, ast.Call):
+            if at == 0 and called_name(value) == "enumerate":
+                return INT
+            if called_name(value) == "zip" and at < len(value.args) and not starred(value.args):
+                return self.item_of(value.args[at])
         held = self.item_of(value) if looped else self.type_of(value)
         if at is None or held == JSONV:
             return held

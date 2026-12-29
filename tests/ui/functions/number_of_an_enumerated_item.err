@@ -1,0 +1,36 @@
+error[missing-annotation]: function `place` needs a return annotation
+ --> number_of_an_enumerated_item.py:4:1
+  |
+4 | def place(number, name):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `number` needs a type annotation
+ --> number_of_an_enumerated_item.py:4:11
+  |
+4 | def place(number, name):
+  |           ^^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> number_of_an_enumerated_item.py:4:19
+  |
+4 | def place(number, name):
+  |                   ^^^^
+  = help: write the type its calls pass: `: Any` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+ --> number_of_an_enumerated_item.py:8:10
+  |
+8 | def pair(size, word):
+  |          ^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `word` needs a type annotation
+ --> number_of_an_enumerated_item.py:8:16
+  |
+8 | def pair(size, word):
+  |                ^^^^
+  = help: write the type its calls pass: `: Any` (safe fix)
+
+5 errors
