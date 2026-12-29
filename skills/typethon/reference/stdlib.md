@@ -13,7 +13,12 @@ the limits that change how a program is written.
 - `typing`: no `cast` (write `x: T = value`, which checks an `Any`), no `overload` (`--fix` keeps the one function that runs). `assert_never(x)` only in the last `case _:` of a `match`. `NoReturn` is written on a helper that always raises or exits.
 - `collections.abc`: `MutableMapping` and `MutableSequence` are bases of a class, not types: write `dict[K, V]` or `list[T]`.
   No `Hashable`, `Collection`.
-- `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. A `TypedDict` is a class whose keys are read by literal name.
+- A class with `with` has `def __exit__(self: inout[Self], kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> bool`.
+  It can only test `error is None`.
+- A name that starts with `_`, as `self._rows` or `def _load`, `raise X(...) from e` and `@dataclass(frozen=True)` work as in Python.
+- `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. One of numbers and texts is
+  shared freely, without `own` or a copy. A `TypedDict` is a class whose keys are read by literal name.
+- `t.index(x)`, `t.count(x)` and `t[i]` with a variable `i` need a tuple annotated as `tuple[int, ...]`.
 - A `Protocol` is a type anywhere: `shapes: list[Shape]` holds objects of every class with its methods and fields. Test the
   classes with `isinstance`, not the protocol.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.
@@ -59,6 +64,7 @@ if __name__ == "__main__":
 
 - `float` arithmetic never raises: `1.0 / 0.0` is `inf` and `math.sqrt(-1.0)` is `nan`. `1 // 0` raises.
 - `math.prod` of floats needs `start=1.0`, and `sum` of `Decimal` needs `Decimal(0)`. `Decimal` does not mix with `float`.
+  `decimal` has `Decimal`, the `ROUND_...` names, `getcontext`, `setcontext`, `localcontext` and `Context`, with `prec` and `rounding` only.
 - `x in floats` is rejected for a `float` x. Compare in a loop, or use `math.isclose`.
 - A `struct` format is a literal or a text constant of the module or a class (`self.LAYOUT`). A `str.format` or `%` template may be a variable; `{0.name}` and `{0[key]}` work only in
   one written at the call. Prefer f-strings. `"%(name)s" % d` and
@@ -139,6 +145,7 @@ if __name__ == "__main__":
   `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
 - `http.HTTPStatus`, `http.client.responses`, `HTTPResponse`, `HTTPMessage` and the exceptions of `http.client` are there,
+  an answer has `status`, `reason`, `headers`, `url`, `read`, `readline`, `getheader`, `getheaders` and a loop over its lines,
   and `HTTPConnection` and `HTTPSConnection` with `request`, `getresponse` and `close`. In an `async def` use `httpx.AsyncClient`, as a request here holds up every other task.
 - `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
 - `email` writes messages and does not read them: `EmailMessage` and the `email.mime` classes, all of the type
