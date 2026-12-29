@@ -112,6 +112,9 @@ def entry_functions(t: DictT) -> list[str]:
         f"tt_put_{m}(d, {duplicate(t.key, 'o->data[i].f0')}, {duplicate(t.value, 'o->data[i].f1')}); }}",
         f"static void tt_absorb_pairs_{m}({ct} *d, {pairs} o) {{ for (int64_t i = 0; i < o.len; i++) "
         f"tt_put_{m}(d, o.data[i].f0, o.data[i].f1); tt_free(tt_block_{lp}(&o)); }}",
+        f"static {pairs} tt_entries_{m}({ct} *o) {{ {pairs} r = tt_new_{lp}(o->used); "
+        f"for (int64_t e = 0; e < o->keys.len; e++) if ({live}) "
+        f"tt_hold_{lp}(&r, ({pair}){{o->keys.data[e], o->vals.data[e]}}); return r; }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static void tt_unlink_{m}({ct} *d, int64_t h) {{ int64_t e = d->slots[h]; d->slots[h] = {DELETED}; "
         f"if (!d->gone.len && !tt_reserve_{lb}(&d->gone, d->keys.len)) tt_out_of_memory(); "

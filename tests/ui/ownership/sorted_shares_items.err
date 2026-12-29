@@ -1,8 +1,8 @@
-error[shared-reference]: `sorted` puts the same list[int] objects in both lists in CPython
- --> sorted_shares_items.py:3:9
+error[borrowed-mutation]: cannot change `b`; its items belong to the lists it borrows from
+ --> sorted_shares_items.py:4:5
   |
-3 |     b = sorted(a)
-  |         ^^^^^^^^^
+4 |     b[0].append(9)
+  |     ^^^^
   = help: copy what it holds first: `copy.deepcopy(a)` (unsafe fix)
 
 1 error

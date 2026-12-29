@@ -67,7 +67,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.astutil import stands_for
-from typethon.syntax.calls import call_args
+from typethon.syntax.calls import call_args, method_call
 from typethon.syntax.expressions import impure, named
 
 
@@ -127,7 +127,7 @@ def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
         join_items(b, e, dest)
         return
     before_items(b, e)
-    if target is Intrinsic.SORTED_BY and e in b.prog.lent_items:
+    if target in (Intrinsic.SORTED, Intrinsic.SORTED_BY) and e in b.prog.lent_items:
         viewing(b, dest)
     if built_apart(b, e, target, dest):
         return
@@ -164,7 +164,7 @@ def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | N
     if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
         assert dest is not None
         into(b, e.args[0], dest)
-    elif target is Intrinsic.SORTED and isinstance(e.args[0], ast.GeneratorExp):
+    elif target is Intrinsic.SORTED and (isinstance(e.args[0], ast.GeneratorExp) or e in b.prog.lent_items):
         sorted_apart(b, e, dest)
     elif folds(b, e):
         fold(b, e, dest)
@@ -340,6 +340,12 @@ def hide(b: BodyBuilder, name: str, source: ast.expr) -> None:
 
 def view_into(b: BodyBuilder, source: ast.expr, dest: Place) -> None:
     call, where = b.next_call(), span_of(source)
+    entries = method_call(source)
+    if entries is not None:
+        table = b.temp(b.prog.types[entries[1].value], source, RefKind.SHARED)
+        borrow_into(b, entries[1].value, table, call)
+        b.emit_call(Intrinsic.ENTRIES_VIEW, [Copy(Place(table))], dest, call, where)
+        return
     seq = b.temp(b.prog.types[source], source, RefKind.SHARED)
     borrow_into(b, source, seq, call)
     whole: list[Operand] = [Copy(Place(seq)), Constant(0, INT), Constant(INT_MAX, INT)]
@@ -351,7 +357,7 @@ def sorted_apart(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     t = b.prog.types[e]
     assert isinstance(t, ListT)
     dest = b.result_place(dest, t, e)
-    into(b, source, dest)
+    (into if source in b.prog.comprehensions else view_into)(b, source, dest)
     call, where = b.next_call(), span_of(e)
     items = b.ref_to(dest, t, RefKind.MUT, call, where)
     b.emit_call(Intrinsic.SORT, [items, operand_of(b, reverse, call)], None, call, where)

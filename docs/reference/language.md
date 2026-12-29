@@ -202,13 +202,13 @@ error[moved-value]: `xs` is used after it was moved
 An expression that would put one inner list or object in two places is refused as `shared-reference`: `[[0]] * 3`,
 `rows.copy()` and `list(rows)` of a list of lists, `xs + ys`, `[*xs]` and slices of such lists, and `a = b = []`. A list
 written out with items that never change repeats, as `slots: list[Event | None] = [None] * 8`. For the others write
-`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value, as in
-`sorted(copy.deepcopy(groups).items())`. `copy.deepcopy(rows[1:3])` copies the slice
+`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value. `copy.deepcopy(rows[1:3])` copies the slice
 alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
 and so does `return dict(found)` or `return list(found)` of a local variable, which ends there. `rows = rows[:10]` and
 `self.log = self.log[-50:]` keep a part of a list in place: the other items end there.
 
-A new list of items that belong to someone else, such as `[u for u in users if u.active]`, borrows them:
+A new list of items that belong to someone else, such as `[u for u in users if u.active]`, `sorted(users)` or
+`sorted(groups.items())`, borrows them, so `for name, group in sorted(groups.items())` copies no group:
 
 - It stays in the function that made it. Returning it, storing it or handing it over is `move-out-of-borrow`, and the fix
   copies the items (unsafe).

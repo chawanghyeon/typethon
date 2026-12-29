@@ -75,6 +75,7 @@ class LentChange:
 COPIED_FROM = {
     Intrinsic.LIST_VIEW: slice(0, 1),
     Intrinsic.LIST_VIEW_TAKE: slice(0, 1),
+    Intrinsic.ENTRIES_VIEW: slice(0, 1),
     Intrinsic.SORTED_BY: slice(1, 2),
 }
 

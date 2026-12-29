@@ -1,4 +1,5 @@
 import ast
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -43,14 +44,15 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
-from typethon.syntax.expressions import named, same_expression
+from typethon.syntax.expressions import is_place, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
 from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
+from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import made_by_library, method_named, orders_by_user
 from typethon.typeck.method_calls import base_type
-from typethon.typeck.places import gathers_lent, is_variable_place
+from typethon.typeck.places import gathers_lent, is_variable_place, variable_place
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import converted_here, typed_first
@@ -82,17 +84,10 @@ def still_held(cx: FnCtxt, source: ast.expr) -> bool:
 def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if not e.args or len(e.args) > (2 if name == "sum" else 1):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
-    mode = Gather.LIST if name == "sorted" else Gather(name)
-    source = e.args[0]
-    if isinstance(source, ast.GeneratorExp):
-        cx.generators[source] = mode
-    given = iterated(cx, e.args[0])
-    if not isinstance(given, ListT) and not isinstance(e.args[0], ast.GeneratorExp):
-        given = cx.enter.expr(cx, looped_argument(cx, e, given, mode), None, Mode.READ)
     if name == "sorted":
-        assert isinstance(given, ListT)
-        sort_order(cx, e, given, "sorted", [e.args[0]])
-        return copied_items(ListT(given.elem), e, "`sorted`") if still_held(cx, source) else ListT(given.elem)
+        return (entries_in_order(cx, e) if e in cx.viewable else None) or sorted_call(cx, e)
+    mode = Gather(name)
+    given = gathered_items(cx, e, mode)
     listed = not isinstance(e.args[0], ast.GeneratorExp)
     item = listed_item(given, listed)
     if name == "sum" and item == BOOL:
@@ -106,6 +101,87 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if listed:
         cx.calls[e] = REDUCED[name]
     return BOOL if name in ("any", "all") else item
+
+
+def gathered_items(cx: FnCtxt, e: ast.Call, mode: Gather) -> Type:
+    source = e.args[0]
+    if isinstance(source, ast.GeneratorExp):
+        cx.generators[source] = mode
+        return iterated(cx, source)
+    given = iterated(cx, source)
+    return given if isinstance(given, ListT) else read_one_by_one(cx, e, given, mode)
+
+
+def read_one_by_one(cx: FnCtxt, e: ast.Call, given: Type, mode: Gather) -> Type:
+    return cx.enter.expr(cx, looped_argument(cx, e, given, mode), None, Mode.READ)
+
+
+def sorted_call(cx: FnCtxt, e: ast.Call) -> Type:
+    source = e.args[0]
+    if isinstance(source, ast.GeneratorExp):
+        cx.generators[source] = Gather.LIST
+    given = iterated(cx, source)
+    viewed = viewed_in_order(cx, e, given) if e in cx.viewable else None
+    if viewed is not None:
+        return viewed
+    if not isinstance(given, ListT) and not isinstance(source, ast.GeneratorExp):
+        given = read_one_by_one(cx, e, given, Gather.LIST)
+    assert isinstance(given, ListT)
+    sort_order(cx, e, given, "sorted", [e.args[0]])
+    return copied_items(ListT(given.elem), e, "`sorted`") if still_held(cx, source) else ListT(given.elem)
+
+
+def entries_in_order(cx: FnCtxt, e: ast.Call) -> Type | None:
+    entries = entries_viewed(cx, e.args[0])
+    if entries is None:
+        return None
+    e.args[0], listed = entries
+    cx.lent_items.add(e)
+    sort_order(cx, e, listed, "sorted", [e.args[0]])
+    return listed
+
+
+def viewed_in_order(cx: FnCtxt, e: ast.Call, given: Type) -> Type | None:
+    source = e.args[0]
+    if not isinstance(given, ListT):
+        if not still_held(cx, source):
+            return None
+        source = lent_list(cx, source, given)
+        given = cx.enter.expr(cx, source, None, Mode.OWN)
+    assert isinstance(given, ListT)
+    if sorted_view(cx, e, source, given) is Kind.LOCAL:
+        return None
+    e.args[0] = source
+    sort_order(cx, e, given, "sorted", [source])
+    return ListT(given.elem)
+
+
+def entries_viewed(cx: FnCtxt, source: ast.expr) -> tuple[ast.Call, ListT] | None:
+    call = method_call(source.generators[0].iter if pairs_listed(source) else source)
+    if call is None or call[1].attr != "items" or call[0].args:
+        return None
+    held = held_by_library(cx, call[1].value)
+    t = variable_place(cx, held) if is_place(held) else None
+    if not isinstance(t, DictT) or not shared_items(t) or not lendable_type(t.value):
+        return None
+    call[1].value = held
+    cx.enter.expr(cx, held, None, Mode.READ)
+    listed = ListT(TupleT((t.key, t.value)))
+    cx.types[call[0]], cx.uses[call[0]] = listed, Mode.READ
+    return call[0], listed
+
+
+def pairs_listed(source: ast.expr) -> TypeGuard[ast.ListComp]:
+    if not isinstance(source, ast.ListComp) or not isinstance(source.elt, ast.Tuple) or len(source.generators) != 1:
+        return False
+    loop = source.generators[0]
+    return not loop.ifs and same_expression(source.elt, loop.target) and isinstance(loop.target, ast.Tuple)
+
+
+def lent_list(cx: FnCtxt, source: ast.expr, t: Type) -> ast.ListComp:
+    listed = placed(listed_over(cx, source, t, "sorted"), source)
+    cx.viewable.add(listed)
+    return listed
 
 
 def truths_reduced(cx: FnCtxt, e: ast.Call, name: str, given: Type, mode: Gather) -> Type:
@@ -333,10 +409,19 @@ def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr]
     lending = name == "sorted" and e in cx.viewable
     if lending and isinstance(source, ast.ListComp):
         cx.viewable.add(source)
+    entries = entries_viewed(cx, source) if lending else None
+    if entries is not None:
+        cx.lent_items.add(e)
+        source, listed = entries
+        cx.keyed[e] = Keyed(cx.keyed[e].keys, (local, source))
+        cx.define_local(local, listed, source_text(source), Kind.GATHER)
+        read = loaded(local, source)
+        cx.enter.expr(cx, read, None, Mode.OWN)
+        return read
     cx.pinned.add(source)
     t = cx.enter.expr(cx, source, None, Mode.READ if copying else Mode.OWN)
     if not isinstance(t, ListT):
-        source = placed(listed_over(cx, source, t, name), source)
+        source = lent_list(cx, source, t) if lending else placed(listed_over(cx, source, t, name), source)
         cx.keyed[e] = Keyed(cx.keyed[e].keys, (local, source))
         t, copying = cx.enter.expr(cx, source, None, Mode.OWN), False
     assert isinstance(t, ListT)

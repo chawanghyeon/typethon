@@ -298,6 +298,7 @@ class Intrinsic(Enum):
     LIST_SLICE = "list_slice"
     LIST_VIEW = "list_view"
     LIST_VIEW_TAKE = "list_view_take"
+    ENTRIES_VIEW = "entries_view"
     LIST_SLICE_TAKE = "list_slice_take"
     LIST_SLICE_OUT = "list_slice_out"
     STR_STEP = "str_step"

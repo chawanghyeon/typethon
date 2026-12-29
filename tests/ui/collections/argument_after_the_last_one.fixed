@@ -1,4 +1,3 @@
-import copy
 class Note:
     def __init__(self, text: str) -> None:
         self.text: str = text
@@ -6,18 +5,18 @@ class Note:
 
 def listed(notes: dict[str, Note]) -> list[str]:
     out: list[str] = []
-    for name, note in sorted([(name, copy.deepcopy(note)) for name, note in notes.items()], key=lambda item: item[0]):
+    for name, note in sorted([(name, note) for name, note in notes.items()], key=lambda item: item[0]):
         out.append(f"{name}={note.text}")
     return out
 
 
 def by_name(notes: dict[str, Note]) -> list[str]:
-    return [name for name, _ in sorted((copy.deepcopy(notes).items()), key=lambda item: item[0])]
+    return [name for name, _ in sorted((notes.items()), key=lambda item: item[0])]
 
 
 def last_first(notes: dict[str, Note]) -> list[str]:
     pairs = sorted(
-        copy.deepcopy(notes).items(),
+        notes.items(),
         reverse=True, key=lambda item: item[0]  # é, the last (one)
     )
     return [name for name, _ in pairs]

@@ -3,6 +3,6 @@ error[borrowed-mutation]: cannot change `ranked`; its items belong to the lists 
    |
 13 |     for r in ranked:
    |              ^^^^^^
-   = help: collect `copy.deepcopy` of each item into a list of its own
+   = help: copy what it holds first: `copy.deepcopy(users)` (unsafe fix)
 
 1 error

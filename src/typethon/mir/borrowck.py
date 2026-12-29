@@ -91,6 +91,7 @@ from typethon.mir.conflicts import (
     passed_copy,
     read_back,
     shifts_items,
+    sorted_copies,
 )
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.lending import Roots, handed_on, passes_on, results
@@ -599,7 +600,7 @@ class BorrowChecker:
                 span,
                 Code.BORROWED_MUTATION,
                 f"cannot change `{decl.text}`; {BORROWED_ITEMS}",
-                fix=help_only("collect `copy.deepcopy` of each item into a list of its own"),
+                fix=sorted_copies(self.summaries.prog.funcs[self.body.name].node, decl.text),
             )
 
     def packed(self, local: Local) -> bool:

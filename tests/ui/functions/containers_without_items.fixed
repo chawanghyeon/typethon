@@ -1,5 +1,4 @@
 from typethon import inout
-import copy
 from typing import Any
 import subprocess
 from collections.abc import Callable
@@ -55,7 +54,7 @@ def unknown(xs: dict) -> None:
 
 
 def order(groups: dict[str, dict[str, int]]) -> None:
-    for name, group in sorted(copy.deepcopy(groups).items(), key=lambda item: item[0]):
+    for name, group in sorted(groups.items(), key=lambda item: item[0]):
         print(name, len(group))
 
 

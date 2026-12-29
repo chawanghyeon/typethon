@@ -24,6 +24,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.program import Intrinsic
+from typethon.middle.shared_copies import apart_fix
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
@@ -46,10 +47,11 @@ from typethon.mir.body import (
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.call_effects import QUIET_BUILTINS, QUIET_METHODS
+from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import IMPURE, access_path, changes_part, impure, named, same_expression, takes_slice
 from typethon.syntax.names import loaded_names
 from typethon.syntax.scopes import bound_names
-from typethon.syntax.statements import Stored, is_block
+from typethon.syntax.statements import Stored, assigned_name, assigned_value, is_block
 from typethon.syntax.walk import walk
 
 
@@ -399,3 +401,12 @@ def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str
     if loan.call is not None and loan.call == call:
         return passed_twice(body, root, loan.call)
     return f"`{root}` is borrowed by another argument of this call"
+
+
+def sorted_copies(func: ast.AST, view: str) -> Fix:
+    calls = [n for n in walk(func) if isinstance(n, ast.expr) and calls_builtin(n, "sorted")]
+    named_so = [assigned_value(n) for n in walk(func) if assigned_name(n) == view]
+    made = named_so or [n for n in calls if source_text(n) == view]
+    advice = "collect `copy.deepcopy` of each item into a list of its own"
+    only = made[0] if len(made) == 1 and made[0] in calls else None
+    return help_only(advice) if only is None else apart_fix(only, advice)

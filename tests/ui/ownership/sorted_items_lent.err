@@ -1,0 +1,43 @@
+error[borrow-conflict]: cannot change `d` while `v` still refers to one of its items after the loop
+ --> sorted_items_lent.py:8:9
+  |
+8 |         d["b"] = v.copy()
+  |         ^^^^^^
+  = help: read what you need of `v` inside the loop
+
+error[borrowed-mutation]: cannot change `sorted(d.items())`; its items belong to the lists it borrows from
+  --> sorted_items_lent.py:15:17
+   |
+15 |     for k, v in sorted(d.items()):
+   |                 ^^^^^^^^^^^^^^^^^
+   = help: copy what it holds first: `copy.deepcopy(d)` (unsafe fix)
+
+error[borrow-conflict]: cannot change `d` while the list `kept` still holds items borrowed from it
+  --> sorted_items_lent.py:25:5
+   |
+25 |     d["a"].append(3)
+   |     ^^^^^^^^^^^^^^^^
+   = help: finish with the list `kept` first, or fill it with copies
+
+error[move-out-of-borrow]: `e` returns a new list whose items it only borrows
+  --> sorted_items_lent.py:31:12
+   |
+31 |     return sorted(d.items())
+   |            ^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+error[move-out-of-borrow]: `f` returns a new list whose items it only borrows
+  --> sorted_items_lent.py:36:12
+   |
+36 |     return ys
+   |            ^^
+   = help: return copies of the items (unsafe fix)
+
+error[borrow-conflict]: cannot change `xs` while `x` still refers to one of its items after the loop
+  --> sorted_items_lent.py:42:9
+   |
+42 |         xs.append([3])
+   |         ^^^^^^^^^^^^^^
+   = help: read what you need of `x` inside the loop
+
+6 errors
