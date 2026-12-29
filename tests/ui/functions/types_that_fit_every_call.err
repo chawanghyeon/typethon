@@ -40,6 +40,13 @@ error[missing-annotation]: parameter `names` needs a type annotation
    |              ^^^^^
    = help: write the type its calls pass: `: list[str]` (safe fix)
 
+error[missing-annotation]: function `report` needs a return annotation
+  --> types_that_fit_every_call.py:30:1
+   |
+30 | def report(error):
+   | ^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `error` needs a type annotation
   --> types_that_fit_every_call.py:30:12
    |
@@ -54,4 +61,4 @@ error[missing-annotation]: parameter `text` needs a type annotation
    |            ^^^^
    = help: write the type its calls pass: `: str` (safe fix)
 
-8 errors
+9 errors

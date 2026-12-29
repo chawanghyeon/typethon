@@ -12,6 +12,13 @@ error[missing-annotation]: parameter `base` needs a type annotation
   |                        ^^^^
   = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: function `Client.fetch` needs a return annotation
+ --> types_from_untyped_callers.py:8:5
+  |
+8 |     def fetch(self, path, retries=2):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `path` needs a type annotation
  --> types_from_untyped_callers.py:8:21
   |
@@ -25,6 +32,13 @@ error[missing-annotation]: parameter `retries` needs a type annotation
 8 |     def fetch(self, path, retries=2):
   |                           ^^^^^^^
   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `Client.address` needs a return annotation
+  --> types_from_untyped_callers.py:11:5
+   |
+11 |     def address(self, path, version):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
 
 error[missing-annotation]: parameter `path` needs a type annotation
   --> types_from_untyped_callers.py:11:23
@@ -54,6 +68,13 @@ error[missing-annotation]: parameter `parts` needs a type annotation
    |                  ^^^^^
    = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: function `report` needs a return annotation
+  --> types_from_untyped_callers.py:19:1
+   |
+19 | def report(rows, title):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `rows` needs a type annotation
   --> types_from_untyped_callers.py:19:12
    |
@@ -68,12 +89,26 @@ error[missing-annotation]: parameter `title` needs a type annotation
    |                  ^^^^^
    = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: function `every` needs a return annotation
+  --> types_from_untyped_callers.py:24:1
+   |
+24 | def every(path):
+   | ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `path` needs a type annotation
   --> types_from_untyped_callers.py:24:11
    |
 24 | def every(path):
    |           ^^^^
    = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `command` needs a return annotation
+  --> types_from_untyped_callers.py:33:1
+   |
+33 | def command(folder, count):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: parameter `folder` needs a type annotation
   --> types_from_untyped_callers.py:33:13
@@ -89,4 +124,4 @@ error[missing-annotation]: parameter `count` needs a type annotation
    |                     ^^^^^
    = help: write the type its calls pass: `: int` (safe fix)
 
-13 errors
+18 errors

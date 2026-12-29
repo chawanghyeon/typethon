@@ -47,6 +47,13 @@ error[missing-annotation]: parameter `text` needs a type annotation
    |           ^^^^
    = help: write the type its calls pass: `: str` (safe fix)
 
+error[missing-annotation]: function `show` needs a return annotation
+  --> types_of_whole_classes.py:51:1
+   |
+51 | def show(f, xs):
+   | ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `f` needs a type annotation
   --> types_of_whole_classes.py:51:10
    |
@@ -82,4 +89,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-12 errors
+13 errors

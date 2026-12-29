@@ -12,6 +12,13 @@ error[missing-annotation]: field `self.text` needs a type annotation
   |         ^^^^^^^^^
   = help: write the type it holds: `: str` (safe fix)
 
+error[missing-annotation]: function `Lexer.reset` needs a return annotation
+  --> fields_set_by_reset.py:10:5
+   |
+10 |     def reset(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[unresolved-attribute]: `Lexer` has no field `at`
   --> fields_set_by_reset.py:11:9
    |
@@ -40,6 +47,13 @@ error[unresolved-attribute]: `Lexer` has no field `limit`
    |         ^^^^^^^^^^
    = help: assign `self.limit` in `__init__` first
 
+error[missing-annotation]: function `Lexer.add` needs a return annotation
+  --> fields_set_by_reset.py:15:5
+   |
+15 |     def add(self, word: str):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[invalid-class-definition]: `Final` declares a constant, so it needs a value
   --> fields_set_by_reset.py:21:5
    |
@@ -54,4 +68,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-8 errors
+10 errors

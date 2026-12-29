@@ -1,0 +1,40 @@
+error[unsupported-operator]: unsupported operand types str and int
+ --> result_of_literals_beside_another_error.py:2:12
+  |
+2 |     return value + 1
+  |            ^^^^^^^^^
+  = help: `+` joins two texts; write the number as one: `str(1)`
+
+error[missing-annotation]: function `run` needs a return annotation
+ --> result_of_literals_beside_another_error.py:5:1
+  |
+5 | def run(name: str):
+  | ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> int` (safe fix)
+
+error[unresolved-attribute]: `upper` needs a str, got int
+ --> result_of_literals_beside_another_error.py:6:12
+  |
+6 |     text = place(name).upper()
+  |            ^^^^^^^^^^^^^^^^^
+
+error[missing-annotation]: function `shown` needs a return annotation
+  --> result_of_literals_beside_another_error.py:12:1
+   |
+12 | def shown(name: str):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[unresolved-attribute]: `upper` needs a str, got int
+  --> result_of_literals_beside_another_error.py:13:12
+   |
+13 |     text = place(name).upper()
+   |            ^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `upper` needs a str, got int
+  --> result_of_literals_beside_another_error.py:18:12
+   |
+18 |     text = place(name).upper()
+   |            ^^^^^^^^^^^^^^^^^
+
+6 errors

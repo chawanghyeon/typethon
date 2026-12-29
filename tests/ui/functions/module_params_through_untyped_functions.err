@@ -26,6 +26,13 @@ error[missing-annotation]: parameter `word` needs a type annotation
    |           ^^^^
    = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: function `greet` needs a return annotation
+  --> module_params_through_untyped_functions.py:25:1
+   |
+25 | def greet(names):
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `names` needs a type annotation
   --> module_params_through_untyped_functions.py:25:11
    |
@@ -61,4 +68,4 @@ error[missing-annotation]: parameter `day` needs a type annotation
    |           ^^^
    = help: write its type after the name, as `day: TYPE`
 
-9 errors
+10 errors

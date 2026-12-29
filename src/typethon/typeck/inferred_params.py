@@ -72,16 +72,17 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import stands_for
+from typethon.syntax.astutil import stands_for, whole_function
 from typethon.syntax.calls import call_args, called_name, calls_builtin, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
+from typethon.syntax.flow import has_yield, may_fall_off
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.rebinding import start
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.shown import values_shown
 from typethon.syntax.statements import targets_given
-from typethon.syntax.walk import children, walk
+from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
@@ -105,10 +106,10 @@ from typethon.typeck.never_returns import overrides_give, returning
 from typethon.typeck.open_objects import package_parameter
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
-from typethon.typeck.param_evidence import literal_type, plain, type_from_operations
+from typethon.typeck.param_evidence import literal_type, only, plain, type_from_operations
 from typethon.typeck.param_uses import note_passed, param_place, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
-from typethon.validate.function_rules import gives_none
+from typethon.validate.function_rules import gives_none, values_returned
 
 Written = ast.FunctionDef | ast.AsyncFunctionDef
 UNTOLD = help_only("write the type it returns, one that the result of each override fits")
@@ -434,16 +435,30 @@ def settle_result(cx: FnCtxt, func: Func) -> None:
         func.ret = returning(func, cx.choices.result)
 
 
+def plainly_given(cx: FnCtxt, func: Func) -> Type | None:
+    body = whole_function(func.node)
+    given, ends = [value for value in values_returned(body) if not is_none(value)], may_fall_off(body.body)
+    if has_yield(own_nodes(body)):
+        return None
+    if not given:
+        return NONE if ends else None
+    whole = not ends and len(given) == len(values_returned(body))
+    return only([literal_type(cx, value) for value in given]) if whole else None
+
+
 def left_out_result(cx: FnCtxt, func: Func) -> Type | None:
     if gives_none(func.node):
         return NONE
     known = func.name in cx.checked and func.node not in cx.errors.broken and not func.unsettled
-    if func.node.returns is None and not known and written_here(func.name):
-        return read_items(cx, func)
-    if not isinstance(stands_for(func.node), ast.FunctionDef | ast.AsyncFunctionDef):
+    if func.node.returns is not None or not (known or written_here(func.name)):
         return None
-    if func.node.returns is not None or func.lam or not known or lends_unwritten(func.node):
+    held = None if known else read_items(cx, func)
+    if held is not None or not isinstance(stands_for(func.node), ast.FunctionDef | ast.AsyncFunctionDef):
+        return held
+    if func.lam or lends_unwritten(func.node):
         return None
+    if not known:
+        return plainly_given(cx, func)
     return func.ret.result if isinstance(func.ret, CoroT) else func.ret
 
 

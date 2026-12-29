@@ -19,6 +19,13 @@ error[missing-annotation]: parameter `scale` needs a type annotation
   |                                   ^^^^^
   = help: write the type its calls pass: `: float` (safe fix)
 
+error[missing-annotation]: function `Settings.load` needs a return annotation
+  --> parameter_kept_in_field.py:11:5
+   |
+11 |     def load(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `n` needs a type annotation
   --> parameter_kept_in_field.py:16:22
    |
@@ -54,4 +61,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-8 errors
+9 errors

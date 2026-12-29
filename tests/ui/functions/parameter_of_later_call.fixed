@@ -18,7 +18,7 @@ class Store:
         self.tasks: dict[int, Task] = {}
         self.listeners: list[Callable[[str], None]] = []
 
-    def on_change(self, fn):
+    def on_change(self, fn) -> None:
         self.listeners.append(fn)
 
     def search(self, text: str | None = None, status: Status | None = None) -> int:

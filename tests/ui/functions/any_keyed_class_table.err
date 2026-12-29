@@ -24,12 +24,26 @@ error[missing-annotation]: parameter `path` needs a type annotation
    |                        ^^^^
    = help: write the type its calls pass: `: str` (safe fix)
 
+error[missing-annotation]: function `Api.post` needs a return annotation
+  --> any_keyed_class_table.py:13:5
+   |
+13 |     def post(self, text):
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `text` needs a type annotation
   --> any_keyed_class_table.py:13:20
    |
 13 |     def post(self, text):
    |                    ^^^^
    = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Api.show` needs a return annotation
+  --> any_keyed_class_table.py:18:5
+   |
+18 |     def show(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: function `main` needs a return annotation
   --> any_keyed_class_table.py:23:1
@@ -38,4 +52,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-6 errors
+8 errors

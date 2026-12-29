@@ -1,7 +1,7 @@
 import sys
 
 
-def main(argv: list[str] | None = None):
+def main(argv: list[str] | None = None) -> int:
     args = argv or ["a", "b"]
     if len(args) > 5:
         return 1

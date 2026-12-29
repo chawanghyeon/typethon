@@ -5,6 +5,20 @@ error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: use `HTTPServer` (unsafe fix)
 
+error[missing-annotation]: function `Handler.do_GET` needs a return annotation
+ --> import_partly_missing.py:6:5
+  |
+6 |     def do_GET(self):
+  |     ^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Handler.send_text` needs a return annotation
+ --> import_partly_missing.py:9:5
+  |
+9 |     def send_text(self, text):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `text` needs a type annotation
  --> import_partly_missing.py:9:25
   |
@@ -19,4 +33,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-3 errors
+5 errors

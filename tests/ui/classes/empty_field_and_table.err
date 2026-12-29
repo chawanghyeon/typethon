@@ -43,6 +43,13 @@ error[missing-annotation]: cannot infer the type of `COUNTS`; set a key or annot
 12 | COUNTS = {}
    | ^^^^^^
 
+error[missing-annotation]: function `register` needs a return annotation
+  --> empty_field_and_table.py:15:1
+   |
+15 | def register(name):
+   | ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `name` needs a type annotation
   --> empty_field_and_table.py:15:14
    |
@@ -127,4 +134,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-19 errors
+20 errors

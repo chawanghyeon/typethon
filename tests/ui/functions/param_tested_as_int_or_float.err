@@ -1,3 +1,10 @@
+error[missing-annotation]: function `describe` needs a return annotation
+ --> param_tested_as_int_or_float.py:1:1
+  |
+1 | def describe(x):
+  | ^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
 error[missing-annotation]: parameter `x` needs a type annotation
  --> param_tested_as_int_or_float.py:1:14
   |
@@ -19,4 +26,4 @@ error[missing-annotation]: parameter `x` needs a type annotation
    |          ^
    = help: write the type its calls pass: `: float` (safe fix)
 
-3 errors
+4 errors

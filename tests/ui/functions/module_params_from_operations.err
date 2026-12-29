@@ -5,6 +5,13 @@ error[missing-annotation]: parameter `level` needs a type annotation
    |                     ^^^^^
    = help: write the type its body reads it as: `: int` (unsafe fix)
 
+error[missing-annotation]: function `Printer.show` needs a return annotation
+  --> module_params_from_operations.py:17:5
+   |
+17 |     def show(self, node, level):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `node` needs a type annotation
   --> module_params_from_operations.py:17:20
    |
@@ -89,6 +96,13 @@ error[missing-annotation]: parameter `letter` needs a type annotation
    |              ^^^^^^
    = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: function `dump` needs a return annotation
+  --> module_params_from_operations.py:48:1
+   |
+48 | def dump(out, title):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `out` needs a type annotation
   --> module_params_from_operations.py:48:10
    |
@@ -138,6 +152,13 @@ error[missing-annotation]: parameter `limit` needs a type annotation
    |                 ^^^^^
    = help: write the type its body reads it as: `: int` (unsafe fix)
 
+error[missing-annotation]: function `countdown` needs a return annotation
+  --> module_params_from_operations.py:64:1
+   |
+64 | def countdown(n):
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `n` needs a type annotation
   --> module_params_from_operations.py:64:15
    |
@@ -145,4 +166,4 @@ error[missing-annotation]: parameter `n` needs a type annotation
    |               ^
    = help: write the type its body reads it as: `: int` (unsafe fix)
 
-21 errors
+24 errors

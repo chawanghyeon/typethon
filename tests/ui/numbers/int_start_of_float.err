@@ -1,3 +1,10 @@
+error[missing-annotation]: function `human` needs a return annotation
+ --> int_start_of_float.py:4:1
+  |
+4 | def human(size):
+  | ^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
 error[missing-annotation]: parameter `size` needs a type annotation
  --> int_start_of_float.py:4:11
   |
@@ -39,6 +46,13 @@ error[missing-annotation]: field `self.n` needs a type annotation
 27 |         self.n = 0
    |         ^^^^^^
    = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: function `Acc.add` needs a return annotation
+  --> int_start_of_float.py:29:5
+   |
+29 |     def add(self, v):
+   |     ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: parameter `v` needs a type annotation
   --> int_start_of_float.py:29:19
@@ -117,4 +131,4 @@ error[invalid-assignment]: cannot assign float to `start` of type int
    |             ^^^^^^^^^^^
    = help: a variable keeps one type; name the new value `start_float` (safe fix)
 
-17 errors
+19 errors

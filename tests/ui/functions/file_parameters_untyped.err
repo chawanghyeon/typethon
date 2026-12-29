@@ -12,12 +12,26 @@ error[missing-annotation]: parameter `stream` needs a type annotation
   |                        ^^^^^^
   = help: write the type its calls pass: `: TextIO` (safe fix)
 
+error[missing-annotation]: function `Keep.put` needs a return annotation
+ --> file_parameters_untyped.py:9:5
+  |
+9 |     def put(self, s):
+  |     ^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `s` needs a type annotation
  --> file_parameters_untyped.py:9:19
   |
 9 |     def put(self, s):
   |                   ^
   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> file_parameters_untyped.py:13:1
+   |
+13 | def show(rows, out):
+   | ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: parameter `rows` needs a type annotation
   --> file_parameters_untyped.py:13:10
@@ -47,4 +61,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-7 errors
+9 errors

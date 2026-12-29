@@ -1,3 +1,10 @@
+error[missing-annotation]: function `show` needs a return annotation
+ --> param_passed_none.py:1:1
+  |
+1 | def show(value):
+  | ^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `value` needs a type annotation
  --> param_passed_none.py:1:10
   |
@@ -5,4 +12,4 @@ error[missing-annotation]: parameter `value` needs a type annotation
   |          ^^^^^
   = help: write its type after the name, as `value: TYPE | None`; the body uses it in `print(value)`
 
-1 error
+2 errors

@@ -93,6 +93,8 @@ def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
         return NONE if value.value is None else PRIMS.get(type(value.value).__name__)
     if isinstance(value, ast.UnaryOp):
         return None if is_not(value) else literal_type(cx, value.operand)
+    if isinstance(value, ast.JoinedStr):
+        return STR
     if isinstance(value, ast.Attribute) and named(value.value, cx.enums):
         return EnumT(value.value.id)
     if not isinstance(value, ast.Tuple) or not value.elts:

@@ -1,3 +1,10 @@
+error[missing-annotation]: function `judged` needs a return annotation
+ --> param_given_the_largest_item.py:4:1
+  |
+4 | def judged(value):
+  | ^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
 error[missing-annotation]: parameter `value` needs a type annotation
  --> param_given_the_largest_item.py:4:12
   |
@@ -26,4 +33,4 @@ error[missing-annotation]: parameter `moments` needs a type annotation
    |              ^^^^^^^
    = help: write the type its calls pass: `: list[datetime]` (safe fix)
 
-4 errors
+5 errors

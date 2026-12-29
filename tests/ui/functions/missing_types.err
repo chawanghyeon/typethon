@@ -53,6 +53,13 @@ error[missing-annotation]: cannot infer the type of `stock`; set a key or annota
 29 | stock = {}
    | ^^^^^
 
+error[missing-annotation]: function `put` needs a return annotation
+  --> missing_types.py:32:1
+   |
+32 | def put(name, count):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: parameter `name` needs a type annotation
   --> missing_types.py:32:9
    |
@@ -109,4 +116,4 @@ error[missing-annotation]: parameter `k` needs a type annotation
    |               ^
    = help: write the type its calls pass: `: int` (safe fix)
 
-16 errors
+17 errors

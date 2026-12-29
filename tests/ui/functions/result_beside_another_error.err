@@ -1,0 +1,50 @@
+error[missing-annotation]: function `show` needs a return annotation
+ --> result_beside_another_error.py:1:1
+  |
+1 | def show(name: str, count):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+ --> result_beside_another_error.py:1:21
+  |
+1 | def show(name: str, count):
+  |                     ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `join` needs a return annotation
+ --> result_beside_another_error.py:7:1
+  |
+7 | def join(x: str):
+  | ^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[unsupported-operator]: unsupported operand types str and int
+ --> result_beside_another_error.py:8:9
+  |
+8 |     y = x + 2
+  |         ^^^^^
+  = help: `+` joins two texts; write the number as one: `str(2)`
+
+error[missing-annotation]: function `give` needs a return annotation
+  --> result_beside_another_error.py:12:1
+   |
+12 | def give(x: str):
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> result_beside_another_error.py:13:9
+   |
+13 |     y = x + 2
+   |         ^^^^^
+   = help: `+` joins two texts; write the number as one: `str(2)`
+
+error[unsupported-operator]: unsupported operand types str and int
+  --> result_beside_another_error.py:19:22
+   |
+19 |     raise ValueError(x + 2)
+   |                      ^^^^^
+   = help: `+` joins two texts; write the number as one: `str(2)`
+
+7 errors

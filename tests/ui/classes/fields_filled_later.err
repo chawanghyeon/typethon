@@ -26,12 +26,26 @@ error[missing-annotation]: field `self.count` needs a type annotation
   |         ^^^^^^^^^^
   = help: write the type it holds: `: dict[str, int]` (safe fix)
 
+error[missing-annotation]: function `Stack.push` needs a return annotation
+ --> fields_filled_later.py:9:5
+  |
+9 |     def push(self, item: int):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
 error[missing-annotation]: field `self.lines` needs a type annotation
   --> fields_filled_later.py:24:9
    |
 24 |         self.lines = []
    |         ^^^^^^^^^^
    = help: write the type it holds: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `Named.note` needs a return annotation
+  --> fields_filled_later.py:26:5
+   |
+26 |     def note(self, line: str):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: field `self.things` needs a type annotation
   --> fields_filled_later.py:33:9
@@ -47,4 +61,18 @@ error[missing-annotation]: field `self.value` needs a type annotation
    |         ^^^^^^^^^^
    = help: write the type it holds: `: int | str | None` (safe fix)
 
-7 errors
+error[missing-annotation]: function `Mixed.number` needs a return annotation
+  --> fields_filled_later.py:43:5
+   |
+43 |     def number(self):
+   |     ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Mixed.text` needs a return annotation
+  --> fields_filled_later.py:46:5
+   |
+46 |     def text(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+11 errors
