@@ -58,6 +58,7 @@ def missing_text(partial: bytes, expected: int | None) -> str:
 class IncompleteRead(HTTPException):
     def __init__(self, partial: bytes, expected: int | None = None) -> None:
         super().__init__(missing_text(partial, expected))
+        self.ttw__args_form = f"({partial!r},)"
         self.partial: bytes = partial
         self.expected: int | None = expected
 

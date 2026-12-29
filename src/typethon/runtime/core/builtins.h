@@ -49,7 +49,7 @@ static void tt_repr_args(tt_str *text, tt_str *form) {
     bool whole = form->len == 1, one = form->len > 2;
     if (whole) tt_out_put(text->ptr, (size_t)text->len);
     if (whole) return;
-    if (one) tt_out_put(form->ptr, (size_t)form->len - 2);
+    if (one) tt_out_put(form->ptr, (size_t)form->len - (form->ptr[form->len - 2] == ',' ? 2 : 1));
     else tt_out_char('(');
     if (!form->len) tt_repr_str(text);
     tt_out_char(')');

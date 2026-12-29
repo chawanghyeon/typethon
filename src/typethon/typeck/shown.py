@@ -8,7 +8,7 @@ from typethon.middle.types import BoxFnT, ClassT, DynT, EitherT, OptT, TaskT, Ty
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.new_nodes import called, joined_text
 from typethon.typeck.arguments import read_again
-from typethon.typeck.lineage import from_library, method_named, of_library_class
+from typethon.typeck.lineage import from_library, method_named
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import CLASS_PATH, is_type_call
 
@@ -111,11 +111,7 @@ def args_shown(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
     t = None if var is None else var.type
     if not isinstance(t, ClassT) or method_named(cx, t, e.attr) is not None:
         return None
-    if (
-        ARGS_FORM not in cx.classes[t.name].fields
-        or e.attr in cx.classes[t.name].fields
-        or of_library_class(cx, t.name)
-    ):
+    if ARGS_FORM not in cx.classes[t.name].fields or e.attr in cx.classes[t.name].fields:
         return None
     owner = e.value
 

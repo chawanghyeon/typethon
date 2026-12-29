@@ -46,19 +46,22 @@ class SubprocessError(Exception):
 
 class CalledProcessError(SubprocessError):
     def __init__(
-        self, returncode: int, cmd: own[list[str]], output: str = "", stderr: str = "", *, ttw__shown: str = ""
+        self,
+        returncode: int,
+        cmd: own[list[str]],
+        output: str = "",
+        stderr: str = "",
+        *,
+        ttw__shown: str = "",
+        ttw__outputs: str = "",
     ) -> None:
         super().__init__(failure_text(returncode, shown_command(cmd, ttw__shown)))
+        self.ttw__args_form = f"({returncode}, {repr_command(cmd, ttw__shown, ttw__shown != '')}{ttw__outputs})"
         self.returncode: int = returncode
         self.cmd: list[str] = cmd
         self.output: str = output
         self.stdout: str = output
         self.stderr: str = stderr
-        self.ttw__shown: str = ttw__shown
-
-    def __repr__(self) -> str:
-        shown = repr_command(self.cmd, self.ttw__shown, self.ttw__shown != "")
-        return f"CalledProcessError({self.returncode}, {shown})"
 
 
 class TimeoutExpired(SubprocessError):
@@ -66,16 +69,12 @@ class TimeoutExpired(SubprocessError):
         self, cmd: own[list[str]], timeout: float, output: str = "", stderr: str = "", *, ttw__shown: str = ""
     ) -> None:
         super().__init__(f"Command '{shown_command(cmd, ttw__shown)}' timed out after {timeout} seconds")
+        self.ttw__args_form = f"({repr_command(cmd, ttw__shown, ttw__shown != '')}, {timeout})"
         self.cmd: list[str] = cmd
         self.timeout: float = timeout
         self.output: str = output
         self.stdout: str = output
         self.stderr: str = stderr
-        self.ttw__shown: str = ttw__shown
-
-    def __repr__(self) -> str:
-        shown = repr_command(self.cmd, self.ttw__shown, self.ttw__shown != "")
-        return f"TimeoutExpired({shown}, {self.timeout})"
 
 
 class CompletedProcess(Generic[T]):
@@ -107,7 +106,11 @@ class CompletedProcess(Generic[T]):
     def check_returncode(self) -> None:
         if self.returncode != 0:
             out, err = self.ttw__text(self.stdout), self.ttw__text(self.stderr)
-            raise CalledProcessError(self.returncode, self.args.copy(), out, err, ttw__shown=self.ttw__shown)
+            outputs = f", {self.stdout!r}" if self.ttw__held & 1 else ", None"
+            outputs += f", {self.stderr!r}" if self.ttw__held & 2 else ", None"
+            raise CalledProcessError(
+                self.returncode, self.args.copy(), out, err, ttw__shown=self.ttw__shown, ttw__outputs=outputs
+            )
 
     def __repr__(self) -> str:
         shown = repr_command(self.args, self.ttw__shown, self.ttw__single)

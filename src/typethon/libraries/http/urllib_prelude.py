@@ -69,6 +69,7 @@ class UrllibHTTPError(UrllibURLError):
         self, url: str, code: int, msg: str, hdrs: ttw__HTTPMessage, fp: ttw__HTTPResponse | None
     ) -> None:
         super().__init__(msg)
+        self.ttw__args_form = "()"
         self.code: int = code
         self.status: int = code
         self.msg: str = msg

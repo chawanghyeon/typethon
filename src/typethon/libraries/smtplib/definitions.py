@@ -34,11 +34,10 @@ class SMTPServerDisconnected(SMTPException):
 class SMTPResponseException(SMTPException):
     def __init__(self, code: int, msg: bytes) -> None:
         super().__init__(f"({code}, {msg!r})")
+        self.ttw__args_text = f"({code}, {msg!r})"
+        self.ttw__args_form = "*"
         self.smtp_code: int = code
         self.smtp_error: bytes = msg
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}({self.smtp_code}, {self.smtp_error!r})"
 
 
 class SMTPSenderRefused(SMTPResponseException):
@@ -50,17 +49,12 @@ class SMTPSenderRefused(SMTPResponseException):
     def __str__(self) -> str:
         return f"({self.smtp_code}, {self.smtp_error!r}, {self.sender!r})"
 
-    def __repr__(self) -> str:
-        return f"SMTPSenderRefused({self.smtp_code}, {self.smtp_error!r}, {self.sender!r})"
-
 
 class SMTPRecipientsRefused(SMTPException):
     def __init__(self, recipients: own[dict[str, tuple[int, bytes]]]) -> None:
         super().__init__(str(recipients))
+        self.ttw__args_form = f"({recipients!r},)"
         self.recipients: dict[str, tuple[int, bytes]] = recipients
-
-    def __repr__(self) -> str:
-        return f"SMTPRecipientsRefused({self.recipients!r})"
 
 
 class SMTPDataError(SMTPResponseException):
