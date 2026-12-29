@@ -5,6 +5,13 @@ error[optional-value]: this value is re.Match | None
   |            ^^^^^^^^^^^^^^^^^^^^^^^^
   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
+error[missing-annotation]: field `self.v` needs a type annotation
+  --> asserted_calls.py:10:9
+   |
+10 |         self.v = re.search(
+   |         ^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
 error[optional-value]: this value is re.Match | None
   --> asserted_calls.py:10:18
    |
@@ -26,4 +33,4 @@ error[invalid-return-type]: `first` must return str, got str | None
    |     ^^^^^^^^^
    = help: annotate the result `str | None`, or return another value where this one is None
 
-4 errors
+5 errors

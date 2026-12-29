@@ -12,6 +12,13 @@ error[missing-annotation]: parameter `name` needs a type annotation
   |                        ^^^^
   = help: write the type its calls pass: `: str` (safe fix)
 
+error[missing-annotation]: field `self._ids` needs a type annotation
+ --> count_in_untyped_client.py:7:9
+  |
+7 |         self._ids = itertools.count(1)
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: itertools.count` (safe fix)
+
 error[missing-annotation]: parameter `method` needs a type annotation
   --> count_in_untyped_client.py:10:19
    |
@@ -26,4 +33,4 @@ error[missing-annotation]: parameter `params` needs a type annotation
    |                           ^^^^^^
    = help: write the type its calls pass: `: dict[str, int]` (safe fix)
 
-4 errors
+5 errors

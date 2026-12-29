@@ -1,6 +1,8 @@
 import ast
 
-from typethon.middle.types import FnT, Type
+from typethon.middle.program import Func
+from typethon.middle.types import FnT, OptT, Type
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import named
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import walk
@@ -38,3 +40,38 @@ def type_from_field(evidence: Evidence, name: str) -> Type | None:
     given = [s for s in walk(evidence.body) if isinstance(s, ast.Assign | ast.AnnAssign)]
     kept = [stored_field(assigned_target(s), receiver_of(func)) for s in given if named(assigned_value(s), (name,))]
     return one_of([field_from_uses(evidence, func.owner, field) for field in kept if field is not None])
+
+
+def is_init(func: Func) -> bool:
+    return func.name == f"{func.owner}.__init__"
+
+
+def own_name(evidence: Evidence) -> str:
+    if not is_init(evidence.func):
+        return receiver_of(evidence.func)
+    stored = [n.value for n in walk(evidence.body) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)]
+    known = evidence.params.keys() | evidence.local
+    return next((e.id for e in stored if isinstance(e, ast.Name) and e.id not in known), "")
+
+
+def plainly_typed(evidence: Evidence, value: ast.expr) -> Type | None:
+    names = [n for n in walk(value) if isinstance(n, ast.Name) and n.id in evidence.local | evidence.params.keys()]
+    params = [evidence.params.get(n.id) for n in names]
+    stored = {n.id for n in evidence.nodes if isinstance(n.ctx, ast.Store)}
+    if any(p is None or p.name in stored or not usable(p.type) for p in params) or empty_table(value):
+        return None
+    tested = [p.name for p in params if p is not None and isinstance(p.type, OptT)]
+    if any(sum(n.id == name for n in evidence.nodes) > 1 for name in tested):
+        return None
+    return evidence.type_of(value)
+
+
+def field_from_start(cx: FnCtxt, owner: str, field: str) -> Type | None:
+    methods = [Evidence(cx, f) for f in cx.funcs.values() if f.owner == owner and (f.receiver or is_init(f))]
+    given = [(m, s) for m in methods for s in walk(m.body) if isinstance(s, ast.Assign | ast.AnnAssign | ast.AugAssign)]
+    kept = [
+        None if s.value is None else m.type_of(s.value) if isinstance(s, ast.AugAssign) else plainly_typed(m, s.value)
+        for m, s in given
+        if stored_field(s.target if isinstance(s, ast.AugAssign) else assigned_target(s), own_name(m)) == field
+    ]
+    return None if None in kept else one_of(kept)

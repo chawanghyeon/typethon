@@ -26,6 +26,13 @@ error[missing-annotation]: parameter `text` needs a type annotation
   |                                  ^^^^
   = help: write the type its body reads it as: `: str` (unsafe fix)
 
+error[missing-annotation]: field `self.repeats` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:6:9
+  |
+6 |         self.repeats = 1
+  |         ^^^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
 error[missing-annotation]: parameter `lines` needs a type annotation
  --> none_from_a_branch_of_an_argument.py:9:11
   |
@@ -40,4 +47,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-6 errors
+7 errors

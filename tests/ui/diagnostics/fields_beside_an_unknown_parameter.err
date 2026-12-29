@@ -1,0 +1,64 @@
+error[missing-annotation]: parameter `better` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:10:83
+   |
+10 |     def __init__(self, name: str, size: int, note: str | None, limit: int | None, better=None) -> None:
+   |                                                                                   ^^^^^^
+   = help: write its type after the name, as `better: TYPE | None`
+
+error[missing-annotation]: field `self.name` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:13:9
+   |
+13 |         self.name = name
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.big` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:14:9
+   |
+14 |         self.big = size > 3
+   |         ^^^^^^^^
+   = help: write the type it holds: `: bool` (safe fix)
+
+error[missing-annotation]: field `self.rows` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:15:9
+   |
+15 |         self.rows = [size]
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: list[int]` (safe fix)
+
+error[missing-annotation]: field `self.note` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:17:9
+   |
+17 |         self.note = note
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: field `self.count` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:19:9
+   |
+19 |         self.count = 0
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: field `self.at` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:21:9
+   |
+21 |         self.at = Point(size)
+   |         ^^^^^^^
+   = help: write the type it holds: `: Point` (safe fix)
+
+error[missing-annotation]: field `self.text` needs a type annotation
+  --> fields_beside_an_unknown_parameter.py:22:9
+   |
+22 |         self.text = f"{name}!"
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> fields_beside_an_unknown_parameter.py:27:9
+   |
+27 |         self.last = self.name
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+9 errors

@@ -1,0 +1,38 @@
+from typethon import inout
+from typing import Self
+from dataclasses import dataclass
+
+
+@dataclass
+class Point:
+    x: int
+
+
+class Rule:
+    def __init__(self, name: str, size: int, note: str | None, limit: int | None, better=None) -> None:
+        if limit is None:
+            limit = 3
+        self.name: str = name
+        self.big: bool = size > 3
+        self.rows: list[int] = [size]
+        self.empty = []
+        self.note: str | None = note
+        self.limit = limit
+        self.count: int = 0
+        self.last = None
+        self.at: Point = Point(size)
+        self.text: str = f"{name}!"
+        self.better = better
+
+    def shown(self: inout[Self]) -> str:
+        self.count += 1
+        self.last = self.name
+        return self.name
+
+
+def main() -> None:
+    print(Rule("a", 1, None, None).shown())
+
+
+if __name__ == "__main__":
+    main()

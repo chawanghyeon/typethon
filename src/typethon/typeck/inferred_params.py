@@ -86,7 +86,7 @@ from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
-from typethon.typeck.field_evidence import field_of, type_from_field
+from typethon.typeck.field_evidence import field_from_start, field_of, type_from_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
 from typethon.typeck.lambda_tables import loose_lambdas, report_tables
 from typethon.typeck.library_objects import read_items
@@ -104,7 +104,7 @@ from typethon.typeck.lineage import (
 )
 from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.never_returns import overrides_give, returning
-from typethon.typeck.open_objects import package_parameter
+from typethon.typeck.open_objects import holds_open, package_parameter
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
 from typethon.typeck.param_evidence import literal_type, only, plain, type_from_operations
@@ -541,6 +541,9 @@ def report_results(cx: FnCtxt) -> None:
 def untyped_fields(cx: FnCtxt) -> dict[Span, tuple[Class, str, Untyped]]:
     owners = [(cx.classes[c], untyped) for c, untyped in cx.lowered.untyped.items() if written_class(cx, c)]
     found = [(owner, name, first) for owner, untyped in owners for name, first in untyped.items()]
+    for owner, name, _ in found:
+        if owner.fields.get(name, LOST) == LOST:
+            owner.fields[name] = field_from_start(cx, owner.name, name) or LOST
     known = [(c, n, f) for c, n, f in reversed(found) if c.fields.get(n, LOST) != LOST and not inside_library(f.at)]
     return {span_of(f.at): (c, n, f) for c, n, f in known}
 
@@ -549,6 +552,8 @@ def report_fields(cx: FnCtxt) -> None:
     unbuilt = [f"{name}.__init__" for name, c in cx.classes.items() if PENDING in c.fields.values()]
     cx.errors.broken |= {cx.funcs[init].node for init in unbuilt if init in cx.funcs}
     for owner, name, first in untyped_fields(cx).values():
+        if holds_open(owner.fields[name]):
+            continue
         with cx.errors.within():
             message = f"field `self.{name}` needs a type annotation"
             raise missing_type(first.at, f"field `self.{name}`", message, field_fix(cx, owner, name, first))

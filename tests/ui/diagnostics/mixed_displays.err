@@ -12,6 +12,13 @@ error[mismatched-types]: dict values must share one type, got int and str
   |                                ^^^
   = help: annotate `TABLE: dict[str, dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
 
+error[missing-annotation]: field `self.info` needs a type annotation
+  --> mixed_displays.py:10:9
+   |
+10 |         self.info = {"name": "x", "n": 1}
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: dict[str, Any]` (safe fix)
+
 error[mismatched-types]: dict values must share one type, got str and int
   --> mixed_displays.py:10:40
    |
@@ -40,4 +47,4 @@ error[missing-annotation]: parameter `info` needs a type annotation
    |           ^^^^
    = help: write the type its calls pass: `: dict[str, Any]` (safe fix)
 
-6 errors
+7 errors
