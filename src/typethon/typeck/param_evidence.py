@@ -582,8 +582,8 @@ class Evidence:
         return self.one_type(values)
 
     def result_of(self, func: Func) -> Type | None:
-        if func.generator:
-            return None
+        if func.generator or func.name in self.cx.libraries.unplaced:
+            return self.cx.libraries.unplaced.get(func.name)
         return plain(func.returned) or self.other(func).once("return", self.other(func).returned_type)
 
     def returned_type(self) -> Type | None:

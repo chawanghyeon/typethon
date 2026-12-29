@@ -89,8 +89,11 @@ def shaped(name: str, wanted: Type | None) -> bool:
     return isinstance(wanted, ListT) and not isinstance(wanted, VarTupleT) and row_type(wanted.elem)
 
 
+LOOSE: dict[str, Type] = {ONE: JSONV, ALL: ListT(JSONV), MANY: ListT(JSONV)}
+
+
 def read_as(name: str, wanted: Type | None) -> Type | None:
-    loose = JSONV if name == ONE else ListT(JSONV)
+    loose = LOOSE[name]
     if wanted in (None, loose) or present(wanted) == JSONV:
         return loose
     return wanted if shaped(name, wanted) else None
@@ -158,7 +161,6 @@ def rows_error(e: ast.Call, method: str, name: str, wanted: Type) -> CompileErro
     return error_at(e, Code.INVALID_ASSIGNMENT, message, example)
 
 
-ROWS = {
-    f"SqliteCursor.{method}": fetching(method, name)
-    for method, name in (("fetchone", ONE), ("fetchall", ALL), ("fetchmany", MANY))
-}
+FETCHES = {"fetchone": ONE, "fetchall": ALL, "fetchmany": MANY}
+ROWS = {f"SqliteCursor.{method}": fetching(method, name) for method, name in FETCHES.items()}
+UNPLACED = {f"SqliteCursor.{method}": LOOSE[name] for method, name in FETCHES.items()}

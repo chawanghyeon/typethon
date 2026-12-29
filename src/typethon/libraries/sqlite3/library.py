@@ -38,6 +38,7 @@ SQLITE3 = Library(
         calls.MANY: Derived(rows.many),
     },
     methods=calls.ROWS,
+    unplaced=calls.UNPLACED,
     prepare={method: calls.prepared(name) for method, name in calls.PREPARED.items()},
     type_headers={H: (SQLITE,)},
     headers=(

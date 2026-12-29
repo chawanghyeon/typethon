@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `date` needs a type annotation
+ --> rows_handed_on.py:6:11
+  |
+6 | def build(date, rows):
+  |           ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+ --> rows_handed_on.py:6:17
+  |
+6 | def build(date, rows):
+  |                 ^^^^
+  = help: write the type its body reads it as: `: list[Any]` (unsafe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> rows_handed_on.py:24:1
+   |
+24 | def show(date):
+   | ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `date` needs a type annotation
+  --> rows_handed_on.py:24:10
+   |
+24 | def show(date):
+   |          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+4 errors

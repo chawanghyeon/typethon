@@ -488,6 +488,7 @@ class Library:
     natives: Natives = field(default_factory=dict)
     derived: Mapping[str, Derived] = field(default_factory=dict)
     methods: Mapping[str, CallCheck] = field(default_factory=dict)
+    unplaced: Mapping[str, Type] = field(default_factory=dict)
     prepare: Mapping[str, Callable[[ast.Call], None]] = field(default_factory=dict)
     functions: Mapping[str, CallCheck] = field(default_factory=dict)
     types: tuple[OpaqueT, ...] = ()
@@ -761,6 +762,10 @@ class Libraries:
     @cached_property
     def methods(self) -> Mapping[str, CallCheck]:
         return {name: found for library in self.known for name, found in library.methods.items()}
+
+    @cached_property
+    def unplaced(self) -> Mapping[str, Type]:
+        return {name: t for library in self.known for name, t in library.unplaced.items()}
 
     @cached_property
     def prepare(self) -> Mapping[str, Callable[[ast.Call], None]]:
