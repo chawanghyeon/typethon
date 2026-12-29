@@ -52,8 +52,7 @@ the system may be any bytes. `os.listdir(".")` in a folder that holds the name `
 - **A right result.** An index out of range, a deadlock, two tasks that wait for each other or a wrong formula are errors of the
   program, not of memory. They end in an exception, or the program waits.
 - **Memory for everything.** A list, dict or text that cannot grow raises `MemoryError`. Where the system refuses any other block,
-  the process ends with a message, as a Rust program does. Recursion that fills the stack ends a program with a panic and raises
-  `RecursionError` in an extension module.
+  the process ends with a message, as a Rust program does. Recursion that nearly fills the stack raises `RecursionError`.
 - **That every block is freed.** Handles that hold each other are kept until the process ends. A leak breaks no condition above.
 - **Code that is not typethon.** The C compiler, the system, SQLite, zlib, OpenSSL and CPython are trusted. So is Python code that breaks
   CPython's own rules, as `ctypes` can when it writes into an object that a call is reading.

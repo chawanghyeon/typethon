@@ -924,6 +924,7 @@ layers = [
     "rewrite",
     "chains",
     "ranges",
+    "stack_checks",
     "summaries",
     "lending",
     "drops",

@@ -1,7 +1,12 @@
-#ifdef TT_MODULE
 #include <pthread.h>
 
-static _Thread_local char *tt_stack_floor = (char *)UINTPTR_MAX;
+#ifdef TT_MODULE
+#define TT_OWN_STACK _Thread_local
+#else
+#define TT_OWN_STACK
+#endif
+
+static TT_OWN_STACK char *tt_stack_floor = (char *)UINTPTR_MAX;
 
 static void tt_find_stack_floor(void) {
 #ifdef __APPLE__
@@ -20,6 +25,7 @@ static void tt_find_stack_floor(void) {
     tt_stack_floor = low + margin;
 }
 
+#ifdef TT_MODULE
 static bool tt_fits_stack(void) {
     char *at = __builtin_frame_address(0);
     if (at > tt_stack_floor) return true;
@@ -27,7 +33,7 @@ static bool tt_fits_stack(void) {
     return at > tt_stack_floor;
 }
 #else
-static bool tt_fits_stack(void) { return true; }
+static bool tt_fits_stack(void) { return (char *)__builtin_frame_address(0) > tt_stack_floor; }
 #endif
 
 static bool tt_too_deep(void) {
@@ -57,6 +63,7 @@ static void tt_runtime_init(char *stack_top) {
     struct rlimit limit;
     getrlimit(RLIMIT_STACK, &limit);
     tt_stack_top = stack_top;
+    tt_find_stack_floor();
     tt_stack_span = (limit.rlim_cur == RLIM_INFINITY ? (uintptr_t)1 << 30 : (uintptr_t)limit.rlim_cur) + ((uintptr_t)1 << 20);
     stack_t alt = {.ss_sp = tt_fault_stack, .ss_size = sizeof tt_fault_stack, .ss_flags = 0};
     sigaltstack(&alt, NULL);

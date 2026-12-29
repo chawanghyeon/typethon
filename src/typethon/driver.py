@@ -73,6 +73,7 @@ from typethon.mir.endings import order_endings
 from typethon.mir.module_starts import split_start
 from typethon.mir.ranges import remove_proved_checks
 from typethon.mir.snapshots import copy_read_values
+from typethon.mir.stack_checks import keep_stack_checks_of_recursion
 from typethon.mir.summaries import Summaries
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
@@ -287,6 +288,8 @@ def accepted(project: Project) -> tuple[Program, list[Body], Summaries]:
 
 def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     prog, bodies, summaries = accepted(Project(source, origin, LIBRARIES, executable))
+    if executable:
+        keep_stack_checks_of_recursion(bodies, summaries)
     remove_proved_checks(bodies, summaries)
     if not executable:
         copy_read_values(prog, bodies, leaving(LIBRARIES, prog.hosted))

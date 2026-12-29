@@ -199,12 +199,14 @@ def test_a_key_error_holds_a_key_longer_than_the_output_buffer(tmp_path: Path) -
     assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "", f"panic at line 4: '{'x' * 70000}'\n")
 
 
-def test_unbounded_recursion_panics(tmp_path: Path) -> None:
+def test_unbounded_recursion_raises_with_the_calls_that_led_there(tmp_path: Path) -> None:
     code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
     code += "def main() -> None:\n    print(1)\n    print(down(0))\n" + GUARD
     got = run_native(code, tmp_path, sanitize=False)
     assert (got.returncode, got.stdout) == (101, "1\n")
-    assert "panic: stack overflow, the recursion is too deep" in got.stderr
+    lines = got.stderr.splitlines()
+    assert lines[2:4] == ['  File "<string>", line 7, in main', '  File "<string>", line 2, in down']
+    assert lines[-1] == "RecursionError: maximum recursion depth exceeded"
 
 
 NESTED = """
