@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import FunctionValue
-from typethon.middle.types import EXCEPTION, JSONV, ClassT, DynT, Mode, Type, present, show
+from typethon.middle.types import BFILE, EXCEPTION, FILE, JSONV, ClassT, DynT, Mode, Type, present, show
 from typethon.syntax.astutil import operand_text, placed, source_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named, string_literal
@@ -13,8 +13,14 @@ from typethon.typeck.constant_tests import quiet, without_test
 from typethon.typeck.exception_values import OWNERS
 from typethon.typeck.late_fields import asked_name
 from typethon.typeck.lineage import ancestor_classes, extending, lineage, method_named, of_library_class
+from typethon.typeck.missing_members import kind_of
 from typethon.typeck.places import function_attribute
 from typethon.typeck.state import FnCtxt
+
+
+def builtin_kinds(t: Type) -> tuple[type, ...]:
+    kind = None if t in (JSONV, FILE, BFILE) else kind_of(t)
+    return () if kind is None else (int, float) if kind is float else (kind,)
 
 
 def has_member(cx: FnCtxt, e: ast.Call, name: str) -> bool:
@@ -86,7 +92,8 @@ def set_later(cx: FnCtxt, t: Type, name: str) -> bool:
 
 
 def lacks_name(cx: FnCtxt, t: Type, name: str) -> Fix | None:
-    if whole_class(cx, t) is not None and not is_dunder(name):
+    absent = {hasattr(kind, name) for kind in builtin_kinds(t)} == {False}
+    if absent or (whole_class(cx, t) is not None and not is_dunder(name)):
         return None
     return help_only(f"typethon has no `{name}` here, though CPython may have one: write the code without the test")
 
@@ -120,7 +127,7 @@ def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
         message = "an `Any` holds a JSON value, so what it has is not known when the program compiles"
         asked = help_only(f"test what it holds, as `isinstance({source_text(e.args[0])}, dict)`")
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, message, asked)
-    held = has_member(cx, e, name)
+    held = {hasattr(kind, name) for kind in builtin_kinds(t)} == {True} or has_member(cx, e, name)
     if isinstance(e.args[0], FunctionValue) and not held:
         raise function_attribute(e, e.args[0], name)
     lower = [] if held else subclasses_with(cx, t, name)

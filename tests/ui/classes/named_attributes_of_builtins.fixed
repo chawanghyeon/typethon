@@ -1,0 +1,19 @@
+from typing import Any
+
+
+def plain(value: str) -> str:
+    return value.replace("a", "b")
+
+
+def rows(xs: list[int], d: dict[str, int], n: int) -> None:
+    print(True, True, False, True)
+    print(getattr(plain("a"), "upper", None) is not None)
+
+
+def main() -> None:
+    print(plain("abc"))
+    rows([1], {}, 2)
+
+
+if __name__ == "__main__":
+    main()

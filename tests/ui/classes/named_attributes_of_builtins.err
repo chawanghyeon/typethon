@@ -1,0 +1,21 @@
+error[unsupported-syntax]: whether str has a `replace` is known when the program compiles: it has one
+ --> named_attributes_of_builtins.py:5:8
+  |
+5 |     if hasattr(value, "replace"):
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out `hasattr(value, 'replace')`, which is always True (safe fix)
+
+error[unsupported-syntax]: whether list[int] has a `append` is known when the program compiles: it has one
+  --> named_attributes_of_builtins.py:11:11
+   |
+11 |     print(hasattr(xs, "append"), hasattr(d, "keys"), hasattr(n, "isoformat"), hasattr(n, "bit_length"))
+   |           ^^^^^^^^^^^^^^^^^^^^^
+   = help: write `True` for `hasattr(xs, 'append')`, which is always True (safe fix)
+
+error[unsupported-syntax]: whether str has a `upper` is known when the program compiles: it has one
+  --> named_attributes_of_builtins.py:12:11
+   |
+12 |     print(getattr(plain("a"), "upper", None) is not None)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+3 errors
