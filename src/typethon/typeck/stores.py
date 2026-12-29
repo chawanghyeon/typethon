@@ -13,6 +13,7 @@ from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
     FLOAT,
     INT,
+    JSONV,
     NONE,
     TEXTS,
     ClassT,
@@ -134,7 +135,7 @@ def is_field_path(e: ast.expr) -> bool:
 
 
 def held_apart(cx: FnCtxt, target: ast.Tuple, value: ast.expr, node: ast.AST) -> list[ast.stmt]:
-    first = next(i for i, part in enumerate(target.elts) if stored_by_method(cx, part))
+    first = next(i for i, part in enumerate(target.elts) if isinstance(part, ast.Attribute))
     names = {part: f"{PART_LOCAL}{cx.fresh()}" for part in target.elts[first:]}
     parts: list[ast.expr] = [store_name(names[part], part) if part in names else part for part in target.elts]
     if unpacks_iterator(target.elts):
@@ -167,8 +168,15 @@ def store_in_turn(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     stmt_Steps(cx, steps)
 
 
+def read_into_fields(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
+    fields = [part for part in target.elts if isinstance(part, ast.Attribute)]
+    if not fields or isinstance(s.value, ast.Tuple) or cx.enter.expr(cx, s.value, None, Mode.READ) != JSONV:
+        return False
+    return any(place_type(cx, part) != JSONV for part in fields)
+
+
 def assign_tuple(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
-    if any(stored_by_method(cx, part) for part in target.elts):
+    if any(stored_by_method(cx, part) for part in target.elts) or read_into_fields(cx, s, target):
         store_in_turn(cx, s, target)
     elif is_swap(cx, s):
         swap(cx, s)
