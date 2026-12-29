@@ -86,7 +86,7 @@ def viewed_table(source: ast.expr) -> ast.expr:
 
 def still_held(cx: FnCtxt, source: ast.expr) -> bool:
     holder = viewed_table(source)
-    return is_variable_place(cx, holder) or lent_value(cx, holder) or isinstance(source, ast.GeneratorExp)
+    return is_variable_place(cx, holder) or lent_value(cx, holder)
 
 
 def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
