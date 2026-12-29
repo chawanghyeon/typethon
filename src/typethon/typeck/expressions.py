@@ -60,7 +60,7 @@ from typethon.syntax.calls import called_name, empty_set, empty_table
 from typethon.syntax.expressions import access_path, is_none
 from typethon.syntax.new_nodes import called, conjunction, is_present
 from typethon.typeck.annotations import PINNED, converted_fix
-from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
+from typethon.typeck.any_conversions import any_conversion, forget_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
 from typethon.typeck.any_paths import any_owned
 from typethon.typeck.any_values import opening, rewrap
@@ -264,6 +264,8 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         lent_to_refill(cx, e, expected)
     if use is Mode.READ and isinstance(e, VIEWED):
         cx.viewable.add(e)
+    if expected is not None:
+        forget_conversion(cx, e)
     note_shown(cx, e, use)
     t = absent_as(cx, e, infer(cx, e, cx.declared.get(e) if expected is None else expected, use), expected, use)
     end_picked(cx, e)

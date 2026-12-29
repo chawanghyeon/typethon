@@ -103,7 +103,7 @@ def display_key(cx: FnCtxt, key: ast.expr) -> Type:
     return plain(t) if json_key(t) else STR
 
 
-def kept_as_any(cx: FnCtxt, e: ast.expr) -> None:
+def forget_conversion(cx: FnCtxt, e: ast.expr) -> None:
     if cx.widened.pop(e, None) is not None:
         cx.json_calls.pop(e, None)
         cx.value_reads.pop(e, None)
@@ -112,10 +112,7 @@ def kept_as_any(cx: FnCtxt, e: ast.expr) -> None:
 def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
     if expected is None or use is Mode.INOUT or JSON_VALUE not in cx.classes:
         return None
-    if t == JSONV and present(expected) == JSONV:
-        kept_as_any(cx, e)
-        return None
-    if t == expected:
+    if t == expected or (t == JSONV and present(expected) == JSONV):
         return None
     cx.widened[e] = t
     if present(expected) == JSONV:
