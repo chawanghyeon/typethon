@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `budget` while `most` borrows it
+  --> any_read_kept_over_change.py:10:9
+   |
+10 |         budget["half"] = "yes"
+   |         ^^^^^^^^^^^^^^
+   = help: give `most` a type, which checks the value and copies it: `most: str = budget.get('most', 'no')` (unsafe fix)
+
+1 error

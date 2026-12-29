@@ -25,7 +25,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.shared_copies import apart_fix
-from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
+from typethon.middle.types import JSONV, BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
     Await,
@@ -223,7 +223,27 @@ def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict, copied
     span = conflict.span
     first = key_first(body, func, loan.holder, span, conflict.movable) or copied
     first = first or owner_first(body, func, loan, span) or taken_first(func, span)
-    return first or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
+    first = first or read_again(body, func, loan, conflict) or typed_holder(body, func, loan)
+    return first or advice(body, conflict.kind, loan)
+
+
+def typed_holder(body: Body, func: ast.AST, loan: Loan) -> Fix | None:
+    holder = body.locals[loan.holder]
+    if holder.kind is not Kind.BORROW or holder.ty != JSONV or holder.name is None:
+        return None
+    given = [n for n in walk(func) if isinstance(n, ast.stmt) and assigned_name(n) == holder.name]
+    stmt = given[0] if len(given) == 1 else None
+    if not isinstance(stmt, ast.Assign):
+        return None
+    value = stmt.value
+    read = isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "get"
+    other = value.args[1] if read and isinstance(value, ast.Call) and len(value.args) == 2 else None
+    if not isinstance(other, ast.Constant) or not isinstance(other.value, str | bool):
+        return None
+    target = f"{holder.name}: {type(other.value).__name__}"
+    edit = replaced(stmt.targets[0], target)
+    message = f"give `{holder.name}` a type, which checks the value and copies it: `{target} = {source_text(value)}`"
+    return Fix(message, Applicability.UNSAFE, (edit,))
 
 
 def gives_new(e: ast.AST) -> TypeGuard[ast.expr]:
