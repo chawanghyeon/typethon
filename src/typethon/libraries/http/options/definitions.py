@@ -5,17 +5,14 @@ def option_texts(text: str) -> list[str]:
     out: list[str] = []
     start = 0
     quoted = False
-    escape = False
+    before = ""
     for at, letter in enumerate(text):
-        if escape:
-            escape = False
-        elif letter == "\\":
-            escape = quoted
-        elif letter == '"':
+        if letter == '"' and before != "\\":
             quoted = not quoted
         elif letter == ";" and not quoted:
             out.append(text[start:at].strip())
             start = at + 1
+        before = letter
     out.append(text[start:].strip())
     return out
 

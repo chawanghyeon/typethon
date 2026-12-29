@@ -60,22 +60,41 @@ def option_text(name: str, value: str) -> str:
     return f'{name}="{quote(value)}"'
 
 
-def coded_option(name: str, lead: str, value: str) -> str:
-    charset = lead.partition("'")[0]
-    data = value.encode("utf-8" if charset == "" else charset)
-    return f"{name}*={lead}'{percent_bytes(data)}"
+def coded_option(name: str, tag: tuple[str, str] | None, value: str) -> str:
+    if tag is None:
+        return f"{name}*={percent_bytes(value.encode('ascii'))}"
+    charset, language = tag
+    data = value.encode("ascii" if charset == "" else charset)
+    return f"{name}*={charset}'{language}'{percent_bytes(data)}"
+
+
+class Coded:
+    def __init__(self, tag: tuple[str, str] | None, held: str) -> None:
+        self.tag: tuple[str, str] | None = tag
+        self.held: str = held
+
+    def shown(self) -> str:
+        if self.tag is None:
+            return f"(None, None, {self.held!r})"
+        charset, language = self.tag
+        return f"({charset!r}, {language!r}, {self.held!r})"
 
 
 class Option:
-    def __init__(self, name: str, value: str, lead: str) -> None:
+    def __init__(self, name: str, value: str, coded: own[Coded | None] = None) -> None:
         self.name: str = name
         self.value: str = value
-        self.lead: str = lead
+        self.coded: Coded | None = coded
 
     def shown(self) -> str:
-        if self.lead != "":
-            return coded_option(self.name, self.lead, self.value)
+        if self.coded is not None:
+            return coded_option(self.name, self.coded.tag, unquote(self.coded.held))
         return option_text(self.name, self.value)
+
+    def kept(self) -> str:
+        if self.coded is not None:
+            return f"{self.name}={self.coded.shown()}"
+        return f'{self.name}="{quote(self.value)}"'
 
 
 class Segment:
@@ -96,22 +115,27 @@ def segment_of(key: str, value: str) -> Segment | None:
     return Segment(name, int(number) if number != "" and len(number) < 18 else -1, data, coded)
 
 
+def coded_of(name: str, tag: tuple[str, str] | None, data: bytes) -> Option:
+    held = '"' + data.decode("latin-1") + '"'
+    value = charset_text(unquote(held).encode("latin-1"), "us-ascii" if tag is None else tag[0])
+    return Option(name, value, Coded(tag, held))
+
+
 def joined_option(name: str, numbered: list[Segment]) -> Option:
     wanted = [s for s in numbered if s.name == name]
     places = sorted([(s.place, at) for at, s in enumerate(wanted)])
     data = b"".join([wanted[at].data for _, at in places])
     if not any([s.coded for s in wanted]):
-        return Option(name, data.decode("latin-1"), "")
+        return Option(name, unquote(f'"{data.decode("latin-1")}"'))
     parts = data.split(b"'", 2)
     if len(parts) < 3:
-        return Option(name, charset_text(data, "us-ascii"), "")
-    charset, language = parts[0].decode("latin-1"), parts[1].decode("latin-1")
-    return Option(name, charset_text(parts[2], charset), f"{charset}'{language}")
+        return coded_of(name, None, data)
+    return coded_of(name, (parts[0].decode("latin-1"), parts[1].decode("latin-1")), parts[2])
 
 
 def header_options(text: str) -> list[Option]:
     texts = option_texts(text)
-    out = [Option(texts[0], "", "")]
+    out = [Option(texts[0], "")]
     numbered: list[Segment] = []
     names: dict[str, bool] = {}
     for option in texts[1:]:
@@ -121,7 +145,7 @@ def header_options(text: str) -> list[Option]:
         key, given = name.strip().lower(), unquote(value.strip())
         segment = segment_of(key, given)
         if segment is None:
-            out.append(Option(key, given, ""))
+            out.append(Option(key, given))
         else:
             names[segment.name] = True
             numbered.append(segment)
@@ -142,7 +166,7 @@ def header_value(value: str | None, params: dict[str, str | tuple[str, str, str]
             out.append(option_text(name, given))
         else:
             charset, language, text = given
-            out.append(coded_option(name, f"{charset}'{language}", text))
+            out.append(coded_option(name, (charset, language), text))
     return "; ".join(out)
 
 
@@ -166,10 +190,8 @@ def with_boundary(value: str, boundary: str) -> str:
         if option.name == "boundary":
             out.append(f'boundary="{boundary}"')
             known = True
-        elif at > 0 and option.value == "":
-            out.append(f'{option.name}=""')
         else:
-            out.append(option.shown())
+            out.append(option.kept() if at > 0 else option.name)
     if not known:
         out.append(f'boundary="{boundary}"')
     return "; ".join(out)

@@ -646,7 +646,10 @@ class Writer:
         self.out.append(text.encode("ascii" if self.binary else "utf-8"))
 
     def lines(self: inout[Self], text: str) -> None:
-        self.write(one_ended(with_marked_from(text) if self.marks else text))
+        for at, line in enumerate(one_ended(with_marked_from(text) if self.marks else text).split("\n")):
+            if at > 0:
+                self.write("\n")
+            self.write(line)
 
     def put(self: inout[Self], one: Field, width: int) -> None:
         text = one.text(self.modern, self.wide, width)
