@@ -7,6 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Span, span_of
 from typethon.middle.function_names import INIT
 from typethon.middle.types import (
+    INT,
     JSONV,
     NONE,
     STR,
@@ -333,6 +334,11 @@ def ask_key(cx: FnCtxt, name: str, made: ast.Call) -> None:
         cx.errors.forget([cx.errors.outside_library(d) for d in here if d.code == Code.INVALID_GENERIC])
 
 
+def counted(cx: FnCtxt, name: str, pattern: Type) -> Type | None:
+    items = look_ahead(cx, name, SetT) if isinstance(pattern, DictT) and pattern.value == INT else None
+    return DictT(items.elem, INT) if isinstance(items, SetT) else None
+
+
 def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:
     template, bound = cx.unbound.pop(made)
     items = cx.libraries.contained.get(cx.errors.shown.get(template, ""))
@@ -340,7 +346,7 @@ def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:
     if not isinstance(target, ast.Name) or not isinstance(pattern, DictT | ListT | SetT):
         return
     name = cx.bindings.key(target)
-    t = look_ahead(cx, name, type(pattern))
+    t = look_ahead(cx, name, type(pattern)) or counted(cx, name, pattern)
     if t is None:
         return ask_key(cx, name, made)
     if name in cx.choices.tables:
