@@ -868,7 +868,8 @@ if __name__ == "__main__":
 
 - The values are all `int` or all `str`. A plain `Enum` may also hold `float`s, or tuples of one shape.
 - `auto()` numbers every member or none.
-- A `StrEnum` or `IntEnum` member is taken where a `str` or an `int` is. A member of any other enum, `(str, Enum)`
+- A `StrEnum` or `IntEnum` member is taken where a `str` or an `int` is, also in a union or with `| None`, and is that
+  value from there on: in a `list[str]` its `repr` is `'red'`. A member of any other enum, `(str, Enum)`
   included, needs `.value`.
 - `sorted`, `min`, `max` and `<` order the members of a `StrEnum`, an `IntEnum` or a `(str, Enum)` by their values.
 - `Flag` works, but not as a dict key or a set item: use `p.value`. `IntFlag` is refused, because it is also an `int`.
@@ -915,6 +916,7 @@ if __name__ == "__main__":
 | what | CPython | typethon |
 |---|---|---|
 | `str(stop)`, `repr(stop)` and `stop.args` of the `StopIteration` of a generator that returned a value | show the value | are empty. Read `stop.value` |
+| the `repr` of a `StrEnum` or `IntEnum` member kept in a place of type `str` or `int`, as an item of a printed `list[str]` | `<Color.RED: 'red'>` | the value, `'red'`. Give the place the type of the enum |
 | `s.encode(name)`, `b.decode(name)`, `open(p, encoding=name)` with an encoding other than utf-8, utf-8-sig, utf-16, ascii, latin-1 and cp1252 | works | an error of the compiler, or `NotImplementedError` where `name` is a variable |
 | an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow`, but only its final value counts: `MOST = 2**63 - 1` is one |
 | `os.kill(pid, sig)` with a `sig` outside 32 bits | sends the signal its lowest 32 bits name | `OverflowError`, as every other number that goes to the system and does not fit the type the system takes |

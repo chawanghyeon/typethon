@@ -38,6 +38,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     diverges,
+    wrapped_by,
 )
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 from typethon.syntax.scopes import SLOT
@@ -542,7 +543,9 @@ class Enumeration:
         return tuple(held[name] for name in self.tools.written) or self.values
 
     def stands_for(self, expected: Type | None) -> bool:
-        return self.prints_value and expected == self.value_type()
+        value = self.value_type()
+        wrapped = wrapped_by(value, expected) and not wrapped_by(self.type(), expected)
+        return self.prints_value and (expected == value or wrapped)
 
     @property
     def data(self) -> bool:

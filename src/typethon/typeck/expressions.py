@@ -323,13 +323,18 @@ def converted_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use:
         return exception
     if e in cx.opened_reads and expected is not None and wrapped_by(t, expected):
         return rewrap(cx, e, expected)
-    if isinstance(t, EnumT) and use is not Mode.INOUT and cx.enums[t.name].stands_for(expected):
-        cx.value_reads[e] = cx.enums[t.name].value_type()
-        return cx.value_reads[e]
     return widened(cx, e, t, expected, use) or rebased(cx, e, t, expected, use)
 
 
-def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+def read_as_value(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+    if not isinstance(t, EnumT) or use is Mode.INOUT or not cx.enums[t.name].stands_for(expected):
+        return t
+    cx.value_reads[e] = cx.enums[t.name].value_type()
+    return cx.value_reads[e]
+
+
+def coerce(cx: FnCtxt, e: ast.expr, given: Type, expected: Type | None, use: Mode) -> Type:
+    t = read_as_value(cx, e, given, expected, use)
     converted = converted_type(cx, e, t, expected, use)
     if converted is not None:
         return converted
