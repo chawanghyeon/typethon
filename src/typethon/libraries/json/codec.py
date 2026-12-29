@@ -108,6 +108,7 @@ EXTRA_FIELD = "model_extra"
 EXTRAS_READ = f"{reader(EXTRAS)}(&sub, &r.f_{EXTRA_FIELD}, e, loc);"
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
+FINITE = "allow_inf_nan"
 DIGITS = ("max_digits", "decimal_places")
 LENGTHS = ("min_length", "max_length")
 ALLOWED: dict[Type, tuple[str, ...]] = {
@@ -943,6 +944,7 @@ class Codec:
     def cons_literal(self, c: Constraints, real: bool) -> str:
         parts = [f".{k} = {bound(v, real)}" for k, v in limits(c)]
         parts += [f".{k} = {-1 if v is None else v}" for k, v in (("min_len", c.min_length), ("max_len", c.max_length))]
+        parts += [".finite = true"] if c.allow_inf_nan is False else []
         table = ""
         if c.pattern is not None:
             regex = compile_regex(c.pattern, self.at)
@@ -956,13 +958,13 @@ class Codec:
         return f"{table} static const tt_cons c = {{{', '.join(parts)}}};"
 
     def check_code(self, t: Type, c: Constraints) -> str:
-        used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern", "zoned") if getattr(c, n) is not None}
+        used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern", "zoned", FINITE) if getattr(c, n) is not None}
         rules = json_rules(t)
         form = self.form_of(t)
         held = form.length if form is not None else ""
         sized = held or type(t) in SIZES
         allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if sized else ())
-        stray = used - set(allowed)
+        stray = used - set(allowed) - ({FINITE} if "gt" in allowed else set())
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
         if rules is not None and rules.check is not None:

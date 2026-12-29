@@ -1404,6 +1404,7 @@ out when the program is compiled, so their options are literals or constants.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.
 - A default that calls a function or a method, as `serial: int = take()`, is worked out once, when the class is made.
   Each object gets a copy of one that can change; for one that cannot be copied write `Field(default_factory=...)`.
+- `Field(allow_inf_nan=False)` and `FiniteFloat` refuse `inf` and `nan`. `model_config` has no `allow_inf_nan`.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
   A `SecretStr` field takes `min_length` and `max_length`, and a route parameter may be one.
 - `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.

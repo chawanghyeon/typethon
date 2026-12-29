@@ -11,6 +11,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import Transformer, walk
 
 ZONED = "$zoned"
+ENDLESS = "allow_inf_nan"
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "PositiveInt": ("int", {"gt": 0}),
     "NegativeInt": ("int", {"lt": 0}),
@@ -20,6 +21,7 @@ ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "NegativeFloat": ("float", {"lt": 0}),
     "NonPositiveFloat": ("float", {"le": 0}),
     "NonNegativeFloat": ("float", {"ge": 0}),
+    "FiniteFloat": ("float", {ENDLESS: 0}),
     "AwareDatetime": ("datetime", {ZONED: 1}),
     "NaiveDatetime": ("datetime", {ZONED: 0}),
     "$AwareDatetime": ("datetime.datetime", {ZONED: 1}),
@@ -29,14 +31,14 @@ NUMBER_KEYS = ("gt", "ge", "lt", "le", "multiple_of")
 SIZE_KEYS = ("min_length", "max_length")
 CONSTRUCTORS: dict[str, tuple[str, tuple[str, ...]]] = {
     "conint": ("int", NUMBER_KEYS),
-    "confloat": ("float", NUMBER_KEYS),
+    "confloat": ("float", (*NUMBER_KEYS, ENDLESS)),
     "constr": ("str", (*SIZE_KEYS, "pattern", "strip_whitespace")),
     "conlist": ("list", SIZE_KEYS),
     "conset": ("set", SIZE_KEYS),
-    "condecimal": ("Decimal", (*NUMBER_KEYS, "max_digits", "decimal_places")),
+    "condecimal": ("Decimal", (*NUMBER_KEYS, ENDLESS, "max_digits", "decimal_places")),
 }
 LIMITERS: dict[str, tuple[str, ...]] = {
-    "Field": (*NUMBER_KEYS, *SIZE_KEYS, "pattern", "max_digits", "decimal_places", "discriminator"),
+    "Field": (*NUMBER_KEYS, ENDLESS, *SIZE_KEYS, "pattern", "max_digits", "decimal_places", "discriminator"),
     "StringConstraints": (*SIZE_KEYS, "pattern", "strip_whitespace"),
 }
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")

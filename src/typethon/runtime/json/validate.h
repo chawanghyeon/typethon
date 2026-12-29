@@ -455,6 +455,7 @@ typedef struct {
 
 typedef struct {
     tt_bound gt, ge, lt, le, multiple;
+    bool finite;
     int64_t min_len, max_len;
     const char *pattern;
     int32_t *code;
@@ -509,6 +510,10 @@ static bool tt_v_multiple(const tt_bound *b, bool is_int, int64_t iv, double fv)
 }
 
 static bool tt_v_check_number(const tt_cons *c, bool is_int, int64_t iv, double fv, tt_json *in, tt_errors *e, const tt_loc *loc) {
+    if (c->finite && !is_int && !isfinite(fv)) {
+        tt_errors_addf(e, "finite_number", loc, in, "", "Input should be a finite number");
+        return false;
+    }
     if (c->multiple.kind && !tt_v_multiple(&c->multiple, is_int, iv, fv))
         return tt_v_bound_fail(e, loc, in, "multiple_of", "a multiple of", "multiple_of", &c->multiple);
     bool unordered = !is_int && isnan(fv);

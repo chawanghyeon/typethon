@@ -51,7 +51,7 @@ from typethon.libraries.pydantic.held_defaults import check_held
 from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
-from typethon.libraries.pydantic.types import ZONED
+from typethon.libraries.pydantic.types import ENDLESS, ZONED
 from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT, immutable
 from typethon.syntax.annotation_parts import parametrized, written_members
@@ -90,6 +90,7 @@ def constraints_of(f: FieldDecl) -> Constraints:
         written_members(f.annotation) if f.discriminator else (),
         f.later,
         length_limit(f, ZONED),
+        False if ENDLESS in f.limits else None,
     )
 
 

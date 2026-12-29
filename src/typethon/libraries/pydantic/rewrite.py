@@ -163,7 +163,6 @@ REASONS = {
     "PaymentCardNumber": "checks the brand, length and Luhn sum of a card number by rules typethon does not carry",
     **dict.fromkeys(("Strict", "StrictInt", "StrictFloat", "StrictStr", "StrictBool", "StrictBytes"), STRICT),
     "AllowInfNan": "lets a `float` keep `inf` and `nan`, which typethon's `float` fields do not take apart",
-    "FiniteFloat": "refuses `inf` and `nan` in a `float`, which typethon's `float` fields do not take apart",
     **dict.fromkeys(("Json", "Base64Bytes", "Base64Str", "Base64UrlBytes", "Base64UrlStr"), CONVERTED),
     **dict.fromkeys(("ByteSize", "PastDate", "FutureDate", "PastDatetime", "FutureDatetime"), UNSEEN),
     **dict.fromkeys(("conbytes",), UNSEEN),

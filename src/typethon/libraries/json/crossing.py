@@ -40,6 +40,7 @@ class Constraints:
     order: tuple[str, ...] = ()
     later: bool = False
     zoned: int | None = None
+    allow_inf_nan: bool | None = None
 
     @property
     def limited(self) -> bool:

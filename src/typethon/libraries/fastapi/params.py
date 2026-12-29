@@ -11,7 +11,7 @@ from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.crossing import SECRET
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.libraries.pydantic.types import ZONED, nested
+from typethon.libraries.pydantic.types import ENDLESS, ZONED, nested
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (
@@ -780,11 +780,12 @@ def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constrai
         decimal_places=length(options, "decimal_places", literals),
         discriminator=text_option(options, "discriminator", literals),
         zoned=length(options, ZONED, literals),
+        allow_inf_nan=None if given_value(options, ENDLESS, literals) in (None, True) else False,
     )
 
 
 def check_options(name: str, kind: ParamKind, options: dict[str, ast.expr]) -> None:
-    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *DIGIT_OPTIONS, ZONED, *EXTRA_OPTIONS.get(kind, ()))
+    allowed = (*SHARED_OPTIONS, *CONSTRAINT_OPTIONS, *DIGIT_OPTIONS, ZONED, ENDLESS, *EXTRA_OPTIONS.get(kind, ()))
     for option, value in options.items():
         if option not in allowed:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}({option}=...)` is not supported yet")

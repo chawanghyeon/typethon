@@ -45,7 +45,7 @@ from typethon.libraries.pydantic.fields import (
     type_name,
     typed_validators,
 )
-from typethon.libraries.pydantic.types import ZONED
+from typethon.libraries.pydantic.types import ENDLESS, ZONED
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.function_names import WRITTEN_AS
 from typethon.middle.natives import Native, indented
@@ -197,6 +197,8 @@ def limit_text(limit: int | float, kind: str) -> str:
 
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     value, checks = f"self.{f.name}", []
+    if kind == "float" and ENDLESS in f.limits:
+        checks.append((f"{value} - {value} != 0.0", "finite_number", repr("Input should be a finite number")))
     if "multiple_of" in f.limits:
         step = f.limits["multiple_of"]
         message = repr(f"Input should be a multiple of {limit_text(step, kind)}")

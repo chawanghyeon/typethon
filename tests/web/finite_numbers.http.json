@@ -1,0 +1,12 @@
+[
+ {"method":"POST","path":"/readings","json":{"level":1.5,"drift":-2}},
+ {"method":"POST","path":"/readings","json":{"level":"inf"}},
+ {"method":"POST","path":"/readings","json":{"level":"nan","drift":"-inf"}},
+ {"method":"POST","path":"/readings","json":{"level":0,"drift":"x"}},
+ {"method":"POST","path":"/readings","body":"{\"level\": 1e999}","headers":{"content-type":"application/json"}},
+ {"method":"GET","path":"/scaled?by=2&times=3&shift=1"},
+ {"method":"GET","path":"/scaled?by=inf"},
+ {"method":"GET","path":"/scaled?by=nan&shift=Infinity"},
+ {"method":"GET","path":"/scaled?by=11"},
+ {"method":"GET","path":"/openapi.json"}
+]
