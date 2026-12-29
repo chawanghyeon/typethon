@@ -563,6 +563,7 @@ if __name__ == "__main__":
   `__reversed__`.
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
+  `max(a, b, key=f)` keeps its values in a list, so an object given to it is handed over.
 - A `key=` of `sorted`, `min`, `max` or `sort` gives a number, a text, a date, a list or tuple of them, or an object of a
   class with `__lt__`. `xs.sort` and `sorted(made())` move their items, so there the key gives no object that is a part of one.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.

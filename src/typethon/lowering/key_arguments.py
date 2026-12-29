@@ -167,6 +167,8 @@ class KeyRewriter(Transformer):
         key = keyword_of(node, "key")
         if key is None:
             return node
+        if name in ("min", "max") and len(node.args) > 1 and not any(isinstance(a, ast.Starred) for a in node.args):
+            node.args = [placed(ast.List(node.args, ast.Load()), node)]
         param, body = self.entry_key(node, key.value) or key_function(key.value, self.fresh)
         bound, hidden = bound_to(key.value, body), None
         if isinstance(node.func, ast.Attribute):
