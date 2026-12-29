@@ -21,6 +21,7 @@ from typethon.typeck.lineage import PENDING, lineage, written_class
 from typethon.typeck.open_types import PARTIALS, poured_item, poured_type, stored_value, type_with_gaps
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import key_shown
 
 
 def field_start(cx: FnCtxt, cls: str, field: str) -> Span:
@@ -88,7 +89,7 @@ def learn_store(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
         return
     with suppress(CompileError):
         if keyed:
-            key = cx.enter.expr(cx, target.slice, None, Mode.READ)
+            key = key_shown(cx, target.slice, cx.enter.expr(cx, target.slice, None, Mode.READ))
             held = type_with_gaps(cx, value) or stored_value(cx, value, None)
             learn(cx, *field, dict_type(key, held, value))
         elif is_none(value):
@@ -124,5 +125,5 @@ def learn_added(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> None:
         if f.attr == "append":
             learn(cx, *field, ListT(t))
         elif f.attr == "add":
-            learn(cx, *field, set_type(t, e))
+            learn(cx, *field, set_type(key_shown(cx, e.args[0], t), e))
     raise CompileError()

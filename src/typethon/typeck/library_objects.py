@@ -6,6 +6,7 @@ from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import dotted_name, is_place, named
 from typethon.syntax.new_nodes import part_of
 from typethon.syntax.statements import yielded
+from typethon.typeck.lineage import field_of_items
 from typethon.typeck.narrowing import path_key
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
@@ -54,8 +55,7 @@ def held_by_result(cx: FnCtxt, e: ast.expr) -> ast.expr:
 
 
 def holding(cx: FnCtxt, e: ast.expr, t: Type) -> ast.expr:
-    made = cx.instances.get(t.name) if isinstance(t, ClassT) else None
-    name = None if made is None else cx.libraries.contained.get(cx.errors.shown.get(made.template, ""))
+    name = field_of_items(cx, t)
     return e if name is None else part_of(e, name, e)
 
 

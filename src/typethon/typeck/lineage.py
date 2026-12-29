@@ -251,3 +251,8 @@ def below(cx: FnCtxt, base: str, cls: str) -> bool:
     if cls in lineage(cx, base):
         return False
     return any(base in ancestor_classes(cx, name) for name in family(cx.classes, DynT(cls)))
+
+
+def field_of_items(cx: FnCtxt, t: Type | None) -> str | None:
+    made = cx.instances.get(t.name) if isinstance(t, ClassT) else None
+    return None if made is None else cx.libraries.contained.get(cx.errors.shown.get(made.template, ""))

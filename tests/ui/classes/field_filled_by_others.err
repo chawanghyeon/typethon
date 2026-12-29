@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.children` needs a type annotation
+ --> field_filled_by_others.py:9:9
+  |
+9 |         self.children = {}
+  |         ^^^^^^^^^^^^^
+  = help: write the type it holds: `: dict[str, int]` (safe fix)
+
+error[missing-annotation]: field `self.marks` needs a type annotation
+  --> field_filled_by_others.py:10:9
+   |
+10 |         self.marks = set()
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: set[tuple[int, int]]` (unsafe fix)
+
+error[missing-annotation]: field `self.notes` needs a type annotation
+  --> field_filled_by_others.py:11:9
+   |
+11 |         self.notes = []
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: list[str]` (safe fix)
+
+3 errors

@@ -1,0 +1,22 @@
+error[invalid-generic]: no argument says what `K` of `defaultdict` is
+ --> counter_filled_later.py:6:24
+  |
+6 |         self.outside = defaultdict(int)
+  |                        ^^^^^^^^^^^^^^^^
+  = help: write the type of what it is given: `: defaultdict[str, int]` (safe fix)
+
+error[invalid-generic]: no argument says what `T` of `Counter` is
+  --> counter_filled_later.py:12:13
+   |
+12 |     total = Counter()
+   |             ^^^^^^^^^
+   = help: write the type of what it is given: `: Counter[str]` (safe fix)
+
+error[invalid-generic]: no argument says what `T` of `Counter` is
+  --> counter_filled_later.py:19:13
+   |
+19 |     total = Counter()
+   |             ^^^^^^^^^
+   = help: write the type of what it is given: `: Counter[str]` (safe fix)
+
+3 errors

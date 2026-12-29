@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.names` needs a type annotation
+ --> field_keys_of_any.py:7:9
+  |
+7 |         self.names = set()
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: set[str]` (safe fix)
+
+error[missing-annotation]: field `self.beds` needs a type annotation
+ --> field_keys_of_any.py:8:9
+  |
+8 |         self.beds = {}
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: dict[str, int]` (safe fix)
+
+2 errors

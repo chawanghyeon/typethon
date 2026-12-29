@@ -83,7 +83,7 @@ error[missing-annotation]: field `self.tags` needs a type annotation
    |
 25 |         self.tags = {}
    |         ^^^^^^^^^
-   = help: write its type after the name, as `self.tags: TYPE`
+   = help: write the type it holds: `: dict[str, list[str]]` (unsafe fix)
 
 error[missing-annotation]: field `self.seen` needs a type annotation
   --> empty_field_and_table.py:26:9

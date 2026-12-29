@@ -53,7 +53,7 @@ from typethon.syntax.statements import assigned_target, assigned_value, caught_c
 from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.annotations import new_type, resolve
 from typethon.typeck.choices import Again
-from typethon.typeck.lineage import PENDING, lineage, method_named, pending
+from typethon.typeck.lineage import PENDING, field_of_items, lineage, method_named, pending
 from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.param_uses import (
     each_value,
@@ -153,6 +153,10 @@ def only(found: list[Type | None]) -> Type | None:
     if JSONV in known:
         return JSONV if all(map(json_native, known)) else None
     return one_of([*known])
+
+
+def table_type(key: Type | None, value: Type | None) -> Type | None:
+    return None if key is None or value is None else DictT(STR if key == JSONV else key, value)
 
 
 def is_loop(s: ast.AST | None) -> TypeGuard[ast.For | ast.AsyncFor]:
@@ -564,6 +568,9 @@ class Evidence:
         if items is not None:
             return items
         held = self.type_of(e)
+        inner = field_of_items(self.cx, held)
+        if isinstance(held, ClassT) and inner is not None:
+            held = self.cx.classes[held.name].fields[inner]
         if isinstance(held, ListT | SetT):
             return held.elem
         if isinstance(held, DictT):
@@ -633,10 +640,20 @@ class Evidence:
                 return resolve(self.cx, self.declared[key])
         sources = self.sources.get(key, [])
         given = [self.source_type(source) for source in sources]
-        found = None if None in given and (self.func.name, key) in self.cx.retyped else one_of(given)
+        unknown = [value for (value, _, _), t in zip(sources, given, strict=True) if t is None]
+        lost = (self.func.name, key) in self.cx.retyped and not all(map(self.reads_pending, unknown))
+        found = None if lost else one_of(given)
         if found in (None, JSONV) and any(looped for _, looped, _ in sources):
             return self.of(key) or found
         return found or (self.filled(key) if all(started_empty(value) for value, _, _ in sources) else None)
+
+    def reads_pending(self, value: ast.expr) -> bool:
+        fields = [n for n in walk(value) if isinstance(n, ast.Attribute)]
+        return any(self.cx.classes[t.name].fields.get(n.attr) == PENDING for n in fields for t in self.holders(n))
+
+    def holders(self, e: ast.Attribute) -> list[ClassT]:
+        t = present(self.type_of(e.value))
+        return [t] if isinstance(t, ClassT) and t.name in self.cx.classes else []
 
     def filled(self, key: str) -> Type | None:
         around = [(n, self.parents.get(n)) for n in self.uses(key)]
@@ -658,8 +675,7 @@ class Evidence:
         return any(is_none(n.comparators[0]) for n in asked)
 
     def table_of(self, keys: Sequence[ast.expr], values: Sequence[ast.expr]) -> Type | None:
-        held = [self.together(parts) for parts in (keys, values)]
-        return None if held[0] is None or held[1] is None else DictT(held[0], held[1])
+        return table_type(self.together(keys), self.together(values))
 
     def may_be_none(self, e: ast.expr) -> bool:
         param = self.params.get(e.id) if isinstance(e, ast.Name) and e.id not in self.sources else None

@@ -1,0 +1,23 @@
+from typethon import inout
+import json
+from typing import Any, Self
+
+
+class Ward:
+    def __init__(self) -> None:
+        self.names: set[str] = set()
+        self.beds: dict[str, int] = {}
+
+    def add(self: inout[Self], item: dict[str, Any]) -> None:
+        self.names.add(item["name"])
+        self.beds[item["name"]] = 2
+
+
+def main() -> None:
+    ward = Ward()
+    ward.add(json.loads('{"name": "Ada"}'))
+    print(ward.names, ward.beds)
+
+
+if __name__ == "__main__":
+    main()

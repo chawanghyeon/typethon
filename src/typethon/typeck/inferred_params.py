@@ -87,6 +87,7 @@ from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_from_start, field_of, float_fields, reads_float, type_from_field
+from typethon.typeck.filled_fields import filled_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
 from typethon.typeck.lambda_tables import loose_lambdas, report_tables
 from typethon.typeck.library_objects import read_items
@@ -612,6 +613,10 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
             if held:
                 return several(cx, held, "it is given")
             loose = loose_annotation(first.at) is not None
+            filled = None if loose else filled_field(cx, owner.node.name, name, cx.started.get(span_of(first.at)))
+            if filled is not None:
+                fix = field_type_fix(cx, owner, name, first, optional_with(filled, passed))
+                return replace(fix, applicability=Applicability.UNSAFE)
             return help_only(DESCRIBE if loose else type_advice(f"self.{name}", NONE in passed))
         t = optional_with(held[0], passed)
     elif awaits_type(t):

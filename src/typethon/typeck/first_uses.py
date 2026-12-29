@@ -38,7 +38,7 @@ from typethon.typeck.narrowing import narrow
 from typethon.typeck.open_fields import field_start, learn, pending_field
 from typethon.typeck.open_types import PARTIALS, awaiting, item_value, poured_item, poured_type, used_early, with_nones
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.typed_reads import require_key
+from typethon.typeck.typed_reads import key_shown, require_key
 from typethon.typeck.variables import named_place
 
 Place = Callable[[ast.expr], bool]
@@ -128,6 +128,9 @@ class Uses:
             self.read(e)
         return items_of(self.cx, e) is not None
 
+    def hashed(self, t: Type, e: ast.expr) -> Type:
+        return key_shown(self.cx, e, t) if self.apart else t
+
     def kept(self, e: ast.expr) -> Type | None:
         return self.told(e, lambda twin: item_value(self.cx, twin, None))
 
@@ -177,7 +180,7 @@ def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
     if item is None:
         return None
     item = present(item) or item if uses.guarded(given) else item
-    return ListT(item) if name == "append" else set_type(item, given)
+    return ListT(item) if name == "append" else set_type(uses.hashed(item, given), given)
 
 
 def poured(uses: Uses, value: ast.expr, kind: type) -> Type | None:
@@ -317,7 +320,7 @@ def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
         key = key_of(uses, entry)
         value = None if key is None else value_of(uses, entry)
         with suppress(CompileError):
-            found = None if key is None or value is None else dict_type(key[0], value, key[1])
+            found = None if key is None or value is None else dict_type(uses.hashed(*key), value, key[1])
         found = found or spread_beside(uses, place)
     return found if kind is None or isinstance(found, kind) else None
 
