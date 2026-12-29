@@ -24,6 +24,7 @@ SIGNATURES: Signatures = {
     "name_rows": ((H,), NONE),
     "names_rows": ((H,), BOOL),
     "names": ((H,), STR),
+    "described": ((H,), BOOL),
 }
 NATIVES: Natives = native_table({f"sqlite_{name}": given for name, given in SIGNATURES.items()}, (SQLITE,))
 HIDDEN = "$sqlite_"
@@ -124,9 +125,19 @@ class SqliteCursor:
             return ttw__native_sqlite_lastrowid(self.ttw__h)
         return None
 
+    @property
+    def description(self) -> tuple[$described, ...] | None:
+        if not ttw__native_sqlite_described(self.ttw__h):
+            return None
+        names = ttw__native_sqlite_names(self.ttw__h).split("\\0")
+        found: list[$described] = [(name, None, None, None, None, None, None) for name in names]
+        return tuple(found)
+
     def ttw__name_rows(self) -> None:
         ttw__native_sqlite_name_rows(self.ttw__h)
 """
+
+DESCRIBED = f"tuple[str{', str | None' * 6}]"
 
 FETCHED = """
     def fetchone(self) -> bytes:
@@ -303,10 +314,11 @@ def looped(item: str, found: str) -> str:
 
 
 def prelude(named: bool, loops: bool) -> str:
-    plain = CURSOR_CLASS + FETCHED
+    cursor = CURSOR_CLASS.replace("$described", DESCRIBED)
+    plain = cursor + FETCHED
     if not named:
         found = looped("Any", "Any") if loops else ""
         return (LOOSE_IMPORTS if loops else "") + IMPORTS + ERROR_CLASSES + plain + found + CONNECTIONS
-    rows = CURSOR_CLASS.replace(CURSOR, ROW_CURSOR) + ROWS_FETCHED + looped(ROW, f"{ROW} | None")
+    rows = cursor.replace(CURSOR, ROW_CURSOR) + ROWS_FETCHED + looped(ROW, f"{ROW} | None")
     connections = CONNECTIONS.replace(CURSOR, ROW_CURSOR)
     return LOOSE_IMPORTS + IMPORTS + ERROR_CLASSES + plain + ROW_CLASS + rows + connections

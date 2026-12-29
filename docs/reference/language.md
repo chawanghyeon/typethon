@@ -1207,7 +1207,8 @@ if __name__ == "__main__":
   `sqlite3.Row | None`, which is tested for `None` before `row["name"]`. `row["name"]` and `row[0]` are an `Any`. `keys()`,
   `len(row)`, a loop over a row, `dict(row)` and `isinstance(row, sqlite3.Row)` work. In such a program no row is a typed
   tuple, so `sqlmodel` does not work beside it, and a `bytes` column raises `sqlite3.DataError`.
-- Refused: another `row_factory`, `description`, `create_function`, and a
+- `cur.description` is None before a `SELECT`, and then a tuple with one tuple for each column, whose first item is the name.
+- Refused: another `row_factory`, `create_function`, and a
   parameter that is a `Decimal` or an enum (pass its text or `.value`).
 - Read a cursor before `conn.close()`. An extension module cannot import `sqlite3`.
 
