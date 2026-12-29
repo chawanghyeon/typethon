@@ -133,7 +133,8 @@ class Items:
         return None
 
     def stands_apart(self, d: Diagnostic) -> bool:
-        return d.span != FILE_START and all(self.errors.woven and i.kept for i in self.items if i.holds(d))
+        apart = d.span in self.errors.mended or all(self.errors.woven and i.kept for i in self.items if i.holds(d))
+        return d.span != FILE_START and apart
 
     def keep_bodies(self) -> None:
         self.cutting = False

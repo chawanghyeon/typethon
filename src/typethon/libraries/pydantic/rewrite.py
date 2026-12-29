@@ -46,6 +46,7 @@ from typethon.libraries.pydantic.fields import (
     parse_field,
     parse_private,
     served_by,
+    take_failed_settings,
     with_aliases,
     with_defaults_checked,
 )
@@ -938,6 +939,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
         if isinstance(node, ast.ClassDef) and model_base(node, decls, kinds.roots) is not None:
             written.add(node.name)
             with errors.defining(node.name):
+                take_failed_settings(node, errors)
                 decls[node.name] = declare(node, decls, functions, variables, kinds)
                 hold_defaults(tree, decls[node.name], functions, taken, errors)
                 decls[node.name].tracked = (

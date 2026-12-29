@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, span_of
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.pydantic.email_tables import EMAIL
 from typethon.libraries.pydantic.types import HOOK_NAMES, ZONED, expand, joined, nullable_member
@@ -519,6 +519,25 @@ def parse_field(item: ast.AnnAssign) -> FieldDecl:
     decl = build_field(item.target.id, annotation, item, joined(limits, values))
     decl.hooks = hooks
     return decl
+
+
+def failed_setting(item: ast.AnnAssign, call: ast.Call) -> tuple[CompileError, ast.keyword] | None:
+    try:
+        parse_field(copied(item))
+    except CompileError as e:
+        at = {d.span for d in e.diagnostics}
+        given = [kw for kw in call.keywords if kw.arg not in (None, "default", "default_factory")]
+        return next(((e, kw) for kw in given if span_of(kw.value) in at), None)
+    return None
+
+
+def take_failed_settings(node: ast.ClassDef, errors: Diagnostics) -> None:
+    for item in node.body:
+        call = field_call(item.value) if isinstance(item, ast.AnnAssign) else None
+        while call is not None and isinstance(item, ast.AnnAssign) and (failed := failed_setting(item, call)):
+            errors.record(failed[0])
+            errors.mended.add(span_of(failed[1].value))
+            call.keywords.remove(failed[1])
 
 
 def private_call(e: ast.expr | None) -> ast.Call | None:

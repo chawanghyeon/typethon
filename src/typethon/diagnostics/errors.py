@@ -496,6 +496,7 @@ class Diagnostics:
         self.members: set[str] = set()
         self.stopped: set[Span] = set()
         self.bodies: set[Span] = set()
+        self.mended: set[Span] = set()
         self.keeper: Keeper | None = None
         self.covered: set[Span] = set()
         self.woven = False

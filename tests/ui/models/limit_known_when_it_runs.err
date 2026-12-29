@@ -1,0 +1,35 @@
+error[invalid-argument-type]: `max_length` is a number literal or a module constant, known at compile time
+ --> limit_known_when_it_runs.py:9:42
+  |
+9 |     content: str = Field(..., max_length=LIMIT)
+  |                                          ^^^^^
+
+error[missing-annotation]: parameter `v` needs a type annotation
+  --> limit_known_when_it_runs.py:15:28
+   |
+15 |     def clean_content(cls, v):
+   |                            ^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `v` needs a type annotation
+  --> limit_known_when_it_runs.py:20:25
+   |
+20 |     def clean_tags(cls, v):
+   |                         ^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `v` needs a type annotation
+  --> limit_known_when_it_runs.py:25:25
+   |
+25 |     def clean_note(cls, v):
+   |                         ^
+   = help: write the type its calls pass: `: str | None` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> limit_known_when_it_runs.py:29:1
+   |
+29 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+5 errors
