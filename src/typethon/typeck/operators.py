@@ -492,7 +492,18 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
         right = cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
     if right == JSONV and left != JSONV and isinstance(op, ast.Eq | ast.NotEq):
         left = cx.enter.expr(cx, e.left, JSONV, Mode.READ)
-    return ordering_type(cx, op, *as_one_shape(cx, e, left, right), e)
+    return optional_number(cx, e, left, right) or ordering_type(cx, op, *as_one_shape(cx, e, left, right), e)
+
+
+def optional_number(cx: FnCtxt, e: ast.Compare, left: Type, right: Type) -> Type | None:
+    kinds = {present(left), present(right)}
+    if not isinstance(e.ops[0], ast.Eq | ast.NotEq) or len(kinds) == 1 or not kinds <= COMPARED:
+        return None
+    if isinstance(right, OptT) and not isinstance(left, OptT) and isinstance(e.left, ast.Constant):
+        e.left, e.comparators[0], left, right = e.comparators[0], e.left, right, left
+    if not isinstance(left, OptT) or isinstance(right, OptT):
+        return None
+    return tested_first(cx, e, e.left, isinstance(e.ops[0], ast.NotEq))
 
 
 def shared_shape(left: Type, right: Type) -> Type | None:
