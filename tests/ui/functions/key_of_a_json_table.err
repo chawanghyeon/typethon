@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `key` needs a type annotation
+ --> key_of_a_json_table.py:9:10
+  |
+9 | def save(key, value: str):
+  |          ^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> key_of_a_json_table.py:13:10
+   |
+13 | def note(key, value: str):
+   |          ^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> key_of_a_json_table.py:17:10
+   |
+17 | def gone(key, value: str) -> int:
+   |          ^^^
+   = help: write its type after the name, as `key: TYPE`; the body uses it in `{key: value}`
+
+3 errors

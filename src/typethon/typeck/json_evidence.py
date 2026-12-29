@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Fix, span_of, written_after
 from typethon.middle.program import Param, ParamKind
-from typethon.middle.types import JSON_VALUE, JSONV, ListT, Type, json_native, present
+from typethon.middle.types import JSON_VALUE, JSONV, STR, ListT, Type, json_native, present
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named as named_target
@@ -41,7 +41,16 @@ class JsonUses:
             return ListT(TABLE)
         if any(map(self.tested, uses)):
             return JSONV
+        if any(map(self.key, uses)):
+            return STR
         return JSONV if any(map(self.written, uses)) and all(map(self.open, uses)) else None
+
+    def key(self, use: ast.Name) -> bool:
+        table = self.parents.get(use)
+        if not isinstance(table, ast.Dict) or use in table.values:
+            return False
+        others = [k for k in table.keys if k is not use]
+        return self.written(table) or any(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in others)
 
     def tables(self, use: ast.Name) -> bool:
         loop = self.parents.get(use)
