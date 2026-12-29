@@ -312,11 +312,14 @@ def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
 
 def cast_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
     text = errors.text_at(node)
-    statement, edits = written_import(node, ast.parse(text)), without_casts(text)
+    statement, (edits, told) = written_import(node, ast.parse(text)), without_casts(text)
     message = "leave out `cast`: the type written for the variable or the result checks the value"
     if statement is None or not edits:
         return None
-    return Fix(message, Applicability.SAFE, (without_name(statement, CAST), *edits))
+    if not told:
+        message = "leave out `cast`: it gives the value as it is, and the compiler checks the type where it is used"
+    how = Applicability.SAFE if told else Applicability.UNSAFE
+    return Fix(message, how, (without_name(statement, CAST), *edits))
 
 
 def edit_for(node: ast.stmt, refused: Imported, errors: Diagnostics) -> Fix | None:

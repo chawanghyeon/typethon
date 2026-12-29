@@ -11,6 +11,7 @@ from typethon.syntax.walk import own_nodes, walk
 CAST = "cast"
 NOT_A_TYPE = "object"
 TYPE_VARIABLES = ("TypeVar", "typing.TypeVar")
+SINGLE = (ast.Name, ast.Attribute, ast.Subscript, ast.Call, ast.Constant, ast.List, ast.Dict, ast.Set)
 ENCLOSED = (ast.NamedExpr, ast.Yield, ast.YieldFrom)
 
 
@@ -80,10 +81,22 @@ class Claims:
                     yield taken
 
 
-def without_casts(source: str) -> tuple[Edit, ...]:
+def left_out(source: str, call: ast.Call) -> Edit:
+    value = call.args[1]
+    text = value_text(source, value)
+    return replaced(call, text if isinstance(value, SINGLE) or text.startswith("(") else f"({text})")
+
+
+def without_casts(source: str) -> tuple[tuple[Edit, ...], bool]:
     claims = Claims(source)
     found = list(claims.found())
     named = {n for n in walk(claims.tree) if isinstance(n, ast.Name) and n.id == CAST}
-    if not found or CAST in names_inside(claims.tree) or {call.func for call, _ in found} != named:
-        return ()
-    return tuple(edit for _, edits in found for edit in edits)
+    calls = [call for n in walk(claims.tree) if isinstance(n, ast.Call) and (call := cast_in(n)) is not None]
+    nested = any(
+        cast_in(n) is not None for call in calls for a in call.args for n in walk(a) if isinstance(n, ast.expr)
+    )
+    if nested or CAST in names_inside(claims.tree) or {call.func for call in calls} != named:
+        return (), False
+    told = {call for call, _ in found}
+    rest = [left_out(source, call) for call in calls if call not in told]
+    return (*(edit for _, edits in found for edit in edits), *rest), not rest

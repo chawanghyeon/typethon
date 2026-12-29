@@ -3,5 +3,6 @@ error[unresolved-import]: typethon has no `typing.cast`: `cast` claims an unchec
   |
 1 | from typing import Any, cast
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out `cast`: it gives the value as it is, and the compiler checks the type where it is used (unsafe fix)
 
 1 error
