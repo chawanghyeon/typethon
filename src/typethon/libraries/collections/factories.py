@@ -29,6 +29,7 @@ HEADS: dict[str, tuple[int, str, str]] = {
     "Counter": (1, "Counter()", "collections.Counter"),
     "OrderedDict": (2, "OrderedDict()", "collections.OrderedDict"),
 }
+NUMBERS = {"Decimal": "decimal", "Fraction": "fractions", "timedelta": "datetime"}
 LIBRARY_HEADS = ("deque", "Counter", "OrderedDict")
 TEMPLATE = "defaultdict"
 BUILTIN_HEADS = ("int", "float", "str", "bool", "bytes", "list", "set", "dict")

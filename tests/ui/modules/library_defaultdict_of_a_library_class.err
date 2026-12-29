@@ -1,4 +1,4 @@
-error[unsupported-syntax]: `defaultdict` takes one factory: int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], a class of this module that takes no arguments, or a function or lambda of this module that makes the value; a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and `d.setdefault(key, make())`
+error[unsupported-syntax]: `defaultdict` takes one factory: int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], Decimal, Fraction, timedelta, a class of this module that takes no arguments, or a function or lambda of this module that makes the value; a class of a library, as `asyncio.Lock`, has no factory here: write `d: dict[K, V] = {}` and `d.setdefault(key, make())`
   --> library_defaultdict_of_a_library_class.py:10:13
    |
 10 |     named = defaultdict(asyncio.Lock)

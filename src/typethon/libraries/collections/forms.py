@@ -10,6 +10,7 @@ from typethon.libraries.collections.factories import (
     EXTRA_VARS,
     HEADS,
     LIBRARY_HEADS,
+    NUMBERS,
     TEMPLATE,
     VALUE_VARS,
     Factory,
@@ -41,8 +42,8 @@ ELSEWHERE = (
 )
 FACTORIES = (
     "int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], "
-    "a class of this module that takes no arguments, or a function or lambda of this module that makes the value; "
-    + ELSEWHERE
+    "Decimal, Fraction, timedelta, a class of this module that takes no arguments, or a function or lambda of this "
+    "module that makes the value; " + ELSEWHERE
 )
 LAMBDA_ADVICE = (
     "a lambda that makes the values is a call of a class of this module or of `defaultdict`, or a literal such as "
@@ -116,6 +117,9 @@ class CollectionsForms(Forms):
     def __init__(self, program: Rewriting, tree: ast.Module) -> None:
         super().__init__(program, tree)
         self.classes: dict[str, ast.ClassDef] = classes_by_name(tree.body)
+        self.origins = {
+            a.asname or a.name: (s.module, a.name) for s in tree.body if isinstance(s, ast.ImportFrom) for a in s.names
+        }
         self.top_names = top_level_names(tree)
         self.factories: dict[str, Factory] = {}
         self.makers: dict[str, list[Factory]] = {}
@@ -199,6 +203,10 @@ class CollectionsForms(Forms):
         head = self.head_of(e)
         if head is not None:
             return builtin_factory(head)
+        number = self.number_named(e)
+        if number is not None:
+            made = placed(ast.Call(copied(e), [], []), e)
+            return self.number_factory(number, e, made, f"<class '{NUMBERS[number]}.{number}'>")
         if isinstance(e, ast.Lambda):
             return self.lambda_factory(e)
         if isinstance(e, ast.Name) and e.id in self.classes:
@@ -206,6 +214,14 @@ class CollectionsForms(Forms):
         if named(e, self.program.functions):
             return self.function_factory(self.program.functions[e.id], e)
         return FACTORIES
+
+    def number_named(self, e: ast.expr) -> str | None:
+        origin = self.program.target(e) or self.origins.get(e.id if isinstance(e, ast.Name) else "")
+        return origin[1] if origin is not None and NUMBERS.get(origin[1]) == origin[0] else None
+
+    def number_factory(self, head: str, e: ast.expr, made: ast.Call, shown: str | None) -> Factory:
+        rewritten = expression(self.program.visit(copied(e))), expression(self.program.visit(copied(made)))
+        return Factory(head, loaded(head, e), rewritten[0], (), rewritten[1], shown, False)
 
     def class_factory(self, e: ast.Name) -> Factory | str:
         if any(isinstance(base, ast.Subscript) for base in self.classes[e.id].bases):
@@ -239,6 +255,8 @@ class CollectionsForms(Forms):
         if isinstance(found, str):
             return found
         view, free, head = found
+        if head in NUMBERS and isinstance(e.body, ast.Call):
+            return self.number_factory(head, e.body.func, e.body, None)
         plain = Plain(self.program.target).of(e.body)
         builtin = builtin_factory(head) if head in HEADS else None
         if builtin is not None and builtin.sign == ast.dump(view) + ast.dump(plain):
@@ -258,12 +276,18 @@ class CollectionsForms(Forms):
             return value_type(shown[0]), shown[1], shown[0].partition("[")[0]
         if not isinstance(body, ast.Call):
             return LAMBDA_ADVICE
+        return self.called_pattern(body)
+
+    def called_pattern(self, body: ast.Call) -> tuple[ast.expr, tuple[str, ...], str] | str:
         if self.program.target(body.func) == DEFAULTDICT and len(body.args) == 1 and not body.keywords:
             return self.nested_pattern(body.args[0])
         head = self.head_of(body.func)
         if head is not None and not body.args and not body.keywords:
             made = builtin_factory(head)
             return made.view, made.free, head
+        number = self.number_named(body.func)
+        if number is not None:
+            return loaded(number, body), (), number
         if isinstance(body.func, ast.Name) and isinstance(self.classes.get(body.func.id), ast.ClassDef):
             return self.class_pattern(body.func)
         return LAMBDA_ADVICE
