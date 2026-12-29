@@ -57,12 +57,16 @@ class Uses:
     root: Place
     apart: bool = False
     nodes: list[ast.AST] = field(init=False)
+    also: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.nodes = sorted((n for n in own_nodes(self.cx.current().node) if isinstance(n, USES)), key=order_of)
 
     def names(self, e: ast.expr) -> bool:
-        return any(isinstance(n, ast.expr) and self.root(n) for n in walk(e))
+        return any(isinstance(n, ast.expr) and (self.root(n) or self.renamed(n)) for n in walk(e))
+
+    def renamed(self, e: ast.expr) -> bool:
+        return isinstance(e, ast.Name) and self.cx.bindings.key(e) in self.also
 
     def tests(self, e: ast.expr) -> bool:
         guards = [n.test for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
@@ -100,6 +104,13 @@ class Defaults(Transformer):
 
 def entry_of(place: Place) -> Place:
     return lambda e: isinstance(e, ast.Subscript) and not isinstance(e.slice, ast.Slice) and place(e.value)
+
+
+def with_names(uses: Uses, entry: Place) -> Place:
+    kept = [n for n in uses.nodes if isinstance(n, ast.Assign) and len(n.targets) == 1 and entry(n.value)]
+    names = {uses.cx.bindings.key(t) for n in kept if isinstance(t := n.targets[0], ast.Name)}
+    uses.also |= names
+    return lambda e: entry(e) or (isinstance(e, ast.Name) and uses.cx.bindings.key(e) in names)
 
 
 def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
@@ -161,7 +172,7 @@ def value_of(uses: Uses, entry: Place) -> Type | None:
         if t is not None:
             return t
     kinds = {PARTIALS[type(value)][0] for value in given if empty_table(value)}
-    inner = held(uses, entry, kinds.pop() if len(kinds) == 1 else None)
+    inner = held(uses, with_names(uses, entry), kinds.pop() if len(kinds) == 1 else None)
     if inner is not None or kinds:
         return inner
     later = [Defaults(uses).visit(uses.cx.bindings.copied(value)) for value in given if uses.names(value)]
