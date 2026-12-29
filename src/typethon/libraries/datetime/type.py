@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import replace
 
-from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, PythonTwin, Step, Type, ValueT
+from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, PythonTwin, Step, TupleT, Type, ValueT
 
 WRITTEN = {
     "date": "tt_dt_text_date(b, sizeof b, *v)",
@@ -14,6 +14,8 @@ ORDER_OPS = {"Lt": "lt", "LtE": "le", "Gt": "gt", "GtE": "ge"}
 OUTSIDE = ("the result of `isocalendar()`", "pass its `year`, `week` and `weekday` across as ints")
 ZONE_CLASS = "ZoneInfo"
 MODULES = {ZONE_CLASS: "zoneinfo"}
+PARTS = ", ".join(f"tt_dt_{name}_timedelta_timedelta({{0}}, {{1}}, {{line}})" for name in ("floordiv", "mod"))
+PARTED = f"(({{result}}){{{{{PARTS}}}}})"
 FITS = {"date": "tt_py_is_date({o})"}
 
 
@@ -30,6 +32,8 @@ def unary(op: ast.unaryop) -> Step | None:
 def conversions(own: str) -> Callable[[str, tuple[Type, ...]], Step | None]:
     def found(name: str, others: tuple[Type, ...]) -> Step | None:
         t = ORDERED[own]
+        if name == "divmod" and (t, others) == (TIMEDELTA, (TIMEDELTA,)):
+            return TupleT((INT, TIMEDELTA)), PARTED
         if name in ("min", "max") and others == (t,):
             return t, f"tt_dt_{name}_{own}({{0}}, {{1}}, {{line}})"
         absolute = t == TIMEDELTA and name == "abs" and not others
