@@ -95,6 +95,10 @@ def storable(t: Type) -> bool:
     return nameable(t) or isinstance(t, BoxFnT)
 
 
+def written_classes(errors: Diagnostics) -> set[str]:
+    return {name for top in errors.tops.values() for name in top.classes}
+
+
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     edit = replace(edit, content=errors.show(edit.content))
     if LOST_TYPE in edit.content:
@@ -112,6 +116,12 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
         return DOTTED.sub(lambda m: short.get(m.group(), m.group()), text)
 
     used = [name for name in dict.fromkeys(PLAIN_WORD.findall(named(plain))) if not hasattr(builtins, name)]
+    for name in errors.inner.keys() & set(used) - homes.keys() - written_classes(errors):
+        home = errors.inner[name]()
+        if home is None:
+            instead = "use it in the function that has it, or pass on what is read from it"
+            return help_only(f"no module offers `{name}` to import; {instead}")
+        homes[name] = home
     needs = (*dict.fromkeys(whole), *((homes[name], name) for name in used if name in homes))
     own = [name for _, name in needs if name in top_of(errors.tops, edit.span.file).functions]
     if own:

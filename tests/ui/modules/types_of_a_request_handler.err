@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `sock` needs a type annotation
+ --> types_of_a_request_handler.py:9:14
+  |
+9 | def patience(sock) -> str:
+  |              ^^^^
+  = help: no module offers `Connection` to import; use it in the function that has it, or pass on what is read from it
+
+error[missing-annotation]: parameter `headers` needs a type annotation
+  --> types_of_a_request_handler.py:14:11
+   |
+14 | def agent(headers) -> str:
+   |           ^^^^^^^
+   = help: write the type its calls pass: `: HTTPMessage` (safe fix)
+
+error[missing-annotation]: parameter `reader` needs a type annotation
+  --> types_of_a_request_handler.py:18:11
+   |
+18 | def title(reader) -> str:
+   |           ^^^^^^
+   = help: write the type its calls pass: `: SocketReader` (safe fix)
+
+3 errors

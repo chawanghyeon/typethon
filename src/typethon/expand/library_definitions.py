@@ -1,9 +1,10 @@
 import ast
 from collections.abc import Collection, Iterable, Mapping
+from functools import partial
 
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, span_of
 from typethon.expand.library_imports import collect_imports, redefined
-from typethon.expand.library_source import Source, read
+from typethon.expand.library_source import Source, provided, read
 from typethon.expand.library_uses import Names, Rewriter, names_definition
 from typethon.expand.shadowed_imports import bound_inside, move_imports
 from typethon.middle.library import QUALIFIER, SIBLINGS, Libraries, Template
@@ -83,6 +84,15 @@ def own_copy(stmt: ast.stmt, renames: Mapping[str, str]) -> ast.stmt:
     return made
 
 
+def offered_by(libraries: Libraries, module: str, shown: str) -> str | None:
+    here = read(libraries.sources[module], module).defs.get(shown)
+    if not isinstance(here, ast.ClassDef):
+        return module
+    offering = [(m, held) for m, held in libraries.sources.items() if shown in provided(held, m)]
+    offered = [(m, read(held, m).defs.get(shown)) for m, held in offering]
+    return next((m for m, there in offered if there is not None and ast.dump(there) == ast.dump(here)), None)
+
+
 def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True) -> None:
     problems: list[CompileError] = []
     written = ast.Module([s for s in tree.body if span_of(s).line <= 0], [])
@@ -116,8 +126,10 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
         shown = names.display(name)
         home = libraries.imported_from.get((module, shown), module)
         errors.sources[internal] = f"{home}.{shown}"
-        if shown not in errors.homes or names_definition(libraries.sources[module], (module, shown)):
+        if names_definition(libraries.sources[module], (module, shown)):
             errors.homes[shown] = home
+        elif shown not in errors.homes:
+            errors.inner[shown] = partial(offered_by, libraries, module, shown)
     errors.library_at = span_of(imports.statements[0][0])
 
 

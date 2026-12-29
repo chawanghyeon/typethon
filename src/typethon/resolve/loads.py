@@ -69,7 +69,8 @@ def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) 
         if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
     )
     own = frozenset(functions_by_name(tree.body))
-    return FileTop(import_line(tree), names, modules, text, lists, path, module, own)
+    classes = frozenset(s.name for s in tree.body if isinstance(s, ast.ClassDef))
+    return FileTop(import_line(tree), names, modules, text, lists, path, module, own, classes)
 
 
 def absolute_path(package: str, path: str) -> str:

@@ -1,7 +1,7 @@
 import ast
 import re
 import warnings
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
@@ -119,6 +119,7 @@ class FileTop:
     path: str = ""
     module: str = "__main__"
     functions: frozenset[str] = frozenset()
+    classes: frozenset[str] = frozenset()
 
     def spelling(self, module: str, name: str) -> str | None:
         held = dict(self.modules).get(module)
@@ -490,6 +491,7 @@ class Diagnostics:
         self.homes: dict[str, str] = {}
         self.origins: dict[str, str] = {}
         self.sources: dict[str, str] = {}
+        self.inner: dict[str, Callable[[], str | None]] = {}
         self.modules: frozenset[str] = frozenset()
 
     def spelled_twice(self) -> dict[str, str]:
