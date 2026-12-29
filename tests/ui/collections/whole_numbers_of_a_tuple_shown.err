@@ -1,0 +1,22 @@
+error[mismatched-types]: list elements must share one type, got tuple[int, float] and tuple[int, int]
+ --> whole_numbers_of_a_tuple_shown.py:2:36
+  |
+2 |     for limit, cost in [(2, 4.99), (5, 7)]:
+  |                                    ^^^^^^
+  = help: make it a float: `7.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[mismatched-types]: list elements must share one type, got tuple[str, int] and tuple[str, float]
+  --> whole_numbers_of_a_tuple_shown.py:10:35
+   |
+10 |     for name, share in [("a", 1), ("b", 0.5)]:
+   |                                   ^^^^^^^^^^
+   = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[mismatched-types]: list elements must share one type, got tuple[int, float] and tuple[int, int]
+  --> whole_numbers_of_a_tuple_shown.py:12:23
+   |
+12 |     rows = [(1, 0.5), (2, 3)]
+   |                       ^^^^^^
+   = help: make it a float: `3.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+3 errors

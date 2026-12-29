@@ -1,5 +1,6 @@
 import ast
 import re
+from collections.abc import Callable
 from string import Formatter
 
 from typethon.syntax.astutil import tree_text
@@ -77,6 +78,33 @@ def prints_variable(scope: ast.AST, name: str) -> bool:
     return any(isinstance(part, ast.Name) and part.id == name for part in printed_in(scope))
 
 
+def worked_with(tree: ast.Module) -> set[ast.AST]:
+    sums = [n for n in walk(tree) if isinstance(n, ast.BinOp | ast.UnaryOp | ast.Compare | ast.AugAssign)]
+    formatted = [n for n in walk(tree) if isinstance(n, ast.FormattedValue) and n.format_spec is not None]
+    return {part for n in [*sums, *formatted] for part in children(n)}
+
+
+def names_given(scope: ast.AST, fits: Callable[[ast.expr], bool]) -> set[str]:
+    given = [s for s in walk(scope) if isinstance(s, ast.Assign | ast.AnnAssign)]
+    return {name for s in given if s.value and fits(s.value) and (name := assigned_name(s)) is not None}
+
+
+def holds_row(value: ast.expr, row: Position) -> bool:
+    return any(isinstance(n, ast.Tuple) and start(n) == row for n in walk(value))
+
+
+def column_stays_inside(tree: ast.Module, row: Position, column: int) -> bool:
+    tables = names_given(tree, lambda value: holds_row(value, row))
+    loops = [n for n in walk(tree) if isinstance(n, ast.For | ast.comprehension)]
+    over = [n for n in loops if holds_row(n.iter, row) or (isinstance(n.iter, ast.Name) and n.iter.id in tables)]
+    parts = [n.target.elts[column] for n in over if isinstance(n.target, ast.Tuple) and column < len(n.target.elts)]
+    names = {part.id for part in parts if isinstance(part, ast.Name)}
+    read = [n for n in walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+    apart, looped = worked_with(tree), {n.iter for n in over}
+    inside = all(n in apart if n.id in names else n in looped for n in read if n.id in names or n.id in tables)
+    return inside and len(names) > 0 and len(parts) == len(over)
+
+
 def function_at(tree: ast.Module, place: Position) -> ast.AST:
     path = function_path(tree, place)
     return path[0].parent if path else tree
@@ -86,9 +114,8 @@ def prints_result(tree: ast.Module, place: Position, text: str) -> bool:
     scope = function_at(tree, place)
     if any(isinstance(part, ast.Call) and start(part) == place for part in printed_in(scope)):
         return True
-    given = [s for s in walk(scope) if isinstance(s, ast.Assign | ast.AnnAssign) and s.value is not None]
-    names = [assigned_name(s) for s in given if s.value and start(s.value) == place and tree_text(s.value) == text]
-    return any(name is not None and prints_variable(scope, name) for name in names)
+    names = names_given(scope, lambda value: start(value) == place and tree_text(value) == text)
+    return any(prints_variable(scope, name) for name in names)
 
 
 def may_stay_whole(tree: ast.Module, target: ast.Name) -> bool:

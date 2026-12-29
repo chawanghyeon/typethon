@@ -9,7 +9,7 @@ from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named
 from typethon.syntax.rebinding import function_path, path_to, start
-from typethon.syntax.shown import may_stay_whole, prints_result
+from typethon.syntax.shown import column_stays_inside, may_stay_whole, prints_result
 from typethon.syntax.statements import assigned_targets, paired
 from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import converted_fix, signed_literal
@@ -113,5 +113,16 @@ def as_floats(cx: FnCtxt, parts: Iterable[ast.expr]) -> Fix | None:
 def all_floats(cx: FnCtxt, e: ast.Call, name: str) -> Fix | None:
     fix, text = as_floats(cx, whole_parts(cx, e, name)), cx.errors.text_at(e)
     if fix is None or not text or not prints_result(written_tree(text), start(e), source_text(e)):
+        return fix
+    return help_only(f"{fix.message}; {PRINTS_FLOAT}")
+
+
+def floats_in_rows(cx: FnCtxt, rows: list[ast.Tuple], columns: list[int]) -> Fix | None:
+    fix = as_floats(cx, [row.elts[i] for row in rows for i in columns])
+    text = cx.errors.text_at(rows[0]) if rows else None
+    if fix is None or not text:
+        return fix
+    tree = written_tree(text)
+    if all(column_stays_inside(tree, start(rows[0]), i) for i in columns):
         return fix
     return help_only(f"{fix.message}; {PRINTS_FLOAT}")
