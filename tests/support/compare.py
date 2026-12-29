@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -55,6 +56,7 @@ def exported(commit: str) -> Path:
     sha = subprocess.run(["git", "rev-parse", commit], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     tree = KEPT / sha.strip()
     if not (tree / "src").exists():
+        shutil.rmtree(KEPT, ignore_errors=True)
         subprocess.run([ROOT / "scripts" / "export-index", tree, commit], cwd=ROOT, check=True)
     return tree / "src"
 

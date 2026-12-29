@@ -25,8 +25,9 @@ RUNTIME = SOURCE / "runtime"
 USUAL = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "typethon" / "tests"
 FOLDER = Path(os.environ.get("TYPETHON_TEST_CACHE") or USUAL)
 KEPT_SECONDS = 3 * 24 * 3600
-KEPT_BYTES = 6 << 30
-PRUNE_SECONDS = 2 * 3600
+KEPT_BYTES = 4 << 30
+PRUNE_SECONDS = 1800
+BLOCK_BYTES = 512
 DATA = ROOT / "tests" / "web" / "data"
 HERE = re.compile(r"cwd|abspath|realpath|absolute|resolve|relpath|samefile")
 CASES = ("run", "ui", "web")
@@ -227,6 +228,6 @@ def prune() -> None:
     oldest, held = time.time() - KEPT_SECONDS, 0
     found = [(p.stat(), p) for p in FOLDER.rglob("*") if p.is_file()]
     for info, path in sorted(found, key=lambda item: -item[0].st_mtime):
-        held += info.st_size
+        held += info.st_blocks * BLOCK_BYTES
         if held > KEPT_BYTES or info.st_mtime < oldest:
             path.unlink(missing_ok=True)

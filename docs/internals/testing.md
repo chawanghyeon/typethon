@@ -138,6 +138,9 @@ run by the executable's inputs and the host, and a passed test by every file of 
 Where a test runs what the C does, the C stands in that hash without the `static` functions the program never reaches,
 which `tests/support/reached.py` leaves out, so a change to one function of `runtime/` builds only the programs that use it.
 The whole C is still what is compiled.
+The folder takes at most 4 GiB of the disk, looked at every half hour: what was read longest ago is deleted first, and
+anything after three days. The copies of staged files that no commit used for two days are deleted at the next commit, and
+`tests/support/compare.py` keeps the tree of the last commit it compared with.
 `TYPETHON_TEST_CACHE=DIR` uses another folder, which must be new or a cache of the tests, because old
 files in it are deleted. A new one gives the time without a cache.
 `tests/support/grouped.py` links up to 32 neighbouring programs, or modules, into one file that starts the program it is
