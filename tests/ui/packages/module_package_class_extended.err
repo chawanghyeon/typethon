@@ -1,4 +1,4 @@
-error[invalid-class-definition]: an exception class names each exception it extends, as in `class ParseError(ValueError): pass`
+error[invalid-class-definition]: an exception class names each exception it extends, as in `class Failure(ValueError)`
  --> module_package_class_extended.py:4:15
   |
 4 | class Failure(click.ClickException):
