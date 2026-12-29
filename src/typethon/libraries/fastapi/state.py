@@ -13,12 +13,13 @@ from typethon.syntax.astutil import parsed_at, placed, tree_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import string_literal
-from typethon.syntax.new_nodes import loaded
+from typethon.syntax.new_nodes import loaded, subscripted, whole
 from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 
 CLASS = "WebState"
 REQUEST_CLASS = "WebRequestState"
+CONVERSIONS = ("int", "float", "str", "bool", "len")
 LITERAL_TYPES = {bool: "bool", int: "int", float: "float", str: "str", bytes: "bytes"}
 
 
@@ -96,10 +97,33 @@ def value_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.e
     if isinstance(e, ast.Name):
         known = unit.constants.get(e.id)
         return env.get(e.id) or (None if known is None else value_annotation(known, {}, unit))
-    found = unit.defs.get(called_name(e) or "")
-    if isinstance(found, ast.ClassDef):
-        return loaded(found.name, e)
-    return None if found is None else copied(found.returns)
+    if isinstance(e, ast.BoolOp):
+        return value_annotation(e.values[-1], env, unit)
+    return display_annotation(e, env, unit) or called_annotation(e, unit)
+
+
+def display_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.expr | None:
+    if isinstance(e, ast.List | ast.Set):
+        name, columns = type(e).__name__.lower(), [e.elts]
+    elif isinstance(e, ast.Dict):
+        name, columns = "dict", [[key for key in e.keys if key is not None], e.values]
+    else:
+        return None
+    parts: list[ast.expr] = []
+    for column in columns:
+        held = [value_annotation(item, env, unit) for item in column]
+        if None in held or len({tree_text(t) for t in held if t is not None}) != 1:
+            return None
+        parts += [t for t in held[:1] if t is not None]
+    return subscripted(name, whole(parts, e))
+
+
+def called_annotation(e: ast.expr, unit: Unit) -> ast.expr | None:
+    name = called_name(e) or ""
+    found = unit.defs.get(name)
+    if isinstance(found, ast.ClassDef) or (found is None and name in CONVERSIONS):
+        return loaded("int" if name == "len" else name, e)
+    return None if found is None or found.returns is None else copied(found.returns)
 
 
 def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:

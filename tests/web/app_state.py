@@ -3,6 +3,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
+from typethon import inout
+
 
 class Settings:
     def __init__(self, name: str, limit: int) -> None:
@@ -14,6 +16,8 @@ class Settings:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.started: bool = True
     app.state.queue: list[str] = ["first"]
+    app.state.log = ["started"]
+    app.state.counts = {"asked": 0}
     yield
 
 
@@ -60,3 +64,15 @@ async def set_late(value: str, request: Request) -> dict[str, str]:
 @app.get("/late")
 async def get_late(request: Request) -> dict[str, str]:
     return {"late": request.app.state.late}
+
+
+@app.get("/asked")
+async def asked(request: inout[Request]) -> dict[str, str]:
+    request.state.who = request.headers.get("x-who") or f"guest {len(request.app.state.log)}"
+    request.app.state.log.append(request.state.who)
+    request.app.state.counts["asked"] += 1
+    return {
+        "who": request.state.who,
+        "log": ",".join(request.app.state.log),
+        "n": str(request.app.state.counts["asked"]),
+    }

@@ -1334,7 +1334,8 @@ out when the program is compiled, so their options are literals or constants.
 - A model, a date or a set in the content of `JSONResponse(...)`, in the `detail` of an `HTTPException` or in `send_json(...)` is
   an error, as FastAPI raises `TypeError` there: write `jsonable_encoder(...)` around it.
 - A form model holds no `UploadFile` yet: the route takes the file and each field as parameters of its own.
-- `app.state.x: T = v` gives the field its type. A value such as `[]` needs it written.
+- `app.state.x: T = v` gives the field its type. A literal, a display of literals of one type, an f-string, a call and an `or`
+  that ends in one of them tell it too. An empty value such as `[]` needs it written.
 - A `FileResponse` is made in the route function. A `StreamingResponse` streams when the route returns it directly.
   With two returned `StreamingResponse`s inside one `try` or `with`, the chunks are made before the `finally` or the exit runs, and
   `content` is worked out before the other arguments, also when it is written after them.

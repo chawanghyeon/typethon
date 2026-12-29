@@ -11,5 +11,7 @@
   {"method": "POST", "path": "/late/now"},
   {"method": "GET", "path": "/late"},
   {"method": "POST", "path": "/late/again"},
-  {"method": "GET", "path": "/late"}
+  {"method": "GET", "path": "/late"},
+  {"method": "GET", "path": "/asked"},
+  {"method": "GET", "path": "/asked", "headers": {"x-who": "ann"}}
 ]
