@@ -1,7 +1,7 @@
 from functools import partial
 
 from typethon.codegen.c_names import c_function
-from typethon.codegen.extension import Given, extension_source, first_steps, module_table, things_made
+from typethon.codegen.extension import Given, extension_source, first_steps, managers, module_table, things_made
 from typethon.codegen.headers import BUNDLE, CProgram, header
 from typethon.codegen.python_calls import method_row
 from typethon.codegen.shelves import BundleShelf
@@ -89,7 +89,8 @@ def functions_made(given: Given, shelf: BundleShelf) -> tuple[list[str], str]:
         "};",
     ]
     made = f"(const tt_py_written_in[]){{{homes}}}, tt_py_functions, {len(funcs)}"
-    return lines, f" || !tt_py_functions_made(tt_py_function_rows, {made})"
+    managed = "".join(f" || !tt_py_manage(&tt_py_functions[{k}], {gives})" for k, gives in managers(funcs))
+    return lines, f" || !tt_py_functions_made(tt_py_function_rows, {made}){managed}"
 
 
 def loaded_first(given: Given) -> list[str]:

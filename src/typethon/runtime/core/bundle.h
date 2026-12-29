@@ -147,6 +147,13 @@ typedef struct {
     const char *file;
 } tt_py_written_in;
 
+static bool tt_py_manage(PyObject **func, bool gives) {
+    PyObject *plain = *func;
+    *func = tt_py_managed(plain, gives);
+    Py_XDECREF(plain);
+    return *func != NULL;
+}
+
 static bool tt_py_functions_made(PyMethodDef *rows, const tt_py_written_in *homes, PyObject **made, size_t n) {
     for (size_t k = 0; k < n; k++) {
         PyObject *name = PyUnicode_FromString(homes[k].file);

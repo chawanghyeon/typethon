@@ -163,6 +163,7 @@ CONVERTED = ("abs", "int", "float", "bytes", "round", "floor", "ceil", "trunc", 
 CONVERTING = {name: f"__{name}__" for name in CONVERTED}
 ENTERING = ("__enter__", "__exit__")
 RETURNS_SELF = "returns_self"
+MANAGES = "manages"
 DELEGATES = "delegates"
 MADE_IN_ORDER = "made_in_order"
 QUALIFIED = "qualified"

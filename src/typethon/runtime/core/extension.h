@@ -828,6 +828,35 @@ static bool tt_py_class_constants(PyObject *type, const char *source) {
     return ok;
 }
 
+static PyObject *tt_py_managed(PyObject *func, bool gives) {
+    static const char source[] =
+        "from contextlib import contextmanager\n"
+        "from functools import wraps\n"
+        "def managed(func, gives):\n"
+        "    held = contextmanager(func)\n"
+        "    if gives: return held\n"
+        "    @contextmanager\n"
+        "    @wraps(func)\n"
+        "    def entered(*args, **kwargs):\n"
+        "        with held(*args, **kwargs): yield\n"
+        "    return entered\n";
+    static PyObject *managed;
+    PyObject *names = managed || !func ? NULL : PyDict_New();
+    bool ok = names && PyDict_SetItemString(names, "__builtins__", PyEval_GetBuiltins()) == 0;
+    PyObject *done = ok ? PyRun_String(source, Py_file_input, names, names) : NULL;
+    if (done) managed = Py_XNewRef(PyDict_GetItemString(names, "managed"));
+    Py_XDECREF(done);
+    Py_XDECREF(names);
+    return managed && func ? PyObject_CallFunction(managed, "OO", func, gives ? Py_True : Py_False) : NULL;
+}
+
+static bool tt_py_show_managed(PyObject *m, const char *name, PyObject *func, bool gives) {
+    PyObject *made = tt_py_managed(func, gives);
+    bool ok = made && PyModule_AddObjectRef(m, name, made) == 0;
+    Py_XDECREF(made);
+    return ok;
+}
+
 static bool tt_py_describe(PyObject *m, const tt_py_known *known, const char *source, PyTypeObject *const *types,
                            size_t n) {
     PyObject *globals = PyDict_New(), *locals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;

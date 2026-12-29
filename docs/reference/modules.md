@@ -7,7 +7,7 @@ name needs the multi-phase initialization of PEP 489 and other names cannot be i
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
 a class the compiler adds for a library, such as the pattern of `re`, is never visible. With `__all__`, exactly the functions, classes and constants it lists are visible, so helpers taking types Python cannot pass yet stay inside;
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
-file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; one process holds the module once, so a second import gives the same module and an import in another interpreter of the process raises `ImportError`; a function that names it in `global` changes it, as in a program, and it lives until the interpreter exits. Python does not see it as an attribute of the module. A class constant is read from the class, as `Item.LIMIT`, and from an object; one that the program changes, as `Counter.made += 1`, only from an object, as `Counter().made`. A nested class stands beside its outer class, as `mod.Options` for `Reader.Options`, and a second name of a class or function, as `Late = Error`, is not an attribute of the module. The docstring of the file, of a function, a method, a property, a class and an exception is its `__doc__`. Each module value that a function changes counts its borrows as an object does: a call made while another call of the module runs, as from `sys.stdout.write`, raises `RuntimeError` when one of the two changes a value the other uses. Every program in
+file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; one process holds the module once, so a second import gives the same module and an import in another interpreter of the process raises `ImportError`; a function that names it in `global` changes it, as in a program, and it lives until the interpreter exits. Python does not see it as an attribute of the module. A class constant is read from the class, as `Item.LIMIT`, and from an object; one that the program changes, as `Counter.made += 1`, only from an object, as `Counter().made`; one that is a list, a dict, a set or an object is not an attribute at all, so give it to Python with a method. A nested class stands beside its outer class, as `mod.Options` for `Reader.Options`, and a second name of a class or function, as `Late = Error`, is not an attribute of the module. The docstring of the file, of a function, a method, a property, a class and an exception is its `__doc__`. Each module value that a function changes counts its borrows as an object does: a call made while another call of the module runs, as from `sys.stdout.write`, raises `RuntimeError` when one of the two changes a value the other uses. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
 prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, `bytes`, classes, and lists, dicts,
 sets, tuples and optionals of them, and may return `None`. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
@@ -25,7 +25,7 @@ exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivi
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
 its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
 soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception; copying, comparing or printing a chain of objects
-that deep raises it too. A list, dict or string that cannot grow raises `MemoryError`, while any other allocation the
+that deep raises it too, and so does an `Any` that nests deeper than `sys.getrecursionlimit()` when it is given to Python. A list, dict or string that cannot grow raises `MemoryError`, while any other allocation the
 system refuses still ends the Python process. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
 `dict` does, so `e.args[0]` is the key, a tuple key included, and the traceback of a program shows its `repr`; a key that stays inside the module,
@@ -48,7 +48,7 @@ copies it, and a `bytes` result is a new `bytes`.
 An `inout` parameter may be a class or a `list`, `dict` or `set` whose items never change: numbers, texts, `bytes`, and tuples
 and optionals of them. The module works on its copy and, when the function returns or raises, writes what changed into the
 same Python object, so the caller sees each change made before a `raise`, a dict keeps the place of each key as CPython does, and a
-loop of the caller over it goes on or raises `dictionary changed size during iteration`. An item that did not change stays the same object, also one of a subclass, as a `str` with its own `__eq__`; the module itself reads it as its plain value. One
+loop of the caller over it goes on or raises `dictionary changed size during iteration`. An item that did not change stays the same object, also when the function moved it to another place of the list, and also one of a subclass, as a `str` with its own `__eq__`; the module itself reads it as its plain value. One
 that did is a new object of the declared type, so `True` in a `list[int]` comes back as `1`. Code that runs during the call, such as
 `sys.stdout.write`, still sees the old items, which are released once every argument is written back. Where such code changes the object too, neither change can be kept for the other,
 so the call writes nothing and raises `RuntimeError`, as in `Python code changed grow() argument 'xs' during the call, which changes it too; change
@@ -251,6 +251,9 @@ gives borrows the object until it ends or is deleted, so the object cannot chang
 rejected, because it would run for every copy. A property with a setter takes `obj.name = value` from Python and runs
 the setter.
 
+A `@contextmanager` function gives Python what CPython's gives, so `with mod.opened(p) as f:` and `@mod.opened(p)` work. An
+`@asynccontextmanager` function is written into the `async with` of the module that enters it, so Python does not see it.
+
 A generator function gives Python an iterator with `send`, `throw` and `close`, which is an instance of
 `collections.abc.Generator`. `throw` raises the exception at the `yield` where the function stands, also inside a generator
 that it reads with `yield from`, and gives the next item when the function catches it. What is sent has no reader, as `yield`
@@ -271,7 +274,8 @@ A class is also a dataclass to Python: when the module is imported, `@dataclass`
 same fields and defaults, and the type takes its `__dataclass_fields__`, `__dataclass_params__`, `__match_args__`,
 `__annotations__`, `__doc__` and `__replace__`, as mypyc's `CPyDataclass_SleightOfHand` does for a native class. So
 `dataclasses.replace`, `fields`, `asdict` and `astuple` and a `case Item(name, count)` pattern work as on the
-dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`. A
+dataclass, and each annotation is the type CPython gives it, a string under `from __future__ import annotations`,
+with an alias written as what it names and `Optional[str]` as `str | None`. A
 `ClassVar[T]` stands among them at its place, and `typing.get_type_hints(Item)` and `get_type_hints(Point)` of a `NamedTuple` give
 the types themselves. `Item.count` read from the class is the default of the field, and a field without one raises `AttributeError`.
 `inspect.signature` reads each function, method and class constructor from a text signature in the Argument Clinic form
@@ -326,7 +330,12 @@ made and the result when it ends. A coroutine that changes an argument (`inout[.
 are refused where Python could call them: return the new value or a list, or start the name with `_`. A module value that the coroutine changes
 is taken only while the module's code runs, not while it waits. `inspect.iscoroutinefunction(mod.squares)` is False, as for any
 function written in C, although the call gives a coroutine. A coroutine goes on and ends on the thread where it began, and a module works
-on one event loop of a thread at a time: either raises `RuntimeError` where CPython would go on.
+on one event loop of a thread at a time: either raises `RuntimeError` where CPython would go on. In a module `asyncio.wait_for`
+runs its coroutine in the task that awaits it, as CPython does from 3.12 on. So under 3.11 a context variable that the inner coroutine
+sets stays set, closing the outer coroutine closes the inner one at once, and the inner one sees the message of `task.cancel("why")`.
+An async generator that its reader left is closed to its end, also when the main coroutine ends, as in CPython 3.14.
+A `StopIteration` thrown into a coroutine that waits raises `RuntimeError: coroutine raised StopIteration`, also where CPython
+names a generator.
 
 A plain function of a module may call `asyncio.run(f(...))`. In a module that exports no `async def`, awaits no package and calls
 `asyncio.create_task` in no plain function, the event loop is typethon's own and lives as long as that call, on the thread that made it; in the others it is Python's. Other Python threads run

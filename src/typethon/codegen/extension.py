@@ -51,7 +51,7 @@ from typethon.codegen.values import drop
 from typethon.middle.function_names import INIT, WRITTEN_IN
 from typethon.middle.library import Libraries
 from typethon.middle.program import Class, Func, Program, field_params
-from typethon.middle.special import CLASS_ANNOTATED, frozen_field
+from typethon.middle.special import CLASS_ANNOTATED, MANAGES, frozen_field
 from typethon.middle.types import ClassT, IterT, Type, show
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
@@ -316,10 +316,20 @@ def things_made(prog: Program, crossing: Crossing, funcs: list[Func], shelf: She
     return f"!tt_py_find_group(){types_added(prog, crossing, funcs, shelf)}{exception_types(prog, crossing, shelf)}"
 
 
+def managers(funcs: list[Func]) -> list[tuple[int, int]]:
+    return [(k, int(vars(f.node)[MANAGES])) for k, f in enumerate(funcs) if MANAGES in vars(f.node)]
+
+
+def managers_shown(funcs: list[Func], shelf: Shelf) -> str:
+    plain = shelf.functions(funcs)
+    held = [(funcs[k].name, gives) for k, gives in managers(funcs)]
+    return "".join(f' || !tt_py_show_managed(m, "{name}", {plain[name]}, {gives})' for name, gives in held)
+
+
 def module_init(given: Given) -> list[str]:
     name, prog, funcs, crossing = given.name, given.prog, given.funcs, given.crossing
     shelf = Shelf(prog, name)
-    made = things_made(prog, crossing, funcs, shelf) + given.shells.made(funcs)
+    made = things_made(prog, crossing, funcs, shelf) + managers_shown(funcs, shelf) + given.shells.made(funcs)
     return [
         *module_table(name, [*map(method_row, funcs)], prog.docs[""]),
         *first_steps(name, prog, crossing),

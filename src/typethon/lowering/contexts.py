@@ -8,7 +8,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.stores import bodies_of
 from typethon.middle.function_names import UNKNOWN
-from typethon.middle.special import RETURNS_SELF
+from typethon.middle.special import MANAGES, RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
 from typethon.syntax.annotation_parts import named_base, subscripts, unquoted
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind, fixed_parameters
@@ -270,6 +270,7 @@ def lower_generator(func: ast.FunctionDef) -> GeneratorManager:
         if point.value.value is None or is_none(point.value.value):
             point.value.value = placed(ast.Constant(False), point)
     func.decorator_list = []
+    vars(func)[MANAGES] = not unit
     return GeneratorManager(handles_yield(func, point), unit)
 
 

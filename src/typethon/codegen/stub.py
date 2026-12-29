@@ -26,7 +26,7 @@ from typethon.codegen.extension import (
 from typethon.codegen.python_annotations import outside_imports
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
-from typethon.middle.special import CLASS_CONSTANT, RETURNS_SELF, SETTER
+from typethon.middle.special import CLASS_CONSTANT, MANAGES, RETURNS_SELF, SETTER
 from typethon.middle.types import ClassT, DictT, IterT, ListT, Mode, Type, diverges, show
 
 EXIT = "self, exc_type: object, exc_value: object, traceback: object"
@@ -64,8 +64,9 @@ def signature(func: Func, indent: str) -> str:
         return f"{indent}{func.name.rpartition('.')[2]}: ClassVar[{show(func.ret)}]"
     params = ["self"] if func.receiver else []
     params += parameters(func.params[len(params) :])
-    ret = show(func.returned if func.coroutine else func.ret)
-    decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
+    managed = vars(func.node).get(MANAGES)
+    ret = "Iterator[None]" if managed is False else show(func.returned if func.coroutine else func.ret)
+    decorator = f"{indent}@{func.decorator}\n" if func.decorator else "" if managed is None else "@contextmanager\n"
     head = f"{'async ' if func.coroutine else ''}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}"
     return decorator + declared(head, func.params, indent)
 
@@ -174,6 +175,7 @@ def imports(prog: Program, crossing: Crossing, shown: Shown) -> list[str]:
         *base_imports(prog, shown.exceptions),
         *outside_imports(crossing.types, crossing.twins, iterators),
         *dataclass_import(prog, shown.classes),
+        *(["from contextlib import contextmanager"] if any(MANAGES in vars(f.node) for f in shown.funcs) else []),
         *(["from typing import NamedTuple"] if shown.records else []),
         *(["from typing import Any"] if prog.held_by_python else []),
         *(["from typing import ClassVar"] if any(CLASS_CONSTANT in vars(f.node) for f in called) else []),
