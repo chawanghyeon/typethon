@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/shop/who"},
+  {"method": "GET", "path": "/who"},
+  {"method": "GET", "path": "/shop/who", "headers": {"x-peek": "yes"}}
+]

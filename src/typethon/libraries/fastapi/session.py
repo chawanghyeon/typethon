@@ -16,40 +16,46 @@ class WebSession:
     def __init__(self, *, ttw__handle: int) -> None:
         self.ttw__handle: int = ttw__handle
         self.ttw__data: dict[str, JsonValue] = {}
+        self.ttw__open: bool = False
         self.modified: bool = False
 
-    def __len__(self) -> int:
+    def ttw__touch(self) -> None:
+        if not self.ttw__open:
+            raise AssertionError("SessionMiddleware must be installed to access request.session")
         ttw__native_web_touch(self)
+
+    def __len__(self) -> int:
+        self.ttw__touch()
         return len(self.ttw__data)
 
     def __bool__(self) -> bool:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return len(self.ttw__data) > 0
 
     def __contains__(self, key: str) -> bool:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return key in self.ttw__data
 
     def __repr__(self) -> str:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return repr(self.ttw__data)
 
     def __getitem__(self, key: str) -> JsonValue:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return self.ttw__data[key].ttw__own_copy()
 
     def __setitem__(self: inout[Self], key: str, value: own[JsonValue]) -> None:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         self.modified = True
         self.ttw__data[key] = value
 
     def __delitem__(self: inout[Self], key: str) -> None:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         self.modified = True
         del self.ttw__data[key]
 
     def get(self, key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         if key in self.ttw__data:
             return self.ttw__data[key].ttw__own_copy()
         if default is None:
@@ -57,7 +63,7 @@ class WebSession:
         return default.ttw__own_copy()
 
     def pop(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         if key not in self.ttw__data:
             if default is None:
                 return ttw__json_held("null")
@@ -66,33 +72,33 @@ class WebSession:
         return self.ttw__data.pop(key)
 
     def setdefault(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         if key not in self.ttw__data:
             self.modified = True
             self.ttw__data[key] = ttw__json_held("null") if default is None else default.ttw__own_copy()
         return self.ttw__data[key].ttw__own_copy()
 
     def update(self: inout[Self], other: dict[str, JsonValue]) -> None:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         self.modified = True
         for key in other:
             self.ttw__data[key] = other[key].ttw__own_copy()
 
     def clear(self: inout[Self]) -> None:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         self.modified = True
         self.ttw__data.clear()
 
     def keys(self) -> list[str]:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return [key for key in self.ttw__data]
 
     def values(self) -> list[JsonValue]:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return [self.ttw__data[key].ttw__own_copy() for key in self.ttw__data]
 
     def items(self) -> list[tuple[str, JsonValue]]:
-        ttw__native_web_touch(self)
+        self.ttw__touch()
         return [(key, self.ttw__data[key].ttw__own_copy()) for key in self.ttw__data]
 
     def ttw__fill(self: inout[Self], loaded: JsonTree) -> None:
@@ -156,6 +162,7 @@ def ttw__session_sign(text: str, key: bytes) -> str:
 
 
 def ttw__session_open(request: inout[WebRequest], key: bytes, name: str, max_age: int, limited: bool) -> bool:
+    request.session.ttw__open = True
     cookies: dict[str, str] = request.cookies
     given = cookies.get(name)
     if given is None:
