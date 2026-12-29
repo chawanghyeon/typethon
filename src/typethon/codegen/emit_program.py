@@ -24,14 +24,16 @@ from typethon.codegen.optionals import opt_functions
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.shown import shown_as, shown_functions
 from typethon.codegen.structs import is_boxed, struct_def, struct_order
+from typethon.codegen.traces import Sites
 from typethon.codegen.tuples import tuple_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.unions import union_functions
 from typethon.codegen.values import drop, zero
 from typethon.codegen.vtables import vtable_functions, vtable_types
+from typethon.diagnostics.errors import span_of
 from typethon.middle.callables import called_future
 from typethon.middle.exceptions import ancestors
-from typethon.middle.function_names import INIT, starts
+from typethon.middle.function_names import INIT, WRITTEN_AS, starts
 from typethon.middle.library import Emitted, Header, Libraries, Support
 from typethon.middle.program import DerivedFn, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
@@ -68,19 +70,22 @@ MAIN = """int main(PARAMETERS) {
     tt_runtime_init(&top);
     RUN
     tt_out_flush();
+    tt_trace_raised();
     tt_forget_raised();
     tt_check_allocs();
-    if (tt_unwinding) tt_report();
+    if (tt_unwinding) tt_end_raised();
     return 0;
 }"""
 
 
-def run_main(prog: Program, libraries: Libraries) -> str:
+def run_main(prog: Program, libraries: Libraries, sites: Sites) -> str:
     main = prog.funcs.get("main")
     call = "tt_fn_main();" if main is not None else ""
     freed = " tt_handles_free_all();" if any(f.asynchronous for f in prog.funcs.values()) else ""
     if main is not None and isinstance(main.ret, CoroT):
         call = f"tt_run_{mangle(main.ret)}(tt_fn_main());"
+    if main is not None and prog.guard is not None and WRITTEN_AS not in vars(main.node):
+        call += f" if (tt_unwinding) {{ {sites.passed(INIT, span_of(prog.guard))}}}"
     if INIT not in prog.funcs:
         return call + freed
     last = "".join(f" tt_run_at_exit({c_function(name)});" for name in libraries.runs_last if name in prog.funcs)
@@ -88,15 +93,15 @@ def run_main(prog: Program, libraries: Libraries) -> str:
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {run} }}{freed}"
 
 
-def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
+def main_function(prog: Program, bodies: list[Body], libraries: Libraries, sites: Sites) -> list[str]:
     served = libraries.entry(prog) or []
-    if served and not prog.guarded:
+    if served and prog.guard is None:
         return served
     derived = {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, DerivedFn)}
     first = [call for name, call in libraries.main_calls.items() if name in derived]
     main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
     listens = ["tt_interrupts_on();"] if prog.interruptible else []
-    return [*served, main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries)]))]
+    return [*served, main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries, sites)]))]
 
 
 def ended(prog: Program, value: LocalDecl) -> str:
@@ -158,9 +163,9 @@ def user_equal(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
 
 
-def tracking(bodies: list[Body], module: bool) -> list[str]:
+def tracking(bodies: list[Body]) -> list[str]:
     read = any(isinstance(c.callee, Intrinsic) and c.callee in TRACKED for c in calls_of(bodies))
-    tracked = read or (module and any(isinstance(c.callee, Catch) for c in calls_of(bodies)))
+    tracked = read or any(isinstance(c.callee, Catch) for c in calls_of(bodies))
     return ["#define TT_TRACK_CONTEXT 1"] if tracked else []
 
 
@@ -277,7 +282,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     support = library_support(prog, named, emitters, libraries)
     included = Included(partial(exception_code, prog))
     top = [
-        *tracking(bodies, glue is not None),
+        *tracking(bodies),
         *user_families(prog),
         *runtime(),
         *included.texts(early_headers(prog, support, bodies)),
@@ -285,7 +290,11 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(included.unicode().union(support.unicode, *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
-    tail = main_function(prog, bodies, libraries) if glue is None else [*glue.lines, *late_functions(emitters)]
+    tail = (
+        main_function(prog, bodies, libraries, literals.sites)
+        if glue is None
+        else [*glue.lines, *late_functions(emitters)]
+    )
     guarded = [e.guarded(held.guards[e.body.name]) for e in emitters if e.inside]
     statics = module_values(prog, bodies)
     closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies, held.shown)]
@@ -296,5 +305,14 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += closures
-    out += [*defs, *unicode, *statics, *models, *functions, *tail, *guarded]
+    out += [
+        *defs,
+        *unicode,
+        *statics,
+        *models,
+        *functions,
+        *tail,
+        *guarded,
+        *literals.sites.definitions(prog, libraries.error_homes),
+    ]
     return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())

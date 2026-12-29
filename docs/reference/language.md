@@ -897,7 +897,7 @@ if __name__ == "__main__":
 | `2 ** n` with a negative `n` | a `float` | `ValueError`. `2 ** -1`, written out, is a `float` |
 | `nan` inside a list, tuple, dict or object | equal to itself when it is the same object | never equal. Sorting one raises `ValueError` |
 | an object whose `__eq__` does not equal it to itself, looked for in `d.values()`, with `deque.index` or in a display with a value that may be `None`, as `x in (a, b)` | found, as it is the same object | not found, as `__eq__` decides. A list, set or dict finds it, as in CPython |
-| an exception nothing catches | a traceback, exit code 1 | `panic at line N` with the message, exit code 101 |
+| an exception nothing catches | a traceback, exit code 1 | the same traceback without the source lines and the calls inside the standard library, and with a comprehension or a `sort` key under the function that holds it, exit code 101. Of more than 32 calls it shows the first 16 and the last 16 |
 | recursion | `RecursionError` at about 1,000 frames | ends when the stack is full, with a panic no `except` catches |
 | a failed write to stdout | `BrokenPipeError` or another `OSError` | a panic no `except` catches, exit code 101 |
 | a new value given to an `inout` parameter by its name, as `n += 1` or `slot = None` | the caller keeps the old value | the caller sees the new value |

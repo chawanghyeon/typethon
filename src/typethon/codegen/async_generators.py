@@ -16,11 +16,11 @@ def await_state(body: Body, term: Await) -> int:
     return len(generators.suspensions(body)) + [a for _, a in suspensions(body)].index(term) + 1
 
 
-def dispatch(body: Body, leaves: set[int]) -> list[str]:
+def dispatch(body: Body, leaves: dict[int, str]) -> list[str]:
     ys = generators.suspensions(body)
     first = len(ys)
     stops = [generators.yield_case(k, y) for k, y in enumerate(ys, 1)]
-    waits = [resumed(first + k, b, a, b in leaves) for k, (b, a) in enumerate(suspensions(body), 1)]
+    waits = [resumed(first + k, b, a, leaves.get(b)) for k, (b, a) in enumerate(suspensions(body), 1)]
     return [
         "    (void)task; TT_ENTER",
         "    if (closing) g->closing = true;",

@@ -291,6 +291,8 @@ static bool tt_task_cancel(tt_task *task) {
     return true;
 }
 
+static void tt_task_unseen(tt_task *task) { (void)task; }
+
 static void tt_task_seen(tt_task *task) {
     if (!task->py) return;
     tt_py_aside kept = tt_py_put_aside();

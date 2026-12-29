@@ -28,7 +28,7 @@ soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs t
 that deep raises it too. A list, dict or string that cannot grow raises `MemoryError`, while any other allocation the
 system refuses still ends the Python process. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
-`dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`; a key that stays inside the module,
+`dict` does, so `e.args[0]` is the key, a tuple key included, and the traceback of a program shows its `repr`; a key that stays inside the module,
 as a member of an enum, arrives as a text that shows it. An exception of Python or of a library, as `json.JSONDecodeError` or
 `subprocess.CalledProcessError`, arrives as an object of that very class with the `args` and fields CPython gives it, and `except` in the
 module catches it by the same class. A `raise` reaches Python as the

@@ -939,7 +939,7 @@ class Program:
     hooks: tuple[str, ...] = ()
     shown_as: dict[str, str] = field(default_factory=dict)
     serves: bool = False
-    guarded: bool = False
+    guard: ast.stmt | None = None
     imported: bool = False
     stored: dict[Span, Stored] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)

@@ -13,6 +13,7 @@ RUNTIME = (
     "core/exception_groups.h",
     "core/heap.h",
     "core/memory.h",
+    "core/trace.h",
     "core/waiting.h",
     "objects/str.h",
     "core/hash.h",
@@ -34,6 +35,7 @@ ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")
 EXTENSION = (
     "core/python_walk.h",
     "core/extension_errors.h",
+    "core/extension_traces.h",
     "core/python_sets.h",
     "core/python_arguments.h",
     "core/extension.h",

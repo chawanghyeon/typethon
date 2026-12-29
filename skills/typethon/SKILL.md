@@ -154,7 +154,8 @@ when there is none. Lines and columns count from 1 and `end` is exclusive.
 
 To pass program arguments: `typethon build tool.py -o tool && ./tool input.txt`. Text errors go to stderr, JSON to stdout.
 Exit code 0 is success, 1 a rejected program, 2 an unreadable file or bad command line. 101 is an uncaught exception
-of the program (`panic at line N: ...`), or, with `internal compiler error`, a compiler bug: write your last change
+of the program (stderr has a traceback with the file, line and function of each call, as CPython prints it), or, with
+`internal compiler error`, a compiler bug: write your last change
 another way.
 
 ## Habit in Python -> what to write (most frequent first)

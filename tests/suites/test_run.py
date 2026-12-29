@@ -15,6 +15,7 @@ from support.native import (
     GUARD,
     PROGRAMS,
     TIMEOUT,
+    blamed,
     both,
     build_beside,
     build_program,
@@ -168,7 +169,7 @@ def test_each_panic_names_its_line_and_stops_with_code_101(tmp_path: Path) -> No
     starts = [case_line(code, i) for i in range(len(PANICS))]
     done = run_cases(code, tmp_path, [[str(i)] for i in range(len(PANICS))])
     want = [(101, shifted(message, start - 2)) for (_, message), start in zip(PANICS, starts, strict=True)]
-    assert [(got.returncode, got.stderr) for got in done] == want
+    assert [(got.returncode, blamed(got.stderr)) for got in done] == want
 
 
 RAISED = """import contextlib, io, mod
@@ -195,7 +196,7 @@ def test_a_panic_in_a_module_raises_what_cpython_raises(tmp_path: Path) -> None:
 
 def test_a_key_error_holds_a_key_longer_than_the_output_buffer(tmp_path: Path) -> None:
     got = run_native(f'\ndef main() -> None:\n    d = {{"a": 1}}\n    print(d["x" * 70000])\n{GUARD}', tmp_path)
-    assert (got.returncode, got.stdout, got.stderr) == (101, "", f"panic at line 4: '{'x' * 70000}'\n")
+    assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "", f"panic at line 4: '{'x' * 70000}'\n")
 
 
 def test_unbounded_recursion_panics(tmp_path: Path) -> None:
@@ -242,7 +243,7 @@ def main() -> None:
 )
 def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:
     got = run_native(NESTED.format(failing=failing) + GUARD, tmp_path)
-    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", f"panic at line 4: {message}\n")
+    assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "2\n", f"panic at line 4: {message}\n")
 
 
 RAISING = """
@@ -285,30 +286,30 @@ def main() -> None:
 
 def test_sorting_a_nan_panics_as_its_order_is_undefined(tmp_path: Path) -> None:
     got = run_native(NAN_SORT + GUARD, tmp_path)
-    assert (got.returncode, got.stdout, got.stderr) == (101, "3\n", f"panic at line 6: {NAN_ORDER}\n")
+    assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "3\n", f"panic at line 6: {NAN_ORDER}\n")
 
 
 @pytest.mark.parametrize(("n", "message"), [(1, "panic at line 5: abc"), (5, "panic at line 4: 'kk'")])
 def test_a_raise_reads_its_message_without_taking_it(n: int, message: str, tmp_path: Path) -> None:
     got = run_native(BORROWED_MESSAGE.format(n=n) + GUARD, tmp_path)
-    assert (got.returncode, got.stderr) == (101, message + "\n")
+    assert (got.returncode, blamed(got.stderr)) == (101, message + "\n")
 
 
 def test_a_raise_frees_what_every_caller_owns(tmp_path: Path) -> None:
     got = run_native(RAISING + GUARD, tmp_path)
-    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", "panic at line 5: too big: 3\n")
+    assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "2\n", "panic at line 5: too big: 3\n")
 
 
 def test_an_assert_reads_its_message_without_taking_it(tmp_path: Path) -> None:
     code = '\ndef check(s: str) -> None:\n    assert s == "", s\n\n\ndef main() -> None:\n    check("abc")\n'
     got = run_native(code + GUARD, tmp_path)
-    assert (got.returncode, got.stderr) == (101, "panic at line 3: abc\n")
+    assert (got.returncode, blamed(got.stderr)) == (101, "panic at line 3: abc\n")
 
 
 def test_a_user_exception_panics_with_its_message(tmp_path: Path) -> None:
     code = '\nclass ParseError(ValueError):\n    pass\n\n\ndef main() -> None:\n    raise ParseError("bad input")\n'
     got = run_native(code + GUARD, tmp_path)
-    assert (got.returncode, got.stdout, got.stderr) == (101, "", "panic at line 7: bad input\n")
+    assert (got.returncode, got.stdout, blamed(got.stderr)) == (101, "", "panic at line 7: bad input\n")
 
 
 PRINTING = f"\ndef main() -> None:\n    for i in range(200000):\n        print(i)\n{GUARD}"

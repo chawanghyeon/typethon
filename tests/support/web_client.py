@@ -27,7 +27,8 @@ TIMEOUT = 20
 SETTLE_SECONDS = 10
 BODY_METHODS = ("POST", "PUT", "PATCH")
 IGNORED_HEADERS = frozenset({"date", "server", "connection", "keep-alive"})
-FAILURES = ("AddressSanitizer", "runtime error", "blocks still allocated", "panic")
+FAILURES = ("AddressSanitizer", "runtime error", "blocks still allocated", "panic", "Traceback")
+LOGGED = "Exception in ASGI application\nTraceback (most recent call last):\n"
 MULTIPART = ("python_multipart", "multipart")
 PAGES = ("/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc")
 FORM = "application/x-www-form-urlencoded"
@@ -238,7 +239,8 @@ def replies(server: Server, requests: list[Request], given: list[str] | None = N
 
 
 def failures(log: str) -> list[str]:
-    return [line for line in log.splitlines() if any(word in line for word in FAILURES)]
+    outside = log.replace(LOGGED, "")
+    return [line for line in outside.splitlines() if any(word in line for word in FAILURES)]
 
 
 SOCKET_KEY = base64.b64encode(b"typethon-socket!").decode()

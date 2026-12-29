@@ -181,8 +181,8 @@ class CoroutineEmitter(FrameEmitter):
         f = self.place(a.future)[1]
         return isinstance(f, CoroT) and f.builtin and not f.framed
 
-    def leaves(self) -> set[int]:
-        return {b for b, a in coroutines.suspensions(self.body) if self.leaf(a) and a.timeout is None}
+    def leaves(self) -> dict[int, str]:
+        return {b: self.site(a) for b, a in coroutines.suspensions(self.body) if self.leaf(a) and a.timeout is None}
 
     def await_state(self, term: Await) -> int:
         return [a for _, a in coroutines.suspensions(self.body)].index(term) + 1
@@ -194,6 +194,10 @@ class CoroutineEmitter(FrameEmitter):
         drops = coroutines.drop_function(t, self.owned(), result)
         return "\n".join([self.creation(), *step, coroutines.poll_function(t), drops, *coroutines.glue(t, result)])
 
+    def emit_leaving(self, term: Await, text: str) -> None:
+        leave = f"goto bb{term.unwind};"
+        self.emit(text.replace(leave, self.site(term) + leave))
+
     def awaiting(self, term: Await) -> None:
         k = self.await_state(term)
         fut, t = self.place(term.future)
@@ -202,19 +206,19 @@ class CoroutineEmitter(FrameEmitter):
         limit = None if term.timeout is None else f"&{self.place(term.timeout)[0]}"
         leaf = self.leaf(term)
         if leaf or limit is not None:
-            self.emit(coroutines.undriven(term))
+            self.emit_leaving(term, coroutines.undriven(term))
         if limit is not None:
             entry = coroutines.limit_entry(term, k, limit, t, "&" + fut)
-            self.emit(coroutines.limited(term, limit, entry, leaf))
+            self.emit_leaving(term, coroutines.limited(term, limit, entry, leaf))
         polled = f"tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)"
         if limit is not None:
             polled = coroutines.polled_apart(limit, polled)
         self.emit(f"if (!{polled}) {{ TT_PARK(g) g->state = {k}; return false; }}")
         if limit is not None:
             self.emit(coroutines.limit_raised(term, limit))
-        self.emit(f"if (tt_unwinding) goto bb{term.unwind};")
+        self.emit_leaving(term, f"if (tt_unwinding) {{ goto bb{term.unwind}; }}")
         for line in self.awaited(term, t, fut, pointer):
-            self.emit(line)
+            self.emit_leaving(term, line)
         self.emit(f"goto bb{term.target};")
 
     def awaited(self, term: Await, t: CoroT, fut: str, pointer: str) -> list[str]:

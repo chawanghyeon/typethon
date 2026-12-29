@@ -202,7 +202,8 @@ def test_a_call_of_the_system_that_fails_ends_in_an_exception_or_a_panic(name: s
         said = set(whole.stdout.splitlines())
         for at in range(0, count, max(1, count // TRIED)):
             done = faulted(exe, at, error)
-            ended = done.returncode == 0 or (done.returncode == 101 and "panic" in done.stderr)
+            told = any(line.startswith(("panic", "Traceback")) for line in done.stderr.splitlines())
+            ended = done.returncode == 0 or (done.returncode == 101 and told)
             if not ended or "Sanitizer" in done.stderr or "runtime error" in done.stderr:
                 broken.append((error, at, done.returncode, done.stderr[:300]))
             shown = [line for line in done.stdout.splitlines() if line not in said]

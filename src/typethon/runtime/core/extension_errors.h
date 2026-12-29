@@ -882,8 +882,11 @@ static PyObject *tt_py_given_link(tt_exception *node, int64_t base) {
     return o;
 }
 
+static void tt_py_traced(PyObject *o, tt_trace *t);
+
 static PyObject *tt_py_with_links(tt_exception *e, int64_t base) {
     PyObject *o = tt_py_alone(e), *cause = NULL, *context = NULL;
+    if (o && PyExceptionInstance_Check(o)) tt_py_traced(o, &e->trace);
     if (!o || o == e->outside) return o;
     if (!PyExceptionInstance_Check(o)) {
         PyErr_Format(PyExc_TypeError, "exceptions must derive from BaseException, not %.200s", Py_TYPE(o)->tp_name);

@@ -1,5 +1,6 @@
 import contextlib
 import json
+import re
 import signal
 import socket
 import time
@@ -379,7 +380,9 @@ def test_the_error_log_names_the_class_and_the_line_of_an_exception(raw_exe: Pat
     server = start_native(raw_exe, tmp_path / "native.log")
     assert cut_short(server, b"/broken", b"6\r\nfirst\n\r\n")
     line = PROGRAM.read_text().splitlines().index('    raise ValueError("boom")') + 1
-    assert f"ERROR:    Exception in ASGI application: ValueError: boom (line {line})\n" in server.stop()[1]
+    log = server.stop()[1]
+    assert "ERROR:    Exception in ASGI application\nTraceback (most recent call last):\n" in log
+    assert re.search(rf'  File ".*", line {line}, in \w+\nValueError: boom\n', log)
 
 
 @pytest.mark.parametrize("name", [b"X%00Y", b"X%0D%0AY", b"X%20Y", b""])

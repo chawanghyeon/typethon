@@ -86,6 +86,13 @@ typedef enum {
     TT_NO_ARGS
 } tt_key_kind;
 
+#define TT_TRACE_END 16
+
+typedef struct {
+    int64_t len;
+    int32_t first[TT_TRACE_END], last[TT_TRACE_END];
+} tt_trace;
+
 typedef struct tt_exception tt_exception;
 struct tt_exception {
     tt_error error;
@@ -112,6 +119,7 @@ struct tt_exception {
     int64_t mark;
     int64_t origin;
     int64_t shares;
+    tt_trace trace;
 };
 
 static bool tt_unwinding;
@@ -505,8 +513,15 @@ static void tt_raise_bare(tt_error error, tt_str msg, int line) {
     tt_raised.key = TT_NO_KEY;
     tt_raised.serial = 0;
     tt_raised.shown = NULL;
-    tt_raised.mark = tt_raised.origin = 0;
+    tt_raised.mark = tt_raised.origin = tt_raised.trace.len = 0;
     tt_unwinding = true;
+}
+
+__attribute__((cold, noinline)) static void tt_passed(int32_t at) {
+    tt_trace *t = &tt_raised.trace;
+    if (t->len < TT_TRACE_END) t->first[t->len] = at;
+    else t->last[t->len % TT_TRACE_END] = at;
+    t->len++;
 }
 
 static void tt_blame(int line) {
@@ -541,6 +556,7 @@ static void tt_reraise(const tt_exception *e) {
     tt_raised.key_int = e->key_int;
     tt_raised.mark = e->mark;
     tt_raised.origin = e->origin;
+    tt_raised.trace = e->trace;
     bool named = e->key == TT_STR_KEY || e->key == TT_PATH_KEY || e->key == TT_GROUP_KEY;
     if (named) tt_keep(&tt_raised.key_str, e->key_str, e->line);
     tt_release_chain(&tt_raised);
@@ -754,12 +770,4 @@ static _Noreturn void tt_interrupt_exit(void) {
     signal(SIGINT, SIG_DFL);
     raise(SIGINT);
     exit(130);
-}
-
-static void tt_report(void) {
-    tt_settle_raised();
-    tt_unwinding = false;
-    if (tt_exits(tt_raised.error)) tt_system_exit();
-    if (tt_raised.error == TT_KEYBOARD_INTERRUPT) tt_interrupt_exit();
-    tt_panic_str(tt_raised.text, tt_raised.line);
 }

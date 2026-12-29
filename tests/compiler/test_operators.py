@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from support import cache
-from support.native import GUARD, case_line, run_cases, run_cpython
+from support.native import GUARD, blamed, case_line, run_cases, run_cpython
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError
@@ -145,6 +145,6 @@ def test_every_operator_does_what_cpython_does_or_is_rejected(bodies: list[str],
     assert (got.returncode, want.returncode) == (0, 0), got.stderr + want.stderr
     assert got.stdout.splitlines() == want.stdout.splitlines()
     wanted = [f"panic at line {failing_line(code, i, bodies[i])}: {outcomes[i][1]}\n" for i in stopping]
-    assert [(s.returncode, s.stdout, s.stderr) for s in stops] == [
+    assert [(s.returncode, s.stdout, blamed(s.stderr)) for s in stops] == [
         (101, f"{i}\n", panic) for i, panic in zip(stopping, wanted, strict=True)
     ]

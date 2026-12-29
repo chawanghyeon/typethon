@@ -131,7 +131,6 @@ static int64_t tt_http_max_conns = TT_HTTP_CONNS_MAX;
 static int64_t tt_http_stall = TT_HTTP_STALL_NS;
 static int64_t tt_http_graceful = -1;
 static tt_text tt_http_unsent[3];
-static const char *(*tt_http_class_name)(tt_error error);
 static int64_t (*tt_http_body_cap)(tt_hconn *c);
 static int tt_http_bound_port;
 static tt_task *(*tt_http_lifespan)(void);
@@ -235,23 +234,17 @@ static int64_t tt_http_rarely(tt_http_rare *event) {
     return count;
 }
 
-static void tt_http_report(const tt_exception *e) {
-    tt_text line = {0};
+static void tt_http_report(tt_exception *e) {
+    tt_text line = {0}, trace = tt_trace_text(e);
     tt_http_prefix(&line, "ERROR", 2);
-    tt_http_put(&line, "Exception in ASGI application: ");
-    tt_http_put(&line, tt_http_class_name ? tt_http_class_name(e->error) : "Exception");
-    if (e->text.len > 0) {
-        tt_http_put(&line, ": ");
-        tt_text_put(&line, e->text.ptr, (size_t)e->text.len);
-    }
-    if (e->line > 0) tt_http_putf(&line, " (line %d)", e->line);
-    tt_http_put(&line, "\n");
+    tt_http_put(&line, "Exception in ASGI application\n");
+    tt_text_put(&line, trace.ptr, trace.len);
+    tt_free(trace.ptr);
     tt_http_emit(2, &line);
 }
 
 static void tt_http_report_copy(tt_exception *e) {
     tt_exception copy = tt_copy_exception(e);
-    tt_settle_text(&copy);
     tt_http_report(&copy);
     tt_drop_exception(&copy);
 }

@@ -37,7 +37,7 @@ class Module:
     values: dict[str, ast.stmt] = field(default_factory=dict)
     setup: list[tuple[int, ast.stmt]] = field(default_factory=list)
     rebound: set[str] = field(default_factory=set)
-    guard: bool = False
+    guard: ast.stmt | None = None
     imported: set[str] = field(default_factory=set)
     module_names: set[str] = field(default_factory=set)
     brought: frozenset[str] = frozenset()

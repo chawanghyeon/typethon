@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -289,6 +290,16 @@ def run_native(
     return done
 
 
+TRACE = re.compile(
+    r"Traceback \(most recent call last\):\n(?:  .*\n)*?  File \".+\", line (\d+), in .+\n([\w.]+)(?:: ((?s:.+)))?\n"
+)
+
+
+def blamed(stderr: str) -> str:
+    found = TRACE.fullmatch(stderr.rpartition("another exception occurred:\n\n")[2])
+    return f"panic at line {found[1]}: {found[3] or found[2]}\n" if found else stderr
+
+
 def case_line(code: str, i: int) -> int:
     return code[: code.index(f"def case_{i}()")].count("\n") + 1
 
@@ -407,8 +418,14 @@ def generated_c(path: Path) -> str:
     return program_c(path.read_text()).text.replace(header("system/file.h"), "")
 
 
+NO_SITES = (
+    "static tt_site tt_site_at(int32_t at) { (void)at; return (tt_site){0}; }\n"
+    'static const char *tt_trace_class(tt_error error) { (void)error; return "Exception"; }'
+)
+
+
 def harness_c(parts: list[Part]) -> CProgram:
     included = Included(lambda name: name)
     texts = included.texts(map(LIBRARIES.listed, parts))
-    code = "\n".join([Literals().definition(), *runtime(), *definitions({"isspace"}), *texts])
+    code = "\n".join([Literals().definition(), *runtime(), *definitions({"isspace"}), NO_SITES, *texts])
     return CProgram(code, included.link())

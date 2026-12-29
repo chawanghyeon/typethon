@@ -24,7 +24,7 @@ def yield_case(k: int, y: Yield, received: str = "") -> str:
     given, left = (
         ("given = tt_raised.error == TT_GENERATOR_EXIT ? 1 : 2; ", y.target) if y.delegated else ("", y.unwind)
     )
-    return entered(k, f"{{ {received}{given}closing &= 1; goto bb{left}; }}", f"goto bb{y.target};")
+    return entered(k, f"{received}{given}closing &= 1; goto bb{left};", f"goto bb{y.target};")
 
 
 def yield_state(body: Body, term: Yield) -> int:

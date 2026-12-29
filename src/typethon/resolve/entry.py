@@ -1,5 +1,6 @@
 import ast
 
+from typethon.middle.function_names import MODULE, WRITTEN_AS
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import dotted_name, is_none
@@ -38,6 +39,7 @@ def with_entry(statements: list[ast.stmt]) -> list[ast.stmt]:
     declared = [placed(ast.Global(shared), guard)] if shared else []
     [entry] = source_at(f"def {MAIN}() -> None: pass", guard)
     assert isinstance(entry, ast.FunctionDef)
+    setattr(entry, WRITTEN_AS, MODULE)
     entry.body = [*declared, *guard.body]
     guard.body = [placed(ast.Expr(called(MAIN, [], guard)), guard)]
     return [*body, entry, guard]

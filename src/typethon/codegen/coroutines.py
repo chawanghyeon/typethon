@@ -68,16 +68,16 @@ def cancelled(a: Await) -> str:
 
 
 def entered(k: int, leaving: str, following: str) -> str:
-    return f"    case {k}: TT_UNPARK(g) if (closing) {leaving} {following}"
+    return f"    case {k}: TT_UNPARK(g) if (closing) {{ {leaving} }} {following}"
 
 
-def resumed(k: int, block: int, a: Await, leaf: bool) -> str:
-    stop = f"if (tt_cancel_taken(task)) {{ {cancelled(a)} goto bb{a.unwind}; }} "
-    return entered(k, f"goto bb{a.unwind};", f"{stop if leaf else ''}goto bb{block};")
+def resumed(k: int, block: int, a: Await, site: str | None) -> str:
+    stop = f"if (tt_cancel_taken(task)) {{ {cancelled(a)} {site}goto bb{a.unwind}; }} "
+    return entered(k, f"goto bb{a.unwind};", f"{'' if site is None else stop}goto bb{block};")
 
 
-def dispatch(body: Body, leaves: set[int]) -> list[str]:
-    cases = [resumed(k, b, a, b in leaves) for k, (b, a) in enumerate(suspensions(body), 1)]
+def dispatch(body: Body, leaves: dict[int, str]) -> list[str]:
+    cases = [resumed(k, b, a, leaves.get(b)) for k, (b, a) in enumerate(suspensions(body), 1)]
     return [
         "    (void)task; (void)closing; TT_ENTER",
         "    switch (g->state) {",
@@ -200,7 +200,7 @@ def taken_join(dest: str, joined: str, result: Type, unwind: int | None) -> list
     job = f"{joined}.job"
     if immutable(result):
         return [f"{dest} = {shared_result(job, result)};"]
-    return [f"if (!tt_job_claim({job})) goto bb{unwind};", f"{dest} = {result_of(job, result)};"]
+    return [f"if (!tt_job_claim({job})) {{ goto bb{unwind}; }}", f"{dest} = {result_of(job, result)};"]
 
 
 def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...]) -> list[str]:
@@ -219,7 +219,7 @@ def taken_gather_list(dest: str, gathered: str, target: Type, unwind: int | None
     jobs = f"{gathered}.jobs"
     shared = is_copy(item) or immutable(item)
     take = f"{dest}.data[i] = {(shared_result if shared else result_of)(f'{jobs}[i]', item)};"
-    claim = [] if shared else [f"if (!tt_jobs_claim({jobs}, {gathered}.n)) goto bb{unwind};"]
+    claim = [] if shared else [f"if (!tt_jobs_claim({jobs}, {gathered}.n)) {{ goto bb{unwind}; }}"]
     return [
         *claim,
         f"{dest} = tt_new_{m}({gathered}.n);",

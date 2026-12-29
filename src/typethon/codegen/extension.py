@@ -58,7 +58,7 @@ from typethon.syntax.astutil import tree_text
 from typethon.syntax.declarations import field_name
 from typethon.syntax.statements import written_doc
 
-PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
+PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#include <frameobject.h>\n#define TT_MODULE\n"
 
 
 def field_default(cls: Class, name: str, value: Callable[[ast.expr], str], made: str) -> str:

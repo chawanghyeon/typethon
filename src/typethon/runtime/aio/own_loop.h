@@ -1,6 +1,14 @@
 static bool tt_loop_ready(void) { return true; }
 
-static void tt_task_seen(tt_task *task) { (void)task; }
+static void tt_task_seen(tt_task *task) { task->seen = true; }
+
+static void tt_task_unseen(tt_task *task) {
+    if (task->seen || tt_exits(task->error.error) || TT_USER_QUIT(task->error.error)) return;
+    if (task->error.error == TT_KEYBOARD_INTERRUPT) return;
+    static const char said[] = "Task exception was never retrieved\n";
+    tt_write_error(said, sizeof said - 1);
+    tt_trace_print(&task->error);
+}
 
 static bool tt_task_cancel(tt_task *t) {
     if (tt_task_finished(t)) return false;

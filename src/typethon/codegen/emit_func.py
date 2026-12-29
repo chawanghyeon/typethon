@@ -21,6 +21,7 @@ from typethon.codegen.intrinsics import (
 )
 from typethon.codegen.shown import str_item
 from typethon.codegen.structs import is_boxed
+from typethon.codegen.traces import Sites
 from typethon.codegen.values import declared_type, drop, zero
 from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
@@ -69,6 +70,7 @@ from typethon.mir.body import (
     Aggregate,
     Assert,
     Assign,
+    Await,
     BinaryOp,
     Body,
     Call,
@@ -226,6 +228,7 @@ class Literals:
         self.offsets: dict[str | bytes, int] = {chr(c): c for c in range(128)}
         self.offsets[""] = 0
         self.size = 128
+        self.sites = Sites()
 
     def view(self, text: str | bytes) -> str:
         if isinstance(text, bytes) and text.isascii():
@@ -537,7 +540,7 @@ class FuncEmitter:
             if term.unwind is not None:
                 failed = f"tt_poll_interrupt({term.span.line})" if polls else "tt_unwinding"
                 kept = None if isinstance(term.callee, Catch) else term.destination
-                self.emit(f"if ({failed}) {{ {self.blamed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
+                self.emit(f"if ({failed}) {{ {self.passed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
             nothing = "NULL" if self.body.locals[0].ref is not None else zero(self.body.ret)
@@ -566,7 +569,9 @@ class FuncEmitter:
         literal, _ = c_string(term.message)
         if term.unwind is None:
             return f"tt_panic({literal}, {term.span.line});"
-        return f"tt_raise({error_code(term.error)}, {literal}, {term.span.line}); goto bb{term.unwind};"
+        return (
+            f"tt_raise({error_code(term.error)}, {literal}, {term.span.line}); {self.site(term)}goto bb{term.unwind};"
+        )
 
     def exception_code(self, name: str) -> str:
         return exception_code(self.prog, name)
@@ -577,6 +582,13 @@ class FuncEmitter:
             return f"{{ {taken} }}"
         tests = [raised_test(self.prog, errors)] if errors else []
         return f"if ({' || '.join([*tests, *([guard] if guard else [])])}) {{ {taken} }}"
+
+    def site(self, term: Call | Assert | Await) -> str:
+        return self.literals.sites.passed(self.body.name, term.span)
+
+    def passed(self, term: Call) -> str:
+        again = isinstance(term.callee, Catch) or (isinstance(term.callee, Raise) and term.callee.bare)
+        return "" if again else self.blamed(term) + self.site(term)
 
     def blamed(self, term: Call) -> str:
         func = self.prog.funcs.get(term.callee.name) if isinstance(term.callee, FnDef) else None
@@ -670,7 +682,7 @@ class FuncEmitter:
         for arg, limit in zip(args, limits, strict=False):
             if limit is not None:
                 beyond = beyond_limit(arg, limit, term.span.line)
-                self.emit(f"if ({beyond}) {{ {self.blamed(term)}goto bb{term.unwind}; }}")
+                self.emit(f"if ({beyond}) {{ {self.passed(term)}goto bb{term.unwind}; }}")
 
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)

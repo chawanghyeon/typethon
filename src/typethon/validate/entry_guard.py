@@ -24,7 +24,7 @@ from typethon.syntax.walk import walk
 from typethon.validate.imports import end_line
 
 
-def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bool:
+def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> ast.stmt | None:
     other = next((s for s in tree.body if isinstance(s, ast.If) and tests_name(s) and not is_main_guard(s)), None)
     if other is not None:
         raise error_at(
@@ -35,7 +35,7 @@ def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bo
         )
     guards = [node for node in tree.body if is_main_guard(node)]
     if not guards and not required:
-        return False
+        return None
     if not guards:
         fix = Fix(f"add the {GUARD} as the last statement", Applicability.SAFE, (inserted(end_line(tree), GUARD_TEXT),))
         raise error_in(
@@ -53,7 +53,7 @@ def validate_guards(tree: ast.Module, required: bool, errors: Diagnostics) -> bo
             f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist",
             Fix(f"move the {GUARD} to the end", Applicability.UNSAFE, moved),
         )
-    return True
+    return guards[0].body[0]
 
 
 def written_lines(text: str, first: int, last: int) -> str:

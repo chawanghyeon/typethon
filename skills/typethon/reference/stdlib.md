@@ -210,7 +210,8 @@ if __name__ == "__main__":
 - `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a handler use `asyncio.get_running_loop().add_signal_handler(...)`.
 - `warnings.warn` and its filters take a category written out and `stacklevel` 1 or 2. `atexit.register(f, x)` is a
   statement or a decorator. A `ContextVar` holds a number, a text or a tuple of them.
-- An uncaught exception prints `panic at line N: ...` to stderr without a traceback, with exit code 101.
+- An uncaught exception prints a traceback to stderr, as CPython does but without the source lines, with exit code 101.
+  A server logs the same traceback for a route that raises, and so does a task whose exception nothing reads.
 
 ## asyncio and network
 

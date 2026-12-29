@@ -39,6 +39,7 @@ static void tt_task_keep_error(tt_task *task) {
 }
 
 static void tt_task_seen(tt_task *task);
+static void tt_task_unseen(tt_task *task);
 
 static void tt_task_raise(tt_task *task) {
     if (!task->failed || tt_unwinding) return;
@@ -48,6 +49,7 @@ static void tt_task_raise(tt_task *task) {
 
 static void tt_task_release(tt_task *task) {
     if (!task->failed && !task->stopped) return;
+    if (task->failed) tt_task_unseen(task);
     tt_drop_exception(&task->error);
     task->error = (tt_exception){0};
     task->failed = task->stopped = false;
@@ -505,6 +507,7 @@ static void tt_loop_raise(tt_task *main) {
         tt_quits = 0;
     }
     if (!main->failed) return;
+    tt_task_seen(main);
     tt_task_raise(main);
     tt_task_release(main);
 }

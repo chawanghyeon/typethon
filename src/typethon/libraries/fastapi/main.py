@@ -228,7 +228,7 @@ def web_main(prog: Program) -> list[str]:
     entry = prog.funcs[ENTRY].ret
     m, frame = mangle(entry), ctype(entry)
     lines, given = table(prog, server)
-    before, after = "tt_http_sockets = &tt_ws_upgrades; tt_http_class_name = tt_exception_class_name;", ""
+    before, after = "tt_http_sockets = &tt_ws_upgrades;", ""
     if INIT in prog.funcs and not server.commanded:
         before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"

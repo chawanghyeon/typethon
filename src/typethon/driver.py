@@ -208,7 +208,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     prog = check_types(module, lowered, resolved, fresh, errors)
     prog.written, prog.docs, prog.files = written, docs, errors.tops
     prog.kept = dict(given.kept)
-    prog.serves, prog.guarded, prog.imported = serving, module.guard, not executable
+    prog.serves, prog.guard, prog.imported = serving, module.guard, not executable
     prog.stored, prog.held_by_python = stores.found, given.held_by_python
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
