@@ -64,7 +64,7 @@ from typethon.middle.exceptions import Exceptions, ancestors
 from typethon.middle.natives import HIDDEN, built
 from typethon.middle.types import NONE
 from typethon.syntax.arguments import fixed_parameters
-from typethon.syntax.astutil import anchor_of, placed, source_text, tree_text
+from typethon.syntax.astutil import anchor_of, placed, tree_text
 from typethon.syntax.calls import called_name, calls_within, method_call
 from typethon.syntax.contracts import OWN, contract_of, mode_of
 from typethon.syntax.expressions import string_literal
@@ -433,7 +433,7 @@ class RouteWriter:
         self.program.server.reads.append(Read(p, self.embed))
         value = f"{w('read')}({REQUEST}, {k})"
         if p.info.default is not None:
-            value = f"{value} if {w('given')}({REQUEST}, {k}) else {source_text(p.info.default)}"
+            value = f"{value} if {w('given')}({REQUEST}, {k}) else {tree_text(p.info.default)}"
         stored = f"{var}: {annotation_text(p)} = {value}"
         if is_file(p.info.type):
             return self.read_file(p, var, stored)

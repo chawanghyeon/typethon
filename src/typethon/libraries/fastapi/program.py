@@ -9,7 +9,7 @@ from typethon.libraries.fastapi.params import Function, Unit, cache_key, written
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.web_model import Dependency, RouteParam, RouteSpec, UrlRoute, WebApp, WebServer
 from typethon.syntax.annotation_parts import subscripts
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import tree_text
 from typethon.validate.function_rules import GENERATOR
 
 
@@ -75,7 +75,7 @@ def dependency_type(dep: Dependency, unit: Unit) -> str:
         return written_return(target)
     if not isinstance(returns, ast.Subscript):
         raise error_at(returns, Code.INVALID_RETURN_TYPE, GENERATOR)
-    return source_text(subscripts(returns)[0])
+    return tree_text(subscripts(returns)[0])
 
 
 def running(dep: Dependency) -> Dependency:

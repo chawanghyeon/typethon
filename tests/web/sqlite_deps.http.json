@@ -6,5 +6,6 @@
   {"method": "POST", "path": "/items?name=pen&cost=2"},
   {"method": "POST", "path": "/items?name=x"},
   {"method": "POST", "path": "/items?name=y&cost=abc"},
-  {"method": "GET", "path": "/names"}
+  {"method": "GET", "path": "/names"},
+  {"method": "GET", "path": "/scratch"}
 ]

@@ -45,3 +45,13 @@ def add(name: str, cost: float, db: Db) -> dict[str, int]:
         raise HTTPException(status_code=409, detail=str(e)) from e
     count: list[tuple[int]] = db.execute("SELECT COUNT(*) FROM items").fetchall()
     return {"count": count[0][0]}
+
+
+def scratch() -> Iterator[sqlite3.Connection]:
+    yield sqlite3.connect(":memory:")
+
+
+@app.get("/scratch")
+def read_scratch(db: Annotated[sqlite3.Connection, Depends(scratch)]) -> int:
+    row: tuple[int] | None = db.execute("SELECT 41 + 1").fetchone()
+    return 0 if row is None else row[0]

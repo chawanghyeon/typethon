@@ -43,7 +43,7 @@ from typethon.syntax.annotation_parts import (
     written_members,
 )
 from typethon.syntax.arguments import keyword_defaults, positional_defaults
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import called_name, keyword_values, starred
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.declarations import annotated_fields, defines
@@ -710,7 +710,7 @@ def inferred_return(node: Function) -> str:
 
 
 def written_return(node: Function) -> str:
-    return inferred_return(node) if node.returns is None else source_text(node.returns)
+    return inferred_return(node) if node.returns is None else tree_text(node.returns)
 
 
 def signature(node: Function) -> list[tuple[ast.arg, ast.expr | None]]:
