@@ -424,7 +424,7 @@ def item_value(cx: FnCtxt, value: ast.expr, expected: Type | None) -> Type:
 
 
 def as_item(cx: FnCtxt, value: ast.expr, t: Type) -> Type:
-    held = class_type(cx, t.name) if isinstance(t, ClassT) else t
+    held = class_type(cx, t.name) if isinstance(t, ClassT) else JSONV if t == OptT(JSONV) else t
     return t if held == t else stored_value(cx, value, held)
 
 
