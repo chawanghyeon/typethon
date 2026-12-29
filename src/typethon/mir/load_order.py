@@ -2,7 +2,7 @@ from collections.abc import Iterator
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Note, Span, error_in, help_only
-from typethon.middle.function_names import shown_name, starts
+from typethon.middle.function_names import starts
 from typethon.middle.types import Kind
 from typethon.mir.body import (
     Assign,
@@ -16,7 +16,7 @@ from typethon.mir.body import (
     nodes,
     span_of_node,
 )
-from typethon.mir.chains import End, called_in, chain, run_by
+from typethon.mir.chains import End, acts, called_in, chain, run_by
 from typethon.mir.dataflow import reverse_postorder
 from typethon.mir.summaries import Summaries
 
@@ -62,7 +62,7 @@ class LoadOrder:
     def reading(self, value: str) -> End:
         def notes(name: str) -> tuple[Note, ...] | None:
             spans = [span for read, span in values_read(self.summaries, name) if read == value]
-            return (Note(spans[0], f"`{shown_name(name)}` reads `{value}` here"),) if spans else None
+            return (acts(name, f"reads `{value}`", spans[0]),) if spans else None
 
         return notes
 

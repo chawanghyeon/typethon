@@ -15,6 +15,14 @@ def step(caller: str, callee: str, at: Span) -> Note:
     return Note(at, f"`{shown_name(caller)}` {verb} `{shown_name(callee)}` here")
 
 
+def unseen(name: str) -> bool:
+    return name.startswith("$") or stands_in(name)
+
+
+def acts(name: str, act: str, at: Span) -> Note:
+    return Note(at, f"this {act}" if stands_in(name) else f"`{shown_name(name)}` {act} here")
+
+
 def run_by(summaries: Summaries, body: Body, node: Node, direct: bool) -> list[str]:
     if not direct:
         return summaries.callees(body, node)
@@ -35,12 +43,12 @@ def chain(summaries: Summaries, start: Iterable[str], end: End, direct: bool = F
     came: dict[str, tuple[Note, ...]] = dict.fromkeys(start, ())
     pending = list(came)
     for name in pending:
-        found, unseen = end(name), name.startswith("$") or stands_in(name)
+        found = end(name)
         if found is not None:
             return (*came[name], *found)
         for callee, at in called_in(summaries, name, direct):
             if callee not in came:
-                came[callee] = came[name] if unseen else (*came[name], step(name, callee, at))
+                came[callee] = came[name] if unseen(name) else (*came[name], step(name, callee, at))
                 pending.append(callee)
     return ()
 
@@ -52,7 +60,7 @@ def chain_to_effect(
         body = summaries.bodies.get(name)
         for node, effect in [] if body is None else summaries.direct(body):
             if wanted(effect):
-                return (Note(span_of_node(node), f"`{shown_name(name)}` {act} here"),)
+                return (acts(name, act, span_of_node(node)),)
         return None
 
     return chain(summaries, start, acting)

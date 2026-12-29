@@ -1,0 +1,18 @@
+error[borrow-conflict]: `store` is borrowed across this `await`, where another task can change it
+  --> web_value_made_at_first_use.py:23:1
+   |
+23 | async def names(held: Store = Depends(get_store)) -> list[str]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+28 | async def add(request: Request, name: str, held: inout[Store] = Depends(get_store)) -> int:
+   | ------------------------------------------------------------------------------------------- `add` reads `store` here
+   = help: copy what it needs of `store` into a local first
+
+error[borrow-conflict]: `store` is borrowed across this `await`, where another task can change it
+  --> web_value_made_at_first_use.py:28:1
+   |
+28 | async def add(request: Request, name: str, held: inout[Store] = Depends(get_store)) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | ------------------------------------------------------------------------------------------- `add` reads `store` here
+   = help: copy what it needs of `store` into a local first
+
+2 errors

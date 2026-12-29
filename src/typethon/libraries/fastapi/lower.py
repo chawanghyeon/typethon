@@ -971,7 +971,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         noted_middleware(program)
     generated: list[ast.stmt] = []
     for i, spec in enumerate(program.specs, 1):
-        errors.shown[f"{HANDLER}{i}"] = spec.route.func
+        errors.shown.update(dict.fromkeys((f"{HANDLER}{i}", f"$route{i}"), spec.route.func))
         with errors.within():
             generated += RouteWriter(program, spec, i).function()
     with errors.within():
