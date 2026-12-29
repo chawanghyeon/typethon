@@ -69,7 +69,7 @@ def keep_whole(node: ast.AST) -> None:
         vars(node)[WHOLE] = whole
 
 
-def whole_function(node: ast.FunctionDef) -> ast.FunctionDef | ast.AsyncFunctionDef:
+def whole_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.FunctionDef | ast.AsyncFunctionDef:
     whole = vars(node).get(WHOLE)
     return whole if isinstance(whole, ast.FunctionDef | ast.AsyncFunctionDef) else node
 

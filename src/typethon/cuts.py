@@ -6,14 +6,15 @@ from dataclasses import dataclass, field, replace
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import UNKNOWN
 from typethon.syntax.annotation_parts import named_base
-from typethon.syntax.astutil import keep_whole, placed
+from typethon.syntax.astutil import keep_whole, placed, whole_function
+from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.flow import has_yield
 from typethon.syntax.names import is_dunder, names_within, read_names
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.scopes import bound_names, own_parameters
-from typethon.syntax.statements import assigned_value, is_block
-from typethon.syntax.walk import Transformer, children, own_nodes
+from typethon.syntax.statements import assigned_target, assigned_value, is_block
+from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
 from typethon.validate.generator_types import iterated_type
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
@@ -157,7 +158,7 @@ class Cutter:
         return any(covered(span, whole) for span in self.spans) or bool(read_names(node) & (self.gone - self.hidden))
 
     def heads_hurt(self, node: FunctionNode) -> bool:
-        bodies, whole = held_parts(node, self.imported), whole_span(node)
+        bodies, whole = held_parts(whole_function(node), self.imported), whole_span(node)
         own = [span for span in [*self.spans, *self.stopped] if covered(span, whole)]
         lost = any(not any(covered(span, body) for body in bodies) for span in own)
         return lost or any(map(self.hurts, signature_parts(node)))
@@ -182,13 +183,30 @@ class Cutter:
         self.mend(node)
         if any(covered(span, whole_span(node)) for span in self.stopped):
             keep_whole(node)
-            node.body = gutted(node)
-            return node.name != "__init__"
+            node.body = gutted(node) if node.name != "__init__" else self.fields_alone(node)
+            return bool(node.body)
         outer = self.hidden, self.building
         self.hidden, self.building = self.hidden | bound_names(node), node.name == "__init__"
         node.body = self.block(node.body)
         self.hidden, self.building = outer
         return True
+
+    def fields_alone(self, node: FunctionNode) -> list[ast.stmt]:
+        if any(called_name(n) == "super" for n in walk(node)):
+            return []
+        receiver, first = node.args.args[0].arg, dict[str, ast.stmt]()
+        for s in own_nodes(node):
+            target = assigned_target(s) if isinstance(s, ast.Assign | ast.AnnAssign) else None
+            if isinstance(target, ast.Attribute) and named(target.value, (receiver,)):
+                first.setdefault(target.attr, self.unknown_field(copied(s)))
+        return [*first.values()]
+
+    def unknown_field(self, s: ast.AST) -> ast.stmt:
+        assert isinstance(s, ast.Assign | ast.AnnAssign)
+        s.value = unknown(s)
+        if isinstance(s, ast.AnnAssign) and read_names(s.annotation) & self.imported:
+            s.annotation = loaded(UNKNOWN, s.annotation)
+        return s
 
     def block(self, body: list[ast.stmt]) -> list[ast.stmt]:
         return [made for s in body for made in self.statement(s)]

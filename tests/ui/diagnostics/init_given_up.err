@@ -1,0 +1,22 @@
+error[unresolved-import]: `inspect.isclass` asks what an object of the interpreter is, which the types of the program tell
+ --> init_given_up.py:6:16
+  |
+6 |         if not inspect.isclass(kind):
+  |                ^^^^^^^^^^^^^^^
+  = help: leave it out
+
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> init_given_up.py:8:9
+  |
+8 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> init_given_up.py:12:9
+   |
+12 |         self.items.append(item)
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+3 errors
