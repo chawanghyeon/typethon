@@ -105,6 +105,7 @@ Slot = tuple[str, str]
 Captured = dict[int, set[tuple[str, int]]]
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
+Handover = tuple[list[str], list[tuple[int, Place]]]
 Made = tuple[str, list[Param], tuple[Operand, ...]]
 RUNNABLE = FnT | ClosureT | IterT | CoroT
 QUIET = Inline | NewException | Raise | Make | Catch
@@ -231,6 +232,7 @@ class Summaries:
         self.idle: dict[str, set[int]] = {}
         self.lent: dict[str, dict[int, list[Place]]] = {}
         self.made: dict[str, dict[int, list[Aggregate]]] = {}
+        self.handed_over: dict[int, tuple[Node, list[Handover]]] = {}
         for body in bodies:
             self.renew(body)
         self.closing = self.closing_generators(bodies)
@@ -258,6 +260,7 @@ class Summaries:
         self.idle[body.name] = idle_drops(body) if self.finalizes(body) else set()
         self.lent[body.name] = lenders(body.locals, body.blocks)
         self.made[body.name] = closures_made(body)
+        self.handed_over.clear()
 
     def facts(self) -> tuple[object, ...]:
         stored = (self.whole, self.grown, self.of, self.roots)
@@ -427,12 +430,18 @@ class Summaries:
         names = self.called_through(place_type(body, called.place, self.fields))
         return [([name], (*(KEPT for _ in self.captures(name)), *node.args[1:])) for name in names]
 
+    def handovers(self, body: Body, node: Node) -> list[Handover]:
+        if id(node) not in self.handed_over:
+            carried = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
+            given = [(names, self.given_places(operands)) for names, operands in [*carried, *self.runs(body, node)]]
+            self.handed_over[id(node)] = node, [(names, places) for names, places in given if places]
+        return self.handed_over[id(node)][1]
+
     def given_to(self, body: Body, node: Node, params: dict[str, set[int]]) -> list[Place]:
-        carried = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
         return [
             place
-            for names, operands in [*carried, *self.runs(body, node)]
-            for i, place in self.given_places(operands)
+            for names, places in self.handovers(body, node)
+            for i, place in places
             if any(i in params.get(name, ()) for name in names)
         ]
 
@@ -464,13 +473,12 @@ class Summaries:
         return through | slots, through if optional and made_present(body, node) else through | slots
 
     def find_stores(self, bodies: list[Body]) -> None:
-        growing, found = True, dict[str, Effect]()
+        growing, found = True, {body.name: Effect() for body in bodies}
+        changing = [(body, node) for body in bodies for node in nodes(body)]
         while growing:
-            found.clear()
-            for body in bodies:
-                effect = found[body.name] = Effect()
-                for node in nodes(body):
-                    effect.include(Effect(set(), set(), *self.stored(body, node)))
+            for body, node in changing:
+                found[body.name].include(Effect(set(), set(), *self.stored(body, node)))
+            changing = [(body, node) for body, node in changing if self.handovers(body, node)]
             whole, grown = changed_params(found, PARAMETER), changed_params(found, GROWN)
             growing = (whole, grown) != (self.whole, self.grown)
             self.whole, self.grown = whole, grown

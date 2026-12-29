@@ -271,7 +271,7 @@ def accepted(project: Project) -> tuple[Program, list[Body], Summaries]:
         summaries = check_borrows(bodies, whole, errors)
         bodies = [body for body in bodies if body.name in prog.funcs]
         if project.executable and not errors.found:
-            order_endings(prog, bodies, errors)
+            order_endings(prog, bodies, summaries, errors)
         if not project.executable and not errors.found:
             crossing = Crossing(prog, exported(prog), errors, boxed_closures(bodies))
             check_unlisted(prog, bodies, crossing, errors)

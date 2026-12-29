@@ -144,14 +144,15 @@ def leave_at_failure(body: Body) -> None:
             block.statements = [s for s in block.statements if not ends_value(body, s)]
 
 
-def order_endings(prog: Program, bodies: list[Body], errors: Diagnostics) -> None:
+def order_endings(prog: Program, bodies: list[Body], known: Summaries, errors: Diagnostics) -> None:
     body = next((b for b in bodies if starts(b.name)), None)
     if body is None:
         return
     finalizes = any(name.endswith(".__del__") for name in prog.funcs)
     if not finalizes and not any(holds_loans(d.ty) for d in module_values(body)):
         return
-    endings = Endings(prog, body, Summaries(prog, bodies))
+    whole = len(known.bodies) == len(bodies)
+    endings = Endings(prog, body, known if whole else Summaries(prog, bodies))
     order = endings.order(errors)
     if prog.emptied or order != [*endings.types]:
         prog.ending = {name: at for at, name in enumerate(order)}
