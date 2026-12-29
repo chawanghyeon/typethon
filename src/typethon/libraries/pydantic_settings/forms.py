@@ -10,11 +10,13 @@ from typethon.libraries.pydantic.fields import SIZED, Config, FieldDecl, FieldOf
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
 from typethon.syntax.annotation_parts import generic_name, union_parts
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import string_literal
-from typethon.syntax.new_nodes import called, called_method
+from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.new_nodes import as_list, assigning, called, called_method, loaded, tuple_of
+from typethon.syntax.statements import assigned_name, assigned_value
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import flag_value
 
+FILES = "_settings_files_"
 ENV_METHOD = "$model_settings_env"
 OPTIONS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
 REFUSED = {
@@ -136,17 +138,35 @@ class _SettingsSource:
 """
 
 
-def env_files(value: ast.expr) -> tuple[str, ...]:
-    text = string_literal(value)
-    if text is not None:
-        return (text,)
-    if isinstance(value, ast.Constant) and value.value is None:
-        return ()
-    names = [string_literal(e) for e in value.elts] if isinstance(value, ast.Tuple | ast.List) else [None]
-    if None in names:
-        message = "`env_file` is a text or a tuple of texts, known when the program is compiled"
-        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
-    return tuple(n for n in names if n is not None)
+def file_parts(value: ast.expr) -> list[ast.expr]:
+    return value.elts if isinstance(value, ast.Tuple | ast.List) else [] if is_none(value) else [value]
+
+
+def file_given(cls: ast.ClassDef) -> ast.keyword | None:
+    calls = [assigned_value(s) for s in cls.body if assigned_name(s) == "model_config"]
+    given = [kw for call in calls if isinstance(call, ast.Call) for kw in call.keywords if kw.arg == "env_file"]
+    return given[0] if given else None
+
+
+def keep_files(tree: ast.Module) -> None:
+    kept: list[ast.stmt] = []
+    for stmt in tree.body:
+        given = file_given(stmt) if isinstance(stmt, ast.ClassDef) else None
+        parts = [] if given is None else file_parts(given.value)
+        if given is not None and isinstance(stmt, ast.ClassDef) and None in map(string_literal, parts):
+            name = f"{FILES}{stmt.name}"
+            texts = [e if string_literal(e) is not None else called("str", [e], e) for e in parts]
+            line = placed(ast.Constant("\n"), given.value)
+            kept.append(assigning(name, called_method(line, "join", [as_list(tuple_of(texts, line))], line), line))
+            given.value = loaded(name, given.value)
+        kept.append(stmt)
+    tree.body = kept
+
+
+def env_files(value: ast.expr) -> str:
+    if isinstance(value, ast.Name) and value.id.startswith(FILES):
+        return value.id
+    return repr("\n".join(string_literal(e) or "" for e in file_parts(value)))
 
 
 @dataclass
@@ -154,7 +174,7 @@ class SettingsConfig(Config):
     extra: str = "forbid"
     validate_default: bool = True
     env_prefix: str = ""
-    env_files: tuple[str, ...] = ()
+    env_files: str = "''"
     case_sensitive: bool = False
     env_ignore_empty: bool = False
 
@@ -245,14 +265,13 @@ def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Mapping[str, Mod
 
 def settings_text(decl: ModelDecl, models: Mapping[str, ModelDecl]) -> str:
     config = config_of(decl)
-    files = "\n".join(config.env_files)
     exact, ignore = config.case_sensitive, config.env_ignore_empty
     inner = {} if exact else nested_names(decl, models)
     given = ", ".join(f"{word}: int" for word in flag_words(GIVEN, len(decl.fields)))
     lines = [
         "@staticmethod",
         f"def {ENV_METHOD}({given}) -> JsonValue:",
-        f"    _src = _SettingsSource({files!r}, {exact!r}, {ignore!r}, {inner!r})",
+        f"    _src = _SettingsSource({config.env_files}, {exact!r}, {ignore!r}, {inner!r})",
     ]
     lines += [add_line(decl, f, i, models) for i, f in enumerate(decl.fields)]
     if config.extra != "ignore":

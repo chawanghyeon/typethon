@@ -1398,7 +1398,8 @@ out when the program is compiled, so their options are literals or constants.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
   A `SecretStr` field takes `min_length` and `max_length`.
 - `model_post_init(self: inout[Self], context: Any)` runs once the fields are checked, and `context` is always `None`.
-- `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
+- `BaseSettings` comes from `pydantic_settings`. `env_file` may be worked out, as `FOLDER / ".env"`, once when the class is made.
+  Refused there: `_env_file=` in the call and `env_nested_delimiter`.
 - `AwareDatetime` and `NaiveDatetime` are the type of a whole field or parameter, also with `| None`, not of the items of a
   list. A `datetime` read from JSON prints its zone as `datetime.timezone.utc`, where pydantic prints `TzInfo(0)`.
 - `pydantic.v1` is refused, and `--fix --unsafe-fixes` writes the import from `pydantic`.
