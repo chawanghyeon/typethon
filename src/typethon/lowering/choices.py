@@ -121,6 +121,9 @@ class ChoiceRewriter(Transformer):
         if all(map(is_test, others)):
             return node
         for value in reversed(others):
+            if is_test(value):
+                chosen = placed(ast.IfExp(value, chosen, placed(ast.Constant(False), value)), node)
+                continue
             made = self.choice(value, chosen)
             chosen = placed(ast.IfExp(made.test, chosen, made.body), node)
         return chosen
