@@ -523,6 +523,8 @@ if __name__ == "__main__":
 
 - An iterator stays in the variable or the loop that its call made. It is not stored, returned or passed
   (`pinned-iterator`).
+  A value made in the call, as in `diff = difflib.unified_diff(a.splitlines(), b.splitlines())`, lives as long as the
+  function. In a loop it ends with its statement, so there it gets a name on the line before.
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin. `for i, (k, v) in enumerate(d.items())` is one loop, and
   `for p in d.items()` reads `p[0]` and `p[1]` in place. `zip(*rows)` turns rows of values that never change into columns, and

@@ -5,13 +5,6 @@ error[borrow-conflict]: cannot change `xs` while looping over it
    |         ^^^^^^^^^^^^
    = help: gather the changes in a list and make them after the loop, or loop over a copy
 
-error[borrow-conflict]: `[1, 2]` is dropped at the end of its statement while iterator `it` still borrows it
-  --> generator_borrows.py:19:5
-   |
-19 |     it = evens([1, 2])
-   |     ^^^^^^^^^^^^^^^^^^
-   = help: give it a name on the line before: `it_items = [1, 2]` (safe fix)
-
 error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
   --> generator_borrows.py:26:5
    |
@@ -26,4 +19,4 @@ error[borrow-conflict]: cannot use `stack` while a loop changes its elements
    |                      ^^^^^
    = help: loop over a list of the keys or positions, and read each item where it changes
 
-4 errors
+3 errors

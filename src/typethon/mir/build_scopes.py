@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.function_names import ASYNC_SOURCE
 from typethon.middle.special import ended_types
-from typethon.middle.types import BoxFnT, ClassT, Type
+from typethon.middle.types import BoxFnT, ClassT, IterT, Type
 from typethon.mir.body import Drop, Local, Place
 from typethon.mir.build_state import BodyBuilder
 from typethon.mir.loans import lenders, reached_from, release_order
@@ -12,6 +12,8 @@ from typethon.mir.loans import lenders, reached_from, release_order
 def keep_scope(b: BodyBuilder, target: ast.expr | None) -> None:
     if isinstance(target, ast.Name) and target.id.startswith(ASYNC_SOURCE):
         b.sources[target.id], b.scope = b.scope, []
+    elif isinstance(target, ast.Name) and not b.loops and isinstance(b.prog.types.get(target), IterT):
+        b.scope = [local for local in b.scope if ends_with_code(b, b.locals[local].ty)]
 
 
 def released(b: BodyBuilder, owned: list[Local]) -> list[Local]:
