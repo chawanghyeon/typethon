@@ -27,6 +27,7 @@ SHOWN_BY = (
     "warnings",
     "subprocess",
     "re",
+    "fractions",
     "_csv",
     "ipaddress",
     "tarfile",

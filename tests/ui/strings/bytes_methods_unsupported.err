@@ -12,17 +12,10 @@ error[unresolved-attribute]: `bytes` has no method `casefold` in typethon
   |           ^^^^^^^^^^^^^
   = help: it has capitalize, center, count, decode, endswith, expandtabs, find, hex, index, isalnum, isalpha, isascii, isdigit, islower, isspace, istitle, isupper, join, ljust, lower, lstrip, partition, removeprefix, removesuffix, replace, rfind, rindex, rjust, rpartition, rsplit, rstrip, split, splitlines, startswith, strip, swapcase, title, translate, upper, zfill
 
-error[invalid-argument-type]: `join` of bytes takes a `list[bytes]`, not a generator
- --> bytes_methods_unsupported.py:5:20
-  |
-5 |     print(b",".join(x for x in [b"a", b"b"]))
-  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write the generator as a list comprehension in `[...]`
-
 error[invalid-argument-type]: `bytes` does not take str
  --> bytes_methods_unsupported.py:6:11
   |
 6 |     print(bytes("abc"))
   |           ^^^^^^^^^^^^
 
-4 errors
+3 errors

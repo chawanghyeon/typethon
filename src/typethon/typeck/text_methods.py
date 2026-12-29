@@ -172,13 +172,8 @@ def splitlines(cx: FnCtxt, e: ast.Call, text: Type = STR) -> Type:
 def joined_text(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
     generator = e.args[0] if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp) else None
     if generator is not None and text != STR:
-        raise error_at(
-            generator,
-            Code.INVALID_ARGUMENT_TYPE,
-            f"`join` of {show(text)} takes a `list[{show(text)}]`, not a generator",
-            help_only("write the generator as a list comprehension in `[...]`"),
-        )
-    if generator is not None:
+        e.args = [placed(ast.ListComp(generator.elt, generator.generators), generator)]
+    elif generator is not None:
         cx.generators[generator] = Gather.JOIN
         cx.enter.expr(cx, generator, None, Mode.OWN)
         return STR
