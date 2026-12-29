@@ -6,7 +6,9 @@ from typethon.libraries.fastapi.params import Literals, Unit, keywords
 from typethon.libraries.fastapi.session import DEFAULT_AGE, EXPIRED
 from typethon.middle.natives import built
 from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.walk import walk
 
 MADE = "$made"
 KEPT = "allow_origin_regex"
@@ -215,11 +217,18 @@ def is_path(e: ast.expr) -> bool:
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute) and is_path(e.value))
 
 
+def changed_later(tree: ast.Module) -> set[str]:
+    functions = [n for n in walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+    fields = {a.attr for f in functions if f.name != "__init__" for a in stored_attributes(f)}
+    return fields | {name for f in functions for n in walk(f) if isinstance(n, ast.Global) for name in n.names}
+
+
 class StartupOptions:
     def __init__(self, unit: Unit, literals: Literals, needs: set[str]) -> None:
         self.unit = unit
         self.needs = needs
         self.literals = literals
+        self.changing: set[str] = set()
         self.names: dict[str, str] = {}
         self.statements: list[ast.stmt] = []
 
@@ -250,11 +259,16 @@ class StartupOptions:
         return placed(ast.Call(call.func, call.args, options), call)
 
     def argument(self, e: ast.expr) -> ast.expr:
-        if self.literals.known(e) or is_path(e):
+        if self.literals.known(e) or (is_path(e) and not self.changes(e)):
             return e
         made = self.value("None", source_text(e), e)
         made.value = e
         return self.read(made, e)
+
+    def changes(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.Attribute):
+            return e.attr in self.changing or self.changes(e.value)
+        return isinstance(e, ast.Name) and e.id in self.changing
 
     def read(self, made: ast.Assign, at: ast.AST) -> ast.expr:
         [target] = made.targets

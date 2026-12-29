@@ -73,7 +73,7 @@ from typethon.libraries.fastapi.serving import (
     served_from,
     write_start,
 )
-from typethon.libraries.fastapi.startup_options import StartupOptions
+from typethon.libraries.fastapi.startup_options import StartupOptions, changed_later
 from typethon.libraries.fastapi.state import lower_state
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.web_model import (
@@ -222,6 +222,7 @@ class Scanner(Frontends):
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
         self.runs = runs_in(tree, self.unit)
+        self.startup.changing = changed_later(tree)
         self.held = held_guards(tree, self.unit, self.runs, self.errors)
         for node in tree.body:
             consumed = is_main_guard(node) or makes_web_object(node, self.unit)
