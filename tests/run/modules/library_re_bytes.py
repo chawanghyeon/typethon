@@ -20,8 +20,7 @@ def pieces(pattern: re.Pattern[bytes], data: bytes) -> list[bytes]:
 
 
 def doubled(m: re.Match[bytes]) -> bytes:
-    whole = m[0]
-    return b"" if whole is None else whole + whole
+    return m[0] + m[0]
 
 
 def unquoted(m: re.Match[bytes]) -> bytes:

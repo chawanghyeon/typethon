@@ -3,11 +3,12 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.function_names import SUPER
+from typethon.middle.library import Picked
 from typethon.middle.program import FnDef, Func, Rewrite
 from typethon.middle.special import RETURNS_SELF, SLICING
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
-from typethon.syntax.expressions import is_none, is_place
+from typethon.syntax.expressions import int_literal, is_none, is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import ancestor_classes, method_named, of_library
@@ -88,7 +89,8 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     assert callee is not None and isinstance(recv, ClassT | DynT)
     base, *args = operands
     if args and not is_none(args[0]) and library_name(cx, callee) in cx.libraries.variants:
-        callee = taking(cx, callee, base_type(cx, args[0])) or callee
+        callee = taking(cx, callee, base_type(cx, args[0]), args[0]) or callee
+        args = [] if len(callee.params) == 1 else args
         name = callee.name.rpartition(".")[2]
     f = part_of(base, name, base)
     call = placed(ast.Call(f, args, []), e)
@@ -115,10 +117,12 @@ def library_name(cx: FnCtxt, callee: Func) -> str:
     return next((name for name in known if cx.libraries.chosen_by_type(name)), callee.name)
 
 
-def taking(cx: FnCtxt, callee: Func, t: Type) -> Func | None:
+def taking(cx: FnCtxt, callee: Func, t: Type, given: ast.expr | None = None) -> Func | None:
     others = cx.libraries.variants.get(library_name(cx, callee), ())
     owner = callee.name.rpartition(".")[0]
-    name = next((other.name for other in others if plain(t) in other.takes), None)
+    first = given is not None and int_literal(given) == 0
+    fits = (o.name for o in others if plain(t) in o.takes or (first and o.picked is Picked.NOTHING))
+    name = next(fits, None)
     if name is None:
         return None
     return cx.funcs[f"{owner}.{name.rpartition('.')[2]}" if owner else name]

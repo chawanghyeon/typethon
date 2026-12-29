@@ -15,7 +15,7 @@ from typethon.libraries.re.regex_compile import (
     cased_ranges,
 )
 from typethon.middle.library import Emitted, Expansion, Header, Library, Phase, Picked, Stage, Support, Variant
-from typethon.middle.types import BYTES
+from typethon.middle.types import BYTES, STR
 
 REGEX_PARSE = "text/regex_parse.h"
 NAME = "re"
@@ -29,7 +29,9 @@ def by_name(kind: str, method: str) -> Variant:
 def match_variants(kind: str) -> dict[str, tuple[Variant, ...]]:
     whole = Variant(f"{kind}.$whole", 0, "which", Picked.NOTHING)
     placed = {f"{kind}.{name}": (by_name(kind, name),) for name in ("start", "end", "span")}
-    return {f"{kind}.group": (whole, by_name(kind, "group")), **placed}
+    named = Variant(f"{kind}.$group_named", 0, "which", Picked.TYPE, (STR,))
+    items = {f"{kind}.group": (whole, by_name(kind, "group")), f"{kind}.__getitem__": (whole, named)}
+    return {**items, **placed}
 
 
 VARIANTS = {
