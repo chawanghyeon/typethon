@@ -273,7 +273,15 @@ def is_swap(cx: FnCtxt, s: ast.Assign) -> bool:
         and same_expression(target.elts[0], value.elts[1])
         and same_expression(target.elts[1], value.elts[0])
         and not stored_roots(target.elts) & index_names(target.elts)
+        and not (may_overlap(target.elts) and all(immutable(place_type(cx, e)) for e in target.elts))
     )
+
+
+def may_overlap(places: list[ast.expr]) -> bool:
+    paths = [access_path(e) for e in places]
+    within = [path[-2] for path in paths if len(path) > 1]
+    apart = len(within) == 2 and same_expression(paths[0][0], paths[1][0]) and not same_expression(*within)
+    return apart and any(isinstance(n, ast.Subscript) for path in paths for n in path)
 
 
 def takes(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
