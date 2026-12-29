@@ -383,11 +383,17 @@ def from_wide_use(callers: Callers, func: Func, p: Param) -> Type | None:
     return None if asked is None else agreed(callers, func, p, asked)
 
 
+def from_unread_file(callers: Callers, func: Func, p: Param) -> Type | None:
+    t = callers.of(func).unread_file(p.name)
+    return None if t is None else agreed(callers, func, p, t)
+
+
 GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
     from_every_caller,
     from_body,
     from_some_caller,
     from_wide_use,
+    from_unread_file,
 )
 
 

@@ -40,8 +40,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import whole_function
-from typethon.syntax.calls import STREAM_CALL, called_name, method_call, reads_bytes
-from typethon.syntax.expressions import is_none, is_not, named, string_literal
+from typethon.syntax.calls import STREAM_CALL, called_name, method_call, reads_bytes, starred
+from typethon.syntax.expressions import dotted_name, is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.rebinding import end, start
 from typethon.syntax.scopes import bound_names, names_module
@@ -75,6 +75,7 @@ BYTES_WRITTEN = re.compile(
     r"\b[rR]?[bB][rR]?['\"]|\b(bytes|bytearray|BytesIO|BinaryIO|encode|decode)\b|['\"]\w*b\+?['\"]"
 )
 TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
+TAKES |= {"int.from_bytes": BYTES}
 BY_KEY = ("get", "pop", "setdefault")
 COPIED = ("list", "dict", "set", "sorted", KEYS)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
@@ -303,8 +304,9 @@ class Evidence:
             return self.called_as(e)
         if use not in e.args:
             return None
-        if isinstance(e.func, ast.Name) and e.func.id in TAKES:
-            return TAKES[e.func.id]
+        taken = TAKES.get(dotted_name(e.func) or "")
+        if taken is not None:
+            return taken
         if named(e.func, COPIED):
             return one_of(list(self.shown_by(e)))
         if isinstance(e.func, ast.Attribute):
@@ -378,17 +380,27 @@ class Evidence:
         return next((t for t in (STR, BYTES) if t == asked), None)
 
     def file_type(self, e: ast.Attribute, use: ast.expr) -> Type | None:
-        if not isinstance(use, ast.Name):
-            return None
-        read = [p for n in self.uses(self.cx.bindings.key(use)) if isinstance(p := self.parents.get(n), ast.Attribute)]
-        called = {p.attr for p in read}
-        if not called <= FILE_METHODS or not called - {"close"} or any(map(self.decoded, read)):
-            return None
-        return ClassT("TextIO")
+        methods = self.file_methods(self.cx.bindings.key(use)) if isinstance(use, ast.Name) else []
+        crossing = one_of([*map(self.crossing, methods)])
+        return next((file for file, held in FILES.items() if held == crossing), None)
 
-    def decoded(self, read: ast.Attribute) -> bool:
-        around = self.parents.get(self.parents.get(read, read))
-        return read.attr in ("read", "readline") and isinstance(around, ast.Attribute) and around.attr == "decode"
+    def file_methods(self, name: str) -> list[ast.Attribute]:
+        read = [p for n in self.uses(name) if isinstance(p := self.parents.get(n), ast.Attribute)]
+        called = {p.attr for p in read}
+        return read if called <= FILE_METHODS and called - {"close"} else []
+
+    def crossing(self, method: ast.Attribute) -> Type | None:
+        call = self.parents.get(method)
+        if not isinstance(call, ast.Call) or call.func is not method:
+            return None
+        if method.attr == "write":
+            return self.scalar(call.args[0]) if call.args else None
+        if method.attr not in ("read", "readline"):
+            return None
+        return self.taken([call]) or one_of([t for t in self.shown_by(call) if t in (STR, BYTES)])
+
+    def unread_file(self, name: str) -> Type | None:
+        return ClassT("TextIO") if self.file_methods(name) else None
 
     def in_For(self, s: ast.For | ast.comprehension, use: ast.expr) -> Type | None:
         item = self.bound_type(s.target) if s.iter is use else None
@@ -431,14 +443,25 @@ class Evidence:
             return None
         known = [name for name in cx.classes if name not in cx.generic_classes]
         written = [name for name in known if cx.classes[name].node.lineno > 0]
-        if len(read) > 1 or read & self.methods:
-            found = self.widest([name for name in written if read <= self.members(name)])
+        if len(read) > 1 or read & self.methods - BUILTIN_NAMES:
+            found = self.widest([n for n in written if read <= self.members(n) and self.takes_calls(n, uses)])
             if found is not None:
                 return found
         if len(read) < 2 or read <= BUILTIN_NAMES:
             return None
         public = [name for name in known if name not in written and name in cx.errors.shown]
         return self.widest([name for name in public if read <= self.members(name)])
+
+    def takes_calls(self, name: str, uses: Sequence[ast.expr]) -> bool:
+        read = [p for n in uses if isinstance(p := self.parents.get(n), ast.Attribute)]
+        calls = [(p.attr, c) for p in read if isinstance(c := self.parents.get(p), ast.Call) and c.func is p]
+        return all(self.takes(method_named(self.cx, ClassT(name), attr), call) for attr, call in calls)
+
+    def takes(self, method: Func | None, call: ast.Call) -> bool:
+        if method is None or method.node.args.vararg is not None or starred(call.args):
+            return True
+        a = method.node.args
+        return len(call.args) + bool(method.receiver) <= len(a.posonlyargs) + len(a.args)
 
     def widest(self, holding: list[str]) -> Type | None:
         tops = [name for name in holding if not set(lineage(self.cx, name)[1:]) & set(holding)]
@@ -505,6 +528,8 @@ class Evidence:
         param = self.params.get(e.id)
         if param is not None and key == e.id:
             return self.param_type(param)
+        if e.id == "self" and self.func.name.endswith(".__init__") and self.func.owner is not None:
+            return ClassT(self.func.owner)
         constant = self.cx.module.constants.get(e.id)
         if constant is not None and key not in self.sources:
             return literal_type(self.cx, constant.value)

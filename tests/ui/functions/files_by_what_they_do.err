@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `file` needs a type annotation
+ --> files_by_what_they_do.py:5:24
+  |
+5 |     def __init__(self, file) -> None:
+  |                        ^^^^
+  = help: write the type its body reads it as: `: BinaryIO` (unsafe fix)
+
+error[missing-annotation]: parameter `file` needs a type annotation
+  --> files_by_what_they_do.py:10:24
+   |
+10 |     def __init__(self, file, size: int) -> None:
+   |                        ^^^^
+   = help: write the type its body reads it as: `: BinaryIO` (unsafe fix)
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> files_by_what_they_do.py:23:11
+   |
+23 | def count(f) -> int:
+   |           ^
+   = help: write the type its body reads it as: `: BinaryIO` (unsafe fix)
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> files_by_what_they_do.py:28:11
+   |
+28 | def lines(f) -> int:
+   |           ^
+   = help: write the type its body reads it as: `: TextIO` (unsafe fix)
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> files_by_what_they_do.py:32:11
+   |
+32 | def shown(f) -> int:
+   |           ^
+   = help: write the type its body reads it as: `: BinaryIO` (unsafe fix)
+
+5 errors
