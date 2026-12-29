@@ -1,0 +1,43 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> empty_result_of_a_base_method.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: function `Carrier.extras` needs a return annotation
+ --> empty_result_of_a_base_method.py:5:5
+  |
+5 |     def extras(self, value: float):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[tuple[str, float]]` (safe fix)
+
+error[missing-annotation]: function `Carrier.tags` needs a return annotation
+ --> empty_result_of_a_base_method.py:8:5
+  |
+8 |     def tags(self):
+  |     ^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> dict[str, str]` (safe fix)
+
+error[missing-annotation]: function `Carrier.quote` needs a return annotation
+  --> empty_result_of_a_base_method.py:11:5
+   |
+11 |     def quote(self, value: float):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[tuple[str, float]]` (safe fix)
+
+error[missing-annotation]: function `Parcel.extras` needs a return annotation
+  --> empty_result_of_a_base_method.py:18:5
+   |
+18 |     def extras(self, value: float):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[tuple[str, float]]` (safe fix)
+
+error[missing-annotation]: function `Parcel.tags` needs a return annotation
+  --> empty_result_of_a_base_method.py:24:5
+   |
+24 |     def tags(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> dict[str, str]` (safe fix)
+
+6 errors

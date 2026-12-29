@@ -44,7 +44,7 @@ from typethon.typeck.instance_tests import read_as
 from typethon.typeck.joins import any_beside
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.mixed_displays import as_any
-from typethon.typeck.never_returns import refuse_return, result_without_value, returning
+from typethon.typeck.never_returns import refuse_return, result_of_overrides, result_without_value, returning
 from typethon.typeck.open_steps import tell_choices
 from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends, variable_place
 from typethon.typeck.state import FnCtxt
@@ -297,7 +297,8 @@ def close_return(cx: FnCtxt, func: Func) -> None:
         return
     empty = cx.empty_returns.pop(func.name, None)
     if empty is not None:
-        t = cx.enter.expr(cx, empty, None, Mode.OWN)
+        told = result_of_overrides(cx, func)
+        t = told if type(told) in (ListT, DictT) else cx.enter.expr(cx, empty, None, Mode.OWN)
         returns_as(cx, func, t if cx.bare_returns.pop(func.name, None) is None else OptT(t))
     for value in values_returned(func.node):
         cx.types[value] = NONE
