@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `args` of `CalledProcessError` is not one text in CPython, and typethon keeps only the message
+ --> args_of_a_library_error.py:8:15
+  |
+8 |         print(e.args)
+  |               ^^^^^^
+  = help: read `str(e)`, the whole message, or a field of the class
+
+1 error

@@ -54,6 +54,11 @@ class CalledProcessError(SubprocessError):
         self.output: str = output
         self.stdout: str = output
         self.stderr: str = stderr
+        self.ttw__shown: str = ttw__shown
+
+    def __repr__(self) -> str:
+        shown = repr_command(self.cmd, self.ttw__shown, self.ttw__shown != "")
+        return f"CalledProcessError({self.returncode}, {shown})"
 
 
 class TimeoutExpired(SubprocessError):
@@ -66,6 +71,11 @@ class TimeoutExpired(SubprocessError):
         self.output: str = output
         self.stdout: str = output
         self.stderr: str = stderr
+        self.ttw__shown: str = ttw__shown
+
+    def __repr__(self) -> str:
+        shown = repr_command(self.cmd, self.ttw__shown, self.ttw__shown != "")
+        return f"TimeoutExpired({shown}, {self.timeout})"
 
 
 class CompletedProcess(Generic[T]):

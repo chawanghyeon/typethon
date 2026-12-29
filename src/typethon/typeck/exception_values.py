@@ -34,14 +34,15 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
-from typethon.typeck.lineage import method_named
+from typethon.typeck.lineage import method_named, of_library_class
 from typethon.typeck.method_calls import receive
 from typethon.typeck.narrowing import RAISED, narrowed_type, path_key
 from typethon.typeck.places import ATTRIBUTES, OWNERS
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable, names_exception
 
-WHOLE = ", or a field of the class; `print`, `str` and an f-string show the whole tuple"
+FIELD = ", or a field of the class"
+WHOLE = f"{FIELD}; `print`, `str` and an f-string show the whole tuple"
 KEY_TYPES = (INT, BOOL, STR)
 
 
@@ -131,7 +132,8 @@ def reject_args(cx: FnCtxt, e: ast.Attribute, base: Type) -> None:
         caught = (base.name,)
     if known or (caught and all(many_arguments(cx, name) for name in caught)):
         text = source_text(e.value)
-        whole = f"read `str({text})`, the whole message{WHOLE if known else ''}"
+        apart = FIELD if of_library_class(cx, caught[0]) else WHOLE
+        whole = f"read `str({text})`, the whole message{apart if known else ''}"
         grouped = BASE_GROUP in ancestors(caught[0], cx.exceptions)
         raise error_at(
             e,
