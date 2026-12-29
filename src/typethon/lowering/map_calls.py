@@ -9,7 +9,7 @@ from typethon.lowering.unpacking import Reads, mapped_call
 from typethon.middle.program import SET_METHODS
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.comprehensions import each_of
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, rows_listed, store_name
 from typethon.syntax.scopes import Comprehension, bound_names
@@ -40,6 +40,9 @@ class MapRewriter(Transformer):
         if len(call.args) != 2 or call.keywords:
             raise error_at(call, Code.INVALID_ARGUMENTS, f"`{name}` takes a function and one iterable")
         function, source = call.args
+        if is_none(function) and not self.is_map(call):
+            param = self.fresh()
+            return param, loaded(param, function), source
         if not isinstance(function, ast.Lambda | ast.Name | ast.Attribute):
             raise error_at(
                 function, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a lambda, the name of a function or a method"
@@ -68,7 +71,7 @@ class MapRewriter(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Attribute) and node.func.attr in READING_METHODS:
             node.args = [self.generated(a) for a in node.args]
-        elif node.args and (named(node.func, READS_ITEMS) or is_fromkeys(node)):
+        elif node.args and (named(node.func, (*READS_ITEMS, "next")) or is_fromkeys(node)):
             node.args[0] = self.generated(node.args[0])
         self.generic_visit(node)
         if mapped_call(node, self.shadowed) is not None:
