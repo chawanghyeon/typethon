@@ -4,7 +4,7 @@ from itertools import pairwise
 
 from typethon.diagnostics.errors import Diagnostics, Fix, help_only
 from typethon.libraries.auth.hashing import DIGEST
-from typethon.libraries.fastapi.answers import EMITTERS
+from typethon.libraries.fastapi.answers import EMITTERS, check_answers
 from typethon.libraries.fastapi.calls import check_of, encode, plain
 from typethon.libraries.fastapi.collect import collect_web
 from typethon.libraries.fastapi.dataclasses import routed_dataclasses
@@ -113,6 +113,7 @@ def finish(prog: Program, expansion: Expansion) -> None:
         prog.hooks += read_properties(prog)
         crossing(prog).drops_defaults |= any(s.flags.exclude_defaults for s in server.specs)
         check_schema_names(prog, expansion.errors)
+        check_answers(prog, server, expansion.errors)
 
 
 LIBRARY = Library(

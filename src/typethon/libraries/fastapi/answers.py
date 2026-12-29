@@ -1,3 +1,4 @@
+import ast
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import partial
@@ -5,7 +6,8 @@ from functools import partial
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import beyond_limit
 from typethon.codegen.values import passed, zero
-from typethon.diagnostics.errors import UsageError
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.calls import RESPONSE
 from typethon.libraries.fastapi.readers import (
     file_reader,
@@ -37,7 +39,7 @@ from typethon.libraries.json.trees import TREE, writing
 from typethon.libraries.pydantic.attributes import AttributeTrees
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.limits import C_INT
-from typethon.middle.program import Program
+from typethon.middle.program import DerivedFn, Program
 from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, members_of, present, show
 
 STARTED = "static int64_t tt_web_serve(tt_str *given, int64_t port, bool info, bool access, int line)"
@@ -102,8 +104,7 @@ def subset_name(name: str) -> str:
 
 
 def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, ClassT, frozenset[str]]:
-    if not isinstance(t, ClassT) or t.name not in crossing(prog).models:
-        raise UsageError(f"`response_model_include` and `response_model_exclude` pick fields of a model, not {show(t)}")
+    assert isinstance(t, ClassT)
     model = crossing(prog).models[t.name]
     names = {*(f.name for f in model.fields), *(c.name for c in model.computed)}
     kept = names if flags.include is None else names & set(flags.include)
@@ -208,19 +209,45 @@ def parts(prog: Program, t: Type, seen: set[str]) -> Iterator[Type]:
             yield from parts(prog, part, seen)
 
 
-def check_style(prog: Program, style: int, t: Type) -> None:
-    if not style:
-        return
-    found = list(parts(prog, t, set()))
+def refused_fields(prog: Program, flags: ModelFlags, t: Type) -> tuple[str, str] | None:
+    if fields_of(flags) is None or (isinstance(t, ClassT) and t.name in crossing(prog).models):
+        return None
+    return (
+        f"`response_model_include` and `response_model_exclude` pick fields of one model, and this answer is {show(t)}",
+        "write a model with the fields to send, and name it in `response_model`",
+    )
+
+
+def refused_style(prog: Program, style: int, t: Type) -> tuple[str, str] | None:
+    found = list(parts(prog, t, set())) if style else []
     if style & UJSON and any(p in (FLOAT, JSONV) for p in found):
-        raise UsageError(
+        return (
             "`UJSONResponse` writes a float with the rules of the `ujson` package, which typethon does not repeat, "
-            "so an answer that holds a float or `Any` is refused: use `JSONResponse`"
+            "so an answer that holds a float or `Any` is refused",
+            "use `JSONResponse`",
         )
     if style & ORJSON and not style & NON_STR and any(isinstance(p, DictT) and p.key != STR for p in found):
-        raise UsageError(
-            "`orjson.dumps` raises for a dict key that is not a `str` unless `option` has `orjson.OPT_NON_STR_KEYS`"
+        return (
+            "`orjson.dumps` raises for a dict key that is not a `str` unless `option` has `orjson.OPT_NON_STR_KEYS`",
+            "make the keys `str`, or add `orjson.OPT_NON_STR_KEYS`",
         )
+    return None
+
+
+def check_answers(prog: Program, server: WebServer, errors: Diagnostics) -> None:
+    for e, callee in [*prog.calls.items()]:
+        if isinstance(callee, DerivedFn) and callee.name == "web_respond":
+            with errors.within():
+                check_answer(prog, server.specs[callee.given[0]], e.args[1], callee.types)
+
+
+def check_answer(prog: Program, spec: RouteSpec, value: ast.expr, model: tuple[Type, ...]) -> None:
+    t = prog.types[value]
+    if t in (RESPONSE, NONE):
+        return
+    refused = refused_style(prog, spec.style, t) or refused_fields(prog, spec.flags, model[0] if model else t)
+    if refused is not None:
+        raise error_at(value, Code.UNSUPPORTED_SYNTAX, refused[0], help_only(refused[1]))
 
 
 def reshaping(call: DerivedCall, t: Type) -> Type | None:
@@ -258,7 +285,6 @@ def respond(call: DerivedCall) -> CText:
         return written_as(name, call, sent_response(name, SENT))
     if t == NONE:
         return empty(call)
-    check_style(call.prog, spec.style, t)
     picked = () if fields_of(spec.flags) is None else (subset(call.prog, name, spec.flags, model or t),)
     answer = answer_of(name, call, t, model)
     return answered(answer, call, answer_function(answer, spec), picked)

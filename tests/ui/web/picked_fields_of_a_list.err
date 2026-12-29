@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `response_model_include` and `response_model_exclude` pick fields of one model, and this answer is list[Item]
+  --> picked_fields_of_a_list.py:15:12
+   |
+15 |     return [Item(id=1, title="a"), Item(id=2, title="b", note="c")]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a model with the fields to send, and name it in `response_model`
+
+1 error
