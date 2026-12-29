@@ -310,6 +310,8 @@ def known_already(callers: Callers, func: Func, p: Param, arg: ast.arg) -> Type 
     cx, evidence = callers.cx, callers.of(func)
     passed, given = passed_to(cx, func, arg), callers.passed(func, p)
     held, tested = joined_types(cx, passed), tested_kinds(callers, func, p)
+    if p.kind is ParamKind.KWARGS and None in given and JSON_VALUE in cx.classes and all(map(json_native, held)):
+        return JSONV
     if held and (tested is None or not {None, JSONV}.intersection(given)):
         whole = widened(callers, func, p, held[0]) if len(held) == 1 else None
         return told_apart(cx, func, p.name, whole, [*passed, *given])

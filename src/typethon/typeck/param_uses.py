@@ -141,7 +141,15 @@ def handed(cx: FnCtxt, func: Func, e: ast.Call, local: set[str], *, guess: bool 
         return named_text or handed_to_library(cx, e, before_star(e), local)
     if callee.patterns or callee.template is not None:
         return []
-    return [(a, (guessed(cx, callee, p) if guess else None) or p.type) for a, p in paired(callee, e, before_star(e))]
+    found = [(a, (guessed(cx, callee, p) if guess else None) or p.type) for a, p in paired(callee, e, before_star(e))]
+    return [*found, *gathered(cx, callee, e)] if guess else found
+
+
+def gathered(cx: FnCtxt, callee: Func, e: ast.Call) -> Handed:
+    names = {p.name for p in callee.params if p.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD)}
+    kinds = [guessed(cx, callee, p) or each_value(p.kind, p.type) for p in callee.params if p.kind is ParamKind.KWARGS]
+    rest = [kw.value for kw in e.keywords if kw.arg is not None and kw.arg not in names]
+    return [(value, t) for t in kinds if t is not None for value in rest]
 
 
 def each_value(kind: ParamKind, t: Type) -> Type | None:

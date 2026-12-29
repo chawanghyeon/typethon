@@ -1,0 +1,99 @@
+error[missing-annotation]: parameter `method` needs a type annotation
+ --> keywords_of_unknown_kinds.py:5:23
+  |
+5 |     def request(self, method, url, headers=None, timeout=None, **kwargs):
+  |                       ^^^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `url` needs a type annotation
+ --> keywords_of_unknown_kinds.py:5:31
+  |
+5 |     def request(self, method, url, headers=None, timeout=None, **kwargs):
+  |                               ^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `headers` needs a type annotation
+ --> keywords_of_unknown_kinds.py:5:36
+  |
+5 |     def request(self, method, url, headers=None, timeout=None, **kwargs):
+  |                                    ^^^^^^^
+  = help: write its type after the name, as `headers: TYPE | None`; the body uses it in `headers or {}`
+
+error[missing-annotation]: parameter `timeout` needs a type annotation
+ --> keywords_of_unknown_kinds.py:5:50
+  |
+5 |     def request(self, method, url, headers=None, timeout=None, **kwargs):
+  |                                                  ^^^^^^^
+  = help: write the type its body reads it as: `: int | None` (unsafe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+ --> keywords_of_unknown_kinds.py:5:66
+  |
+5 |     def request(self, method, url, headers=None, timeout=None, **kwargs):
+  |                                                                  ^^^^^^
+  = help: write the type its body reads it as: `: Any` (unsafe fix)
+
+error[missing-annotation]: function `Api.__init__` needs a return annotation
+  --> keywords_of_unknown_kinds.py:10:5
+   |
+10 |     def __init__(self, base_url: str):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.base_url` needs a type annotation
+  --> keywords_of_unknown_kinds.py:11:9
+   |
+11 |         self.base_url = base_url
+   |         ^^^^^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.session` needs a type annotation
+  --> keywords_of_unknown_kinds.py:12:9
+   |
+12 |         self.session = Session()
+   |         ^^^^^^^^^^^^
+   = help: write the type it holds: `: Session` (safe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> keywords_of_unknown_kinds.py:14:46
+   |
+14 |     def call(self, method: str, path: str, **kwargs) -> Any:
+   |                                              ^^^^^^
+   = help: write the type its body reads it as: `: Any` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> keywords_of_unknown_kinds.py:17:19
+   |
+17 |     def get(self, path, params=None):
+   |                   ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `params` needs a type annotation
+  --> keywords_of_unknown_kinds.py:17:25
+   |
+17 |     def get(self, path, params=None):
+   |                         ^^^^^^
+   = help: write the type its body reads it as: `: Any | None` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> keywords_of_unknown_kinds.py:20:20
+   |
+20 |     def post(self, path, payload):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `payload` needs a type annotation
+  --> keywords_of_unknown_kinds.py:20:26
+   |
+20 |     def post(self, path, payload):
+   |                          ^^^^^^^
+   = help: write the type its calls pass: `: dict[str, Any]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> keywords_of_unknown_kinds.py:24:1
+   |
+24 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+14 errors
