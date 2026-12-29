@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Edit, Span, source_lines
 from typethon.diagnostics.private_names import PRIVATE, written_tree
-from typethon.syntax.annotation_parts import last_name, name_of, present_members
+from typethon.syntax.annotation_parts import last_name, name_of, present_members, unquoted
 from typethon.syntax.calls import called_name, calls_within
 from typethon.syntax.declarations import classes_by_name, decorated_by
 from typethon.syntax.expressions import dotted_name, is_none, leaves, named
@@ -193,7 +193,18 @@ class Callers:
         if isinstance(call.func, ast.Name):
             return True
         base = call.func.value if isinstance(call.func, ast.Attribute) else None
-        return called_name(base or call) == owner or named(base, self.holds(tree, owner))
+        known = called_name(base or call) == owner or named(base, self.holds(tree, owner))
+        return known or (base is not None and self.typed_as(tree, call, base, owner))
+
+    def typed_as(self, tree: ast.Module, call: ast.Call, base: ast.expr, owner: str) -> bool:
+        path = dotted_name(base)
+        kind = ast.ClassDef if isinstance(base, ast.Attribute) else Method
+        around = [n for n in walk(tree) if isinstance(n, kind) and call in set(walk(n))]
+        nodes = list(walk(around[-1])) if around and path else []
+        noted = [n.annotation for n in nodes if isinstance(n, ast.arg) and n.arg == path]
+        noted += [n.annotation for n in nodes if isinstance(n, ast.AnnAssign) and dotted_name(n.target) == path]
+        members = [present_members(unquoted(note)) if note is not None else [] for note in noted]
+        return bool(members) and all(held and all(name_of(m) == owner for m in held) for held in members)
 
     def calls(self, function: Method, called: str) -> Iterator[tuple[ast.Module, ast.Call]]:
         for tree in self.trees:

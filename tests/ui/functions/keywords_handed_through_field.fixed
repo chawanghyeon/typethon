@@ -1,0 +1,24 @@
+from typethon import own
+import httpx
+from typing import Any
+
+
+class Client:
+    def __init__(self) -> None:
+        self.http: httpx.Client = httpx.Client()
+
+    def send(self, method: str, path: str, *, params: Any | None = None, json: Any | None = None) -> int:
+        return self.http.request(method, path, params=params, json=json).status_code
+
+
+class Report:
+    def __init__(self, client: own[Client]) -> None:
+        self.client: Client = client
+
+    def post(self) -> int:
+        return self.client.send("POST", "/reports", json={"a": 1})
+
+
+def fetch(client: "Client | None") -> int:
+    assert client is not None
+    return client.send("GET", "/reports", params={"q": "x"})

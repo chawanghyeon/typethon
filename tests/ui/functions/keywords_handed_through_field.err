@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `kwargs` holds `Any` values, and `auth` of `request` takes httpx.DigestAuth | None, which no `Any` becomes
+  --> keywords_handed_through_field.py:10:50
+   |
+10 |         return self.http.request(method, path, **kwargs).status_code
+   |                                                  ^^^^^^
+   = help: name the keywords its calls pass: `params`, `json` (unsafe fix)
+
+error[readonly-parameter]: this keeps `client`, which the caller only lends
+  --> keywords_handed_through_field.py:15:31
+   |
+15 |         self.client: Client = client
+   |                               ^^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+2 errors
