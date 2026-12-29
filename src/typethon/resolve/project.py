@@ -194,7 +194,7 @@ class Loader:
         self.joining = len(origin.listed) > 1
         self.left = set[str]()
         files = Files(self.locate, self.finds, self.label_of)
-        self.loads = Loads(files, reading.libraries, self.run_above, self.joining)
+        self.loads = Loads(files, reading.libraries, self.run_above, self.joining, self.executable)
         self.calling = False
 
     def listing(self, folder: Path) -> set[str]:

@@ -15,6 +15,7 @@ from typethon.middle.bundle import folders_above
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import Place, decide, is_type_checking, refuses_to_load
 from typethon.resolve.package_reads import Location, key_of, package_of
+from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.quiet_files import Import, QuietFile, Reach
 from typethon.syntax.astutil import keep_written, mark_looped
 from typethon.syntax.declarations import functions_by_name
@@ -145,6 +146,7 @@ class Loads:
     libraries: Libraries
     run_above: Callable[[str], set[str]]
     joining: bool
+    executable: bool
     started: dict[str, int] = field(default_factory=dict)
     before: dict[str, set[str]] = field(default_factory=dict)
     calm: dict[tuple[str, str], bool] = field(default_factory=dict)
@@ -231,6 +233,8 @@ class Loads:
 
         if tree is None:
             return False
+        if self.executable:
+            write_versions(tree, Facts(self.libraries.versioned, package), Diagnostics())
 
         def is_value(i: Imported, called: bool) -> bool:
             return not called and not self.is_function(package, i)

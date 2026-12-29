@@ -9,7 +9,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import dotted_name, is_none, string_literal
 from typethon.syntax.import_forms import imported_path
-from typethon.syntax.imports import Imported, drop_imports, imports_in
+from typethon.syntax.imports import Imported, drop_imports, imported_by, imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import called, declaring
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
@@ -183,14 +183,15 @@ def import_first(s: ast.stmt, module: str) -> list[ast.stmt]:
 
 
 def brings(s: ast.stmt, module: str) -> bool:
-    return isinstance(s, ast.ImportFrom) and s.module == module
+    found = imported_by(s)
+    return bool(found) and all(module in (i.module, i.qualified) for i in found)
 
 
 def write_versions(tree: ast.Module, facts: Facts, errors: Diagnostics) -> None:
+    tree.body = [part for s in tree.body for part in import_first(s, facts.module)]
     versions = Versions(tree, facts)
     if not versions.local:
         return
-    tree.body = [part for s in tree.body for part in import_first(s, facts.module)]
     tree.body = [made for s in tree.body for made in versions.each(s)]
     if not facts.compiled:
         read_while_loading(tree, versions)
