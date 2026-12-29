@@ -19,7 +19,7 @@ from typethon.syntax.rebinding import (
     statement_at,
     taken_names,
 )
-from typethon.syntax.unconditional import always_read, changed_first, held_before
+from typethon.syntax.unconditional import always_read, changed_first, held_before, runs_first
 from typethon.syntax.walk import walk
 
 Placed = tuple[int, int, str]
@@ -119,7 +119,8 @@ def as_written(tree: ast.Module, e: ast.expr) -> ast.expr:
 def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str, list[Placed]] | None:
     tree = written_tree(source)
     e = as_written(tree, e)
-    path = function_path(tree, start(e)) if is_moved_freely(e) and stands_at(source, e, e) else []
+    movable = is_moved_freely(e) or (isinstance(e, ast.Call) and runs_first(source, e))
+    path = function_path(tree, start(e)) if movable and stands_at(source, e, e) else []
     if not path:
         return None
     function = path[0].parent

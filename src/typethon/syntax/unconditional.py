@@ -81,6 +81,14 @@ def changed_first(tree: ast.Module, e: ast.expr) -> bool:
     return Effects(tree, inner[0].parent if inner else tree).may_change(steps_before(path[-1].stmt, e), e)
 
 
+def runs_first(source: str, e: ast.expr) -> bool:
+    node: ast.AST | None = statement_at(source, start(e))
+    place = (start(e), end(e))
+    while node is not None and not (isinstance(node, ast.expr) and (start(node), end(node)) == place):
+        node = next((part for part in always_read(node) if not isinstance(part, ast.Constant)), None)
+    return node is not None
+
+
 def indent_of(source: str, held: ast.stmt) -> str:
     return source_lines(source)[held.lineno - 1].encode()[: held.col_offset].decode()
 

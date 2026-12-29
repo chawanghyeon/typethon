@@ -1,0 +1,36 @@
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got Any
+ --> any_items_ranked_and_joined.py:9:22
+  |
+9 |         found.update(row["names"])
+  |                      ^^^^^^^^^^^^
+  = help: read it as a typed variable, `names_values: list[str]`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got Any
+  --> any_items_ranked_and_joined.py:11:21
+   |
+11 |         seen.update(tags)
+   |                     ^^^^
+   = help: read it as a typed variable, `tags: list[str]`, which checks the value (unsafe fix)
+
+error[unsupported-operator]: unsupported operand type Any
+  --> any_items_ranked_and_joined.py:17:58
+   |
+17 |     for name, n in sorted(counts.items(), key=lambda kv: -kv[1])[:5]:
+   |                                                          ^^^^^^
+   = help: read it as `float(kv[1])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+error[unsupported-operator]: unsupported operand type Any
+  --> any_items_ranked_and_joined.py:19:41
+   |
+19 |     print(sorted(counts, key=lambda k: (-counts[k], k)))
+   |                                         ^^^^^^^^^^
+   = help: read it as `float(counts[k])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+error[unsupported-operator]: unsupported operand type Any
+  --> any_items_ranked_and_joined.py:20:11
+   |
+20 |     print(-counts["a"])
+   |           ^^^^^^^^^^^^
+   = help: put it in a typed variable first, as `a: int = counts['a']`, which checks the value
+
+5 errors

@@ -27,6 +27,7 @@ from typethon.middle.types import (
     Type,
     VarTupleT,
     class_name,
+    item_type,
     present,
     set_type,
     show,
@@ -56,6 +57,7 @@ from typethon.typeck.methods import (
     dict_method,
     first_owned,
     list_method,
+    set_items,
     set_method,
 )
 from typethon.typeck.missing_members import field_lost, missing_method, near_member
@@ -76,7 +78,7 @@ from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method
 from typethon.typeck.translations import str_static, translated
 from typethon.typeck.typed_dict_calls import typed_method
-from typethon.typeck.typed_reads import converted_here, require_key, typed_or_converted
+from typethon.typeck.typed_reads import converted_here, require_key, set_first, typed_or_converted
 from typethon.typeck.union_members import by_member
 from typethon.typeck.variants import variant
 
@@ -169,6 +171,15 @@ def fill_update(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
     return bound_call(cx, e, f)
 
 
+def fill_joined(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    t = set_items(cx, e.args[0], None)
+    item = JSONV if t == JSONV else item_type(t)
+    if item is None:
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`update` takes the items to add, got {show(t)}")
+    fill(cx, name, set_type(item, e.args[0], set_first(cx, e.args[0], item)))
+    return bound_call(cx, e, f)
+
+
 def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     partial = partial_kind(cx, f.value, ast.List)
     if partial is not None and f.attr == "append":
@@ -179,12 +190,14 @@ def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     if filling is not None and f.attr == "update" and len(e.args) == 1 and not e.keywords:
         return fill_update(cx, e, f, filling)
     started = partial_kind(cx, f.value, ast.Call)
+    if started is not None and f.attr == "update" and e.args and not e.keywords:
+        return fill_joined(cx, e, f, started)
     if started is None or f.attr != "add":
         return None
     no_keywords(e)
     cx.calls[e] = Intrinsic.SET_ADD
     (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`add`")
-    require_key(cx, e.args[0], item, "a set item")
+    require_key(cx, e.args[0], item, place=e)
     fill(cx, started, set_type(item, e.args[0]))
     cx.enter.expr(cx, f.value, None, Mode.INOUT)
     return NONE

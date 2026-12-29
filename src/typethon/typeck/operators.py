@@ -64,7 +64,6 @@ from typethon.typeck.enum_calls import held_value
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.given_nones import one_answer
 from typethon.typeck.instance_tests import length_test, type_test
-from typethon.typeck.item_evidence import item_type_shown
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, taking
@@ -78,7 +77,12 @@ from typethon.typeck.shown import has_equality, one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
 from typethon.typeck.typed_dict_calls import asks_key
-from typethon.typeck.typed_reads import changed_first, ordered_first, place_wants, typed_first, typed_or_converted
+from typethon.typeck.typed_reads import (
+    negated_first,
+    operand_first,
+    ordered_first,
+    typed_first,
+)
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -356,7 +360,8 @@ def infer_UnaryOp(cx: FnCtxt, e: ast.UnaryOp, expected: Type | None, use: Mode) 
         return step[0]
     if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
         return plain(t)
-    raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}", held_help(cx, e.operand, t))
+    advice = negated_first(cx, e.operand) if t == JSONV else held_help(cx, e.operand, t)
+    raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}", advice)
 
 
 def infer_Compare(cx: FnCtxt, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
@@ -378,19 +383,6 @@ def value_binop_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node
     if rules is not None and rules.advice:
         return combined_opaque(rules, op, left, right, node)
     return combined_type(cx, op, left, right, node)
-
-
-def operand_first(cx: FnCtxt, op: ast.operator, node: ast.AST, left: Type, right: Type) -> Fix | None:
-    joining = isinstance(op, ast.Add)
-    if isinstance(node, ast.AugAssign):
-        kept = left if left == FLOAT or (left == STR and joining) else None
-        return changed_first(cx, node) if left == JSONV else typed_or_converted(cx, node.value, kept)
-    if not isinstance(node, ast.BinOp):
-        return None
-    known, unknown = (right, node.left) if left == JSONV else (left, node.right)
-    divided = isinstance(op, ast.Div) or known == FLOAT
-    wanted = FLOAT if divided and known in (INT, FLOAT) else STR if known == STR and joining else None
-    return typed_or_converted(cx, unknown, item_type_shown(cx, unknown) or wanted or place_wants(cx, node))
 
 
 def widest(op: ast.operator, left: Type, right: Type, node: ast.AST, message: str) -> Type:

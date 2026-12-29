@@ -556,10 +556,10 @@ def shown_key(t: Type) -> str:
     return f"{show(t)}, where CPython takes 1 and True as one key" if holds_int_or_bool(t) else show(t)
 
 
-def set_type(elem: Type, node: ast.AST) -> SetT:
+def set_type(elem: Type, node: ast.AST, fix: Fix | None = None) -> SetT:
     if not hashable(elem):
         message = f"set items must be {KEY_KINDS}, got {shown_key(elem)}"
-        raise error_at(node, Code.INVALID_KEY_TYPE, message, TYPED_FIRST if elem == JSONV else None)
+        raise error_at(node, Code.INVALID_KEY_TYPE, message, fix or (TYPED_FIRST if elem == JSONV else None))
     return SetT(elem)
 
 

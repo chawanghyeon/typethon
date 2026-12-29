@@ -272,7 +272,7 @@ def gathered(cx: FnCtxt, e: ast.expr, made: tuple[str, ast.stmt, Gather], elem: 
     t = cx.collected.pop(name)
     assert t is not None
     if mode is Gather.SET and isinstance(e, ast.SetComp):
-        require_key(cx, e.elt, t, "a set item", SetT)
+        require_key(cx, e.elt, t, SetT, e)
     result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
     kind = Kind.GATHER if name in cx.lent_gathers else Kind.LOCAL
     cx.define_local(name, accumulator(mode, result), source_text(e), kind)

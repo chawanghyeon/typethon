@@ -1,0 +1,29 @@
+error[invalid-key-type]: a set item needs a known type, got Any
+  --> any_values_in_set.py:11:16
+   |
+11 |     print(len({e["h"] for e in entries}))
+   |                ^^^^^^
+   = help: read the items as a typed list, `h_texts: list[str]`, which checks each one (unsafe fix)
+
+error[unresolved-attribute]: `strip` needs a str, got Any
+  --> any_values_in_set.py:12:16
+   |
+12 |     print(len({e["h"].strip() for e in entries}))
+   |                ^^^^^^^^^^^^
+   = help: read it as `str(e['h'])`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
+
+error[invalid-key-type]: set items must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got Any
+  --> any_values_in_set.py:14:15
+   |
+14 |     print(len(set(recent)) == len(recent))
+   |               ^^^^^^^^^^^
+   = help: read it as a typed variable, `recent: list[str]`, which checks the value (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types Any and list[str]
+  --> any_values_in_set.py:16:11
+   |
+16 |     print(first["x"] + ["q"])
+   |           ^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `x: list[Any]`, which checks the value (unsafe fix)
+
+4 errors

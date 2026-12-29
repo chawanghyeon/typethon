@@ -1,0 +1,22 @@
+import json
+from typing import Any
+
+
+def rows(text: str) -> list[dict[str, Any]]:
+    return json.loads(text)
+
+
+def main() -> None:
+    entries = rows('[{"h": "a", "x": ["p"]}, {"h": "a", "x": []}]')
+    h_texts: list[str] = [e["h"] for e in entries]
+    print(len(set(h_texts)))
+    print(len({str(e["h"]).strip() for e in entries}))
+    recent: list[str] = [e["h"] for e in entries[-5:]]
+    print(len(set(recent)) == len(recent))
+    first = entries[0]
+    x: list[Any] = first["x"]
+    print(x + ["q"])
+
+
+if __name__ == "__main__":
+    main()

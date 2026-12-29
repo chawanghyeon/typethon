@@ -62,6 +62,7 @@ from typethon.typeck.reductions import sort_order
 from typethon.typeck.shown import has_equality
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import SPLITS, STR_OPTIONAL, STR_RANGED, STR_SIGNATURES
+from typethon.typeck.typed_reads import set_first
 
 KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize", "splitlines", "to_bytes", "translate")
 LIST_METHODS = {"append", "pop", "insert", "reverse", "sort", "clear", "extend", "index", "count", "remove"}
@@ -372,7 +373,7 @@ def collected_set(cx: FnCtxt, e: ast.Call, kind: type[SetT], name: str) -> Type:
         return kind(looped.elem)
     if isinstance(t, FrozenSetT) and kind is FrozenSetT:
         cx.calls[e] = Intrinsic.COPY
-    return kind(set_type(elem, e).elem)
+    return kind(set_type(elem, e, set_first(cx, e.args[0], elem)).elem)
 
 
 def first_owned(cx: FnCtxt, e: ast.Call) -> Type:
