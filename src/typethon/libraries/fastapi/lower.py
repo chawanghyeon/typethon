@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.classify import embeds_body, flat_body
-from typethon.libraries.fastapi.generators import streamed_route, take_lead
+from typethon.libraries.fastapi.generators import GEN, streamed_route, take_lead
 from typethon.libraries.fastapi.gzip import GZIP_PRELUDE
 from typethon.libraries.fastapi.handlers import HANDLER, Handling, handler_of, socket_handler_of
 from typethon.libraries.fastapi.inline import Expansion, bound_names, expanded, typed, yielded_name
@@ -971,7 +971,7 @@ def lower_program(program: WebProgram, errors: Diagnostics) -> list[ast.stmt]:
         noted_middleware(program)
     generated: list[ast.stmt] = []
     for i, spec in enumerate(program.specs, 1):
-        errors.shown.update(dict.fromkeys((f"{HANDLER}{i}", f"$route{i}"), spec.route.func))
+        errors.shown.update(dict.fromkeys((f"{HANDLER}{i}", f"$route{i}", f"{GEN}{i}"), spec.route.func))
         with errors.within():
             generated += RouteWriter(program, spec, i).function()
     with errors.within():

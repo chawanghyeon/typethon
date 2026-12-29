@@ -1,0 +1,10 @@
+error[borrow-conflict]: `NAMES` is borrowed across this `yield`, where the caller can change it
+  --> stream_reads_changed_value.py:18:9
+   |
+17 |     for name in NAMES:
+   |                 ----- `names` reads `NAMES` here
+18 |         yield name + "\n"
+   |         ^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `NAMES` into a local first
+
+1 error
