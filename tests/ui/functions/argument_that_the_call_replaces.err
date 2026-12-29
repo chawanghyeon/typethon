@@ -1,0 +1,29 @@
+error[missing-annotation]: function `Reference.__init__` needs a return annotation
+ --> argument_that_the_call_replaces.py:5:5
+  |
+5 |     def __init__(self, data):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `data` needs a type annotation
+ --> argument_that_the_call_replaces.py:5:24
+  |
+5 |     def __init__(self, data):
+  |                        ^^^^
+  = help: write the type its calls pass: `: bytes` (safe fix)
+
+error[invalid-class-definition]: `first` has a value in the class body, which every object shares, and a method sets it on one
+  --> argument_that_the_call_replaces.py:12:5
+   |
+12 |     first = None
+   |     ^^^^^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+error[invalid-arguments]: `struct.unpack` takes a format written out as a text
+  --> argument_that_the_call_replaces.py:16:44
+   |
+16 |         self.kind, self.first, self.last = struct.unpack(self.LAYOUT, data)
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the format as a string literal
+
+4 errors

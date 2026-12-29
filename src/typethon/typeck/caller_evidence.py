@@ -4,11 +4,12 @@ from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.contracts import nameable
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import NONE, FnT, Type, present
+from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import before_star, method_call
 from typethon.syntax.expressions import display_items, is_none, leaves, named
 from typethon.syntax.names import free_name
 from typethon.syntax.scopes import names_module
-from typethon.syntax.statements import assigned_value
+from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.typeck.lineage import method_named
 from typethon.typeck.param_evidence import BUILTIN_NAMES, Evidence, Source
 from typethon.typeck.param_uses import callee_of, each_value, paired
@@ -79,6 +80,12 @@ def functions_held(evidence: Evidence, called: ast.expr, funcs: dict[str, Func])
     return [funcs[name] for name in names if name is not None and name in funcs]
 
 
+def replaces(evidence: Evidence, call: ast.Call, a: ast.expr) -> bool:
+    around = evidence.parents.get(call)
+    target = assigned_target(around) if isinstance(around, ast.Assign) else None
+    return target is not None and tree_text(target) == tree_text(a)
+
+
 class Callers:
     def __init__(self, cx: FnCtxt, loose: dict[str, Func] | None = None) -> None:
         self.cx = cx
@@ -130,7 +137,10 @@ class Callers:
             own = p.name if span_of(evidence.func.node) == span_of(func.node) else ""
             pairs = [(a, spread) for a, to, spread in spread_over(callee, call) if to.name == p.name]
             given = [(a, spread) for a, spread in pairs if not named(a, (own,))]
-            found += [self.argument(evidence, a, p.kind if spread else None) for a, spread in given]
+            found += [
+                None if replaces(evidence, call, a) else self.argument(evidence, a, p.kind if spread else None)
+                for a, spread in given
+            ]
         return found
 
     def argument(self, evidence: Evidence, a: ast.expr, spread: ParamKind | None) -> Type | None:

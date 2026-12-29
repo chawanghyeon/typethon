@@ -1,0 +1,28 @@
+import struct
+
+
+class Reference:
+    start: int
+    size: int
+    def __init__(self, data: bytes) -> None:
+        self.start, self.size = struct.unpack("<BB", data)
+
+
+class Header:
+    LAYOUT = "<B2s2s"
+
+
+    def __init__(self, data: bytes) -> None:
+        self.first = None
+        self.last = None
+        self.kind, self.first, self.last = struct.unpack(self.LAYOUT, data)
+        self.first = Reference(self.first)
+        self.last = Reference(self.last)
+
+
+def main() -> None:
+    print(Reference(b"ab").size, Header(b"abcde").first.size)
+
+
+if __name__ == "__main__":
+    main()
