@@ -108,7 +108,7 @@ from typethon.typeck.open_objects import package_parameter
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
 from typethon.typeck.param_evidence import literal_type, only, plain, type_from_operations
-from typethon.typeck.param_uses import note_passed, param_place, type_from_uses, written_by_hand
+from typethon.typeck.param_uses import each_value, note_passed, param_place, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none, values_returned
 
@@ -570,7 +570,8 @@ def overriding_types(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
     found: list[Type] = []
     for other in overrides(cx, func):
         p, there = other.params[at], own_parameters(other.node.args)[at]
-        found += cx.passed_types.get(span_of(there), []) if pending(p) else [p.type]
+        written = each_value(p.kind, p.type)
+        found += cx.passed_types.get(span_of(there), []) if pending(p) or written is None else [written]
     return found
 
 

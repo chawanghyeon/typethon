@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> override_of_packed_arguments.py:10:21
+   |
+10 |     def write(self, text, *args):
+   |                     ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> override_of_packed_arguments.py:10:28
+   |
+10 |     def write(self, text, *args):
+   |                            ^^^^
+   = help: write the type of each value its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `Handler.log_message` needs a return annotation
+  --> override_of_packed_arguments.py:15:5
+   |
+15 |     def log_message(self, fmt, *args):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `fmt` needs a type annotation
+  --> override_of_packed_arguments.py:15:27
+   |
+15 |     def log_message(self, fmt, *args):
+   |                           ^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> override_of_packed_arguments.py:15:33
+   |
+15 |     def log_message(self, fmt, *args):
+   |                                 ^^^^
+   = help: write the type of each value its calls pass: `: Any` (safe fix)
+
+5 errors
