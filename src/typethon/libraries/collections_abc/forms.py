@@ -29,7 +29,7 @@ from typethon.syntax.contracts import INOUT, lends_result, mode_of, take_result_
 from typethon.syntax.declarations import classes_by_name
 from typethon.syntax.expressions import named
 from typethon.syntax.imports import drop_imports, imports_in
-from typethon.syntax.new_nodes import loaded, part_of
+from typethon.syntax.new_nodes import loaded, part_of, whole
 from typethon.syntax.scopes import hide_locals
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import check_items, copied, walk
@@ -170,8 +170,7 @@ class Completion:
         marks: list[ast.expr] = [] if "ABC" in listed else [loaded("ABC", at)]
         if free:
             params: list[ast.expr] = [loaded(name, at) for name in dict.fromkeys(free)]
-            held = params[0] if len(params) == 1 else placed(ast.Tuple(params, ast.Load()), at)
-            marks.append(placed(ast.Subscript(loaded("Generic", at), held, ast.Load()), at))
+            marks.append(placed(ast.Subscript(loaded("Generic", at), whole(params, at), ast.Load()), at))
         return marks
 
     def chosen(self, name: str, getter: ast.FunctionDef | None) -> Methods:
