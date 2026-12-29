@@ -377,7 +377,7 @@ def unknown_decorator(node: ast.FunctionDef) -> CompileError:
 def validate_plain_function(node: ast.FunctionDef) -> None:
     if node.decorator_list and not (is_context_manager(node) or is_async_context_manager(node)):
         raise unknown_decorator(node)
-    validate_function(node, inferring=not node.decorator_list)
+    validate_function(node)
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

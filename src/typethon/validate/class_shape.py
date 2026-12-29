@@ -827,7 +827,7 @@ def untyped(node: ast.FunctionDef, arg: ast.arg, receiver: bool) -> CompileError
     return missing_param(arg, written or (only_type(node, arg) if receiver else None) or help_only(advice))
 
 
-def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
+def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = True) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
     for i, arg in enumerate(own_parameters(node.args)):

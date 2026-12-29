@@ -1,0 +1,8 @@
+error[missing-annotation]: function `seeded` needs a return annotation like `-> None`: its decorator takes the type from the annotation
+ --> context_manager_without_types.py:6:1
+  |
+6 | def seeded(seed, label="run"):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Iterator[None]` (safe fix)
+
+1 error
