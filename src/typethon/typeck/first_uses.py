@@ -98,6 +98,8 @@ class Defaults(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        if named(node.func, ("len",)) and self.uses.names(node):
+            return placed(ast.Constant(0), node)
         call = method_call(node)
         known = call is not None and call[1].attr == "get" and self.uses.names(call[1].value)
         return node.args[1] if known and len(node.args) == 2 else node
