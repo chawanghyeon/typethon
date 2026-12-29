@@ -69,7 +69,7 @@ error[missing-annotation]: field `self.users` needs a type annotation
    |
 23 |         self.users = {}
    |         ^^^^^^^^^^
-   = help: write its type after the name, as `self.users: TYPE`
+   = help: write the type it holds: `: dict[str, int]` (safe fix)
 
 error[missing-annotation]: field `self.groups` needs a type annotation
   --> empty_field_and_table.py:24:9
@@ -90,7 +90,7 @@ error[missing-annotation]: field `self.seen` needs a type annotation
    |
 26 |         self.seen = set()
    |         ^^^^^^^^^
-   = help: write its type after the name, as `self.seen: TYPE`
+   = help: write the type it holds: `: set[str]` (safe fix)
 
 error[missing-annotation]: field `self.log` needs a type annotation
   --> empty_field_and_table.py:27:9
@@ -104,7 +104,7 @@ error[missing-annotation]: field `self.cache` needs a type annotation
    |
 28 |         self.cache = {}
    |         ^^^^^^^^^^
-   = help: write its type after the name, as `self.cache: TYPE`
+   = help: write the type it holds: `: dict[str, str]` (safe fix)
 
 error[missing-annotation]: field `self.last` needs a type annotation
   --> empty_field_and_table.py:29:9

@@ -1,0 +1,41 @@
+from typethon import inout, borrow
+from typing import Self
+from typethon import own
+import heapq
+
+
+class Job:
+    def __init__(self, name: str, at: int) -> None:
+        self.name: str = name
+        self.at: int = at
+
+
+class Queue:
+    def __init__(self) -> None:
+        self.heap: list[tuple[int, str]] = []
+        self.jobs: dict[str, Job] = {}
+        self.history: list[tuple[int, str, str]] = []
+
+    def push(self: inout[Self], job: own[Job]) -> None:
+        key = job.name
+        self.jobs[key] = job
+        job = self.jobs[key]
+        heapq.heappush(self.heap, (job.at, job.name))
+
+    def run(self: inout[Self]) -> borrow[list[tuple[int, str, str]]]:
+        while self.heap:
+            at, name = heapq.heappop(self.heap)
+            job = self.jobs.pop(name)
+            self.history.append((at, job.name, "done"))
+        return self.history
+
+
+def main() -> None:
+    q = Queue()
+    q.push(Job("b", 5))
+    q.push(Job("a", 2))
+    print(q.run())
+
+
+if __name__ == "__main__":
+    main()

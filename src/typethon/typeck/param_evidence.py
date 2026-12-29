@@ -306,9 +306,15 @@ class Evidence:
 
     def in_Subscript(self, e: ast.Subscript, use: ast.expr) -> Type | None:
         if e.slice is not use:
-            return None
+            return self.stored_table(e)
         t = self.type_of(e.value)
         return t.key if isinstance(t, DictT) else INT if isinstance(t, ListT) or t in (STR, BYTES) else None
+
+    def stored_table(self, e: ast.Subscript) -> Type | None:
+        around = self.parents.get(e)
+        stored = isinstance(around, ast.AugAssign) or (isinstance(around, ast.Assign) and e in around.targets)
+        table = self.table_of([e.slice], [around.value]) if stored else None
+        return table if isinstance(table, DictT) and table.key != INT else None
 
     def in_Call(self, e: ast.Call, use: ast.expr) -> Type | None:
         if e.func is use:
@@ -364,9 +370,9 @@ class Evidence:
             return self.text_type(e.attr, call)
         if e.attr == "decode":
             return BYTES if all(map(is_text, call.args)) else None
-        if e.attr == "append" and len(call.args) == 1:
+        if e.attr in ADDED_TO and len(call.args) == 1:
             item = self.type_of(call.args[0])
-            return None if item is None else ListT(item)
+            return None if item is None else ADDED_TO[e.attr](item)
         around = self.parents.get(call)
         if e.attr == "items" and isinstance(around, ast.For | ast.comprehension) and around.iter is call:
             entry = self.bound_type(around.target)

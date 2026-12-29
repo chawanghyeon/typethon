@@ -1,0 +1,71 @@
+error[missing-annotation]: function `Job.__init__` needs a return annotation
+ --> queue_class_without_types.py:5:5
+  |
+5 |     def __init__(self, name: str, at: int):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> queue_class_without_types.py:6:9
+  |
+6 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.at` needs a type annotation
+ --> queue_class_without_types.py:7:9
+  |
+7 |         self.at = at
+  |         ^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: function `Queue.__init__` needs a return annotation
+  --> queue_class_without_types.py:11:5
+   |
+11 |     def __init__(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.heap` needs a type annotation
+  --> queue_class_without_types.py:12:9
+   |
+12 |         self.heap = []
+   |         ^^^^^^^^^
+   = help: write its type after the name, as `self.heap: TYPE`
+
+error[missing-annotation]: field `self.jobs` needs a type annotation
+  --> queue_class_without_types.py:13:9
+   |
+13 |         self.jobs = {}
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: dict[str, Job]` (safe fix)
+
+error[missing-annotation]: field `self.history` needs a type annotation
+  --> queue_class_without_types.py:14:9
+   |
+14 |         self.history = []
+   |         ^^^^^^^^^^^^
+   = help: write its type after the name, as `self.history: TYPE`
+
+error[missing-annotation]: function `Queue.push` needs a return annotation
+  --> queue_class_without_types.py:16:5
+   |
+16 |     def push(self, job):
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `job` needs a type annotation
+  --> queue_class_without_types.py:16:20
+   |
+16 |     def push(self, job):
+   |                    ^^^
+   = help: write the type its calls pass: `: Job` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> queue_class_without_types.py:28:1
+   |
+28 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+10 errors
