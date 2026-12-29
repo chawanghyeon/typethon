@@ -170,9 +170,13 @@ def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tupl
             a,
             Code.INVALID_ARGUMENT_TYPE,
             f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(wanted)}, got {show(got)}",
-            value_fix(cx, a, got, wanted),
+            value_fix(cx, a, got, wanted) or decoded(a, got, wanted),
         )
     return got
+
+
+def decoded(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    return help_only(f"pass its text: `{operand_text(a)}.decode()`") if (got, wanted) == (BYTES, STR) else None
 
 
 def reject_packed(cx: FnCtxt, a: ast.expr, t: Type, place: tuple[int, str]) -> None:

@@ -1,0 +1,15 @@
+error[invalid-argument-type]: argument 1 of `model_validate_json` must be str, got bytes
+  --> json_given_as_bytes.py:12:34
+   |
+12 |     return P.model_validate_json(body)
+   |                                  ^^^^
+   = help: pass its text: `body.decode()`
+
+error[invalid-argument-type]: argument 1 of `PS.validate_json` must be str, got bytes
+  --> json_given_as_bytes.py:16:28
+   |
+16 |     print(PS.validate_json(b'[{"x": 1}]'))
+   |                            ^^^^^^^^^^^^^
+   = help: pass its text: `b'[{"x": 1}]'.decode()`
+
+2 errors

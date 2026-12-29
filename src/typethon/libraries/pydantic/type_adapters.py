@@ -103,6 +103,7 @@ class Calls(Transformer):
             at: ast.AST = stray[0] if stray else node
             raise error_at(at, Code.INVALID_ARGUMENTS, f"`{method}` takes {takes}")
         adapter.used[method] = None
+        self.errors.shown[adapter.function(method)] = f"{adapter.name}.{method}"
         return recalled(loaded(adapter.function(method), node), node)
 
 
