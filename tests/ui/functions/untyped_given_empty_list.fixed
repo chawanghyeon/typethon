@@ -1,0 +1,23 @@
+import json
+
+
+def percentile(values: list[int], q: float) -> int | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    lo = int((len(ordered) - 1) * q)
+    return ordered[lo]
+
+
+def names(rows: list[str], seen: list[str]) -> list[str]:
+    return [r for r in rows if r not in seen]
+
+
+def main() -> None:
+    print(percentile([], 0.5), percentile([3, 1, 2], 0.5))
+    print(names(["a", "b"], []), names(["a"], ["a"]))
+    print(json.dumps({"a": 1}))
+
+
+if __name__ == "__main__":
+    main()

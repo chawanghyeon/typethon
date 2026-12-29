@@ -1,0 +1,57 @@
+error[missing-annotation]: function `Sheet.__init__` needs a return annotation
+ --> tuple_default_given_lists.py:2:5
+  |
+2 |     def __init__(self, names=()):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+ --> tuple_default_given_lists.py:2:24
+  |
+2 |     def __init__(self, names=()):
+  |                        ^^^^^
+  = help: write the type its calls pass: `: list[str]`, with a list as its default, `[]` (unsafe fix)
+
+error[missing-annotation]: parameter `at` needs a type annotation
+ --> tuple_default_given_lists.py:9:10
+  |
+9 | def fill(at, values=()):
+  |          ^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `values` needs a type annotation
+ --> tuple_default_given_lists.py:9:14
+  |
+9 | def fill(at, values=()):
+  |              ^^^^^^
+  = help: write the type its calls pass: `: list[str]`, with a list as its default, `[]` (unsafe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> tuple_default_given_lists.py:16:9
+   |
+16 | def put(key, groups=("k",)):
+   |         ^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `groups` needs a type annotation
+  --> tuple_default_given_lists.py:16:14
+   |
+16 | def put(key, groups=("k",)):
+   |              ^^^^^^
+   = help: write the type its calls pass: `: list[str]`, with a list as its default, `["k"]` (unsafe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> tuple_default_given_lists.py:20:10
+   |
+20 | def kept(rows = ()):
+   |          ^^^^
+   = help: write the type its calls pass: `: list[list[int]]`, with a list as its default, `[]` (unsafe fix)
+
+error[missing-annotation]: parameter `rows` is `list`, which does not say what `list` holds
+  --> tuple_default_given_lists.py:24:17
+   |
+24 | def loose(rows: list = ()):
+   |                 ^^^^
+   = help: write the type its calls pass: `list[int]`, with a list as its default, `[]` (unsafe fix)
+
+8 errors

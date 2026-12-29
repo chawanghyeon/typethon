@@ -1,0 +1,31 @@
+from typethon import own
+class Sheet:
+    def __init__(self, names: own[list[str]] = []) -> None:
+        self.names: list[str] = names
+
+    def width(self) -> int:
+        return len(self.names)
+
+
+def fill(at: int, values: list[str] = []) -> list[str]:
+    row = [str(at)]
+    for v in values:
+        row.append(v)
+    return row
+
+
+def put(key: str, groups: list[str] = ["k"]) -> list[str]:
+    return [key, *sorted(groups)]
+
+
+def kept(rows: list[list[int]] = []) -> int:
+    return len(rows)
+
+
+def loose(rows: list[int] = []) -> int:
+    return len(rows)
+
+
+if __name__ == "__main__":
+    print(fill(1, ["a"]), fill(2), put("a", ["x", "y"]), put("c"), kept([[1]]), loose([1]))
+    print(Sheet(["a"]).width(), Sheet().width())

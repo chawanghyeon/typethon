@@ -73,7 +73,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import stands_for, whole_function
-from typethon.syntax.calls import call_args, called_name, calls_builtin, gives_stream, method_call
+from typethon.syntax.calls import call_args, called_name, calls_builtin, empty_table, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.flow import has_yield, may_fall_off
@@ -139,12 +139,32 @@ def written_here(name: str) -> bool:
     return not name.startswith("$") and shown_name(name) != LAMBDA
 
 
+def default_of(func: Func, arg: ast.arg) -> ast.expr | None:
+    return next((p.default for p in func.params if p.name == arg.arg), None)
+
+
+def listed_default(cx: FnCtxt, func: Func, arg: ast.arg, t: Type, fix: Fix) -> Fix:
+    default = default_of(func, arg)
+    if type(t) is not ListT or not isinstance(default, ast.Tuple) or len(fix.edits) != 1:
+        return fix
+    inner = (ast.get_source_segment(cx.errors.text_at(default), default) or "")[1:-1].rstrip(" ,")
+    whole = replaced(default, f"[{inner}]")
+    edit, text = fix.edits[0], fix.edits[0].content.removesuffix(" = ")
+    if loose_annotation(arg) is not None:
+        edits = (replace(edit, content=text), whole)
+    else:
+        span = replace(whole.span, line=edit.span.line, col=edit.span.col)
+        edits = (Edit(span, f"{text} = {whole.content}"),)
+    message = f"{fix.message}, with a list as its default, `{whole.content}`"
+    return replace(fix, message=message, edits=edits, applicability=Applicability.UNSAFE)
+
+
 def param_edit(func: Func, arg: ast.arg, text: str) -> Edit:
     loose = loose_annotation(arg)
     if loose is not None:
         return replaced(loose, text)
     after = written_after(arg, f": {text}")
-    default = next((p.default for p in func.params if p.name == arg.arg), None)
+    default = default_of(func, arg)
     if default is None or (default.lineno, default.col_offset) != (after.span.line, after.span.col + 1):
         return after
     return Edit(replace(after.span, end_col=after.span.col + 1), f": {text} = ")
@@ -210,7 +230,10 @@ def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.e
         if record is None:
             return e.diagnostics
         got = record
-    note_passed(cx, callee, p.name, got)
+    if empty_table(a):
+        cx.passed_empties.setdefault(param_place(callee, p.name), []).append(got)
+    else:
+        note_passed(cx, callee, p.name, got)
     return []
 
 
@@ -269,7 +292,12 @@ def no_call_fills(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix | None:
 
 
 def passed_to(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
-    passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
+    given = cx.passed_types.get(span_of(arg), [])
+    given = given if held_types(cx, given) else [*given, *cx.passed_empties.get(span_of(arg), [])]
+    defaults = default_types(cx, func, arg.arg)
+    items = {part for t in defaults if type(t) is TupleT for part in t.elems}
+    listed = any(isinstance(t, ListT) and items == {t.elem} for t in given)
+    passed = [t for t in given if t not in defaults] if listed else [*given, *defaults]
     return passed + ([] if held_types(cx, passed) else overriding_types(cx, func, arg))
 
 
@@ -604,7 +632,7 @@ def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")
-    return replace(found, applicability=Applicability.UNSAFE)
+    return listed_default(cx, func, arg, t, replace(found, applicability=Applicability.UNSAFE))
 
 
 def number_tested(func: Func, name: str) -> bool:
@@ -673,4 +701,4 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         if arg in (func.node.args.vararg, func.node.args.kwarg)
         else "the type its calls pass"
     )
-    return type_fix(cx.errors, param_edit(func, arg, text), each)
+    return listed_default(cx, func, arg, t, type_fix(cx.errors, param_edit(func, arg, text), each))

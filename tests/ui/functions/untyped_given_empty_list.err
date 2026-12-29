@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `values` needs a type annotation
+ --> untyped_given_empty_list.py:4:16
+  |
+4 | def percentile(values, q):
+  |                ^^^^^^
+  = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `q` needs a type annotation
+ --> untyped_given_empty_list.py:4:24
+  |
+4 | def percentile(values, q):
+  |                        ^
+  = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> untyped_given_empty_list.py:12:11
+   |
+12 | def names(rows, seen):
+   |           ^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `seen` needs a type annotation
+  --> untyped_given_empty_list.py:12:17
+   |
+12 | def names(rows, seen):
+   |                 ^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> untyped_given_empty_list.py:16:1
+   |
+16 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+5 errors
