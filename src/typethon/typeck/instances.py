@@ -7,14 +7,26 @@ from typethon.lowering.inherit import duplicate
 from typethon.lowering.lower import lower_class, method_templates
 from typethon.middle.function_names import LOCALS
 from typethon.middle.program import Class, Func
-from typethon.middle.types import NONE, ClassT, DynT, OptT, ParamT, Type, UnionT, alike_parts, components, show
+from typethon.middle.types import (
+    NONE,
+    PARAMETER,
+    ClassT,
+    DynT,
+    OptT,
+    ParamT,
+    Type,
+    UnionT,
+    alike_parts,
+    components,
+    show,
+)
 from typethon.resolve.resolve import defined_before, inline_class_body, resolve_scopes
 from typethon.syntax.annotation_parts import generic_name, named_base, type_arguments
 from typethon.syntax.astutil import source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.dispatch import protocol_problem
-from typethon.typeck.lineage import class_type, generic_in, made_instance
+from typethon.typeck.lineage import class_type, generic_in, made_instance, parameter_mark
 from typethon.typeck.refinements import joined
 from typethon.typeck.state import ClassInstance, FnCtxt
 from typethon.validate.class_shape import base_name, members
@@ -184,7 +196,7 @@ def instance_of(cx: FnCtxt, name: str, args: tuple[Type, ...], at: ast.AST) -> C
     bound: dict[str, Type] = {}
     for param, t in zip(params, args, strict=True):
         bind_type_var(cx, param, t, bound, at)
-    inst = f"{name}[{', '.join(map(show, args))}]"
+    inst = f"{name}[{', '.join(map(show, args))}]{parameter_mark(cx, args)}"
     if inst not in cx.classes:
         if max(type_depth(cx, c) for c in args) > DEPTH or class_grows(cx, name, args):
             raise error_at(
@@ -192,7 +204,7 @@ def instance_of(cx: FnCtxt, name: str, args: tuple[Type, ...], at: ast.AST) -> C
                 Code.LIMIT_EXCEEDED,
                 f"`{name}` names itself with a larger type argument, so it would need endless copies, one per type",
             )
-        made = ClassInstance(name, args, Note(span_of(at), f"in `{inst}`"))
+        made = ClassInstance(name, args, Note(span_of(at), f"in `{inst.removesuffix(PARAMETER)}`"))
         if fitting_subclasses(cx, made):
             cx.open_names.add(inst)
         instantiate_class(cx, made, inst)

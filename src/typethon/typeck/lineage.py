@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Iterable
 
 from typethon.diagnostics.errors import inside_library
 from typethon.middle.function_names import public
@@ -6,6 +7,7 @@ from typethon.middle.program import Func, Param, ParamKind, completion
 from typethon.middle.special import SPECIAL, ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
+    PARAMETER,
     STR,
     BoxFnT,
     ClassT,
@@ -165,16 +167,25 @@ def template_of(cx: FnCtxt, t: Type) -> str | None:
     return made.template if made else None
 
 
-def generic_in(cx: FnCtxt, t: Type) -> bool:
+def type_parameters(cx: FnCtxt, t: Type) -> set[str]:
     if isinstance(t, ParamT):
-        return True
+        return {t.name}
     made = made_instance(cx, t)
+    sig = t.sig if isinstance(t, ClosureT) else t
+    parts: Iterable[Type] = components(t)
     if made is not None:
-        return any(generic_in(cx, part) for part in made.args)
-    if isinstance(t, FnT | ClosureT):
-        sig = t.sig if isinstance(t, ClosureT) else t
-        return any(generic_in(cx, part) for part in [*sig.params, sig.ret])
-    return any(generic_in(cx, part) for part in components(t))
+        parts = made.args
+    elif isinstance(sig, FnT):
+        parts = [*sig.params, sig.ret]
+    return {name for part in parts for name in type_parameters(cx, part)}
+
+
+def generic_in(cx: FnCtxt, t: Type) -> bool:
+    return bool(type_parameters(cx, t))
+
+
+def parameter_mark(cx: FnCtxt, types: Iterable[Type]) -> str:
+    return PARAMETER if any(PARAMETER in name for t in types for name in type_parameters(cx, t)) else ""
 
 
 def pending(p: Param) -> bool:

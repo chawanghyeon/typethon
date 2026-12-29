@@ -6,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import SETTER
+from typethon.middle.types import PARAMETER
 from typethon.syntax.annotation_parts import named_base, type_names, unquoted
 from typethon.syntax.astutil import in_order, placed, tree_text
 from typethon.syntax.contracts import mode_of, written_contract
@@ -333,7 +334,7 @@ def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.
         return inner
     if not named(inner, protocols):
         return ann
-    name = f"{inner.id}${len(type_vars) + 1}"
+    name = f"{inner.id}{PARAMETER}{len(type_vars) + 1}"
     bound = ast.keyword("bound", loaded(inner.id, inner))
     call = ast.Call(loaded("TypeVar", inner), [placed(ast.Constant(name), inner)], [bound])
     assign = assigning(name, placed(call, inner), inner)

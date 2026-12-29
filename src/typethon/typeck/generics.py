@@ -70,7 +70,7 @@ from typethon.typeck.function_values import defined, lambda_return, require_conc
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
 from typethon.typeck.iteration import dict_view, listed_argument, listed_over, walked
 from typethon.typeck.library_objects import held_by_library
-from typethon.typeck.lineage import of_library, seen_as, template_of
+from typethon.typeck.lineage import of_library, parameter_mark, seen_as, template_of
 from typethon.typeck.method_values import function_from, plan_of
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import variable_place
@@ -576,7 +576,7 @@ def substituted(cx: FnCtxt, pattern: ast.expr, bound: dict[str, Type], at: ast.e
 
 
 def instantiate(cx: FnCtxt, generic: Func, bound: dict[str, Type], types: dict[str, Type], call: ast.Call) -> Func:
-    name = f"{generic.name}({shown_args(types)})"
+    name = f"{generic.name}({shown_args(types)}){parameter_mark(cx, types.values())}"
     if name in cx.funcs:
         return cx.funcs[name]
     depth = cx.depths.get(cx.current().name, 0) + 1

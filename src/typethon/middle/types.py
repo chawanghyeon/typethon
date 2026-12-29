@@ -339,6 +339,7 @@ JSON_TWIN = PythonTwin(
     base=True,
 )
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
+PARAMETER = "$"
 SHOWN_AS: dict[Type, str] = {JSONV: "Any", EXCEPTION: "Exception", FILE: "TextIO", BFILE: "BinaryIO"}
 TYPED_FIRST = help_only("give the values a type first, which checks each one, as `names: list[str] = value`")
 JSON_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
@@ -682,8 +683,8 @@ def shown_name(t: Named) -> str:
     if t in SHOWN_AS:
         return SHOWN_AS[t]
     if isinstance(t, ParamT):
-        return t.name.partition("$")[0]
-    return t.label if isinstance(t, NewT) else t.name
+        return t.name.partition(PARAMETER)[0]
+    return t.label if isinstance(t, NewT) else t.name.removesuffix(PARAMETER)
 
 
 def joined_literal(a: LitT, b: LitT) -> LitT:
