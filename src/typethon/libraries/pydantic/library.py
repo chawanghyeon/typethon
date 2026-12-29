@@ -9,7 +9,16 @@ from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_T
 from typethon.libraries.pydantic.fields import DEFAULT, ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
-from typethon.libraries.pydantic.raw import INPUT, OUTPUT, READ, given_input, given_output, read_check, read_field
+from typethon.libraries.pydantic.raw import (
+    INPUT,
+    OUTPUT,
+    READ,
+    before_names,
+    given_input,
+    given_output,
+    read_check,
+    read_field,
+)
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS, Models, lower_models
 from typethon.libraries.pydantic.schemas import fill_schemas
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN
@@ -93,8 +102,9 @@ def lower(tree: ast.Module, expansion: Expansion) -> None:
     models = lower_models(tree, expansion.errors, GIVEN_FIELDS in expansion.needs, kinds_of(expansion))
     expansion.kept[NAME] = models
     expansion.makers |= dict.fromkeys(models.decls, NAME)
-    expansion.called |= {f"{d.name}.{m}" for d in models.decls.values() for m in d.read_by_json}
+    expansion.called |= {f"{d.name}.{m}" for d in models.decls.values() for m in (*d.read_by_json, *before_names(d))}
     made = [(d.name, f) for d in models.decls.values() for f in d.built_defaults]
+    expansion.called |= {f"{name}.{DEFAULT}{f}" for name, f in made}
     expansion.errors.shown |= {f"{name}.{DEFAULT}{f}": f"{name}.{f}" for name, f in made}
     if models.uses_json:
         expansion.needs.add(ANY)

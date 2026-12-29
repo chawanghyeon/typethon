@@ -273,7 +273,7 @@ class ModelDecl:
     @property
     def read_by_json(self) -> list[str]:
         named = [*self.computed, *self.serializers.values(), *([] if self.whole is None else [self.whole])]
-        return [*(m.name for m in self.model_validators), *(d.name for d in named)]
+        return [d.name for d in (*self.model_validators, *self.validators, *named)]
 
     def by_name(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
