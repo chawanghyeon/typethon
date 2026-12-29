@@ -202,7 +202,7 @@ class LibrarySite:
         return read_again(self.cx, place)
 
     def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None:
-        if any(part in self.cx.rewrites for part in access_path(place)):
+        if any(part in self.cx.rewrites or isinstance(part, ast.Subscript) for part in access_path(place)):
             self.cx.once[e] = Once([(place, *again)])
 
     def shown_fields(self, name: str) -> tuple[str, ...] | None:

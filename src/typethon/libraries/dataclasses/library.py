@@ -34,7 +34,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import impure, is_none
 from typethon.syntax.new_nodes import called, conjunction, is_present, loaded, part_of, tuple_of
 from typethon.syntax.walk import walk
 
@@ -235,9 +235,14 @@ def fields(site: Site, e: ast.Call, expected: Type | None) -> Type:
 def new_values(site: Site, e: ast.Call, owner: str) -> dict[str, ast.keyword]:
     first = e.args[0]
     given = {kw.arg: kw for kw in e.keywords if kw.arg is not None}
-    if site.named_class(first) is not None or len(e.args) > 1 or len(given) != len(e.keywords) or not plain_path(first):
+    alone = len(e.args) == 1 and len(given) == len(e.keywords)
+    stored = plain_path(first) or (site.is_place(first) and not impure(first))
+    if site.named_class(first) is not None or not alone or not stored:
         raise error_at(
-            e, Code.INVALID_ARGUMENTS, "`replace` takes a variable or a field of one, then the new values as keywords"
+            e,
+            Code.INVALID_ARGUMENTS,
+            "`replace` takes a variable, or a field or an item of one, then the new values as keywords",
+            help_only("keep the object in a variable first"),
         )
     held = site.dataclass_fields(owner) or {}
     unknown = next((k for k in given if k not in held), None)
