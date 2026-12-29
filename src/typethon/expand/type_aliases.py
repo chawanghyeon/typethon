@@ -63,6 +63,7 @@ def closed(found: Aliases) -> Aliases:
 class AliasWriter(Transformer):
     def __init__(self, aliases: Aliases) -> None:
         self.aliases = aliases
+        self.names_types = True
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if not named(node, self.aliases):
@@ -70,8 +71,32 @@ class AliasWriter(Transformer):
         made: ast.expr = self.visit(copied(self.aliases[node.id]))
         return relocated(made, node)
 
+    def visit_Constant(self, node: ast.Constant) -> ast.expr:
+        if not self.names_types or not names_in(node) & set(self.aliases):
+            return node
+        return relocated(self.visit(unquoted(node)), node)
+
+    def beside_types(self, node: ast.expr) -> ast.expr:
+        outer, self.names_types = self.names_types, False
+        self.generic_visit(node)
+        self.names_types = outer
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        return self.beside_types(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        if generic_name(node) == "Literal":
+            return node
+        if not ends_annotated(node) or not isinstance(node.slice, ast.Tuple):
+            self.generic_visit(node)
+            return node
+        held, *metadata = node.slice.elts
+        node.slice.elts = [self.visit(held), *map(self.beside_types, metadata)]
+        return node
+
     def annotation(self, ann: ast.expr) -> ast.expr:
-        if not type_names(ann) & set(self.aliases):
+        if not (type_names(ann) | names_in(ann)) & set(self.aliases):
             return ann
         before = copied(ann)
         made: ast.expr = self.visit(unquoted(ann))
