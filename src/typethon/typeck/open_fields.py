@@ -45,6 +45,7 @@ def opened(cx: FnCtxt, cls: str, field: str, value: ast.expr) -> bool:
     if cx.classes[cls].fields.get(field) == PENDING:
         return True
     if key in cx.partial:
+        cx.early.pop(key, None)
         cx.started[field_start(cx, cls, field)] = cx.partial.pop(key)[1]
     elif key in cx.nones and cx.current().vars[key].type == NONE:
         cx.nones.pop(key)

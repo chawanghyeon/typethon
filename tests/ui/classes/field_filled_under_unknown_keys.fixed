@@ -1,0 +1,28 @@
+from typethon import inout
+from typing import Self
+class Index:
+    def __init__(self, names: list[str]) -> None:
+        self.names: list[str] = list(names)
+        self.by_sound: dict[str, list[int]] = {}
+        for i, name in enumerate(self.names):
+            for code in sound(name).split("/"):
+                self.by_sound.setdefault(code, []).append(i)
+
+    def add(self: inout[Self], name: str) -> None:
+        self.names.append(name)
+        for code in sound(name).split("/"):
+            self.by_sound.setdefault(code, []).append(len(self.names) - 1)
+
+
+def sound(name: str) -> str:
+    return name.upper()
+
+
+def main() -> None:
+    x = Index(["a", "b"])
+    x.add("c")
+    print(x.by_sound)
+
+
+if __name__ == "__main__":
+    main()

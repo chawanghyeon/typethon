@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.names` needs a type annotation
+ --> field_filled_under_unknown_keys.py:3:9
+  |
+3 |         self.names = list(names)
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[str]` (safe fix)
+
+error[missing-annotation]: field `self.by_sound` needs a type annotation
+ --> field_filled_under_unknown_keys.py:4:9
+  |
+4 |         self.by_sound = {}
+  |         ^^^^^^^^^^^^^
+  = help: write the type it holds: `: dict[str, list[int]]` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> field_filled_under_unknown_keys.py:10:9
+   |
+10 |         self.names.append(name)
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[missing-annotation]: function `sound` needs a return annotation
+  --> field_filled_under_unknown_keys.py:15:1
+   |
+15 | def sound(name: str):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+4 errors
