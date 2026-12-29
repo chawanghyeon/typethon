@@ -15,7 +15,7 @@ from typethon.diagnostics.errors import (
 from typethon.diagnostics.private_names import written_tree
 from typethon.lowering.dataclass_init import POST_INIT, post_init
 from typethon.lowering.lowered import Lowered, Untyped
-from typethon.middle.function_names import FIELD_LOCAL, UNFINISHED, field_local
+from typethon.middle.function_names import FIELD_LOCAL, UNFINISHED, UNKNOWN, field_local
 from typethon.syntax.annotation_parts import annotation_members, last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
@@ -25,7 +25,7 @@ from typethon.syntax.field_order import fields_first
 from typethon.syntax.free_methods import start_before, without_receiver
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes, typed_names
-from typethon.syntax.new_nodes import annotated_assign, loaded
+from typethon.syntax.new_nodes import annotated_assign, called, loaded
 from typethon.syntax.rebinding import Position, start
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import asked_by_try, is_docstring
@@ -166,20 +166,40 @@ def before_whole_use(source: str, place: Position, late: list[str], file: int | 
     return found or start_before(source, place, late[0])
 
 
-def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], source: str) -> list[ast.stmt]:
-    at, place = tail[-1], start(tail[0])
-    made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
-    assigned = {n.attr for s in made for n in stored_attributes(s)}
-    late = sorted(name for name in assigned if name not in known)
-    if late and late[0].startswith("$"):
+def receiver_stores(stmt: ast.stmt, receiver: str) -> list[ast.Attribute]:
+    return [n for n in stored_attributes(stmt) if named(n.value, (receiver,))]
+
+
+def unknown_start(stmt: ast.stmt, target: ast.Attribute) -> ast.stmt:
+    value, place = called(UNKNOWN, [], stmt), copied(target)
+    if isinstance(stmt, ast.AnnAssign):
+        return placed(ast.AnnAssign(place, copied(stmt.annotation), value, 0), stmt)
+    return placed(ast.Assign([place], value), stmt)
+
+
+def start_late(cls: ast.ClassDef, init: ast.FunctionDef, tail: list[ast.stmt], receiver: str, lowered: Lowered) -> None:
+    known = {*members(cls), *(n.attr for s in init.body for n in receiver_stores(s, receiver))}
+    late = {n.attr: (s, n) for s in reversed(tail) for n in receiver_stores(s, receiver) if n.attr not in known}
+    names = sorted(late)
+    if not names:
+        return
+    if names[0].startswith("$"):
         raise error_at(tail[0], Code.UNBOUND_VARIABLE, KEPT_IN_ARGS, help_only("leave the object out of the arguments"))
-    if late:
-        raise error_at(
-            tail[0],
-            Code.UNBOUND_VARIABLE,
-            f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
-            before_whole_use(source, place, late, span_of(tail[0]).file),
-        )
+    message = f"field `self.{names[0]}` is first assigned after this statement, which uses the whole object"
+    fix = before_whole_use(lowered.text_at(tail[0]), start(tail[0]), names, span_of(tail[0]).file)
+    lowered.record(error_at(tail[0], Code.UNBOUND_VARIABLE, message, fix))
+    init.body += [unknown_start(stmt, target) for stmt, target in late.values()]
+
+
+def plain_store(stmt: ast.stmt, receiver: str) -> ast.stmt:
+    if not isinstance(stmt, ast.AnnAssign) or stmt.value is None or not receiver_stores(stmt, receiver):
+        return stmt
+    return placed(ast.Assign([stmt.target], stmt.value), stmt)
+
+
+def finished_tail(tail: list[ast.stmt], receiver: str) -> list[ast.stmt]:
+    at = tail[-1]
+    made = [renamed(receiver, NEW_OBJECT).visit(plain_store(s, receiver)) for s in tail]
     for node in own_returns(ast.Module(made, [])):
         if node.value is None:
             node.value = loaded(NEW_OBJECT, node)
@@ -218,6 +238,8 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
     through_class(cls, init, receiver)
     empty_returns(init)
     tail = split_at_whole_use(cls, init, receiver)
+    if tail and not cls.decorator_list:
+        start_late(cls, init, tail, receiver, lowered)
     locals_ = FieldLocals(receiver)
     locals_.generic_visit(init)
     declared = {field_name(item): item for item in cls.body if is_field(item)}
@@ -254,7 +276,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         made = placed(
             ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), tail[0])], assembled.built(tail[0])), tail[0]
         )
-        init.body += [made, *finished_tail(tail, receiver, {*fields, *members(cls)}, lowered.text_at(tail[0]))]
+        init.body += [made, *finished_tail(tail, receiver)]
     init.returns = loaded("Self", init.returns or init)
     init.decorator_list = [loaded("staticmethod", init)]
 

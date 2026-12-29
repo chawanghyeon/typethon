@@ -233,7 +233,7 @@ def own_writers(module: Module, reads: Reads, rebound: Rebound) -> Writers | Non
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
-    lowered = Lowered(errors.text_at)
+    lowered = Lowered(errors.text_at, errors.record_kept)
     lower_groups(module, fresh, errors)
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]

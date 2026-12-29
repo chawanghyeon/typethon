@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `whole` needs a type annotation
+ --> late_field_types.py:2:24
+  |
+2 |     def __init__(self, whole, size: int) -> None:
+  |                        ^^^^^
+  = help: write the type its calls pass: `: Whole` (safe fix)
+
+error[unbound-variable]: field `self.part` is first assigned after this statement, which uses the whole object
+  --> late_field_types.py:10:9
+   |
+10 |         self.part: Part = Part(self, 3)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.part` before it, or hand over the fields that are needed in place of the whole object
+
+error[missing-annotation]: parameter `more` needs a type annotation
+  --> late_field_types.py:12:20
+   |
+12 |     def grow(self, more) -> None:
+   |                    ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+3 errors

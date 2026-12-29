@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from typethon.diagnostics.errors import CompileError
 from typethon.lowering.async_loops import Rebound
 from typethon.lowering.closures import Lifted
 from typethon.lowering.contexts import Managers
@@ -37,6 +38,7 @@ class Untyped:
 @dataclass
 class Lowered:
     text_at: Callable[[ast.AST], str] = lambda node: ""
+    record: Callable[[CompileError], None] = field(default=lambda error: None)
     fields: dict[str, list[str]] = field(default_factory=dict)
     untyped: dict[str, dict[str, Untyped]] = field(default_factory=dict)
     assembled: set[ast.Call] = field(default_factory=set)

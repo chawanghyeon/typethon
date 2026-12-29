@@ -1,9 +1,51 @@
+error[missing-annotation]: function `Store.__init__` needs a return annotation
+ --> method_of_init_called_again.py:2:5
+  |
+2 |     def __init__(self, names, extra):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+ --> method_of_init_called_again.py:2:24
+  |
+2 |     def __init__(self, names, extra):
+  |                        ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `extra` needs a type annotation
+ --> method_of_init_called_again.py:2:31
+  |
+2 |     def __init__(self, names, extra):
+  |                               ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
 error[unbound-variable]: field `self.shown` is first assigned after this statement, which uses the whole object
  --> method_of_init_called_again.py:4:9
   |
 4 |         self.shown = self.load(extra)
   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: make `load` a `@staticmethod` that takes `names` (unsafe fix)
+
+error[missing-annotation]: parameter `extra` needs a type annotation
+ --> method_of_init_called_again.py:6:20
+  |
+6 |     def load(self, extra):
+  |                    ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Store.refresh` needs a return annotation
+ --> method_of_init_called_again.py:9:5
+  |
+9 |     def refresh(self):
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> method_of_init_called_again.py:10:9
+   |
+10 |         self.shown = self.load("again")
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
 error[missing-annotation]: function `main` needs a return annotation
   --> method_of_init_called_again.py:14:1
@@ -12,4 +54,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-2 errors
+8 errors

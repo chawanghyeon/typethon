@@ -552,10 +552,13 @@ class Diagnostics:
         if node is not None:
             self.broken.add(node)
 
-    def record_signature(self, e: CompileError, node: ast.AST) -> None:
+    def record_kept(self, e: CompileError) -> None:
         known = len(self.found)
         self.record(e)
         self.bodies |= {self.outside_library(d).span for d in self.found[known:]}
+
+    def record_signature(self, e: CompileError, node: ast.AST) -> None:
+        self.record_kept(e)
         self.hurt.add(node)
 
     @contextmanager

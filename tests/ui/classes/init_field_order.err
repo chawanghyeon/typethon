@@ -5,12 +5,26 @@ error[unbound-variable]: field `self.checked` is first assigned after this state
   |         ^^^^^^^^^^^^^^^^^
   = help: assign `self.checked`, `self.depth` before it (safe fix)
 
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> init_field_order.py:12:9
+   |
+12 |         self.entries.append(url)
+   |         ^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[unbound-variable]: field `self.count` is first assigned after this statement, which uses the whole object
   --> init_field_order.py:18:9
    |
 18 |         self.reset(first)
    |         ^^^^^^^^^^^^^^^^^
    = help: assign `self.count` before it (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> init_field_order.py:22:9
+   |
+22 |         self.count = value * 2
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
 error[unbound-variable]: field `self.started` is first assigned after this statement, which uses the whole object
   --> init_field_order.py:28:9
@@ -19,4 +33,11 @@ error[unbound-variable]: field `self.started` is first assigned after this state
    |         ^^^^^^^^^^^
    = help: assign `self.started` before it; this runs, and may raise, first: `time.time()` (unsafe fix)
 
-3 errors
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> init_field_order.py:32:9
+   |
+32 |         self.ticks += 1
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+6 errors
