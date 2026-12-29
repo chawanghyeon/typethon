@@ -85,7 +85,7 @@ from typethon.syntax.declarations import definition_names
 from typethon.syntax.statements import class_docs
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
-from typethon.validate.class_shape import drop_object_bases
+from typethon.validate.class_shape import write_classes_alike
 from typethon.validate.exports import declares_exports
 from typethon.validate.function_rules import check_function_rules, check_global_order
 from typethon.validate.nested_classes import hoist_nested_classes, holds_lifted
@@ -188,7 +188,7 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
         for unlisted in joined.unlisted:
             errors.record(unlisted)
     take_result_contracts(tree)
-    drop_object_bases(tree)
+    write_classes_alike(tree)
     expand(tree, given)
     serving = LIBRARIES.starter(given.kept) is not None
     docs = {**class_docs(tree), "": ast.get_docstring(tree, clean=False)}

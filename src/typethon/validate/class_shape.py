@@ -26,7 +26,7 @@ from typethon.middle.types import GROUPS, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text, write_as
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.expressions import is_ellipsis, is_none, named, string_literal
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
@@ -60,8 +60,12 @@ def constant(node: ast.AST) -> tuple[str, Constant] | None:
     return None
 
 
-def drop_object_bases(tree: ast.Module) -> None:
+def write_classes_alike(tree: ast.Module) -> None:
     classes = [n for n in walk(tree) if isinstance(n, ast.ClassDef)]
+    for node in classes:
+        for i, item in enumerate(node.body):
+            if isinstance(item, ast.Expr) and is_ellipsis(item.value):
+                node.body[i] = placed(ast.Pass(), item)
     if any(c.name == "object" for c in classes):
         return
     for node in classes:
