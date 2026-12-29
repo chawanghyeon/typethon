@@ -210,7 +210,8 @@ an import cycle that CPython refuses is refused, and two models of one name in t
 ## pydantic
 
 - Version 2 only. A model takes keyword arguments: `Item(id=1, name="pen")`.
-- `model_dump()` needs `mode="json"` when a field is a set, tuple, `bytes`, date, `Decimal`, `UUID` or enum.
+- `model_dump()` needs `mode="json"` when a field is a set, tuple, `bytes`, date, `Decimal`, `UUID` or enum, unless a `field_serializer`
+  turns it into another type.
 - `include=` and `exclude=` are literals. `json.dumps` does not take a model: use `model_dump_json()`.
 - A field of a frozen model is not assigned. Build a copy with `model_copy(update={...})`.
 - A URL field takes `HttpUrl("https://example.com")`, a `SecretStr` field `SecretStr("...")`.

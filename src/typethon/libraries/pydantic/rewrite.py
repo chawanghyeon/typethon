@@ -890,7 +890,11 @@ def mentions(annotation: ast.expr, names: tuple[str, ...]) -> bool:
 
 def written_types(decl: ModelDecl) -> list[ast.expr]:
     served = served_by(decl)
-    return [*(f.annotation for f in decl.fields), *(s.node.returns for s in served if s.node.returns is not None)]
+    replaced = {name for name, s in decl.serializers.items() if not s.json_only}
+    return [
+        *(f.annotation for f in decl.fields if f.name not in replaced),
+        *(s.node.returns for s in served if s.node.returns is not None),
+    ]
 
 
 def diverging(decls: dict[str, ModelDecl], enums: set[str]) -> set[str]:
