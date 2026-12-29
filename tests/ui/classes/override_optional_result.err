@@ -1,0 +1,10 @@
+error[subclass-as-base]: `Switch.undo` takes or returns other types than `Step.undo`, so a call on `Step` cannot reach it
+  --> override_optional_result.py:14:15
+   |
+ 7 |     def undo(self, n: int) -> str:
+   |     ------------------------------ `Switch.undo` is declared here
+14 |         print(step.undo(2))
+   |               ^^^^^^^^^^^^
+   = help: write the same types in both, with the result `str | None` (safe fix)
+
+1 error

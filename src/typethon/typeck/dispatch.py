@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, Note, error_at, error_in, help_only, replaced, span_of
-from typethon.middle.contracts import contract_fix
+from typethon.middle.contracts import contract_fix, in_signature
 from typethon.middle.program import DerivedFn, Func, Param, ParamKind
 from typethon.middle.special import nearest_dataclass, shown_by_class
 from typethon.middle.types import (
@@ -12,6 +12,7 @@ from typethon.middle.types import (
     OPENED,
     REBASED,
     WIDENED,
+    AsyncIterT,
     ClassT,
     CoroT,
     DynT,
@@ -31,6 +32,7 @@ from typethon.middle.types import (
     immutable,
     json_shaped,
     members_of,
+    or_none,
     present,
     required_type,
     show,
@@ -239,11 +241,34 @@ def shared_contract(cx: FnCtxt, lacking: list[tuple[str, Param, Mode]]) -> Fix |
     return Fix("write the same contract in both", Applicability.SAFE, edits, needs)
 
 
+def one_result(got: Func, want: Func) -> Type | None:
+    held = {t for t in (got.ret, want.ret) if t != NONE}
+    inner = {t.inner if isinstance(t, OptT) else t for t in held}
+    plain = {type(func.ret) for func in (got, want)}.isdisjoint((CoroT, IterT, AsyncIterT))
+    return or_none(inner.pop()) if len(inner) == 1 and got.ret != want.ret and plain else None
+
+
+def written_alike(cx: FnCtxt, got: Func, want: Func) -> Fix | None:
+    result, lacking = one_result(got, want), lacking_beside(got, want)
+    if not same_but_contracts(got, want):
+        return None
+    beside = shared_contract(cx, lacking) if lacking else None
+    if result is None or (lacking and beside is None):
+        return beside
+    changed = [f for f in (got, want) if f.ret != result]
+    texts = [(f.node.returns, in_signature(cx.errors, f, result)) for f in changed]
+    edits = tuple(replaced(written, text) for written, text in texts if written is not None)
+    kept = beside or Fix("", Applicability.SAFE, ())
+    text = f"write the same types in both, with the result `{texts[0][1]}`"
+    return replace(kept, message=text, edits=(*kept.edits, *edits)) if len(edits) == len(changed) else None
+
+
 def same_but_contracts(got: Func, want: Func) -> bool:
     types = [[p.type for p in func.params[1:]] for func in (got, want)]
     modes = [{m.mode, t.mode} for m, t in zip(got.params, want.params, strict=False)]
     met = all(len(pair) == 1 or Mode.READ in pair for pair in modes)
-    return types[0] == types[1] and met and got.ret == want.ret and got.lends == want.lends
+    alike = got.ret == want.ret or one_result(got, want) is not None
+    return types[0] == types[1] and met and alike and got.lends == want.lends
 
 
 def callback_fix(cx: FnCtxt, proto: str | None) -> Fix | None:
@@ -427,8 +452,7 @@ def check_dispatch(cx: FnCtxt) -> None:
                     f"`{name}.{m}` takes or returns other types than `{base}.{m}`, "
                     f"so a call on `{base}` cannot reach it"
                 )
-                fix = shared_contract(cx, lacking_beside(got, want)) if same_but_contracts(got, want) else None
-                raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,), fix)
+                raise error_in(span_of(call), Code.SUBCLASS_AS_BASE, message, (note,), written_alike(cx, got, want))
     check_shown(cx)
     check_held(cx)
     check_named_methods(cx)

@@ -1,0 +1,27 @@
+from typethon import inout
+class Step:
+    def __init__(self, name: str) -> None:
+        self.name: str = name
+
+    def undo(self, shop: inout[list[str]]) -> str | None:
+        return None
+
+
+class Switch(Step):
+    def undo(self, shop: inout[list[str]]) -> str | None:
+        shop.append(self.name)
+        return f"{self.name} is back"
+
+
+def main() -> None:
+    steps = [Switch("a"), Step("b")]
+    shop = []
+    for step in steps:
+        line = step.undo(shop)
+        if line:
+            print(line)
+    print(shop)
+
+
+if __name__ == "__main__":
+    main()
