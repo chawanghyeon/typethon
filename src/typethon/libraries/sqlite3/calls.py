@@ -28,6 +28,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import called
 
 PACK, PACKS = "sqlite_pack", "sqlite_packs"
@@ -99,12 +100,19 @@ def read_as(name: str, wanted: Type | None) -> Type | None:
     return wanted if shaped(name, wanted) else None
 
 
+def with_null(site: Site, given: list[ast.expr]) -> Type | None:
+    parts = given[0].elts if len(given) == 1 and isinstance(given[0], ast.Tuple) else []
+    if not any(map(is_none, parts)) or any(isinstance(part, ast.Starred) for part in parts):
+        return None
+    return TupleT(tuple(OptT(STR) if is_none(part) else site.base_type(part) for part in parts))
+
+
 def packing(name: str) -> CallCheck:
     many = name == PACKS
     shown = "a list of rows" if many else "one row"
 
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
-        (t,) = site.args(e, [(None, Mode.READ)], "SQL parameters")
+        (t,) = site.args(e, [(with_null(site, e.args), Mode.READ)], "SQL parameters")
         if not parameter_rows(t, many):
             message = f"SQL parameters are {shown}, each a tuple, list or dict[str, ...] of {CELLS}, got {show(t)}"
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message, TYPED_ROW)
