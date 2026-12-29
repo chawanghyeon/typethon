@@ -946,7 +946,8 @@ script, or in the folder above the package when the entry is in one. All files a
   Inside a function the import takes the value of that moment. Only a function
   of its own file gives a module value another one, so `counter.total = 0` in another file is refused.
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names. A
-  file that is imported only there is read for its types, and its top level does not run.
+  file that is imported only there is read for its types, and its top level does not run. `--fix` writes an import there
+  when the type stands in a file that loads this one.
 - An `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name`, `hasattr(MODULE, "NAME")` of an
   imported standard module or a constant set from the first four keeps the branch that runs, and the other is not
   checked.

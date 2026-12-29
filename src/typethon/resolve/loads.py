@@ -9,11 +9,11 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, FileTop, error_in, syntax_span
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.diagnostics.private_names import written_tree
 from typethon.middle.bundle import folders_above
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import Place, decide, refuses_to_load
-from typethon.resolve.file_names import SCRIPT
 from typethon.resolve.package_reads import Location, key_of, package_of
 from typethon.resolve.quiet_files import Import, QuietFile, Reach
 from typethon.syntax.astutil import keep_written, mark_looped
@@ -70,7 +70,10 @@ def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) 
     )
     own = frozenset(functions_by_name(tree.body))
     classes = frozenset(s.name for s in tree.body if isinstance(s, ast.ClassDef))
-    return FileTop(import_line(tree), names, modules, text, lists, path, module, own, classes)
+    package = module if path.endswith("__init__.py") else module.rpartition(".")[0]
+    paths = [absolute_path(package, i.bound) for s in tree.body for i in imported_by(s)]
+    loads = frozenset(p for path in paths for p in (path, path.rpartition(".")[0]) if p)
+    return FileTop(import_line(tree), names, modules, text, lists, path, module, own, classes, loads)
 
 
 def absolute_path(package: str, path: str) -> str:

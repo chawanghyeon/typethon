@@ -12,6 +12,7 @@ from typing import Protocol, TypeVar
 
 from typethon.diagnostics.call_tokens import argument_end, params_end
 from typethon.diagnostics.codes import Code
+from typethon.diagnostics.load_order import SCRIPT, loaded_by
 from typethon.diagnostics.private_names import as_spelled, class_at, written_tree
 
 Statement = TypeVar("Statement", bound=ast.stmt)
@@ -118,9 +119,10 @@ class FileTop:
     text: str = ""
     lists: tuple[tuple[str, int, int], ...] = ()
     path: str = ""
-    module: str = "__main__"
+    module: str = SCRIPT
     functions: frozenset[str] = frozenset()
     classes: frozenset[str] = frozenset()
+    loads: frozenset[str] = frozenset()
 
     def spelling(self, module: str, name: str) -> str | None:
         held = dict(self.modules).get(module)
@@ -374,6 +376,14 @@ def import_line(module: str, name: str) -> str:
     return f"from {module} import {name}" if name else f"import {module}"
 
 
+def import_for_types(top: FileTop, line: str, file: int | None) -> Edit:
+    block = "if TYPE_CHECKING:"
+    held = [i for i, text in enumerate(source_lines(top.text), 2) if text == block]
+    asked = "" if top.spelling("typing", "TYPE_CHECKING") else "from typing import TYPE_CHECKING\n"
+    at = held[0] if held else top.line
+    return Edit(Span(at, 0, at, 0, file), f"    {line}\n" if held else f"{asked}\n{block}\n    {line}\n")
+
+
 def import_edit(top: FileTop, module: str, name: str, file: int | None) -> Edit:
     ends = [(line, col) for listed, line, col in top.lists if listed == module and name]
     if ends:
@@ -383,7 +393,9 @@ def import_edit(top: FileTop, module: str, name: str, file: int | None) -> Edit:
 
 def import_edits(files: list[int | None], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
     return [
-        import_edit(top, module, name, file)
+        import_for_types(top, import_line(module, name), file)
+        if top.module in loaded_by(module, {t.module: t.loads for t in tops.values()})
+        else import_edit(top, module, name, file)
         for file in files
         for top in [top_of(tops, file)]
         for module, name in needs

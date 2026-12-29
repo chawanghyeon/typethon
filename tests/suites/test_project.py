@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -156,6 +157,18 @@ def test_a_helper_that_never_returns_is_annotated_in_its_own_file(
     assert (tmp_path / "util.py").read_text() == "from typing import NoReturn\n" + fixed
     assert (tmp_path / "main.py").read_text() == (folder / "main.py").read_text()
     assert capsys.readouterr().err == f"fixed 1 error in {tmp_path / 'util.py'}\n"
+
+
+def test_a_type_of_a_file_that_loads_this_one_is_imported_for_types_only(tmp_path: Path) -> None:
+    folder = tmp_path / "project"
+    shutil.copytree(Path(__file__).parents[1] / "ui" / "projects" / "types_from_a_file_that_loads_it", folder)
+    path = folder / "main.py"
+    assert main(["check", "--fix", str(path)]) == 0
+    line = (folder / "shop" / "line.py").read_text()
+    assert "if TYPE_CHECKING:\n    from shop.cart import Cart\n" in line
+    assert "def show(self, cart: Cart) -> None:" in line
+    done = subprocess.run([sys.executable, path], capture_output=True, text=True, check=False, timeout=TIMEOUT)
+    assert (done.returncode, done.stdout) == (0, run_native(path.read_text(), tmp_path, origin=origin_of(path)).stdout)
 
 
 def test_a_package_folder_is_built_into_an_extension_in_the_project(tmp_path: Path) -> None:

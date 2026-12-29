@@ -20,12 +20,13 @@ from typethon.diagnostics.errors import (
     import_fix,
     reworded,
 )
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.middle.bundle import Bundle, ModuleFile, folders_above, reached, unlisted_help
 from typethon.middle.library import Libraries
 from typethon.middle.program import Unfolded
 from typethon.resolve.decided import CHECKING, Place, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
-from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
+from typethon.resolve.file_names import entry_name, write_file_names
 from typethon.resolve.loads import HOMES, Files, Loads, always_loads, file_top, parse, read
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports

@@ -298,6 +298,7 @@ layers = [
     "printed",
     "errors",
     "call_tokens",
+    "load_order",
     "private_names",
     "codes",
 ]
@@ -951,8 +952,8 @@ layers = [
     "quiet_files",
     "packages",
     "decided",
-    "package_files",
     "declared_names",
+    "package_files",
     "package_versions",
     "project_rename",
     "resolve",

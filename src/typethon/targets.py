@@ -8,6 +8,7 @@ from pathlib import Path
 from typethon import driver
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, UsageError, error_in, help_only
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.libraries.registry import LIBRARIES
 from typethon.manifest import (
     SETTINGS,
@@ -21,7 +22,7 @@ from typethon.manifest import (
     settings,
 )
 from typethon.resolve.loads import read
-from typethon.resolve.project import SCRIPT, Origin, script
+from typethon.resolve.project import Origin, script
 from typethon.validate.entry_guard import is_main_guard
 
 SKIPPED = {"__pycache__", "node_modules", "site-packages"}

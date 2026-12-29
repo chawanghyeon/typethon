@@ -4,10 +4,10 @@ from pathlib import Path
 from typethon.codegen.error_codes import exception_code
 from typethon.codegen.intrinsics import c_string
 from typethon.diagnostics.errors import FileTop, Span, top_of
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.middle.function_names import INIT, LOCALS, MODULE, WRITTEN_AS, shown_name
 from typethon.middle.program import Program
 
-SCRIPT = "__main__"
 Site = tuple[int | None, str, int]
 
 

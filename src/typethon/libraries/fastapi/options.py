@@ -5,10 +5,10 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, FileTop, Fix, error_at, help_only, replaced
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.libraries.fastapi.params import Literals, flag, length, text_option
 from typethon.libraries.fastapi.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.resolve.file_names import SCRIPT
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import dotted_name, is_none, string_literal

@@ -3,6 +3,7 @@ from collections import Counter
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import defines
@@ -14,7 +15,6 @@ from typethon.syntax.walk import Transformer, walk
 from typethon.validate.entry_guard import is_main_guard, tests_name
 
 DOC, FILE, NAME = "__doc__", "__file__", "__name__"
-SCRIPT = "__main__"
 
 
 def text_of(body: list[ast.stmt]) -> str | None:

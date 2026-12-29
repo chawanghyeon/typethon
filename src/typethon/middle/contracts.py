@@ -25,6 +25,7 @@ from typethon.diagnostics.errors import (
     written_after,
     written_result,
 )
+from typethon.diagnostics.load_order import SCRIPT
 from typethon.middle.function_names import shown_name
 from typethon.middle.program import Class, Func, Param, ParamKind
 from typethon.middle.special import CHANGING, SPECIAL, family
@@ -70,6 +71,7 @@ MODULE_OF = {
     "Literal": "typing",
     "NoReturn": "typing",
     "TextIO": "typing",
+    "BinaryIO": "typing",
     "Callable": "collections.abc",
     "Awaitable": "collections.abc",
     "Coroutine": "collections.abc",
@@ -103,6 +105,14 @@ def written_classes(errors: Diagnostics) -> set[str]:
     return {name for top in errors.tops.values() for name in top.classes}
 
 
+def defined_elsewhere(errors: Diagnostics, name: str, file: int | None) -> str | None:
+    top = top_of(errors.tops, file)
+    if name in top.classes or any(local == name for _, _, local in top.names):
+        return None
+    homes = {other.module for other in errors.tops.values() if name in other.classes}
+    return homes.pop() if len(homes) == 1 and not homes & {top.module, SCRIPT} else None
+
+
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     edit = replace(edit, content=errors.show(edit.content))
     if LOST_TYPE in edit.content:
@@ -113,6 +123,8 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
         (module, name) for module, name in DOTTED.findall(plain) if f"{module}.{name}" not in errors.shown.values()
     ]
     homes = {**MODULE_OF, **errors.origins, **errors.homes, **{name: module for module, name in dotted}}
+    others = {name: defined_elsewhere(errors, name, edit.span.file) for name in PLAIN_WORD.findall(plain)}
+    homes |= {name: module for name, module in others.items() if module is not None}
     whole = tuple((module, "") for module, name in DOTTED.findall(plain) if (module, name) not in dotted)
     short = {f"{module}.{name}": name for module, name in dotted}
 
