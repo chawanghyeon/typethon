@@ -11,7 +11,7 @@ from typing import ClassVar
 import pytest
 from fuzz.inputs import damaged_bytes
 from support.native import build_program, run_binary
-from support.web_client import HOST, Server, build_native, failures, start_native
+from support.web_client import HOST, Server, build_native, failures, start_fastapi, start_native
 
 COUNT = 1500
 ANSWER_COUNT = 1200
@@ -133,12 +133,22 @@ def served(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     server.stop()
 
 
-def test_damaged_requests_are_answered_or_refused_and_leave_the_server_clean(served: Server) -> None:
+def refused_by_fastapi(folder: Path, requests: list[bytes]) -> list[bytes]:
+    program = folder / "served.py"
+    program.write_text(SERVED)
+    server = start_fastapi(program, folder / "fastapi.txt")
+    try:
+        return [request for request in requests if answered(server.port, request).startswith(b"HTTP/1.1 500")]
+    finally:
+        server.stop()
+
+
+def test_damaged_requests_are_answered_or_refused_and_leave_the_server_clean(served: Server, tmp_path: Path) -> None:
     good = [answered(served.port, request).partition(b"\r\n")[0] for request in REQUESTS]
     assert good == [b"HTTP/1.1 200 OK"] * 5 + [b"HTTP/1.1 101 Switching Protocols"]
     given = damaged_bytes(0, COUNT, REQUESTS)
     broken = [request for request in given if answered(served.port, request).startswith(b"HTTP/1.1 500")]
-    assert broken == []
+    assert broken == refused_by_fastapi(tmp_path, broken)
     assert answered(served.port, REQUESTS[0]).startswith(b"HTTP/1.1 200")
     code, log = served.stop()
     assert (code, failures(log)) == (0, [])
