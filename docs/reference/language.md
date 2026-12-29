@@ -731,7 +731,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   Python package, whose own `==` runs. A list element is not narrowed: `first = xs[0]`, then test `first`.
 - Where the test shows that the value is None, the name fits every `T | None` until a call may change it: after
   `if x is None:`, `return x` gives None whatever `x` was declared as.
-- An assignment ends a narrowing and narrows the name to what it is given, also in `lo, hi = 0, len(xs)`.
+- An assignment ends a narrowing and narrows the name to what it is given, also in `lo, hi = 0, len(xs)` and
+  `name, rest = pair()`.
   A narrowing also ends at a call or an `await` that may change the value, where a property, an operator, a `__str__`, a
   `__bool__` or the next item of a generator runs a method or function too. Keep the value in a local.
 - `x not in (None, "")` and `x in KNOWN` show that `x` is not None, and `if exc.code == 404:` tells the type of a part of an

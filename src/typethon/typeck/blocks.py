@@ -5,7 +5,21 @@ from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.program import Destructure, Func
-from typethon.middle.types import JSONV, NONE, DynT, EitherT, EnumT, Kind, LitT, OptT, Type, UnionT, has_error
+from typethon.middle.types import (
+    JSONV,
+    NONE,
+    DynT,
+    EitherT,
+    EnumT,
+    Kind,
+    ListT,
+    LitT,
+    OptT,
+    TupleT,
+    Type,
+    UnionT,
+    has_error,
+)
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within
@@ -30,6 +44,8 @@ from typethon.typeck.narrowing import (
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
 from typethon.typeck.variables import declare
+
+PARTED = (Destructure.UNPACK, Destructure.SPLIT, Destructure.ITEMS)
 
 
 def check_loop(
@@ -181,27 +197,37 @@ def poison(cx: FnCtxt, s: ast.AST) -> None:
         del cx.partial[key]
 
 
-def given_names(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> list[tuple[ast.Name, ast.expr]]:
+def given_type(cx: FnCtxt, value: ast.expr) -> Type | None:
+    return reduce(either, map(cx.types.get, leaves(value)))
+
+
+def given_parts(cx: FnCtxt, value: ast.expr, count: int) -> list[Type | None]:
+    if isinstance(value, ast.Tuple):
+        return [given_type(cx, part) for part in value.elts]
+    t = cx.types.get(value)
+    return [*t.elems] if isinstance(t, TupleT) else [t.elem] * count if isinstance(t, ListT) else []
+
+
+def given_names(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> list[tuple[ast.Name, Type | None]]:
     target, value = assigned_target(s), s.value
-    apart = isinstance(s, ast.Assign) and cx.destructures.get(s) in (Destructure.UNPACK, Destructure.SPLIT)
-    if not isinstance(target, ast.Tuple) or not isinstance(value, ast.Tuple) or not apart:
+    apart = isinstance(s, ast.Assign) and cx.destructures.get(s) in PARTED
+    if not isinstance(target, ast.Tuple) or value is None or not apart:
         return []
     names = [e.id for e in target.elts if isinstance(e, ast.Name)]
-    pairs = zip(target.elts, value.elts, strict=True)
-    return [(e, given) for e, given in pairs if isinstance(e, ast.Name) and names.count(e.id) == 1]
+    pairs = zip(target.elts, given_parts(cx, value, len(target.elts)), strict=False)
+    return [(e, got) for e, got in pairs if isinstance(e, ast.Name) and names.count(e.id) == 1]
 
 
-def narrow_to_given(cx: FnCtxt, key: str, declared: Type, value: ast.expr) -> None:
-    got = reduce(either, map(cx.types.get, leaves(value)))
+def narrow_to(cx: FnCtxt, key: str, declared: Type, got: Type | None) -> None:
     if got is not None and (got in members(declared) or isinstance(declared, EitherT)):
         narrow(cx, {key: got, f"{key}{ASSIGNED}": got})
 
 
 def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
-    for name, given in given_names(cx, s):
+    for name, got in given_names(cx, s):
         whole, at = cx.wraps.get(name, cx.types.get(name)), path_key(cx, name)
         if at is not None and whole is not None and whole != JSONV:
-            narrow_to_given(cx, at, whole, given)
+            narrow_to(cx, at, whole, got)
     target, value = assigned_target(s), s.value
     key, declared = (None, None) if target is None else (path_key(cx, target), cx.types.get(target))
     if key is None or declared is None or value is None:
@@ -209,7 +235,7 @@ def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
     if declared == JSONV:
         narrow(cx, same_value(cx, key, value))
         return
-    narrow_to_given(cx, key, declared, value)
+    narrow_to(cx, key, declared, given_type(cx, value))
 
 
 def narrowed_block(cx: FnCtxt, body: list[ast.stmt], names: Narrowed) -> Narrowed | None:
