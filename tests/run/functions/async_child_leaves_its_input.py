@@ -16,7 +16,9 @@ async def after_the_end() -> None:
     given, shown = child.stdin, child.stdout
     assert given is not None
     assert shown is not None
-    print(await shown.read(), await child.wait(), given.is_closing())
+    shown_text, code = await shown.read(), await child.wait()
+    await asyncio.sleep(0.05)
+    print(shown_text, code, given.is_closing())
     given.write(b"too late")
     print(await drained(given))
     await given.wait_closed()
