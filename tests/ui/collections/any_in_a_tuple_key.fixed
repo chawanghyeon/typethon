@@ -1,0 +1,18 @@
+import json
+from typing import Any
+
+
+def main() -> None:
+    history: list[dict[str, Any]] = json.loads('[{"env": "a", "run": "1"}, {"run": "2"}]')
+    total: set[tuple[str, str]] = {(rec.get("env", ""), rec.get("run", f"#{i}")) for i, rec in enumerate(history)}
+    named: dict[tuple[str, int], int] = {(rec["run"], 1): 2 for rec in history}
+    seen = set()
+    for rec in history:
+        run: str = rec["run"]
+        env: str = rec.get("env", "")
+        seen.add((run, env))
+    print(len(total), named, len(seen))
+
+
+if __name__ == "__main__":
+    main()

@@ -271,7 +271,7 @@ def gathered(cx: FnCtxt, e: ast.expr, made: tuple[str, ast.stmt, Gather], elem: 
     t = cx.collected.pop(name)
     assert t is not None
     if mode is Gather.SET and isinstance(e, ast.SetComp):
-        require_key(cx, e.elt, t, "a set item", SetT(STR))
+        require_key(cx, e.elt, t, "a set item", SetT)
     result = ListT(t) if mode is Gather.LIST else set_type(t, e) if mode is Gather.SET else t
     kind = Kind.GATHER if name in cx.lent_gathers else Kind.LOCAL
     cx.define_local(name, accumulator(mode, result), source_text(e), kind)
@@ -479,7 +479,7 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     wanted = None if prior is None else prior.value
     lent = lent_item(cx, s, value) if wanted != JSONV else None
     held = item_value(cx, value, wanted) if lent is None else lent
-    require_key(cx, key, k, whole=DictT(STR, held))
+    require_key(cx, key, k, whole=lambda known: DictT(known, held))
     t = dict_type(k, held, key)
     if prior is not None and t != prior:
         message = f"entries must share one type, got {show(prior)} and {show(t)}"

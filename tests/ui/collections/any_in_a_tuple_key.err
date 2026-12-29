@@ -1,0 +1,29 @@
+error[invalid-key-type]: a set item needs a known type, got tuple[Any, Any]
+ --> any_in_a_tuple_key.py:7:14
+  |
+7 |     total = {(rec.get("env", ""), rec.get("run", f"#{i}")) for i, rec in enumerate(history)}
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type, which checks each key: `: set[tuple[str, str]]` (unsafe fix)
+
+error[invalid-key-type]: a dict key needs a known type, got tuple[Any, int]
+ --> any_in_a_tuple_key.py:8:14
+  |
+8 |     named = {(rec["run"], 1): 2 for rec in history}
+  |              ^^^^^^^^^^^^^^^
+  = help: write the type, which checks each key: `: dict[tuple[str, int], int]` (unsafe fix)
+
+error[invalid-key-type]: a set item needs a known type, got Any
+  --> any_in_a_tuple_key.py:11:19
+   |
+11 |         seen.add((rec["run"], rec.get("env", "")))
+   |                   ^^^^^^^^^^
+   = help: read it as a typed variable, `run: str`, which checks the value (unsafe fix)
+
+error[invalid-key-type]: a set item needs a known type, got Any
+  --> any_in_a_tuple_key.py:11:31
+   |
+11 |         seen.add((rec["run"], rec.get("env", "")))
+   |                               ^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `env: str`, which checks the value (unsafe fix)
+
+4 errors

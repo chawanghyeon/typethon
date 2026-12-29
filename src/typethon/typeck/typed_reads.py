@@ -1,10 +1,13 @@
 import ast
 import re
+from collections.abc import Callable
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
+    CompileError,
+    Diagnostic,
     Edit,
     Fix,
     Span,
@@ -15,7 +18,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.diagnostics.private_names import written_tree
 from typethon.middle.contracts import type_fix
-from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Type, present, show
+from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, TupleT, Type, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.rebinding import end, start, statement_at, whole_text
 from typethon.syntax.scopes import Comprehension
@@ -161,12 +164,34 @@ def typed_target(cx: FnCtxt, key: ast.expr, whole: Type) -> Fix | None:
     return replace(found, applicability=Applicability.UNSAFE)
 
 
-def require_key(cx: FnCtxt, key: ast.expr, t: Type, what: str = "a dict key", whole: Type | None = None) -> None:
-    if present(t) != JSONV:
+def key_shown(cx: FnCtxt, key: ast.expr, t: Type) -> Type:
+    if isinstance(t, TupleT) and isinstance(key, ast.Tuple) and len(key.elts) == len(t.elems):
+        return replace(t, elems=tuple(key_shown(cx, part, held) for part, held in zip(key.elts, t.elems, strict=True)))
+    return (item_type_shown(cx, key) or STR) if present(t) == JSONV else t
+
+
+def require_parts(cx: FnCtxt, key: ast.expr, t: Type, what: str) -> None:
+    if not isinstance(t, TupleT) or not isinstance(key, ast.Tuple) or len(key.elts) != len(t.elems):
         return
-    fix = None if whole is None else typed_target(cx, key, whole)
+    found: list[Diagnostic] = []
+    for part, held in zip(key.elts, t.elems, strict=True):
+        try:
+            require_key(cx, part, held, what)
+        except CompileError as e:
+            found += e.diagnostics
+    if found:
+        raise CompileError(*found)
+
+
+def require_key(
+    cx: FnCtxt, key: ast.expr, t: Type, what: str = "a dict key", whole: Callable[[Type], Type] | None = None
+) -> None:
+    known = t if whole is None else key_shown(cx, key, t)
+    fix = None if whole is None or known == t else typed_target(cx, key, whole(known))
     if fix is not None:
         raise error_at(key, Code.INVALID_KEY_TYPE, f"{what} needs a known type, got {show(t)}", fix)
+    if present(t) != JSONV:
+        return require_parts(cx, key, t, what)
     var = cx.current().vars.get(cx.bindings.key(key)) if isinstance(key, ast.Name) else None
     wanted = OptT(STR) if var is not None and isinstance(var.type, OptT) else STR
     shown = item_type_shown(cx, key)
