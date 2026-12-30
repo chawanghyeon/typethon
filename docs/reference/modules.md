@@ -289,6 +289,7 @@ the types themselves. `Item.count` read from the class is the default of the fie
 `inspect.signature` reads each function, method and class constructor from a text signature in the Argument Clinic form
 CPython's own C functions carry, such as `total($module, /, items, label='a')`: the parameter names and defaults
 without annotations, which a text signature cannot hold; the `.pyi` stub has the types, with a class constant as `ClassVar[T]`. `inspect` reads a text signature as ASCII, so a function, method or class with a parameter name of other letters has none, and `inspect.signature` raises `ValueError` as for a C function without one.
+A default that such a text cannot hold, as `set()` or an object, is shown as `Ellipsis`.
 Python keeps the object it passes for an `own` parameter, and the module takes a copy. The stub says so where the value can change, and an
 editor shows it at the call: `def keep(xs: own[list[int]]) -> None` becomes `def keep(xs: list[int]) -> None:` with the docstring
 ``Takes a copy of `xs`: later changes to one do not show in the other.``

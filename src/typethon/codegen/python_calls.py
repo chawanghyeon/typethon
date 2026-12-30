@@ -350,7 +350,7 @@ def spelled_param(p: Param) -> str:
     default = given_default(p)
     if default is None:
         return p.name
-    text = tree_text(default)
+    text = "..." if empty_set(default) else tree_text(default)
     try:
         ast.literal_eval(text)
     except ValueError:

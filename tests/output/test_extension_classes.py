@@ -867,3 +867,15 @@ except AttributeError:
 def test_a_default_is_read_from_the_class(tmp_path: Path) -> None:
     got, want = both(tmp_path, DEFAULTS, DEFAULTS_READ)
     assert got == want
+
+
+SET_DEFAULTS = """
+def kept(words: list[str], skip: set[str] = set(), most: int = 3) -> list[str]:
+    return [w for w in words if w not in skip][:most]
+"""
+
+
+def test_a_default_that_a_text_signature_cannot_hold_is_shown_as_dots(tmp_path: Path) -> None:
+    calls = "import inspect, mod\nprint(inspect.signature(mod.kept), mod.kept(['a']))"
+    build_extension(SET_DEFAULTS, tmp_path)
+    assert run_importing(calls, tmp_path).stdout == "(words, skip=Ellipsis, most=3) ['a']\n"
