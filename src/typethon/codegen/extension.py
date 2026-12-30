@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Callable, Container
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
 from typethon.codegen.callables import boxed_closures
@@ -560,4 +560,4 @@ def extension_source(
     glue += (opened or module_init)(Given(name, prog, funcs, crossing, uses, shells))
     made = generate(prog, bodies, libraries, Glue(glue, uses.guards(), uses.lent, set(crossing.shown)))
     defined = f"#define TT_PY_WORDS {uses.words()}\n" + ("#define TT_HOSTED\n" if prog.hosted else "")
-    return CProgram(PRELUDE + defined + made.text, made.link)
+    return replace(made, text=PRELUDE + defined + made.text)

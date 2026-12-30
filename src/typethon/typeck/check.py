@@ -4,7 +4,7 @@ from functools import partial
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only, inside_library
+from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lowered import Lowered
 from typethon.middle.function_names import INIT, LOCALS, field_local, for_python, public
 from typethon.middle.library import QUALIFIER
@@ -19,7 +19,7 @@ from typethon.resolve.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.syntax.astutil import is_shared, placed
+from typethon.syntax.astutil import of_compiler, placed
 from typethon.syntax.names import identifiers
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import constant_type, constant_value, defaults_of, resolve
@@ -115,10 +115,6 @@ def split_definitions(cx: FnCtxt) -> Definitions:
     written = {name for name, f in generic.items() if f.node not in cx.copies and not library_template(cx, f)}
     outside = {name: held for name, held in classes.items() if name not in cx.classes}
     return Definitions(generic, outside, frozenset(written))
-
-
-def of_compiler(node: ast.AST) -> bool:
-    return inside_library(node) or is_shared(node)
 
 
 def on_demand(cx: FnCtxt, func: Func) -> bool:

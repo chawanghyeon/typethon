@@ -1,4 +1,3 @@
-import os
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -8,11 +7,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 
-from typethon.manifest import EXTENSION, Module, build_key, bundle_name, bundle_with, modules_near
-
-
-def cache_folder() -> Path:
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "typethon" / "modules"
+from typethon.manifest import EXTENSION, Module, build_key, bundle_name, bundle_with, cache_folder, modules_near
 
 
 def listed_module(name: str, origin: Path) -> Module | None:
@@ -33,7 +28,7 @@ def compile_into(folder: Path, group: list[Module], m: Module) -> None:
 
 
 def built(group: list[Module], m: Module) -> Path:
-    key, folder = build_key(group), cache_folder()
+    key, folder = build_key(group), cache_folder("modules")
     out = folder / key
     if out.is_dir():
         return out

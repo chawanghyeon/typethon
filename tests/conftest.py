@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from support import cache, chosen, grouped
 
 os.environ["CFLAGS"] = shlex.join(dict.fromkeys([*shlex.split(os.environ.get("CFLAGS", "")), "-Werror"]))
+os.environ["TYPETHON_TEST_CACHE"] = str(cache.FOLDER)
+os.environ["XDG_CACHE_HOME"] = str(cache.FOLDER / "home")
 if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
     signal.signal(signal.SIGINT, signal.default_int_handler)
 

@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
+from functools import partial
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
@@ -76,6 +77,7 @@ from typethon.mir.ranges import remove_proved_checks
 from typethon.mir.snapshots import copy_read_values
 from typethon.mir.stack_checks import keep_stack_checks_of_recursion
 from typethon.mir.summaries import Summaries
+from typethon.objects import objects_of, store
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
 from typethon.resolve.refused import check_with_python
@@ -86,6 +88,7 @@ from typethon.syntax.declarations import definition_names
 from typethon.syntax.statements import class_docs
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
+from typethon.units import units_of
 from typethon.validate.class_shape import write_classes_alike
 from typethon.validate.exports import declares_exports
 from typethon.validate.function_rules import check_function_rules, check_global_order
@@ -333,7 +336,7 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
 
 
 def named_as_written(made: CProgram, renames: dict[str, str]) -> CProgram:
-    return CProgram(restored_c(made.text, renames), made.link)
+    return replace(made, text=restored_c(made.text, renames))
 
 
 def to_c(source: str, origin: Origin | None = None) -> CProgram:
@@ -350,12 +353,9 @@ NO_COMPILER = (
 NO_LIBRARY = "install it, as `apt install libsqlite3-dev zlib1g-dev` does on Debian and Ubuntu"
 
 
-def compile_c(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path:
-    c_path.write_text(code.text)
-    given = shlex.split(os.environ.get("CFLAGS", ""))
-    command = [*c_compiler(), *flags, *given, str(c_path), "-o", str(out), "-lm", *code.link]
+def run_compiler(command: list[str], c_path: Path, text: str | None = None) -> None:
     try:
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        result = subprocess.run(command, check=False, capture_output=True, input=text, text=True)
     except OSError as e:
         raise UsageError(f"the C compiler `{command[0]}` cannot run: {e.strerror}; {NO_COMPILER}") from e
     missing = missing_library(result.stderr) if result.returncode != 0 else None
@@ -363,13 +363,39 @@ def compile_c(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path
         raise UsageError(f"the C compiler does not find {missing!r}: {NO_LIBRARY}")
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")
+
+
+def compile_command(flags: list[str]) -> list[str]:
+    return [*c_compiler(), *flags, *shlex.split(os.environ.get("CFLAGS", ""))]
+
+
+def compile_c(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path:
+    c_path.write_text(code.text)
+    run_compiler([*compile_command(flags), str(c_path), "-o", str(out), "-lm", *code.link], c_path)
+    return c_path
+
+
+LINKING = ("-shared", "-undefined", "dynamic_lookup")
+
+
+def compile_units(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path:
+    if not code.written:
+        return compile_c(code, c_path, flags, out)
+    c_path.write_text(code.text)
+    command, units = compile_command(flags), units_of(code)
+    alone = [flag for flag in command if flag not in LINKING]
+    with store() as folder:
+        compiled = partial(run_compiler, c_path=c_path)
+        objects = objects_of(units.values(), [*alone, "-fvisibility=hidden", "-c"], folder, compiled)
+        run_compiler([*command, *map(str, objects), "-o", str(out), "-lm", *code.link], c_path)
     return c_path
 
 
 def build(
     source: str, out: Path, sanitize: bool = False, count_allocs: bool = False, origin: Origin | None = None
 ) -> Path:
-    return compile_c(to_c(source, origin), executable_paths(out)[0], executable_flags(sanitize, count_allocs), out)
+    made = compile_c if sanitize else compile_units
+    return made(to_c(source, origin), executable_paths(out)[0], executable_flags(sanitize, count_allocs), out)
 
 
 def executable_flags(sanitize: bool, count_allocs: bool) -> list[str]:
@@ -446,7 +472,7 @@ def build_extension(source: str, out: Path, name: str | None = None, origin: Ori
     c_path, stub, _ = extension_paths(out)
     code, stub_text = extension_code(source, name, origin)
     stub.write_text(stub_text)
-    return compile_c(code, c_path, extension_flags(), out)
+    return compile_units(code, c_path, extension_flags(), out)
 
 
 def target_of(folder: Path, name: str) -> Path:
@@ -464,4 +490,4 @@ def build_bundle(folder: Path, name: str, origin: Origin) -> Path:
         stub_path.write_text(stub)
         compile_c(loader_source(name, module), c_path, extension_flags(), target)
     target = target_of(folder, name)
-    return compile_c(code, extension_paths(target)[0], extension_flags(), target)
+    return compile_units(code, extension_paths(target)[0], extension_flags(), target)

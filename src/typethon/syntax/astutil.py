@@ -2,7 +2,7 @@ import ast
 from collections.abc import Iterable, Iterator
 from typing import TypeVar
 
-from typethon.diagnostics.errors import INSIDE
+from typethon.diagnostics.errors import INSIDE, inside_library
 from typethon.syntax.made_names import parsed
 from typethon.syntax.walk import Transformer, Written, copied, walk
 
@@ -217,6 +217,10 @@ def shared_at(node: ast.stmt) -> ast.stmt:
 
 def is_shared(node: ast.AST) -> bool:
     return bool(vars(node).get(SHARED))
+
+
+def of_compiler(node: ast.AST) -> bool:
+    return inside_library(node) or is_shared(node)
 
 
 def receiver_last(call: ast.Call) -> ast.Call:

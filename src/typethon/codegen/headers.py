@@ -53,6 +53,8 @@ SECTION = "//// "
 class CProgram:
     text: str
     link: tuple[str, ...] = ()
+    written: frozenset[str] = frozenset()
+    changing: tuple[str, ...] = ()
 
 
 @cache

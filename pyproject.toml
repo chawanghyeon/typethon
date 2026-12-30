@@ -209,6 +209,7 @@ layers = [
     "driver",
     "libraries",
     "typeck",
+    "units",
     "codegen",
     "lowering",
     "mir",
@@ -221,6 +222,7 @@ layers = [
     "syntax",
     "diagnostics",
     "serve",
+    "objects",
     "manifest",
     "shipped",
 ]

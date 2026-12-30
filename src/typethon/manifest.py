@@ -173,6 +173,10 @@ def missing_library(said: str) -> str | None:
     return None if found is None else found[0]
 
 
+def cache_folder(kind: str) -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "typethon" / kind
+
+
 def build_key(group: list[Module]) -> str:
     command = c_compiler()
     target = (sys.version, EXTENSION, sysconfig.get_platform(), sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"))

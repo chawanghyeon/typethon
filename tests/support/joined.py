@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 from typethon.diagnostics.errors import arguments_in
+from typethon.units import closure
 
 QUOTED = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
 STRING = re.compile(QUOTED)
@@ -24,7 +25,7 @@ POINTER = re.compile(r"\(\*(?:const )?([\w$]+)(?:\[[^\]]*\])*\)")
 CALLED = re.compile(r"([\w$]+)\s*\((?!\*)")
 UNNAMED = re.compile(r"(?:static )?(?:const )?(?:struct|union) \{")
 LAST = re.compile(r"([\w$]+)\s*(?:\[[^\]]*\]\s*)*;?\s*$")
-POOL = re.compile(r"static const char tt_literals\[\] = (.*);")
+POOL = re.compile(r"static const char tt_literals\[\d*\] = (.*);")
 POOLED = "static const char tt_literals[];"
 LITERAL = re.compile(r"\btt_literal\((\d+), (\d+), ")
 PIECE = re.compile(r'\\([0-7]{1,3}|x[0-9a-fA-F]+|.)|([^"\\])|"\s*"?')
@@ -233,12 +234,7 @@ def differing(parts: list[Part]) -> set[str]:
     for part in parts:
         lacking = texts.keys() - part.defined.keys()
         found |= {name for item in part.items for name in named_in(item) & lacking}
-    waiting = list(found)
-    while waiting:
-        fresh = used.get(waiting.pop(), set()) - found
-        found |= fresh
-        waiting += fresh
-    return found
+    return closure(found, used)
 
 
 def forms_of(parts: list[Part], apart: frozenset[str]) -> list[dict[str, int]]:

@@ -221,6 +221,7 @@ def print_call(t: Type, v: str) -> str:
 
 
 WORDS_AFTER = r"\000" * 16
+POOL_STEP = 1 << 14
 
 
 class Literals:
@@ -244,7 +245,8 @@ class Literals:
 
     def definition(self) -> str:
         pool = " ".join(c_string(text)[0] for text in self.offsets if text)
-        return f'static const char tt_literals[] = {pool} "{WORDS_AFTER}";'
+        room = ((self.size + len(WORDS_AFTER)) // POOL_STEP + 1) * POOL_STEP
+        return f'static const char tt_literals[{room}] = {pool} "{WORDS_AFTER}";'
 
 
 def turns(body: Body) -> list[str]:

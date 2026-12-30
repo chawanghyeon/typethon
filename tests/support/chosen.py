@@ -39,6 +39,7 @@ WATCHES = {
         "tests/output/test_extension.py tests/output/test_extension_values.py"
     ),
     r"src/typethon/codegen/stub\.py": "tests/output/test_stub.py",
+    r"src/typethon/((units|objects)\.py|codegen/|runtime/)": "tests/compiler/test_units.py",
     r"src/typethon/(libraries/re/|runtime/text/re)": (
         "tests/compiler/test_regex.py tests/compiler/test_regex_run_time.py"
     ),

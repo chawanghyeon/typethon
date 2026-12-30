@@ -36,7 +36,8 @@ print(myproj.fast.__file__.endswith(".py"), typethon.importer.FINDER in sys.meta
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     wrapper = tmp_path / "counted-cc"
-    wrapper.write_text(f'#!/bin/sh\n[ "$1" = --version ] || echo built >> "{tmp_path / "builds"}"\nexec cc "$@"\n')
+    linked = f'echo linked >> "{tmp_path / "builds"}"'
+    wrapper.write_text(f'#!/bin/sh\ncase " $* " in *" -c "*|*" --version "*) ;; *) {linked} ;; esac\nexec cc "$@"\n')
     wrapper.chmod(0o755)
     monkeypatch.setenv("CC", str(wrapper))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -46,7 +47,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def builds(project: Path) -> int:
     log = project.parent / "builds"
-    return log.read_text().count("built") if log.exists() else 0
+    return log.read_text().count("linked") if log.exists() else 0
 
 
 def cached(project: Path) -> list[str]:

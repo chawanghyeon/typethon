@@ -64,6 +64,9 @@ from typethon.mir.body import (
     Catch,
     LocalDecl,
 )
+from typethon.syntax.astutil import of_compiler
+
+CHANGING = ("tt_literals", "tt_site_at")
 
 MAIN = """int main(PARAMETERS) {
     char top;
@@ -216,6 +219,22 @@ def functions_of(prog: Program, t: Type) -> list[str]:
     return tuple_functions(t, prog) if isinstance(t, TupleT) else []
 
 
+def of_library(prog: Program, body: Body) -> bool:
+    return body.name in prog.funcs and of_compiler(prog.funcs[body.name].node)
+
+
+def emitted(prog: Program, emitters: list[FuncEmitter]) -> list[str]:
+    library_first = sorted(emitters, key=lambda e: not of_library(prog, e.body))
+    texts = {e.body.name: e.run() for e in library_first}
+    return [texts[e.body.name] for e in emitters]
+
+
+def written_names(prog: Program, bodies: list[Body]) -> frozenset[str]:
+    functions = (c_function(body.name) for body in bodies if not of_library(prog, body))
+    classes = (ctype(ClassT(name)) for name, c in prog.classes.items() if not of_compiler(c.node))
+    return frozenset(("main", *functions, *classes))
+
+
 @dataclass(frozen=True)
 class Glue:
     lines: list[str]
@@ -278,8 +297,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     for e in emitters:
         e.inside, e.lending = e.body.name in held.guards, held.lent
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
-    functions = [e.run() for e in emitters]
-    support = library_support(prog, named, emitters, libraries)
+    functions, support = emitted(prog, emitters), library_support(prog, named, emitters, libraries)
     included = Included(partial(exception_code, prog))
     top = [
         *tracking(bodies),
@@ -315,4 +333,5 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
         *guarded,
         *literals.sites.definitions(prog, libraries.error_homes),
     ]
-    return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())
+    text = "\n".join([literals.definition(), *top, *out]) + "\n"
+    return CProgram(text, included.link(), written_names(prog, bodies), CHANGING)
