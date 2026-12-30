@@ -35,7 +35,8 @@ READ_AT_START = ("range", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
 STOPPING = ("any", "all")
-KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset", KEYS)
+KEY_CONSUMERS = (*CONSUMERS, "list", "tuple", "len", "enumerate", "zip", "iter", "reversed", "map", "filter", KEYS)
+KEY_METHODS = ("join",)
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 FRESH_PARTS = (*SHARED_DISPLAYS, ast.BinOp, ast.Slice)
 
@@ -195,8 +196,20 @@ class IterableRewriter(ItemRewriter):
         return node
 
     def read_keys(self, node: ast.For | ast.comprehension) -> None:
-        if is_fromkeys(node.iter) and len(node.iter.args) == 1:
-            node.iter = self.fromkeys(node.iter, placed(ast.Constant(True), node.iter))
+        node.iter = self.keys_alone(node.iter)
+
+    def keys_alone(self, e: ast.expr) -> ast.expr:
+        alone = is_fromkeys(e) and len(e.args) == 1
+        return self.fromkeys(e, placed(ast.Constant(True), e)) if alone and isinstance(e, ast.Call) else e
+
+    def visit_Starred(self, node: ast.Starred) -> ast.AST:
+        node.value = self.keys_alone(node.value)
+        return self.generic_visit(node)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.AST:
+        if isinstance(node.ops[-1], ast.In | ast.NotIn):
+            node.comparators[-1] = self.keys_alone(node.comparators[-1])
+        return self.generic_visit(node)
 
     def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
         by = taken_from(node, node.args[0], Taking.READS)
@@ -274,10 +287,8 @@ class IterableRewriter(ItemRewriter):
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
-        if named(node.func, KEY_CONSUMERS) and len(node.args) == 1 and is_fromkeys(node.args[0]):
-            inner = node.args[0]
-            if len(inner.args) == 1:
-                node.args[0] = self.fromkeys(inner, placed(ast.Constant(True), inner))
+        if named(node.func, KEY_CONSUMERS) or (isinstance(node.func, ast.Attribute) and node.func.attr in KEY_METHODS):
+            node.args = [self.keys_alone(a) for a in node.args]
         self.generic_visit(node)
         self.first_items(node)
         if is_fromkeys(node):
