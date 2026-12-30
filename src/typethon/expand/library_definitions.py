@@ -9,7 +9,8 @@ from typethon.expand.library_uses import Names, Rewriter, names_definition
 from typethon.expand.shadowed_imports import bound_inside, move_imports
 from typethon.middle.library import QUALIFIER, SIBLINGS, Libraries, Template
 from typethon.syntax.astutil import LOCATED, placed
-from typethon.syntax.imports import imports_in
+from typethon.syntax.import_forms import Unfolding
+from typethon.syntax.imports import imported_by, imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.scopes import NameMap, hide_locals
 from typethon.syntax.walk import copied, walk
@@ -159,12 +160,15 @@ def library_statements(module: str, rewriter: Rewriter) -> list[ast.stmt]:
     renames = {name: names((module, name)) for name in keep}
     copies = {name: names((module, name)) for name in used - defined}
     out = [own_copy(stmt, renames) for stmt in source.imports]
+    roots = {i.module.partition(".")[0] for stmt in out for i in imported_by(stmt) if i.whole}
     for name, stmt in source.defs.items():
         if name in keep:
             out.append(own_copy(stmt, renames))
         if template is not None and name == template.name:
             out += template.write(stmt, copies, renames)
     for stmt in out:
+        for root in roots:
+            Unfolding(root, {root: None}).visit(stmt)
         moved_into_library(stmt)
     return out
 

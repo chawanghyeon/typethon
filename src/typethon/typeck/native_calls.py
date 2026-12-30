@@ -360,7 +360,7 @@ def library_call(cx: FnCtxt, e: ast.Call, name: str) -> Type | None:
 
 
 def library_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
-    if not isinstance(f.value, ast.Name) or f.value.id in cx.current().vars:
+    if not isinstance(f.value, ast.Name) or f.value.id in cx.current().vars or names_module(f.value):
         return None
     owner = cx.libraries.named(f.value.id, cx.module.brought)
     given = cx.libraries.classes.get(owner)
