@@ -840,6 +840,7 @@ layers = [
     "class_attributes",
     "base_parts",
     "closures",
+    "noted_raises",
     "except_groups",
     "contexts",
     "exits",

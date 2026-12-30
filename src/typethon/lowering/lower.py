@@ -23,6 +23,7 @@ from typethon.lowering.iterator_classes import lower_iterators
 from typethon.lowering.key_arguments import KeyRewriter
 from typethon.lowering.lowered import Lowered, Scope
 from typethon.lowering.map_calls import MapRewriter
+from typethon.lowering.noted_raises import lower_noted_raises
 from typethon.lowering.patterns import ClassPatterns, MatchRewriter, matched_names
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import (
@@ -236,6 +237,7 @@ def own_writers(module: Module, reads: Reads, rebound: Rebound) -> Writers | Non
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered(errors.text_at, errors.record_kept)
     lower_groups(module, fresh, errors)
+    lower_noted_raises(module, fresh)
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     lower_updates(module, errors)

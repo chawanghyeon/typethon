@@ -107,8 +107,8 @@ def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Ty
         raise error_at(
             e,
             Code.UNSUPPORTED_SYNTAX,
-            "`add_note` is accepted on the name an `except ... as` gives, where no other name holds the exception",
-            help_only("add the note there, or make a new exception with the note in its message"),
+            "`add_note` is accepted on the name of an `except ... as` and an exception its block makes and raises",
+            help_only("add the note there, or between `e = MyError(...)` and `raise e` of one block"),
         )
     cx.noted.setdefault(key, []).append(e)
     receive(cx, target, recv, Mode.READ if thrown else Mode.INOUT)

@@ -370,7 +370,8 @@ if __name__ == "__main__":
   Only the first of them may have fields or methods of its own.
 - `e.start`, `e.end`, `e.reason` and `e.encoding` of a `UnicodeDecodeError` or `UnicodeEncodeError` say what could not be read.
   There is no `e.object`.
-- `e.add_note(text)` stands before the line that stores or returns `e`.
+- `e.add_note(text)` stands before the line that stores or returns `e`. An exception that the program makes takes notes between
+  `e = ParseError(...)` and `raise e` of the same block.
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.
