@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Callable, Container, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -181,6 +181,10 @@ class ClassRules:
     outside: str = ""
     renumbered: str = ""
     keeps_tasks: bool = False
+
+    @property
+    def called_from_c(self) -> tuple[str, ...]:
+        return (self.key, *(astuple(self.number) if self.number is not None else ()))
 
 
 @dataclass(frozen=True)

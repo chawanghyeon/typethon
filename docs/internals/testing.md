@@ -170,7 +170,7 @@ as a module, or checks it, with `sys.monitoring` of CPython 3.14, and picks the 
 finds each. `scripts/check --quick`
 takes about a minute and is what a commit must pass: `tests/support/chosen.py` names the test modules, and pytest keeps the
 programs that `--changed=FILE` asks for: a program that changed, up to 24 programs that import a library whose folder changed,
-and, when the compiler changed, the 52 of `tests/support/representatives.txt` and the errors of all of `tests/ui`. Two of them are about `yield from`, whose values the compiler hands on without a call of its own. The other 50 were picked
+and, when the compiler changed, the 53 of `tests/support/representatives.txt` and the errors of all of `tests/ui`. Two of them are about `yield from`, whose values the compiler hands on without a call of its own, and one about `ipaddress`, whose hash only the C calls. The other 50 were picked
 one after another by how many functions of the compiler and of `runtime/` each reaches that the ones before it do not, for the
 size of its C. `scripts/check-linux`
 runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in

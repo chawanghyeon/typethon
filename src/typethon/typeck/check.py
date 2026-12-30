@@ -122,8 +122,10 @@ def of_compiler(node: ast.AST) -> bool:
 
 
 def on_demand(cx: FnCtxt, func: Func) -> bool:
-    names = {func.name, written_name(func), func.name.rpartition(".")[2]}
-    return of_compiler(func.node) and names.isdisjoint(cx.module.called) and func.name != INIT
+    owner, _, method = func.name.rpartition(".")
+    rules = cx.libraries.class_rules.get(owner.partition("[")[0])
+    kept = {func.name, written_name(func), method}.isdisjoint(cx.module.called) and func.name != INIT
+    return of_compiler(func.node) and kept and (rules is None or method not in rules.called_from_c)
 
 
 def checked_program(cx: FnCtxt) -> Program:
