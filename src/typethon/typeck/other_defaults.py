@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.program import Rewrite
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, DictT, ListT, Mode, Type, present
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, STR, DictT, ListT, Mode, OptT, Type, immutable, present
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import impure, int_literal, is_none
@@ -9,7 +9,7 @@ from typethon.syntax.new_nodes import is_present, loaded, store_name
 from typethon.typeck.lineage import method_named, of_library
 from typethon.typeck.method_calls import base_type, rewrite_as
 from typethon.typeck.param_evidence import literal_type
-from typethon.typeck.places import settled
+from typethon.typeck.places import settled, variable_place
 from typethon.typeck.state import FnCtxt
 
 PLAIN = (BOOL, BYTES, FLOAT, INT, STR)
@@ -29,10 +29,17 @@ def is_read(e: ast.expr) -> bool:
     return call is not None and call[1].attr == "get" and len(call[0].args) == 2 and not call[0].keywords
 
 
+def given_type(cx: FnCtxt, held: Type | None, default: ast.expr) -> Type | None:
+    place = None if held is None or not immutable(held) else variable_place(cx, default)
+    if isinstance(place, OptT) and place.inner == held:
+        return place
+    given = None if held not in PLAIN else literal_type(cx, default)
+    return given if given in PLAIN and given != held and (given, held) != (INT, FLOAT) else None
+
+
 def get_or_other(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
     held = value_held(cx, recv) if is_read(e) else None
-    given = None if held not in PLAIN else literal_type(cx, e.args[1])
-    if given in (None, NONE, held) or given not in PLAIN or (given, held) == (INT, FLOAT):
+    if held is None or given_type(cx, held, e.args[1]) is None:
         return None
     local = f"$t{cx.fresh()}"
     read = placed(ast.Call(f, e.args[:1], []), e)
