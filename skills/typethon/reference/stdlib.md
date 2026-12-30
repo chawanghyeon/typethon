@@ -137,6 +137,7 @@ if __name__ == "__main__":
   `str(path)` with a text. A parameter of type `str | Path` or `str | os.PathLike[str]` takes both: start with
   `path = Path(path)`, without an `isinstance` test. `iterdir` and `glob` give lists.
 - A `csv` writer is made over a file that a variable or a field holds, and is not passed on: pass the file. Options are keywords.
+  Give `csv.DictReader` a `restval=""` where a row may be short: without it such a row raises `csv.Error`, and so does a long one.
 - `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` change the environment of a program. An extension
   module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them. `posixpath` is `os.path`.
 - `urlencode` takes `quote_via=quote`. `calendar.timegm` takes a `struct_time`.
