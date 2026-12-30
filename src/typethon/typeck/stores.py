@@ -44,10 +44,10 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.branches import removed
-from typethon.syntax.calls import empty_set
+from typethon.syntax.calls import empty_set, empty_table
 from typethon.syntax.expressions import access_path, impure, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
-from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.new_nodes import called_method, loaded, store_name, tuple_of
 from typethon.syntax.scopes import parameter_names
 from typethon.syntax.statements import paired, unpack_iterator, unpacks_iterator
 from typethon.syntax.walk import own_nodes, walk
@@ -162,9 +162,31 @@ def changing_names(cx: FnCtxt, values: list[ast.expr]) -> set[str]:
 def store_in_turn(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     pairs = paired(target, s.value)
     if pairs is None:
-        body = held_apart(cx, target, s.value, s)
+        run_in_turn(cx, s, held_apart(cx, target, s.value, s))
     else:
-        body = one_by_one(pairs, cx.fresh, changing_names(cx, [value for _, value in pairs]))
+        run_in_turn(cx, s, one_by_one(pairs, cx.fresh, changing_names(cx, [value for _, value in pairs])))
+
+
+def taken_fields(s: ast.Assign, target: ast.Tuple) -> list[ast.stmt]:
+    half = len(target.elts) // 2
+    if half < 2 or not isinstance(s.value, ast.Tuple) or not len(s.value.elts) == len(target.elts) == 2 * half:
+        return []
+    names, places = target.elts[:half], target.elts[half:]
+    olds, news = s.value.elts[:half], s.value.elts[half:]
+    written = {name.id for name in names if isinstance(name, ast.Name)}
+    apart = len(written) == half and written.isdisjoint(read_names(tuple_of(places, target)))
+    settled = all(isinstance(new, ast.Constant) or empty_table(new) for new in news)
+    given = all(is_field_path(place) and same_expression(place, old) for place, old in zip(places, olds, strict=True))
+    if not (apart and settled and given):
+        return []
+    rows = zip(names, places, olds, news, strict=True)
+    return [
+        placed(ast.Assign([placed(ast.Tuple([name, place], ast.Store()), target)], tuple_of([old, new], s.value)), s)
+        for name, place, old, new in rows
+    ]
+
+
+def run_in_turn(cx: FnCtxt, s: ast.Assign, body: list[ast.stmt]) -> None:
     object.__setattr__(s, "__class__", Steps)
     steps = cast(Steps, s)
     steps.body = body
@@ -182,6 +204,8 @@ def read_into_fields(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
 def assign_tuple(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     if any(stored_by_method(cx, part) for part in target.elts) or read_into_fields(cx, s, target):
         store_in_turn(cx, s, target)
+    elif steps := taken_fields(s, target):
+        run_in_turn(cx, s, steps)
     elif is_swap(cx, s):
         swap(cx, s)
     elif takes(cx, s, target):
