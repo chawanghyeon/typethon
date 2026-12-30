@@ -1,7 +1,7 @@
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
-use types::{FuncType, Mode, ParamType, Type};
+use types::{ClassId, FuncType, Mode, ParamType, Type};
 
 use crate::builtins::builtin;
 use crate::context::FnCx;
@@ -62,18 +62,14 @@ impl<'a> FnCx<'_, 'a> {
             if self.is_builtin(of, class) && Type::named(class).is_some() {
                 return Ok(Some(Aim { target: Target::Method(name.clone()), front: Vec::new() }));
             }
-            if let Some(decl) = self.class_value(class) {
-                return Ok(self.aim_unbound(decl, name));
+            if let Some(id) = self.class_called(class) {
+                return Ok(self.aim_unbound(id, name));
             }
         }
         self.aim_bound(of, name)
     }
 
-    fn aim_unbound(&mut self, decl: usize, name: &Name) -> Option<Aim> {
-        if !self.world.class_vars(decl).is_empty() {
-            return None;
-        }
-        let id = self.world.class(decl, Vec::new());
+    fn aim_unbound(&mut self, id: ClassId, name: &Name) -> Option<Aim> {
         let func = self.world.method(id, name)?;
         let known = self.world.func(func);
         let exprs = &self.world.units[known.scope.unit].module.exprs;

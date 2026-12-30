@@ -10,6 +10,7 @@ mod deletes;
 mod derive;
 mod displays;
 mod enums;
+mod equals;
 mod errors;
 mod evidence;
 mod exprs;

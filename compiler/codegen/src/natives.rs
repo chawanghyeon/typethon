@@ -72,6 +72,10 @@ impl FuncOut<'_, '_> {
             Type::Raw(of) => Some((**of).clone()),
             _ => None,
         });
+        if &*signature.name == "raw_is" {
+            let is_same = self.is_same(&signature.params[0].kind, &given);
+            return self.answered(&Type::Bool, answer, &is_same);
+        }
         let of = of.unwrap_or_else(|| match &signature.result {
             Type::Raw(of) => (**of).clone(),
             other => other.clone(),
@@ -81,6 +85,20 @@ impl FuncOut<'_, '_> {
             return self.raw_frame((how, &of), &given, &signature.result, answer);
         }
         self.raw_memory((&signature.name, &of), &given, args.get(2), answer);
+    }
+
+    fn is_same(&mut self, of: &Type, given: &[&str]) -> String {
+        let [left, right] = given else {
+            return "false".to_owned();
+        };
+        if !matches!(of, Type::Class(id, _) if self.out.kinds.classes[*id].is_open) {
+            return self.line(&format!("icmp eq ptr {left}, {right}"));
+        }
+        let [left, right] = [left, right].map(|side| {
+            let at = self.line(&format!("getelementptr ptr, ptr {side}, i64 1"));
+            self.line(&format!("load ptr, ptr {at}"))
+        });
+        self.line(&format!("icmp eq ptr {left}, {right}"))
     }
 
     fn raw_memory(

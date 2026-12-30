@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
-use types::{ClassId, ExprId, ExprKind, Handler, Stmt, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, Handler, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::world::World;
@@ -16,6 +16,8 @@ impl World<'_> {
         Ok(self.class_type(decl, Vec::new()))
     }
 }
+
+type Given = Vec<(usize, ExprId)>;
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn error_class(&mut self) -> Checked<ClassId> {
@@ -176,6 +178,33 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn takes_anything(&self, class: ClassId) -> bool {
         let home = self.world.find_method(class, "__init__").map(|(home, _)| home);
         home.is_some() && home == self.world.library_class(BASE)
+    }
+
+    pub(crate) fn told_by_call(
+        &mut self,
+        id: FuncId,
+        made: &mut [(usize, ExprId)],
+        by_place: usize,
+        span: Span,
+    ) -> Checked<(Vec<StmtKind>, Given)> {
+        let func = self.world.func(id);
+        let class = func.scope.own.as_ref().and_then(Type::class).ok_or(Failed)?;
+        let params = func.params.clone().ok_or(Failed)?;
+        let (mut out, mut reads) = (Vec::new(), Vec::new());
+        for (number, (at, value)) in made.iter_mut().enumerate() {
+            let is_kept = params[*at].mode == Mode::Keep;
+            let (local, read) = if is_kept { self.kept(*value) } else { self.lent(*value) };
+            out.push(if is_kept { StmtKind::Set(local, *value) } else { self.starts(local, *value) });
+            *value = read;
+            if number < by_place {
+                reads.push(read);
+            }
+        }
+        let (more, text, quoted) = self.error_texts(class, reads, span)?;
+        out.extend(more);
+        let first = params.len().checked_sub(2).ok_or(Failed)?;
+        let told = [text, quoted].into_iter().zip(first..);
+        Ok((out, told.filter_map(|(value, at)| value.map(|value| (at, value))).collect()))
     }
 
     pub(crate) fn made_error(&mut self, class: ClassId, given: Vec<ExprId>, span: Span) -> Checked<ExprId> {

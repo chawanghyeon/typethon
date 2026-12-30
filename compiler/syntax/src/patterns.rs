@@ -1,7 +1,7 @@
 use ruff_python_ast as py;
 
 use crate::Reader;
-use crate::tree::{Case, ExprKind, Literal, Name, Pattern, PatternKind};
+use crate::tree::{Case, ExprKind, Literal, Pattern, PatternKind};
 
 impl Reader<'_> {
     pub(crate) fn case(&mut self, case: &py::MatchCase) -> Case {
@@ -18,7 +18,8 @@ impl Reader<'_> {
     }
 
     fn pattern(&mut self, pattern: &py::Pattern) -> Pattern {
-        let named = |name: &Option<py::Identifier>| name.as_ref().map(|n| Name::from(n.as_str()));
+        let named =
+            |reader: &Self, name: &Option<py::Identifier>| name.as_ref().map(|n| reader.name(n.as_str()));
         let span = self.span(pattern);
         let kind = match pattern {
             py::Pattern::MatchValue(p) => PatternKind::Value(self.expr(&p.value)),
@@ -34,13 +35,13 @@ impl Reader<'_> {
             py::Pattern::MatchMapping(p) => {
                 let keys = self.exprs(&p.keys);
                 let values = self.patterns(&p.patterns);
-                PatternKind::Mapping(keys.into_iter().zip(values).collect(), named(&p.rest))
+                PatternKind::Mapping(keys.into_iter().zip(values).collect(), named(self, &p.rest))
             }
             py::Pattern::MatchClass(p) => self.class_pattern(p),
-            py::Pattern::MatchStar(p) => PatternKind::Star(named(&p.name)),
+            py::Pattern::MatchStar(p) => PatternKind::Star(named(self, &p.name)),
             py::Pattern::MatchAs(p) => {
                 let inner = p.pattern.as_ref().map(|inner| Box::new(self.pattern(inner)));
-                PatternKind::Capture(named(&p.name), inner)
+                PatternKind::Capture(named(self, &p.name), inner)
             }
             py::Pattern::MatchOr(p) => PatternKind::Or(self.patterns(&p.patterns)),
         };
@@ -52,7 +53,7 @@ impl Reader<'_> {
         let args = self.patterns(&p.arguments.patterns);
         let mut named = Vec::new();
         for keyword in &p.arguments.keywords {
-            named.push((Name::from(keyword.attr.as_str()), self.pattern(&keyword.pattern)));
+            named.push((self.name(keyword.attr.as_str()), self.pattern(&keyword.pattern)));
         }
         PatternKind::Class { class, args, named }
     }

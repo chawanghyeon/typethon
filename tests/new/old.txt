@@ -1,3 +1,4 @@
+run/classes/abstract_classes.py
 run/classes/augmented_once.py
 run/classes/base_init_reads_own_override.py
 run/classes/bounded_generic_names_itself.py
@@ -5,6 +6,8 @@ run/classes/changing_method_on_new_object.py
 run/classes/class_constant_names.py
 run/classes/class_field_default_names_field.py
 run/classes/classes.py
+run/classes/classmethod_parameter_bound_again.py
+run/classes/classmethod_subclasses.py
 run/classes/dataclass_compare_repr_off.py
 run/classes/dataclass_default_factory.py
 run/classes/dataclass_factory_order.py
@@ -19,9 +22,12 @@ run/classes/enum_value_in_union.py
 run/classes/enum_with_negative_numbers.py
 run/classes/enums.py
 run/classes/eq_false_keeps_base_eq.py
+run/classes/equal_by_identity_first.py
+run/classes/equal_with_else.py
 run/classes/factory_with_comprehension.py
 run/classes/generator_method_that_takes_a_list.py
 run/classes/generic_base_of_optional.py
+run/classes/generic_bound_base.py
 run/classes/init_uses_self_whole.py
 run/classes/item_augmented.py
 run/classes/item_augmented_key_is_computed.py
@@ -33,6 +39,7 @@ run/classes/iter_returns_field.py
 run/classes/iterator_receivers.py
 run/classes/made_object_called.py
 run/classes/match_classes.py
+run/classes/method_decorators.py
 run/classes/method_named_setdefault.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
@@ -49,6 +56,7 @@ run/classes/slots.py
 run/classes/sort_method_of_a_class.py
 run/classes/special_contains_getitem_call.py
 run/classes/special_del.py
+run/classes/special_eq.py
 run/classes/special_len_bool.py
 run/classes/special_lt.py
 run/classes/special_not_equal.py
@@ -164,16 +172,20 @@ run/control/with_owned_values.py
 run/control/with_variable.py
 run/control/zip_closes_its_sources.py
 run/control/zip_strict.py
+run/exceptions/arguments_once.py
+run/exceptions/base_with_fields_in_branches.py
 run/exceptions/buffer_error.py
 run/exceptions/caught_shown_by_class.py
 run/exceptions/caught_subclass_name.py
 run/exceptions/comprehension_raises_in_loop.py
 run/exceptions/exception_class_copied.py
 run/exceptions/exceptions_deep_copied.py
+run/exceptions/fields.py
 run/exceptions/finally.py
 run/exceptions/generators.py
 run/exceptions/index_missing.py
 run/exceptions/iterator_closed_before_handler.py
+run/exceptions/message_chosen_in_init.py
 run/exceptions/no_object_to_end.py
 run/exceptions/raise_assigned_name.py
 run/exceptions/raise_from.py
@@ -250,6 +262,7 @@ run/numbers/range_bounds.py
 run/optionals/assert_narrows.py
 run/optionals/given_in_finally.py
 run/optionals/isinstance_of_optional.py
+run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
 run/optionals/narrowed_field_augmented.py
 run/optionals/next_default_that_may_be_none.py
@@ -286,6 +299,7 @@ run/ownership/local_borrows.py
 run/ownership/loop_changes_any_element.py
 run/ownership/match_captures.py
 run/ownership/module_values_end_as_object.py
+run/ownership/module_values_end_by_base_class.py
 run/ownership/module_values_end_emptied.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py

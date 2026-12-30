@@ -19,6 +19,7 @@ pub(crate) enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Derive {
     Equal,
+    Same,
     Hash,
     Less,
     LessEq,
@@ -66,6 +67,7 @@ pub(crate) struct Func<'a> {
     pub(crate) around: Vec<Nested<'a>>,
     pub(crate) captured: usize,
     pub(crate) is_met: bool,
+    pub(crate) is_told: bool,
     pub(crate) adapts: Option<Adapt>,
 }
 
@@ -88,6 +90,7 @@ impl<'a> Func<'a> {
             around: Vec::new(),
             captured: 0,
             is_met: false,
+            is_told: false,
             adapts: None,
         }
     }
@@ -114,6 +117,7 @@ impl<'a> Func<'a> {
 pub(crate) const SHOWS: &str = "$show";
 pub(crate) const NAMES: &str = "$name";
 pub(crate) const NUMBERS: &str = "$number";
+pub(crate) const EQUALS: &str = "$equal";
 
 pub(crate) fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> bool {
     decorators.iter().any(|id| match &exprs[*id].kind {
@@ -218,6 +222,10 @@ impl<'a> World<'a> {
         };
         let mut params = vec![param("left", takes.as_ref().unwrap_or(of), Mode::Read)];
         match how {
+            Derive::Same => {
+                let wanted = of.class().map(|class| self.compares_with(class));
+                params.push(param("right", &wanted.unwrap_or(Type::Unknown), Mode::Read));
+            }
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash | Derive::Name | Derive::Number => {}
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
@@ -228,7 +236,7 @@ impl<'a> World<'a> {
         }
         func.params = Some(params);
         func.result = Some(match how {
-            Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
+            Derive::Equal | Derive::Same | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Hash | Derive::Number => Type::Int,
             Derive::Name => Type::Str,
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,

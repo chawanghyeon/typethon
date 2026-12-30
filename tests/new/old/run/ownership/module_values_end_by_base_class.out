@@ -1,0 +1,6 @@
+job local
+counted 0
+job local
+counted 1
+end 1
+quiet

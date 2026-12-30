@@ -107,7 +107,7 @@ class list[T]:
 
     def find(self, item: T, start: int) -> int:
         for at in range(start, self.size):
-            if raw_at(self.items, at) == item:
+            if raw_same(raw_at(self.items, at), item):
                 return at
         return -1
 
@@ -117,7 +117,7 @@ class list[T]:
     def count(self, item: T) -> int:
         found = 0
         for at in range(self.size):
-            if raw_at(self.items, at) == item:
+            if raw_same(raw_at(self.items, at), item):
                 found += 1
         return found
 
@@ -211,13 +211,13 @@ class list[T]:
         if self.size != other.size:
             return False
         for at in range(self.size):
-            if raw_at(self.items, at) != raw_at(other.items, at):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
                 return False
         return True
 
     def __lt__(self, other: list[T]) -> bool:
         for at in range(min(self.size, other.size)):
-            if raw_at(self.items, at) != raw_at(other.items, at):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
                 return raw_at(self.items, at) < raw_at(other.items, at)
         return self.size < other.size
 

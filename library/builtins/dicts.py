@@ -73,7 +73,7 @@ class dict[K, V]:
             at = raw_at(self.index, slot)
             if at == -1:
                 return -1
-            if at >= 0 and raw_at(self.hashes, at) == hash and raw_at(self.keys_at, at) == key:
+            if at >= 0 and raw_at(self.hashes, at) == hash and raw_same(raw_at(self.keys_at, at), key):
                 return at
             slot = (slot + 1) & (self.slots - 1)
 
@@ -231,7 +231,7 @@ class dict[K, V]:
         for at in range(self.used):
             if raw_at(self.hashes, at) != -1:
                 also = other.find(raw_at(self.keys_at, at), raw_at(self.hashes, at))
-                if also < 0 or raw_at(self.values_at, at) != raw_at(other.values_at, also):
+                if also < 0 or not raw_same(raw_at(self.values_at, at), raw_at(other.values_at, also)):
                     return False
         return True
 

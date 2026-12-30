@@ -9,7 +9,7 @@ use crate::funcs::Derive;
 
 type Parts = Vec<(usize, Option<Name>, Type)>;
 
-fn answered(test: ExprId, answer: ExprId, span: Span) -> StmtKind {
+pub(crate) fn answered(test: ExprId, answer: ExprId, span: Span) -> StmtKind {
     let then = Stmt { kind: StmtKind::Return(Some(answer)), span };
     StmtKind::If(test, vec![then], Vec::new())
 }
@@ -20,6 +20,7 @@ impl FnCx<'_, '_> {
         self.reached = matches!(how, Derive::Show | Derive::Text);
         let made = match how {
             Derive::Equal => self.equal_body(&of, span),
+            Derive::Same => self.same_body(&of, span),
             Derive::Hash => self.hash_body(&of, span),
             Derive::Less => self.less_body(&of, false, span),
             Derive::LessEq => self.less_body(&of, true, span),
@@ -94,7 +95,8 @@ impl FnCx<'_, '_> {
     }
 
     fn unless_equal(&mut self, (a, b): (ExprId, ExprId), answer: ExprId, span: Span) -> Checked<StmtKind> {
-        let differs = self.compared(Compare::NotEq, a, b, span)?;
+        let equal = self.same_or_equal(a, b, span)?;
+        let differs = self.not(equal, span);
         Ok(answered(differs, answer, span))
     }
 

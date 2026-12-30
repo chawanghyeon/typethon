@@ -66,6 +66,9 @@ pub(crate) fn values(world: &mut World) {
     }
 }
 
+pub(crate) const TOLD: &str = "$told";
+pub(crate) const QUOTED: &str = "$quoted";
+
 pub(crate) fn collect(world: &mut World, id: FuncId) {
     let func = world.func(id);
     let scope = func.scope.clone();
@@ -90,6 +93,7 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
             (false, is_new) => Some(is_new.and_then(|()| parameter(world, &scope, (id, index), param))),
         });
     }
+    params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
     func.lends = matches!(result, Some(Ok((true, _))));
@@ -108,6 +112,20 @@ fn finish(world: &mut World, id: FuncId, is_lender: bool) {
     if world.gives_itself(id) {
         world.func_mut(id).result = Some(Type::None);
     }
+}
+
+fn told_params(world: &mut World, id: FuncId, own: &Type) -> Vec<ParamType> {
+    let made = |name: &str, kind: Type, default: &str| ParamType {
+        name: name.into(),
+        kind,
+        mode: Mode::Read,
+        passing: Passing::Keyword,
+        default: Some(Literal::Str(default.into())),
+    };
+    let is_told = own.class().is_some_and(|class| world.is_told(class));
+    world.func_mut(id).is_told = is_told;
+    let quoted = Type::union([Type::Str, Type::None]);
+    if is_told { vec![made(TOLD, Type::Str, ""), made(QUOTED, quoted, "()")] } else { Vec::new() }
 }
 
 fn passed_error(world: &mut World, param: &ast::Param) -> Option<ParamType> {
@@ -141,8 +159,20 @@ fn parameter(
     at: (FuncId, usize),
     param: &ast::Param,
 ) -> Checked<ParamType> {
-    let kind = param.annotation.map(|id| kinds::contract(world, scope, id));
     let home = world.func(at.0).home;
+    let is_equal = at.1 == 1 && matches!(&*world.func(at.0).name, "__eq__" | "__ne__");
+    let exprs = &world.units[scope.unit].module.exprs;
+    let is_any = param.annotation.is_some_and(|id| match &exprs[id].kind {
+        ExprKind::Name(name) => &**name == "object",
+        _ => false,
+    });
+    let kind = match (&scope.own, param.annotation) {
+        (Some(own), Some(_)) if is_equal && is_any => {
+            let class = own.class().ok_or(Failed)?;
+            Some(Ok((Mode::Read, world.compares_with(class))))
+        }
+        (_, written) => written.map(|id| kinds::contract(world, scope, id)),
+    };
     let default = param.default.map(|id| default_of(world, (scope.unit, home), id));
     let default = default.transpose()?;
     if let (None, Some(value)) = (&kind, &default) {

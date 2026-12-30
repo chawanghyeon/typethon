@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
-use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast};
-use types::{ExprId, Stmt, StmtKind, Type};
+use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast, Unary};
+use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::{FnCx, stored};
 use crate::flow::{each_expr, leaves_loop};
@@ -123,23 +123,45 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
+    fn answer(&self, test: ExprId) -> Option<bool> {
+        match &self.tree[test].kind {
+            ExprKind::Literal(Literal::Bool(answer)) => Some(*answer),
+            ExprKind::Unary(Unary::Not, of) => self.answer(*of).map(|answer| !answer),
+            _ => None,
+        }
+    }
+
+    fn if_else(
+        &mut self,
+        test: ast::ExprId,
+        then: &'a [ast::Stmt],
+        other: &'a [ast::Stmt],
+    ) -> Checked<Vec<StmtKind>> {
+        let is_written = matches!(self.exprs[test].kind, AstKind::Literal(_));
+        let test = self.tested(test);
+        if let Some(answer) = test.as_ref().ok().and_then(|(test, _)| self.answer(*test))
+            && !is_written
+        {
+            let body = self.block(if answer { then } else { other });
+            return Ok(body.into_iter().map(|stmt| stmt.kind).collect());
+        }
+        let outer = self.narrowed.clone();
+        let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
+        let reached = self.reached;
+        self.narrow(&yes);
+        let then = self.block(then);
+        let first = (self.reached, std::mem::replace(&mut self.narrowed, outer));
+        self.reached = reached;
+        self.narrow(&no);
+        let other = self.block(other);
+        let second = (self.reached, std::mem::take(&mut self.narrowed));
+        self.meet(vec![first, second]);
+        Ok(vec![StmtKind::If(test?.0, then, other)])
+    }
+
     fn branch(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
-            Ast::If { test, then, other } => {
-                let test = self.tested(*test);
-                let outer = self.narrowed.clone();
-                let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
-                let reached = self.reached;
-                self.narrow(&yes);
-                let then = self.block(then);
-                let first = (self.reached, std::mem::replace(&mut self.narrowed, outer));
-                self.reached = reached;
-                self.narrow(&no);
-                let other = self.block(other);
-                let second = (self.reached, std::mem::take(&mut self.narrowed));
-                self.meet(vec![first, second]);
-                Ok(vec![StmtKind::If(test?.0, then, other)])
-            }
+            Ast::If { test, then, other } => self.if_else(*test, then, other),
             Ast::While(test, inside) => self.while_loop(*test, inside),
             Ast::For { is_async: true, .. } => self.unsupported("`async for`", stmt.span),
             Ast::For { target, items, inside, .. } if !self.is_counted(*target, *items) => {

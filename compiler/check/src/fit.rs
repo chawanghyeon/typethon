@@ -121,6 +121,21 @@ impl FnCx<'_, '_> {
         if is_local { None } else { self.world.class_named(self.scope.unit, name) }
     }
 
+    pub(crate) fn class_called(&mut self, name: &Name) -> Option<ClassId> {
+        if let Some(class) = self.own_class(name) {
+            return Some(class);
+        }
+        let decl = self.class_value(name).filter(|decl| self.world.class_vars(*decl).is_empty())?;
+        Some(self.world.class(decl, Vec::new()))
+    }
+
+    pub(crate) fn own_class(&self, name: &Name) -> Option<ClassId> {
+        let func = self.world.func(self.id);
+        let first = func.decl.filter(|_| func.has(self.exprs, "classmethod"))?.params.first()?;
+        let is_it = first.name == *name && !self.is_variable(name);
+        self.scope.own.as_ref().filter(|_| is_it)?.class()
+    }
+
     pub(crate) fn literal_int(&mut self, n: i64, span: Span) -> ExprId {
         self.add(ExprKind::Literal(ast::Literal::Int(n)), Type::Int, span)
     }

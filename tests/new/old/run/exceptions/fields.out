@@ -1,0 +1,16 @@
+fine 0
+again item 404
+app 404 item not found <404 item not found> 404: item not found
+again user 404
+app 404 user not found <404 user not found> 404: user not found
+unicorn yolo
+caught yolo [yolo]
+unicorn kw
+caught kw []
+tagged 2 tags a,b ['a', 'b']
+plain just text Plain('just text')
+app 500 down <500 down> 500: down
+as ValueError: tags a,b
+as Exception: yolo
+finally
+item not found

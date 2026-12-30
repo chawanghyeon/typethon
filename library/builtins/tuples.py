@@ -61,14 +61,14 @@ class tuple[T]:
 
     def __contains__(self, item: T) -> bool:
         for at in range(self.size):
-            if raw_at(self.items, at) == item:
+            if raw_same(raw_at(self.items, at), item):
                 return True
         return False
 
     def count(self, item: T) -> int:
         found = 0
         for at in range(self.size):
-            if raw_at(self.items, at) == item:
+            if raw_same(raw_at(self.items, at), item):
                 found += 1
         return found
 
@@ -76,7 +76,7 @@ class tuple[T]:
         first = max(start + self.size, 0) if start < 0 else start
         last = stop + self.size if stop < 0 else stop
         for at in range(first, min(last, self.size)):
-            if raw_at(self.items, at) == item:
+            if raw_same(raw_at(self.items, at), item):
                 return at
         raise ValueError("tuple.index(x): x not in tuple")
 
@@ -125,19 +125,19 @@ class tuple[T]:
         if self.size != other.size:
             return False
         for at in range(self.size):
-            if raw_at(self.items, at) != raw_at(other.items, at):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
                 return False
         return True
 
     def __lt__(self, other: tuple[T, ...]) -> bool:
         for at in range(min(self.size, other.size)):
-            if raw_at(self.items, at) != raw_at(other.items, at):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
                 return raw_at(self.items, at) < raw_at(other.items, at)
         return self.size < other.size
 
     def __le__(self, other: tuple[T, ...]) -> bool:
         for at in range(min(self.size, other.size)):
-            if raw_at(self.items, at) != raw_at(other.items, at):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
                 return raw_at(self.items, at) <= raw_at(other.items, at)
         return self.size <= other.size
 

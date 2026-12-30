@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Binary, Compare, Literal, Name, Unary};
 use types::{ExprId, ExprKind, FuncId, StmtKind, Type};
 
@@ -136,14 +136,6 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn unequal(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
-        if let Some(made) = self.sent_one(left, "__ne__", right, span)? {
-            return Ok(Some(made));
-        }
-        let same = self.equal(left, right, span)?;
-        Ok(same.map(|same| self.not(same, span)))
-    }
-
     fn in_order(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let (a, b) = (self.of(left), self.of(right));
         if a == Type::Str && b == Type::Str {
@@ -162,6 +154,9 @@ impl FnCx<'_, '_> {
         if !has_order {
             return Ok(None);
         }
+        if self.may_be_below(left) || self.may_be_below(right) {
+            return self.unsupported(&format!("an order of {a}, whose objects may be of a subclass,"), span);
+        }
         let (how, sides) = match op {
             Compare::Less => (Derive::Less, vec![left, right]),
             Compare::LessEq => (Derive::LessEq, vec![left, right]),
@@ -170,35 +165,6 @@ impl FnCx<'_, '_> {
         };
         let func = self.world.derived(how, &a);
         Ok(Some(self.add(ExprKind::Call(func, sides), Type::Bool, span)))
-    }
-
-    fn equal(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
-        let of = self.of(left);
-        if of == Type::Str {
-            return self.library("same_text", vec![left, right], span).map(Some);
-        }
-        if of.is_number() || of == Type::Bool {
-            return Ok(Some(self.add(ExprKind::Compare(Compare::Eq, left, right), Type::Bool, span)));
-        }
-        if self.method_of(left, "__eq__").is_some() {
-            return self.sent_one(left, "__eq__", right, span);
-        }
-        if !self.has_equal(&of) {
-            return Ok(None);
-        }
-        let func = self.world.derived(Derive::Equal, &of);
-        Ok(Some(self.add(ExprKind::Call(func, vec![left, right]), Type::Bool, span)))
-    }
-
-    fn has_equal(&self, of: &Type) -> bool {
-        match of {
-            Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.has_equal(one)),
-            Type::Func(_) | Type::Raw(_) => false,
-            _ => of.class().is_none_or(|class| {
-                self.world.infos[large(class.0)].data.is_some_and(|data| data.equals)
-                    || self.world.find_method(class, "__eq__").is_some()
-            }),
-        }
     }
 
     pub(crate) fn hash(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {

@@ -8,7 +8,7 @@ use types::{Class, ClassId, Field, FuncId, Type};
 
 use crate::data::{Data, Rule};
 use crate::enums::Members;
-use crate::funcs::{Derive, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
+use crate::funcs::{Derive, EQUALS, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
 use crate::functions::CALLS;
 use crate::world::World;
 use crate::{Checked, Failed, kinds, signatures};
@@ -395,7 +395,8 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {
-        let told = [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number)];
+        let told =
+            [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number), (EQUALS, Derive::Same)];
         if let Some((_, how)) = told.into_iter().find(|(known, _)| *known == name) {
             return Some(self.derived(how, &self.own_type(id)));
         }

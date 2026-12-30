@@ -1,0 +1,6 @@
+rect a: 6.0 shape/rect
+disc: 3.0 disc
+square: 4.0 4 sides
+13.0
+['rect a,grown: 9.0 shape/rect', 'disc: 12.0 disc', 'square: 9.0 4 sides'] 30.0
+4 rect 

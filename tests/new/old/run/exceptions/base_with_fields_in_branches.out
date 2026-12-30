@@ -1,0 +1,6 @@
+/a is full DiskFault('/a is full') 28 /a
+/a failed DiskFault('/a failed') 5 /a
+[ab] Loud('ab') 2
+[] Loud('') -1
+x Told('x') [x]
+('nothing', 0) Told('nothing', 0) []

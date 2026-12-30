@@ -4,9 +4,10 @@ use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{
     self as ast, Compare, ExprKind as Ast, Literal, Name, PatternKind, StmtKind as Written, Unary,
 };
-use types::{ClassId, ExprId, ExprKind, Stmt, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::derive::answered;
 use crate::funcs::{Derive, has};
 use crate::sources::{Gives, Source};
 use crate::world::World;
@@ -121,11 +122,7 @@ impl<'a> FnCx<'_, 'a> {
         let Ast::Name(name) = &self.exprs[id].kind else {
             return None;
         };
-        let decl = self.class_value(name)?;
-        if !self.world.class_vars(decl).is_empty() {
-            return None;
-        }
-        let class = self.world.class(decl, Vec::new());
+        let class = self.class_called(name)?;
         self.world.members_of(class).map(|members| (class, members))
     }
 
@@ -138,16 +135,15 @@ impl<'a> FnCx<'_, 'a> {
         let Ast::Name(class) = &self.exprs[of].kind else {
             return Ok(None);
         };
-        let Some(decl) = self.class_value(class).filter(|decl| self.world.class_vars(*decl).is_empty())
-        else {
+        let Some(id) = self.class_called(class) else {
             return Ok(None);
         };
-        let id = self.world.class(decl, Vec::new());
         if let Some(at) = self.world.members_of(id).and_then(|members| members.place(name)) {
             return Ok(Some(self.member(id, at, span)));
         }
         if &**name == "__name__" {
-            return Ok(Some(self.text_literal(class, span)));
+            let shown = self.world.classes[id].name.clone();
+            return Ok(Some(self.text_literal(&shown, span)));
         }
         if let Some(made) = self.class_constant(id, name) {
             return Ok(Some(made));
@@ -251,8 +247,7 @@ impl<'a> FnCx<'_, 'a> {
                 (self.compared(Compare::Eq, given, known, span)?, self.member(class, at, span))
             };
             let answer = self.fitted(answer, &wanted).ok_or(Failed)?;
-            let then = Stmt { kind: StmtKind::Return(Some(answer)), span };
-            out.push(StmtKind::If(test, vec![then], Vec::new()));
+            out.push(answered(test, answer, span));
         }
         let shown = self.repr_text(given, span)?;
         let name = self.world.classes[class].name.clone();

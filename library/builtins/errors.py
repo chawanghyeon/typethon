@@ -37,15 +37,15 @@ __all__ = [
 
 class BaseException:
     def __init__(self, text: str = "", quoted: str | None = "()") -> None:
-        self.text: str = text
-        self.quoted: str | None = quoted
+        self.__text: str = text
+        self.__quoted: str | None = quoted
 
     def __str__(self) -> str:
-        return self.text
+        return self.__text
 
     def __repr__(self) -> str:
-        quoted = self.quoted
-        return raw_name(self) + (f"({self.text!r})" if quoted is None else quoted)
+        quoted = self.__quoted
+        return raw_name(self) + (f"({self.__text!r})" if quoted is None else quoted)
 
 
 class Exception(BaseException):

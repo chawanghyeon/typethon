@@ -11,7 +11,7 @@ use crate::tree::{
 impl Reader<'_> {
     pub(crate) fn expr(&mut self, expr: &py::Expr) -> ExprId {
         let kind = match expr {
-            py::Expr::Name(e) => ExprKind::Name(Name::from(e.id.as_str())),
+            py::Expr::Name(e) => ExprKind::Name(self.name(e.id.as_str())),
             py::Expr::BinOp(e) => ExprKind::Binary(binary(e.op), self.expr(&e.left), self.expr(&e.right)),
             py::Expr::UnaryOp(e) => self.unary(e),
             py::Expr::BoolOp(e) => self.bool_op(e),
@@ -22,7 +22,7 @@ impl Reader<'_> {
                 other: self.expr(&e.orelse),
             },
             py::Expr::Call(e) => ExprKind::Call(self.call(e)),
-            py::Expr::Attribute(e) => ExprKind::Attribute(self.expr(&e.value), Name::from(e.attr.as_str())),
+            py::Expr::Attribute(e) => ExprKind::Attribute(self.expr(&e.value), self.name(e.attr.as_str())),
             py::Expr::Subscript(e) => ExprKind::Subscript(self.expr(&e.value), self.expr(&e.slice)),
             py::Expr::StringLiteral(e) if self.is_half(e) => {
                 ExprKind::Other("half of a surrogate pair in a str")
@@ -161,7 +161,7 @@ impl Reader<'_> {
         let mut found = Vec::new();
         for k in keywords {
             found.push(Keyword {
-                name: k.arg.as_ref().map(|name| Name::from(name.as_str())),
+                name: k.arg.as_ref().map(|name| self.name(name.as_str())),
                 value: self.expr(&k.value),
                 span: self.span(k),
             });

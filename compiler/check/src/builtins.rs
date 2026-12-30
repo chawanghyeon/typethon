@@ -24,10 +24,11 @@ pub(crate) enum Builtin {
     Hash,
     Copy,
     Show,
+    Same,
     ClassName,
 }
 
-const NAMED: [(&str, Builtin); 23] = [
+const NAMED: [(&str, Builtin); 24] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -50,6 +51,7 @@ const NAMED: [(&str, Builtin); 23] = [
     ("hash", Builtin::Hash),
     ("raw_copy", Builtin::Copy),
     ("raw_show", Builtin::Show),
+    ("raw_same", Builtin::Same),
     ("raw_name", Builtin::ClassName),
 ];
 
@@ -82,6 +84,7 @@ impl FnCx<'_, '_> {
             (Builtin::Round, [value, digits]) => self.rounded(*value, *digits, span),
             (Builtin::Int, [text, base]) => self.library("str_to_int", vec![*text, *base], span),
             (Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool, []) => self.emptied(known, span),
+            (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),

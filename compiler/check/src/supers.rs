@@ -1,10 +1,52 @@
 use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Name, StmtKind as Ast};
-use types::{ClassId, ExprId, ExprKind, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
+use crate::world::World;
 use crate::{Checked, Failed};
+
+fn starts_above(exprs: &ast::Exprs, stmt: &ast::Stmt) -> bool {
+    let Ast::Expr(id) = &stmt.kind else {
+        return false;
+    };
+    let called = |id: ast::ExprId| match &exprs[id].kind {
+        ast::ExprKind::Call(call) => Some(call.callee),
+        _ => None,
+    };
+    match called(*id).map(|callee| &exprs[callee].kind) {
+        Some(ast::ExprKind::Attribute(of, name)) => {
+            let is_super = |callee: ast::ExprId| matches!(&exprs[callee].kind, ast::ExprKind::Name(n) if &**n == "super");
+            &**name == "__init__" && called(*of).is_some_and(is_super)
+        }
+        _ => false,
+    }
+}
+
+impl World<'_> {
+    pub(crate) fn is_told(&self, class: ClassId) -> bool {
+        let Some(base) = self.library_class("BaseException") else {
+            return false;
+        };
+        let Some((home, _)) = self.find_method(class, "__init__").filter(|(home, _)| *home != base) else {
+            return false;
+        };
+        let decl = &self.class_decls[home];
+        let Some((_, init, _)) = decl.method("__init__").filter(|_| self.lineage(home).contains(&base))
+        else {
+            return false;
+        };
+        let mut at = Some(class);
+        while let Some(id) = at.filter(|id| self.infos[large(id.0)].decl != home) {
+            at = self.classes[id].base;
+        }
+        let above = at.and_then(|id| self.classes[id].base);
+        let exprs = &self.units[decl.unit].module.exprs;
+        !init.body.iter().any(|stmt| starts_above(exprs, stmt))
+            || above.is_some_and(|above| self.is_told(above))
+    }
+}
 
 impl FnCx<'_, '_> {
     fn base_here(&mut self, span: Span) -> Checked<ClassId> {
@@ -54,6 +96,17 @@ impl FnCx<'_, '_> {
         decl.params.first().map(|param| param.name.clone())
     }
 
+    fn told_above(&mut self, init: FuncId, base: ClassId, span: Span) -> Checked<()> {
+        if self.world.func(init).is_told {
+            let own = self.own_name().ok_or(Failed)?;
+            let own = self.named(&own, span)?;
+            let fields = self.world.classes[base].fields.iter().take(2).map(|field| field.kind.clone());
+            let fields: Vec<Type> = fields.collect();
+            self.told = self.fields_of(own, &fields, span).try_into().ok();
+        }
+        Ok(())
+    }
+
     pub(crate) fn super_init(
         &mut self,
         id: ast::ExprId,
@@ -80,6 +133,7 @@ impl FnCx<'_, '_> {
             let given = self.all(&call.args, Self::expr)?;
             self.made_error(base, given, span)?
         } else {
+            self.told_above(init, base, span)?;
             self.invoke(init, Sent { own: None, call, made: Vec::new() }, span)?
         };
         let made = match self.tree[boxed].kind {

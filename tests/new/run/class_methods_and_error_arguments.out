@@ -1,0 +1,12 @@
+AppError('a') a
+Quiet(1) 1
+Quiet(1, 'b') (1, 'b')
+Quiet(1) 1
+Loud('abc') abc
+Maybe('k') 'k'
+Maybe('k', 1) ('k', 1)
+Maybe('k', 2) ('k', 2)
+3 Money
+4 Coin
+1 True True
+zz 2 x

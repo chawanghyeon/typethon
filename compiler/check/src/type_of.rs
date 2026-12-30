@@ -119,7 +119,7 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Literal(Literal::Bool(is_same)), Type::Bool, span))
     }
 
-    fn type_number(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn type_number(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(made);
         let Some(class) = of.class() else {
             let text = format!("typethon does not compare the type of {of} with another one");

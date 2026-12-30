@@ -6,11 +6,11 @@ use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt
 
 use crate::evidence::literal_result;
 use crate::flow::{each_expr, each_stmt};
-use crate::funcs::Scope;
+use crate::funcs::{Scope, has};
 use crate::generators::Yields;
 use crate::narrow::{Known, Narrowed};
 use crate::nested::{Nested, changed_outside, nested_in, told_inside};
-use crate::signatures::result_fix;
+use crate::signatures::{QUOTED, TOLD, result_fix};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -48,6 +48,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) yields: Option<Yields>,
     before: Vec<Stmt>,
     made: Option<LocalId>,
+    pub(crate) told: Option<[ExprId; 2]>,
 }
 
 impl<'w, 'a> FnCx<'w, 'a> {
@@ -92,6 +93,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             yields: None,
             before: Vec::new(),
             made: None,
+            told: None,
         }
     }
 
@@ -132,11 +134,35 @@ impl<'w, 'a> FnCx<'w, 'a> {
             return self.adapted(&adapt);
         }
         self.declare_globals(self.body);
+        if self.is_left_open() {
+            let span = self.world.func(self.id).span;
+            self.reached = false;
+            let made = self.never_body(span).unwrap_or_default();
+            return made.into_iter().map(|kind| Stmt { kind, span }).collect();
+        }
         let made = self.block(self.body);
         if !self.learned {
             self.check_nested();
         }
         made
+    }
+
+    fn is_left_open(&self) -> bool {
+        let func = self.world.func(self.id);
+        let is_empty = |stmt: &ast::Stmt| match &stmt.kind {
+            Ast::Pass => true,
+            Ast::Expr(id) => {
+                matches!(self.exprs[*id].kind, AstKind::Ellipsis | AstKind::Literal(ast::Literal::Str(_)))
+            }
+            _ => false,
+        };
+        let is_open = func.has(self.exprs, "abstractmethod")
+            || func.home.is_some_and(|home| {
+                let class = &self.world.class_decls[home];
+                let exprs = &self.world.units[class.unit].module.exprs;
+                has(exprs, &class.decl.bases, "Protocol")
+            });
+        is_open && self.body.iter().all(is_empty)
     }
 
     pub(crate) fn learn(&mut self, at: Span, kind: Type) -> bool {
@@ -222,6 +248,23 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let local = self.local(&name, own, span);
             self.names.insert(name, local);
             self.made = Some(local);
+            self.told_first(local, span);
+        }
+    }
+
+    fn told_first(&mut self, own: LocalId, span: Span) {
+        let is_told = self.world.func(self.id).is_told;
+        let kind = self.locals[large(own.0)].kind.clone();
+        for name in [TOLD, QUOTED].into_iter().filter(|_| is_told) {
+            let Some(from) = self.names.get(name).copied() else {
+                continue;
+            };
+            let of = self.locals[large(from.0)].kind.clone();
+            let field = usize::from(name == QUOTED);
+            let own = self.add(ExprKind::Local(own), kind.clone(), span);
+            let into = self.add(ExprKind::Field(own, field), of.clone(), span);
+            let value = self.add(ExprKind::Local(from), of, span);
+            self.before.push(Stmt { kind: StmtKind::Store(into, value), span });
         }
     }
 

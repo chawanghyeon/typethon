@@ -44,7 +44,7 @@ impl Reader<'_> {
     }
 
     fn larger(&mut self, stmt: &py::Stmt) -> StmtKind {
-        let names = |names: &[py::Identifier]| names.iter().map(|n| Name::from(n.as_str())).collect();
+        let names = |names: &[py::Identifier]| names.iter().map(|n| self.name(n.as_str())).collect();
         match stmt {
             py::Stmt::ClassDef(s) => self.class(s),
             py::Stmt::Import(s) => self.imported(None, 0, &s.names),
@@ -79,15 +79,15 @@ impl Reader<'_> {
     fn alias(&mut self, s: &py::StmtTypeAlias) -> StmtKind {
         let value = self.expr(&s.value);
         match &*s.name {
-            py::Expr::Name(name) => StmtKind::Alias { name: Name::from(name.id.as_str()), value },
+            py::Expr::Name(name) => StmtKind::Alias { name: self.name(name.id.as_str()), value },
             _ => StmtKind::Other("this type alias"),
         }
     }
 
     fn names(&self, names: &[py::Alias]) -> Vec<ImportName> {
         let read = |a: &py::Alias| ImportName {
-            name: Name::from(a.name.as_str()),
-            bound: a.asname.as_ref().map(|n| Name::from(n.as_str())),
+            name: self.name(a.name.as_str()),
+            bound: a.asname.as_ref().map(|n| self.name(n.as_str())),
             span: self.span(a),
         };
         names.iter().map(read).collect()
@@ -99,13 +99,29 @@ impl Reader<'_> {
             None => (Vec::new(), Vec::new()),
         };
         StmtKind::Class(Class {
-            name: Name::from(s.name.as_str()),
+            name: self.name(s.name.as_str()),
             bases,
             keywords,
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
-            body: self.block(&s.body),
+            body: self.inside_class(s),
         })
+    }
+
+    fn inside_class(&mut self, s: &py::StmtClassDef) -> Vec<Stmt> {
+        let outer = self.private.replace(s.name.trim_start_matches('_').to_owned());
+        let body = self.block(&s.body);
+        self.private = outer;
+        body
+    }
+
+    pub(crate) fn name(&self, written: &str) -> Name {
+        match self.private.as_deref() {
+            Some(class) if !class.is_empty() && written.starts_with("__") && !written.ends_with("__") => {
+                Name::from(format!("_{class}{written}"))
+            }
+            _ => Name::from(written),
+        }
     }
 
     fn vars(&mut self, params: Option<&py::TypeParams>) -> Vec<TypeVar> {
@@ -115,7 +131,7 @@ impl Reader<'_> {
                 py::TypeParam::TypeVar(var) => var.bound.as_ref().map(|b| self.expr(b)),
                 _ => None,
             };
-            found.push(TypeVar { name: Name::from(param.name().as_str()), bound });
+            found.push(TypeVar { name: self.name(param.name().as_str()), bound });
         }
         found
     }
@@ -135,7 +151,7 @@ impl Reader<'_> {
         for py::ExceptHandler::ExceptHandler(handler) in &s.handlers {
             handlers.push(Handler {
                 class: handler.type_.as_ref().map(|t| self.expr(t)),
-                name: handler.name.as_ref().map(|n| Name::from(n.as_str())),
+                name: handler.name.as_ref().map(|n| self.name(n.as_str())),
                 body: self.block(&handler.body),
                 span: self.span(handler),
             });
@@ -199,7 +215,7 @@ impl Reader<'_> {
     fn function(&mut self, s: &py::StmtFunctionDef) -> StmtKind {
         let end = s.returns.as_ref().map_or(s.parameters.range().end(), |r| r.range().end()).to_u32();
         StmtKind::Function(Function {
-            name: Name::from(s.name.as_str()),
+            name: self.name(s.name.as_str()),
             signature_end: Span { file: self.file, start: end, end },
             params: self.params(&s.parameters),
             result: s.returns.as_ref().map(|r| self.expr(r)),
@@ -228,7 +244,7 @@ impl Reader<'_> {
 
     fn param(&mut self, p: &py::Parameter, default: Option<&py::Expr>, passing: Passing) -> Param {
         Param {
-            name: Name::from(p.name.as_str()),
+            name: self.name(p.name.as_str()),
             span: self.span(p),
             passing,
             annotation: p.annotation.as_ref().map(|a| self.expr(a)),

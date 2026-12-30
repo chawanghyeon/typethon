@@ -21,6 +21,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
+        let known = self.told.take();
         let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
         let (skipped, first) = self.skipped(id, sent.own.is_some());
@@ -60,7 +61,14 @@ impl FnCx<'_, '_> {
         let params = params.ok_or(Failed)?;
         let result = self.result_of(id, span)?;
         self.after_call(id, &params, &made);
-        self.ordered((id, is_virtual), &params, made, (result, span))
+        let (before, told) = match known {
+            _ if !self.world.func(id).is_told => (Vec::new(), Vec::new()),
+            Some(known) => (Vec::new(), (params.len() - known.len()..).zip(known).collect()),
+            None => self.told_by_call(id, &mut made, sent.call.args.len(), span)?,
+        };
+        made.extend(told);
+        let done = self.ordered((id, is_virtual), &params, made, (result, span))?;
+        Ok(if before.is_empty() { done } else { self.blocked(before, done, span) })
     }
 
     fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {

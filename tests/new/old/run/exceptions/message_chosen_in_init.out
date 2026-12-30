@@ -1,0 +1,7 @@
+a.txt ParseError('a.txt') a.txt
+('a.txt', 0) ParseError('a.txt', 0) a.txt
+a.txt:1 ParseError('a.txt:1') a.txt
+'k' Missing('k') 0
+('k', 1) Missing('k', 1) 1
+[7] Tried(7) 7
+[] Tried() seven

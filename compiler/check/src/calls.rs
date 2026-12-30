@@ -6,7 +6,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 use crate::args::Sent;
 use crate::builtins::{Builtin, builtin};
 use crate::context::FnCx;
-use crate::funcs::Derive;
+use crate::funcs::{Derive, has};
 use crate::functions::CALLS;
 use crate::generators::GENEXPR;
 use crate::{Checked, Failed};
@@ -39,6 +39,12 @@ impl FnCx<'_, '_> {
         if self.is_variable(name) {
             return self.not_called(call, span);
         }
+        if let ([only], Some(found)) = (call.args.as_slice(), self.enum_named(call.callee)) {
+            return self.enum_found(found, *only, false, span);
+        }
+        if let Some(class) = self.own_class(name) {
+            return self.construct_class(class, (call, Vec::new()), span);
+        }
         match self.world.bound(self.scope.unit, name) {
             None => self.known_builtin(name, call, wanted, (place, span)),
             Some(bound) => self.call_bound(bound, (name, call), wanted, span),
@@ -57,9 +63,6 @@ impl FnCx<'_, '_> {
             (unit, Bound::Class(at)) => {
                 if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
                     return Ok(made);
-                }
-                if let ([only], Some(found)) = (call.args.as_slice(), self.enum_named(call.callee)) {
-                    return self.enum_found(found, *only, false, span);
                 }
                 let decl = self.world.units[unit].classes + at;
                 self.construct_as(decl, call, wanted, span)
@@ -173,6 +176,15 @@ impl FnCx<'_, '_> {
             }
         }
         let class = self.world.class(decl, args);
+        self.construct_class(class, (call, made), span)
+    }
+
+    fn construct_class(
+        &mut self,
+        class: ClassId,
+        (call, made): (&ast::Call, Vec<Option<ExprId>>),
+        span: Span,
+    ) -> Checked<ExprId> {
         self.no_missing(class, span)?;
         if self.takes_anything(class) {
             let given = self.all(&call.args, Self::expr)?;
@@ -209,8 +221,11 @@ impl FnCx<'_, '_> {
                     None => self.no_member(home, name, span),
                 };
             }
-            if let Some(decl) = self.class_value(home) {
-                return self.class_call(decl, name, call, span);
+            if let Some(class) = self.class_called(home) {
+                return self.class_call(class, name, call, span);
+            }
+            if self.class_value(home).is_some() {
+                return self.unsupported("a method called on a generic class", span);
             }
         }
         if let Ast::Call(inner) = &exprs[of].kind
@@ -244,6 +259,7 @@ impl FnCx<'_, '_> {
             && let Some(at) = self.counted_method(class, name, call)
         {
             let (func, made_args) = self.method_for(class, at, call, span)?;
+            self.known_class(&kind, (class, name), func, span)?;
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);
         }
@@ -259,6 +275,21 @@ impl FnCx<'_, '_> {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
         self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+    }
+
+    fn known_class(
+        &mut self,
+        of: &Type,
+        (class, name): (ClassId, &Name),
+        func: FuncId,
+        span: Span,
+    ) -> Checked<()> {
+        let is_open = matches!(of, Type::Class(..)) && self.world.classes[class].is_open;
+        if !is_open || !self.is_free(func) {
+            return Ok(());
+        }
+        let text = format!("`{name}` of a {of}, whose object may be of a subclass,");
+        self.unsupported(&text, span)
     }
 
     fn counted_method(&self, class: ClassId, name: &Name, call: &ast::Call) -> Option<(usize, usize)> {
@@ -345,19 +376,37 @@ impl FnCx<'_, '_> {
         self.fail(Code::UnresolvedAttribute, span, format!("`{shown}` has no method `{name}`"))
     }
 
-    fn class_call(&mut self, decl: usize, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        if !self.world.class_vars(decl).is_empty() {
-            return self.unsupported("a method called on a generic class", span);
-        }
-        let class = self.world.class(decl, Vec::new());
+    fn is_free(&self, func: FuncId) -> bool {
+        let func = self.world.func(func);
+        let exprs = &self.world.units[func.scope.unit].module.exprs;
+        ["staticmethod", "classmethod"].iter().any(|how| func.has(exprs, how))
+    }
+
+    fn class_call(&mut self, class: ClassId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let at = self.known_method(class, name, span)?;
-        let (func, made) = self.method_for(class, at, call, span)?;
-        let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
-        let is_free = ["staticmethod", "classmethod"].iter().any(|how| self.world.func(func).has(exprs, how));
-        if !is_free {
-            return self.unsupported("a method called through its class", span);
+        let ast::StmtKind::Function(decl) = &self.world.class_decls[at.0].decl.body[at.1].kind else {
+            return Err(Failed);
+        };
+        let exprs = &self.world.units[self.world.class_decls[at.0].unit].module.exprs;
+        let is_free = ["staticmethod", "classmethod"].iter().any(|how| has(exprs, &decl.decorators, how));
+        if is_free {
+            let (func, made) = self.method_for(class, at, call, span)?;
+            return self.invoke(func, Sent { own: None, call, made }, span);
         }
-        self.invoke(func, Sent { own: None, call, made }, span)
+        let Some((own, rest)) = call.args.split_first() else {
+            let text = format!("`{name}` is missing argument `self`");
+            return self.fail(Code::InvalidArguments, span, text);
+        };
+        let own = self.expr(*own)?;
+        let of = self.of(own);
+        let known = of.class().filter(|one| self.world.classes.is_below(*one, class));
+        let is_open = matches!(&of, Type::Class(one, _) if self.world.classes[*one].is_open);
+        let Some(known) = known.filter(|_| !is_open) else {
+            return self.unsupported(&format!("`{name}` of a class called on a {of}"), span);
+        };
+        let call = ast::Call { callee: call.callee, args: rest.to_vec(), keywords: call.keywords.clone() };
+        let (func, made) = self.method_for(known, at, &call, span)?;
+        self.invoke(func, Sent { own: Some(own), call: &call, made }, span)
     }
 
     pub(crate) fn send(

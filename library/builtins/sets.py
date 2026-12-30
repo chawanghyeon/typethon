@@ -84,7 +84,7 @@ class set[T]:
                     return -1 - (at if free < 0 else free)
                 if known == GONE:
                     free = at
-                elif known == hash and raw_at(self.items, at) == item:
+                elif known == hash and raw_same(raw_at(self.items, at), item):
                     return at
                 at += 1
             more = raw_unsigned_div(more, 32)
