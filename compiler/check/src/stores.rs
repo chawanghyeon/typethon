@@ -148,6 +148,9 @@ impl<'a> FnCx<'_, 'a> {
             AstKind::Name(name) if !self.globals.contains(name) => self.set_local(name, target, given),
             AstKind::Subscript(of, at) => self.set_item(target, (*of, *at), given),
             _ => {
+                if let Some(sent) = self.set_property(target, given)? {
+                    return Ok(sent);
+                }
                 let place = self.target(target)?;
                 self.changeable(place)?;
                 let wanted = self.of(place);
@@ -252,9 +255,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut out = Vec::new();
         if self.runs(at) || self.runs(given.written) && !matches!(self.tree[index].kind, ExprKind::Literal(_))
         {
-            let (local, read) = self.kept(value);
-            out.push(StmtKind::Set(local, value));
-            value = read;
+            value = self.made_first(value, &mut out);
         }
         out.push(StmtKind::Expr(self.send(func, made, vec![index, value], span)?));
         Ok(out)
@@ -462,6 +463,9 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         if let AstKind::Subscript(of, at) = self.exprs[to].kind {
             return self.item_changed((of, at), op, by, span);
+        }
+        if let Some(out) = self.property_changed((to, op, by), span)? {
+            return Ok(out);
         }
         let place = self.target(to)?;
         self.changeable(place)?;

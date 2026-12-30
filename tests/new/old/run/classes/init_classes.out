@@ -1,0 +1,7 @@
+kim 15 [5] kim:10 20
+lee 0 [] lee:0
+error: negative balance
+grid 6 empty []
+3 [3, 1, 2] 0.5
+1 park 100
+Scaled(x=6, note='doubled') True False

@@ -59,10 +59,10 @@ impl FnCx<'_, '_> {
             self.narrow(if and { yes } else { no });
         }
         let right = self.joined_tests(rest, and, span);
-        outer.retain(|spot, _| self.narrowed.contains_key(spot));
-        let after = std::mem::replace(&mut self.narrowed, outer);
+        outer.retain(|spot, kind| self.still(spot, kind));
         let ((left, (mut yes, mut no)), (right, (then, other))) = (left?, right?);
-        if and { &mut yes } else { &mut no }.retain(|(spot, _)| after.contains_key(spot));
+        if and { &mut yes } else { &mut no }.retain(|(spot, kind)| self.still(spot, kind));
+        self.narrowed = outer;
         let whole = if and { ExprKind::And(left, right) } else { ExprKind::Or(left, right) };
         let all = |one: Known, more: Known| one.into_iter().chain(more).collect::<Known>();
         let known =
@@ -76,7 +76,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn known(&self, made: ExprId) -> Sides {
         let of = &self.tree[made].of;
-        match self.spot(made) {
+        match self.tested_spot(made) {
             Some(spot) if of.members().contains(&Type::None) && matches!(of, Type::Union(_)) => {
                 (vec![(spot, of.without(|one| *one == Type::None))], Known::new())
             }
@@ -105,7 +105,7 @@ impl FnCx<'_, '_> {
             return self.fail(Code::OptionalValue, span, text);
         }
         let test = self.is_member(made, vec![Type::None], span);
-        let known = match self.spot(made) {
+        let known = match self.tested_spot(made) {
             Some(spot) => {
                 let some = of.without(|one| *one == Type::None);
                 (vec![(spot.clone(), Type::None)], vec![(spot, some)])
@@ -157,7 +157,7 @@ impl FnCx<'_, '_> {
         }
         if of.members().iter().any(matching) || matches!(of, Type::Union(_)) {
             let members: Vec<Type> = of.members().iter().filter(|one| matching(one)).cloned().collect();
-            let known = match self.spot(made) {
+            let known = match self.tested_spot(made) {
                 Some(spot) => {
                     (vec![(spot.clone(), Type::union(members.clone()))], vec![(spot, of.without(matching))])
                 }
@@ -183,7 +183,7 @@ impl FnCx<'_, '_> {
         let seen = self.add(ExprKind::Member(made), above.clone(), span);
         let (below, _) = self.subclass_test(seen, wanted, span)?;
         let test = self.add(ExprKind::And(is, below), Type::Bool, span);
-        let known = match (self.spot(made), wanted) {
+        let known = match (self.tested_spot(made), wanted) {
             (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
             _ => Sides::default(),
         };
@@ -205,7 +205,7 @@ impl FnCx<'_, '_> {
             let text = format!("a {of} is never one of these, so the test has one answer");
             return self.fail(Code::ImplicitTruthiness, span, text);
         };
-        let known = match (self.spot(made), below.as_slice()) {
+        let known = match (self.tested_spot(made), below.as_slice()) {
             (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
             _ => Sides::default(),
         };
@@ -235,7 +235,7 @@ impl FnCx<'_, '_> {
     }
 
     fn union_truth(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
-        let (kept, read) = match self.spot(made) {
+        let (kept, read) = match self.tested_spot(made) {
             Some(_) => (None, made),
             None => {
                 let (local, read) = self.lent(made);

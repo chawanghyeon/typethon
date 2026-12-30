@@ -100,6 +100,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn holds(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        let right = if self.world.stands_for(&self.of(right)) == Some(Type::Str) {
+            self.plain(right)?
+        } else {
+            right
+        };
         let of = self.of(right);
         let sides = self.world.sides_of(&of);
         let is_tuple = sides.is_some();

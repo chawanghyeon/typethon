@@ -2,7 +2,7 @@ use types::syntax::diagnostics::Span;
 use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, FuncId, Handler, Stmt, StmtKind, Type};
 
-use crate::context::FnCx;
+use crate::context::{FnCx, given_by};
 use crate::sources::{Gives, Source};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -83,10 +83,13 @@ impl FnCx<'_, '_> {
         let [one] = over else {
             return self.unsupported("a generator expression of two loops here", span);
         };
+        let changed =
+            given_by(self.exprs, &[made].into_iter().chain(one.tests.iter().copied()).collect::<Vec<_>>());
+        self.forget(&changed);
         let (names, narrowed) = (self.names.clone(), self.narrowed.clone());
         let source = self.expressed_in(made, one, span);
         self.names = names;
-        self.narrowed = narrowed;
+        self.back_to(narrowed);
         source
     }
 

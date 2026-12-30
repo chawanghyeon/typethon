@@ -1,0 +1,13 @@
+set 3
+set 14
+set 15
+set 13
+set -4
+13 13 20 10 0
+-3 -4
+none
+off
+int 6
+['none', 'none'] missing None ['int 3', 'int 4', 'none'] missing None ['int 6', 'int 6'] found 7
+True False False
+2 2 True

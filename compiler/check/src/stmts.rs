@@ -2,7 +2,7 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast, Unary};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, names_in, stored};
+use crate::context::{FnCx, given_by, names_in, stored};
 use crate::flow::{each_expr, leaves_loop};
 use crate::narrow::{Known, Narrowed};
 use crate::sources::Source;
@@ -249,7 +249,8 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn forget_changed(&mut self, test: ast::ExprId, inside: &'a ast::Loop) {
-        let names: Vec<Name> = stored(self.exprs, &inside.body).into_iter().collect();
+        let mut names = given_by(self.exprs, &[test]);
+        names.extend(stored(self.exprs, &inside.body));
         let mut fields = Vec::new();
         let exprs = self.exprs;
         let mut keep = |id: ast::ExprId| {
@@ -285,6 +286,9 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn returned(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {
+        if let (None, Some(made)) = (value, self.own_made(span)) {
+            return Ok(StmtKind::Return(Some(made)));
+        }
         let answers = self.yields.as_ref().map(|yields| yields.result.clone());
         let wanted = answers.clone().or_else(|| self.world.func(self.id).result.clone());
         let made = value.map(|id| self.expected(id, wanted.as_ref())).transpose()?;

@@ -1,0 +1,11 @@
+value 7
+index 1
+key 5
+set b 5 7
+value 3
+index 0
+best a 3
+set c 1 4
+key 9
+set c 9 2
+{5: 7} 3 {1: 4, 9: 2}

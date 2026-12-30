@@ -139,12 +139,17 @@ impl FnCx<'_, '_> {
             .any(|one| self.tree[*one].of.class().is_some_and(|class| self.world.members_of(class).is_some()))
     }
 
+    fn is_named(&self, of: &Type) -> bool {
+        let is_member = |one: &Type| one.class().is_some_and(|class| self.world.members_of(class).is_some());
+        *of != Type::None && of.members().iter().all(|one| *one == Type::None || is_member(one))
+    }
+
     fn same_object(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
-        if self.has_member(left, right) {
+        let (a, b) = (self.of(left), self.of(right));
+        if self.has_member(left, right) || (self.is_named(&a) && self.is_named(&b)) {
             let op = if op == Compare::Is { Compare::Eq } else { Compare::NotEq };
             return self.objects_compared(op, left, right, span);
         }
-        let (a, b) = (self.of(left), self.of(right));
         let (seen, of) = if b == Type::None { (left, &a) } else { (right, &b) };
         if ![&a, &b].contains(&&Type::None) || !of.members().contains(&Type::None) {
             return self.unsupported(&format!("this test of {a} and {b}"), span);
@@ -190,7 +195,7 @@ impl FnCx<'_, '_> {
         self.fail(Code::UnsupportedOperator, span, text)
     }
 
-    fn counts(&mut self, id: ExprId) -> ExprId {
+    pub(crate) fn counts(&mut self, id: ExprId) -> ExprId {
         let span = self.tree[id].span;
         if self.tree[id].of == Type::Bool { self.add(ExprKind::Convert(id), Type::Int, span) } else { id }
     }

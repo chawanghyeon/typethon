@@ -160,7 +160,17 @@ impl FnCx<'_, '_> {
             (Unary::Neg, Type::Int | Type::Float) | (Unary::Invert, Type::Int) => {
                 Ok(self.add(ExprKind::Unary(op, made), kind, span))
             }
-            _ => self.fail(Code::UnsupportedOperator, span, format!("unsupported operand type {kind}")),
+            _ => {
+                let name = match op {
+                    Unary::Neg => "__neg__",
+                    Unary::Pos => "__pos__",
+                    _ => "__invert__",
+                };
+                if let Some(func) = self.method_of(made, name) {
+                    return self.send(func, made, Vec::new(), span);
+                }
+                self.fail(Code::UnsupportedOperator, span, format!("unsupported operand type {kind}"))
+            }
         }
     }
 
@@ -168,15 +178,21 @@ impl FnCx<'_, '_> {
         let Some((first, rest)) = values.split_first() else {
             return Err(Failed);
         };
-        let value = self.expr(*first)?;
+        let is_test = matches!(self.exprs[*first].kind, Ast::Compare(..) | Ast::Unary(Unary::Not, _))
+            || matches!(&self.exprs[*first].kind, Ast::Call(call) if self.is_builtin(call.callee, "isinstance"));
+        let (value, (yes, no)) = if is_test {
+            self.tested(*first)?
+        } else {
+            let value = self.expr(*first)?;
+            (value, self.known(value))
+        };
         if rest.is_empty() {
             return Ok(value);
         }
         let outer = self.narrowed.clone();
-        let (yes, no) = self.known(value);
         self.narrow(if and { &yes } else { &no });
         let last = self.either(rest, and, span)?;
-        self.narrowed = outer;
+        self.back_to(outer);
         self.agree(&[value, last])?;
         let (local, read) = if self.is_lent_place(value) { self.lent(value) } else { self.kept(value) };
         let of = self.of(value);
@@ -233,12 +249,14 @@ impl FnCx<'_, '_> {
             self.narrow(&known.0);
         }
         let then = self.expected(sides.0, wanted);
-        self.narrowed.clone_from(&outer);
+        let mut after = outer.clone();
+        after.retain(|spot, kind| self.still(spot, kind));
+        self.narrowed = outer;
         if let Ok((_, known)) = &test {
             self.narrow(&known.1);
         }
         let other = self.expected(sides.1, wanted);
-        self.narrowed = outer;
+        self.back_to(after);
         let ((test, _), then, other) = (test?, then?, other?);
         self.agree(&[then, other])?;
         let joined = match wanted {

@@ -1,0 +1,7 @@
+['circle r=1.0', 'rect 2.0x3.0 corners=4', 'square 2.0 corners=6', 'plain s']
+[12.0, 9.0, 9.0, 0.0]
+Rect(name='r', w=3.0, h=3.0) True False
+[Circle(name='c', radius=2.0), Square(name='sq', w=3.0, h=2.0)]
+6 True
+Square(name='b', w=5.0, h=5.0) Circle(name='o', radius=2.0)
+Circle(name='c', radius=9.0)

@@ -196,6 +196,7 @@ impl FnCx<'_, '_> {
     fn sum(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let step = self.steps_over(items, span)?;
         let item = step.only()?;
+        let item = self.counts(item);
         let of = self.of(item);
         let start = match call.args.get(1).copied().or(word(call, "start")) {
             Some(start) => self.expr(start)?,

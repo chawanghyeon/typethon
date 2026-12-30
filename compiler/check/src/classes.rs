@@ -13,25 +13,6 @@ use crate::functions::CALLS;
 use crate::world::World;
 use crate::{Checked, Failed, kinds, signatures};
 
-pub(crate) struct ClassDecl<'a> {
-    pub(crate) unit: usize,
-    pub(crate) decl: &'a ast::Class,
-    pub(crate) is_open: bool,
-}
-
-impl<'a> ClassDecl<'a> {
-    pub(crate) fn new(unit: usize, decl: &'a ast::Class) -> Self {
-        Self { unit, decl, is_open: false }
-    }
-
-    pub(crate) fn method(&self, name: &str) -> Option<(usize, &'a ast::Function, Span)> {
-        self.decl.body.iter().enumerate().find_map(|(at, stmt)| match &stmt.kind {
-            StmtKind::Function(f) if *f.name == *name => Some((at, f, stmt.span)),
-            _ => None,
-        })
-    }
-}
-
 pub(crate) struct ClassInfo {
     pub(crate) decl: usize,
     pub(crate) args: Vec<Type>,
@@ -335,6 +316,7 @@ impl<'a> World<'a> {
             }
             _ => {}
         });
+        found.retain(|(name, ..)| self.find_method(id, name).is_none());
         for (name, annotation, value) in found {
             if self.classes[id].fields.iter().any(|field| field.name == *name) {
                 continue;
@@ -449,6 +431,7 @@ impl<'a> World<'a> {
         }
         let mut func = Func::written(scope, decl, stmt.span);
         func.home = Some(home);
+        func.name = self.class_decls[home].method_name(at, &func.name);
         let id = self.push(key, func);
         signatures::collect(self, id);
         Ok(id)
@@ -471,7 +454,7 @@ impl<'a> World<'a> {
             .iter()
             .enumerate()
             .filter_map(|(at, stmt)| match &stmt.kind {
-                StmtKind::Function(f) => Some((f.name.clone(), at)),
+                StmtKind::Function(f) => Some((self.class_decls[decl].method_name(at, &f.name), at)),
                 _ => None,
             })
             .collect();

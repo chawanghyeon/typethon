@@ -22,6 +22,8 @@ run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
 run/classes/described_attributes.py
 run/classes/enum_docstring.py
+run/classes/enum_is_optional.py
+run/classes/enum_property_by_value.py
 run/classes/enum_text_beside_a_type.py
 run/classes/enum_unique.py
 run/classes/enum_value_in_union.py
@@ -40,7 +42,9 @@ run/classes/generic_dataclass_defaults.py
 run/classes/generic_inheritance.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
+run/classes/init_classes.py
 run/classes/init_uses_self_whole.py
+run/classes/isinstance_narrowing.py
 run/classes/isinstance_subclass_tuple.py
 run/classes/item_augmented.py
 run/classes/item_augmented_key_is_computed.py
@@ -68,6 +72,7 @@ run/classes/post_init_of_second_base.py
 run/classes/print_objects.py
 run/classes/property_named_like_field.py
 run/classes/property_names.py
+run/classes/property_setters.py
 run/classes/receiver_names_its_class.py
 run/classes/record_replace_of_call.py
 run/classes/replace_method.py
@@ -75,8 +80,10 @@ run/classes/replace_of_an_item.py
 run/classes/replace_of_call.py
 run/classes/replace_once.py
 run/classes/repr_unprintable.py
+run/classes/setter_in_init.py
 run/classes/slots.py
 run/classes/sort_method_of_a_class.py
+run/classes/special_arithmetic.py
 run/classes/special_bytes.py
 run/classes/special_contains_getitem_call.py
 run/classes/special_del.py
@@ -89,6 +96,7 @@ run/classes/special_raises_in_helpers.py
 run/classes/special_str_raises.py
 run/classes/special_str_repr.py
 run/classes/static_method_of_a_member.py
+run/classes/store_order.py
 run/classes/str_enums.py
 run/classes/temporary_fields.py
 run/classes/type_name.py
@@ -183,6 +191,7 @@ run/collections/swap_index_range.py
 run/collections/tuple_as_the_default_of_max.py
 run/collections/tuple_concat.py
 run/collections/tuple_index_errors.py
+run/collections/tuple_item_by_a_computed_index.py
 run/collections/tuple_keys.py
 run/collections/tuple_messages.py
 run/collections/tuple_slices.py
@@ -244,6 +253,7 @@ run/control/nested_targets.py
 run/control/nested_targets_comprehended.py
 run/control/range_step_of_zero.py
 run/control/targets_left_to_right.py
+run/control/walrus.py
 run/control/while_until_none.py
 run/control/with_class_exits.py
 run/control/with_owned_values.py
@@ -402,6 +412,7 @@ run/numbers/numeric_boundaries.py
 run/numbers/proved_checks_kept.py
 run/numbers/proved_checks_overflow.py
 run/numbers/range_bounds.py
+run/numbers/sum_of_tests.py
 run/numbers/to_no_bytes.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
@@ -427,6 +438,7 @@ run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
 run/optionals/or_of_an_item.py
 run/optionals/slice_bound_that_may_be_none.py
+run/optionals/tested_name_as_key.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
@@ -436,6 +448,7 @@ run/optionals/union_members_equal_across_types.py
 run/optionals/union_truth.py
 run/optionals/unpack_into_optional.py
 run/optionals/use_optional_after_move.py
+run/optionals/walrus_ends_narrowing.py
 run/optionals/walrus_right_of_comparison.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py

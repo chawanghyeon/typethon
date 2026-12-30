@@ -70,10 +70,26 @@ impl FnCx<'_, '_> {
         }
     }
 
+    pub(crate) fn tested_spot(&self, id: ExprId) -> Option<Spot> {
+        match &self.tree[id].kind {
+            ExprKind::Block(_, of) => self.spot(*of),
+            _ => self.spot(id),
+        }
+    }
+
     fn field_name(&self, of: &Type, at: usize) -> Name {
         let class = of.class().map(|id| &self.world.classes[id]);
         let field = class.and_then(|class| class.fields.get(at));
         field.map_or_else(|| Name::from(at.to_string()), |field| field.name.clone())
+    }
+
+    pub(crate) fn still(&self, spot: &Spot, kind: &Type) -> bool {
+        self.narrowed.get(spot).is_some_and(|now| self.world.fits(now, kind))
+    }
+
+    pub(crate) fn back_to(&mut self, mut outer: Narrowed) {
+        outer.retain(|spot, kind| self.still(spot, kind));
+        self.narrowed = outer;
     }
 
     pub(crate) fn narrow(&mut self, known: &Known) {
@@ -121,13 +137,17 @@ impl FnCx<'_, '_> {
         });
     }
 
-    pub(crate) fn enter_loop(&mut self, names: &[Name], fields: &[Name], calls: bool) {
+    pub(crate) fn forget(&mut self, names: &[Name]) {
         let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
+        self.narrowed.retain(|known, _| !known.is_of(&locals));
+    }
+
+    pub(crate) fn enter_loop(&mut self, names: &[Name], fields: &[Name], calls: bool) {
         self.may_change();
+        self.forget(names);
         self.narrowed.retain(|known, _| {
-            let is_local = known.is_of(&locals);
             let is_field = !known.fields.is_empty() && calls;
-            !is_local && !is_field && !known.fields.iter().any(|field| fields.contains(field))
+            !is_field && !known.fields.iter().any(|field| fields.contains(field))
         });
     }
 }

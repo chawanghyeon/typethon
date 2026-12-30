@@ -183,6 +183,12 @@ impl<'w, 'a> FnCx<'w, 'a> {
         is_new
     }
 
+    pub(crate) fn own_made(&mut self, span: Span) -> Option<ExprId> {
+        let made = self.made?;
+        let own = self.locals[large(made.0)].kind.clone();
+        Some(self.add(ExprKind::Local(made), own, span))
+    }
+
     fn finished(mut self, errors: usize, body: Vec<Stmt>, result: Type) -> Option<Function> {
         if self.world.errors.len() > errors {
             return None;
@@ -193,10 +199,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
             whole.push(Stmt { kind: StmtKind::Yield(None, None), span: self.world.func(self.id).span });
         }
         whole.extend(body);
-        if let Some(made) = self.made {
-            let span = self.world.func(self.id).span;
-            let own = self.locals[large(made.0)].kind.clone();
-            let value = self.add(ExprKind::Local(made), own, span);
+        let span = self.world.func(self.id).span;
+        if let Some(value) = self.own_made(span) {
             whole.push(Stmt { kind: StmtKind::Return(Some(value)), span });
         }
         Some(Function {
@@ -389,13 +393,21 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 }
 
+fn given_in(exprs: &ast::Exprs, id: ast::ExprId, found: &mut BTreeSet<Name>) {
+    if let AstKind::Named(target, _) = &exprs[id].kind {
+        names_in(exprs, *target, found);
+    }
+}
+
+pub(crate) fn given_by(exprs: &ast::Exprs, whole: &[ast::ExprId]) -> Vec<Name> {
+    let mut found = BTreeSet::new();
+    whole.iter().for_each(|id| crate::flow::walk(exprs, *id, &mut |id| given_in(exprs, id, &mut found)));
+    found.into_iter().collect()
+}
+
 pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
     let mut found = BTreeSet::new();
-    each_expr(exprs, body, &mut |id| {
-        if let AstKind::Named(target, _) = &exprs[id].kind {
-            names_in(exprs, *target, &mut found);
-        }
-    });
+    each_expr(exprs, body, &mut |id| given_in(exprs, id, &mut found));
     each_stmt(body, &mut |stmt| {
         let targets = match &stmt.kind {
             Ast::Assign(targets, _) => targets.clone(),

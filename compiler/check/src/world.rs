@@ -5,8 +5,9 @@ use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, sm
 use types::syntax::{self as ast, ExprId as AstId, Name};
 use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature, Type, Value};
 
-use crate::classes::{ClassDecl, ClassInfo};
+use crate::classes::ClassInfo;
 use crate::funcs::{Func, Key};
+use crate::setters::ClassDecl;
 use crate::{Checked, Failed, evidence, signatures};
 
 pub struct Input<'a> {
@@ -103,7 +104,7 @@ impl<'a> World<'a> {
         let unit = self.units.len();
         let (classes, values) = (self.class_decls.len(), self.values.len());
         for (decl, _) in &found.classes {
-            self.class_decls.push(ClassDecl::new(unit, decl));
+            self.class_decls.push(ClassDecl::new(unit, &module.exprs, decl));
         }
         for at in 0..found.values.len() {
             self.values.push(Global { unit, at, kind: None });

@@ -2,7 +2,7 @@ use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, names_in};
+use crate::context::{FnCx, given_by, names_in};
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -183,10 +183,13 @@ impl FnCx<'_, '_> {
     }
 
     fn inside(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
+        let tests = over.iter().flat_map(|one| one.tests.iter().copied().chain([one.items]));
+        let changed = given_by(self.exprs, &tests.chain(made.iter().copied()).collect::<Vec<_>>());
+        self.forget(&changed);
         let (names, narrowed) = (self.names.clone(), self.narrowed.clone());
         let step = self.inside_scope(over, made, held);
         self.names = names;
-        self.narrowed = narrowed;
+        self.back_to(narrowed);
         step
     }
 

@@ -40,6 +40,7 @@ mod prints;
 mod records;
 mod searches;
 mod sent;
+mod setters;
 mod signatures;
 mod sources;
 mod spreads;
