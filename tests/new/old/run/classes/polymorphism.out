@@ -1,0 +1,12 @@
+square: 4.0 square
+round circle: 3.14 red circle
+dot: 0.0 dot
+square: 6.0 square
+13.14
+box 1 box: 9.0 2.25
+round disc: 3.14 red 1
+round circle: 12.57  circle
+[Pet(name='cat'), Dog(name='rex', tricks=1), Dog(name='fido', tricks=0)] ['...', 'woofwoof', 'woof']
+True False True
+Pet(name='cat') Pet(name='lion') False
+woofwoofwoof {'a': Dog(name='max', tricks=2)}

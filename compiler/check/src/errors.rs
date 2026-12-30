@@ -211,6 +211,29 @@ impl<'a> FnCx<'_, 'a> {
         if out.is_empty() { Ok(made) } else { Ok(self.blocked(std::mem::take(&mut out), made, span)) }
     }
 
+    pub(crate) fn takes_anything_above(&mut self, class: ClassId) -> Checked<bool> {
+        let of = self.world.own_type(class);
+        self.is_error(&of)
+    }
+
+    pub(crate) fn error_parts(
+        &mut self,
+        class: ClassId,
+        given: Vec<ExprId>,
+        (parts, out): (&mut [Option<ExprId>], &mut Vec<StmtKind>),
+        span: Span,
+    ) -> Checked<()> {
+        let (starts, text, quoted) = self.error_texts(class, given, span)?;
+        out.extend(starts);
+        let empty = [Literal::Str("".into()), Literal::Str("()".into())];
+        let fields = self.world.classes[class].fields.clone();
+        for (at, (made, empty)) in [text, quoted].into_iter().zip(empty).enumerate() {
+            let made = made.map_or_else(|| self.literal(&empty, span), Ok)?;
+            parts[at] = Some(self.fitted(made, &fields[at].kind).ok_or(Failed)?);
+        }
+        Ok(())
+    }
+
     fn error_texts(&mut self, class: ClassId, given: Vec<ExprId>, span: Span) -> Checked<ErrorTexts> {
         let quotes = self
             .world

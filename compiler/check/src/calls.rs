@@ -9,6 +9,7 @@ use crate::context::FnCx;
 use crate::funcs::{Derive, has};
 use crate::functions::CALLS;
 use crate::generators::GENEXPR;
+use crate::infer::Maker;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -182,7 +183,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let vars = self.world.vars_of(unit, decl);
         self.wanted = wanted.cloned();
-        self.inferred((unit, decl, 0), &vars, call, span)
+        self.inferred(Maker { unit, decl, skipped: 0, of: None }, &vars, call, span)
     }
 
     fn by_variant(
@@ -275,7 +276,8 @@ impl FnCx<'_, '_> {
         if vars.is_empty() {
             return Ok((self.world.method_at(class, (home, at), Vec::new())?, Vec::new()));
         }
-        let (args, made) = self.inferred((scope.unit, decl, 1), &vars, call, span)?;
+        let (args, made) =
+            self.inferred(Maker { unit: scope.unit, decl, skipped: 1, of: None }, &vars, call, span)?;
         Ok((self.world.method_at(class, (home, at), args)?, made))
     }
 

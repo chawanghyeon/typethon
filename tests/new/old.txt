@@ -9,8 +9,10 @@ run/classes/class_field_default_names_field.py
 run/classes/classes.py
 run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
+run/classes/constructor_reads_later_class.py
 run/classes/dataclass_compare_repr_off.py
 run/classes/dataclass_default_factory.py
+run/classes/dataclass_factory_calls.py
 run/classes/dataclass_factory_order.py
 run/classes/dataclass_frozen.py
 run/classes/dataclass_frozen_inherit.py
@@ -34,6 +36,9 @@ run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
 run/classes/generic_class_makers.py
 run/classes/generic_classes.py
+run/classes/generic_dataclass_defaults.py
+run/classes/generic_inheritance.py
+run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
 run/classes/init_uses_self_whole.py
 run/classes/isinstance_subclass_tuple.py
@@ -54,7 +59,10 @@ run/classes/methods_named_like_dict_views.py
 run/classes/named_tuple_patterns.py
 run/classes/named_tuple_with_methods.py
 run/classes/named_tuples.py
+run/classes/new_object_changed_as_base.py
 run/classes/object_base.py
+run/classes/plain_subclass_of_dataclass.py
+run/classes/polymorphism.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
 run/classes/print_objects.py
@@ -107,6 +115,7 @@ run/collections/dict_key_view_order.py
 run/collections/dict_key_views.py
 run/collections/dict_pops.py
 run/collections/dict_setdefault.py
+run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
 run/collections/enum_keys.py
@@ -120,6 +129,7 @@ run/collections/generator_spread_into_a_display.py
 run/collections/hash_of_tuples.py
 run/collections/index_checks_alias.py
 run/collections/index_checks_kept.py
+run/collections/index_checks_reborrowed.py
 run/collections/index_checks_shared.py
 run/collections/index_given_inside_its_subscript.py
 run/collections/int_enum_set_order.py
@@ -153,6 +163,7 @@ run/collections/set_building.py
 run/collections/set_minus_keys.py
 run/collections/set_presized_order.py
 run/collections/set_without_str.py
+run/collections/sets.py
 run/collections/slice_step.py
 run/collections/slice_target_places.py
 run/collections/slice_targets.py
@@ -247,6 +258,10 @@ run/exceptions/caught_shown_by_class.py
 run/exceptions/caught_subclass_name.py
 run/exceptions/codec_error_fields.py
 run/exceptions/comprehension_raises_in_loop.py
+run/exceptions/dataclass_exception_bases.py
+run/exceptions/dataclass_exception_levels.py
+run/exceptions/dataclass_exception_local_names.py
+run/exceptions/empty_list_argument.py
 run/exceptions/exception_class_copied.py
 run/exceptions/exceptions_deep_copied.py
 run/exceptions/fields.py
@@ -390,6 +405,7 @@ run/numbers/range_bounds.py
 run/numbers/to_no_bytes.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
+run/optionals/field_narrowing.py
 run/optionals/given_in_finally.py
 run/optionals/in_works_out_the_container.py
 run/optionals/isinstance_of_optional.py
@@ -459,8 +475,11 @@ run/ownership/module_values_end_by_base_class.py
 run/ownership/module_values_end_emptied.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py
+run/ownership/narrowed_parameter_changed_and_kept.py
 run/ownership/nested_loops_change_items.py
 run/ownership/pair_of_borrowed_parts.py
+run/ownership/part_behind_two_optionals_handed_over.py
+run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
 run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py

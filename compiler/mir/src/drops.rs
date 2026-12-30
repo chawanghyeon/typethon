@@ -105,19 +105,10 @@ impl Drops<'_> {
     }
 
     fn turned(&self, effect: &Effect) -> Vec<StepKind> {
-        let (place, holds) = match effect {
-            Effect::Move(place) | Effect::End(place) => (place, false),
-            Effect::Fill(place) => (place, true),
-            Effect::Read(_) => return Vec::new(),
-        };
-        let through = |step: &Inside| match step {
-            Inside::Field(_) => false,
-            Inside::Member(_) => holds,
-            _ => true,
-        };
-        if place.path.iter().any(through) {
+        let Some((place, state)) = effect.changes() else {
             return Vec::new();
-        }
+        };
+        let holds = state == HELD;
         let below = self.assigned.paths.exact(place).map_or(Vec::new(), |at| self.assigned.paths.below(at));
         let flags = below.iter().filter_map(|at| self.flags.get(at));
         flags.map(|flag| turn(*flag, holds)).collect()

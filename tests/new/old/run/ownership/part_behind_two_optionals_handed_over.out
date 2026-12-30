@@ -1,0 +1,4 @@
+None Node(name='a!', after=None, leaf=None, tags=[]) Node(name='a!', after=Node(name='b', after=None, leaf=None, tags=[]), leaf=None, tags=[])
+failed c
+[] [] ['x', 'y']
+[Leaf(tags=['p']), Leaf(tags=['q'])]

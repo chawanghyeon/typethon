@@ -1,0 +1,13 @@
+made
+Base(ident=1, items=[3, 1]) Base(ident=2, items=[9, 2])
+made
+made
+Child(ident=3, items=[3, 3], name='X', links={'a': [Base(ident=7, items=[3, 7])]})
+made
+made
+error bad -1
+made
+made
+made
+Child(ident=4, items=[3, 4], name='C', links={'k': [Base(ident=5, items=[3, 5])]}) False
+[Key(a=1, b='z'), Key(a=2, b='b')] True Key(a=5, b='b')

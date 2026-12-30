@@ -101,6 +101,10 @@ impl Rule {
         rule
     }
 
+    pub(crate) fn beside(self) -> Self {
+        Self { is_given: false, shows: false, compares: false, ..self }
+    }
+
     pub(crate) fn has_default(&self) -> bool {
         self.value.is_some() || self.factory.is_some()
     }
@@ -137,7 +141,8 @@ impl FnCx<'_, '_> {
         let written = self.placed(&name, &declared.collect::<Vec<_>>(), call, span)?;
         let mut parts: Vec<Option<ExprId>> = vec![None; fields.len()];
         let mut out = Vec::new();
-        let runs = rules.iter().any(|rule| rule.factory.is_some());
+        let is_error = self.takes_anything_above(class)?;
+        let runs = is_error || rules.iter().any(|rule| rule.factory.is_some());
         for (number, (at, id)) in written.iter().enumerate() {
             let at = order[*at];
             let wanted = &fields[at].kind;
@@ -155,6 +160,11 @@ impl FnCx<'_, '_> {
             } else {
                 fitted
             });
+        }
+        if is_error {
+            let given =
+                written.iter().take(call.args.len()).filter_map(|(at, _)| parts[order[*at]]).collect();
+            self.error_parts(class, given, (&mut parts, &mut out), span)?;
         }
         self.made_of_parts(class, parts, out, span)
     }

@@ -1,0 +1,5 @@
+p Plain(name='p', n=1) p 1
+ Plain(name='q', n=3) q 3
+('r', 4) Plain(name='r', n=4) r 4
+5: none 5
+6: x 6

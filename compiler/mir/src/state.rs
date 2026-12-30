@@ -72,6 +72,23 @@ pub fn of_end<'a>(end: &'a End, visit: Visit<'a, '_>) {
     }
 }
 
+impl Effect<'_> {
+    pub(crate) fn changes(&self) -> Option<(&Place, u8)> {
+        let (place, state) = match self {
+            Self::Move(place) => (place, MOVED),
+            Self::End(place) => (place, GONE),
+            Self::Fill(place) => (place, HELD),
+            Self::Read(_) => return None,
+        };
+        let is_plain = |step: &Inside| match step {
+            Inside::Field(_) => true,
+            Inside::Member(_) => state == MOVED,
+            _ => false,
+        };
+        place.path.iter().all(is_plain).then_some((*place, state))
+    }
+}
+
 pub struct Path {
     pub local: LocalId,
     pub fields: Vec<usize>,
@@ -184,17 +201,9 @@ impl Paths {
     }
 
     fn apply(&self, now: &mut [u8], effect: &Effect) {
-        let (place, state) = match effect {
-            Effect::Move(place) => (place, MOVED),
-            Effect::End(place) => (place, GONE),
-            Effect::Fill(place) => (place, HELD),
-            Effect::Read(_) => return,
-        };
-        let is_part = place.path.iter().any(|step| !matches!(step, Inside::Field(_) | Inside::Member(_)));
-        let writes_inside = state == HELD && place.path.iter().any(|step| !matches!(step, Inside::Field(_)));
-        if is_part || writes_inside {
+        let Some((place, state)) = effect.changes() else {
             return;
-        }
+        };
         if let Some(at) = self.exact(place) {
             for at in self.below(at) {
                 now[at] = state;

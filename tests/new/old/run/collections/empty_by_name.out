@@ -1,0 +1,4 @@
+['a']
+{'x': {'one': 'x', 'two': 'x'}, 'y': {'three': 'y'}}
+['a', 'b'] []
+Shelf(name='shelf', books=['first'])

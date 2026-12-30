@@ -131,6 +131,7 @@ impl FnCx<'_, '_> {
     fn is_constant(&self, id: ast::ExprId) -> bool {
         match &self.exprs[id].kind {
             Ast::Unary(_, of) => self.is_constant(*of),
+            Ast::Binary(_, left, right) => self.is_constant(*left) && self.is_constant(*right),
             Ast::Tuple(all) => all.iter().all(|one| self.is_constant(*one)),
             other => matches!(other, Ast::Literal(_)),
         }

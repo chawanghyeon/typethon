@@ -184,10 +184,13 @@ impl<'a> Builder<'a> {
             }
             Mode::Read if is_register => self.peeked(id),
             Mode::Read => {
-                let place = self.lent_place(id).unwrap_or_else(|| self.place_or_temp(id));
+                let place = self.lent_place(id, mode).unwrap_or_else(|| self.place_or_temp(id));
                 Operand::Refer(place, mode)
             }
-            Mode::Change => Operand::Refer(self.place_or_temp(id), mode),
+            Mode::Change => {
+                let place = self.lent_place(id, mode).unwrap_or_else(|| self.place_or_temp(id));
+                Operand::Refer(place, mode)
+            }
         }
     }
 
@@ -198,22 +201,26 @@ impl<'a> Builder<'a> {
             self.refer_into(into, id);
             self.of_local(into)
         } else {
-            self.lent_place(id).unwrap_or_else(|| self.lasting(id))
+            self.lent_place(id, Mode::Read).unwrap_or_else(|| self.lasting(id))
         };
         Operand::Refer(place, Mode::Read)
     }
 
-    fn lent_place(&mut self, id: ExprId) -> Option<Place> {
+    fn lent_place(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
         let expr = &self.tree[id];
         let ExprKind::Into(inner) = expr.kind else {
             return self.place(id);
         };
         let of = &self.tree[inner].of;
-        if self.classes().is_shared(of) {
+        let is_wrapped = mode == Mode::Change && matches!(expr.of, Type::Union(_));
+        if is_wrapped || self.classes().is_shared(of) {
             return None;
         }
-        let place = self.lent_place(inner)?;
-        let value = self.turned(of, &expr.of, Operand::Refer(place, Mode::Read));
+        let place = self.lent_place(inner, mode)?;
+        let value = self.turned(of, &expr.of, Operand::Refer(place.clone(), mode));
+        if matches!(value, Value::Use(_)) {
+            return Some(place);
+        }
         let into = self.made(expr.of.clone(), Hold::Lent, expr.span);
         self.set(into, value, expr.span);
         Some(Place::local(into))
@@ -252,7 +259,7 @@ impl<'a> Builder<'a> {
         let whole = Place { root: place.root, path: place.path[..=at].to_vec() };
         let into = self.temp(self.kind(&whole), span);
         self.set(into, Value::Use(Operand::Move(whole)), span);
-        Place { root: Root::Local(into), path: place.path[at + 1..].to_vec() }
+        self.unwrapped(Place { root: Root::Local(into), path: place.path[at + 1..].to_vec() }, span)
     }
 
     pub(crate) fn operand(&mut self, id: ExprId) -> Operand {

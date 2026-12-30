@@ -202,9 +202,22 @@ impl<'a> FnCx<'_, 'a> {
         );
         self.now_holds(place, made);
         if self.modes.get(large(local.0)) == Some(&types::Mode::Change) {
+            self.replaced_whole(name, &self.of(place), self.exprs[target].span)?;
             return Ok(vec![StmtKind::Store(place, made)]);
         }
         Ok(vec![self.kept_in(local, made)])
+    }
+
+    fn replaced_whole(&mut self, name: &Name, of: &Type, span: Span) -> Checked<()> {
+        if !of.class().is_some_and(|class| self.world.classes[class].is_open) {
+            return Ok(());
+        }
+        let text = format!(
+            "inout `{name}` may be a subclass object the caller passed as `{of}`, so it changes field by field \
+             and is not replaced whole"
+        );
+        let fix = Fix::help(format!("assign the fields of `{name}`"));
+        self.fail_with(Code::InvalidAssignment, span, text, fix)
     }
 
     fn set_item(

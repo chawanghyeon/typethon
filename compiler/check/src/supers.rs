@@ -18,7 +18,8 @@ fn starts_above(exprs: &ast::Exprs, stmt: &ast::Stmt) -> bool {
     match called(*id).map(|callee| &exprs[callee].kind) {
         Some(ast::ExprKind::Attribute(of, name)) => {
             let is_super = |callee: ast::ExprId| matches!(&exprs[callee].kind, ast::ExprKind::Name(n) if &**n == "super");
-            &**name == "__init__" && called(*of).is_some_and(is_super)
+            let is_named = matches!(&exprs[*of].kind, ast::ExprKind::Name(_));
+            &**name == "__init__" && (is_named || called(*of).is_some_and(is_super))
         }
         _ => false,
     }
@@ -116,26 +117,52 @@ impl FnCx<'_, '_> {
         let ast::ExprKind::Call(call) = &exprs[id].kind else {
             return Ok(None);
         };
-        let is_it = match &exprs[call.callee].kind {
-            ast::ExprKind::Attribute(of, name) if &**name == "__init__" => {
-                matches!(&exprs[*of].kind, ast::ExprKind::Call(inner) if self.is_builtin(inner.callee, "super"))
-            }
-            _ => false,
-        };
-        if !is_it {
+        let Some(call) = self.asks_base(call) else {
             return Ok(None);
-        }
+        };
         let base = self.base_here(span)?;
         let Some(init) = self.world.method(base, "__init__") else {
-            return if call.args.is_empty() { Ok(Some(Vec::new())) } else { Err(Failed) };
+            if self.world.infos[large(base.0)].data.is_none() && call.args.is_empty() {
+                return Ok(Some(Vec::new()));
+            }
+            let made = self.made_of_fields(base, (&call, Vec::new()), span)?;
+            return self.filled_from(base, made, span).map(Some);
         };
         let boxed = if self.takes_anything(base) {
             let given = self.all(&call.args, Self::expr)?;
             self.made_error(base, given, span)?
         } else {
             self.told_above(init, base, span)?;
-            self.invoke(init, Sent { own: None, call, made: Vec::new() }, span)?
+            self.invoke(init, Sent { own: None, call: &call, made: Vec::new() }, span)?
         };
+        self.filled_from(base, boxed, span).map(Some)
+    }
+
+    fn asks_base(&mut self, call: &ast::Call) -> Option<ast::Call> {
+        let exprs = self.exprs;
+        let ast::ExprKind::Attribute(of, name) = &exprs[call.callee].kind else {
+            return None;
+        };
+        if &**name != "__init__" {
+            return None;
+        }
+        match &exprs[*of].kind {
+            ast::ExprKind::Call(inner) if self.is_builtin(inner.callee, "super") => Some(call.clone()),
+            ast::ExprKind::Name(home) => {
+                let own = self.own_name()?;
+                let is_own =
+                    |id: &ast::ExprId| matches!(&exprs[*id].kind, ast::ExprKind::Name(n) if *n == own);
+                let class = self.class_called(home)?;
+                let own = self.scope.own.as_ref().and_then(Type::class)?;
+                let is_base = own != class && self.world.classes.is_below(own, class);
+                let (_, rest) = call.args.split_first().filter(|(first, _)| is_base && is_own(first))?;
+                Some(ast::Call { callee: call.callee, args: rest.to_vec(), keywords: call.keywords.clone() })
+            }
+            _ => None,
+        }
+    }
+
+    fn filled_from(&mut self, base: ClassId, boxed: ExprId, span: Span) -> Checked<Vec<types::StmtKind>> {
         let made = match self.tree[boxed].kind {
             ExprKind::Into(made) => made,
             _ => boxed,
@@ -149,7 +176,7 @@ impl FnCx<'_, '_> {
             let into = self.add(ExprKind::Field(own, at), field.kind, span);
             out.push(types::StmtKind::Store(into, from));
         }
-        Ok(Some(out))
+        Ok(out)
     }
 
     pub(crate) fn class_constant(&mut self, class: ClassId, name: &Name) -> Option<ExprId> {

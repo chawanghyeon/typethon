@@ -1,0 +1,7 @@
+ApiError(code=500, path='/') 500 /
+NotFound(code=404, path='/a') no /a
+Late(code=408, path='/', seconds=5) no / 5
+Missing(code=404, path='/missing', name='?') 404 /missing
+Missing(code=410, path='/missing', name='x') 410 /missing
+5 False 5
+6 True 5

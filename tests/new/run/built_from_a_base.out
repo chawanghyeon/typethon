@@ -1,0 +1,5 @@
+Dog(name='rex', legs=4) True True True
+(' x ', 3) BadLine(text=' x ', line=3, seen=True) 3 True
+[] BadLine(text='y', line=1, seen=False)
+[1, 2] 0 [] 0
+['new'] ['b', 't'] ['inner']

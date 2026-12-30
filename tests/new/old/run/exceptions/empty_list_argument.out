@@ -1,0 +1,8 @@
+[] Invalid([]) 0 -
+([], None) Invalid([], None) 0 -
+[] Invalid([]) 0 made
+({}, [1, 'a', (2.0,)]) Counted({}, [1, 'a', (2.0,)]) 0
+[] Plain([]) noted []
+({}, 'x', [[], [1]]) Plain({}, 'x', [[], [1]]) noted ({}, 'x', [[], [1]])
+['a', 'b'] Invalid(['a', 'b']) 2 both
+None Plain(None) noted None

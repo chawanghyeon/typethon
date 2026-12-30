@@ -85,7 +85,9 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
         if let (0, Some(own)) = (index, &own) {
-            params.extend(takes_own.then(|| receiver(world, &scope, param, own)));
+            params.extend(
+                takes_own.then(|| receiver(world, &scope, (param, &*decl.name == "__post_init__"), own)),
+            );
             continue;
         }
         if is_leaving && index < 4 {
@@ -171,9 +173,15 @@ fn once(world: &mut World, earlier: &[ast::Param], param: &ast::Param) -> Checke
     Err(Failed)
 }
 
-fn receiver(world: &mut World, scope: &Scope, param: &ast::Param, own: &Type) -> Checked<ParamType> {
+fn receiver(
+    world: &mut World,
+    scope: &Scope,
+    (param, is_builder): (&ast::Param, bool),
+    own: &Type,
+) -> Checked<ParamType> {
     let mode = param.annotation.map(|id| kinds::contract(world, scope, id)).transpose()?;
-    let mode = mode.map_or(Mode::Read, |(mode, _)| mode);
+    let builds = param.annotation.is_none() && is_builder;
+    let mode = mode.map_or(if builds { Mode::Change } else { Mode::Read }, |(mode, _)| mode);
     Ok(ParamType { name: param.name.clone(), kind: own.clone(), mode, passing: param.passing, default: None })
 }
 

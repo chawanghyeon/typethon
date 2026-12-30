@@ -44,18 +44,15 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let known = NAMED.iter().find(|(known, _)| *known == name);
-        let (Some((_, fold)), Some(items)) = (known, call.args.first().copied()) else {
+        let Some((_, fold)) = known else {
             return Ok(None);
         };
-        let has_words = !call.keywords.is_empty();
-        let whole = match fold {
-            Fold::Fixed => Some(self.fixed(items, wanted, span)),
-            Fold::Frozen if self.scope.unit == 0 => Some(self.frozen(items, wanted, span)),
-            Fold::Bytes if self.scope.unit == 0 => Some(self.bytes_of(items, call, span)),
-            _ => None,
+        let Some(items) = call.args.first().copied() else {
+            return self.made_empty(fold, call, wanted, span);
         };
-        if whole.is_some() {
-            return whole.transpose();
+        let has_words = !call.keywords.is_empty();
+        if let Some(whole) = self.whole_made(fold, (items, call), wanted, span) {
+            return whole.map(Some);
         }
         match (fold, call.args.len()) {
             (Fold::Any(stops), 1) => self.any(items, *stops, span).map(Some),
@@ -65,6 +62,52 @@ impl FnCx<'_, '_> {
             (Fold::Made(how), 1) if !has_words => self.collected(*how, items, wanted, span).map(Some),
             _ => Ok(None),
         }
+    }
+
+    fn whole_made(
+        &mut self,
+        fold: &Fold,
+        (items, call): (ast::ExprId, &ast::Call),
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Option<Checked<ExprId>> {
+        match fold {
+            Fold::Fixed => Some(self.fixed(items, wanted, span)),
+            Fold::Frozen if self.scope.unit == 0 => Some(self.frozen(items, wanted, span)),
+            Fold::Bytes if self.scope.unit == 0 => Some(self.bytes_of(items, call, span)),
+            _ => None,
+        }
+    }
+
+    fn made_empty(
+        &mut self,
+        fold: &Fold,
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        match fold {
+            _ if self.scope.unit > 0 || !call.keywords.is_empty() => Ok(None),
+            Fold::Made(how) => self.listed(*how, &[], wanted, span).map(Some),
+            Fold::Fixed => Ok(Some(self.tuple_made(Vec::new(), span))),
+            Fold::Frozen => {
+                let hint = self.hints.get(&span.start).cloned();
+                let held = self.held_by(wanted.or(hint.as_ref()), "frozenset");
+                let decl = self.world.library_class("set").ok_or(Failed)?;
+                let of =
+                    Some(held).filter(|held| !held.is_empty()).map(|held| self.world.class_type(decl, held));
+                let set = self.listed(Many::Set, &[], of.as_ref(), span)?;
+                self.made_frozen(set, span).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn made_frozen(&mut self, set: ExprId, span: Span) -> Checked<ExprId> {
+        let (_, args) = self.class_args(set)?;
+        let func = self.world.library_for("frozen", args)?;
+        let result = self.result_of(func, span)?;
+        Ok(self.add(ExprKind::Call(func, vec![set]), result, span))
     }
 
     fn fixed(&mut self, items: ast::ExprId, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
@@ -90,10 +133,7 @@ impl FnCx<'_, '_> {
         let held = self.held_by(wanted, "frozenset");
         let of = Some(held).filter(|held| !held.is_empty()).map(|held| self.world.class_type(decl, held));
         let set = self.collected(Many::Set, items, of.as_ref(), span)?;
-        let (_, args) = self.class_args(set)?;
-        let func = self.world.library_for("frozen", args)?;
-        let result = self.result_of(func, span)?;
-        Ok(self.add(ExprKind::Call(func, vec![set]), result, span))
+        self.made_frozen(set, span)
     }
 
     fn bytes_of(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {

@@ -2,12 +2,18 @@ use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprId as AstId, ExprKind as Ast, Name};
 use types::{ExprId, FuncType, Type};
 
-use crate::classes::ClassInfo;
 use crate::context::FnCx;
 use crate::funcs::Scope;
 use crate::kinds::function_form;
 use crate::world::World;
 use crate::{Checked, Failed};
+
+pub(crate) struct Maker<'d> {
+    pub(crate) unit: usize,
+    pub(crate) decl: &'d ast::Function,
+    pub(crate) skipped: usize,
+    pub(crate) of: Option<usize>,
+}
 
 pub(crate) struct Binding<'v> {
     pub(crate) unit: usize,
@@ -95,9 +101,16 @@ impl Binding<'_> {
     }
 
     fn args_of(&self, world: &World, name: &Name, got: &Type) -> Vec<Type> {
-        let info = got.class().map(|id| &world.infos[large(id.0)]);
-        let is_named = |info: &&ClassInfo| world.class_named(self.unit, name) == Some(info.decl);
-        info.filter(is_named).map_or(Vec::new(), |info| info.args.clone())
+        let wanted = world.class_named(self.unit, name);
+        let mut at = got.class();
+        while let Some(id) = at {
+            let info = &world.infos[large(id.0)];
+            if Some(info.decl) == wanted {
+                return info.args.clone();
+            }
+            at = world.classes[id].base;
+        }
+        Vec::new()
     }
 
     fn inside(&mut self, world: &World, name: &Name, inside: AstId, got: &Type) {
@@ -153,7 +166,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn inferred(
         &mut self,
-        (unit, decl, skipped): (usize, &ast::Function, usize),
+        Maker { unit, decl, skipped, of }: Maker,
         vars: &[Name],
         call: &ast::Call,
         span: Span,
@@ -167,7 +180,7 @@ impl FnCx<'_, '_> {
             hoped.bind(self.world, result, wanted);
         }
         let mut made = Vec::new();
-        let mut waiting = Vec::new();
+        let (mut waiting, mut values) = (Vec::new(), Vec::new());
         for (at, id) in written {
             if let Some(inside) = self.callable_written(unit, decl.params[at + skipped].annotation, id) {
                 waiting.push((inside, id));
@@ -175,7 +188,12 @@ impl FnCx<'_, '_> {
                 continue;
             }
             let annotation = decl.params[at + skipped].annotation;
-            made.push(Some(self.given_for(annotation, id, call, (&mut binding, &mut hoped))?));
+            let value = self.given_for(annotation, id, call, (&mut binding, &mut hoped))?;
+            values.push((decl.params[at + skipped].name.clone(), self.of(value)));
+            made.push(Some(value));
+        }
+        if let Some(class) = of {
+            binding.found = self.world.told_by_fields(class, &values);
         }
         binding.prefer(self.world, hoped);
         for (inside, id) in waiting {

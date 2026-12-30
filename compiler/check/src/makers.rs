@@ -6,7 +6,7 @@ use crate::args::Sent;
 use crate::context::FnCx;
 use crate::data::{Data, Rule};
 use crate::funcs::has;
-use crate::infer::Binding;
+use crate::infer::{Binding, Maker};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -56,16 +56,45 @@ impl World<'_> {
     }
 }
 
+impl World<'_> {
+    pub(crate) fn told_by_fields(&mut self, decl: usize, values: &[(Name, Type)]) -> Vec<Option<Type>> {
+        let vars = self.class_vars(decl);
+        let class = &self.class_decls[decl];
+        let (unit, bases) = (class.unit, class.decl.bases.clone());
+        let mut binding = Binding { unit, vars: &vars, found: vec![None; vars.len()] };
+        let exprs = &self.units[unit].module.exprs;
+        for stmt in &class.decl.body {
+            if let ast::StmtKind::Annotated { target, annotation, .. } = &stmt.kind
+                && let Ast::Name(name) = &exprs[*target].kind
+                && let Some((_, kind)) = values.iter().find(|(known, _)| known == name)
+            {
+                binding.bind(self, *annotation, kind);
+            }
+        }
+        for base in bases {
+            let Some(above) = self.class_decl(unit, base).filter(|above| *above != decl) else {
+                continue;
+            };
+            let found: Option<Vec<Type>> = self.told_by_fields(above, values).into_iter().collect();
+            if let Some(args) = found.filter(|args| !args.is_empty()) {
+                let of = self.class_type(above, args);
+                binding.bind(self, base, &of);
+            }
+        }
+        binding.found
+    }
+}
+
 impl FnCx<'_, '_> {
     pub(crate) fn args_of_class(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<Told> {
         let vars = self.world.class_vars(decl);
         let class = &self.world.class_decls[decl];
         let unit = class.unit;
         if let Some((_, init, _)) = class.method("__init__") {
-            return self.inferred((unit, init, 1), &vars, call, span);
+            return self.inferred(Maker { unit, decl: init, skipped: 1, of: None }, &vars, call, span);
         }
         if let Some(like) = self.world.made_like(decl) {
-            return self.inferred((unit, &like, 0), &vars, call, span);
+            return self.inferred(Maker { unit, decl: &like, skipped: 0, of: Some(decl) }, &vars, call, span);
         }
         for base in &class.decl.bases {
             let Some(above) = self.world.class_decl(unit, *base).filter(|above| *above != decl) else {
@@ -106,7 +135,8 @@ impl FnCx<'_, '_> {
         let skipped = usize::from(has(exprs, &method.decorators, "classmethod"));
         let vars = self.world.vars_of(unit, method);
         self.wanted = wanted.cloned();
-        let (args, made) = self.inferred((unit, method, skipped), &vars, call, span)?;
+        let (args, made) =
+            self.inferred(Maker { unit, decl: method, skipped, of: None }, &vars, call, span)?;
         let known: Vec<(Name, Type)> = vars.into_iter().zip(args).collect();
         let own = self.world.class_vars(decl);
         let of = |name: &Name| known.iter().find(|(var, _)| var == name).map(|(_, kind)| kind.clone());

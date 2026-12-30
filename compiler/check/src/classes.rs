@@ -343,7 +343,7 @@ impl<'a> World<'a> {
                 Some(annotation) => {
                     let kind = kinds::annotated(self, scope, annotation).unwrap_or(Type::Unknown);
                     let rule = Rule::new(exprs, scope.unit, None, false);
-                    self.field(id, name, kind, Rule { is_inner: scope.unit > 0, ..rule });
+                    self.field(id, name, kind, Rule { is_inner: scope.unit > 0, ..rule.beside() });
                 }
                 None => self.open_field(id, scope, name, (init, value)),
             }
@@ -403,6 +403,7 @@ impl<'a> World<'a> {
             }
             let data = Data::of(&self.units[class.unit].module.exprs, class.decl);
             let is_written = data.is_some_and(|data| match name {
+                "__init__" => true,
                 "__eq__" => data.equals,
                 "__repr__" => data.shows,
                 "__lt__" | "__le__" | "__gt__" | "__ge__" => data.orders,

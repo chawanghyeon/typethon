@@ -1,0 +1,5 @@
+Box(item=True, tags=[], weight=1) Box(item=1, tags=[], weight=1) Box(item=1.0, tags=[2.0], weight=1) Box(item='a', tags=[], weight=3)
+Big(item=2, tags=[3], weight=7, extra=4, pair=(5, 6)) True False
+Big(item=Box(item=False, tags=[], weight=1), tags=[], weight=1, extra=Box(item=True, tags=[False], weight=1), pair=None)
+Box(item=[Box(item=1, tags=[], weight=1), Box(item=2, tags=[], weight=2)], tags=[], weight=1) False
+0 1

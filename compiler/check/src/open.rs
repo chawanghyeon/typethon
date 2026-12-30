@@ -1,5 +1,5 @@
-use types::syntax as ast;
 use types::syntax::diagnostics::{Code, Fix, large};
+use types::syntax::{self as ast, Name};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
@@ -126,6 +126,10 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn still_open(&mut self) {
+        let is_told = |(_, kind): &(Name, Type)| !kind.is_unknown() && !self.is_open_type(kind);
+        if !self.scope.vars.iter().all(is_told) {
+            return;
+        }
         let open: Vec<usize> =
             (0..self.locals.len()).filter(|at| self.is_open_type(&self.locals[*at].kind)).collect();
         for at in open {

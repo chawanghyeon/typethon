@@ -37,7 +37,7 @@ impl World<'_> {
                 self.many_of(wanted).is_some_and(|of| all.iter().all(|one| self.fits(one, &of)))
             }
             _ => {
-                let base = wanted.class();
+                let base = wanted.class().filter(|_| !matches!(wanted, Type::Bare(..)));
                 got.class().zip(base).is_some_and(|(class, base)| self.classes.is_below(class, base))
             }
         }
