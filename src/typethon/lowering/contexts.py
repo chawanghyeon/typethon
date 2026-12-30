@@ -73,6 +73,7 @@ class Managers:
     generators: dict[str, GeneratorManager] = field(default_factory=dict)
     inlined: dict[str, ast.FunctionDef] = field(default_factory=dict)
     entered: set[ast.Call] = field(default_factory=set)
+    given: dict[str, list[tuple[str, ast.expr]]] = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)
     methods: dict[str, set[str]] = field(default_factory=dict)
     parts: dict[str, set[tuple[str | None, ...]]] = field(default_factory=dict)
@@ -419,9 +420,10 @@ def yielded_value(point: ast.Expr) -> ast.expr | None:
     return point.value.value
 
 
-def unowned(func: ast.FunctionDef, arg: ast.arg) -> ast.expr:
+def unowned(func: ast.FunctionDef, arg: ast.arg) -> ast.expr | None:
     annotation = arg.annotation
-    assert annotation is not None
+    if annotation is None:
+        return None
     mode, held = contract_of(annotation)
     if mode == INOUT:
         raise error_at(
@@ -872,8 +874,12 @@ class WithRewriter(Transformer):
         bound: list[ast.stmt] = []
         for name, value in values.items():
             target = fill_parameter(placed(ast.Name(names[name], ast.Store()), call), name, func.name)
-            declared = ast.AnnAssign(target, copied(annotations[name]), copied(value), 1)
-            bound.append(placed(declared, call))
+            annotation, given = annotations[name], copied(value)
+            if annotation is None:
+                self.managers.given.setdefault(func.name, []).append((name, given))
+                bound.append(placed(ast.Assign([target], given), call))
+            else:
+                bound.append(placed(ast.AnnAssign(target, copied(annotation), given, 1), call))
         return bound
 
     def closing_scope(

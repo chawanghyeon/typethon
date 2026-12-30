@@ -72,6 +72,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.annotation_parts import last_name
+from typethon.syntax.arguments import defaults_by_name
 from typethon.syntax.astutil import stands_for, whole_function
 from typethon.syntax.calls import call_args, called_name, calls_builtin, empty_table, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
@@ -504,8 +505,26 @@ def keep_guess(cx: FnCtxt, place: Span, t: Type | None) -> None:
         cx.guessed[place] = t
 
 
+def report_entered(cx: FnCtxt) -> None:
+    managers = None if cx.lowered.scope is None else cx.lowered.scope.managers
+    if managers is None:
+        return
+    for name, node in managers.inlined.items():
+        waiting = [a for a in own_parameters(node.args) if a.annotation is None and node.lineno > 0]
+        defaults = defaults_by_name(node.args)
+        func = Func(name, [Param(a.arg, PENDING, Mode.READ, defaults.get(a.arg)) for a in waiting], NONE, node)
+        for param, value in managers.given.get(name, []):
+            t = NONE if is_none(value) else cx.types.get(value)
+            if t is not None and (t == NONE or nameable(t)):
+                note_passed(cx, func, param, t)
+        for arg in waiting:
+            with cx.errors.within():
+                raise missing_param(arg, param_fix(cx, func, arg))
+
+
 def report_pending(cx: FnCtxt) -> None:
     guess_pending(cx)
+    report_entered(cx)
     for func in [f for f in cx.funcs.values() if unresolved(f)]:
         names = {p.name for p in func.params if pending(p)}
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:

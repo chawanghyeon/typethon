@@ -1,0 +1,15 @@
+error[missing-annotation]: function `slot` needs a return annotation like `-> None`: its decorator takes the type from the annotation
+ --> asynccontextmanager_untyped_params.py:6:1
+  |
+6 | async def slot(gate, name, limit=3):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> AsyncIterator[None]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> asynccontextmanager_untyped_params.py:15:1
+   |
+15 | async def main():
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+2 errors
