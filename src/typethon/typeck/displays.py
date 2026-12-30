@@ -38,7 +38,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import method_call, starred, viewed_result
+from typethon.syntax.calls import called_name, calls_builtin, method_call, starred, viewed_result
 from typethon.syntax.comprehensions import each_of, gathered_first, stored_pair
 from typethon.syntax.expressions import (
     access_path,
@@ -51,10 +51,11 @@ from typethon.syntax.expressions import (
     same_expression,
     string_literal,
 )
+from typethon.syntax.flow import stops_while
 from typethon.syntax.names import plain_names, without_names
 from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import looped_any
@@ -166,6 +167,22 @@ def as_list_text(e: ast.GeneratorExp) -> str:
     return f"[{text[1:-1]}]" if text.startswith("(") else f"list({text})"
 
 
+def may_never_end(cx: FnCtxt, source: ast.expr) -> bool:
+    if not isinstance(source, ast.Call):
+        return False
+    if calls_builtin(source, "zip"):
+        return all(may_never_end(cx, a) for a in source.args)
+    made = cx.funcs.get(called_name(source) or "")
+    loops = [] if made is None else [n for n in own_nodes(made.node) if isinstance(n, ast.While)]
+    return any(map(stops_while, loops)) or any(may_never_end(cx, a) for a in source.args)
+
+
+def items_first(cx: FnCtxt, e: ast.GeneratorExp) -> Fix:
+    if any(may_never_end(cx, loop.iter) for loop in e.generators):
+        return help_only("write a loop that stops where it has enough, as what this reads may never end")
+    return gathered_first(e, cx.errors.text_at(e), "[", f"make the items first, `{as_list_text(e)}`")
+
+
 def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, use: Mode) -> Type:
     mode = cx.generators.get(e)
     if mode is None:
@@ -173,7 +190,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
             e,
             Code.INVALID_CALL,
             "a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join",
-            gathered_first(e, cx.errors.text_at(e), "[", f"make the items first, `{as_list_text(e)}`"),
+            items_first(cx, e),
         )
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 
