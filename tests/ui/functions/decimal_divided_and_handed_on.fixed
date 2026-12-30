@@ -1,0 +1,19 @@
+from decimal import ROUND_HALF_UP, Decimal
+
+
+def whole(x: Decimal) -> Decimal:
+    return x.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+class Year:
+    def __init__(self, months: int = 12, limit: int = 5000) -> None:
+        self.months: int = months
+        self.limit: Decimal = whole(Decimal(limit) * months / 12)
+
+
+def main() -> None:
+    print(Year().limit, Year(5, 700).limit)
+
+
+if __name__ == "__main__":
+    main()

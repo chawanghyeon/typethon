@@ -809,11 +809,11 @@ class Evidence:
 
     def type_BinOp(self, e: ast.BinOp) -> Type | None:
         left, right = self.type_of(e.left), self.type_of(e.right)
-        if isinstance(e.op, ast.Div):
-            return FLOAT if {left, right} & {INT, FLOAT} else left
         if left == STR and isinstance(e.op, ast.Mod):
             return STR
         ruled = next((t for t in (left, right) if isinstance(t, OpaqueT)), None)
+        if isinstance(e.op, ast.Div) and ruled is None:
+            return FLOAT if {left, right} & {INT, FLOAT} else left
         moved = isinstance(e.op, ast.Add | ast.Sub) and None in (left, right)
         if ruled is not None and moved and not ruled.rules.number:
             return None

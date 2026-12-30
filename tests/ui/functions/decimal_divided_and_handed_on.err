@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> decimal_divided_and_handed_on.py:4:11
+  |
+4 | def whole(x):
+  |           ^
+  = help: write the type its body reads it as: `: Decimal` (unsafe fix)
+
+error[missing-annotation]: function `Year.__init__` needs a return annotation
+ --> decimal_divided_and_handed_on.py:9:5
+  |
+9 |     def __init__(self, months=12, limit=5000):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `months` needs a type annotation
+ --> decimal_divided_and_handed_on.py:9:24
+  |
+9 |     def __init__(self, months=12, limit=5000):
+  |                        ^^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+ --> decimal_divided_and_handed_on.py:9:35
+  |
+9 |     def __init__(self, months=12, limit=5000):
+  |                                   ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> decimal_divided_and_handed_on.py:14:1
+   |
+14 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+5 errors
