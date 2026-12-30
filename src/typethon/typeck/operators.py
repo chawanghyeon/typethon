@@ -559,7 +559,8 @@ def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
 def may_ask_key(cx: FnCtxt, e: ast.Compare) -> bool:
     called_method = method_call(e.comparators[0])
     is_view = called_method is not None and called_method[1].attr in ("keys", "values", "items")
-    return not is_view and string_literal(e.left) is not None and not asked_early(cx, e.comparators[0])
+    apart = is_view or isinstance(e.comparators[0], ast.Tuple | ast.List | ast.Set)
+    return not apart and string_literal(e.left) is not None and not asked_early(cx, e.comparators[0])
 
 
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
