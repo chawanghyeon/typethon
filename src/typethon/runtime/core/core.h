@@ -1,6 +1,9 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("no-ipa-bit-cp")
 #endif
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
