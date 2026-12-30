@@ -10,9 +10,11 @@ from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.checks import (
     KEY,
     chain_lines,
+    counts_good,
     email_lines,
     error_call,
     given_text,
+    item_lines,
     names_email,
     strip_lines,
     where_text,
@@ -158,7 +160,13 @@ def changes(decl: ModelDecl, f: FieldDecl) -> bool:
 
 
 def is_checked(decl: ModelDecl, f: FieldDecl) -> bool:
-    return bool(f.limits or f.config_limits) or f.pattern is not None or names_email(f) or changes(decl, f)
+    return (
+        bool(f.limits or f.config_limits)
+        or f.pattern is not None
+        or names_email(f)
+        or bool(f.inner)
+        or changes(decl, f)
+    )
 
 
 def keeps_default(decl: ModelDecl, f: FieldDecl) -> bool:
@@ -251,9 +259,12 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     checked = [line for v in before for line in validator_lines(validated_field(decl.name, v, f), f, mark, raw)]
     if strip and before:
         checked.append(f"_inner{index} = {current}")
-    emails, limits = email_lines(f), chain_lines(f, (f"_inner{index}" if before else given) if strip else current)
-    ordered = bool(emails and limits)
-    checks = [*emails, *(unless_failed(mark, limits) if ordered else limits)]
+    emails, limits = (
+        [*email_lines(f), *item_lines(f, mark)],
+        chain_lines(f, (f"_inner{index}" if before else given) if strip else current),
+    )
+    ordered = bool(emails and (limits or counts_good(f)))
+    checks = [*emails, *(unless_failed(mark, limits) if ordered and limits else limits)]
     checked += strip
     if checks:
         checked += unless_failed(mark, checks) if before else checks

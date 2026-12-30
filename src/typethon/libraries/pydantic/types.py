@@ -2,10 +2,14 @@ import ast
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.pydantic.limits import (
     ENDLESS,
     ZONED,
+    Limit,
+    limit_settings,
+    limited_name,
+    text_setting,
 )
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, is_annotated, union_parts
 from typethon.syntax.arguments import with_defaults
@@ -43,10 +47,14 @@ LIMITERS: dict[str, tuple[str, ...]] = {
     "Field": (*NUMBER_KEYS, ENDLESS, *SIZE_KEYS, "pattern", "max_digits", "decimal_places", "discriminator"),
     "StringConstraints": (*SIZE_KEYS, "pattern", "strip_whitespace"),
 }
+ITEM_KEYS = {
+    "int": NUMBER_KEYS,
+    "float": (*NUMBER_KEYS, ENDLESS),
+    "str": (*SIZE_KEYS, "pattern"),
+}
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 CONSTRAINED = (*ALIASES, *CONSTRUCTORS)
 ITEMS = ("list", "set")
-FIELD_ADVICE = "write the limit with `Field(...)` on the field"
 ITEM_ADVICE = "test each in a `@field_validator`, or make it a field of a model of its own"
 
 
@@ -85,7 +93,7 @@ def constructed(call: ast.Call) -> tuple[ast.expr, dict[str, ast.expr]]:
         raise error_at(call, Code.INVALID_ARGUMENTS, f"`{name}` takes {what}")
     kind: ast.expr = placed(ast.Name(base, ast.Load()), call)
     if item is not None:
-        nested(item)
+        item = Items().visit(item)
         kind = placed(ast.Subscript(kind, item, ast.Load()), call)
     return kind, limit_values(call, name, keys)
 
@@ -140,14 +148,65 @@ def replaced(annotation: ast.expr, member: ast.expr, base: ast.expr) -> ast.expr
 
 def nested(annotation: ast.expr) -> None:
     for node in walk(annotation):
-        if acts(node):
-            message = f"`{source_text(node)}` works on a whole field, not on the items inside `list[...]` or a union"
+        if isinstance(node, ast.expr) and (acts(node) or is_alias(node) or is_constructor(node)):
+            message = f"`{source_text(node)}` limits a whole field or item, not one member of a union"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(ITEM_ADVICE))
-        if is_alias(node) or is_constructor(node):
-            message = f"`{source_text(node)}` limits a whole field, not the items inside `list[...]` or a union"
-            zoned = is_alias(node) and ZONED in ALIASES[node.id][1]
-            advice = "write `datetime` there, and test each in a `@field_validator`" if zoned else FIELD_ADVICE
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
+
+
+def not_for_items(node: ast.expr, base: ast.expr, key: str) -> CompileError:
+    if is_alias(node) and key == ZONED:
+        message = f"`{source_text(node)}` is a whole field, not an item"
+        advice = "write `datetime` there, and test each in a `@field_validator`"
+    else:
+        message, advice = f"`{key}` is not checked on an item that is a `{source_text(base)}`", ITEM_ADVICE
+    return error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
+
+
+def item_limits(node: ast.expr, base: ast.expr, limits: dict[str, ast.expr]) -> dict[str, Limit]:
+    allowed = ITEM_KEYS.get(base.id if isinstance(base, ast.Name) else "", ())
+    stray = [key for key in limits if key not in allowed and not is_off(limits[key])]
+    if stray:
+        at = next((n for n in walk(node) if acts(n)), node) if is_annotated(node) else node
+        raise not_for_items(at, base, stray[0])
+    pattern = text_setting(limits, "pattern")
+    return {**limit_settings(limits), **({} if pattern is None else {"pattern": pattern})}
+
+
+def limited(node: ast.expr) -> ast.expr:
+    found = direct(node)
+    if found is None:
+        return node
+    values = item_limits(node, *found)
+    if not values:
+        return found[0]
+    assert isinstance(found[0], ast.Name)
+    return placed(ast.Name(limited_name(found[0].id, values), ast.Load()), node)
+
+
+class Items(Transformer):
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return limited(node)
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        return limited(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        if is_annotated(node):
+            return limited(node)
+        if generic_name(node) == "Union":
+            return self.members(node)
+        self.generic_visit(node)
+        return node
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        return self.members(node)
+
+    def members(self, node: ast.Subscript | ast.BinOp) -> ast.expr:
+        if nullable_member(node) is None:
+            nested(node)
+            return node
+        self.generic_visit(node)
+        return node
 
 
 def expand(annotation: ast.expr) -> tuple[ast.expr, dict[str, ast.expr]]:
@@ -158,8 +217,7 @@ def expand(annotation: ast.expr) -> tuple[ast.expr, dict[str, ast.expr]]:
     found = None if member is None else direct(member)
     if member is not None and found is not None:
         return replaced(annotation, member, found[0]), found[1]
-    nested(annotation)
-    return annotation, {}
+    return Items().visit(annotation), {}
 
 
 def joined(first: dict[str, ast.expr], second: dict[str, ast.expr]) -> dict[str, ast.expr]:

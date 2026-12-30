@@ -1,29 +1,57 @@
-error[unsupported-syntax]: `Count` works on a whole field, not on the items inside `list[...]` or a union
- --> limits_on_items.py:9:18
+error[unsupported-syntax]: `gt` is not checked on an item that is a `Decimal`
+ --> limits_on_items.py:8:37
   |
-9 |     counts: list[Count]
-  |                  ^^^^^
+8 |     prices: list[Annotated[Decimal, Field(gt=0)]]
+  |                                     ^^^^^^^^^^^
   = help: test each in a `@field_validator`, or make it a field of a model of its own
 
-error[unsupported-syntax]: `Field(min_length=2)` works on a whole field, not on the items inside `list[...]` or a union
-  --> limits_on_items.py:13:37
+error[unsupported-syntax]: `AwareDatetime` is a whole field, not an item
+  --> limits_on_items.py:12:17
    |
-13 |     names: dict[str, Annotated[str, Field(min_length=2)]]
+12 |     times: list[AwareDatetime]
+   |                 ^^^^^^^^^^^^^
+   = help: write `datetime` there, and test each in a `@field_validator`
+
+error[unsupported-syntax]: `strip_whitespace` is not checked on an item that is a `str`
+  --> limits_on_items.py:16:32
+   |
+16 |     names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]]
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `max_length` is not checked on an item that is a `list[int]`
+  --> limits_on_items.py:20:37
+   |
+20 |     rows: list[Annotated[list[int], Field(max_length=2)]]
    |                                     ^^^^^^^^^^^^^^^^^^^
    = help: test each in a `@field_validator`, or make it a field of a model of its own
 
-error[unsupported-syntax]: `Field(gt=0)` works on a whole field, not on the items inside `list[...]` or a union
-  --> limits_on_items.py:17:28
+error[unsupported-syntax]: a limit inside `dict[tuple[int, int], PositiveInt]` needs keys that are `str` or `int`
+  --> limits_on_items.py:24:5
    |
-17 |     either: Annotated[int, Field(gt=0)] | str
+24 |     cells: dict[tuple[int, int], PositiveInt]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `PositiveInt` limits a whole field or item, not one member of a union
+  --> limits_on_items.py:28:17
+   |
+28 |     marks: list[PositiveInt | str]
+   |                 ^^^^^^^^^^^
+   = help: test each in a `@field_validator`, or make it a field of a model of its own
+
+error[unsupported-syntax]: `Field(gt=0)` limits a whole field or item, not one member of a union
+  --> limits_on_items.py:32:28
+   |
+32 |     either: Annotated[int, Field(gt=0)] | str
    |                            ^^^^^^^^^^^
    = help: test each in a `@field_validator`, or make it a field of a model of its own
 
 error[unsupported-syntax]: `AfterValidator(str.lower)` works on a whole model field, not here
-  --> limits_on_items.py:21:27
+  --> limits_on_items.py:36:27
    |
-21 |     maybe: Annotated[str, AfterValidator(str.lower)] | None = None
+36 |     maybe: Annotated[str, AfterValidator(str.lower)] | None = None
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: test each in a `@field_validator`, or make it a field of a model of its own
 
-4 errors
+8 errors

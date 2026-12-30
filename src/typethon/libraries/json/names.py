@@ -1,11 +1,11 @@
 import zlib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
-from typethon.libraries.json.crossing import Constraints, Model, ModelField
+from typethon.libraries.json.crossing import Constraints, LimitedT, Model, ModelField
 from typethon.middle.program import Enumeration
 from typethon.middle.types import (
     ClassT,
@@ -27,6 +27,7 @@ from typethon.middle.types import (
     is_copy,
     parted,
     parts_of,
+    present,
     refinements,
     show,
 )
@@ -124,6 +125,28 @@ def put(text: str) -> str:
 
 
 OPEN, CLOSE, COMMA = put("{"), put("}"), put(",")
+BOUND = "tt_v_bound bound = tt_v_bounded(e);"
+SIZES: dict[type, tuple[str, str]] = {
+    ListT: ("v->len", "List"),
+    VarTupleT: ("v->len", "Tuple"),
+    SetT: ("v->used", "Set"),
+    FrozenSetT: ("v->used", "Frozenset"),
+    DictT: ("v->used", "Dictionary"),
+}
+
+
+def fitted(t: Type, c: Constraints, node: str, loc: str, read: str) -> str:
+    held = present(t)
+    if c.max_length is None or not isinstance(held, ListT | SetT | DictT):
+        return read
+    if type(held) is ListT:
+        return f'tt_v_list_fits({c.max_length}, "{SIZES[ListT][1]}", {node}, e, {loc}) && {read}'
+    return f"tt_v_ended(e, (e->most = {c.max_length + 1}, {read}))"
+
+
+def past_most(t: Type, count: str) -> str:
+    wiped = f"tt_drop_{mangle(t)}(&r)"
+    return f'if (tt_v_past(&bound, {count}, "{SIZES[type(t)][1]}", node, e, loc)) {{ {wiped}; return false; }}'
 
 
 def text_def(t: Type) -> str:
@@ -172,6 +195,8 @@ class Labels:
         return f"nullable[{self.of(t.inner)}]" if isinstance(t, OptT) else self.leaf(t)
 
     def leaf(self, t: Type) -> str:
+        if isinstance(t, LimitedT):
+            return f"constrained-{t.name}" if replace(t.limits, allow_inf_nan=None).limited else t.name
         if isinstance(t, UnionT) and t.told_by:
             return f"tagged-union[{','.join(name for m in t.declared() for name in self.tagged(m, t.told_by))}]"
         if isinstance(t, LitT):

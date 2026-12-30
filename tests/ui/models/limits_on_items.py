@@ -1,16 +1,31 @@
+from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field
-
-Count = Annotated[int, Field(gt=0)]
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, PositiveInt, StringConstraints
 
 
-class Order(BaseModel):
-    counts: list[Count]
+class Prices(BaseModel):
+    prices: list[Annotated[Decimal, Field(gt=0)]]
 
 
-class Named(BaseModel):
-    names: dict[str, Annotated[str, Field(min_length=2)]]
+class Times(BaseModel):
+    times: list[AwareDatetime]
+
+
+class Names(BaseModel):
+    names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]]
+
+
+class Rows(BaseModel):
+    rows: list[Annotated[list[int], Field(max_length=2)]]
+
+
+class Cells(BaseModel):
+    cells: dict[tuple[int, int], PositiveInt]
+
+
+class Marks(BaseModel):
+    marks: list[PositiveInt | str]
 
 
 class Either(BaseModel):
@@ -22,7 +37,8 @@ class Maybe(BaseModel):
 
 
 def main() -> None:
-    print(Order(counts=[1]), Named(names={}), Either(either="a"), Maybe())
+    print(Prices(prices=[]), Times(times=[]), Names(names=[]), Rows(rows=[]), Cells(cells={}), Marks(marks=[]))
+    print(Either(either="a"), Maybe())
 
 
 if __name__ == "__main__":

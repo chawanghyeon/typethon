@@ -1,9 +1,3 @@
-error[unsupported-syntax]: `TypeAdapter` reads a plain type; put the limits on the fields of a model
- --> limits_outside_models.py:9:22
-  |
-9 | COUNTS = TypeAdapter(list[Count])
-  |                      ^^^^^^^^^^^
-
 error[unsupported-syntax]: `Count` limits a field of a model, and `Row` is not one
   --> limits_outside_models.py:14:12
    |
@@ -32,4 +26,4 @@ error[unsupported-syntax]: `Count` limits a field of a model, and `Page` takes a
    |                ^^^^^
    = help: write the limit on the field of a model of its own
 
-5 errors
+4 errors

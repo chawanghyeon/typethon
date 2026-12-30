@@ -9,6 +9,7 @@ from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_T
 from typethon.libraries.pydantic.fields import DEFAULT, ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
+from typethon.libraries.pydantic.limits import limited_names, limited_type
 from typethon.libraries.pydantic.raw import (
     INPUT,
     OUTPUT,
@@ -37,6 +38,7 @@ from typethon.middle.library import (
     Emitted,
     Expansion,
     Header,
+    Libraries,
     Library,
     LiteralCalls,
     Phase,
@@ -99,9 +101,18 @@ def take_emails(tree: ast.Module, expansion: Expansion) -> None:
         expansion.needs.add(EMAILS)
 
 
+def limit_items(tree: ast.Module, expansion: Expansion) -> None:
+    found = {name: limited_type(name) for name in sorted(limited_names(tree))}
+    if found:
+        held = Library("$limits", hidden=found, unchanging=tuple(found))
+        expansion.libraries = Libraries((*expansion.libraries.known, held))
+        expansion.errors.shown |= {name: t.name for name, t in found.items()}
+
+
 def lower(tree: ast.Module, expansion: Expansion) -> None:
     models = lower_models(tree, expansion.errors, GIVEN_FIELDS in expansion.needs, kinds_of(expansion))
     expansion.kept[NAME] = models
+    limit_items(tree, expansion)
     expansion.makers |= dict.fromkeys(models.decls, NAME)
     expansion.called |= {f"{d.name}.{m}" for d in models.decls.values() for m in (*d.read_by_json, *before_names(d))}
     made = [(d.name, f) for d in models.decls.values() for f in d.built_defaults]

@@ -548,7 +548,7 @@ static bool tt_v_check_items(const tt_cons *c, int64_t n, const char *what, tt_j
     bool few = c->min_len >= 0 && n < c->min_len;
     if (!few && !(c->max_len >= 0 && n > c->max_len)) return true;
     int64_t limit = few ? c->min_len : c->max_len;
-    bool stopped = !few && (strcmp(what, "Set") == 0 || strcmp(what, "Dictionary") == 0);
+    bool stopped = !few && (strcmp(what, "Tuple") != 0 && strcmp(what, "List") != 0 && strcmp(what, "Value") != 0);
     char count[24], actual[24];
     snprintf(count, sizeof count, "%lld", (long long)n);
     snprintf(actual, sizeof actual, "%s", stopped ? "null" : count);
@@ -577,6 +577,29 @@ static bool tt_v_list_fits(int64_t max, const char *what, tt_json *in, tt_errors
     if (in->kind != TT_JSON_LIST || in->len <= max) return true;
     tt_cons c = {.min_len = -1, .max_len = max};
     return tt_v_check_items(&c, in->len, what, in, e, loc);
+}
+
+typedef struct {
+    int64_t most, count, len;
+} tt_v_bound;
+
+static tt_v_bound tt_v_bounded(tt_errors *e) {
+    tt_v_bound bound = {e->most, e->count, (int64_t)e->data.len};
+    e->most = 0;
+    return bound;
+}
+
+static bool tt_v_past(const tt_v_bound *bound, int64_t len, const char *what, tt_json *in, tt_errors *e, const tt_loc *loc) {
+    if (bound->most == 0 || len < bound->most) return false;
+    e->count = bound->count;
+    e->data.len = bound->len;
+    tt_cons c = {.min_len = -1, .max_len = bound->most - 1};
+    return !tt_v_check_items(&c, in->len > c.max_len ? in->len : len, what, in, e, loc);
+}
+
+static bool tt_v_ended(tt_errors *e, bool read) {
+    e->most = 0;
+    return read;
 }
 
 static bool tt_v_used(const char *const *used, int64_t count, const tt_json *name) {

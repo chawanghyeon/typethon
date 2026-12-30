@@ -1408,9 +1408,10 @@ out when the program is compiled, so their options are literals or constants.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
 - `model_validate_json` and the `validate_json` of a `TypeAdapter` take a `str` or `bytes`, as `Order.model_validate_json(body)`.
-- A limit, as in `Count = Annotated[int, Field(gt=0)]`, works on a whole field of a model, also with `| None`, and on a
-  parameter of a route. On the items of a container, in a `TypeAdapter`, as the type argument of a generic model or in a
-  class that is no model it is refused.
+- A limit, as in `Count = Annotated[int, Field(gt=0)]`, works on a whole field of a model, also with `| None`, on a
+  parameter of a route, on the items of a container, as `list[Count]` and `dict[Name, Count]`, and in a `TypeAdapter`. An
+  item with a limit is an `int`, a `float` or a `str`, and a key beside one is a `str` or an `int`. On one member of a
+  union, as the type argument of a generic model or in a class that is no model it is refused.
 - `Field(discriminator="kind")` also works on the items of a container and in a `TypeAdapter`, as
   `Event = Annotated[Opened | Closed, Field(discriminator="kind")]` in `list[Event]`.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.

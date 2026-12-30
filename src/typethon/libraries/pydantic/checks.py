@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.libraries.pydantic.details import error_context, item_loc, reason_context
+from typethon.libraries.pydantic.details import error_context, item_loc, key_loc, reason_context
 from typethon.libraries.pydantic.fields import (
     COUNTED,
     FieldDecl,
@@ -16,11 +16,12 @@ from typethon.libraries.pydantic.fields import (
     later_in,
     type_name,
 )
-from typethon.libraries.pydantic.limits import DIGIT_KEYS, ENDLESS, ZONED
+from typethon.libraries.pydantic.limits import DIGIT_KEYS, ENDLESS, ZONED, base_and_limits, is_limited, limited_names
+from typethon.libraries.pydantic.types import ITEM_ADVICE
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import indented
-from typethon.syntax.annotation_parts import generic_name
-from typethon.syntax.astutil import tree_text
+from typethon.syntax.annotation_parts import generic_name, subscripts
+from typethon.syntax.astutil import source_text, tree_text
 from typethon.syntax.walk import walk
 
 NUMBER_ORDER = (
@@ -29,14 +30,8 @@ NUMBER_ORDER = (
     ("ge", "not {} >= {}", "greater_than_equal", "Input should be greater than or equal to"),
     ("gt", "not {} > {}", "greater_than", "Input should be greater than"),
 )
-
-
 CHECK_ADVICE = "check the value in a `field_validator`"
-
-
 LENGTH_KEYS = ("min_length", "max_length")
-
-
 KEY = "$model_key_"
 
 
@@ -46,11 +41,13 @@ def given_text(f: FieldDecl) -> str:
     core, optional = core_of(f.annotation)
     name = type_name(core)
     if name is None or name == "Literal":
-        return f"type(self.{f.name}).__name__"
-    return f"('NoneType' if self.{f.name} is None else {name!r})" if optional else repr(name)
+        return f"type({f.value}).__name__"
+    return f"('NoneType' if {f.value} is None else {name!r})" if optional else repr(name)
 
 
 def where_text(f: FieldDecl) -> str:
+    if f.spot:
+        return f.spot
     if f.keyed:
         return KEY + f.name
     return repr("" if f.root else f.alias or f.name)
@@ -66,7 +63,7 @@ def plural(count: int | float) -> str:
 
 
 def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
-    value, checks = f"self.{f.name}", []
+    value, checks = f.value, []
     what = "Value" if f.later else COUNTED.get(kind, "")
     for key, operator, words, error in (
         ("min_length", "<", "least", "too_short"),
@@ -80,7 +77,7 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
             checks.append((f"len({value}) {operator} {limit!r}", f"string_{error}", message))
         else:
             head = f"{what} should have at {words} {limit} item{plural(limit)} after validation, not "
-            stops_early = kind in ("set", "dict") and key == "max_length" and not f.later
+            stops_early = kind in ("set", "frozenset", "dict") and key == "max_length" and not f.later
             message = repr(head + "more") if stops_early else f"{head!r} + str(len({value}))"
             checks.append((f"len({value}) {operator} {limit!r}", error, message))
     return checks
@@ -106,7 +103,7 @@ def limit_text(limit: int | float, kind: str) -> str:
 
 
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
-    value, checks = f"self.{f.name}", []
+    value, checks = f.value, []
     if kind == "float" and ENDLESS in f.limits:
         checks.append((f"{value} - {value} != 0.0", "finite_number", repr("Input should be a finite number")))
     if "multiple_of" in f.limits:
@@ -122,7 +119,7 @@ def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
 
 
 def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
-    value, checks = f"self.{f.name}", []
+    value, checks = f.value, []
     digits, places = f.limits.get("max_digits"), f.limits.get("decimal_places")
     if digits is not None:
         message = f"Decimal input should have no more than {digits} digit{plural(digits)} in total"
@@ -141,7 +138,7 @@ def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
 def zone_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
     zoned = f.limits[ZONED]
     kind, words = ("aware", "have") if zoned else ("naive", "not have")
-    test = f"self.{f.name}.tzinfo is {'' if zoned else 'not '}None"
+    test = f"{f.value}.tzinfo is {'' if zoned else 'not '}None"
     return [(test, f"timezone_{kind}", repr(f"Input should {words} timezone info"))]
 
 
@@ -169,13 +166,13 @@ def pattern_checks(f: FieldDecl, core: ast.expr) -> list[tuple[str, str, str]]:
     if type_name(core) != "str":
         message = "`pattern` applies to `str` and `EmailStr` fields"
         raise error_at(f.node, Code.INVALID_ARGUMENTS, message, help_only(CHECK_ADVICE))
-    test = f"not ttw__native_model_matches({f.pattern_at}, self.{f.name})"
+    test = f"not ttw__native_model_matches({f.pattern_at}, {f.value})"
     return [(test, "string_pattern_mismatch", repr(f"String should match pattern '{f.pattern}'"))]
 
 
 def number_patterns(decls: Iterable[ModelDecl], errors: Diagnostics) -> list[Regex]:
     found: dict[str, Regex] = {}
-    for f in [held for decl in decls for own in decl.fields for held in (own, *later_in(own))]:
+    for f in [held for decl in decls for own in decl.fields for held in (own, *later_in(own), *own.inner.values())]:
         with errors.within():
             if f.pattern is not None:
                 found[f.pattern] = found.get(f.pattern) or compile_regex(f.pattern, f.node)
@@ -193,7 +190,7 @@ def chain_lines(f: FieldDecl, shown: str) -> list[str]:
     checks = [*constraint_checks(effective(f), kind_of(core)), *pattern_checks(f, core)]
     for i, (condition, kind, message) in enumerate(checks):
         lines += [f"{'if' if i == 0 else 'elif'} {condition}:", f"    {error_call(f, kind, message, shown)}"]
-    return [f"if self.{f.name} is not None:", *indented(lines)] if optional and lines else lines
+    return [f"if {f.value} is not None:", *indented(lines)] if optional and lines else lines
 
 
 def email_part(value: str, part: int) -> str:
@@ -255,3 +252,79 @@ def strip_lines(f: FieldDecl) -> list[str]:
         return []
     line = f"self.{f.name} = ttw__native_model_trim(self.{f.name})"
     return [f"if self.{f.name} is not None:", f"    {line}"] if optional else [line]
+
+
+ENTRIES = ("list", "tuple", "set", "frozenset")
+KEYS = ("str", "int")
+
+
+def bound_to(name: str) -> str:
+    return base_and_limits(name)[0] if is_limited(name) else name
+
+
+def item_checks(f: FieldDecl, annotation: ast.expr, depth: int = 0) -> list[str]:
+    if not limited_names(annotation):
+        return []
+    core, optional = core_of(annotation)
+    lines = item_check(f, core) if isinstance(core, ast.Name) else entry_checks(f, core, depth)
+    return [f"if {f.value} is not None:", *indented(lines)] if optional else lines
+
+
+def item_check(f: FieldDecl, core: ast.Name) -> list[str]:
+    item = replace(f.inner[core.id], place=f.value, spot=where_text(f), detailed=f.detailed)
+    return chain_lines(item, f"repr({f.value})")
+
+
+def entry(f: FieldDecl, place: str, spot: str) -> FieldDecl:
+    return replace(f, place=place, spot=spot, root=False)
+
+
+def entry_checks(f: FieldDecl, core: ast.expr, depth: int) -> list[str]:
+    assert isinstance(core, ast.Subscript)
+    name, parts, where = generic_name(core), subscripts(core), where_text(f)
+    at, held = f"_at{depth}_{f.name}", f"_held{depth}_{f.name}"
+    if name == "dict":
+        return mapping_checks(f, core, parts, (at, held, depth))
+    if name == "tuple" and len(parts) == 2 and tree_text(parts[1]) == "...":
+        parts = parts[:1]
+    elif name == "tuple":
+        spots = [(entry(f, f"{f.value}[{i}]", item_loc(f, where, str(i))), part) for i, part in enumerate(parts)]
+        return [line for held_at, part in spots for line in item_checks(held_at, part, depth + 1)]
+    lines = item_checks(entry(f, held, item_loc(f, where, at)), parts[0], depth + 1)
+    return [f"for {at}, {held} in enumerate({f.value}):", *indented(counted(f, lines, depth))]
+
+
+def mapping_checks(f: FieldDecl, core: ast.expr, parts: list[ast.expr], names: tuple[str, str, int]) -> list[str]:
+    key, held, depth = names
+    where, kind = where_text(f), bound_to(tree_text(parts[0]))
+    if kind not in KEYS:
+        message = f"a limit inside `{source_text(core)}` needs keys that are `str` or `int`"
+        raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, message, help_only(ITEM_ADVICE))
+    spot = key_loc(f, where, key) if kind == "str" else item_loc(f, where, key)
+    keys = item_checks(entry(f, key, key_loc(entry(f, key, spot), spot, "'[key]'")), parts[0], depth + 1)
+    values = item_checks(entry(f, held, spot), parts[1], depth + 1)
+    return [f"for {key}, {held} in {f.value}.items():", *indented(counted(f, [*keys, *values], depth))]
+
+
+def counts_good(f: FieldDecl, depth: int = 0) -> bool:
+    return depth == 0 and "max_length" in f.limits and kind_of(core_of(f.annotation)[0]) != "list"
+
+
+def counted(f: FieldDecl, lines: list[str], depth: int) -> list[str]:
+    if not counts_good(f, depth):
+        return lines
+    was, good = f"_failed_{f.name}", f"_good_{f.name}"
+    return [f"{was} = len(_errors)", *lines, f"if len(_errors) == {was}:", f"    {good} += 1"]
+
+
+def item_lines(f: FieldDecl, mark: str) -> list[str]:
+    lines = item_checks(f, f.annotation)
+    limit = f.limits.get("max_length")
+    if not lines or limit is None:
+        return lines
+    if not counts_good(f):
+        optional = core_of(f.annotation)[1]
+        fits = f"len({f.value}) <= {limit}"
+        return [f"if {f'{f.value} is not None and ' if optional else ''}{fits}:", *indented(lines)]
+    good = f"_good_{f.name}"
+    return [f"{good} = 0", *lines, f"if {good} > {limit}:", f"    _errors = _errors[:{mark}]"]

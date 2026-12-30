@@ -1,4 +1,4 @@
-error[unsupported-syntax]: `Name` works on a whole field, not on the items inside `list[...]` or a union
+error[unsupported-syntax]: `Name` works on a whole model field, not here
   --> annotated_alias_elsewhere.py:10:18
    |
 10 |     others: list[Name] = []

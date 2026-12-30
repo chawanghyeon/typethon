@@ -14,7 +14,10 @@ from typethon.libraries.pydantic.limits import (
     DIGIT_KEYS,
     LIMITS,
     ZONED,
+    Unchanging,
+    base_and_limits,
     limit_settings,
+    limited_names,
     text_setting,
 )
 from typethon.libraries.pydantic.types import HOOK_NAMES, expand, joined, nullable_member
@@ -103,7 +106,7 @@ REFUSED_CONFIG = {
 }
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "$set_"
-UNCHANGING = (*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label)
+UNCHANGING = Unchanging((*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label))
 STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 
@@ -113,7 +116,7 @@ def decimal_text(v: int | float) -> str:
 
 
 SCALARS = ("int", "float", "bool", "str", "Decimal")
-SIZED = {"list": "List", "set": "Set", "dict": "Dictionary", "tuple": "Tuple"}
+SIZED = {"list": "List", "set": "Set", "frozenset": "Frozenset", "dict": "Dictionary", "tuple": "Tuple"}
 SECRET = "SecretStr"
 COUNTED = {**SIZED, SECRET: "Value"}
 FACTORIES = {"list": "[]", "dict": "{}", "set": "set()"}
@@ -175,6 +178,13 @@ class FieldDecl:
     validate_default: bool | None = None
     aliased: bool = False
     held: str = ""
+    place: str = ""
+    spot: str = ""
+    inner: "dict[str, FieldDecl]" = field(default_factory=dict)
+
+    @property
+    def value(self) -> str:
+        return self.place or f"self.{self.name}"
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -450,11 +460,21 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
     decl.deprecated, decl.exclude = flag_setting(values, "deprecated"), flag_setting(values, "exclude")
     decl.frozen = flag_setting(values, "frozen")
     decl.limits, decl.pattern = limit_settings(values), text_setting(values, "pattern")
+    decl.inner = {name: limited_item(decl, name) for name in sorted(limited_names(annotation))}
     decl.strip, decl.discriminator = flag_setting(values, "strip_whitespace"), text_setting(values, "discriminator")
     decl.shown = flag_setting(values, "repr") if "repr" in values else True
     decl.validate_default = flag_setting(values, "validate_default") if "validate_default" in values else None
     decl.schema_extra = schema_extra(values["json_schema_extra"]) if "json_schema_extra" in values else {}
     return decl
+
+
+def limited_item(f: FieldDecl, name: str) -> FieldDecl:
+    base, limits = base_and_limits(name)
+    pattern = limits.pop("pattern", None)
+    numbers = {key: value for key, value in limits.items() if not isinstance(value, str)}
+    item = FieldDecl(f.name, placed(ast.Name(base, ast.Load()), f.annotation), f.node, limits=numbers)
+    item.pattern = None if pattern is None else str(pattern)
+    return item
 
 
 def later_limits(node: ast.expr, values: dict[str, ast.expr]) -> list[Later]:

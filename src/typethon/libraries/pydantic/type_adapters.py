@@ -5,16 +5,16 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode, statements
+from typethon.libraries.pydantic.types import Items, is_constructor
 from typethon.middle.function_names import WRITTEN_AS
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named
-from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, recalled
 from typethon.syntax.scopes import names_elsewhere
 from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.substitution import Replaced
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, declared_alias
 
 HEAD, HELD = "TypeAdapter__", "TYPE"
@@ -48,31 +48,26 @@ class Adapter:
         return f"{HEAD}{self.name}_{method}"
 
 
-def limited_names(tree: ast.Module) -> set[str]:
-    found = {"Annotated"}
+def type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    found: dict[str, ast.expr] = {}
     for node in tree.body:
         alias, kept = declared_alias(node), constant(node)
-        value = alias[1] if alias is not None else None if kept is None else kept[1].value
-        name = alias[0] if alias is not None else "" if kept is None else kept[0]
-        if value is not None and not isinstance(value, ast.Call) and found & read_names(value):
-            found.add(name)
+        name, value = alias[:2] if alias is not None else (kept[0], kept[1].value) if kept is not None else ("", None)
+        if isinstance(value, ast.Name | ast.Subscript | ast.BinOp) or (value is not None and is_constructor(value)):
+            found[name] = Replaced(found).visit(copied(value))
     return found
 
 
-def declared(node: ast.stmt, name: str, call: ast.Call, limited: set[str]) -> Adapter:
+def declared(node: ast.stmt, name: str, call: ast.Call, written: Replaced) -> Adapter:
     if sole_argument(call) is None:
         message = "`TypeAdapter` takes the type it reads, as `TypeAdapter(list[int])`, and no `config`"
         raise error_at(call, Code.INVALID_ARGUMENTS, message)
-    annotation = call.args[0]
-    if limited & read_names(annotation):
-        message = "`TypeAdapter` reads a plain type; put the limits on the fields of a model"
-        raise error_at(annotation, Code.UNSUPPORTED_SYNTAX, message)
-    return Adapter(name, annotation, node, call)
+    return Adapter(name, Items().visit(written.visit(call.args[0])), node, call)
 
 
 def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
     found: dict[str, Adapter] = {}
-    limited = limited_names(tree)
+    written = Replaced(type_aliases(tree))
     for node in tree.body:
         made = constant(node)
         if made is None:
@@ -80,7 +75,7 @@ def take_adapters(tree: ast.Module, errors: Diagnostics) -> dict[str, Adapter]:
         call = made[1].value
         if isinstance(call, ast.Call) and called_name(call) == "TypeAdapter":
             with errors.within():
-                found[made[0]] = declared(node, made[0], call, limited)
+                found[made[0]] = declared(node, made[0], call, written)
     return found
 
 

@@ -1,0 +1,16 @@
+[
+{"method":"POST","path":"/orders","json":{"name":"a","amounts":[1,2],"prices":{"x":1.5},"tags":["a","a"],"size":[2,3],"notes":[null,"abcd"]}},
+{"method":"POST","path":"/orders","json":{"name":"a","amounts":"1,2,3"}},
+{"method":"POST","path":"/orders","json":{"name":"a","amounts":"1,-2,x"}},
+{"method":"POST","path":"/orders","json":{"name":"a","amounts":[0,-1],"prices":{"x":0,"y":"z"},"tags":["","abcde"],"size":[0,1],"notes":["",null]}},
+{"method":"POST","path":"/orders","json":{"name":"a","amounts":[],"tags":["a","b","c",""],"size":[0]}},
+{"method":"POST","path":"/numbers","json":[1,2,3]},
+{"method":"POST","path":"/numbers","json":[1,0,"x"]},
+{"method":"POST","path":"/prices","json":{"a":1,"b":2}},
+{"method":"POST","path":"/prices","json":{"a":1,"b":2,"c":3}},
+{"method":"POST","path":"/prices","json":{"abcde":0}},
+{"method":"GET","path":"/find?ids=1&ids=2&tag=x"},
+{"method":"GET","path":"/find?ids=1&ids=0&tag=&tag=abcde"},
+{"method":"GET","path":"/find?ids=1&ids=2&ids=3&ids=-4"},
+{"method":"GET","path":"/openapi.json"}
+]

@@ -11,7 +11,7 @@ from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.crossing import SECRET
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.libraries.pydantic.limits import ENDLESS, ZONED
+from typethon.libraries.pydantic.limits import ENDLESS, ZONED, is_limited, limited_type
 from typethon.libraries.pydantic.types import nested
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
@@ -414,8 +414,8 @@ def union_of(parts: list[Type]) -> Type:
 
 
 def named_type(e: ast.Name, unit: Unit) -> Type:
-    if e.id in LOOSE:
-        return LOOSE[e.id]
+    if is_limited(e.id) or e.id in LOOSE:
+        return LOOSE.get(e.id) or limited_type(e.id)
     standard = unit.imports.names.get(e.id, e.id)
     if standard in STANDARD:
         return Prim(standard.rsplit(".", 1)[-1])

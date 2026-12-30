@@ -14,6 +14,7 @@ from typethon.libraries.json.crossing import (
     ComputedField,
     Constraints,
     Form,
+    LimitedT,
     Model,
     ModelField,
     Serialization,
@@ -21,9 +22,11 @@ from typethon.libraries.json.crossing import (
     flag_words,
 )
 from typethon.libraries.json.names import (
+    BOUND,
     CLOSE,
     COMMA,
     OPEN,
+    SIZES,
     Labels,
     checker,
     codec,
@@ -31,9 +34,11 @@ from typethon.libraries.json.names import (
     dropped,
     expected,
     extra_read,
+    fitted,
     kept_whole,
     lent_name,
     none_fits,
+    past_most,
     put,
     read_head,
     reader,
@@ -81,6 +86,7 @@ from typethon.middle.types import (
     opaque_number,
     parted,
     parts_of,
+    plain,
     present,
     show,
 )
@@ -115,12 +121,6 @@ ALLOWED: dict[Type, tuple[str, ...]] = {
     INT: NUMERIC,
     FLOAT: NUMERIC,
     STR: (*LENGTHS, "pattern"),
-}
-SIZES: dict[type, tuple[str, str]] = {
-    ListT: ("v->len", "List"),
-    VarTupleT: ("v->len", "Tuple"),
-    SetT: ("v->used", "Set"),
-    DictT: ("v->used", "Dictionary"),
 }
 SCALAR_VALUES: dict[Type, tuple[type, ...]] = {INT: (int,), FLOAT: (int, float), BOOL: (bool,), STR: (str,)}
 SET_FIELD = "$model_set"
@@ -212,13 +212,6 @@ def empty_display(node: ast.expr) -> bool:
     return blank(node) or (isinstance(node, ast.Call) and named(node.func, EMPTY_CALLS) and not node.args)
 
 
-def list_fits(t: Type, c: Constraints, node: str, loc: str) -> str:
-    held = present(t)
-    if c.max_length is None or not isinstance(held, ListT | VarTupleT):
-        return ""
-    return f'tt_v_list_fits({c.max_length}, "{SIZES[type(held)][1]}", {node}, e, {loc}) && '
-
-
 def past_int(t: UnionT) -> str:
     if INT not in t.members or not any(m == FLOAT or opaque_number(m) for m in t.members):
         return ""
@@ -301,6 +294,8 @@ class Codec:
     def functions(self, t: Type) -> list[str]:
         if isinstance(t, LitT):
             return self.defs_literal(t)
+        if isinstance(t, LimitedT):
+            return self.defs_limited(t)
         named = self.named_functions(t)
         if named is not None:
             return named
@@ -334,7 +329,7 @@ class Codec:
 
     def form_of(self, t: Type) -> Form | None:
         if isinstance(t, FormatT):
-            return self.forms[t.label]
+            return self.forms.get(t.label)
         return self.forms.get(t.name) if isinstance(t, ClassT) else None
 
     def defs_raw(self, t: Type) -> list[str]:
@@ -365,6 +360,11 @@ class Codec:
             found = f"if (node->kind == TT_JSON_STR && ({tests})) return tt_json_read_str(node, out, e, loc);"
         return [define(read_head(t), f"{found} {fail}"), text_def(t)]
 
+    def defs_limited(self, t: LimitedT) -> list[str]:
+        base = plain(t)
+        self.require(base, t.limits)
+        return [define(read_head(t), f"return {reader(base, t.limits)}(node, out, e, loc);"), text_def(t)]
+
     def sequence_texts(self, t: Type) -> list[str]:
         if not isinstance(t, ListT | SetT):
             return []
@@ -372,13 +372,13 @@ class Codec:
         head = f"static bool {texts_reader(t)}({params})"
         return [define(head, self.collect(t, "count", "&items[i]", text_reader(t.elem)))]
 
-    def collect(self, t: ListT | SetT, count: str, item: str, read: str) -> str:
+    def collect(self, t: ListT | SetT, count: str, item: str, read: str, past: str = "") -> str:
         m, ct = mangle(t), ctype(t)
         init, add = (f"tt_new_{m}({count})", "tt_push") if isinstance(t, ListT) else ("{0}", "tt_add")
         return (
             f"{ct} r = {init}; bool ok = true; "
             f"for (int64_t i = 0; i < {count}; i++) {{ tt_loc at = {{loc, NULL, i}}; {ctype(t.elem)} v; "
-            f"if ({read}({item}, &v, e, &at)) {add}_{m}(&r, v); else ok = false; }} "
+            f"if ({read}({item}, &v, e, &at)) {add}_{m}(&r, v); else ok = false; {past} }} "
             f"if (!ok) {{ tt_drop_{m}(&r); return false; }} *out = r; return true;"
         )
 
@@ -400,18 +400,20 @@ class Codec:
         tuple_like = isinstance(t, VarTupleT)
         lax = "tt_v_floor(e, TT_LAX); " if tuple_like else ""
         guard = list_guard("TT_ET_TUPLE" if tuple_like else "TT_ET_LIST")
-        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
+        past = past_most(t, "r.len") if tuple_like else ""
+        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem), past)
+        read = f"{BOUND} {read}" if tuple_like else read
         loop = f"for (int64_t i = 0; i < v->len; i++) {{ if (i) {COMMA} {writer(t.elem)}(out, &v->data[i]); }}"
         return codec(t, f"{guard} {lax}{read}", f"{LIST_OPEN} {self.each_item(loop)} {LIST_CLOSE}")
 
     def defs_set(self, t: SetT) -> list[str]:
-        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
+        read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem), past_most(t, "r.used"))
         each = f"TT_EACH_LIVE(v, j) {{ if (!first) {COMMA} first = false; {writer(t.elem)}(out, &v->keys.data[j]); }}"
         guard = list_guard("TT_ET_FROZEN" if isinstance(t, FrozenSetT) else "TT_ET_SET")
         if self.picks:
             each = f"{FILTERS_HELD} tt_dump_inc = tt_dump_exc = NULL; {each} {FILTERS_BACK}"
         return [
-            define(read_head(t), f"{guard} tt_v_floor(e, TT_LAX); {read}"),
+            define(read_head(t), f"{guard} tt_v_floor(e, TT_LAX); {BOUND} {read}"),
             write_def(t, f"{LIST_OPEN} bool first = true; {each} {LIST_CLOSE}"),
         ]
 
@@ -442,13 +444,13 @@ class Codec:
         drops = f"if (kok) {{ {dropped(key, '&k')} }} if (vok) {{ {dropped(value, '&v')} }} ok = false;"
         read = (
             f"if (node->kind != TT_JSON_OBJECT || node->attributes) return tt_fail(e, loc, node, TT_ET_DICT); {ct} r = "
-            f"{{0}}; bool ok = true; "
+            f"{{0}}; bool ok = true; {BOUND} "
             f"for (int64_t i = 0; i < node->len; i++) {{ tt_loc at = tt_loc_key(loc, &node->names[i]), "
             f'shown = {{&at, "[key]", 0}}; '
             f"{ctype(key)} k; {ctype(value)} v; "
             f"bool kok = {reader(key)}(&node->names[i], &k, e, &shown), vok = "
             f"{reader(value)}(&node->items[i], &v, e, &at); "
-            f"if (kok && vok) tt_put_{m}(&r, k, v); else {{ {drops} }} }} "
+            f"if (kok && vok) tt_put_{m}(&r, k, v); else {{ {drops} }} {past_most(t, 'r.used')} }} "
             f"if (!ok) {{ tt_drop_{m}(&r); return false; }} *out = r; return true;"
         )
         live = live_entry("&v->gone", "i")
@@ -618,8 +620,9 @@ class Codec:
         target = self.prepared(f)
         read_with = reader(f.type, f.constraints if f.constraints.discriminator else None)
         steps = self.checks(model, f, target, f"got[{i}]")
-        fits = "" if (model.name, f.name) in self.before_hooks else list_fits(f.type, f.checks, "v", "&at")
-        read = f"got[{i}] = {fits}{read_with}(v, &{target}, e, &at);"
+        read = f"{read_with}(v, &{target}, e, &at)"
+        read = read if (model.name, f.name) in self.before_hooks else fitted(f.type, f.checks, "v", "&at", read)
+        read = f"got[{i}] = {read};"
         call = moded(f.type, "tt_bytes_val", model.val_json_bytes, read)
         default = self.default_step(model, f)
         word, bit = flag_of(SET_FIELD, i)
@@ -875,7 +878,7 @@ class Codec:
             )
         else:
             self.defs.append(define(head, self.check_code(t, c)))
-        taken = f"if (!({list_fits(t, c, 'node', 'loc')}{reader(t)}(node, out, e, loc))) return false;"
+        taken = f"if (!({fitted(t, c, 'node', 'loc', f'{reader(t)}(node, out, e, loc)')})) return false;"
         read = f"{taken} if ({name}(out, node, e, loc)) return true;"
         self.defs.append(define(read_head(t, c), f"{read} {dropped(t, 'out')} return false;"))
 

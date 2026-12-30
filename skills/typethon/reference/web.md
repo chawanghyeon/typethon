@@ -218,6 +218,8 @@ an import cycle that CPython refuses is refused, and two models of one name in t
 - A field of a frozen model is not assigned. Build a copy with `model_copy(update={...})`.
 - A URL field takes `HttpUrl("https://example.com")`, a `SecretStr` field `SecretStr("...")`,
   whose length `Field(min_length=8)` checks.
+- `list[PositiveInt]` and `dict[str, Annotated[float, Field(gt=0)]]` check each item. An item with a limit is an `int`,
+  a `float` or a `str`.
 - `AwareDatetime` and `NaiveDatetime` work as the type of a whole field, not of the items of a list.
 - A `field_validator` and a `model_validator` run `before` or `after`; a `before` one that takes `Any` gets the raw JSON
   value, so test it with `isinstance` and return `Any` or the type it makes. There is no `strict`, no `use_enum_values`

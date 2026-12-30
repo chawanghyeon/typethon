@@ -262,7 +262,7 @@ struct tt_errors {
     int64_t count;
     bool json_mode, held, objects, fronted, kept;
     int degree, line;
-    int64_t fields;
+    int64_t fields, most;
 };
 typedef struct tt_errors tt_errors;
 

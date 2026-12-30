@@ -16,7 +16,7 @@ from typethon.syntax.walk import Transformer, walk
 
 OWN_READS = {"errors", "error_count"}
 READS = {*OWN_READS, "json", "title"}
-INDEX_MARK = "\\x01"
+INDEX_MARK, KEY_MARK = "\\x01", "\\x02"
 NOTES_APART = r"\x1d\x1e"
 READERS = {"model_validate", "model_validate_json", "parse_obj", "parse_raw", "validate_json", "validate_python"}
 ADAPTED = "TypeAdapter__"
@@ -58,7 +58,8 @@ class ValidationError(ValueError):
 """
 DETAILED_FAILURES = """
 def _model_shown_loc(loc: str) -> str:
-    return loc[1:] if loc.startswith("\\x01") else loc.replace("\\x01", ".")
+    shown = loc.replace("\\x01", ".").replace("\\x02", ".")
+    return shown[1:] if loc.startswith(("\\x01", "\\x02")) else shown
 
 
 def _model_error(loc: str, message: str, kind: str, shown: str, given: str, context: str) -> str:
@@ -145,10 +146,18 @@ def mark_detailed(tree: ast.Module, decls: Collection[ModelDecl]) -> bool:
     return detailed
 
 
-def item_loc(f: FieldDecl, where: str, index: str) -> str:
+def part_loc(f: FieldDecl, where: str, mark: str, part: str) -> str:
     if f.detailed:
-        return f"'{INDEX_MARK}' + str({index})" if f.root else f"{where} + '{INDEX_MARK}' + str({index})"
-    return f"str({index})" if f.root else f"{where} + '.' + str({index})"
+        return f"'{mark}' + {part}" if f.root else f"{where} + '{mark}' + {part}"
+    return part if f.root else f"{where} + '.' + {part}"
+
+
+def item_loc(f: FieldDecl, where: str, index: str) -> str:
+    return part_loc(f, where, INDEX_MARK, f"str({index})")
+
+
+def key_loc(f: FieldDecl, where: str, key: str) -> str:
+    return part_loc(f, where, KEY_MARK, key)
 
 
 def nested_handler() -> str:
@@ -179,9 +188,9 @@ def bound_context(f: FieldDecl, key: str, kind: str) -> str:
 def size_context(f: FieldDecl, key: str, kind: str) -> str:
     what = "Value" if f.later else COUNTED[kind]
     head = json.dumps({"field_type": what, key: f.limits[key]}).removesuffix("}") + ', "actual_length": '
-    if kind in ("set", "dict") and key == "max_length" and not f.later:
+    if kind in ("set", "frozenset", "dict") and key == "max_length" and not f.later:
         return repr(head + "null}")
-    return f"{head!r} + str(len(self.{f.name})) + '}}'"
+    return f"{head!r} + str(len({f.value})) + '}}'"
 
 
 def limit_context(f: FieldDecl, error: str) -> str:

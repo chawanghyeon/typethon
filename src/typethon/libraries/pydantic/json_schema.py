@@ -12,7 +12,15 @@ from uuid import UUID
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.libraries.json.crossing import ComputedField, Constraints, Model, ModelField, Serialization, crossing
+from typethon.libraries.json.crossing import (
+    ComputedField,
+    Constraints,
+    LimitedT,
+    Model,
+    ModelField,
+    Serialization,
+    crossing,
+)
 from typethon.libraries.pydantic.url_types import is_url, rule_of
 from typethon.middle.program import Enumeration, Program
 from typethon.middle.types import (
@@ -288,6 +296,8 @@ def url_schema(t: ClassT) -> Json:
 def scalar_schema(t: Prim, cons: Constraints) -> Json | None:
     if t.name == "Any":
         return {}
+    if isinstance(t, LimitedT):
+        return scalar_schema(Prim(t.name), t.limits)
     if isinstance(t, FormatT):
         return {**string_schema(cons), "format": "email"}
     kind = SCALARS.get(t.name)

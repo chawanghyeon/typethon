@@ -149,12 +149,16 @@ static void tt_model_put_input(tt_text *out, tt_str *shown) {
 }
 
 static void tt_model_put_loc(tt_text *out, tt_str *loc) {
-    const char *cut = loc->len ? memchr(loc->ptr, '\x01', (size_t)loc->len) : NULL;
-    int64_t head = cut ? cut - loc->ptr : loc->len;
     tt_json_puts(out, "[");
-    if (head) tt_json_put_str(out, loc->ptr, head);
-    if (head && cut) tt_json_puts(out, ",");
-    if (cut) tt_text_put(out, cut + 1, (size_t)(loc->len - head - 1));
+    for (int64_t i = 0; i < loc->len;) {
+        bool index = loc->ptr[i] == '\x01';
+        int64_t start = index || loc->ptr[i] == '\x02' ? i + 1 : i, end = start;
+        while (end < loc->len && loc->ptr[end] != '\x01' && loc->ptr[end] != '\x02') end++;
+        if (i) tt_json_puts(out, ",");
+        if (index) tt_text_put(out, loc->ptr + start, (size_t)(end - start));
+        else tt_json_put_str(out, loc->ptr + start, end - start);
+        i = end;
+    }
     tt_json_puts(out, "]");
 }
 
