@@ -11,6 +11,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.exceptions import EXCEPTIONS
 from typethon.middle.limits import Limit
+from typethon.middle.literal_calls import LiteralCalls, all_of
 from typethon.middle.natives import PREFIX, Natives
 from typethon.middle.program import Bindings, Program, Unfolded
 from typethon.middle.typed_keys import TypedDecl
@@ -456,12 +457,6 @@ class Otherwise:
     takes: tuple[str, ...]
     wants: str
     advice: str
-
-
-@dataclass(frozen=True)
-class LiteralCalls:
-    picks: Callable[[ast.expr], bool]
-    displays: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -981,9 +976,7 @@ class Libraries:
         given = [(library.name, library.literal_calls) for library in self.known if library.literal_calls is not None]
         if roots.isdisjoint(name for name, _ in given):
             return None
-        found = [calls(tree) for _, calls in given]
-        displays = frozenset(name for calls in found for name in calls.displays)
-        return LiteralCalls(lambda func: any(calls.picks(func) for calls in found), displays)
+        return all_of([calls(tree) for _, calls in given])
 
     def extensions(self, name: str) -> tuple[object, ...]:
         return tuple(library.extends[name] for library in self.known if name in library.extends)

@@ -6,8 +6,9 @@ from typethon.syntax.astutil import placed, put_for
 from typethon.syntax.expressions import int_literal, is_none, leaves
 from typethon.syntax.new_nodes import is_present
 from typethon.typeck.arguments import read_argument, require_type
-from typethon.typeck.places import held_read, reads_of
+from typethon.typeck.places import reads_of
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import held_read
 
 Default = int | str | bytes
 KINDS: dict[type, Type] = {int: INT, str: STR, bytes: BYTES}

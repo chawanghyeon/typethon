@@ -8,7 +8,8 @@ from typethon.libraries.pydantic_settings.forms import (
     settings_call,
     settings_functions,
 )
-from typethon.middle.library import Expansion, Library, LiteralCalls, Phase, Stage
+from typethon.middle.library import Expansion, Library, Phase, Stage
+from typethon.middle.literal_calls import LiteralCalls
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of
 from typethon.syntax.expressions import named

@@ -8,9 +8,10 @@ from typethon.middle.function_names import INIT, UNKNOWN, shown_name
 from typethon.middle.near_names import last_word_as, near_fix, written_names
 from typethon.middle.program import Class, Func, Var
 from typethon.middle.types import LOST, NONE, PRIMS, CoroT, IterT, Kind, Type
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none
+from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.scopes import names_module, own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS, named_classes
@@ -229,3 +230,9 @@ def near_variable(cx: FnCtxt, e: ast.Name) -> Fix | None:
 
 def named_place(cx: FnCtxt, name: str) -> Callable[[ast.expr], bool]:
     return lambda e: isinstance(e, ast.Name) and cx.bindings.key(e) == name
+
+
+def held_read(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
+    local = f"$t{cx.fresh()}"
+    first = placed(ast.NamedExpr(store_name(local, e), e), e)
+    return [first, *(loaded(local, e) for _ in range(times - 1))]

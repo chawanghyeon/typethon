@@ -101,7 +101,6 @@ from typethon.typeck.open_types import PARTIALS, asked_early, fill_expected, nee
 from typethon.typeck.operators import infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
     gives_place,
-    held_read,
     holds_none,
     is_variable_place,
     kept_by_owner,
@@ -114,6 +113,7 @@ from typethon.typeck.refinements import joined
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.union_members import of_each_member
+from typethon.typeck.variables import held_read
 
 DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
 COMPREHENSIONS: dict[type, str] = {ast.ListComp: "list", ast.DictComp: "dict", ast.SetComp: "set"}

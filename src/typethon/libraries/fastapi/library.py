@@ -35,12 +35,12 @@ from typethon.middle.library import (
     Expansion,
     Header,
     Library,
-    LiteralCalls,
     Phase,
     Stage,
     Support,
     Variant,
 )
+from typethon.middle.literal_calls import LiteralCalls
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules

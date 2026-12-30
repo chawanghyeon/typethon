@@ -2,7 +2,7 @@ import ast
 from collections import Counter
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.library import LiteralCalls
+from typethon.middle.literal_calls import LiteralCalls
 from typethon.resolve.consteval import fold
 from typethon.syntax.imports import imported_by
 from typethon.syntax.names import is_store, plain_names, without_names

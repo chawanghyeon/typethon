@@ -54,11 +54,11 @@ from typethon.middle.types import (
     stored,
 )
 from typethon.syntax.annotation_parts import generic_name
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import awaited_call, method_call
 from typethon.syntax.contracts import CONTRACTS
 from typethon.syntax.expressions import access_path, impure, int_literal, is_none
-from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import Transformer, own_nodes
 from typethon.typeck.annotations import kept_class
 from typethon.typeck.arguments import read_again, typed_argument
@@ -75,6 +75,7 @@ from typethon.typeck.state import FnCtxt, LaterValue, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
 from typethon.typeck.variables import (
+    held_read,
     known_missing,
     named_variable,
     names_value,
@@ -161,12 +162,6 @@ def reads_of(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
     if settled(cx, e):
         return [read_again(cx, e) for _ in range(times)]
     return held_read(cx, e, times)
-
-
-def held_read(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
-    local = f"$t{cx.fresh()}"
-    first = placed(ast.NamedExpr(store_name(local, e), e), e)
-    return [first, *(loaded(local, e) for _ in range(times - 1))]
 
 
 def names_whole_module(cx: FnCtxt, e: ast.expr) -> bool:

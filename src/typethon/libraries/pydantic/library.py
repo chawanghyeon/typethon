@@ -40,13 +40,13 @@ from typethon.middle.library import (
     Header,
     Libraries,
     Library,
-    LiteralCalls,
     Phase,
     Picked,
     Stage,
     Support,
     Variant,
 )
+from typethon.middle.literal_calls import LiteralCalls
 from typethon.middle.program import Program
 from typethon.middle.types import BYTES
 from typethon.syntax.expressions import named

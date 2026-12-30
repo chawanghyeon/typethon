@@ -1,5 +1,6 @@
 from typethon.libraries.sqlmodel.lower import lower_sqlmodel, unalias_sqlmodel
-from typethon.middle.library import Library, LiteralCalls, Phase, Stage
+from typethon.middle.library import Library, Phase, Stage
+from typethon.middle.literal_calls import LiteralCalls
 from typethon.syntax.expressions import named
 
 LIBRARY = Library(
