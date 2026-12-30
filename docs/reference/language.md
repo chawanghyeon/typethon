@@ -935,7 +935,8 @@ if __name__ == "__main__":
   or is read with `errors=`.
   A loop over `f` that goes on does not give `f` another file (`borrow-conflict`): give the other file a name of its own.
 - `*args: T` and `**kwargs: T` hold one type.
-- `f(*pair)` spreads a tuple, also one of a field or an item, as `f(*trail[-1])`, and a list into a `*args` parameter.
+- `f(*pair)` spreads a tuple, also one of a field, an item or a call, as `f(*trail[-1])` or `f(*size_of(x), True)`, and a
+  list into a `*args` parameter.
 - `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
   `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.
 - `**kwargs` of `Any` values cannot fill a parameter whose type no `Any` becomes, as an object. Name the keywords in place of `**kwargs`;

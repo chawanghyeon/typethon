@@ -64,7 +64,7 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
 from typethon.typeck.typed_reads import typed_first
-from typethon.typeck.variables import named_variable, require_settled
+from typethon.typeck.variables import held_read, named_variable, require_settled
 
 OTHER_FORMS: dict[type, tuple[str, type | None]] = {
     ListT: ("tuple", VarTupleT),
@@ -290,12 +290,19 @@ def bind_packed(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: 
     bind_given(cx, e, [(p.name, p.default) for p in params], found.given)
 
 
+KNOWN_PARTS = (ast.Attribute, ast.Subscript, ast.Call, ast.Await, ast.Tuple)
+
+
 def starred_type(cx: FnCtxt, e: ast.expr) -> Type | None:
-    if not isinstance(e, ast.Attribute | ast.Subscript):
+    if not isinstance(e, KNOWN_PARTS) or calls_builtin(e, "tuple"):
         var = named_variable(cx, e)
         return None if var is None else var.type
-    t = None if impure(e) else cx.enter.expr(cx, e, None, Mode.READ)
+    t = cx.enter.expr(cx, cx.bindings.copied(e) if impure(e) else e, None, Mode.READ)
     return t if type(t) is TupleT else None
+
+
+def starred_reads(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
+    return held_read(cx, e, times) if impure(e) else [e, *(cx.bindings.copied(e) for _ in range(times - 1))]
 
 
 def passed_mode(cx: FnCtxt, a: ast.expr, p: Param) -> Mode:
@@ -346,7 +353,7 @@ def names_of(cx: FnCtxt, callee: Func) -> tuple[str, str]:
 
 
 def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, names: tuple[str, str]) -> list[ast.expr]:
-    spread_arguments(e, partial(starred_type, cx), cx.bindings.copied)
+    spread_arguments(e, partial(starred_type, cx), partial(starred_reads, cx))
     only = set() if takes_keywords(params) else {p.name for p in params if p.only}
     by_name = next((kw for kw in e.keywords if kw.arg in only), None)
     if by_name is not None:

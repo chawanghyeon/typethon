@@ -66,13 +66,13 @@ def lower_keywords(tree: ast.Module) -> None:
 
 
 def spread_arguments(
-    e: ast.Call, held: Callable[[ast.expr], Type | None], copied: Callable[[ast.expr], ast.expr]
+    e: ast.Call, held: Callable[[ast.expr], Type | None], read: Callable[[ast.expr, int], list[ast.expr]]
 ) -> None:
     out: list[ast.expr] = []
     for a in e.args:
         t = held(a.value) if isinstance(a, ast.Starred) else None
         if isinstance(a, ast.Starred) and type(t) is TupleT:
-            parts = [a.value if i == 0 else copied(a.value) for i in range(len(t.elems))]
+            parts = read(a.value, len(t.elems)) if t.elems else []
             out += [placed(ast.Subscript(v, placed(ast.Constant(i), a), ast.Load()), a) for i, v in enumerate(parts)]
         elif isinstance(a, ast.Starred) and type(t) is ListT:
             made = called("tuple", [called_method(a.value, "copy", [], a)], a)
