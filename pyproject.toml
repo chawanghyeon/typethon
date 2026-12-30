@@ -1641,6 +1641,7 @@ layers = [
     "given_nones",
     "constant_tests",
     "renames",
+    "whole_arguments",
     "float_starts",
     "lambda_tables",
     "called_params",

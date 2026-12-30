@@ -1,0 +1,43 @@
+error[invalid-argument-type]: argument 2 of `Usher` must be float, got int
+  --> whole_argument_of_a_printed_object.py:42:26
+   |
+42 |     ushers = [Usher("a", 8), Usher("b", n)]
+   |                          ^
+   = help: make it a float: `8.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[invalid-argument-type]: argument 2 of `Shift` must be float, got int
+  --> whole_argument_of_a_printed_object.py:44:36
+   |
+44 |     shift = Shift(Usher("c", 1.5), 4)
+   |                                    ^
+   = help: make it a float: `4.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `Scale` must be float, got int
+  --> whole_argument_of_a_printed_object.py:46:17
+   |
+46 |     print(Scale(2))
+   |                 ^
+   = help: make it a float: `2.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[invalid-argument-type]: argument 1 of `Tank` must be float, got int
+  --> whole_argument_of_a_printed_object.py:47:17
+   |
+47 |     tank = Tank(9)
+   |                 ^
+   = help: make it a float: `9.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `shown` must be float, got int
+  --> whole_argument_of_a_printed_object.py:49:11
+   |
+49 |     shown(5)
+   |           ^
+   = help: make it a float: `5.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[invalid-argument-type]: argument 1 of `halved` must be float, got int
+  --> whole_argument_of_a_printed_object.py:50:18
+   |
+50 |     print(halved(7))
+   |                  ^
+   = help: make it a float: `7.0` (unsafe fix)
+
+6 errors

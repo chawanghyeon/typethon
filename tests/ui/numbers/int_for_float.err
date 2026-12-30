@@ -31,7 +31,7 @@ error[invalid-argument-type]: argument 1 of `Point` must be float, got int
    |
 22 |     print(Point(-4))
    |                 ^^
-   = help: make it a float: `-4.0` (unsafe fix)
+   = help: make it a float: `-4.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[invalid-assignment]: cannot assign int to `a` of type float
   --> int_for_float.py:23:16

@@ -76,6 +76,7 @@ from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
 from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
+from typethon.typeck.whole_arguments import tell_shown
 from typethon.validate.class_shape import lifts_methods
 from typethon.validate.module import Module
 from typethon.validate.syntax import frozen_displays
@@ -132,6 +133,7 @@ def checked_program(cx: FnCtxt) -> Program:
         check_dispatch(cx)
     mark_recursive_generators(cx)
     check_exports(cx)
+    tell_shown(cx)
     walked = {f.owner: name for f in cx.funcs.values() if f.owner and (name := walked_list(cx, f)) is not None}
     generic = split_definitions(cx)
     order = [name for name in class_order(cx) if name in cx.classes]

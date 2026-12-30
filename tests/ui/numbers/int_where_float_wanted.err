@@ -17,14 +17,14 @@ error[invalid-argument-type]: argument 1 of `show` must be float, got int
    |
 17 |     show(5)
    |          ^
-   = help: make it a float: `5.0` (unsafe fix)
+   = help: make it a float: `5.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[invalid-argument-type]: argument 1 of `show` must be float, got int
   --> int_where_float_wanted.py:18:10
    |
 18 |     show(n)
    |          ^
-   = help: make it a float: `float(n)` (unsafe fix)
+   = help: make it a float: `float(n)`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
 
 error[invalid-assignment]: cannot assign int to `y` of type float
   --> int_where_float_wanted.py:20:16

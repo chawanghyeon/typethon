@@ -78,6 +78,7 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
         named = isinstance(t, ClassT) or (isinstance(t, DynT) and not cx.classes[t.name].protocol)
         if named and isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
             seen.add((t.name, kind))
+            cx.shown_classes |= {t.name} if kind != "eq" else set()
             if not shown_by_class(cx.funcs, cx.classes, t.name, kind):
                 return t.name
             method = runs_unasked(cx, shown_with(cx.funcs, t.name, kind), node)

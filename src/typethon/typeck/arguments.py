@@ -65,6 +65,7 @@ from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
 from typethon.typeck.typed_reads import typed_first
 from typethon.typeck.variables import held_read, named_variable, require_settled
+from typethon.typeck.whole_arguments import whole_argument
 
 OTHER_FORMS: dict[type, tuple[str, type | None]] = {
     ListT: ("tuple", VarTupleT),
@@ -186,7 +187,7 @@ def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tupl
             a,
             Code.INVALID_ARGUMENT_TYPE,
             f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(wanted)}, got {show(got)}",
-            value_fix(cx, a, got, wanted) or decoded(a, got, wanted),
+            whole_argument(cx, a, value_fix(cx, a, got, wanted), wanted, place) or decoded(a, got, wanted),
         )
     return got
 

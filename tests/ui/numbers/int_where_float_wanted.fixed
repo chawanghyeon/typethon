@@ -15,8 +15,8 @@ def show(x: float) -> None:
 
 def main() -> None:
     n = 3
-    show(5.0)
-    show(float(n))
+    show(5)
+    show(n)
     print(rate(1, 2), pick([]))
     y: float = 0.0
     y += 1
