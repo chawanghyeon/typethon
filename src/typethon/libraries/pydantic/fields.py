@@ -565,7 +565,7 @@ def checked_later(f: FieldDecl, later: Later) -> FieldDecl:
 
 def with_later(f: FieldDecl) -> FieldDecl:
     for later in later_in(f):
-        f = replace(f, limits={**f.limits, **later.limits}, pattern=later.pattern or f.pattern)
+        f = replace(f, limits={**f.limits, **later.limits})
     return f
 
 
