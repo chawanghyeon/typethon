@@ -7,6 +7,7 @@ from typethon.middle.function_names import public
 from typethon.middle.library import Forms, Rewriting
 from typethon.middle.natives import built
 from typethon.resolve.rebound import changing_reads
+from typethon.syntax.annotation_parts import immutable, type_names
 from typethon.syntax.arguments import only_positional
 from typethon.syntax.astutil import relocated, tree_text
 from typethon.syntax.contracts import hand_on_borrow
@@ -21,8 +22,6 @@ MODULE = "functools"
 CACHE = "cache"
 LRU_CACHE = "lru_cache"
 PARTIAL = "partial"
-KEY_TYPES = ("int", "str", "bool")
-VALUE_TYPES = ("int", "float", "str", "bool")
 LRU_SIZE = 128
 UNFIT = 0
 CACHE_ADVICE = {
@@ -37,7 +36,11 @@ def partial_lambda(node: ast.Call, params: list[str]) -> ast.Lambda:
 
 def plain_parameters(node: ast.FunctionDef) -> bool:
     a = node.args
-    return not (a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or a.defaults) and bool(a.args)
+    return not (a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs) and bool(a.args)
+
+
+def is_key(annotation: ast.expr | None) -> bool:
+    return annotation is not None and immutable(annotation) and "float" not in type_names(annotation)
 
 
 def untyped(node: ast.FunctionDef) -> bool:
@@ -49,18 +52,18 @@ def cache_problem(node: ast.FunctionDef) -> str | None:
     if node.args.args == [] and only_positional(node.args):
         return None
     if not plain_parameters(node):
-        return "takes positional parameters without defaults"
-    if not all(named(p.annotation, KEY_TYPES) for p in node.args.args):
-        return "takes only `int`, `str` and `bool` parameters, which can be keys of its table"
-    if not named(node.returns, VALUE_TYPES):
-        return "of parameters returns an `int`, `float`, `str` or `bool`, which its table keeps by value"
+        return "takes positional parameters"
+    if not all(is_key(p.annotation) for p in node.args.args):
+        return "takes only `int`, `str`, `bool` and `bytes` parameters and tuples of them, the keys of its table"
+    if node.returns is None or not immutable(node.returns):
+        return "of parameters returns a number, a text or a tuple of them, which its table keeps by value"
     return None
 
 
 def shares_result(node: ast.FunctionDef) -> bool:
     returns = node.returns
-    plain = returns.value if isinstance(returns, ast.Subscript) else returns
-    return not named(plain, (*VALUE_TYPES, "bytes", "tuple"))
+    tupled = isinstance(returns, ast.Subscript) and named(returns.value, ("tuple",))
+    return returns is not None and not tupled and not immutable(returns)
 
 
 def fresh(base: str, taken: set[str]) -> str:
@@ -89,7 +92,7 @@ def cached_function(node: ast.FunctionDef, memo: str, body: str, limit: int | No
 def keyed_steps(node: ast.FunctionDef, names: tuple[str, str, str], limit: int | None) -> tuple[str, str]:
     memo, body, ret = names
     params = [p.arg for p in node.args.args]
-    kinds = [p.annotation.id for p in node.args.args if isinstance(p.annotation, ast.Name)]
+    kinds = [tree_text(p.annotation) for p in node.args.args if p.annotation is not None]
     key, result = fresh("key", set(params)), fresh("result", set(params))
     key_type = kinds[0] if len(kinds) == 1 else f"tuple[{', '.join(kinds)}]"
     key_value = params[0] if len(params) == 1 else f"({', '.join(params)})"

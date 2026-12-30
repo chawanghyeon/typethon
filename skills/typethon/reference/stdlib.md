@@ -33,7 +33,7 @@ the limits that change how a program is written.
 | module | limit |
 |---|---|
 | `itertools` | every function except `chain` and `islice` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `groupby` gives lists; `a, b = tee(xs)` over a list; a field keeps `count()` as `self.ids: itertools.count = itertools.count(1)`, and a method that calls `next(self.ids)` takes `self: inout[Self]` |
-| `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; `partial` takes any function, kept in a name that is called or passed on later, or passed directly to `key=`, `map`, `reduce` or a `Callable[[int], str]`; in a list or a dict write a lambda; no `cached_property` |
+| `functools` | `cache` and `lru_cache` go on a top-level function whose parameters are `int`, `str`, `bool`, `bytes` or tuples of them and whose result is a number, a text or a tuple of them, or on one without parameters; `partial` takes any function, kept in a name that is called or passed on later, or passed directly to `key=`, `map`, `reduce` or a `Callable[[int], str]`; in a list or a dict write a lambda; no `cached_property` |
 | `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names, and `cm.new_child()` and `cm.parents` take `cm`: write `scope = scope.parents`; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
 | `fractions` | `Fraction` combines and compares with `int` and `float`; `sum(xs, Fraction(0))` needs its start; the exponent of `**` is an `int` or a `float`; its two numbers are 64-bit `int`s; an extension module takes and returns Python's own `Fraction` |
@@ -72,6 +72,7 @@ if __name__ == "__main__":
   `"{name}".format(**d)` read a dict held in a variable.
 - `re`: test a match with `is not None`. With a literal pattern, a group that always takes part is a `str`. A group that
   may be missing, any group of a pattern built at run time, and any group of a `re.Match` parameter is `str | None`.
+  Test the group of a literal pattern, `if m[2]:`, and `m[2]` is a `str` there. Keep any other in a variable and test that.
   A `bytes` pattern is a literal.
 - The methods of a `set` take any iterable of its item type. `isdisjoint` and `issuperset` stop early, so for the
   iterator of a generator function write `all(x not in s for x in it)` or `all(x in s for x in it)`.
