@@ -10,7 +10,7 @@ from typethon.syntax.annotation_parts import type_names
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named, string_literal
-from typethon.syntax.names import is_store
+from typethon.syntax.names import is_store, read_names
 from typethon.syntax.new_nodes import assigning, called, called_method, loaded
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_name, assigned_value
@@ -39,7 +39,7 @@ def session_aliases(tree: ast.Module) -> set[str]:
     found = {"Session"}
     for node in tree.body:
         name, value = assigned_name(node), assigned_value(node)
-        if name is not None and value is not None and "Session" in type_names(value):
+        if name is not None and value is not None and "Session" in read_names(value):
             found.add(name)
     return found
 
