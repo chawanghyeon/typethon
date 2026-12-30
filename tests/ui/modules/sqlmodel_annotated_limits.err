@@ -1,7 +1,0 @@
-error[unsupported-syntax]: `stock` has limits: a table model does not check its values, as SQLModel's does not
- --> sqlmodel_annotated_limits.py:6:1
-  |
-6 | class Item(SQLModel, table=True):
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-1 error

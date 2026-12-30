@@ -37,6 +37,7 @@ class SqlField:
     unique: bool = False
     reference: str | None = None
     constrained: bool = False
+    length: int | None = None
 
 
 @dataclass
@@ -49,6 +50,12 @@ class Column:
     unique: bool
     reference: str | None
     optional: bool
+    length: int | None = None
+
+    @property
+    def stored_as(self) -> str:
+        length = f"({self.length})" if self.length is not None and self.kind == "str" else ""
+        return SQL_TYPES[self.kind] + length
 
     @property
     def read_type(self) -> str:
@@ -110,7 +117,8 @@ def column_of(f: SqlField) -> Column:
         raise error_at(f.annotation, Code.INVALID_TYPE_FORM, "a primary key is an `int`, `int | None` or `str`")
     if kind == "bool" and optional:
         raise error_at(f.annotation, Code.INVALID_TYPE_FORM, "`bool | None` has no column: SQLite stores 0, 1 or NULL")
-    return Column(f.name, kind, optional and not f.primary, f.primary, f.index, f.unique, f.reference, optional)
+    stored = optional and not f.primary
+    return Column(f.name, kind, stored, f.primary, f.index, f.unique, f.reference, optional, f.length)
 
 
 def build_table(node: ast.ClassDef, name: str, fields: list[SqlField]) -> Table:
@@ -146,7 +154,7 @@ def references(table: Table, tables: dict[str, Table]) -> list[Table]:
 
 
 def table_ddl(table: Table, tables: dict[str, Table]) -> str:
-    lines = [f"{c.sql} {SQL_TYPES[c.kind]}" + ("" if c.nullable else " NOT NULL") for c in table.columns]
+    lines = [f"{c.sql} {c.stored_as}" + ("" if c.nullable else " NOT NULL") for c in table.columns]
     lines.append(f"PRIMARY KEY ({table.key.sql})")
     lines += [f"UNIQUE ({c.sql})" for c in table.columns if c.unique and not c.index]
     for c in table.columns:

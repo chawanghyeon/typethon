@@ -323,9 +323,16 @@ class Sites(Transformer):
         return called("$sql_" + func.attr, node.args, node)
 
     def validated(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
-        if func.attr != "model_validate" or not (
-            isinstance(func.value, ast.Name) and func.value.id in self.ctx.classes
-        ):
+        if not named(func.value, self.ctx.classes):
+            return None
+        table = self.ctx.tables.get(func.value.id)
+        if func.attr == "model_validate_json" and table is not None and table.validated:
+            message = (
+                f"SQLModel runs no check where `model_validate_json` of the table class `{table.cls}` reads a text"
+            )
+            fix = help_only(f"write `{table.cls}.model_validate(json.loads(text))`, which runs them")
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
+        if func.attr != "model_validate":
             return None
         arg = sole_argument(node)
         if not named(arg, self.scope.models):

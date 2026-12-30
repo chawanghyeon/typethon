@@ -1262,8 +1262,13 @@ if __name__ == "__main__":
   next flush. What fails there, as a value of a unique column that is taken, is raised by the next `commit`, `flush`,
   `refresh`, `get` or `exec`, as SQLAlchemy raises it.
 - Each `get` and each row of `exec` is an object of its own, also when two of them read the same row.
-- As in SQLModel, no validator runs where a table class is called or a row is read; `Hero.model_validate(...)` runs them. A
-  `field_validator` that takes `Any` is refused in a table class, as is `Hero(**data)` of one that has validators.
+- As in SQLModel, neither limits, as `Field(ge=0)`, nor validators run where a table class is called or a row is read;
+  `Hero.model_validate(...)` runs them. SQLModel also skips them for a table class that FastAPI reads from a request and in
+  `Hero.model_validate_json`, so both are refused for a table class that has some: take a class without `table=True` and
+  hand it to `Hero.model_validate`. A `field_validator` that takes `Any` is refused in a table class, as is `Hero(**data)`
+  of one that has limits or validators.
+- The keys of a row written as JSON, and the fields of one printed, stand in the order of the class. SQLAlchemy takes the order
+  after `refresh` from a set, so CPython writes another one in each run.
 - Refused: `Relationship`, joins, `group_by`, `sa_column`, `echo=True`, and `model_post_init` of a table.
 
 ### xml.etree.ElementTree

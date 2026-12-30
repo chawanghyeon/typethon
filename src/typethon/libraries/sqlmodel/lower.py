@@ -1,5 +1,6 @@
 import ast
 from dataclasses import dataclass
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
@@ -8,12 +9,14 @@ from typethon.libraries.sqlmodel.sites import Sites, session_aliases
 from typethon.libraries.sqlmodel.source import create_function, method_nodes, prelude_nodes, table_functions
 from typethon.libraries.sqlmodel.tables import SqlField, Table, build_table, ordered
 from typethon.syntax.annotation_parts import annotated_parts
+from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import annotated_fields, classes_in, functions_by_name
-from typethon.syntax.expressions import bool_literal, named, string_literal
+from typethon.syntax.expressions import bool_literal, int_literal, named, string_literal
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import imports_in, loads_from, table_of
+from typethon.syntax.names import names_within
 from typethon.syntax.new_nodes import subscripted
 from typethon.syntax.statements import after_imports
 from typethon.syntax.substitution import Replaced
@@ -23,6 +26,7 @@ from typethon.validate.class_shape import members
 MODULE = "sqlmodel"
 SAME_FIELD = (MODULE, "pydantic")
 NAMES = ("Field", "Session", "SQLModel", "create_engine", "select", "col", "and_", "or_", "desc", "asc")
+VERBS = ("get", "post", "put", "patch", "delete", "options", "head", "api_route")
 VALIDATORS = ("field_validator", "model_validator")
 FLAGS = {"primary_key": "primary", "index": "index", "unique": "unique"}
 HELP = help_only(f"`from sqlmodel import` takes {', '.join(NAMES)}")
@@ -107,6 +111,7 @@ def field_value(call: ast.Call, found: SqlField) -> ast.expr | None:
             default = kw.value
         else:
             kept.append(kw)
+            found.length = int_literal(kw.value) if kw.arg == "max_length" else found.length
             found.constrained = found.constrained or kw.arg != "default_factory"
     if not kept:
         return default
@@ -209,15 +214,9 @@ def lower_class(node: ast.ClassDef, infos: dict[str, Info], tables: dict[str, Ta
         if hook is not None:
             message = "SQLModel runs `model_post_init` for a new object of a table and not for a row that it reads"
             raise refuse(hook, message)
-        constrained = next((f for f in fields.values() if f.constrained), None)
-        if constrained is not None:
-            message = (
-                f"`{constrained.name}` has limits: a table model does not check its values, as SQLModel's does not"
-            )
-            raise refuse(node, message)
         check_skippable(node, validators)
         tables[node.name] = build_table(node, name, list(fields.values()))
-        tables[node.name].validated = bool(validators)
+        tables[node.name].validated = bool(validators) or any(f.constrained for f in fields.values())
 
 
 def lower_classes(tree: ast.Module, errors: Diagnostics) -> tuple[dict[str, Info], dict[str, Table]]:
@@ -228,6 +227,30 @@ def lower_classes(tree: ast.Module, errors: Diagnostics) -> tuple[dict[str, Info
             with errors.within(node):
                 lower_class(node, infos, tables)
     return infos, tables
+
+
+def is_route(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef]:
+    decorators = node.decorator_list if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else []
+    calls = [d.func for d in decorators if isinstance(d, ast.Call)]
+    return any(isinstance(f, ast.Attribute) and f.attr in VERBS for f in calls)
+
+
+def check_bodies(tree: ast.Module, tables: dict[str, Table], errors: Diagnostics) -> None:
+    unread = {name for name, table in tables.items() if table.validated}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name not in tables:
+            held = {n.id for item in annotated_fields(node) for n in names_within(item.annotation)}
+            unread |= {node.name} if held & unread else set()
+    for node in filter(is_route, walk(tree)):
+        for arg in fixed_parameters(node.args):
+            taken = [n for n in names_within(arg.annotation) if n.id in unread] if arg.annotation is not None else []
+            if taken:
+                message = (
+                    f"FastAPI runs no check of a table class on what a request sends, and `{taken[0].id}` has some"
+                )
+                advice = "take a class without `table=True`, and make each row of it with `model_validate`"
+                with errors.within():
+                    raise error_at(arg, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
 
 
 def without_cycles(tree: ast.Module, tables: dict[str, Table], errors: Diagnostics) -> dict[str, Table]:
@@ -266,6 +289,7 @@ def lower_sqlmodel(tree: ast.Module, errors: Diagnostics) -> None:
     anchor = found[0]
     swap_imports(tree, found)
     infos, tables = lower_classes(tree, errors)
+    check_bodies(tree, tables, errors)
     errors.settle(tree)
     tables = without_cycles(tree, tables, errors)
     models = classes_in(tree.body, infos)
