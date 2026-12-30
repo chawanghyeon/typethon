@@ -136,6 +136,9 @@ def started_as_json(cx: FnCtxt, name: str, literal: ast.expr) -> Fix | None:
 def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
     name = cx.bindings.key(target)
     literal = cx.partial[name][1]
+    if empty_table(value) and type(value) is type(literal):
+        asked_early(cx, target)
+        raise CompileError()
     t = stored_value(cx, value, None)
     if not isinstance(t, PARTIALS[type(literal)][0]):
         raise error_at(

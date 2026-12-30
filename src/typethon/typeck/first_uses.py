@@ -29,7 +29,7 @@ from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import order_of, placed
 from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.contracts import written_contract
-from typethon.syntax.expressions import is_none, leaves, named
+from typethon.syntax.expressions import is_none, leaves, named, takes_slice
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import present_path
@@ -225,13 +225,39 @@ def handed_beside(uses: Uses, n: ast.AST, place: Place) -> Type | None:
     return None if item is None else ListT(item)
 
 
+def joined_parts(e: ast.expr) -> list[ast.expr]:
+    if isinstance(e, ast.BinOp) and type(e.op) in JOINS:
+        return [*joined_parts(e.left), *joined_parts(e.right)]
+    return [e]
+
+
+def part_of(place: Place, e: ast.expr) -> bool:
+    return place(e.value if takes_slice(e) else e)
+
+
+def built_again(uses: Uses, n: ast.AST, place: Place) -> Type | None:
+    if not isinstance(n, ast.Assign) or len(n.targets) != 1 or not place(n.targets[0]):
+        return None
+    if isinstance(n.value, ast.List):
+        spread = any(isinstance(e, ast.Starred) and part_of(place, e.value) for e in n.value.elts)
+        added = [e for e in n.value.elts if not isinstance(e, ast.Starred)]
+        item = uses.kept(added[0]) if spread and added else None
+        return None if item is None else ListT(item)
+    parts = joined_parts(n.value)
+    kept = [part for part in parts if part_of(place, part)]
+    others = [part for part in parts if not uses.names(part)]
+    if not kept or not others or not isinstance(n.value, ast.BinOp):
+        return None
+    return poured(uses, others[0], JOINS[type(n.value.op)])
+
+
 def items_held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     for n in uses.nodes:
         joined = JOINS.get(type(n.op)) if isinstance(n, ast.AugAssign) and place(n.target) else None
         if isinstance(n, ast.AugAssign) and joined is not None:
             found = poured(uses, n.value, joined)
         else:
-            found = list_or_set(uses, n, place) or handed_beside(uses, n, place)
+            found = list_or_set(uses, n, place) or handed_beside(uses, n, place) or built_again(uses, n, place)
         if found is not None and (kind is None or isinstance(found, kind)):
             return found
     return None
