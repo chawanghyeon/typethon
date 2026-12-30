@@ -148,9 +148,11 @@ word: u64 = u64(value)
 | `kind: type[Lead]`, beside the first parameter of `__exit__`, which works | 9 | `kind: Callable[[str], Lead]`, and `Lead` is passed as before | a generic or a function pointer | no: the callable says the arguments, which `type[Lead]` leaves out (rule 1) |
 | a module kept in a variable or a list | 2 | a dict of its functions | not possible | no |
 | `@overload` | 1 | two functions, or a generic one | traits | no: a second line of contract for one body (rule 1) |
+| `count + (x > 3)`, a `bool` counted as a number, outside `sum` | 27 of about 1,000 | `count + int(x > 3)`, which `check --fix` writes as a safe fix | `count + i64::from(x > 3)` | yes or no: no rule forbids it. CPython adds a `bool` as 0 or 1, so nothing is lost by taking it, and a `bool` that is added by mistake is found only while it is refused |
 | `return` in `finally` | 1 | the `return` after the `try` | not possible | no: it drops the exception without a word, and CPython 3.14 warns about it |
 
 ## Questions
 
 1. Should a thread pool with `map` and `submit` be built next, with the sentence of section 1 added to rule 3?
 2. Do sections 2 to 5 stay refused?
+3. Is a `bool` a number in arithmetic, as in the fourth line of section 5?
