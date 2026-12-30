@@ -73,16 +73,27 @@ One Cargo workspace. A crate uses only the crates named beside it; `cargo xtask 
 | the time of each step and of the tests | the tables below | xtask |
 
 The limits stand in `limits.toml`, `clippy.toml`, `deny.toml` and the `[workspace.lints]` of `Cargo.toml`. Once stage 1 is done an agent does
-not change them, nor the crate table: `.claude/settings.json` refuses the edit, and the check on GitHub fails when a limit is looser than at the
-tag `limits`. Code that breaks a limit is split. If that is impossible, the case is written under Questions and left to the user.
+not change them, nor the crate table: `.claude/settings.json` refuses the edit, and the check fails when a limit is looser than at the tag
+`limits`. Code that breaks a limit is split. If that is impossible, the case is written under Questions and left to the user.
 
-`cargo xtask check` is the one command. The commit hook runs it, and GitHub runs the same on macOS and Linux for each push.
+`cargo xtask check` is the one command, and the commit hook runs it. Every check runs on this machine and none on a server. Linux is checked in
+the local container once at the end of each stage.
+
+## The speed of development comes first
+
+The time from an edit to its answer is a limit like the others: `cargo xtask check` prints the time of each part and fails when one is over.
+
+- The crates are small and a change builds only the ones that use it. A crate that slows the build is split.
+- One process runs all tests on four workers. A test reads its expected output from a file, and starts neither CPython nor a program where a
+  check of the compiler is enough. Programs that run are linked into a few executables.
+- A test that passed runs again only when something it read has changed.
+- A test that covers nothing another one leaves out is not added.
 
 ## Stages
 
 A stage starts when the one before it meets every point.
 
-1. **The frame.** The workspace, the crates with their borders, every limit with a test that breaks it and is refused, the hook and GitHub. The
+1. **The frame.** The workspace, the crates with their borders, every limit with a test that breaks it and is refused, and the hook. The
    Python compiler is frozen: only wrong results and memory errors are fixed.
 2. **The smallest language.** Functions, `int`, `float`, `bool`, `if`, loops, `print`, a program and a module that Python imports. The way to
    machine code is chosen by its measured build and run time.
@@ -100,7 +111,9 @@ A stage starts when the one before it meets every point.
 | build `print(1)` | 0.57 s | 0.15 s | 0.15 s | 0.15 s |
 | check 1,000 lines | 2.2 to 6.6 s | 0.05 s | 0.1 s | 0.1 s |
 | build after one function changed | 2.5 to 9.2 s | | 0.5 s | 0.5 s |
-| all tests | 11.6 min | 30 s | 60 s | 120 s |
+| the compiler built again after one edit | none | 3 s | 5 s | 5 s |
+| the check of a commit | 0.7 to 7 min | 10 s | 15 s | 20 s |
+| all tests, nothing kept | 11.6 min | 30 s | 60 s | 120 s |
 | programs of `tests/run` and `tests/ui` in the stage's part that pass | | all | 95 % | 95 %, each other one with its reason |
 | reports of the memory checkers | 0 | 0 | 0 | 0 |
 | `bench/` against today's compiler | | | at most 5 % slower | at most 5 % slower |
