@@ -192,8 +192,9 @@ error[moved-value]: `xs` is used after it was moved
 - `first = rows[0]` names the item in the list. Changing `first` in place changes the list. `del first` ends the name and leaves
   the item in the list.
 - `old = box.items` keeps `box.items` from changing until the last use of `old` (`borrow-conflict`). To take the old
-  value out as a new one goes in, write `old, box.items = box.items, []`. The old value may go straight into another field, as
-  in `self.head, old.after = old.after, None`. After a call that needs `box`, read the name
+  value out as a new one goes in, write `old, box.items = box.items, []`; the new value may also be what a call makes, as
+  `made(name)`. The old value may go straight into another field, as in `self.head, old.after = old.after, None`. After a call
+  that needs `box`, read the name
   again: `old = box.items`. The fix writes either one.
 - A field or a list element cannot be handed over, because its owner still holds it (`move-out-of-borrow`). Copy it, or
   take it out with `pop`. A field of a variable that owns its object goes with the last use of that variable, as in
@@ -964,7 +965,7 @@ if __name__ == "__main__":
 | a new value given to an `inout` parameter by its name, as `n += 1` or `slot = None` | the caller keeps the old value | the caller sees the new value |
 | an `Any` that enters a variable of another type | goes on with the wrong type | `ValueError` |
 | `e.args` of an exception whose argument is not one text | a tuple | shown whole by `print`, `str` and an f-string where the class is known, else refused or `NotImplementedError`. Read `str(e)` or a field |
-| an open iterator of a function that raised | closed after the caller's `except` block | closed before it |
+| an open iterator, or an object with `__del__`, of a function that raised | closed, or its `__del__` run, after the caller's `except` block | before it, from the last one the function made to the first |
 | a `yield` in a `finally` while the iterator closes | prints an error and goes on | gives no item |
 | a `sqlite3` row that does not fit the type written for it | the row as it is | `sqlite3.DataError` |
 | a second `await` of a task that gave a list, dict, set or object | the same object | `RuntimeError` |
