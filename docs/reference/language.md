@@ -1432,6 +1432,7 @@ out when the program is compiled, so their options are literals or constants.
 - A model takes its fields by keyword. A keyword that names no field is refused, unless the model has `extra="allow"`.
 - The error of a bad positional argument of a `pydantic.dataclasses` class names the field, where pydantic gives its number.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
+- The keys of a dict in a model are texts, whole numbers, `bool`, enum members, dates, times, `timedelta`, `UUID`, `Decimal` or `Path`.
 - `include=` and `exclude=` are literals: names, indexes of a list or tuple, or a dict of them, as
   `exclude={"boats": {0: {"name"}, "__all__": {"log"}}}`.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.

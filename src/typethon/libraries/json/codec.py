@@ -422,8 +422,7 @@ class Codec:
 
     def key_writer(self, key: Type) -> str:
         item = "&v->keys.data[i]"
-        text = key == STR or (isinstance(key, EnumT) and self.enums[key.name].value_type() == STR)
-        if text:
+        if (self.enums[key.name].value_type() == STR) if isinstance(key, EnumT) else key == STR or json_rules(key):
             return f"{writer(key)}(out, {item});"
         if key in (INT, BOOL) or isinstance(key, EnumT):
             opened = f"if (tt_dump_flags & TT_DUMP_PYTHON) tt_text_byte(out, '@'); else {QUOTE}"
