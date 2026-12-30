@@ -165,6 +165,8 @@ if __name__ == "__main__":
 - A loop variable that holds a list or an object may be changed in place (`row.append(0)`, `p.x = 1`), but takes no new
   value. While the loop changes items, the list itself is not read: work out `len(rows)` before it.
 - `xs[0], xs[1] = xs[1], xs[0]`, and `best = item` inside a search loop, need no copy.
+- `rest, node.after = node.after, None` takes a part out as a new value goes in, without a copy. The new value may be what a
+  call makes, as `made(name)`, and the old one may go into another field, as `self.head, old.after = old.after, None`.
 - Work out an index or key that changes the container first: `key = self.next(); self.grid[0][key] = v`.
 - A test such as `if self.last is not None:` ends when the field is assigned or its object is passed to be changed. Keep
   the value in a local, or test again.
