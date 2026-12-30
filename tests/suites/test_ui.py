@@ -131,7 +131,8 @@ def test_a_second_fix_changes_nothing(path: Path) -> None:
 @pytest.mark.parametrize(
     "path", [p for p in FIXED if p.parent.name != "web" and p.stem not in ENDLESS], ids=lambda p: p.stem
 )
-def test_a_fixed_program_prints_what_the_original_printed(path: Path) -> None:
+def test_a_fixed_program_prints_what_the_original_printed(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PYTHONHASHSEED", "0")
     before = run_cpython(path.read_text())
     after = run_cpython(path.with_suffix(".fixed").read_text())
     same = ADDRESS.sub("", before.stdout) == ADDRESS.sub("", after.stdout) and before.returncode == after.returncode
