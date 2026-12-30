@@ -1,0 +1,15 @@
+error[mismatched-types]: list elements must share one type, got int | None and float
+ --> floats_beside_none.py:2:20
+  |
+2 |     xs = [1, None, 2.5]
+  |                    ^^^
+  = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[mismatched-types]: list elements must share one type, got tuple[str, int | None, int | None] and tuple[str, float, int | None]
+ --> floats_beside_none.py:7:29
+  |
+7 |     rows = [("a", 1, None), ("b", 2.5, 3), ("c", None, 4.5)]
+  |                             ^^^^^^^^^^^^^
+  = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+2 errors

@@ -687,6 +687,8 @@ class Evidence:
         return table_type(self.together(keys), self.together(values))
 
     def may_be_none(self, e: ast.expr) -> bool:
+        if is_none(e):
+            return True
         param = self.params.get(e.id) if isinstance(e, ast.Name) and e.id not in self.sources else None
         if param is None or not pending(param) or param.default is None or not is_none(param.default):
             return False

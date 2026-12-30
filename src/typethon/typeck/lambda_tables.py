@@ -8,7 +8,7 @@ from typethon.middle.contracts import result_error, type_fix
 from typethon.middle.program import Func, FunctionValue, Param
 from typethon.middle.types import INFERRED, STR, DictT, FnT, Mode, Type, show
 from typethon.syntax.contracts import contract_of
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import text_keys
 from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
@@ -68,10 +68,9 @@ def merged(callers: Callers, held: list[tuple[Func, int]]) -> FnT | None:
 
 
 def table_type(callers: Callers, table: ast.Dict) -> Type | None:
-    texts = all(key is not None and string_literal(key) is not None for key in table.keys)
     values = [value for value in table.values if isinstance(value, FunctionValue) and value.func in callers.funcs]
     known = [(callers.funcs[value.func], len(value.captures)) for value in values]
-    sig = merged(callers, known) if texts and len(known) == len(table.values) else None
+    sig = merged(callers, known) if text_keys(table) and len(known) == len(table.values) else None
     return None if sig is None else DictT(STR, sig)
 
 

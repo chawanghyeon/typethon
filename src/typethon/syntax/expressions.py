@@ -75,6 +75,10 @@ def display_items(e: ast.expr) -> list[ast.expr]:
     return e.elts if isinstance(e, DISPLAYS) else []
 
 
+def text_keys(e: ast.Dict) -> bool:
+    return all(key is not None and string_literal(key) is not None for key in e.keys)
+
+
 def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
