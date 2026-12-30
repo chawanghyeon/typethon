@@ -156,7 +156,6 @@ def moded(t: Type, var: str, encoding: str, call: str) -> str:
 
 
 COLON, QUOTE, LIST_OPEN, LIST_CLOSE = put(":"), put('"'), put("["), put("]")
-EACH_ITEM = '"__all__", 7'
 
 
 def asked(t: Type, call: str) -> str:
@@ -341,10 +340,14 @@ class Codec:
     def unfiltered(self, write: str) -> str:
         return f"{{ {FILTERS_HELD} {FILTERS_NONE} {write} {FILTERS_BACK} }}" if self.picks else write
 
-    def each_item(self, items: str) -> str:
+    def each_item(self, write: str) -> str:
         if not self.picks:
-            return items
-        return f"{FILTERS_HELD} if (tt_dump_step({EACH_ITEM})) {{ {items} }} {FILTERS_BACK}"
+            return f"for (int64_t i = 0; i < v->len; i++) {{ if (i) {COMMA} {write} }}"
+        each = f"for (int64_t i = 0; i < v->len; i++) {{ {self.shown_item('i', 'v->len', write)} }}"
+        return f"{FILTERS_HELD} bool first = true; {each}"
+
+    def shown_item(self, at: int | str, size: int | str, write: str) -> str:
+        return f"if (tt_dump_item({at}, {size})) {{ if (!first) {COMMA} first = false; {write} }} {FILTERS_BACK}"
 
     def defs_literal(self, t: LitT) -> list[str]:
         fail = expected("literal_error", t.values)
@@ -405,8 +408,8 @@ class Codec:
         past = past_most(t, "r.len") if tuple_like else ""
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem), past)
         read = f"{BOUND} {read}" if tuple_like else read
-        loop = f"for (int64_t i = 0; i < v->len; i++) {{ if (i) {COMMA} {writer(t.elem)}(out, &v->data[i]); }}"
-        return codec(t, f"{guard} {lax}{read}", f"{LIST_OPEN} {self.each_item(loop)} {LIST_CLOSE}")
+        items = self.each_item(f"{writer(t.elem)}(out, &v->data[i]);")
+        return codec(t, f"{guard} {lax}{read}", f"{LIST_OPEN} {items} {LIST_CLOSE}")
 
     def defs_set(self, t: SetT) -> list[str]:
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem), past_most(t, "r.used"))
@@ -431,12 +434,14 @@ class Codec:
     def each_entry(self, key: Type, entry: str) -> str:
         if not self.picks:
             return entry
-        table, picked = "", EACH_ITEM
+        table, picked = "", "tt_dump_step(NULL, 0)"
         if key == STR:
-            picked = "v->keys.data[i].ptr, v->keys.data[i].len"
+            picked = "tt_dump_step(v->keys.data[i].ptr, v->keys.data[i].len)"
+        elif key == INT:
+            picked = "tt_dump_item(v->keys.data[i], 0)"
         elif isinstance(key, EnumT) and self.enums[key.name].mixin == "str":
-            table, picked = value_table(self.enums[key.name]), "t[v->keys.data[i]], t_n[v->keys.data[i]]"
-        return f"{table} {FILTERS_HELD} if (tt_dump_step({picked})) {{ {entry} }} {FILTERS_BACK}"
+            table, picked = value_table(self.enums[key.name]), "tt_dump_step(t[v->keys.data[i]], t_n[v->keys.data[i]])"
+        return f"{table} {FILTERS_HELD} if ({picked}) {{ {entry} }} {FILTERS_BACK}"
 
     def defs_dict(self, t: DictT) -> list[str]:
         m, ct = mangle(t), ctype(t)
@@ -478,8 +483,12 @@ class Codec:
             f"tt_v_floor(e, TT_LAX); {ctype(t)} r = {{0}}; bool ok = true, got[{max(n, 1)}] = {{false}}; "
             f"{blocks} if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
         )
-        items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(parts))
-        return codec(t, read, f"{LIST_OPEN} {self.each_item(items)} {LIST_CLOSE}")
+        writes = [f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(parts)]
+        items = f" {COMMA} ".join(writes)
+        if self.picks:
+            shown = (self.shown_item(i, n, write) for i, write in enumerate(writes))
+            items = f"{FILTERS_HELD} bool first = true; {' '.join(shown)}"
+        return codec(t, read, f"{LIST_OPEN} {items} {LIST_CLOSE}")
 
     def member_block(self, t: UnionT, i: int, member: Type) -> str:
         release = "" if is_copy(t) else f"if (best >= 0) tt_drop_{mangle(t)}(&result);"

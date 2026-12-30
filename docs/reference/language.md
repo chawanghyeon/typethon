@@ -1424,12 +1424,16 @@ out when the program is compiled, so their options are literals or constants.
 - Refused: `Jinja2Templates` (answer with `HTMLResponse`), `run_in_threadpool`, middleware written as a plain ASGI
   class, a subclass of `Request`, `route_class=`, changing `app.openapi`, and `sse_starlette` (use
   `EventSourceResponse`).
+- `response_model_include` and `response_model_exclude` are written as `include=` and `exclude=` of pydantic are, or as a
+  module constant.
 
 ### pydantic
 
 - A model takes its fields by keyword. A keyword that names no field is refused, unless the model has `extra="allow"`.
 - The error of a bad positional argument of a `pydantic.dataclasses` class names the field, where pydantic gives its number.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
+- `include=` and `exclude=` are literals: names, indexes of a list or tuple, or a dict of them, as
+  `exclude={"boats": {0: {"name"}, "__all__": {"log"}}}`.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
 - `model_validate_json` and the `validate_json` of a `TypeAdapter` take a `str` or `bytes`, as `Order.model_validate_json(body)`.
 - A limit, as in `Count = Annotated[int, Field(gt=0)]`, works on a whole field of a model, also with `| None`, on a

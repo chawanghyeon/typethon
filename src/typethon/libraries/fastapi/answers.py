@@ -26,7 +26,6 @@ from typethon.libraries.fastapi.web_model import (
     ORJSON,
     RUNTIME,
     UJSON,
-    ModelFlags,
     ParamKind,
     Read,
     RouteSpec,
@@ -34,10 +33,11 @@ from typethon.libraries.fastapi.web_model import (
 )
 from typethon.libraries.json.codec import dropped, none_test, read_into
 from typethon.libraries.json.crossing import JsonUse, crossing
-from typethon.libraries.json.dump_specs import DumpEntry, DumpNode, DumpSpec
+from typethon.libraries.json.dump_specs import DumpSpec
 from typethon.libraries.json.names import writer
 from typethon.libraries.json.trees import TREE, writing
 from typethon.libraries.pydantic.attributes import AttributeTrees
+from typethon.libraries.pydantic.specs import ALL
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.limits import C_INT
 from typethon.middle.program import DerivedFn, Program
@@ -49,7 +49,10 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     ListT,
+    OptT,
+    TupleT,
     Type,
+    UnionT,
     components,
     members_of,
     present,
@@ -108,18 +111,9 @@ def sent_response(name: str, settled: str, skipped: str = "") -> str:
     )
 
 
-def named_fields(names: tuple[str, ...] | None) -> DumpNode | None:
-    return None if names is None else DumpNode(tuple(map(DumpEntry, names)))
-
-
-def fields_of(flags: ModelFlags) -> DumpSpec | None:
-    picked = DumpSpec(named_fields(flags.include), named_fields(flags.exclude or None))
-    return None if picked == DumpSpec() else picked
-
-
 def note_fields(prog: Program, server: WebServer) -> None:
     held = crossing(prog).specs
-    held += dict.fromkeys(s for s in map(fields_of, (spec.flags for spec in server.specs)) if s is not None)
+    held += dict.fromkeys(s.flags.fields for s in server.specs if s.flags.fields is not None)
 
 
 def reshaped(model: Type, made: str, final: str) -> str:
@@ -180,7 +174,7 @@ def answer_mode(spec: RouteSpec) -> str:
 
 
 def written_value(answer: Answer, spec: RouteSpec, specs: list[DumpSpec]) -> str:
-    fields = fields_of(spec.flags)
+    fields = spec.flags.fields
     picked = "" if fields is None else f"tt_dump_select({specs.index(fields) + 1}); "
     write = styled(spec.style, f"{picked}{writer(answer.shown)}(&out, {answer.held});")
     return answer.written(moded_write(answer_mode(spec), spec.flags.bits, write))
@@ -221,17 +215,28 @@ def parts(prog: Program, t: Type, seen: set[str]) -> Iterator[Type]:
             yield from parts(prog, part, seen)
 
 
+MODEL_OF_FIELDS = "write a model with the fields to send, and name it in `response_model`"
 LISTED = (", from which FastAPI takes nothing out", ", for which FastAPI sends `[]`")
 
 
-def refused_fields(prog: Program, flags: ModelFlags, t: Type) -> tuple[str, str] | None:
-    if fields_of(flags) is None or (isinstance(t, ClassT) and t.name in crossing(prog).models):
+def picks_from(prog: Program, fields: DumpSpec, t: Type) -> bool:
+    if isinstance(t, OptT | UnionT):
+        return any(picks_from(prog, fields, m) for m in members_of(present(t) or t))
+    if isinstance(t, ListT | TupleT):
+        entries = [entry for node in (fields.include, fields.exclude) if node is not None for entry in node.entries]
+        return any(isinstance(entry.name, int) or entry.name == ALL for entry in entries)
+    return isinstance(t, DictT) or t == JSONV or (isinstance(t, ClassT) and t.name in crossing(prog).models)
+
+
+def refused_fields(prog: Program, fields: DumpSpec | None, t: Type) -> tuple[str, str] | None:
+    if fields is None or picks_from(prog, fields, t):
         return None
-    sent = "" if not isinstance(t, ListT) else LISTED[flags.include is not None]
+    listed = isinstance(t, ListT)
+    sent = LISTED[fields.include is not None] if listed else ""
     return (
-        f"`response_model_include` and `response_model_exclude` pick fields of one model, and this answer is "
+        f"`response_model_include` and `response_model_exclude` pick fields of a model, and this answer is "
         f"{show(t)}{sent}",
-        "write a model with the fields to send, and name it in `response_model`",
+        'write `{"__all__": {"name"}}` for the fields of each item' if listed else MODEL_OF_FIELDS,
     )
 
 
@@ -262,7 +267,7 @@ def check_answer(prog: Program, spec: RouteSpec, value: ast.expr, model: tuple[T
     t = prog.types[value]
     if t in (RESPONSE, NONE):
         return
-    refused = refused_style(prog, spec.style, t) or refused_fields(prog, spec.flags, model[0] if model else t)
+    refused = refused_style(prog, spec.style, t) or refused_fields(prog, spec.flags.fields, model[0] if model else t)
     if refused is not None:
         raise error_at(value, Code.UNSUPPORTED_SYNTAX, refused[0], help_only(refused[1]))
 

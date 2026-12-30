@@ -90,10 +90,12 @@ from typethon.libraries.fastapi.web_model import (
     WebApp,
     WebServer,
 )
+from typethon.libraries.json.dump_specs import DumpNode, DumpSpec
 from typethon.libraries.pydantic.fields import text_keyed
+from typethon.libraries.pydantic.specs import SPEC_KEYS, node_of, shape, spread
 from typethon.middle.library import Libraries
 from typethon.middle.types import JSONV, Type
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import parsed_at, placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
 from typethon.syntax.expressions import int_literal, is_none, named, owner_read
 from typethon.syntax.new_nodes import loaded, recalled
@@ -733,13 +735,14 @@ class Scanner(Frontends):
             )
         return bool(found)
 
-    def field_names(self, e: ast.expr | None) -> tuple[str, ...] | None:
-        if e is None:
-            return None
-        value = self.literals.value(e)
-        if not isinstance(value, list | tuple | set) or not all(isinstance(v, str) for v in value):
-            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, 'the fields are a set of names, as `{"name", "price"}`')
-        return tuple(sorted(str(v) for v in value))
+    def picked_fields(self, options: dict[str, ast.expr]) -> DumpSpec | None:
+        found: list[DumpNode | None] = []
+        for e in (options.get(f"response_model_{key}") for key in SPEC_KEYS):
+            value = None if e is None else self.literals.value(e)
+            node = spread(node_of(parsed_at(shape(value), e))) if e is not None and value else DumpNode(())
+            found.append(None if value is None else node)
+        picked = DumpSpec(found[0], found[1] if found[1] != DumpNode(()) else None)
+        return None if picked == DumpSpec() else picked
 
     def model_flags(self, options: dict[str, ast.expr]) -> ModelFlags:
         return ModelFlags(
@@ -747,8 +750,7 @@ class Scanner(Frontends):
             flag(options, "response_model_exclude_defaults", self.literals, False),
             flag(options, "response_model_exclude_none", self.literals, False),
             flag(options, "response_model_by_alias", self.literals, True),
-            self.field_names(options.get("response_model_include")),
-            self.field_names(options.get("response_model_exclude")) or (),
+            self.picked_fields(options),
         )
 
     def streamed(self, options: dict[str, ast.expr], explicit: ast.expr | None, stream: Streaming) -> Responding:

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from typethon.libraries.json.crossing import ModelField
+from typethon.libraries.json.dump_specs import DumpSpec
 from typethon.libraries.pydantic.json_schema import Definitions
 from typethon.middle.types import Type
 
@@ -182,8 +183,7 @@ class ModelFlags:
     exclude_defaults: bool = False
     exclude_none: bool = False
     by_alias: bool = True
-    include: tuple[str, ...] | None = None
-    exclude: tuple[str, ...] = ()
+    fields: DumpSpec | None = None
 
     @property
     def plain(self) -> bool:
