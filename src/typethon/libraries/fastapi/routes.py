@@ -169,8 +169,6 @@ def place_mounts(router: Router, app: WebApp) -> list[Pending]:
 
 def either_fix(route: Pending) -> Fix:
     call, off = route.at, "response_model=None"
-    if "response_model" in route.options:
-        return help_only(f"write `{off}` in place of the model to let the route return either")
     message = f"add `{off}` to the decorator to let the route return either"
     if not isinstance(call, ast.Call) or not (call.keywords or call.args):
         return help_only(message)

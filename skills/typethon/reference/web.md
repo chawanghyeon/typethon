@@ -183,6 +183,8 @@ app = create_app(Store())
 - A body without a model is read as `data: Any = await request.json()`, or as the type of the variable.
 - Middleware is `@app.middleware("http")` or a `BaseHTTPMiddleware` class with `dispatch`, and the class keeps nothing in
   `self`. There is no plain ASGI middleware.
+- `@app.get("/pages/{name}", response_model=Page)` may return `Page | RedirectResponse`, also `Page | Response`: a response is
+  sent as it is. Without a model such a route needs `response_model=None`, as in FastAPI.
 - A `StreamingResponse` is sent piece by piece when the route itself returns it.
 - `BackgroundTasks` is a route parameter. `background=` is written where the response is returned.
 - `uvicorn.run(app, ...)` stands in the guard or in a function the program calls. It takes `host`, `port`,

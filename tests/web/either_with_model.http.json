@@ -1,0 +1,50 @@
+[
+  {
+    "method": "GET",
+    "path": "/pages/old"
+  },
+  {
+    "method": "GET",
+    "path": "/pages/new"
+  },
+  {
+    "method": "GET",
+    "path": "/stored"
+  },
+  {
+    "method": "GET",
+    "path": "/stored?moved=1"
+  },
+  {
+    "method": "GET",
+    "path": "/stored?empty=1"
+  },
+  {
+    "method": "GET",
+    "path": "/listed"
+  },
+  {
+    "method": "GET",
+    "path": "/listed?raw=1"
+  },
+  {
+    "method": "GET",
+    "path": "/none"
+  },
+  {
+    "method": "GET",
+    "path": "/none?raw=1"
+  },
+  {
+    "method": "GET",
+    "path": "/only"
+  },
+  {
+    "method": "GET",
+    "path": "/words"
+  },
+  {
+    "method": "GET",
+    "path": "/words?teleport=1"
+  }
+]

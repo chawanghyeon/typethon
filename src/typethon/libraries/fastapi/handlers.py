@@ -18,7 +18,7 @@ from typethon.libraries.fastapi.stream import (
 )
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.middle.natives import COPIED
-from typethon.syntax.annotation_parts import WRITTEN_TYPE, subscripts, unquoted
+from typethon.syntax.annotation_parts import WRITTEN_TYPE, subscripts, union_parts, unquoted
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import parsed_at, placed, tree_text
 from typethon.syntax.contracts import mode_of
@@ -153,6 +153,14 @@ def mentions(ann: ast.expr | None, names: set[str]) -> bool:
     return ann is not None and any(named(n, names) for n in walk(ann))
 
 
+def beside_response(ann: ast.expr) -> ast.expr | None:
+    parts = union_parts(ann)
+    if parts is None:
+        return None if named(ann, ("WebResponse",)) else ann
+    left, right = map(beside_response, parts)
+    return placed(ast.BinOp(left, ast.BitOr(), right), ann) if left and right else left or right
+
+
 class RouteReturns(OwnStatements):
     def __init__(self, spec: RouteSpec, k: int, returns: ast.expr | None, models: set[str]) -> None:
         self.spec = spec
@@ -163,8 +171,10 @@ class RouteReturns(OwnStatements):
         self.request = REQUEST
         self.python = spec.python = spec.stream is None and (spec.unmodeled or (returns is None and spec.model is None))
         spec.flags = ModelFlags() if self.python else spec.flags
-        either = spec.unmodeled and mentions(returns, {"WebResponse"})
-        self.returns = None if untyped(returns) or either else returns
+        either = mentions(returns, {"WebResponse"}) and not named(returns, ("WebResponse",))
+        if either and returns is not None:
+            returns = None if spec.unmodeled else beside_response(returns)
+        self.returns = None if untyped(returns) else returns
         self.model = spec_model(spec)
         remodeled = self.model is not None and (
             self.returns is None or tree_text(self.model) != tree_text(self.returns)

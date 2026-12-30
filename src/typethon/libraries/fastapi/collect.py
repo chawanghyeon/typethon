@@ -713,7 +713,7 @@ class Scanner(Frontends):
         assert name is not None
         return name
 
-    def returned_response(self, p: Pending, disabled: bool) -> bool:
+    def returned_response(self, p: Pending, given: ast.expr | None) -> bool:
         returns = p.node.returns
         if returns is None:
             return False
@@ -721,9 +721,9 @@ class Scanner(Frontends):
         if names & {*UNSUPPORTED_RESPONSES}:
             raise error_at(returns, Code.UNSUPPORTED_SYNTAX, f"`{source_text(returns)}` is not supported yet")
         found = names & {*RESPONSE_CLASSES}
+        if given is not None and not (is_none(given) and self.unit.imports.web_name(returns) in found):
+            return False
         if found and self.unit.imports.web_name(returns) is None:
-            if disabled:
-                return False
             raise error_at(
                 returns,
                 Code.UNSUPPORTED_SYNTAX,
@@ -771,11 +771,7 @@ class Scanner(Frontends):
         chosen = options.get("response_class", settings.response_class)
         if chosen is not None and self.unit.imports.web_name(chosen) == "FileResponse":
             file_returns(node, chosen)
-        passthrough = self.returned_response(p, disabled)
-        if passthrough and given is not None and not disabled:
-            raise error_at(
-                given, Code.UNSUPPORTED_SYNTAX, "a route that returns a `Response` takes no `response_model`"
-            )
+        passthrough = self.returned_response(p, given)
         shown = given if given is not None else node.returns
         flags = self.model_flags(options)
         plain = passthrough or disabled
