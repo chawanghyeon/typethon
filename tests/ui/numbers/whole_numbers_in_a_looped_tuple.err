@@ -1,0 +1,64 @@
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> whole_numbers_in_a_looped_tuple.py:4:10
+  |
+4 | def rows(text):
+  |          ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[mismatched-types]: tuple items must share one type, got int and float
+  --> whole_numbers_in_a_looped_tuple.py:11:14
+   |
+11 | for x in (1, 2.5):
+   |              ^^^
+   = help: make it a float: `1.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[missing-annotation]: parameter `xs` needs a type annotation
+  --> whole_numbers_in_a_looped_tuple.py:15:11
+   |
+15 | def total(xs=(1, 2.5)):
+   |           ^^
+   = help: write the type its calls pass: `: tuple[int, float]` (safe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> whole_numbers_in_a_looped_tuple.py:22:1
+   |
+22 | def show(rest):
+   | ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `rest` needs a type annotation
+  --> whole_numbers_in_a_looped_tuple.py:22:10
+   |
+22 | def show(rest):
+   |          ^^^^
+   = help: write its type after the name, as `rest: TYPE`
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> whole_numbers_in_a_looped_tuple.py:26:1
+   |
+26 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[mismatched-types]: tuple items must share one type, got float and int
+  --> whole_numbers_in_a_looped_tuple.py:27:23
+   |
+27 |     for rest in (1.0, 40):
+   |                       ^^
+   = help: make it a float: `40.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[mismatched-types]: list elements must share one type, got tuple[int, float] and tuple[int, int]
+  --> whole_numbers_in_a_looped_tuple.py:29:28
+   |
+29 |     for a, b in ((1, 2.5), (2, 3)):
+   |                            ^^^^^^
+   = help: make it a float: `3.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+error[mismatched-types]: tuple items must share one type, got int and float
+  --> whole_numbers_in_a_looped_tuple.py:31:18
+   |
+31 |     for n in (1, 2.5):
+   |                  ^^^
+   = help: make it a float: `1.0` (unsafe fix)
+
+9 errors

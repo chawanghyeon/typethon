@@ -14,7 +14,7 @@ SHOWING = ("print", "str", "repr")
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
 LOGGED = ("debug", "info", "warning", "error", "critical", "exception")
 FIELD = re.compile(r"%(?:\((\w+)\))?([-#0 +]*(?:\*|\d+)?(?:\.(?:\*|\d+)?)?)([a-zA-Z%])")
-SHELVES = (ast.List, ast.Dict, ast.Set)
+SHELVES = (ast.List, ast.Dict, ast.Set, ast.Tuple)
 PARTS = (ast.BinOp, ast.UnaryOp, ast.Tuple, ast.List, ast.Dict)
 
 
@@ -79,8 +79,16 @@ def prints_variable(scope: ast.AST, name: str) -> bool:
     return any(isinstance(part, ast.Name) and part.id == name for part in printed_in(scope))
 
 
+def makes_float(e: ast.AST) -> bool:
+    if isinstance(e, ast.BinOp):
+        return isinstance(e.op, ast.Div) or makes_float(e.left) or makes_float(e.right)
+    return isinstance(e, ast.Constant) and isinstance(e.value, float)
+
+
 def worked_with(tree: ast.Module) -> set[ast.AST]:
-    sums = [n for n in walk(tree) if isinstance(n, ast.BinOp | ast.UnaryOp | ast.Compare | ast.AugAssign)]
+    plain = {e for e in printed_in(tree) if isinstance(e, ast.BinOp | ast.UnaryOp) and not makes_float(e)}
+    work = [n for n in walk(tree) if isinstance(n, ast.BinOp | ast.UnaryOp | ast.Compare | ast.AugAssign)]
+    sums = [n for n in work if n not in plain]
     formatted = [n for n in walk(tree) if isinstance(n, ast.FormattedValue) and n.format_spec is not None]
     return {part for n in [*sums, *formatted] for part in children(n)}
 
