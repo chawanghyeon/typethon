@@ -22,6 +22,7 @@ from typethon.middle.types import (
     TEXTS,
     ClassT,
     DictT,
+    DynT,
     EnumT,
     ListT,
     Mode,
@@ -771,10 +772,22 @@ def chained_compare(cx: FnCtxt, e: ast.Compare) -> Type:
         )
     refuse_chained(cx, [e.left, *e.comparators])
     sides = [(x, cx.enter.expr(cx, x, None, Mode.READ)) for x in [e.left, *e.comparators]]
+    if any(isinstance(t, ClassT | DynT) and t != JSONV for _, t in sides):
+        return pair_by_pair(cx, e)
     for op, left, right in zip(e.ops, sides, sides[1:], strict=False):
         held_sides(cx, op, left, right, e)
         ordering_type(cx, op, left[1], right[1], e)
     return BOOL
+
+
+def pair_by_pair(cx: FnCtxt, e: ast.Compare) -> Type:
+    left, tests = e.left, list[ast.expr]()
+    for op, right in zip(e.ops[:-1], e.comparators, strict=False):
+        first, again = reads_of(cx, right, 2)
+        tests.append(placed(ast.Compare(left, [op], [first]), e))
+        left = again
+    tests.append(placed(ast.Compare(left, e.ops[-1:], e.comparators[-1:]), e))
+    return tested_as(cx, e, placed(ast.BoolOp(ast.And(), tests), e))
 
 
 def order_method(cx: FnCtxt, op: ast.cmpop, t: Type) -> tuple[str | None, bool]:
@@ -809,12 +822,6 @@ def mixed_order(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compa
 
 def order_call(cx: FnCtxt, e: ast.Compare, op: ast.cmpop, t: Type, chosen: tuple[str, bool]) -> Type:
     name, swapped = chosen
-    if len(e.ops) != 1:
-        raise error_at(
-            e,
-            Code.UNSUPPORTED_OPERATOR,
-            f"a chained comparison of `{show(t)}` objects calls `{name}`, which would run twice",
-        )
     if name == "__eq__":
         one_equality(cx, t, e)
     first, second = (e.comparators[0], e.left) if swapped else (e.left, e.comparators[0])
