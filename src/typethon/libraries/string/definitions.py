@@ -15,6 +15,10 @@ whitespace: Final = " \t\n\r\x0b\x0c"
 printable: Final = digits + ascii_letters + punctuation + whitespace
 
 
+def capwords(s: str, sep: str | None = None) -> str:
+    return (sep or " ").join([word.capitalize() for word in s.split(sep)])
+
+
 def ident_end(text: str, start: int) -> int:
     if start >= len(text) or not (text[start] == "_" or (text[start].isascii() and text[start].isalpha())):
         return start
@@ -135,6 +139,7 @@ __all__ = [
     "ascii_letters",
     "ascii_lowercase",
     "ascii_uppercase",
+    "capwords",
     "digits",
     "hexdigits",
     "octdigits",
