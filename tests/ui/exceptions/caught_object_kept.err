@@ -1,0 +1,28 @@
+error[borrow-conflict]: cannot change `e` while `last` borrows it
+  --> caught_object_kept.py:33:9
+   |
+33 |         except Refused as e:
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = help: keep it as an `Exception`: annotate what holds it with `Exception` in place of `Refused`, and test `isinstance(..., Refused)` where its fields are read
+
+error[invalid-raise]: `from` takes an exception or `None`, got Shut | None
+  --> caught_object_kept.py:39:34
+   |
+39 |     raise Broken("no port") from first
+   |                                  ^^^^^
+   = help: keep it as an `Exception`: write `Exception` in place of `Shut` where it is annotated
+
+error[invalid-raise]: `from` takes an exception or `None`, got str
+  --> caught_object_kept.py:43:34
+   |
+43 |     raise Broken("no text") from text
+   |                                  ^^^^
+
+error[move-out-of-borrow]: cannot move out of `e`; it borrows the exception being handled
+  --> caught_object_kept.py:51:22
+   |
+51 |         found.append(e)
+   |                      ^
+   = help: keep it as an `Exception`: annotate what holds it with `Exception` in place of `Refused`, and test `isinstance(..., Refused)` where its fields are read
+
+4 errors

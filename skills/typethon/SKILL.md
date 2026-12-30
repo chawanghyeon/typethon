@@ -178,6 +178,7 @@ another way.
 | `f = lambda x: x + 1` | a `def`, which `check --fix` writes, or `f: Callable[[int], int] = lambda x: x + 1` |
 | `pairs = zip(a, b)`, `r = range(n)`, `ks = d.keys()` | `list(zip(a, b))`, `list(range(n))`, `list(d)` |
 | `if obj:` for an object; a `match` that leaves values out | a test of a field or `is not None`; the missing case or `case _:` |
+| `last: ParseError \| None`, then `last = e` in `except ParseError as e` | `last: Exception \| None`; `isinstance(last, ParseError)` reads its fields |
 | `except:` | `except BaseException:`, which `check --fix` writes; `except Exception:` catches no exit or Ctrl-C |
 | `print(obj)`, `a == b` on a plain class | `@dataclass`, or define `__repr__` and `__eq__` |
 

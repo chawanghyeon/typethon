@@ -26,6 +26,7 @@ from typethon.middle.function_names import KEY_LOCAL
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.shared_copies import apart_fix
 from typethon.middle.types import (
+    EXCEPTION,
     JSONV,
     BoxFnT,
     ClassT,
@@ -34,8 +35,11 @@ from typethon.middle.types import (
     FnT,
     IterT,
     Kind,
+    Type,
     copy_call,
     holds_loans,
+    required_type,
+    show,
 )
 from typethon.mir.body import (
     Assign,
@@ -230,11 +234,23 @@ def passed_copy(body: Body, loan: Loan) -> Fix | None:
     return copy_fix(copy_call(holder.ty, holder.text), made[0], "pass a copy")
 
 
+def kept_exception(func: ast.AST, caught: str, held: Type) -> Fix | None:
+    handled = any(isinstance(n, ast.ExceptHandler) and n.name == caught for n in walk(func))
+    if not handled or required_type(held) == EXCEPTION:
+        return None
+    named = show(required_type(held))
+    return help_only(
+        f"keep it as an `Exception`: annotate what holds it with `Exception` in place of `{named}`, "
+        f"and test `isinstance(..., {named})` where its fields are read"
+    )
+
+
 def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict, copied: Fix | None) -> Fix:
     span = conflict.span
     first = key_first(body, func, loan.holder, span, conflict.movable) or copied
     first = first or owner_first(body, func, loan, span) or taken_first(func, span)
     first = first or read_again(body, func, loan, conflict) or typed_holder(body, func, loan)
+    first = first or kept_exception(func, body.locals[loan.place.local].text, body.locals[loan.holder].ty)
     return first or advice(body, conflict.kind, loan)
 
 

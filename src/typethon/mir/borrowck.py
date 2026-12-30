@@ -89,6 +89,7 @@ from typethon.mir.conflicts import (
     effect_conflict,
     ended_with_call,
     holder_fix,
+    kept_exception,
     lent_by,
     passed_copy,
     read_back,
@@ -566,10 +567,12 @@ class BorrowChecker:
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
-        fix = self.owned_instead(place.local) or self.copy_hint(op)
+        caught = kept_exception(self.summaries.prog.funcs[self.body.name].node, decl.text, decl.ty)
+        fix = self.owned_instead(place.local) or caught or self.copy_hint(op)
         if decl.kind is Kind.BORROW:
             self.moved_out.add(place.local)
-            message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"
+            lender = "the exception being handled" if caught else lent_by(self.body, place.local)
+            message = f"cannot move out of `{name}`; it borrows {lender}"
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
         if decl.kind is Kind.READ:
             kept = (self.copy_hint(op) if self.packed(place.local) else None) or self.contract(place.local, Mode.OWN)
