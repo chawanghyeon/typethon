@@ -24,6 +24,7 @@ from typethon.libraries.json.crossing import (
     crossing,
     hook_names,
 )
+from typethon.libraries.pydantic.checks import effective
 from typethon.libraries.pydantic.crossing import Patterns, crossing_of
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
@@ -48,10 +49,10 @@ from typethon.libraries.pydantic.fields import (
     with_later,
 )
 from typethon.libraries.pydantic.held_defaults import check_held
+from typethon.libraries.pydantic.limits import ENDLESS, ZONED
 from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
-from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
-from typethon.libraries.pydantic.types import ENDLESS, ZONED
+from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN
 from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT, immutable
 from typethon.syntax.annotation_parts import parametrized, written_members

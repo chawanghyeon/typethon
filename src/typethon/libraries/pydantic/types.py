@@ -3,6 +3,10 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.pydantic.limits import (
+    ENDLESS,
+    ZONED,
+)
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, is_annotated, union_parts
 from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import placed, source_text
@@ -10,8 +14,6 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import Transformer, walk
 
-ZONED = "$zoned"
-ENDLESS = "allow_inf_nan"
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {
     "PositiveInt": ("int", {"gt": 0}),
     "NegativeInt": ("int", {"lt": 0}),

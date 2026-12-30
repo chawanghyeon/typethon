@@ -11,7 +11,8 @@ from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.crossing import SECRET
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.libraries.pydantic.types import ENDLESS, ZONED, nested
+from typethon.libraries.pydantic.limits import ENDLESS, ZONED
+from typethon.libraries.pydantic.types import nested
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (

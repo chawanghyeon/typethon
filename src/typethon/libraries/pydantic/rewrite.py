@@ -12,6 +12,7 @@ from typethon.libraries.json.crossing import flag_masks, flag_words
 from typethon.libraries.pydantic.aliases import refuse_elsewhere, refuse_unread, take_aliases
 from typethon.libraries.pydantic.annotated import annotated_hooks, changed_text_settings, keep_value
 from typethon.libraries.pydantic.calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
+from typethon.libraries.pydantic.checks import number_patterns
 from typethon.libraries.pydantic.classes import check_types, keyed_field, plain_classes
 from typethon.libraries.pydantic.computed import computed_decl
 from typethon.libraries.pydantic.details import attach_details, mark_detailed
@@ -85,7 +86,6 @@ from typethon.libraries.pydantic.source import (
     key_keywords,
     method_functions,
     needs_given,
-    number_patterns,
     order_keywords,
     parsed,
     setter_functions,

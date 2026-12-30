@@ -10,18 +10,23 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, span_of
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.pydantic.email_tables import EMAIL
-from typethon.libraries.pydantic.types import ENDLESS, HOOK_NAMES, ZONED, expand, joined, nullable_member
+from typethon.libraries.pydantic.limits import (
+    DIGIT_KEYS,
+    LIMITS,
+    ZONED,
+    limit_settings,
+    text_setting,
+)
+from typethon.libraries.pydantic.types import HOOK_NAMES, expand, joined, nullable_member
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, named_base
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import keyword_items
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import is_ellipsis, is_number, named, string_literal
+from typethon.syntax.expressions import is_ellipsis, named, string_literal
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
-DIGIT_KEYS = ("max_digits", "decimal_places")
-LIMITS = (ZONED, ENDLESS, "gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
 LATER_KEYS = (
     ("gt", "ge", "lt", "le"),
     ("multiple_of",),
@@ -353,17 +358,6 @@ def string_settings(call: ast.Call) -> dict[str, ast.expr]:
     return values
 
 
-def text_setting(values: dict[str, ast.expr], key: str) -> str | None:
-    value = values.get(key)
-    if value is None:
-        return None
-    text = string_literal(value)
-    if text is None:
-        message = f"`{key}` is a string literal or a module constant, known when the program is compiled"
-        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
-    return text
-
-
 def flag_setting(values: dict[str, ast.expr], key: str) -> bool:
     value = values.get(key)
     if value is None:
@@ -373,23 +367,6 @@ def flag_setting(values: dict[str, ast.expr], key: str) -> bool:
             value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is `True`, `False` or a message, known at compile time"
         )
     return bool(value.value)
-
-
-def limit_settings(values: dict[str, ast.expr]) -> dict[str, int | float]:
-    limits: dict[str, int | float] = {}
-    for key in LIMITS:
-        value = values.get(key)
-        if value is None:
-            continue
-        number = value.value if isinstance(value, ast.Constant) else None
-        if key == ENDLESS and isinstance(number, bool | int):
-            limits |= {} if number else {key: 0}
-            continue
-        if not is_number(number):
-            message = f"`{key}` is a number literal or a module constant, known at compile time"
-            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
-        limits[key] = number
-    return limits
 
 
 def example_settings(values: dict[str, ast.expr]) -> list[object]:
