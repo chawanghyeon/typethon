@@ -28,7 +28,9 @@ def secret_form() -> Form:
         "r.f_$secret_value = s; *out = r; return true;"
     )
     write = 'tt_json_put_str(out, "**********", v->f_$secret_value.len > 0 ? 10 : 0);'
-    return Form(read, write, "v->f_$secret_value.chars")
+    made = "function-after[SecretStr(), str]"
+    either = f"json-or-python[json={made},python=union[is-instance[SecretStr],{made}]]"
+    return Form(read, write, "v->f_$secret_value.chars", f"lax-or-strict[lax={either},strict={either}]")
 
 
 def mailbox_form() -> Form:
@@ -36,18 +38,20 @@ def mailbox_form() -> Form:
         f"tt_str n, m; if (!tt_email_read_pair(node, &n, &m, e, loc)) return false; {ctype(NAME_EMAIL)} r = {{0}}; "
         "r.f_name = n; r.f_email = m; *out = r; return true;"
     )
-    return Form(read, "tt_email_write_pair(out, &v->f_name, &v->f_email);")
+    label = "function-after[_validate(), json-or-python[json=str,python=union[is-instance[NameEmail],str]]]"
+    return Form(read, "tt_email_write_pair(out, &v->f_name, &v->f_email);", label=label)
 
 
 def url_form(name: str) -> Form:
     spec, n = c_string(rule_of(name).spec())
     read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_$href, e, loc);"
-    return Form(read, "tt_json_put_str(out, v->f_$href.ptr, v->f_$href.len);")
+    write = "tt_json_put_str(out, v->f_$href.ptr, v->f_$href.len);"
+    return Form(read, write, label="function-wrap[wrap_val()]")
 
 
 def forms(urls: list[str]) -> dict[str, Form]:
     return {
-        EMAIL.label: Form("return tt_email_read(node, out, e, loc);"),
+        EMAIL.label: Form("return tt_email_read(node, out, e, loc);", label="function-after[_validate(), str]"),
         NAME_EMAIL.name: mailbox_form(),
         SECRET.name: secret_form(),
         **{name: url_form(name) for name in urls},

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import replace
 
 from typethon.codegen.c_names import c_function, ctype, mangle
@@ -14,6 +15,7 @@ from typethon.libraries.json.crossing import (
     INFO_KNOWN,
     Constraints,
     Crossing,
+    Form,
     JsonUse,
     Model,
     ModelField,
@@ -209,9 +211,9 @@ def json_prelude(detailed: bool) -> list[Part]:
     return [*defined, Header(ANY), Header(JSON), Header(WRITE), Header(REGEX), Header(VALIDATE)]
 
 
-def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
+def titled(t: Type, prog: Program, models: dict[str, Model], forms: Mapping[str, Form]) -> str:
     if not isinstance(t, ClassT):
-        return Labels(prog.enums, models).of(t)
+        return Labels(prog.enums, models, forms).of(t)
     model = models.get(t.name)
     return (model.title if model is not None else None) or prog.shown_as.get(t.name, t.name)
 
@@ -240,7 +242,9 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
         forms=held.forms,
         lent=use.lent,
     )
-    glue = [dumps(t, held.picks) for t in use.dumped] + [loads(t, titled(t, prog, models)) for t in use.loaded]
+    glue = [dumps(t, held.picks) for t in use.dumped] + [
+        loads(t, titled(t, prog, models, held.forms)) for t in use.loaded
+    ]
     details = [Header(DETAILS)] if held.detailed else []
     helpers = [Header(MODELS), Header(TREE), *details, *held.parts(), rejected(prog, held.detailed), *defs]
     return [*json_prelude(held.detailed), *helpers, *json_functions([*use.written, *use.read], models, options), *glue]

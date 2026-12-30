@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.values import drop
-from typethon.libraries.json.crossing import Constraints, LimitedT, Model, ModelField
+from typethon.libraries.json.crossing import Constraints, Form, LimitedT, Model, ModelField, form_of
 from typethon.middle.program import Enumeration
 from typethon.middle.types import (
     ClassT,
@@ -181,8 +181,12 @@ def enum_label(enum: Enumeration) -> str:
 class Labels:
     enums: Mapping[str, Enumeration]
     models: Mapping[str, Model]
+    forms: Mapping[str, Form]
 
     def of(self, t: Type) -> str:
+        form = form_of(self.forms, t)
+        if form is not None and form.label:
+            return form.label
         if isinstance(t, VarTupleT):
             return f"tuple[{self.of(t.elem)}, ...]"
         if isinstance(t, ListT | SetT):
@@ -197,13 +201,22 @@ class Labels:
     def leaf(self, t: Type) -> str:
         if isinstance(t, LimitedT):
             return f"constrained-{t.name}" if replace(t.limits, allow_inf_nan=None).limited else t.name
-        if isinstance(t, UnionT) and t.told_by:
-            return f"tagged-union[{','.join(name for m in t.declared() for name in self.tagged(m, t.told_by))}]"
+        if isinstance(t, UnionT):
+            names = [name for m in t.declared() for name in (self.tagged(m, t.told_by) if t.told_by else [self.of(m)])]
+            return f"{'tagged-union' if t.told_by else 'union'}[{','.join(names)}]"
+        if isinstance(t, ClassT) and t.name in self.models:
+            return self.validated(self.models[t.name], show(t))
         if isinstance(t, LitT):
             return f"literal[{','.join(map(repr, t.values))}]"
         if isinstance(t, EnumT):
             return enum_label(self.enums[t.name])
         return t.name.lower() if isinstance(t, OpaqueT) else show(t)
+
+    def validated(self, model: Model, shown: str) -> str:
+        for name in model.model_validators:
+            own = name.rpartition(".")[2]
+            shown = shown if own.startswith("$") else f"function-after[{own}(), {shown}]"
+        return shown
 
     def tagged(self, t: Type, key: str) -> list[str]:
         model = self.models.get(t.name) if isinstance(t, ClassT) else None

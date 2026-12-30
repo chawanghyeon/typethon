@@ -20,6 +20,7 @@ from typethon.libraries.json.crossing import (
     Serialization,
     flag_of,
     flag_words,
+    form_of,
 )
 from typethon.libraries.json.names import (
     BOUND,
@@ -328,9 +329,7 @@ class Codec:
         return define(read_head(t), self.lent_read(t) + body)
 
     def form_of(self, t: Type) -> Form | None:
-        if isinstance(t, FormatT):
-            return self.forms.get(t.label)
-        return self.forms.get(t.name) if isinstance(t, ClassT) else None
+        return form_of(self.forms, t)
 
     def defs_raw(self, t: Type) -> list[str]:
         read = f"(void)e; (void)loc; *out = ({ctype(t)}){{.f_$tree = tt_json_tree(node)}}; return true;"
@@ -487,7 +486,7 @@ class Codec:
         choice = held_as(t, member, "v")
         return (
             "{ tt_errors t = tt_errors_like(e); "
-            f"tt_loc at = {{loc, {c_string(Labels(self.enums, self.models).of(member))[0]}, 0}}; "
+            f"tt_loc at = {{loc, {c_string(Labels(self.enums, self.models, self.forms).of(member))[0]}, 0}}; "
             f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
             f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
             f"tt_errors_drop(&t); tt_errors_drop(&fail); return true; }} "

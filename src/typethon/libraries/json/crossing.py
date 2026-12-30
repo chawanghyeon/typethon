@@ -227,6 +227,13 @@ class Form:
     read: str
     write: str = ""
     length: str = ""
+    label: str = ""
+
+
+def form_of(forms: Mapping[str, Form], t: Type) -> Form | None:
+    if isinstance(t, FormatT):
+        return forms.get(t.label)
+    return forms.get(t.name) if isinstance(t, ClassT) else None
 
 
 @dataclass
