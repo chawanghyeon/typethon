@@ -1,0 +1,7 @@
+[3, 1, 2] [3, 1, 2, 4] [1, 2]
+{'ann': 31} {'ann': 31, 'bob': 27}
+{1, 2} {2}
+[(1, 'a')]
+Point(x=1, y=2, label=None) Point(x=10, y=2, label='moved') False
+0 5 clicks (1, 2) 1 6
+[Shape(name='none'), Square(name='one', side=2.0)] Square(name='two', side=2.0) 4.0

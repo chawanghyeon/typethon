@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::data::word;
-use crate::sources::{Around, wrapped};
+use crate::sources::{Around, Source, wrapped};
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,9 +14,10 @@ enum Fold {
     Best,
     Sorted,
     Made(Many),
+    Fixed,
 }
 
-const NAMED: [(&str, Fold); 9] = [
+const NAMED: [(&str, Fold); 10] = [
     ("any", Fold::Any(true)),
     ("all", Fold::Any(false)),
     ("sum", Fold::Sum),
@@ -24,6 +25,7 @@ const NAMED: [(&str, Fold); 9] = [
     ("max", Fold::Best),
     ("sorted", Fold::Sorted),
     ("list", Fold::Made(Many::List)),
+    ("tuple", Fold::Fixed),
     ("set", Fold::Made(Many::Set)),
     ("dict", Fold::Made(Many::Dict)),
 ];
@@ -43,6 +45,9 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let has_words = !call.keywords.is_empty();
+        if *fold == Fold::Fixed {
+            return self.fixed(items, wanted, span).map(Some);
+        }
         match (fold, call.args.len()) {
             (Fold::Any(stops), 1) => self.any(items, *stops, span).map(Some),
             (Fold::Sum, 1 | 2) => self.sum(items, call, span).map(Some),
@@ -51,6 +56,20 @@ impl FnCx<'_, '_> {
             (Fold::Made(how), 1) if !has_words => self.collected(*how, items, wanted, span).map(Some),
             _ => Ok(None),
         }
+    }
+
+    fn fixed(&mut self, items: ast::ExprId, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        if matches!(self.exprs[items].kind, Ast::Name(_) | Ast::Tuple(_)) {
+            let made = self.expr(items)?;
+            if matches!(self.of(made), Type::Tuple(_)) || self.world.many_of(&self.of(made)).is_some() {
+                return Ok(made);
+            }
+        }
+        let of = wanted.and_then(|wanted| self.world.many_of(wanted));
+        let decl = self.world.library_class("list").ok_or(Failed)?;
+        let list = of.map(|of| self.world.class_type(decl, vec![of]));
+        let list = self.collected(Many::List, items, list.as_ref(), span)?;
+        self.many_from(list, span)
     }
 
     pub(crate) fn blocked(&mut self, body: Vec<StmtKind>, value: ExprId, span: Span) -> ExprId {
@@ -170,14 +189,29 @@ impl FnCx<'_, '_> {
         let mut source = self.object_source(list, span)?;
         let gives = source.taken();
         let item = self.joined_up(gives, span);
-        let made = self.applied(key, item, span)?;
+        let made = self.applied(key, item, &mut source, span)?;
         let step = crate::displays::Step::over(source, made);
         let keys = self.filled(Many::List, vec![step], Vec::new(), span)?;
         let (local, read) = self.kept(keys);
         Ok((vec![StmtKind::Set(local, keys)], read))
     }
 
-    pub(crate) fn applied(&mut self, func: ast::ExprId, value: ExprId, span: Span) -> Checked<ExprId> {
+    fn early(&mut self, made: ExprId, source: &mut Source) -> ExprId {
+        if self.spot(made).is_some() {
+            return made;
+        }
+        let (local, read) = self.lent(made);
+        source.before.push(self.starts(local, made));
+        read
+    }
+
+    pub(crate) fn applied(
+        &mut self,
+        func: ast::ExprId,
+        value: ExprId,
+        source: &mut Source,
+        span: Span,
+    ) -> Checked<ExprId> {
         let exprs = self.exprs;
         if let Ast::Lambda(made) = &exprs[func].kind
             && let Some(body) = made.answer()
@@ -205,10 +239,12 @@ impl FnCx<'_, '_> {
             return self.send(method, value, Vec::new(), span);
         }
         if let Some(aim) = self.aimed_at(func, None)? {
-            let args = aim.front.iter().map(|(one, _)| *one).chain([value]).collect();
+            let mut args: Vec<ExprId> = aim.front.iter().map(|(one, _)| self.early(*one, source)).collect();
+            args.push(value);
             return self.aimed(&aim.target, args, span);
         }
         let held = self.expr(func)?;
+        let held = self.early(held, source);
         if let Some(class) = self.of(held).class()
             && let Some(calls) = self.world.method(class, crate::functions::CALLS)
         {
@@ -235,6 +271,16 @@ impl FnCx<'_, '_> {
                 self.listed(Many::List, &rows, None, span)?
             }
         };
+        self.best_in(list, name, (key, other), span)
+    }
+
+    pub(crate) fn best_in(
+        &mut self,
+        list: ExprId,
+        name: &str,
+        (key, other): (Option<ast::ExprId>, Option<ast::ExprId>),
+        span: Span,
+    ) -> Checked<ExprId> {
         let (local, read) = self.lent(list);
         let mut body = vec![self.starts(local, list)];
         let keys = match key {

@@ -1,0 +1,13 @@
+2
+tuple index out of range
+0
+tuple index out of range
+a
+a
+tuple index out of range
+b
+tuple index out of range
+list index out of range
+2
+tuple.index(x): x not in tuple
+tuple.index(x): x not in tuple

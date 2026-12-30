@@ -1,0 +1,41 @@
+enter early 1
+exit early 0
+3
+enter early 1
+fell through early
+exit early 0
+0
+enter loop 1
+body 0 loop
+exit loop 0
+enter loop 1
+exit loop 0
+enter loop 1
+body 2 loop
+exit loop 0
+enter loop 1
+exit loop 0
+loop done
+enter failing 1
+unwind failing 0
+caught boom
+-1
+enter failing 1
+ok failing
+exit failing 0
+4
+enter outer 1
+enter inner 1
+outer inner
+exit inner 0
+exit outer 0
+enter one 1
+enter two 1
+exit two 0
+exit one 0
+onetwo
+enter one 1
+enter two 1
+exit two 0
+exit one 0
+none

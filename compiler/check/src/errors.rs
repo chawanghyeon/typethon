@@ -3,11 +3,19 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Handler, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::world::World;
 use crate::{Checked, Failed};
 
 type ErrorTexts = (Vec<StmtKind>, Option<ExprId>, Option<ExprId>);
 
 const BASE: &str = "BaseException";
+
+impl World<'_> {
+    pub(crate) fn error_type(&mut self) -> Checked<Type> {
+        let decl = self.library_class(BASE).ok_or(Failed)?;
+        Ok(self.class_type(decl, Vec::new()))
+    }
+}
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn error_class(&mut self) -> Checked<ClassId> {

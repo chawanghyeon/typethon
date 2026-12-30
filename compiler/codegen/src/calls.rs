@@ -100,8 +100,11 @@ impl FuncOut<'_, '_> {
                 let made = self.line(&whole);
                 self.answered(&signature.result, answer.as_deref(), &made);
             }
-            Native::Raw if &*signature.name == "raw_step" => {
+            Native::Raw if matches!(&*signature.name, "raw_step" | "raw_throw") => {
                 let frame = args.first().map(|frame| self.bits(frame)).unwrap_or_default();
+                if &*signature.name == "raw_throw" {
+                    self.closes_frame(&frame);
+                }
                 let (more, raised) = self.step_frame(&frame, *unwind);
                 self.answered(&signature.result, answer.as_deref(), &more);
                 return self.guard(&raised, block, (next.0, unwind.0));

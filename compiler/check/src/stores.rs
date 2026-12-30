@@ -36,6 +36,15 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
+    pub(crate) fn set_made(
+        &mut self,
+        target: ast::ExprId,
+        made: ExprId,
+        written: ast::ExprId,
+    ) -> Checked<Vec<StmtKind>> {
+        self.set(target, &Given { made, written })
+    }
+
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_by(*target));
         self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));

@@ -1,0 +1,16 @@
+123 True True False True True False
+12a False False False True False False
+ False False False False False False
+abc False False True True False False
+ÄÖ False False True True False False
+٣٤ True True False True True False
+² True False False True True False
+a1 False False False True False False
+ 	 False False False False False True
+x y False False False False False False
+Ⅻ False False False True True False
+True True True False
+5 -1 0 6
+3 23 2 4
+the cog sog on the mog -a-b-  hee
+42 -17 3 1000 34 7 -9223372036854775808

@@ -194,3 +194,11 @@ def fail_unpack(count: int, wanted: int, is_open: bool) -> None:
         raise ValueError(f"not enough values to unpack (expected {least}{wanted}, got {count})")
     if count > wanted and not is_open:
         raise ValueError(f"too many values to unpack (expected {wanted})")
+
+
+def fail_no_member(shown: str, name: str) -> NoReturn:
+    raise ValueError(f"{shown} is not a valid {name}")
+
+
+def fail_no_name(shown: str, name: str) -> NoReturn:
+    raise KeyError(shown[1:-1])

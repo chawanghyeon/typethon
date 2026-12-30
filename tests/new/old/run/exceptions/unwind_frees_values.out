@@ -1,0 +1,19 @@
+[1]
+[1, 1, 1]
+handling x
+caught 'y'
+row [0, 1] 0
+outer 0
+row [1, 2] 1
+outer 1
+row [2, 3] 2
+outer 2
+4
+[0, 0]
+value 0
+caught close
+caught close
+retry 2 close
+retry 1 close
+[0, 0, 0]
+['0', 'first'] ['second']

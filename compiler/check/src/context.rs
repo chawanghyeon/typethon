@@ -5,11 +5,11 @@ use types::syntax::{self as ast, ExprKind as AstKind, Name, PatternKind, StmtKin
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
 use crate::evidence::literal_result;
-use crate::flow::each_stmt;
+use crate::flow::{each_expr, each_stmt};
 use crate::funcs::Scope;
 use crate::generators::Yields;
 use crate::narrow::{Known, Narrowed};
-use crate::nested::{Nested, changed_outside, nested_in};
+use crate::nested::{Nested, changed_outside, nested_in, told_inside};
 use crate::signatures::result_fix;
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -30,6 +30,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) loops: usize,
     pub(crate) caught: Vec<LocalId>,
     pub(crate) narrowed: Narrowed,
+    pub(crate) inside: (BTreeSet<Name>, BTreeSet<Name>),
     pub(crate) narrow_after: Known,
     pub(crate) reached: bool,
     pub(crate) wanted: Option<Type>,
@@ -73,6 +74,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             loops: 0,
             caught: Vec::new(),
             narrowed: Narrowed::new(),
+            inside: (BTreeSet::new(), BTreeSet::new()),
             narrow_after: Known::new(),
             reached: true,
             wanted: None,
@@ -100,6 +102,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let mut cx = FnCx::new(world, id);
             cx.hints = std::mem::take(&mut hints);
             cx.yields = cx.generator();
+            cx.inside = told_inside(cx.exprs, cx.body);
             cx.params();
             let body = cx.whole();
             let is_again = cx.world.again.remove(&id);
@@ -332,6 +335,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
 pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
     let mut found = BTreeSet::new();
+    each_expr(exprs, body, &mut |id| {
+        if let AstKind::Named(target, _) = &exprs[id].kind {
+            names_in(exprs, *target, &mut found);
+        }
+    });
     each_stmt(body, &mut |stmt| {
         let targets = match &stmt.kind {
             Ast::Assign(targets, _) => targets.clone(),

@@ -10,21 +10,31 @@ use crate::glue::Glue;
 fn started(out: &Out) -> String {
     out.unit.program.starts.map_or(String::new(), |starts| {
         format!(
-            "  %failed = call i1 {}()\n  br i1 %failed, label %ends, label %runs\nruns:\n",
-            out.symbol(starts)
+            "  %failed = call i1 {}()\n  br i1 %failed, label %{}, label %runs\nruns:\n",
+            out.symbol(starts),
+            if out.unit.program.ends.reads { "over" } else { "ends" }
         )
     })
 }
 
 fn ended(out: &mut Out) -> String {
     let mut code = String::new();
-    for (at, value) in out.unit.program.values.iter().enumerate().rev() {
+    for (at, is_emptied) in &out.unit.program.ends.order {
+        let value = &out.unit.program.values[*at];
         if (out.unit.program.starts.is_some() || value.start.is_some())
             && (value.changes || value.start.is_none())
             && out.kinds.classes.needs_drop(&value.kind)
         {
             let glue = out.glue(Glue::Drop, &value.kind);
-            let ends = format!("  call void {glue}(ptr @value{at})\n");
+            let held = out.kinds.held(&value.kind);
+            let ends = if *is_emptied && value.kind.members().contains(&Type::None) {
+                format!(
+                    "  %last{at} = alloca {held}\n  %held{at} = load {held}, ptr @value{at}\n  store {held} %held{at}, ptr %last{at}\n  store i64 {}, ptr @value{at}\n  call void {glue}(ptr %last{at})\n",
+                    out.kinds.number(&Type::None)
+                )
+            } else {
+                format!("  call void {glue}(ptr @value{at})\n")
+            };
             if value.start.is_some() {
                 code.push_str(&ends);
                 continue;
@@ -43,13 +53,12 @@ pub(crate) fn main(out: &mut Out, name: &str) -> String {
     out.declare("tt_finish", "i32 @tt_finish(ptr, i1 zeroext)");
     let starts = started(out);
     let entry = out.unit.program.entry.map(|entry| format!("  %ran = call i1 {}()\n", out.symbol(entry)));
-    let (entry, ran) = entry.map_or((String::new(), "false"), |entry| (entry, "%ran"));
+    let runs = entry.map_or(String::new(), |entry| format!("{entry}  store i1 %ran, ptr %raised\n"));
+    let raised = if starts.is_empty() && runs.is_empty() { "false" } else { "true" };
+    let fine = if runs.is_empty() { "  store i1 false, ptr %raised\n" } else { "" };
     let ends = ended(out);
-    let (from, first) = if starts.is_empty() { ("%0", "") } else { ("%runs", "[ true, %0 ], ") };
-    let from = if starts.is_empty() { from.replace("%0", "%first") } else { from.to_owned() };
-    let first = first.replace("%0", "%first");
     format!(
-        "define i32 @{name}(i32 %n, ptr %args) {{\nfirst:\n  call void @tt_start(ptr @tt_state)\n{starts}{entry}  br label %ends\nends:\n  %raised = phi i1 {first}[ {ran}, {from} ]\n{ends}  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %raised)\n  ret i32 %code\n}}\n"
+        "define i32 @{name}(i32 %n, ptr %args) {{\n  %raised = alloca i1\n  store i1 {raised}, ptr %raised\n  call void @tt_start(ptr @tt_state)\n{starts}{fine}{runs}  br label %ends\nends:\n{ends}  br label %over\nover:\n  %left = load i1, ptr %raised\n  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %left)\n  ret i32 %code\n}}\n"
     )
 }
 

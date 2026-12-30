@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use resolve::{Folded, fold};
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
-use types::syntax::{self as ast, ExprKind, Literal, Name};
+use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{FuncId, Mode, ParamType, Type};
 
 use crate::funcs::Scope;
+use crate::withs::EXIT;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
 
@@ -73,29 +76,48 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let is_method = func.home.is_some() && !func.has(exprs, "staticmethod");
     let makes = func.makes();
     let own = scope.own.clone().filter(|_| is_method);
-    let is_class = func.has(exprs, "classmethod");
+    let takes_own = !makes && !func.has(exprs, "classmethod");
     let result = decl.result.map(|id| kinds::result(world, &scope, id));
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
         if let (0, Some(own)) = (index, &own) {
-            if !makes && !is_class {
-                params.push(receiver(world, &scope, param, own));
-            }
+            params.extend(takes_own.then(|| receiver(world, &scope, param, own)));
             continue;
         }
-        let is_new = once(world, &decl.params[..index], param);
-        params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
+        let is_error = is_method && &*decl.name == EXIT && index < 4;
+        params.extend(match (is_error, once(world, &decl.params[..index], param)) {
+            (true, _) => passed_error(world, param).map(Ok),
+            (false, is_new) => Some(is_new.and_then(|()| parameter(world, &scope, (id, index), param))),
+        });
     }
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
     func.lends = matches!(result, Some(Ok((true, _))));
-    func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
-    if makes {
-        func.result = own;
+    let written = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
+    func.result = if makes { own } else { written };
+    let is_lender = world.func(id).has(exprs, "contextmanager");
+    finish(world, id, is_lender);
+}
+
+fn finish(world: &mut World, id: FuncId, is_lender: bool) {
+    if is_lender
+        && let Some((gives, result)) = world.func(id).result.clone().and_then(|of| world.iterated(&of))
+    {
+        world.func_mut(id).result = world.iterator(Type::Raw(Arc::new(gives)), result).ok();
     }
     if world.gives_itself(id) {
         world.func_mut(id).result = Some(Type::None);
     }
+}
+
+fn passed_error(world: &mut World, param: &ast::Param) -> Option<ParamType> {
+    if param.passing == Passing::Rest {
+        return None;
+    }
+    let base = world.error_type().ok()?;
+    let kind = Type::union([base, Type::None]);
+    let default = param.default.map(|_| Literal::None);
+    Some(ParamType { name: param.name.clone(), kind, mode: Mode::Read, passing: param.passing, default })
 }
 
 fn once(world: &mut World, earlier: &[ast::Param], param: &ast::Param) -> Checked<()> {

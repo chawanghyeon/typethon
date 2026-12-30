@@ -178,8 +178,28 @@ impl<'a> Builder<'a> {
                 self.steady(made, id)
             }
             Mode::Read if is_register => self.peeked(id),
-            Mode::Read | Mode::Change => Operand::Refer(self.place_or_temp(id), mode),
+            Mode::Read => {
+                let place = self.lent_place(id).unwrap_or_else(|| self.place_or_temp(id));
+                Operand::Refer(place, mode)
+            }
+            Mode::Change => Operand::Refer(self.place_or_temp(id), mode),
         }
+    }
+
+    fn lent_place(&mut self, id: ExprId) -> Option<Place> {
+        let expr = &self.tree[id];
+        let ExprKind::Into(inner) = expr.kind else {
+            return self.place(id);
+        };
+        let of = &self.tree[inner].of;
+        if self.classes().is_shared(of) {
+            return None;
+        }
+        let place = self.lent_place(inner)?;
+        let value = self.turned(of, &expr.of, Operand::Refer(place, Mode::Read));
+        let into = self.made(expr.of.clone(), Hold::Lent, expr.span);
+        self.set(into, value, expr.span);
+        Some(Place::local(into))
     }
 
     fn steady(&mut self, made: Operand, id: ExprId) -> Operand {

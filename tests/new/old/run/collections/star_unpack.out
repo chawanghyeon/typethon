@@ -1,0 +1,12 @@
+('a', ['b', 'c']) ('only', [])
+(1, [2, 3], 4) (1, [], 2) (['x', 'y'], 'z') ([], 'solo')
+a ['b', 'c']
+[1, 2, 3] 4
+1 2 [3, 4, 5] 6
+10 [] 20
+a ['b', 'c']
+5 [6, 7]
+[4, 5]
+ValueError: not enough values to unpack (expected at least 1, got 0) a1
+ValueError: not enough values to unpack (expected at least 2, got 1)
+ValueError: not enough values to unpack (expected at least 2, got 0)

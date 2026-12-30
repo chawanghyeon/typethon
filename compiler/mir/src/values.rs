@@ -156,9 +156,13 @@ impl<'a> Builder<'a> {
     fn into(&mut self, id: ExprId, wanted: &Type) -> Value {
         let of = self.tree[id].of.clone();
         let made = self.operand(id);
-        match (&of, wanted) {
-            (Type::Union(_), _) => Value::Widen(of, made),
-            (_, Type::Union(_)) => Value::Wrap(of, made),
+        self.turned(&of, wanted, made)
+    }
+
+    pub(crate) fn turned(&self, of: &Type, wanted: &Type, made: Operand) -> Value {
+        match (of, wanted) {
+            (Type::Union(_), _) => Value::Widen(of.clone(), made),
+            (_, Type::Union(_)) => Value::Wrap(of.clone(), made),
             (Type::Bare(class, _), _) => Value::Box(*class, made),
             (Type::Class(class, _), _) if !self.classes()[*class].is_open => Value::Box(*class, made),
             _ => Value::Use(made),

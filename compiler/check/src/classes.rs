@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
@@ -6,6 +7,7 @@ use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{Class, ClassId, Field, FuncId, Type};
 
 use crate::data::{Data, Rule};
+use crate::enums::Members;
 use crate::funcs::{Derive, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
 use crate::functions::CALLS;
 use crate::world::World;
@@ -37,6 +39,19 @@ pub(crate) struct ClassInfo {
     pub(crate) data: Option<Data>,
     pub(crate) rules: Vec<Rule>,
     pub(crate) calls: Option<FuncId>,
+    pub(crate) members: Option<Arc<Members>>,
+}
+
+fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, bool)) -> Name {
+    let written: Vec<String> = args.iter().map(ToString::to_string).collect();
+    match args {
+        [] => name.clone(),
+        [of] if is_counted => format!("{name}[{of}, ...]").into(),
+        [Type::Func(func)] => func.to_string().into(),
+        [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
+        [gives, result] if is_iterator => format!("Generator[{gives}, None, {result}]").into(),
+        _ => format!("{name}[{}]", written.join(", ")).into(),
+    }
 }
 
 impl<'a> World<'a> {
@@ -147,24 +162,32 @@ impl<'a> World<'a> {
         let mut name = class.decl.name.clone();
         let is_iterator = class.unit > 0 && &*name == "Generator";
         let is_function = class.unit > 0 && &*name == "Callable";
-        let written: Vec<String> = args.iter().map(ToString::to_string).collect();
-        let shown = match args.as_slice() {
-            [] => name.clone(),
-            [Type::Func(func)] => func.to_string().into(),
-            [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
-            [gives, result] if is_iterator => format!("Generator[{gives}, None, {result}]").into(),
-            _ => format!("{name}[{}]", written.join(", ")).into(),
-        };
+        let is_counted =
+            class.unit > 0 && has(&self.units[class.unit].module.exprs, &class.decl.decorators, "counted");
+        let shown = shown_class(&name, &args, (is_counted, is_iterator));
         if matches!(args.as_slice(), [Type::Func(_)]) {
             name = shown.clone();
         }
         let is_open = class.is_open;
         let id = ClassId(small(self.infos.len()));
         self.classes.0.push(Class { name, is_open, is_iterator, is_function, ..Class::default() });
-        self.infos.push(ClassInfo { decl, args, shown, data: None, rules: Vec::new(), calls: None });
+        self.infos.push(ClassInfo {
+            decl,
+            args,
+            shown,
+            data: None,
+            rules: Vec::new(),
+            calls: None,
+            members: None,
+        });
         self.shape(id);
+        self.note_members(id, decl);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
-        self.classes.0[large(id.0)].copies = self.method(id, "__copy__");
+        let is_shared =
+            is_counted && self.infos[large(id.0)].args.iter().all(|of| self.classes.is_shared(of));
+        self.classes.0[large(id.0)].is_shared |= is_shared;
+        self.classes.0[large(id.0)].copies =
+            self.method(id, if is_shared { "__share__" } else { "__copy__" });
         id
     }
 
@@ -352,7 +375,23 @@ impl<'a> World<'a> {
 
     pub(crate) fn find_method(&self, id: ClassId, name: &str) -> Option<(usize, usize)> {
         let lineage = self.lineage(self.infos[large(id.0)].decl);
-        lineage.into_iter().find_map(|home| self.class_decls[home].method(name).map(|(at, ..)| (home, at)))
+        for home in lineage {
+            let class = &self.class_decls[home];
+            if let Some((at, ..)) = class.method(name) {
+                return Some((home, at));
+            }
+            let data = Data::of(&self.units[class.unit].module.exprs, class.decl);
+            let is_written = data.is_some_and(|data| match name {
+                "__eq__" => data.equals,
+                "__repr__" => data.shows,
+                "__lt__" | "__le__" | "__gt__" | "__ge__" => data.orders,
+                _ => false,
+            });
+            if is_written {
+                return None;
+            }
+        }
+        None
     }
 
     pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {

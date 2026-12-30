@@ -1,0 +1,31 @@
+open a
+use a
+open b
+del a
+use b
+left the loop
+del b
+open c
+first True
+second False
+stopped
+del c
+open d
+one d
+left the pairs
+del d
+open e
+one e
+left the strict pairs
+del e
+open f
+0 f
+left the count
+del f
+caught no name
+open g
+boxed g
+del g
+caught pop from empty list
+caught 'x'
+end

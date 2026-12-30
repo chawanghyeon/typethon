@@ -1,0 +1,3 @@
+Sub(name='a', kids=[Node(name='z', kids=[], keys={'x': [2], 'y': [2]}), Node(name='b', kids=[], keys={'x': [2], 'y': [2]})], keys={'x': [2, 3], 'y': [2]}, seen={1, 9}, parts=(0, 1, 2), order=[3, 2, 1])
+Sub(name='b', kids=[Node(name='a', kids=[], keys={'x': [2], 'y': [2]}), Node(name='b', kids=[], keys={'x': [2], 'y': [2]})], keys={}, seen={1, 9}, parts=(0, 1, 2), order=[3, 2, 1]) False
+integer division or modulo by zero

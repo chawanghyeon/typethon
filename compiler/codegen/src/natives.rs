@@ -98,6 +98,7 @@ impl FuncOut<'_, '_> {
                 let made = self.line(&call);
                 self.answered(&raw, answer, &made);
             }
+            ("raw_slot", _) => self.answered(&raw, answer, "@thrown"),
             ("raw_none", _) => self.answered(&raw, answer, "null"),
             ("raw_free", [items]) => self.add(&format!("call void @tt_free(ptr @tt_state, ptr {items})")),
             ("raw_move", [items, to, from, count]) => self.shifted(of, (items, to), (items, from), count),

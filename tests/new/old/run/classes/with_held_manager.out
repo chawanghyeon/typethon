@@ -1,0 +1,14 @@
+open http://a
+close http://a
+http://a/x
+open http://b
+ping
+close http://b
+open http://c
+http://c/y
+close http://c
+open http://d
+inside
+close http://d
+S s
+end s

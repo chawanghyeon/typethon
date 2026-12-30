@@ -1,0 +1,6 @@
+red blue red <Color.RED: 'red'>
+2 1 <Level.HIGH: 2> 4
+Tag.A Tag.B <Tag.A: 'a'> a Size.SMALL 40
+RED B True True True blue
+1 blue 2 Tag.A Size.LARGE
+['RED', 'BLUE'] red True

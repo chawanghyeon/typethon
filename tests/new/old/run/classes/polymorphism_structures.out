@@ -1,0 +1,8 @@
+10 root(a:2 b(c:1 #hot d:4) # e:1)
+Leaf(label='a', children=[], weight=2) Tagged(label='e', children=[], weight=1, tag='')
+9 ['p:7', '#z q:9']
+[5, 4, 9] #z q:9 1
+None
+False Node(label='v', children=[]) 2
+ROOT(a:2 B(c:1 #hot d:4 new:3) # e:1 new:3) True True
+{'one': Leaf(label='changed', children=[], weight=1)} Node(label='t', children=[]) Node(label='n', children=[Leaf(label='x', children=[], weight=1), Tagged(label='y', children=[], weight=2, tag='t')])

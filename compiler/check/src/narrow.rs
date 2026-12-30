@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use types::syntax::diagnostics::large;
 
 use types::syntax::Name;
 use types::{ExprId, ExprKind, LocalId, Type};
@@ -105,7 +106,11 @@ impl FnCx<'_, '_> {
         let units = &self.world.units;
         self.narrowed.retain(|known, _| match known.start {
             Start::Global(at) => !units[values[at].unit].found.values[values[at].at].changes,
-            Start::Local(_) => true,
+            Start::Local(local) => {
+                let name = &self.locals[large(local.0)].name;
+                let is_used = !known.fields.is_empty() && self.inside.1.contains(name);
+                !is_used && !self.inside.0.contains(name)
+            }
         });
     }
 

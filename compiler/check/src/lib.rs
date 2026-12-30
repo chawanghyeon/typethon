@@ -9,6 +9,7 @@ mod data;
 mod deletes;
 mod derive;
 mod displays;
+mod enums;
 mod errors;
 mod evidence;
 mod exprs;
@@ -38,6 +39,7 @@ mod texts;
 mod type_of;
 mod unpack;
 mod values;
+mod withs;
 mod world;
 
 pub use resolve;

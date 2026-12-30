@@ -99,7 +99,16 @@ impl FnCx<'_, '_> {
         {
             return Ok(made);
         }
+        if &**name == "__name__" && self.is_exit_class(of) {
+            return self.type_attribute(of, name, span)?.ok_or(Failed);
+        }
+        if let Some(made) = self.class_attribute(of, name, span)? {
+            return Ok(made);
+        }
         let made = self.expr(of)?;
+        if let Some(made) = self.member_attribute(made, name, span)? {
+            return Ok(made);
+        }
         let place = self.field(made, name, span)?;
         match place {
             Some(place) => Ok(self.read(place)),
@@ -150,6 +159,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn subscript(&mut self, of: ast::ExprId, at: ast::ExprId, span: Span) -> Checked<ExprId> {
+        if let Some(found) = self.enum_named(of) {
+            return self.enum_found(found, at, true, span);
+        }
         let made = self.expr(of)?;
         if let Type::Tuple(all) = self.of(made) {
             return self.tuple_item(made, &all, at, span);

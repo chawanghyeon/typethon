@@ -17,6 +17,9 @@ impl World<'_> {
         let is_own = |id: ast::ExprId| matches!(&exprs[id].kind, Ast::Name(name) if Some(name) == own);
         let returns = matches!(func.body.last().map(|stmt| &stmt.kind),
             Some(AstStmt::Return(Some(value))) if is_own(*value));
+        if &*func.name == "__enter__" {
+            return returns;
+        }
         &*func.name == "__iter__"
             && returns
             && func.home.is_some_and(|home| {
@@ -37,12 +40,7 @@ impl FnCx<'_, '_> {
             return if is_iterator { self.iterator_source(made, span).map(Some) } else { Ok(None) };
         }
         let mut before = Vec::new();
-        let mut read = made;
-        if self.spot(made).is_none() {
-            let (local, kept) = self.kept(made);
-            before.push(StmtKind::Set(local, made));
-            read = kept;
-        }
+        let read = self.held_first(made, &mut before);
         before.push(StmtKind::Expr(self.send(func, read, Vec::new(), span)?));
         let mut source = self.asked_each(read, span)?;
         before.append(&mut source.before);

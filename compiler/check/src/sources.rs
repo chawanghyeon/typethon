@@ -90,16 +90,7 @@ impl FnCx<'_, '_> {
         let span = self.exprs[id].span;
         if let Some((name, call)) = self.known_call(id) {
             let call = call.clone();
-            return match name {
-                "range" => self.range_source(&call.args, span),
-                "enumerate" => self.numbered(&call, span),
-                "zip" => self.side_by_side(&call, span),
-                "map" => self.mapped(&call, span),
-                "filter" => self.sifted(&call, span),
-                "iter" if call.args.len() == 1 => self.source(call.args[0]),
-                "iter" => self.asked_until(&call, span),
-                _ => self.turned(&call, span),
-            };
+            return self.called_source(name, &call, span);
         }
         if let Ast::Call(call) = &self.exprs[id].kind
             && let Ast::Attribute(of, name) = &self.exprs[call.callee].kind
@@ -112,11 +103,27 @@ impl FnCx<'_, '_> {
                 return self.entries(made, &name, span);
             }
         }
+        if let Some(found) = self.enum_named(id) {
+            return Ok(self.each_member(found, span));
+        }
         if let Ast::Many { how: ast::Many::Each, made, over, .. } = &self.exprs[id].kind {
             return self.expressed(*made, over, span);
         }
         let made = self.iterating(id)?;
         self.object_source(made, span)
+    }
+
+    fn called_source(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<Source> {
+        match name {
+            "range" => self.range_source(&call.args, span),
+            "enumerate" => self.numbered(call, span),
+            "zip" => self.side_by_side(call, span),
+            "map" => self.mapped(call, span),
+            "filter" => self.sifted(call, span),
+            "iter" if call.args.len() == 1 => self.source(call.args[0]),
+            "iter" => self.asked_until(call, span),
+            _ => self.turned(call, span),
+        }
     }
 
     fn unsifted(&mut self, items: ast::ExprId) -> Checked<Source> {
@@ -149,9 +156,8 @@ impl FnCx<'_, '_> {
         let count = self.library("range_length", read.clone(), span)?;
         let (kept, count_read) = self.kept(count);
         before.push(StmtKind::Set(kept, count));
-        let (at, first) = self.counter_from(-1, span);
+        let (at, first, read_at) = self.places(span);
         before.push(first);
-        let read_at = self.add(ExprKind::Local(at), Type::Int, span);
         let test = self.add(ExprKind::Compare(Compare::Less, read_at, count_read), Type::Bool, span);
         let test = self.stepped(at, 1, test, span);
         let value = self.library("range_at", vec![read[0], read_at, read[2]], span)?;
@@ -162,6 +168,11 @@ impl FnCx<'_, '_> {
         let local = self.hidden(Type::Int, span);
         let start = self.literal_int(start, span);
         (local, StmtKind::Set(local, start))
+    }
+
+    pub(crate) fn places(&mut self, span: Span) -> (LocalId, StmtKind, ExprId) {
+        let (local, start) = self.counter_from(-1, span);
+        (local, start, self.add(ExprKind::Local(local), Type::Int, span))
     }
 
     pub(crate) fn stepped(&mut self, local: LocalId, by: i64, then: ExprId, span: Span) -> ExprId {
@@ -306,8 +317,7 @@ impl FnCx<'_, '_> {
     fn spots_by(&mut self, made: ExprId, next: FuncId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
         let (local, read) = self.lent(made);
         let start = self.starts(local, made);
-        let (at, first) = self.counter_from(-1, span);
-        let at_read = self.add(ExprKind::Local(at), Type::Int, span);
+        let (at, first, at_read) = self.places(span);
         let found = self.send(next, read, vec![at_read], span)?;
         let test = self.is_spot(at_read, span);
         let test = self.add(ExprKind::Set(at, found, test), Type::Bool, span);

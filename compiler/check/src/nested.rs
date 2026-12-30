@@ -44,6 +44,23 @@ fn module_names(kind: &StmtKind) -> Option<&Vec<Name>> {
     if let StmtKind::Global(names) = kind { Some(names) } else { None }
 }
 
+pub(crate) fn told_inside(exprs: &ast::Exprs, body: &[ast::Stmt]) -> (BTreeSet<Name>, BTreeSet<Name>) {
+    let (mut changed, mut used) = (BTreeSet::new(), BTreeSet::new());
+    each_stmt(body, &mut |stmt| {
+        if let StmtKind::Function(inner) = &stmt.kind {
+            changed.extend(declared(&inner.body, outer_names));
+            changed.extend(told_inside(exprs, &inner.body).0);
+            used.extend(free_names(exprs, inner));
+        }
+    });
+    each_expr(exprs, body, &mut |id| {
+        if let Ast::Lambda(inner) = &exprs[id].kind {
+            used.extend(free_names(exprs, inner));
+        }
+    });
+    (changed, used)
+}
+
 fn own_names(exprs: &ast::Exprs, decl: &Function) -> BTreeSet<Name> {
     let outer = declared(&decl.body, outer_names);
     let mut own = stored(exprs, &decl.body);

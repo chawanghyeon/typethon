@@ -1,23 +1,37 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, Name};
 use types::{ClassId, ExprId, ExprKind, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
+use crate::displays::Step;
 use crate::world::World;
+use crate::{Checked, Failed};
 
 impl World<'_> {
     pub(crate) fn type_of(&self, id: ClassId) -> Type {
         crate::kinds::boxed(&self.own_type(id))
     }
 
+    pub(crate) fn many_of(&self, of: &Type) -> Option<Type> {
+        let class = of.class()?;
+        let info = &self.infos[large(class.0)];
+        let is_many = self.library_class("tuple") == Some(info.decl);
+        info.args.first().filter(|_| is_many).cloned()
+    }
+
     pub(crate) fn fits(&self, got: &Type, wanted: &Type) -> bool {
         if got == wanted || *got == Type::Never {
+            return true;
+        }
+        if wanted.class().is_none() && self.stands_for(got).is_some_and(|of| self.fits(&of, wanted)) {
             return true;
         }
         match (got, wanted) {
             (Type::Union(all), _) => all.iter().all(|one| self.fits(one, wanted)),
             (_, Type::Union(all)) => all.iter().any(|one| self.fits(got, one)),
+            (Type::Tuple(all), _) if self.many_of(wanted).is_some() => {
+                self.many_of(wanted).is_some_and(|of| all.iter().all(|one| self.fits(one, &of)))
+            }
             _ => match (got.class(), wanted.class()) {
                 (Some(class), Some(base)) => self.classes.is_below(class, base),
                 _ => false,
@@ -27,6 +41,36 @@ impl World<'_> {
 }
 
 impl FnCx<'_, '_> {
+    fn made_many(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        let (of, span) = (self.world.many_of(wanted)?, self.tree[made].span);
+        let Type::Tuple(all) = self.of(made) else {
+            return None;
+        };
+        let (mut first, mut parts) = (Vec::new(), Vec::new());
+        if let ExprKind::Make(made) = &self.tree[made].kind {
+            parts.clone_from(made);
+        } else {
+            let (local, read) = self.lent(made);
+            first.push(self.starts(local, made));
+            parts = self.fields_of(read, &all, span);
+        }
+        let mut steps = Vec::new();
+        for part in parts {
+            steps.push(Step::of(self.fitted(part, &of)?));
+        }
+        let list = self.filled(ast::Many::List, steps, vec![of], span).ok()?;
+        let many = self.many_from(list, span).ok()?;
+        Some(if first.is_empty() { many } else { self.blocked(first, many, span) })
+    }
+
+    pub(crate) fn many_from(&mut self, list: ExprId, span: Span) -> Checked<ExprId> {
+        let class = self.of(list).class().ok_or(Failed)?;
+        let args = self.world.infos[large(class.0)].args.clone();
+        let func = self.world.library_for("tuple_of", args)?;
+        let result = self.result_of(func, span)?;
+        Ok(self.add(ExprKind::Call(func, vec![list]), result, span))
+    }
+
     pub(crate) fn expected(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
         self.wanted = wanted.cloned();
         let made = self.expr(id);
@@ -42,6 +86,16 @@ impl FnCx<'_, '_> {
         if !self.world.fits(&got, wanted) {
             self.learn_from(made, wanted);
             return None;
+        }
+        if wanted.class().is_none()
+            && !wanted.members().contains(&got)
+            && self.world.stands_for(&got).is_some()
+        {
+            let value = self.plain(made).ok()?;
+            return self.fitted(value, wanted);
+        }
+        if matches!(got, Type::Tuple(_)) && self.world.many_of(wanted).is_some() {
+            return self.made_many(made, wanted);
         }
         let span = self.tree[made].span;
         if let (Type::Union(all), false) = (wanted, matches!(got, Type::Union(_))) {

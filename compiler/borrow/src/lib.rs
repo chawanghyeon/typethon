@@ -1,19 +1,20 @@
 mod again;
 mod assigned;
+mod endings;
 mod live;
 mod loans;
 mod names;
 mod summary;
 
 use mir::Body;
-use mir::types::Program;
 use mir::types::syntax::diagnostics::Diagnostic;
+use mir::types::{Ends, Program};
 
 pub use mir;
 
-pub fn check(bodies: &[Body], program: &Program) -> Vec<Diagnostic> {
+pub fn check(bodies: &[Body], program: &Program) -> (Ends, Vec<Diagnostic>) {
     let known = summary::Summaries::new(bodies, program);
-    let mut found = Vec::new();
+    let (order, mut found) = endings::order(program, &known);
     for body in bodies {
         let wrong = assigned::check(body, program);
         if wrong.is_empty() {
@@ -22,5 +23,5 @@ pub fn check(bodies: &[Body], program: &Program) -> Vec<Diagnostic> {
         found.extend(wrong);
         found.extend(again::check(body, program, &known));
     }
-    found
+    (order, found)
 }

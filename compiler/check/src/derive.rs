@@ -26,6 +26,7 @@ impl FnCx<'_, '_> {
             Derive::Show => self.show_body(&of, span),
             Derive::Text => self.text_body(&of, span),
             Derive::Call => self.never_body(span),
+            Derive::Label | Derive::Value | Derive::Named | Derive::Find => self.enum_body(how, &of, span),
             Derive::Name | Derive::Number => Ok(self.told_body(&of, how == Derive::Name, span)),
         };
         made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
@@ -42,7 +43,7 @@ impl FnCx<'_, '_> {
         vec![StmtKind::Return(Some(told))]
     }
 
-    fn given(&mut self, at: u32, span: Span) -> ExprId {
+    pub(crate) fn given(&mut self, at: u32, span: Span) -> ExprId {
         let local = LocalId(at);
         let kind = self.locals[large(at)].kind.clone();
         self.add(ExprKind::Local(local), kind, span)
@@ -84,7 +85,7 @@ impl FnCx<'_, '_> {
         let mut out = Vec::new();
         for (at, _, kind) in self.parts(of, |rule| rule.compares) {
             let (a, b) = (self.part(left, at, &kind, span), self.part(right, at, &kind, span));
-            let less = self.compared(Compare::Less, a, b, span)?;
+            let less = self.compared(if equal { Compare::LessEq } else { Compare::Less }, a, b, span)?;
             out.push(self.unless_equal((a, b), less, span)?);
         }
         let last = self.add(ExprKind::Literal(Literal::Bool(equal)), Type::Bool, span);

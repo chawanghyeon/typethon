@@ -49,6 +49,9 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Try(tried) => self.tried(tried, stmt.span),
             Ast::Assert(test, message) => self.asserted(*test, *message),
             Ast::Match(subject, cases) => self.matched(*subject, cases, stmt.span),
+            Ast::With { items, body, is_async: false } => {
+                Ok(self.within(items, body, stmt.span)?.into_iter().map(|stmt| stmt.kind).collect())
+            }
             _ => self.other(stmt),
         }
     }

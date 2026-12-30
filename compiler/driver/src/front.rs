@@ -35,11 +35,12 @@ fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<(Program, Ve
     let modules = home.imported(&module, sources).map_err(|error| vec![error])?;
     let is_program = kind == Kind::Program;
     let input = Input { sources, program: &module, library: &home.library, modules: &modules, is_program };
-    let program = check::check(input)?;
+    let mut program = check::check(input)?;
     let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
-    let (classes, values) = (&program.classes, program.values.as_slice());
-    let mut errors: Vec<Diagnostic> = borrow::check(&bodies, &program);
+    let (order, mut errors) = borrow::check(&bodies, &program);
     if errors.is_empty() {
+        program.ends = order;
+        let (classes, values) = (&program.classes, program.values.as_slice());
         let bodies = bodies.into_iter().map(|body| mir::elaborate(body, classes, values)).collect();
         return Ok((program, bodies));
     }

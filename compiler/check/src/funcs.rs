@@ -27,6 +27,10 @@ pub(crate) enum Derive {
     Call,
     Name,
     Number,
+    Label,
+    Value,
+    Named,
+    Find,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -189,6 +193,15 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn derived(&mut self, how: Derive, of: &Type) -> FuncId {
+        self.derived_as(how, of, (None, Type::None))
+    }
+
+    pub(crate) fn derived_as(
+        &mut self,
+        how: Derive,
+        of: &Type,
+        (takes, gives): (Option<Type>, Type),
+    ) -> FuncId {
         let key = Key::Derived(how, of.clone());
         if let Some(id) = self.made.get(&key) {
             return *id;
@@ -203,10 +216,11 @@ impl<'a> World<'a> {
             passing: ast::Passing::Position,
             default: None,
         };
-        let mut params = vec![param("left", of, Mode::Read)];
+        let mut params = vec![param("left", takes.as_ref().unwrap_or(of), Mode::Read)];
         match how {
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash | Derive::Name | Derive::Number => {}
+            Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
             Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
                 params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
@@ -217,6 +231,7 @@ impl<'a> World<'a> {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Hash | Derive::Number => Type::Int,
             Derive::Name => Type::Str,
+            Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,
         });

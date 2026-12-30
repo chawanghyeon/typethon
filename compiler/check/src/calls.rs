@@ -58,6 +58,9 @@ impl FnCx<'_, '_> {
                 if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
                     return Ok(made);
                 }
+                if let ([only], Some(found)) = (call.args.as_slice(), self.enum_named(call.callee)) {
+                    return self.enum_found(found, *only, false, span);
+                }
                 let decl = self.world.units[unit].classes + at;
                 self.construct_as(decl, call, wanted, span)
             }
@@ -84,6 +87,19 @@ impl FnCx<'_, '_> {
         self.fail(Code::InvalidCall, span, text)
     }
 
+    fn asked_by_name(&mut self, name: &Name, call: &ast::Call, span: Span) -> Checked<Option<ExprId>> {
+        let first = call.args.first().copied();
+        match (&**name, first) {
+            ("len", Some(only)) if call.args.len() == 1 => Ok(self.member_count(only, span)),
+            ("isinstance", _) => self.class_test(call, span).map(|(test, _)| Some(test)),
+            ("issubclass", Some(id)) if self.is_exit_class(id) => {
+                self.class_test(call, span).map(|(test, _)| Some(test))
+            }
+            ("next", _) if call.keywords.is_empty() => self.next_item(call, span).map(Some),
+            _ => Ok(None),
+        }
+    }
+
     fn known_builtin(
         &mut self,
         name: &Name,
@@ -91,11 +107,8 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         (place, span): (Span, Span),
     ) -> Checked<ExprId> {
-        if &**name == "isinstance" {
-            return self.class_test(call, span).map(|(test, _)| test);
-        }
-        if &**name == "next" && call.keywords.is_empty() {
-            return self.next_item(call, span);
+        if let Some(made) = self.asked_by_name(name, call, span)? {
+            return Ok(made);
         }
         if let Some(made) = self.folded(name, call, wanted, span)? {
             return Ok(made);
@@ -237,6 +250,8 @@ impl FnCx<'_, '_> {
         if let Some(done) = self.held_called(made, name, call, span)? {
             return Ok(done);
         }
+        let made = self.plain(made)?;
+        let kind = self.of(made);
         if let Type::Str | Type::Int | Type::Float = kind {
             return self.library_method(made, name, call, span);
         }

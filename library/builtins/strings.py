@@ -202,11 +202,11 @@ def str_isdigit(text: str) -> bool:
 
 
 def str_isdecimal(text: str) -> bool:
-    return str_is(text, 0)
+    return str_is(text, 8)
 
 
 def str_isnumeric(text: str) -> bool:
-    return str_is(text, 0)
+    return str_is(text, 9)
 
 
 def str_isalpha(text: str) -> bool:
@@ -386,6 +386,13 @@ def str_to_int(text: str, base: int) -> int:
         raise ValueError(f"invalid literal for int() with base {base}: {text!r}")
     if state == 2:
         raise OverflowError("int() result does not fit in 64 bits")
+    if state == 3:
+        raise ValueError("int() base must be >= 2 and <= 36, or 0")
+    if state > 3:
+        raise ValueError(
+            f"Exceeds the limit (4300 digits) for integer string conversion: value has {state} digits; "
+            "use sys.set_int_max_str_digits() to increase the limit"
+        )
     return int_read(text, base)
 
 

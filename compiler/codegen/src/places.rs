@@ -107,7 +107,7 @@ impl FuncOut<'_, '_> {
             Value::Wrap(member, operand) => self.wrap(member, operand, &at, &of),
             Value::Widen(from, operand) => {
                 let from = if self.out.kinds.words(from) > self.out.kinds.words(&of) { &of } else { from };
-                self.put(operand, &at, from);
+                self.put_bits(operand, &at, from);
             }
             Value::Box(class, operand) => self.boxed(*class, operand, &at),
             Value::Take => {
@@ -147,12 +147,28 @@ impl FuncOut<'_, '_> {
         self.add(&format!("store i64 {number}, ptr {at}"));
         let inside = self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 1"));
         if self.out.kinds.classes.is_boxed(member) {
-            let room = self.room(member);
-            self.put(operand, &room, member);
+            let room = self.kept_at(operand, member);
             self.add(&format!("store ptr {room}, ptr {inside}"));
         } else {
-            self.put(operand, &inside, member);
+            self.put_bits(operand, &inside, member);
         }
+    }
+
+    fn put_bits(&mut self, operand: &Operand, into: &str, of: &Type) {
+        if let Operand::Refer(place, _) = operand {
+            let from = self.address(place);
+            return self.moved(into, &from, of);
+        }
+        self.put(operand, into, of);
+    }
+
+    fn kept_at(&mut self, operand: &Operand, of: &Type) -> String {
+        if let Operand::Refer(place, _) = operand {
+            return self.address(place);
+        }
+        let room = self.room(of);
+        self.put(operand, &room, of);
+        room
     }
 
     fn boxed(&mut self, class: ClassId, operand: &Operand, at: &str) {
@@ -160,8 +176,7 @@ impl FuncOut<'_, '_> {
         let name = classes[class].name.clone();
         let bare = classes.bare(&Type::Class(class, name));
         self.add(&format!("store ptr @info{}, ptr {at}", class.0));
-        let room = self.room(&bare);
-        self.put(operand, &room, &bare);
+        let room = self.kept_at(operand, &bare);
         let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
         self.add(&format!("store ptr {room}, ptr {data}"));
     }

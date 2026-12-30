@@ -1,0 +1,3 @@
+2 [<Level.LOW: 1>, <Level.HIGH: 2>] 2
+Shape.SQUARE square True
+Shape.LINE line False

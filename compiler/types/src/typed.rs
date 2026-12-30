@@ -156,6 +156,12 @@ pub struct Fails {
     pub stop: ClassId,
 }
 
+#[derive(Default)]
+pub struct Ends {
+    pub order: Vec<(usize, bool)>,
+    pub reads: bool,
+}
+
 pub struct Program {
     pub signatures: Vec<Signature>,
     pub functions: Vec<Function>,
@@ -163,6 +169,7 @@ pub struct Program {
     pub values: Vec<Value>,
     pub entry: Option<FuncId>,
     pub starts: Option<FuncId>,
+    pub ends: Ends,
     pub fails: Fails,
     pub error: Type,
     pub own: usize,

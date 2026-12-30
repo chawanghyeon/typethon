@@ -1,12 +1,18 @@
 from typing import NoReturn, Self
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 
 def raw_step[T](frame: Raw[T]) -> bool: ...
 
 
 def raw_given[T](frame: Raw[T]) -> T: ...
+
+
+def raw_throw[T](frame: Raw[T]) -> bool: ...
+
+
+def raw_slot[T]() -> Raw[T]: ...
 
 
 def raw_has_answer[T](frame: Raw[T]) -> bool: ...
@@ -54,7 +60,32 @@ def no_more() -> NoReturn:
 
 
 def fail_closed() -> NoReturn:
-    raise GeneratorExit()
+    is_thrown: Raw[int] = raw_slot()
+    if raw_take(is_thrown, 2) == 0:
+        raise GeneratorExit()
+    raw_put(is_thrown, 2, 0)
+    thrown: Raw[BaseException] = raw_slot()
+    raise raw_take(thrown, 0)
+
+
+def entered[T, R](held: inout[Generator[Raw[T], R]]) -> borrow[T]:
+    if held.step():
+        return raw_at(held.given(), 0)
+    raise RuntimeError("generator didn't yield")
+
+
+def left[T, R](held: inout[Generator[Raw[T], R]]) -> None:
+    if held.step():
+        raise RuntimeError("generator didn't stop")
+
+
+def left_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) -> None:
+    is_thrown: Raw[int] = raw_slot()
+    raw_put(is_thrown, 2, 1)
+    thrown: Raw[BaseException] = raw_slot()
+    raw_put(thrown, 0, error)
+    if raw_throw(held.frame):
+        raise RuntimeError("generator didn't stop after throw()")
 
 
 def fail_stopped() -> NoReturn:

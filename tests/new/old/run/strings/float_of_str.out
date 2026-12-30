@@ -1,0 +1,17 @@
+1.25 -inf nan -inf nan
+[1.5, -2000.0, 1000.25, 0.5, 5.0, 1e-07, 0.1, 12.5, inf, -0.0, 3.0]
+ValueError: could not convert string to float: ''
+ValueError: could not convert string to float: 'abc'
+ValueError: could not convert string to float: '1__0'
+ValueError: could not convert string to float: '_1'
+ValueError: could not convert string to float: '1_'
+ValueError: could not convert string to float: '1_.5'
+ValueError: could not convert string to float: '0x10'
+ValueError: could not convert string to float: '1e'
+ValueError: could not convert string to float: 'nan(1)'
+ValueError: could not convert string to float: '1.2.3'
+ValueError: could not convert string to float: 'infx'
+ValueError: could not convert string to float: '1 2'
+ValueError: could not convert string to float: '--1'
+ValueError: could not convert string to float: 'e5'
+ValueError: could not convert string to float: '.'

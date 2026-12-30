@@ -9,6 +9,7 @@ type Globals = BTreeSet<usize>;
 #[derive(Default)]
 struct Summary {
     changes: Globals,
+    reads: Globals,
     lends: Globals,
     calls: BTreeSet<FuncId>,
     closes: bool,
@@ -44,15 +45,16 @@ impl<'a> Summaries<'a> {
             let ids: Vec<FuncId> = self.known.keys().copied().collect();
             for id in ids {
                 let Some(mut own) = self.known.remove(&id) else { continue };
-                let before = own.changes.len() + own.lends.len();
+                let before = own.changes.len() + own.lends.len() + own.reads.len();
                 let closed = own.closes;
                 for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
                     own.closes |= called.closes;
                     own.changes.extend(&called.changes);
                     own.lends.extend(&called.lends);
+                    own.reads.extend(&called.reads);
                 }
                 changed |= own.closes != closed;
-                changed |= own.changes.len() + own.lends.len() > before;
+                changed |= own.changes.len() + own.lends.len() + own.reads.len() > before;
                 self.known.insert(id, own);
             }
         }
@@ -73,6 +75,10 @@ impl<'a> Summaries<'a> {
                 Effect::End(place) => {
                     let of = body.kind(place, &self.program.classes, &self.program.values);
                     found.calls.extend(self.enders(&of));
+                }
+                Effect::Read(Place { root: Root::Global(at), .. })
+                | Effect::Move(Place { root: Root::Global(at), .. }) => {
+                    found.reads.insert(*at);
                 }
                 _ => {}
             };
@@ -157,6 +163,11 @@ impl<'a> Summaries<'a> {
             .filter_map(|id| self.known.get(id))
             .flat_map(|one| one.changes.iter().copied())
             .collect()
+    }
+
+    pub(crate) fn touches(&self, called: &[FuncId]) -> Globals {
+        let known = called.iter().filter_map(|id| self.known.get(id));
+        known.flat_map(|one| one.changes.iter().chain(&one.reads).copied()).collect()
     }
 
     pub(crate) fn lends(&self, called: &[FuncId]) -> Globals {

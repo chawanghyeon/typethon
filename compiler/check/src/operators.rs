@@ -54,6 +54,7 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
+        let (left, right) = (self.plain(left)?, self.plain(right)?);
         let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
         if let Some(made) = self.by_method(op, left, right, span)? {
             return Ok(made);
@@ -117,19 +118,52 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
-        let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
         match op {
-            Compare::Is | Compare::IsNot => {
-                return self.unsupported(&format!("this test of {a} and {b}"), span);
-            }
+            Compare::Is | Compare::IsNot => return self.same_object(op, left, right, span),
             Compare::In | Compare::NotIn => return self.holds(op, left, right, span),
             _ => {}
         }
-        let ordered = |t: &Type| matches!(t, Type::Int | Type::Float | Type::Bool);
-        if ordered(&a) && ordered(&b) {
+        let (left, right) = self.like_sides(op, left, right)?;
+        let is_number = |one: ExprId| matches!(self.tree[one].of, Type::Int | Type::Float | Type::Bool);
+        if is_number(left) && is_number(right) {
             return self.numbers_compared(op, left, right, span);
         }
         self.objects_compared(op, left, right, span)
+    }
+
+    fn has_member(&self, left: ExprId, right: ExprId) -> bool {
+        [left, right]
+            .iter()
+            .any(|one| self.tree[*one].of.class().is_some_and(|class| self.world.members_of(class).is_some()))
+    }
+
+    fn same_object(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        if self.has_member(left, right) {
+            let op = if op == Compare::Is { Compare::Eq } else { Compare::NotEq };
+            return self.objects_compared(op, left, right, span);
+        }
+        let (a, b) = (self.of(left), self.of(right));
+        let (seen, of) = if b == Type::None { (left, &a) } else { (right, &b) };
+        if ![&a, &b].contains(&&Type::None) || !of.members().contains(&Type::None) {
+            return self.unsupported(&format!("this test of {a} and {b}"), span);
+        }
+        let is = self.is_member(seen, vec![Type::None], span);
+        Ok(if op == Compare::Is { is } else { self.not(is, span) })
+    }
+
+    fn like_sides(&mut self, op: Compare, left: ExprId, right: ExprId) -> Checked<(ExprId, ExprId)> {
+        let (mut left, mut right) = (left, right);
+        let is_alike = self.of(left) == self.of(right) && matches!(op, Compare::Eq | Compare::NotEq);
+        if self.has_member(left, right) && !is_alike {
+            (left, right) = (self.plain(left)?, self.plain(right)?);
+        }
+        let (a, b) = (self.of(left), self.of(right));
+        if let (Type::Tuple(_), Some(_)) = (&a, self.world.many_of(&b)) {
+            left = self.fitted(left, &b).unwrap_or(left);
+        } else if let (Some(_), Type::Tuple(_)) = (self.world.many_of(&a), &b) {
+            right = self.fitted(right, &a).unwrap_or(right);
+        }
+        Ok((left, right))
     }
 
     fn numbers_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {

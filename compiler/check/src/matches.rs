@@ -36,7 +36,8 @@ impl<'a> FnCx<'_, 'a> {
             read
         };
         let (mut ways, mut rows, mut hazy) = (Vec::new(), Vec::new(), Vec::new());
-        for case in cases {
+        let of = self.of(read);
+        for (at, case) in cases.iter().enumerate() {
             if !self.reached {
                 let fix = Fix::safe("remove the case", vec![Edit { span: case.span, text: String::new() }]);
                 let text = "this case can never run: the cases before it match all it matches";
@@ -44,8 +45,12 @@ impl<'a> FnCx<'_, 'a> {
                 break;
             }
             rows.push(self.case(case, read, (&mut ways, &mut hazy))?);
+            self.reached &= self.left_over(&cases[..=at], &of).is_none_or(|left| !left.is_empty());
         }
         if self.reached {
+            if let Some(left) = self.left_over(cases, &of).as_deref().and_then(<[String]>::first) {
+                return self.missing_member(left, span).map(|()| Vec::new());
+            }
             self.uncovered(read, span)?;
         }
         ways.push((self.reached, std::mem::take(&mut self.narrowed)));

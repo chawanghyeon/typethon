@@ -5,6 +5,8 @@ use crate::emit::Out;
 use crate::func::FuncOut;
 use crate::glue::Glue;
 
+const SLOT: &str = "@thrown = internal global [3 x i64] zeroinitializer\n";
+
 const FRAMES: &str = "declare token @llvm.coro.id(i32, ptr, ptr, ptr)
 declare i1 @llvm.coro.alloc(token)
 declare i64 @llvm.coro.size.i64()
@@ -75,8 +77,9 @@ const ANSWERED: u8 = 16;
 const LEFT: u8 = 32;
 
 impl Out<'_> {
-    pub(crate) fn frames(&self) -> &'static str {
-        if self.kinds.classes.0.iter().any(|class| class.is_iterator) { FRAMES } else { "" }
+    pub(crate) fn frames(&self) -> String {
+        let has_frames = self.kinds.classes.0.iter().any(|class| class.is_iterator);
+        format!("{SLOT}{}", if has_frames { FRAMES } else { "" })
     }
 }
 
@@ -133,6 +136,13 @@ impl FuncOut<'_, '_> {
         self.add(&format!(
             "switch i64 {how}, label %b{left} [ i64 0, label %b{next} i64 {CLOSING}, label %b{unwind} ]"
         ));
+    }
+
+    pub(crate) fn closes_frame(&mut self, frame: &str) {
+        let promise = self.line(&format!("call ptr @llvm.coro.promise(ptr {frame}, i32 16, i1 false)"));
+        let state = self.line(&format!("load i64, ptr {promise}"));
+        let closing = self.line(&format!("or i64 {state}, {CLOSING}"));
+        self.add(&format!("store i64 {closing}, ptr {promise}"));
     }
 
     pub(crate) fn step_frame(&mut self, frame: &str, unwind: BlockId) -> (String, String) {

@@ -1,0 +1,36 @@
+enter a
+enter b
+1
+exit b True
+exit a True
+11
+hush
+saw ValueError bad False
+saw KeyError 'k' True
+got 'k'
+in
+out
+in
+out
+in
+out
+in
+out
+in
+out
+in
+out
+1 -1
+open
+2
+close ['x', 'y']
+forgave no
+7
+after seven
+open
+['z']
+close ['z']
+caught deep
+enter kept
+exit kept True
+11

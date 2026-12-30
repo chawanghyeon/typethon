@@ -83,7 +83,15 @@ impl World<'_> {
         let func = self.func_type(of).ok_or(Failed)?;
         self.classes.0.push(Class { name: shown.clone(), fields, base: of.class(), ..Class::default() });
         let args = vec![Type::Func(func)];
-        let info = ClassInfo { decl, args, shown: shown.clone(), data: None, rules: Vec::new(), calls: None };
+        let info = ClassInfo {
+            decl,
+            args,
+            shown: shown.clone(),
+            data: None,
+            rules: Vec::new(),
+            calls: None,
+            members: None,
+        };
         self.infos.push(info);
         let own = Type::Class(id, shown);
         let mut made = Func::new(Scope { unit: 1, ..Scope::default() }, at.0, at.1);

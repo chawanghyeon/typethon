@@ -1,0 +1,21 @@
+255 255 -5 15 35 31
+177 10 16 8 3 0
+7 1 0 16 12
+9223372036854775807 -9223372036854775808
+ValueError: invalid literal for int() with base 16: ''
+ValueError: invalid literal for int() with base 16: '0x'
+ValueError: invalid literal for int() with base 0: '010'
+ValueError: invalid literal for int() with base 10: '0x10'
+ValueError: invalid literal for int() with base 2: '12'
+ValueError: invalid literal for int() with base 16: 'g'
+ValueError: invalid literal for int() with base 8: '1__0'
+ValueError: invalid literal for int() with base 2: '_1'
+ValueError: invalid literal for int() with base 16: '0x_'
+ValueError: invalid literal for int() with base 16: '1_'
+ValueError: int() base must be >= 2 and <= 36, or 0
+ValueError: int() base must be >= 2 and <= 36, or 0
+ValueError: int() base must be >= 2 and <= 36, or 0
+ValueError: invalid literal for int() with base 0: '0b2'
+ValueError: invalid literal for int() with base 16: '--1'
+ValueError: invalid literal for int() with base 16: 'ab cd'
+ValueError: invalid literal for int() with base 0: '0_7'

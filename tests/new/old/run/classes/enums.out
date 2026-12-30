@@ -1,0 +1,13 @@
+Color.BLUE <Color.BLUE: 4> BLUE 4 Color.BLUE|<Color.BLUE: 4>
+True True True True
+True False Color.GREEN Status.BANNED 3
+['RED', 'GREEN', 'BLUE'] [<Step.FIRST: 1>, <Step.SECOND: 2>, <Step.THIRD: 3>]
+{<Color.RED: 1>: 0, <Color.BLUE: 4>: 3} True False
+Pixel(x=3, color=<Color.GREEN: 2>) True 2
+ACTIVE=active unknown <Status.ACTIVE: 'active'>
+[(<Color.RED: 1>, <Status.BANNED: 'banned'>), (<Color.BLUE: 4>, <Status.ACTIVE: 'active'>)] ['active', 'banned']
+2 True False [  Color.BLUE] [Status.ACTIVE   ]
+Color.GREEN 1
+missing: <Color.GREEN: 2>
+error: 3 is not a valid Color
+error: 'gone' is not a valid Status

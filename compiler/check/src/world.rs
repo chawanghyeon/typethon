@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use resolve::{Bound, File, Resolved, resolve};
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use types::syntax::{self as ast, ExprId as AstId, Name};
-use types::{ClassId, Classes, Fails, FuncId, Function, Program, Signature, Type, Value};
+use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature, Type, Value};
 
 use crate::classes::{ClassDecl, ClassInfo};
 use crate::funcs::{Func, Key};
@@ -253,7 +253,8 @@ impl<'a> World<'a> {
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();
         let (functions, classes) = (self.done, self.classes);
-        Ok(Program { signatures, functions, classes, values, entry, starts, fails, error, own })
+        let ends = Ends::default();
+        Ok(Program { signatures, functions, classes, values, entry, starts, ends, fails, error, own })
     }
 
     fn value(&self, global: &Global) -> Value {

@@ -1,7 +1,9 @@
 mod formats;
+mod letters;
 mod module;
 mod numbers;
 mod output;
+mod parse;
 mod python;
 mod start;
 mod state;

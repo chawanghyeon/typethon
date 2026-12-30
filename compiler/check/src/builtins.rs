@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Literal, Name};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
+use crate::displays::Step;
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,7 +27,7 @@ pub(crate) enum Builtin {
     ClassName,
 }
 
-const NAMED: [(&str, Builtin); 22] = [
+const NAMED: [(&str, Builtin); 23] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -46,6 +47,7 @@ const NAMED: [(&str, Builtin); 22] = [
     ("bin", Builtin::Named("bin_int")),
     ("oct", Builtin::Named("oct_int")),
     ("raw_hash", Builtin::Hash),
+    ("hash", Builtin::Hash),
     ("raw_copy", Builtin::Copy),
     ("raw_show", Builtin::Show),
     ("raw_name", Builtin::ClassName),
@@ -98,6 +100,9 @@ impl FnCx<'_, '_> {
         value: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
+        let is_number = matches!(known, Builtin::Int | Builtin::Float | Builtin::Bool | Builtin::Len);
+        let is_named = matches!(known, Builtin::Named(_) | Builtin::Abs | Builtin::Round);
+        let value = if is_number || is_named { self.plain(value)? } else { value };
         match known {
             Builtin::Int => self.made_int(value, span),
             Builtin::Float => self.made_float(value, span),
@@ -221,6 +226,11 @@ impl FnCx<'_, '_> {
                 let fix = Fix::help("give every value one type");
                 return self.fail_with(Code::InvalidArgumentType, span, text, fix);
             }
+        }
+        if of.class().is_some() || matches!(of, Type::Tuple(_)) {
+            let steps = values.iter().map(|value| Step::of(*value)).collect();
+            let list = self.filled(ast::Many::List, steps, Vec::new(), span)?;
+            return self.best_in(list, name, (None, None), span);
         }
         let mut best = *first;
         for value in rest {

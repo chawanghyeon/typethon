@@ -78,7 +78,10 @@ impl FnCx<'_, '_> {
     fn specified(&mut self, made: ExprId, shown: Shown, spec: &[Piece], maker: ExprId) -> Checked<ExprId> {
         let span = self.tree[made].span;
         let text = self.f_string(spec, span)?;
+        let is_member = self.of(made).class().is_some_and(|class| self.world.members_of(class).is_some());
+        let made = self.plain(made)?;
         let value = match shown {
+            Shown::Plain if is_member && self.of(made).class().is_some() => self.shown_text(made, span)?,
             Shown::Plain => made,
             Shown::Repr => self.repr_text(made, span)?,
             _ => self.shown_text(made, span)?,

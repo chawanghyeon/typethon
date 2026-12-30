@@ -1,5 +1,5 @@
-use types::syntax::diagnostics::Span;
-use types::{ExprId, Handler, Hold, LocalId, Stmt, StmtKind};
+use types::syntax::diagnostics::{Span, large};
+use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind};
 
 use crate::build::{Around, Builder};
 use crate::{BlockId, End, Operand, Place, Root, StepKind, Value};
@@ -99,7 +99,10 @@ impl<'a> Builder<'a> {
     fn returned(&mut self, value: Option<ExprId>, span: Span) {
         match (value, self.answer) {
             (Some(id), Some(answer)) if self.lends => self.refer_into(answer, id),
-            (Some(id), Some(answer)) => self.assign(&Place::local(answer), id, span),
+            (Some(id), Some(answer)) => match self.last_read(id) {
+                Some(place) => self.set(answer, Value::Use(Operand::Move(place)), span),
+                None => self.assign(&Place::local(answer), id, span),
+            },
             (Some(id), None) => self.done(id),
             (None, _) => {}
         }
@@ -109,6 +112,17 @@ impl<'a> Builder<'a> {
         self.temps = temps;
         self.leave_to(0, span);
         self.leave(End::Goto(self.exit), span);
+    }
+
+    fn last_read(&self, id: ExprId) -> Option<Place> {
+        let expr = &self.tree[id];
+        let ExprKind::Local(local) = expr.kind else {
+            return None;
+        };
+        let runs_after = self.around.iter().any(|around| matches!(around, Around::Finally { .. }));
+        let is_counted = self.classes().is_shared(&expr.of) && self.classes().needs_drop(&expr.of);
+        let is_owned = self.locals[large(local.0)].hold == Hold::Own;
+        (is_counted && is_owned && !runs_after).then(|| Place::local(local))
     }
 
     fn yielded(&mut self, value: Option<ExprId>, from: Option<LocalId>, span: Span) {

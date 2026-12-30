@@ -1,3 +1,4 @@
+use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
 use crate::state::{State, Str, Text};
 
 fn size(n: i64) -> usize {
@@ -139,7 +140,7 @@ unsafe extern "C" fn tt_str_replaced(state: &mut State, text: Text, old: Text, c
     Str::new(state, &made)
 }
 
-fn is_space(letter: char) -> bool {
+pub(crate) fn is_space(letter: char) -> bool {
     letter.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&letter)
 }
 
@@ -203,16 +204,18 @@ fn cased(text: &str, wanted: impl Fn(char) -> bool, other: impl Fn(char) -> bool
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_str_is(_state: &mut State, text: Text, how: i64) -> bool {
     let text = text.read();
-    let all = |test: fn(char) -> bool| !text.is_empty() && text.chars().all(test);
+    let all = |test: &dyn Fn(char) -> bool| !text.is_empty() && text.chars().all(test);
     match how {
-        0 => all(|c| c.is_ascii_digit() || (!c.is_ascii() && c.is_numeric() && !c.is_alphabetic())),
-        1 => all(char::is_alphabetic),
-        2 => all(char::is_alphanumeric),
-        3 => all(is_space),
+        0 => all(&is_digit),
+        1 => all(&is_letter),
+        2 => all(&is_word),
+        3 => all(&is_space),
         4 => cased(text, char::is_uppercase, char::is_lowercase),
         5 => cased(text, char::is_lowercase, char::is_uppercase),
         6 => text.is_ascii(),
-        _ => all(|c| c.is_alphanumeric() || c == '_') && !text.starts_with(char::is_numeric),
+        7 => all(&|c| is_word(c) || c == '_') && !text.starts_with(is_numeric),
+        8 => all(&|c| decimal(c).is_some()),
+        _ => all(&is_numeric),
     }
 }
 
@@ -225,59 +228,4 @@ unsafe extern "C" fn tt_letter_number(_state: &mut State, text: Text) -> i64 {
 unsafe extern "C" fn tt_number_letter(state: &mut State, number: i64) -> Str {
     let letter = u32::try_from(number).ok().and_then(char::from_u32);
     Str::new(state, &letter.map_or(String::new(), String::from))
-}
-
-fn digits_of(text: &str) -> Option<String> {
-    let text = text.trim_matches(is_space);
-    let is_fine = !text.starts_with('_') && !text.ends_with('_') && !text.contains("__");
-    is_fine.then(|| text.replace('_', ""))
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_int_state(_state: &mut State, text: Text, base: i64) -> i64 {
-    whole(text.read(), base).err().unwrap_or(0)
-}
-
-fn whole(text: &str, base: i64) -> Result<i64, i64> {
-    let digits = digits_of(text).ok_or(1)?;
-    let base = u32::try_from(base).ok().filter(|base| (2..=36).contains(base)).ok_or(1)?;
-    let (sign, rest) = match digits.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", digits.strip_prefix('+').unwrap_or(&digits)),
-    };
-    let start = match base {
-        16 => "0x",
-        8 => "0o",
-        2 => "0b",
-        _ => "",
-    };
-    let is_marked = !start.is_empty() && rest.to_ascii_lowercase().starts_with(start);
-    let rest = if is_marked { &rest[2..] } else { rest };
-    if rest.is_empty() || !rest.chars().all(|digit| digit.is_digit(base)) {
-        return Err(1);
-    }
-    i64::from_str_radix(&format!("{sign}{rest}"), base).map_err(|_| 2)
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_int_read(_state: &mut State, text: Text, base: i64) -> i64 {
-    whole(text.read(), base).unwrap_or(0)
-}
-
-fn real(text: &str) -> Option<f64> {
-    let digits = digits_of(text)?;
-    let plain = digits.trim_start_matches(['+', '-']).to_ascii_lowercase();
-    let is_word = matches!(&*plain, "inf" | "infinity" | "nan");
-    let is_number = plain.starts_with(|c: char| c.is_ascii_digit() || c == '.');
-    (is_word || is_number).then(|| digits.parse().ok()).flatten()
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_is_float(_state: &mut State, text: Text) -> bool {
-    real(text.read()).is_some()
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_float_read(_state: &mut State, text: Text) -> f64 {
-    real(text.read()).unwrap_or(0.0)
 }

@@ -1,0 +1,4 @@
+(Cell(tag='a', items=[1, 2]), Cell(tag='z', items=[])) ['a', 'z'] 2
+([1, 2], [3, 4]) [3, 7] True
+(('x',), (), ('y', 'z')) z 1
+z

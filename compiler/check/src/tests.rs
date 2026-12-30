@@ -46,13 +46,15 @@ impl FnCx<'_, '_> {
         if rest.is_empty() {
             return left;
         }
-        let outer = self.narrowed.clone();
+        let mut outer = self.narrowed.clone();
         if let Ok((_, (yes, no))) = &left {
             self.narrow(if and { yes } else { no });
         }
         let right = self.joined_tests(rest, and, span);
-        self.narrowed = outer;
-        let ((left, (yes, no)), (right, (then, other))) = (left?, right?);
+        outer.retain(|spot, _| self.narrowed.contains_key(spot));
+        let after = std::mem::replace(&mut self.narrowed, outer);
+        let ((left, (mut yes, mut no)), (right, (then, other))) = (left?, right?);
+        if and { &mut yes } else { &mut no }.retain(|(spot, _)| after.contains_key(spot));
         let whole = if and { ExprKind::And(left, right) } else { ExprKind::Or(left, right) };
         let all = |one: Known, more: Known| one.into_iter().chain(more).collect::<Known>();
         let known =

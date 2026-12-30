@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
@@ -111,6 +113,10 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn yielded(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = self.yields.as_ref().and_then(|yields| yields.gives.clone());
         let Some(value) = value else {
+            if wanted == Some(Type::Raw(Arc::new(Type::None))) {
+                let none = self.literal(&Literal::None, span)?;
+                return Ok(self.lends_out(none, span));
+            }
             if let Some(wanted) = wanted.filter(|wanted| *wanted != Type::None && !wanted.is_unknown()) {
                 let name = self.world.func(self.id).name.clone();
                 let text = format!("`{name}` yields {wanted}, and a bare `yield` gives None");
@@ -119,6 +125,19 @@ impl<'a> FnCx<'_, 'a> {
             let none = self.literal(&Literal::None, span)?;
             return Ok(vec![self.gives(none, span)?]);
         };
+        if let Some(Type::Raw(inner)) = &wanted {
+            let (inner, span) = ((**inner).clone(), self.exprs[value].span);
+            let made = self.expected(value, Some(&inner))?;
+            let Some(fitted) = self.fitted(made, &inner) else {
+                let (name, got) = (self.world.func(self.id).name.clone(), self.of(made));
+                return self.fail(
+                    Code::InvalidReturnType,
+                    span,
+                    format!("`{name}` yields {inner}, got {got}"),
+                );
+            };
+            return Ok(self.lends_out(fitted, span));
+        }
         let made = self.expected(value, wanted.as_ref())?;
         Ok(vec![self.gives(made, self.exprs[value].span)?])
     }
@@ -270,8 +289,9 @@ impl<'a> FnCx<'_, 'a> {
             return self.unsupported("`map` over several values", span);
         };
         let mut source = self.source(items)?;
-        let item = self.joined_up(source.gives, span);
-        source.gives = Gives::One(self.applied(func, item, span)?);
+        let gives = source.taken();
+        let item = self.joined_up(gives, span);
+        source.gives = Gives::One(self.applied(func, item, &mut source, span)?);
         source.iterator = None;
         Ok(source)
     }
@@ -284,9 +304,10 @@ impl<'a> FnCx<'_, 'a> {
         if source.keeps.is_some() {
             return self.unsupported("`filter` of a `filter`", span);
         }
-        let item = self.joined_up(source.gives, span);
+        let gives = source.taken();
+        let item = self.joined_up(gives, span);
         let (local, read) = self.lent(item);
-        let test = if self.is_none(func) { read } else { self.applied(func, read, span)? };
+        let test = if self.is_none(func) { read } else { self.applied(func, read, &mut source, span)? };
         let test = self.truth(test)?;
         source.keeps = Some((vec![self.starts(local, item)], test));
         source.gives = Gives::One(read);
