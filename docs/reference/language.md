@@ -375,6 +375,7 @@ if __name__ == "__main__":
 - `e.add_note(text)` stands before the line that stores or returns `e`. An exception that the program makes takes notes between
   `e = ParseError(...)` and `raise e` of the same block, also in an `if` or a loop there. `getattr(e, "__notes__", [])` gives
   the notes of a named exception that may have none, and `hasattr(e, "__notes__")` tells whether it has any.
+- `e.__cause__` and `e.__context__` are `Exception | None`: read them after `if e.__cause__ is not None:`.
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.

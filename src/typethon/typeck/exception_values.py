@@ -159,7 +159,7 @@ def reads_tested(cx: FnCtxt, e: ast.Attribute) -> None:
         cx.tested_objects.add(e.value)
 
 
-ONCE_SET = ("errno", "strerror", "filename", "code")
+ONCE_SET = ("errno", "strerror", "filename", "code", "__cause__", "__context__")
 
 
 def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
