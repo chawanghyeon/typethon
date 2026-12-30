@@ -158,7 +158,8 @@ fn ran(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>, Fail
 }
 
 fn python(root: &Path) -> Command {
-    Command::new(root.join(".venv/bin/python"))
+    let own = root.join(".venv/bin/python");
+    if own.exists() { Command::new(own) } else { Command::new("python3") }
 }
 
 fn callers(root: &Path, folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, Failure> {

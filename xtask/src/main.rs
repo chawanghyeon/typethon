@@ -4,6 +4,7 @@ mod frozen;
 mod functions;
 mod kept;
 mod limits;
+mod linux;
 mod names;
 mod same;
 mod speed;
@@ -122,6 +123,8 @@ fn main() -> ExitCode {
     let mut words = std::env::args().skip(1);
     let parts = match words.next().as_deref() {
         Some("bless") => vec![built(root), part("bless", || tests::bless(root, words.next().as_deref()))],
+        Some("tests") => std::iter::once(built(root)).chain(tests::parts(root)).collect(),
+        Some("linux") => vec![part("linux", || linux::problems(root))],
         Some("times") => vec![built(root), part("times", || speed::problems(root, &limits))],
         _ => committed(root, &limits, start),
     };
