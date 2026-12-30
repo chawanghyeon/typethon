@@ -1,0 +1,35 @@
+items in
+items not in
+True False
+bound 3
+bound 1
+bound 9
+True False True
+names
+True
+items if
+held 3
+items in
+items not in
+False True
+bound 3
+bound 1
+bound 9
+False True False
+names
+False
+items if
+wanted 1
+items call
+wanted 0
+items call
+True False
+names
+read A
+names
+read A
+names
+items while
+items while
+items while
+items while

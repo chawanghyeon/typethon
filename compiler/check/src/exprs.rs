@@ -45,13 +45,7 @@ impl FnCx<'_, '_> {
         let span = exprs[id].span;
         match &exprs[id].kind {
             Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), span),
-            Ast::Compare(first, rest) => {
-                if let Some(made) = self.types_compared(*first, rest, span)? {
-                    return Ok(made);
-                }
-                let first = self.expr(*first)?;
-                self.chain(first, rest, span)
-            }
+            Ast::Compare(first, rest) => self.comparison(*first, rest, span),
             Ast::Tuple(all) => self.tuple(all, wanted, span),
             Ast::Named(target, value) => self.walrus(*target, *value, span),
             Ast::Text(pieces) => self.f_string(pieces, span),
@@ -60,6 +54,22 @@ impl FnCx<'_, '_> {
             Ast::Other(what) => self.unsupported(what, span),
             _ => self.unsupported("this expression", span),
         }
+    }
+
+    fn comparison(
+        &mut self,
+        first: ast::ExprId,
+        rest: &[(Compare, ast::ExprId)],
+        span: Span,
+    ) -> Checked<ExprId> {
+        if let Some(made) = self.searched(first, rest, span)? {
+            return Ok(made);
+        }
+        if let Some(made) = self.types_compared(first, rest, span)? {
+            return Ok(made);
+        }
+        let first = self.keyed(first)?;
+        self.chain(first, rest, span)
     }
 
     fn repeated(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
@@ -80,20 +90,18 @@ impl FnCx<'_, '_> {
         if let (Binary::Mod, Some(text)) = (op, self.literal_text(sides.0)) {
             return self.percent(&text, sides.1, span);
         }
+        if let Some(made) = self.of_keys(op, sides, span)? {
+            return Ok(made);
+        }
         let (left, right) = (self.expr(sides.0)?, self.expr(sides.1)?);
         self.combined(op, left, right, span)
     }
 
     fn walrus(&mut self, target: ast::ExprId, value: ast::ExprId, span: Span) -> Checked<ExprId> {
         let made = self.value(value)?;
-        let name = self.name_of(target)?;
-        let of = self.of(made);
-        let local = match self.names.get(name) {
-            Some(local) => *local,
-            None => self.bind(name, of.clone(), target),
-        };
-        let read = self.add(ExprKind::Local(local), of.clone(), span);
-        Ok(self.add(ExprKind::Set(local, made, read), of, span))
+        let out = self.set_to(target, made, value)?;
+        let read = self.expr(target)?;
+        Ok(self.blocked(out, read, span))
     }
 
     fn display(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
@@ -249,9 +257,14 @@ impl FnCx<'_, '_> {
         let Some(((op, right), more)) = rest.split_first() else {
             return Err(Failed);
         };
-        let right = self.expr(*right)?;
+        let watched = self.watch(first);
+        let right = self.keyed(*right);
+        let is_kept = self.is_kept_since(watched);
+        let right = right?;
         if more.is_empty() {
-            return self.compared(*op, first, right, span);
+            let made = self.compared(*op, first, right, span)?;
+            self.sought = self.sought.take().filter(|_| is_kept);
+            return Ok(made);
         }
         let (left_kept, left) = self.lent(first);
         let (right_kept, middle) = self.lent(right);

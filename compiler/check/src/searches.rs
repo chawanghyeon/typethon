@@ -1,0 +1,258 @@
+use types::syntax::diagnostics::Span;
+use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
+use types::{ExprId, ExprKind, StmtKind, Type};
+
+use crate::Checked;
+use crate::context::FnCx;
+use crate::narrow::Spot;
+
+impl FnCx<'_, '_> {
+    fn view(&self, id: ast::ExprId) -> Option<(ast::ExprId, &str)> {
+        let Ast::Call(call) = &self.exprs[id].kind else {
+            return None;
+        };
+        let Ast::Attribute(of, name) = &self.exprs[call.callee].kind else {
+            return None;
+        };
+        let is_view = call.args.is_empty() && matches!(&**name, "keys" | "values" | "items");
+        is_view.then_some((*of, &**name))
+    }
+
+    fn table(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
+        let Some((of, "keys")) = self.view(id) else {
+            return Ok(None);
+        };
+        let made = self.expr(of)?;
+        Ok(Some(made).filter(|made| !self.held_by(Some(&self.of(*made)), "dict").is_empty()))
+    }
+
+    pub(crate) fn keyed(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        match self.table(id)? {
+            Some(_) => self.collected(Many::Set, id, None, self.exprs[id].span),
+            None => self.expr(id),
+        }
+    }
+
+    fn by_table(&mut self, name: &str, made: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let mut args: Vec<Type> = Vec::new();
+        for one in &made {
+            let of = self.held_by(Some(&self.of(*one)), "dict");
+            args.extend(of.into_iter().skip(usize::from(!args.is_empty())));
+        }
+        let func = self.world.library_for(name, args)?;
+        let result = self.result_of(func, span)?;
+        Ok(self.add(ExprKind::Call(func, made), result, span))
+    }
+
+    fn keys_and_more(
+        &mut self,
+        op: Binary,
+        sides: (ast::ExprId, ast::ExprId),
+        span: Span,
+    ) -> Checked<ExprId> {
+        let (left, right) = (self.keyed(sides.0)?, self.expr(sides.1)?);
+        let right = self.thawed(right)?;
+        let of = self.held_by(Some(&self.of(right)), "set");
+        if op != Binary::BitXor || of.is_empty() {
+            return self.combined(op, left, right, span);
+        }
+        let func = self.world.library_for("set_xor", of)?;
+        let result = self.result_of(func, span)?;
+        Ok(self.add(ExprKind::Call(func, vec![left, right]), result, span))
+    }
+
+    pub(crate) fn of_keys(
+        &mut self,
+        op: Binary,
+        sides: (ast::ExprId, ast::ExprId),
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let name = match op {
+            Binary::BitAnd => "keys_and",
+            Binary::BitOr => "keys_or",
+            Binary::BitXor => "keys_xor",
+            Binary::Sub => "keys_sub",
+            _ => return Ok(None),
+        };
+        let (left, right) = (self.table(sides.0)?, self.table(sides.1)?);
+        let made = match (left, right) {
+            (None, None) => return Ok(None),
+            (Some(left), Some(right)) if op == Binary::BitAnd => vec![left, right],
+            (Some(table), None) | (None, Some(table)) if op == Binary::BitAnd => {
+                let set = self.expr(if left.is_some() { sides.1 } else { sides.0 })?;
+                let is_frozen = self.method_of(set, "thawed").is_some();
+                let set = self.thawed(set)?;
+                let is_frozen = self.literal(&Literal::Bool(is_frozen), span)?;
+                return self.by_table("keys_and_set", vec![table, set, is_frozen], span).map(Some);
+            }
+            (_, None) => return self.keys_and_more(op, sides, span).map(Some),
+            (_, Some(right)) => {
+                let left = self.keyed(sides.0)?;
+                let left = self.thawed(left)?;
+                vec![left, right]
+            }
+        };
+        self.by_table(name, made, span).map(Some)
+    }
+
+    pub(crate) fn searched(
+        &mut self,
+        item: ast::ExprId,
+        rest: &[(Compare, ast::ExprId)],
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let [(op @ (Compare::In | Compare::NotIn), of)] = rest else {
+            return Ok(None);
+        };
+        let found = if let Ast::Call(call) = &self.exprs[*of].kind
+            && self.is_builtin(call.callee, "range")
+        {
+            let args = call.args.clone();
+            self.in_range(item, &args, span)?
+        } else if let Some((_, name)) = self.view(*of) {
+            let by_values = name == "values";
+            match self.in_view(item, *of, by_values, span)? {
+                Some(found) => found,
+                None => return Ok(None),
+            }
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(if *op == Compare::In { found } else { self.not(found, span) }))
+    }
+
+    fn in_range(&mut self, item: ast::ExprId, args: &[ast::ExprId], span: Span) -> Checked<ExprId> {
+        let made = self.expr(item)?;
+        let made = self.plain(made)?;
+        let (local, read) = self.kept(made);
+        let mut before = vec![StmtKind::Set(local, made)];
+        let mut ends = Vec::new();
+        let watched = self.watch(made);
+        let given = self.range_ends(args, span)?;
+        let is_kept = self.is_kept_since(watched);
+        for end in given {
+            let (local, read) = self.kept(end);
+            before.push(StmtKind::Set(local, end));
+            ends.push(read);
+        }
+        self.seek(made, &[Type::Int]);
+        self.sought = self.sought.take().filter(|_| is_kept);
+        let found = self.unless_none(read, &[Type::Int], span, |cx, made| {
+            if cx.of(made) != Type::Int {
+                return cx.refused("in range(...)", made, span);
+            }
+            cx.library("range_holds", [vec![made], ends].concat(), span)
+        })?;
+        Ok(self.blocked(before, found, span))
+    }
+
+    fn in_view(
+        &mut self,
+        item: ast::ExprId,
+        of: ast::ExprId,
+        by_values: bool,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let Some((home, _)) = self.view(of) else {
+            return Ok(None);
+        };
+        let made = self.expr(item)?;
+        let table = self.expr(home)?;
+        if self.held_by(Some(&self.of(table)), "dict").is_empty() {
+            return Ok(None);
+        }
+        let (local, read) = self.lent(made);
+        let starts = self.starts(local, made);
+        let of_table = self.held_by(Some(&self.of(table)), "dict");
+        let found = if by_values {
+            let step = self.steps_over(of, span)?;
+            let test = self.same_or_equal(step.only()?, read, span)?;
+            self.found_by(step, test, true, span)?
+        } else if matches!(self.view(of), Some((_, "keys"))) {
+            self.holds(Compare::In, read, table, span)?
+        } else {
+            let kind = self.of(read);
+            let Type::Tuple(sides) = &kind else {
+                return Ok(None);
+            };
+            let [key, value] = &**sides else {
+                return Ok(None);
+            };
+            if *key != of_table[0] || *value != of_table[1] {
+                return Ok(None);
+            }
+            let key = self.add(ExprKind::Field(read, 0), key.clone(), span);
+            let value = self.add(ExprKind::Field(read, 1), value.clone(), span);
+            let is_there = self.holds(Compare::In, key, table, span)?;
+            let stored = self.item_at(table, key, span)?;
+            let same = self.same_or_equal(stored, value, span)?;
+            self.add(ExprKind::And(is_there, same), Type::Bool, span)
+        };
+        Ok(Some(self.blocked(vec![starts], found, span)))
+    }
+
+    fn may_be_absent(&self, item: ExprId, taken: &[Type]) -> bool {
+        let holds_none = |of: &Type| of.members().contains(&Type::None);
+        holds_none(&self.of(item)) && !taken.iter().any(holds_none)
+    }
+
+    fn unless_none(
+        &mut self,
+        item: ExprId,
+        taken: &[Type],
+        span: Span,
+        find: impl FnOnce(&mut Self, ExprId) -> Checked<ExprId>,
+    ) -> Checked<ExprId> {
+        if !self.may_be_absent(item, taken) {
+            return find(self, item);
+        }
+        let of = self.of(item);
+        if of == Type::None {
+            return self.literal(&Literal::Bool(false), span);
+        }
+        let some = of.without(|one| *one == Type::None);
+        let seen = self.seen_as(item, some.clone());
+        let found = find(self, seen)?;
+        let is_none = self.is_member(item, vec![Type::None], span);
+        let is_some = self.not(is_none, span);
+        Ok(self.add(ExprKind::And(is_some, found), Type::Bool, span))
+    }
+
+    pub(crate) fn watch(&mut self, made: ExprId) -> Option<(Spot, bool)> {
+        let spot = self.spot(made)?;
+        let is_new = !self.narrowed.contains_key(&spot);
+        if is_new {
+            self.narrowed.insert(spot.clone(), self.of(made));
+        }
+        Some((spot, is_new))
+    }
+
+    pub(crate) fn is_kept_since(&mut self, watched: Option<(Spot, bool)>) -> bool {
+        let Some((spot, is_new)) = watched else {
+            return false;
+        };
+        if is_new { self.narrowed.remove(&spot).is_some() } else { self.narrowed.contains_key(&spot) }
+    }
+
+    pub(crate) fn seek(&mut self, item: ExprId, taken: &[Type]) {
+        let is_open = self.may_be_absent(item, taken);
+        let some = self.of(item).without(|one| *one == Type::None);
+        self.sought = self.spot(item).filter(|_| is_open).map(|spot| (spot, some));
+    }
+
+    pub(crate) fn held_in(
+        &mut self,
+        item: ExprId,
+        home: ExprId,
+        taken: &[Type],
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let mut is_known = true;
+        let made = self.unless_none(item, taken, span, |cx, item| {
+            let made = cx.sent_one(home, "__contains__", item, span)?;
+            is_known = made.is_some();
+            Ok(made.unwrap_or(item))
+        })?;
+        Ok(is_known.then_some(made))
+    }
+}

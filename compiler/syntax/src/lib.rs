@@ -3,6 +3,7 @@ mod made;
 mod patterns;
 mod stmts;
 mod tree;
+mod updates;
 
 pub use diagnostics;
 pub use tree::{

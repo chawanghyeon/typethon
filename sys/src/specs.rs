@@ -82,7 +82,8 @@ pub(crate) fn parsed(text: &str, of: &str) -> Result<Spec, String> {
     if !letters.as_str().is_empty() {
         return Err(format!("Invalid format specifier '{text}' for object of type '{of}'"));
     }
-    match (spec.group, spec.how) {
+    let how = if of == "str" { spec.how.or(Some('s')) } else { spec.how };
+    match (spec.group, how) {
         (Some(by), Some(how)) if !"defgEFG%".contains(how) && (by == ',' || !"boxX".contains(how)) => {
             Err(format!("Cannot specify '{by}' with '{}'.", told(how)))
         }

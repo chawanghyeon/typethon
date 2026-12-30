@@ -1,0 +1,17 @@
+table
+shown 1
+shown 2
+False True True True
+True True True True
+shown 1
+shown 1
+True True False
+table
+table
+A none none None not None
+['a', 'b', 'c'] ['b'] ['a']
+['b', 'z'] ['a', 'b', 'q'] True False
+shown 2
+shown 3
+shown 4
+3 False False 4

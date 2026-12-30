@@ -27,6 +27,7 @@ impl FnCx<'_, '_> {
                 [(op @ (Compare::Is | Compare::IsNot), right)] if self.is_none(*right) => {
                     self.none_test(*left, *op == Compare::Is, span)
                 }
+                [(op @ (Compare::In | Compare::NotIn), _)] => self.search_test(id, *op == Compare::In),
                 _ => Ok((self.expr(id)?, Sides::default())),
             },
             Ast::Call(call) if self.is_builtin(call.callee, "isinstance") => self.class_test(call, span),
@@ -36,6 +37,13 @@ impl FnCx<'_, '_> {
                 Ok((self.truth(made)?, known))
             }
         }
+    }
+
+    fn search_test(&mut self, id: ast::ExprId, is_in: bool) -> Checked<Tested> {
+        self.sought = None;
+        let made = self.expr(id)?;
+        let known: Known = self.sought.take().into_iter().collect();
+        Ok((made, if is_in { (known, Known::new()) } else { (Known::new(), known) }))
     }
 
     fn joined_tests(&mut self, values: &[ast::ExprId], and: bool, span: Span) -> Checked<Tested> {

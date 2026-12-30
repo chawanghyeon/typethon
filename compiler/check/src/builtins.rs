@@ -196,7 +196,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn refused(&mut self, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn refused(&mut self, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
         let text = format!("`{name}` does not take {}", self.tree[value].of);
         self.fail(Code::InvalidArgumentType, span, text)
     }

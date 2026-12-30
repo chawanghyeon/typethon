@@ -280,6 +280,15 @@ def float_int_turned(x: float, n: int) -> int:
     return int_float(n, x)
 
 
+def range_holds(item: int, start: int, stop: int, step: int) -> bool:
+    if step == 0:
+        raise ValueError("range() arg 3 must not be zero")
+    if step > 0:
+        return start <= item < stop and raw_unsigned_mod(raw_wrap_add(item, raw_wrap_mul(start, -1)), step) == 0
+    size = raw_wrap_mul(step, -1)
+    return stop < item <= start and raw_unsigned_mod(raw_wrap_add(start, raw_wrap_mul(item, -1)), size) == 0
+
+
 def range_length(start: int, stop: int, step: int) -> int:
     if step == 0:
         raise ValueError("range() arg 3 must not be zero")
@@ -306,6 +315,9 @@ def raw_wrap_mul(a: int, b: int) -> int: ...
 
 
 def raw_unsigned_div(a: int, b: int) -> int: ...
+
+
+def raw_unsigned_mod(a: int, b: int) -> int: ...
 
 
 def range_at(start: int, at: int, step: int) -> int:

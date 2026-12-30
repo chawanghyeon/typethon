@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::data::word;
+use crate::displays::Step;
 use crate::sources::{Around, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -133,6 +134,10 @@ impl FnCx<'_, '_> {
     fn any(&mut self, items: ast::ExprId, stops: bool, span: Span) -> Checked<ExprId> {
         let step = self.steps_over(items, span)?;
         let test = self.truth(step.only()?)?;
+        self.found_by(step, test, stops, span)
+    }
+
+    pub(crate) fn found_by(&mut self, step: Step, test: ExprId, stops: bool, span: Span) -> Checked<ExprId> {
         let test = if stops { test } else { self.not(test, span) };
         let found = self.add(ExprKind::Literal(Literal::Bool(!stops)), Type::Bool, span);
         let (local, read) = self.kept(found);

@@ -1,0 +1,5 @@
+2 a 2
+[2, 1] None a
+Pair(first=1, second='one') Pair(first='one', second=1) ONE
+3 Node(value=2, next=Node(value=3, next=None))
+5.0 y Pair(first='k', second=0)

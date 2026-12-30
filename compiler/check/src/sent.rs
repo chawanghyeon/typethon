@@ -25,6 +25,9 @@ impl FnCx<'_, '_> {
         {
             return self.above(name, call, span);
         }
+        if let Some(class) = self.class_written(of) {
+            return self.class_call(class, name, call, span);
+        }
         if let Some(made) = self.by_template(of, name, call, span)? {
             return Ok(made);
         }
@@ -51,8 +54,8 @@ impl FnCx<'_, '_> {
         if let Some(class) = self.class_called(home) {
             return self.class_call(class, name, call, span).map(Some);
         }
-        if self.class_value(home).is_some() {
-            return self.unsupported("a method called on a generic class", span);
+        if let Some(decl) = self.class_value(home) {
+            return self.sent_to_generic(decl, name, (call, wanted), span).map(Some);
         }
         Ok(None)
     }

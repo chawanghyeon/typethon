@@ -14,6 +14,7 @@ run/classes/dataclass_default_factory.py
 run/classes/dataclass_factory_order.py
 run/classes/dataclass_frozen.py
 run/classes/dataclass_frozen_inherit.py
+run/classes/dataclass_order_generic.py
 run/classes/dataclass_post_init.py
 run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
@@ -31,6 +32,8 @@ run/classes/factory_with_comprehension.py
 run/classes/generator_method_that_takes_a_list.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
+run/classes/generic_class_makers.py
+run/classes/generic_classes.py
 run/classes/generic_quoted_inside.py
 run/classes/init_uses_self_whole.py
 run/classes/isinstance_subclass_tuple.py
@@ -68,12 +71,19 @@ run/classes/special_format.py
 run/classes/special_len_bool.py
 run/classes/special_lt.py
 run/classes/special_not_equal.py
+run/classes/special_raises_in_helpers.py
 run/classes/special_str_raises.py
 run/classes/special_str_repr.py
 run/classes/str_enums.py
 run/classes/temporary_fields.py
+run/classes/type_name.py
 run/classes/type_names.py
 run/classes/union_subclasses.py
+run/classes/update_inherited.py
+run/classes/update_operators.py
+run/classes/update_or_add.py
+run/classes/update_places.py
+run/classes/update_reached.py
 run/classes/value_equality.py
 run/classes/with_held_manager.py
 run/classes/with_made_by_function.py
@@ -84,7 +94,10 @@ run/collections/comprehensions.py
 run/collections/deleted_slice_ends_from_last.py
 run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
+run/collections/dict_fromkeys.py
 run/collections/dict_get.py
+run/collections/dict_key_view_order.py
+run/collections/dict_key_views.py
 run/collections/dict_pops.py
 run/collections/dict_setdefault.py
 run/collections/empty_dict_filled_by_update.py
@@ -93,6 +106,7 @@ run/collections/enum_keys.py
 run/collections/exchange_with_two_missing_places.py
 run/collections/extend_with_new_items.py
 run/collections/fold_generators.py
+run/collections/fromkeys_read_at_once.py
 run/collections/frozenset_values.py
 run/collections/generator_spread_into_a_display.py
 run/collections/hash_of_tuples.py
@@ -105,6 +119,7 @@ run/collections/items_beside_a_method.py
 run/collections/items_of_a_made_list.py
 run/collections/items_with_one_name.py
 run/collections/key_default.py
+run/collections/key_searched_in_view.py
 run/collections/list_as_queue.py
 run/collections/list_methods.py
 run/collections/list_of.py
@@ -127,6 +142,7 @@ run/collections/reductions.py
 run/collections/repeat_empty.py
 run/collections/repeat_in_place.py
 run/collections/set_building.py
+run/collections/set_minus_keys.py
 run/collections/set_presized_order.py
 run/collections/set_without_str.py
 run/collections/slice_step.py
@@ -155,6 +171,7 @@ run/collections/unpack_iterator_lists.py
 run/collections/unpacked_map.py
 run/collections/unpacked_texts.py
 run/collections/unpacking_stops_early.py
+run/collections/values_searched.py
 run/collections/var_tuple_owners.py
 run/collections/var_tuples.py
 run/collections/zip_with_dict_items.py
@@ -184,6 +201,7 @@ run/control/guard_calls_main_with_result.py
 run/control/guard_calls_more.py
 run/control/guard_holds_other_code.py
 run/control/items_of_a_call_once.py
+run/control/literal_in_a_display_with_none.py
 run/control/loop_builtins.py
 run/control/loop_else.py
 run/control/loop_inside_a_loop.py
@@ -201,6 +219,7 @@ run/control/nested_index_calls.py
 run/control/nested_target_star.py
 run/control/nested_targets.py
 run/control/nested_targets_comprehended.py
+run/control/range_step_of_zero.py
 run/control/targets_left_to_right.py
 run/control/while_until_none.py
 run/control/with_class_exits.py
@@ -348,6 +367,7 @@ run/numbers/enumerate_start_near_limit.py
 run/numbers/float_fixed_sweep.py
 run/numbers/float_of_a_bool.py
 run/numbers/float_repr_sweep.py
+run/numbers/in_range.py
 run/numbers/int_rounding.py
 run/numbers/length_of_a_range.py
 run/numbers/mixed_numbers.py
@@ -359,6 +379,7 @@ run/numbers/to_no_bytes.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
 run/optionals/given_in_finally.py
+run/optionals/in_works_out_the_container.py
 run/optionals/isinstance_of_optional.py
 run/optionals/known_none.py
 run/optionals/named_expression_wrapped.py
@@ -386,6 +407,7 @@ run/optionals/union_from_variable.py
 run/optionals/union_truth.py
 run/optionals/unpack_into_optional.py
 run/optionals/use_optional_after_move.py
+run/optionals/walrus_right_of_comparison.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
 run/ownership/borrow_from_loop_variable.py
@@ -460,6 +482,7 @@ run/strings/float_of_str.py
 run/strings/format_map_templates.py
 run/strings/format_of_a_sign_character.py
 run/strings/format_spec_nested_fields.py
+run/strings/format_spec_while_running.py
 run/strings/format_templates.py
 run/strings/fromhex_positions.py
 run/strings/fstrings.py

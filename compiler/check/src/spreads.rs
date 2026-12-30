@@ -145,15 +145,18 @@ impl FnCx<'_, '_> {
         let Type::Tuple(all) = self.of(of) else {
             return Err(Failed);
         };
-        let ((left, item_read), (whole, read)) = (self.lent(item), self.lent(of));
-        let starts = vec![self.starts(left, item), self.starts(whole, of)];
         let mut found = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
         for (at, kind) in all.iter().enumerate().rev() {
-            let part = self.add(ExprKind::Field(read, at), kind.clone(), span);
-            let same = self.same_or_equal(item_read, part, span)?;
+            let part = self.add(ExprKind::Field(of, at), kind.clone(), span);
+            let holds_none = |of: &Type| of.members().contains(&Type::None);
+            let seen = self.of(item);
+            if *kind == Type::None && !holds_none(&seen) || seen == Type::None && !holds_none(kind) {
+                continue;
+            }
+            let same = self.same_or_equal(item, part, span)?;
             found = self.add(ExprKind::Or(same, found), Type::Bool, span);
         }
-        Ok(self.blocked(starts, found, span))
+        Ok(found)
     }
 
     fn item_of(&self, made: ExprId) -> Option<Type> {

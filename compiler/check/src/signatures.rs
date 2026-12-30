@@ -96,9 +96,10 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
         params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
     }
     params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
+    let lends = matches!(&result, Some(Ok((true, of))) if !(scope.unit == 0 && gives_value(world, of)));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
-    func.lends = matches!(result, Some(Ok((true, _))));
+    func.lends = lends;
     func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
     if makes {
         func.result = own;
@@ -299,4 +300,8 @@ fn asked_result(world: &World, at: usize) -> Option<Type> {
 pub(crate) fn result_fix(after: Span, result: &Type) -> Fix {
     let edit = Edit { span: after, text: format!(" -> {result}") };
     Fix::safe(format!("write the type it returns: `-> {result}`"), vec![edit])
+}
+
+fn gives_value(world: &World, of: &Type) -> bool {
+    matches!(of, Type::Union(_)) && world.classes.is_shared(of)
 }

@@ -276,3 +276,58 @@ class dict[K, V]:
                 out.add(": ")
                 raw_show(raw_at(self.values_at, at), out)
         out.add("}")
+
+
+def keys_and[K, V, W](left: dict[K, V], right: dict[K, W]) -> set[K]:
+    made: set[K] = set()
+    if right.size > left.size:
+        for key in left:
+            if key in right:
+                made.add(raw_copy(key))
+        return made
+    for key in right:
+        if key in left:
+            made.add(raw_copy(key))
+    return made
+
+
+def keys_and_set[K, V](left: dict[K, V], right: set[K], is_frozen: bool) -> set[K]:
+    made: set[K] = set()
+    if not is_frozen and len(right) >= left.size:
+        for key in left:
+            if key in right:
+                made.add(raw_copy(key))
+        return made
+    for key in right:
+        if key in left:
+            made.add(raw_copy(key))
+    return made
+
+
+def keys_or[K, V](left: set[K], right: dict[K, V]) -> set[K]:
+    made = left.copy()
+    for key in right:
+        made.add(raw_copy(key))
+    return made
+
+
+def keys_sub[K, V](left: set[K], right: dict[K, V]) -> set[K]:
+    made = left.copy()
+    for key in right:
+        made.discard(key)
+    return made
+
+
+def keys_xor[K, V](left: set[K], right: dict[K, V]) -> set[K]:
+    other: set[K] = set()
+    for key in right:
+        other.add(raw_copy(key))
+    made = left.copy()
+    made.symmetric_difference_update(other)
+    return made
+
+
+def set_xor[K](left: set[K], right: set[K]) -> set[K]:
+    made = left.copy()
+    made.symmetric_difference_update(right)
+    return made

@@ -1,0 +1,4 @@
+Pair(key=1, value='one', note='-') Pair(key='k', value=[1], note='n') Pair(key='a', value=2, note='-')
+[5] ['a'] [] ['x']
+3
+{'a': None, 'b': None} {0: 0, 1: 0, 2: 0} {'a': 'z', 'b': 'z'}

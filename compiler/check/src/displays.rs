@@ -28,6 +28,11 @@ impl Step {
         }
     }
 
+    pub(crate) fn beside(mut self, value: ExprId) -> Self {
+        self.made.push(value);
+        Self { is_whole: false, ..self }
+    }
+
     pub(crate) fn only(&self) -> Checked<ExprId> {
         self.made.first().copied().ok_or(Failed)
     }

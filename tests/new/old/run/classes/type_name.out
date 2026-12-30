@@ -1,0 +1,26 @@
+int float bool str
+NoneType list dict tuple
+set Circle
+evaluated
+int
+evaluated
+int
+Circle Circle(name='c', radius=1)
+Ring Ring(name='r', radius=2, inner=1)
+Square Square(name='s', side=3)
+Shape Shape(name='plain')
+Circle
+Ring
+Square
+list Ring
+int str list NoneType
+Ring
+NoneType
+Square
+Ring
+Box
+Failure f
+ZeroDivisionError integer division or modulo by zero
+Deep deep
+IndexError
+KeyError | KeyError: 'b'

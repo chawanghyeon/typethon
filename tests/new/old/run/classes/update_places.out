@@ -1,0 +1,9 @@
+Counter(2)
+Counter(8)
+index 1
+[Counter(0), Counter(12)]
+{'a': Counter(6)}
+ValueError 100 is more than 2 Counter(2)
+index 9
+IndexError list index out of range
+KeyError 'b' 1

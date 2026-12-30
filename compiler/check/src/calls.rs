@@ -81,6 +81,9 @@ impl FnCx<'_, '_> {
     }
 
     fn not_called(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        if let Some(class) = self.class_written(call.callee) {
+            return self.construct_class(class, (call, Vec::new()), span);
+        }
         let made = self.expr(call.callee)?;
         if let Some(done) = self.called_value(made, call, span)? {
             return Ok(done);
@@ -217,12 +220,7 @@ impl FnCx<'_, '_> {
                 .next()
                 .unwrap_or_default();
             if args.is_empty() {
-                let class = &self.world.class_decls[decl];
-                let (unit, name) = (class.unit, class.decl.name.clone());
-                let Some((_, init, _)) = class.method("__init__") else {
-                    return self.unsupported(&format!("`{name}` without its types"), span);
-                };
-                (args, made) = self.inferred((unit, init, 1), &vars, call, span)?;
+                (args, made) = self.args_of_class(decl, call, span)?;
             }
         }
         let class = self.world.class(decl, args);
@@ -243,7 +241,7 @@ impl FnCx<'_, '_> {
         if let Some(init) = self.world.method(class, "__init__") {
             return self.invoke(init, Sent { own: None, call, made }, span);
         }
-        self.made_of_fields(class, call, span)
+        self.made_of_fields(class, (call, made), span)
     }
 
     fn no_missing(&mut self, class: ClassId, span: Span) -> Checked<()> {

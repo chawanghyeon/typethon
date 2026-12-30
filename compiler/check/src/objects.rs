@@ -95,19 +95,54 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn holds(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
-        let (a, b) = (self.of(left), self.of(right));
-        let found = if (&a, &b) == (&Type::Str, &Type::Str) {
-            Some(self.library("str_holds", vec![right, left], span)?)
-        } else if matches!(b, Type::Tuple(_)) {
-            Some(self.among(left, right, span)?)
+        let of = self.of(right);
+        let taken = match &of {
+            Type::Tuple(all) => all.to_vec(),
+            _ => self.class_args(right).map_or_else(|_| vec![of.clone()], |(_, args)| args),
+        };
+        self.seek(left, &taken);
+        let is_ordered = !matches!(of, Type::Tuple(_))
+            && (self.is_still(right) || matches!(self.tree[left].kind, ExprKind::Literal(_)));
+        let found = if is_ordered {
+            self.found_in(left, right, &taken, span)?
         } else {
-            self.sent_one(right, "__contains__", left, span)?
+            let ((one, item), (other, home)) = (self.lent(left), self.lent(right));
+            let starts = vec![self.starts(one, left), self.starts(other, right)];
+            let found = self.found_in(item, home, &taken, span)?;
+            found.map(|found| self.blocked(starts, found, span))
         };
         match found {
             Some(made) if op == Compare::NotIn => Ok(self.not(made, span)),
             Some(made) => Ok(made),
-            None => self.fail(Code::UnsupportedOperator, span, format!("cannot look for {a} in {b}")),
+            None => {
+                let text = format!("cannot look for {} in {of}", self.of(left));
+                self.fail(Code::UnsupportedOperator, span, text)
+            }
         }
+    }
+
+    fn is_still(&self, id: ExprId) -> bool {
+        match &self.tree[id].kind {
+            ExprKind::Literal(_) => true,
+            ExprKind::Make(parts) => parts.iter().all(|part| self.is_still(*part)),
+            _ => self.spot(id).is_some(),
+        }
+    }
+
+    fn found_in(
+        &mut self,
+        left: ExprId,
+        right: ExprId,
+        taken: &[Type],
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if matches!(self.of(right), Type::Tuple(_)) {
+            return self.among(left, right, span).map(Some);
+        }
+        if (self.of(left), self.of(right)) == (Type::Str, Type::Str) {
+            return self.library("str_holds", vec![right, left], span).map(Some);
+        }
+        self.held_in(left, right, taken, span)
     }
 
     pub(crate) fn not(&mut self, made: ExprId, span: Span) -> ExprId {

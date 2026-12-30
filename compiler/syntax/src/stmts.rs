@@ -214,7 +214,7 @@ impl Reader<'_> {
 
     fn function(&mut self, s: &py::StmtFunctionDef) -> StmtKind {
         let end = s.returns.as_ref().map_or(s.parameters.range().end(), |r| r.range().end()).to_u32();
-        StmtKind::Function(Function {
+        let mut made = Function {
             name: self.name(s.name.as_str()),
             signature_end: Span { file: self.file, start: end, end },
             params: self.params(&s.parameters),
@@ -223,7 +223,9 @@ impl Reader<'_> {
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
             is_async: s.is_async,
-        })
+        };
+        self.updates(&mut made);
+        StmtKind::Function(made)
     }
 
     pub(crate) fn params(&mut self, all: &py::Parameters) -> Vec<Param> {

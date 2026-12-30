@@ -26,7 +26,13 @@ impl FnCx<'_, '_> {
     ) -> Checked<Option<ExprId>> {
         let made = self.expr(value)?;
         if matches!(&**name, "__name__" | "__qualname__") {
-            return self.type_name(made, span).map(Some);
+            if self.spot(made).is_some() {
+                return self.type_name(made, span).map(Some);
+            }
+            let (local, read) = self.lent(made);
+            let shown = self.type_name(read, span)?;
+            let starts = self.starts(local, made);
+            return Ok(Some(self.blocked(vec![starts], shown, span)));
         }
         Ok(self.exact_class(made).and_then(|class| self.class_constant(class, name)))
     }

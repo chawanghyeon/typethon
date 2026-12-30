@@ -90,7 +90,12 @@ impl Rule {
 }
 
 impl FnCx<'_, '_> {
-    pub(crate) fn made_of_fields(&mut self, class: ClassId, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    pub(crate) fn made_of_fields(
+        &mut self,
+        class: ClassId,
+        (call, given): (&ast::Call, Vec<Option<ExprId>>),
+        span: Span,
+    ) -> Checked<ExprId> {
         let rules = self.world.infos[large(class.0)].rules.clone();
         let fields = self.world.classes[class].fields.clone();
         let name = self.world.classes[class].name.clone();
@@ -107,7 +112,8 @@ impl FnCx<'_, '_> {
         for (number, (at, id)) in written.iter().enumerate() {
             let at = order[*at];
             let wanted = &fields[at].kind;
-            let made = self.expected(*id, Some(wanted))?;
+            let known = given.get(number).copied().flatten();
+            let made = known.map_or_else(|| self.expected(*id, Some(wanted)), Ok)?;
             let Some(fitted) = self.fitted(made, wanted) else {
                 let got = self.of(made);
                 let text = format!("argument {} of `{name}` must be {wanted}, got {got}", number + 1);

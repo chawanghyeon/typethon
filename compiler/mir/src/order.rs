@@ -57,6 +57,7 @@ impl Builder<'_> {
     }
 
     fn is_changed(&self, place: &Place, is_lent: bool, mark: Mark) -> bool {
+        let is_lent = is_lent && !self.classes().is_shared(&self.kind(place));
         let is_around = |into: &Place| {
             let is_below = !is_lent || into.path.len() < place.path.len();
             is_below && into.root == place.root && place.path.starts_with(&into.path)

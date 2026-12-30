@@ -1,0 +1,8 @@
+['b', 'a', 'c'] ['a', 'b', 'c'] ['a', 'b', 'c']
+3 [3, 1, 2]
+['wwwwwwwwwwwwwwwwwwww', 'xxxxxxxxxxxxxxxxxxxx', 'y'] [] ['wwwwwwwwwwwwwwwwwwww', 'xxxxxxxxxxxxxxxxxxxx', 'wwwwwwwwwwwwwwwwwwww', 'y']
+{'b': 0, 'a': 0, 'c': 0}
+{'b': 5, 'a': 5, 'c': 5} {'b': 'vvvvvvvvvvvvvvvvvvvv', 'a': 'vvvvvvvvvvvvvvvvvvvv', 'c': 'vvvvvvvvvvvvvvvvvvvv'} {0: True, 1: True, 2: True}
+{'kkkkkkkkkkkkkkkkkkkk': (1, 'a'), 'j': (1, 'a')}
+{'b': 2, 'a': 2, 'c': 1}
+3
