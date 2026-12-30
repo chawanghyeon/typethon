@@ -268,7 +268,7 @@ class CoroutineEmitter(FrameEmitter):
         if t.func == "$future_gather_list":
             return coroutines.taken_gather_list(dest, fut, result, term.unwind)
         lone = [f"{dest} = tt_taken_{t.native}(&{fut});"]
-        return coroutines.taken_gather(dest, fut, result, t.parts) if t.parts else lone
+        return coroutines.taken_gather(dest, fut, result, t.parts, term.unwind) if t.parts else lone
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Await):

@@ -125,8 +125,8 @@ class LibrarySite:
     def intrinsic(self, e: ast.Call, name: str) -> None:
         self.cx.calls[e] = Intrinsic(name)
 
-    def spawned(self, e: ast.Call, what: str) -> list[Type]:
-        return spawned(self.cx, e, what)
+    def spawned(self, e: ast.Call, what: str, takes_tasks: bool = False) -> list[Type]:
+        return spawned(self.cx, e, what, takes_tasks)
 
     def waited(self, operand: ast.expr, what: str) -> Type:
         return waited(self.cx, operand, what)

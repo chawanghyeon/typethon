@@ -64,11 +64,24 @@ def limited(b: BodyBuilder, e: ast.expr) -> tuple[Place, Place]:
     return future, Place(timer)
 
 
+def own_task(b: BodyBuilder, e: ast.expr, t: TaskT) -> Operand:
+    handle = b.temp(t, e)
+    if is_place(e):
+        b.emit_call(Intrinsic.COPY, [operand_of(b, e)], Place(handle), None, span_of(e))
+    else:
+        into(b, e, Place(handle))
+    b.scope.append(handle)
+    return moved(Place(handle), t)
+
+
 def gather_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     assert dest is not None
     handles: list[Operand] = []
     for a in e.args:
         t = b.prog.types[a]
+        if isinstance(t, TaskT):
+            handles.append(own_task(b, a, t))
+            continue
         assert isinstance(t, CoroT)
         handle = b.temp(TaskT(t.result), a)
         b.emit_call(Intrinsic.PREPARE, [value_of(b, a)], Place(handle), None, span_of(a))

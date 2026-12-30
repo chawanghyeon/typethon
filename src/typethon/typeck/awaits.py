@@ -162,13 +162,14 @@ def awaitable(cx: FnCtxt, operand: ast.expr) -> CoroT | TaskT:
 
 
 def gather_type(cx: FnCtxt, e: ast.Await, call: ast.expr, t: CoroT) -> Type:
+    parts = [part.result if isinstance(part, TaskT) else part for part in t.parts]
     if e in cx.discarded:
         return NONE
     if e in cx.unpackable:
-        return TupleT(tuple(ALWAYS_NONE if part == NONE else part for part in t.parts))
-    if len(set(t.parts)) == 1 and t.parts[0] != NONE:
-        return ListT(t.parts[0])
-    if set(t.parts) == {NONE}:
+        return TupleT(tuple(ALWAYS_NONE if part == NONE else part for part in parts))
+    if len(set(parts)) == 1 and parts[0] != NONE:
+        return ListT(parts[0])
+    if set(parts) == {NONE}:
         return NONE
     name = source_text(call.func if isinstance(call, ast.Call) else call)
     written = f"{name}(f(), g())"
@@ -177,21 +178,24 @@ def gather_type(cx: FnCtxt, e: ast.Await, call: ast.expr, t: CoroT) -> Type:
     raise error_at(
         e,
         Code.INVALID_ASYNC,
-        f"`{name}` of {', '.join(show(p) for p in t.parts)} gives a list of mixed types in CPython",
+        f"`{name}` of {', '.join(map(show, parts))} gives a list of mixed types in CPython",
         help_only(f"unpack the results, as in `a, b = await {written}`"),
     )
 
 
-def spawned(cx: FnCtxt, e: ast.Call, what: str) -> list[Type]:
+def spawned(cx: FnCtxt, e: ast.Call, what: str, takes_tasks: bool = False) -> list[Type]:
     given = cx.arguments.get(e, e.args)
     found: list[Type] = []
     for i, a in enumerate(given):
-        if not isinstance(a, ast.Call):
+        if not isinstance(a, ast.Call) and not (takes_tasks and is_place(a)):
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function", frame_rule(cx))
         refuse_started(cx, a, what)
         cx.consumed.add(a)
-        t = typed_argument(cx, a, (None, Mode.OWN), i, what)
-        if not isinstance(t, CoroT) or (t.builtin and called_future(t) is None):
+        t = typed_argument(cx, a, (None, Mode.OWN if isinstance(a, ast.Call) else Mode.READ), i, what)
+        if takes_tasks and isinstance(t, TaskT):
+            found.append(t)
+            continue
+        if not isinstance(a, ast.Call) or not isinstance(t, CoroT) or (t.builtin and called_future(t) is None):
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function, not {show(t)}")
         lent_apart(cx, a)
         shares_nothing(cx, a, what)

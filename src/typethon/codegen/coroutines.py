@@ -12,6 +12,7 @@ from typethon.middle.types import (
     TASK_RESULT,
     CoroT,
     ListT,
+    TaskT,
     TupleT,
     Type,
     immutable,
@@ -219,14 +220,29 @@ def taken_result(job: str, t: Type) -> str:
     return f"{ctype(held)} v = {zero(held) if t == NONE else result_of(job, t)};"
 
 
-def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...]) -> list[str]:
+def taken_once(t: Type) -> bool:
+    return isinstance(t, TaskT) and t.result != NONE and not immutable(t.result)
+
+
+def taken_part(job: str, t: Type) -> str:
+    if not isinstance(t, TaskT):
+        return f"{claimed(job, t)} {{ {taken_result(job, t)}"
+    if t.result == NONE or taken_once(t):
+        return f"{{ {taken_result(job, t.result)}"
+    return f"{{ {ctype(t.result)} v = {shared_result(job, t.result)};"
+
+
+def taken_gather(dest: str, gathered: str, target: Type, parts: tuple[Type, ...], unwind: int | None) -> list[str]:
     jobs = [f"{gathered}.jobs[{i}]" for i in range(len(parts))]
-    steps = [f"{claimed(job, t)} {{ {taken_result(job, t)}" for job, t in zip(jobs, parts, strict=True)]
+    alone = [job for job, t in zip(jobs, parts, strict=True) if taken_once(t)]
+    claims = f"tt_jobs_claim((tt_handle *[]){{{', '.join(alone)}}}, {len(alone)})"
+    claim = [f"if (!{claims}) {{ goto bb{unwind}; }}"] if alone else []
+    steps = [taken_part(job, t) for job, t in zip(jobs, parts, strict=True)]
     if isinstance(target, ListT):
         fill = [f"{s} {dest}.data[{i}] = v; }}" for i, s in enumerate(steps)]
-        return [f"{dest} = tt_new_{mangle(target)}({len(parts)});", *fill, f"{dest}.len = {len(parts)};"]
+        return [*claim, f"{dest} = tt_new_{mangle(target)}({len(parts)});", *fill, f"{dest}.len = {len(parts)};"]
     assert isinstance(target, TupleT)
-    return [f"{s} {dest}.f{i} = v; }}" for i, s in enumerate(steps)]
+    return [*claim, *(f"{s} {dest}.f{i} = v; }}" for i, s in enumerate(steps))]
 
 
 def taken_gather_list(dest: str, gathered: str, target: Type, unwind: int | None) -> list[str]:

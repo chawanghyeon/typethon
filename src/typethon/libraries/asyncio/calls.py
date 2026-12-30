@@ -102,7 +102,7 @@ def gather(site: Site, e: ast.Call, expected: Type | None) -> Type:
         return gather_list(site, e, e.args[0], native)
     if not e.args or starred(e.args):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
-    results = site.spawned(e, "`asyncio.gather`")
+    results = site.spawned(e, "`asyncio.gather`", takes_tasks=True)
     site.intrinsic(e, "gather_of")
     return CoroT("$future_gather", NONE, tuple(results), native=native)
 
