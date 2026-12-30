@@ -636,7 +636,9 @@ class Program:
     @cached_property
     def hosted(self) -> bool:
         waiting = [f for f in self.funcs.values() if f.coroutine]
-        offered = [f.name for f in waiting if public(f.name) and (f.owner or f.name) in self.written]
+        calling = {f"{name}.__call__" for name in self.classes if public(name)}
+        written = [f.name for f in waiting if (f.owner or f.name) in self.written]
+        offered = [name for name in written if public(name) or name in calling]
         shown = [name for name in offered if self.exports is None or "." in name or name in self.exports]
         opened = any(isinstance(t, OpaqueT) and t.rules.open for t in self.types.values())
         return self.imported and bool(shown or (waiting and (opened or self.starts_tasks())))

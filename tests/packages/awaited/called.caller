@@ -1,0 +1,10 @@
+import asyncio, mod
+async def main():
+    check = mod.Checker(3)
+    print(await check(2), await check(asked=3, name="line"))
+    print(await asyncio.gather(check(1), check(0)))
+    try:
+        await check(4)
+    except ValueError as e:
+        print(repr(e))
+asyncio.run(main())
