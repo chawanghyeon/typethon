@@ -7,12 +7,12 @@ from typethon.libraries.fastapi.lifespan import STATE, field_of
 from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.params import Function, Unit
 from typethon.libraries.fastapi.program import WebProgram, dependency_type
-from typethon.syntax.annotation_parts import plain_type, unannotated, unquoted
+from typethon.syntax.annotation_parts import last_name, plain_type, unannotated, union_parts, unquoted
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.astutil import parsed_at, placed, tree_text
-from typethon.syntax.calls import called_name
+from typethon.syntax.calls import called_name, keyword_values, method_call
 from typethon.syntax.contracts import contract_of
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.new_nodes import loaded, subscripted, whole
 from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
@@ -20,6 +20,9 @@ from typethon.syntax.walk import Transformer, copied, walk
 CLASS = "WebState"
 REQUEST_CLASS = "WebRequestState"
 CONVERSIONS = ("int", "float", "str", "bool", "len")
+TEXT_TABLES = ("headers", "cookies", "query_params", "path_params")
+REQUEST_TEXTS = ("method",)
+CLOCKS = ("time.time", "time.perf_counter", "time.monotonic")
 LITERAL_TYPES = {bool: "bool", int: "int", float: "float", str: "str", bytes: "bytes"}
 
 
@@ -99,7 +102,7 @@ def value_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.e
         return env.get(e.id) or (None if known is None else value_annotation(known, {}, unit))
     if isinstance(e, ast.BoolOp):
         return value_annotation(e.values[-1], env, unit)
-    return display_annotation(e, env, unit) or called_annotation(e, unit)
+    return display_annotation(e, env, unit) or called_annotation(e, unit) or known_annotation(e, env, unit)
 
 
 def display_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.expr | None:
@@ -126,13 +129,33 @@ def called_annotation(e: ast.expr, unit: Unit) -> ast.expr | None:
     return None if found is None or found.returns is None else copied(found.returns)
 
 
+def known_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.expr | None:
+    if last_name(e) in REQUEST_TEXTS or (isinstance(e, ast.Subscript) and last_name(e.value) in TEXT_TABLES):
+        return loaded("str", e)
+    if isinstance(e, ast.Call) and dotted_name(e.func) in CLOCKS:
+        return loaded("float", e)
+    found = method_call(e)
+    if found is None or found[1].attr != "get" or last_name(found[1].value) not in TEXT_TABLES:
+        return None
+    default = next(iter(found[0].args[1:]), keyword_values(found[0]).get("default"))
+    if default is None or is_none(default):
+        return parsed_at("str | None", e)
+    given = value_annotation(default, env, unit)
+    return given if named(given, ("str",)) else None
+
+
+def given_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.expr | None:
+    guess = value_annotation(e, env, unit)
+    return None if guess is None or union_parts(guess) else guess
+
+
 def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:
     found = {a.arg: plain_type(a.annotation) for a in fixed_parameters(node.args) if a.annotation is not None}
     for n in walk(node):
         if not isinstance(n, ast.Assign | ast.AnnAssign):
             continue
         target = assigned_target(n)
-        guess = n.annotation if isinstance(n, ast.AnnAssign) else value_annotation(n.value, found, unit)
+        guess = n.annotation if isinstance(n, ast.AnnAssign) else given_annotation(n.value, found, unit)
         if isinstance(target, ast.Name) and guess is not None:
             found.setdefault(target.id, guess)
     return found

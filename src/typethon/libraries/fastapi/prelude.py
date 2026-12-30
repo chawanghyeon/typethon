@@ -47,6 +47,17 @@ class WebHeaders:
     def __contains__(self, key: str) -> bool:
         return self.ttw__place(key) >= 0
 
+    def update(self: inout[Self], other: dict[str, str]) -> None:
+        for key, value in other.items():
+            self[key] = value
+
+    def setdefault(self: inout[Self], key: str, value: str) -> str:
+        i = self.ttw__place(key)
+        if i >= 0:
+            return self.ttw__values[i]
+        self.append(key, value)
+        return value
+
     def __len__(self) -> int:
         return len(self.ttw__names)
 

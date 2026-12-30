@@ -1,0 +1,1 @@
+[{"method":"GET","path":"/a"},{"method":"GET","path":"/a","headers":{"X-Trace":"t","Cookie":"who=me"}},{"method":"GET","path":"/b"}]
