@@ -67,7 +67,7 @@ from typethon.typeck.filled_fields import empties_fix
 from typethon.typeck.float_starts import floats_in_display, floats_in_rows
 from typethon.typeck.iteration import iterated
 from typethon.typeck.joins import optional_of, sides, value_joined
-from typethon.typeck.library_objects import held_by_library
+from typethon.typeck.library_objects import held_by_library, held_by_result
 from typethon.typeck.lineage import PENDING, method_named
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.mixed_displays import as_any
@@ -227,14 +227,19 @@ def as_dict(cx: FnCtxt, value: ast.expr, t: Type) -> Fix | None:
 
 def read_by_key(cx: FnCtxt, e: ast.DictComp) -> None:
     given = e.generators[0].iter
-    if not turned_to_dict(cx, e) or not is_place(given):
+    made = isinstance(given, ast.Call | ast.BinOp) and not loop_only(given)
+    if not turned_to_dict(cx, e) or not (made or is_place(given)):
         return
-    t = base_type(cx, given)
+    t = iterated(cx, given) if made else base_type(cx, given)
     if not is_mapping(cx, t):
         return
     key = f"$k{cx.fresh()}"
-    e.generators[0].target = store_name(key, e.key)
-    e.generators[0].iter = called_method(given, "keys", [], given)
+    if made:
+        e.generators.insert(0, each_of(f"$m{key}", placed(ast.List([given], ast.Load()), given), given))
+        given = loaded(f"$m{key}", given)
+        e.generators[1].iter = given
+    e.generators[-1].target = store_name(key, e.key)
+    e.generators[-1].iter = called_method(given, "keys", [], given)
     e.key = loaded(key, e.key)
     table, listed = cx.bindings.copied(given), t.rules.listed if isinstance(t, ClassT) else ""
     if listed:
@@ -254,7 +259,8 @@ def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
     given = e.generators[0].iter
     if is_place(given) and base_type(cx, given) == JSONV:
         return called("$json_table", [given], given)
-    kind, source = spread_kind(cx, given), held_by_library(cx, given)
+    kind = spread_kind(cx, given)
+    source = given if loop_only(given) else held_by_result(cx, given)
     if cx.types.get(given) == JSONV:
         return called("$json_table", [given], given)
     return source if kind is DictT or spread_kind(cx, source) is DictT else None

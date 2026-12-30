@@ -40,8 +40,12 @@ def read_items(cx: FnCtxt, func: Func) -> Type | None:
     return IterT(func.name, held.key) if isinstance(held, DictT) else None
 
 
+def calls_copy(e: ast.expr) -> bool:
+    return isinstance(e, ast.Call) and dotted_name(e.func) == "copy.deepcopy"
+
+
 def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
-    if isinstance(e, ast.Call) and dotted_name(e.func) == "copy.deepcopy" and len(e.args) == 1:
+    if isinstance(e, ast.Call) and calls_copy(e) and len(e.args) == 1:
         e.args = [held_by_library(cx, e.args[0])]
         return e
     t = variable_place(cx, e) if is_place(e) else None
@@ -49,7 +53,7 @@ def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
 
 
 def held_by_result(cx: FnCtxt, e: ast.expr) -> ast.expr:
-    if not isinstance(e, ast.Call) or dotted_name(e.func) == "copy.deepcopy":
+    if not isinstance(e, ast.Call | ast.BinOp) or calls_copy(e):
         return held_by_library(cx, e)
     return holding(cx, e, cx.enter.expr(cx, e, None, Mode.READ))
 
