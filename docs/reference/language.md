@@ -765,6 +765,9 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   Python package, whose own `==` runs. A list element is not narrowed: `first = xs[0]`, then test `first`.
 - Where the test shows that the value is None, the name fits every `T | None` until a call may change it: after
   `if x is None:`, `return x` gives None whatever `x` was declared as.
+- A property is a call, so a test does not narrow it, except the ones of a library whose value stays: `hostname`, `port`,
+  `username` and `password` of a URL, `lastindex` and `lastgroup` of a match, `lastrowid` of a cursor and `returncode` of a
+  process.
 - An assignment ends a narrowing and narrows the name to what it is given, also in `lo, hi = 0, len(xs)` and
   `name, rest = pair()`. `a, b = b, a` gives each name what is known of the other.
 - A narrowing also ends at a call or an `await` that may change the value, where a property, an operator, a `__str__`, a

@@ -61,6 +61,7 @@ ASYNCIO = Library(
     headers=HEADERS,
     errors=Errors({}, homes={"CancelledError": "asyncio"}),
     generics={"asyncio.Task": TaskT},
+    steady=("returncode",),
     runner="asyncio.run",
     stages=(
         Stage(Phase.ENUMS, lambda tree, given: collect_sync(tree, given.errors, given.executable)),

@@ -525,6 +525,7 @@ class Library:
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     hidden: Mapping[str, Prim] = field(default_factory=dict)
     unchanging: tuple[str, ...] = ()
+    steady: tuple[str, ...] = ()
     marks: tuple[Type, ...] = ()
     errors: Errors | None = None
     main_calls: Mapping[str, str] = field(default_factory=dict)
@@ -620,6 +621,10 @@ class Libraries:
     @cached_property
     def unchanging(self) -> frozenset[str]:
         return frozenset(name for library in self.known for name in library.unchanging)
+
+    @cached_property
+    def steady(self) -> frozenset[str]:
+        return frozenset(name for library in self.known for name in library.steady)
 
     @cached_property
     def marks(self) -> frozenset[Type]:

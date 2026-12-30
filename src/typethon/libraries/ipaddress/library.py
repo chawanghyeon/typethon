@@ -46,6 +46,7 @@ def blocks(constants: str, name: str) -> str:
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
+    steady=("scope_id", "ipv4_mapped", "sixtofour", "teredo"),
     host={
         "PRIVATE_4": blocks("_IPv4Constants", "_private_networks"),
         "SHARED_4": blocks("_IPv4Constants", "_private_networks_exceptions"),

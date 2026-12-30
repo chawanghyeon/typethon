@@ -27,7 +27,7 @@ from typethon.libraries.pydantic.source import NATIVES as PATTERNS
 from typethon.libraries.pydantic.tagged_items import mark_tagged
 from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
-from typethon.libraries.pydantic.url_prelude import lower_urls
+from typethon.libraries.pydantic.url_prelude import OPTIONAL, lower_urls
 from typethon.libraries.pydantic.url_types import BASES, DERIVED, NORMAL_FORMS, WEB_URL
 from typethon.libraries.pydantic.v1 import lower_v1
 from typethon.libraries.pydantic.v1_imports import refuse_older
@@ -142,6 +142,7 @@ LIBRARY = Library(
     ),
     hidden={EMAIL.label: EMAIL},
     unchanging=(EMAIL.label,),
+    steady=("host", "port", *(name for name, _ in OPTIONAL)),
     rewritten={NAME: ()},
     fills={FILL_FIELD: "the update of `{}`", FILL_GIVEN: f"`{FILL_GIVEN}{{}}`"},
     stages=(

@@ -195,7 +195,7 @@ if __name__ == "__main__":
     main()
 ```
 
-`for row in cur` works, each row an `Any`. With `conn.row_factory = sqlite3.Row` every row of the program is a `sqlite3.Row`:
+`assert cur.lastrowid is not None` makes `cur.lastrowid` an `int`. `for row in cur` works, each row an `Any`. With `conn.row_factory = sqlite3.Row` every row of the program is a `sqlite3.Row`:
 `row["name"]` and `dict(row)` work, `fetchone()` is tested for `None` first, and no row is read as a typed tuple. No other
 `row_factory`. Parameters with `None` come from a typed variable:
 `row: tuple[str, float | None] = ("ann", None)`. Values of several types are a `list[Any]`, `tuple[Any, ...]` or `dict[str, Any]`.

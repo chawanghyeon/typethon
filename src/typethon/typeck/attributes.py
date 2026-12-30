@@ -1,15 +1,17 @@
 import ast
+import string
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.near_names import near_fix
-from typethon.middle.program import Enumeration, Rewrite
+from typethon.middle.program import Enumeration, Func, Rewrite
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
     JSONV,
+    NONE,
     STR,
     TEXTS,
     EnumT,
@@ -17,6 +19,7 @@ from typethon.middle.types import (
     Mode,
     NamedT,
     OpaqueT,
+    OptT,
     TupleT,
     Type,
     item_type,
@@ -38,10 +41,10 @@ from typethon.typeck.exception_values import exception_attribute, reads_tested
 from typethon.typeck.instance_tests import type_name
 from typethon.typeck.iteration import items_listed
 from typethon.typeck.library_objects import keyed_by_loop
-from typethon.typeck.lineage import getter_of, method_named
+from typethon.typeck.lineage import getter_of, method_named, of_library
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, sliced_call
 from typethon.typeck.method_values import function_from
-from typethon.typeck.narrowing import require_known_path
+from typethon.typeck.narrowing import narrow, path_key, require_known_path
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.none_arguments import filled_bounds
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
@@ -62,9 +65,15 @@ from typethon.typeck.places import (
 from typethon.typeck.record_methods import class_fields, record_fields
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.templates import Uses, define
 from typethon.typeck.typed_dict_calls import typed_read
 from typethon.typeck.union_members import by_member
 from typethon.typeck.variables import CLASS_PATH, is_type_call
+
+TESTED = string.Template("""def ttw__tested(value: own[$item | None]) -> $item:
+    assert value is not None
+    return value
+""")
 
 
 def list_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> Type:
@@ -203,8 +212,22 @@ def made_attribute(cx: FnCtxt, e: ast.expr, base: Type) -> Type | None:
     if not isinstance(e, ast.Attribute):
         return None
     if getter is not None:
-        return rewrite_lent(cx, e, operator_call(cx, e, e.attr, [e.value], base)[0])
+        return tested_property(cx, e, getter) or rewrite_lent(cx, e, operator_call(cx, e, e.attr, [e.value], base)[0])
     return value_attribute(cx, e, base)
+
+
+def tested_property(cx: FnCtxt, e: ast.Attribute, getter: Func) -> Type | None:
+    key, t = path_key(cx, e), getter.ret
+    known = None if key is None else cx.narrowed.get(key)
+    if key is None or known in (None, NONE) or e.attr not in cx.libraries.steady or not of_library(getter):
+        return None
+    if not isinstance(t, OptT) or getter.lends:
+        return None
+    name = define(Uses(cx, e), f"$tested({show(t)})", TESTED.substitute(item=show(t.inner)), [t])
+    del cx.narrowed[key]
+    found = rewritten_call(cx, e, called(name, [cx.bindings.copied(e)], e))
+    narrow(cx, {key: known})
+    return found
 
 
 def value_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type | None:

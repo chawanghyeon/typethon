@@ -111,6 +111,7 @@ LIBRARY = Library(
     ),
     stages=(Stage(Phase.ENUMS, compile_patterns),),
     packages=("re",),
+    steady=("lastindex", "lastgroup"),
     pure=("re.compile",),
     writes=("ReBytes*", "ReError", "ReMatch", "RePattern", "ReTemplate"),
 )

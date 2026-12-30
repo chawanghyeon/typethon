@@ -67,5 +67,6 @@ LIBRARY = Library(
     },
     variants={VALUE: (Variant(f"{VALUE}__bytes", 0, "value", Picked.TYPE, (BYTES,)),)},
     forms=ParseForms,
+    steady=("username", "password", "hostname", "port"),
     stages=(Stage(Phase.WRITTEN, lambda tree, given: whole_imports(tree, ("urllib",), MODULES)),),
 )

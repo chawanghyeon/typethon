@@ -51,5 +51,6 @@ SQLITE3 = Library(
         CONNECTION: ClassRules(uncopied=COPY_RAISES),
     },
     hidden={"$sqlite_handle": H},
+    steady=("lastrowid",),
     stages=(Stage(Phase.PROGRAMS, add_connections),),
 )
