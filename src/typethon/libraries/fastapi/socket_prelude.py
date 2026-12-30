@@ -75,6 +75,12 @@ class WebSocket:
     def query_params(self) -> dict[str, str]:
         return ttw__pairs(ttw__ws_request(self.ttw__handle), 1)
 
+    def ttw__multi_items(self) -> list[tuple[str, str]]:
+        return ttw__ws_request(self.ttw__handle).ttw__multi_items()
+
+    def ttw__getlist(self, key: str) -> list[str]:
+        return ttw__ws_request(self.ttw__handle).ttw__getlist(key)
+
     @property
     def cookies(self) -> dict[str, str]:
         return ttw__pairs(ttw__ws_request(self.ttw__handle), 2)

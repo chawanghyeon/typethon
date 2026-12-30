@@ -1,0 +1,1 @@
+[{"method":"GET","path":"/items?tag=a&tag=b%20c&after=3&x="},{"method":"GET","path":"/items"},{"method":"GET","path":"/items?tag=%C3%A9&after=1&after=2"}]

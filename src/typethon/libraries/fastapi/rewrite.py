@@ -115,6 +115,7 @@ ROUTER_INTERNALS = {
     "route_class": f"take out this line, and {ROUTE_HANDLER_FIX}",
     "lifespan_context": "write `lifespan=` in `FastAPI(...)`",
 }
+QUERY_READS = ("multi_items", "getlist")
 SCOPE_KEYS = ("root_path", "path", "method", "type", "scheme")
 MEDIA = {
     "HTMLResponse": "text/html",
@@ -178,6 +179,13 @@ def internal_advice(node: ast.Attribute, apps: Container[str]) -> str | None:
     if isinstance(owner, ast.Attribute) and owner.attr == "router" and named(owner.value, apps):
         return ROUTER_INTERNALS.get(node.attr, ROUTER_FIXED)
     return None
+
+
+def query_read(call: ast.Call) -> None:
+    read = call.func
+    table = read.value if isinstance(read, ast.Attribute) and read.attr in QUERY_READS else None
+    if isinstance(read, ast.Attribute) and isinstance(table, ast.Attribute) and table.attr == "query_params":
+        read.attr, read.value = made_name(f"ttw__{read.attr}"), table.value
 
 
 class Names(Transformer):
@@ -277,6 +285,7 @@ class Names(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         scope_read(node)
+        query_read(node)
         leaf = self.web_leaf(node.func)
         if leaf is not None and leaf in HTTP_ERRORS:
             return called("HTTPException", self.http_arguments(node, HTTP_ERRORS[leaf]), node)

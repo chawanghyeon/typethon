@@ -1426,6 +1426,8 @@ out when the program is compiled, so their options are literals or constants.
   `EventSourceResponse`).
 - `response_model_include` and `response_model_exclude` are written as `include=` and `exclude=` of pydantic are, or as a
   module constant.
+- `request.query_params` is a dict with the last value of each name. `request.query_params.multi_items()` and
+  `request.query_params.getlist("tag")` give them all, written in one expression.
 
 ### pydantic
 

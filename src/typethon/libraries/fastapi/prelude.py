@@ -180,6 +180,12 @@ class WebRequest:
     def query_params(self) -> dict[str, str]:
         return ttw__pairs(self, 1)
 
+    def ttw__multi_items(self) -> list[tuple[str, str]]:
+        return ttw__items(self, 1)
+
+    def ttw__getlist(self, key: str) -> list[str]:
+        return [value for name, value in ttw__items(self, 1) if name == key]
+
     @property
     def cookies(self) -> dict[str, str]:
         return ttw__pairs(self, 2)
@@ -233,6 +239,13 @@ def ttw__pairs(request: WebRequest, kind: int) -> dict[str, str]:
     for i in range(ttw__native_web_pairs(request, kind)):
         found[ttw__native_web_pair(request, kind, i, False)] = ttw__native_web_pair(request, kind, i, True)
     return found
+
+
+def ttw__items(request: WebRequest, kind: int) -> list[tuple[str, str]]:
+    return [
+        (ttw__native_web_pair(request, kind, i, False), ttw__native_web_pair(request, kind, i, True))
+        for i in range(ttw__native_web_pairs(request, kind))
+    ]
 
 
 class HTTPException(Exception):

@@ -187,6 +187,8 @@ app = create_app(Store())
   sent as it is. Without a model such a route needs `response_model=None`, as in FastAPI.
 - `response_model_include` and `response_model_exclude` are a literal or a module constant of the same form. The answer of a
   route that gives a list is picked by `{"__all__": {"id", "name"}}`.
+- `request.query_params` is a dict with the last value of each name. `request.query_params.multi_items()` and
+  `request.query_params.getlist("tag")` give them all, written in one expression.
 - A `StreamingResponse` is sent piece by piece when the route itself returns it.
 - `BackgroundTasks` is a route parameter. `background=` is written where the response is returned.
 - `uvicorn.run(app, ...)` stands in the guard or in a function the program calls. It takes `host`, `port`,
