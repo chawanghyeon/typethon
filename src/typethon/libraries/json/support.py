@@ -3,7 +3,7 @@ from dataclasses import replace
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.error_codes import raised_test
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.values import zero
+from typethon.codegen.values import passed, zero
 from typethon.libraries.json.codec import Options, dropped, json_functions, read_into
 from typethon.libraries.json.crossing import (
     FAILURE,
@@ -178,13 +178,13 @@ def hooks(emitted: Emitted, models: dict[str, Model]) -> tuple[Options, list[str
 
 
 def dumps(t: Type, picks: bool) -> str:
-    m = mangle(t)
+    m, (param, value) = mangle(t), passed(t, "v")
     flags = "flags & INT64_C(0xffffffff)" if picks else "flags"
     select = "tt_dump_select(flags >> 32); " if picks else ""
     return (
-        f"static tt_str tt_model_dumps_{m}({ctype(t)} *v, int64_t flags, int64_t indent) {{ "
+        f"static tt_str tt_model_dumps_{m}({param}, int64_t flags, int64_t indent) {{ "
         f"tt_text out = {{0}}; tt_writing was = tt_writing_begin(); tt_dump_flags = {flags}; "
-        f"tt_json_keep = (flags & TT_DUMP_PYTHON) != 0; {select}{writer(t)}(&out, v); tt_writing_set(&was); "
+        f"tt_json_keep = (flags & TT_DUMP_PYTHON) != 0; {select}{writer(t)}(&out, {value}); tt_writing_set(&was); "
         "return tt_unwinding ? tt_jv_made(&out) : tt_model_shown(&out, indent); }"
     )
 
