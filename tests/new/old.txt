@@ -20,7 +20,9 @@ run/classes/dataclass_order_generic.py
 run/classes/dataclass_post_init.py
 run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
+run/classes/del_runs_after_a_field_is_read.py
 run/classes/described_attributes.py
+run/classes/enum_defaults.py
 run/classes/enum_docstring.py
 run/classes/enum_is_optional.py
 run/classes/enum_property_by_value.py
@@ -40,8 +42,10 @@ run/classes/generic_class_makers.py
 run/classes/generic_classes.py
 run/classes/generic_dataclass_defaults.py
 run/classes/generic_inheritance.py
+run/classes/generic_methods.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
+run/classes/generic_subclass_variable_names.py
 run/classes/init_classes.py
 run/classes/init_uses_self_whole.py
 run/classes/isinstance_narrowing.py
@@ -114,6 +118,8 @@ run/classes/with_method_result.py
 run/classes/without_fields.py
 run/collections/clear_nested.py
 run/collections/comprehensions.py
+run/collections/consume_any_iterable.py
+run/collections/copies_from_new_dicts.py
 run/collections/deleted_slice_ends_from_last.py
 run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
@@ -283,6 +289,7 @@ run/exceptions/message_chosen_in_init.py
 run/exceptions/no_object_to_end.py
 run/exceptions/raise_assigned_name.py
 run/exceptions/raise_from.py
+run/exceptions/raised_as_two_bases.py
 run/exceptions/raised_while_closing.py
 run/exceptions/recursion_is_caught.py
 run/exceptions/return_closes_iterators.py
@@ -335,6 +342,7 @@ run/functions/closures_read_numbers.py
 run/functions/coroutine_starts_itself.py
 run/functions/default_arguments.py
 run/functions/empty_defaults.py
+run/functions/empty_list_arguments.py
 run/functions/ended_before_later_value.py
 run/functions/enum_as_a_mark.py
 run/functions/filter_with_inner_name.py
@@ -348,9 +356,13 @@ run/functions/generator_cleanup_flags.py
 run/functions/generator_results.py
 run/functions/generator_results_nested.py
 run/functions/generators.py
+run/functions/generic_bounds.py
 run/functions/generic_callables.py
+run/functions/generic_generator_arguments.py
 run/functions/generic_optional_left_out.py
 run/functions/generic_properties.py
+run/functions/generic_shapes.py
+run/functions/generics.py
 run/functions/iterator_of_own_class.py
 run/functions/local_named_like_a_function.py
 run/functions/max_of_values_by_key.py
@@ -467,6 +479,7 @@ run/ownership/default_lookups.py
 run/ownership/field_from_loop_item.py
 run/ownership/field_kept_when_its_new_value_raises.py
 run/ownership/field_taken_as_a_made_value_goes_in.py
+run/ownership/fresh_list_loops.py
 run/ownership/generic_written_contracts.py
 run/ownership/immutable_borrowed_in_call.py
 run/ownership/immutable_copies.py
@@ -486,6 +499,7 @@ run/ownership/match_captures.py
 run/ownership/module_values_end_as_object.py
 run/ownership/module_values_end_by_base_class.py
 run/ownership/module_values_end_emptied.py
+run/ownership/moved_fields.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py
 run/ownership/narrowed_parameter_changed_and_kept.py

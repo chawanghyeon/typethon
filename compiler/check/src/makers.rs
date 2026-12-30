@@ -91,10 +91,20 @@ impl FnCx<'_, '_> {
         let class = &self.world.class_decls[decl];
         let unit = class.unit;
         if let Some((_, init, _)) = class.method("__init__") {
-            return self.inferred(Maker { unit, decl: init, skipped: 1, of: None }, &vars, call, span);
+            return self.inferred(
+                Maker { unit, decl: init, skipped: 1, of: None, known: Vec::new() },
+                &vars,
+                call,
+                span,
+            );
         }
         if let Some(like) = self.world.made_like(decl) {
-            return self.inferred(Maker { unit, decl: &like, skipped: 0, of: Some(decl) }, &vars, call, span);
+            return self.inferred(
+                Maker { unit, decl: &like, skipped: 0, of: Some(decl), known: Vec::new() },
+                &vars,
+                call,
+                span,
+            );
         }
         for base in &class.decl.bases {
             let Some(above) = self.world.class_decl(unit, *base).filter(|above| *above != decl) else {
@@ -135,8 +145,12 @@ impl FnCx<'_, '_> {
         let skipped = usize::from(has(exprs, &method.decorators, "classmethod"));
         let vars = self.world.vars_of(unit, method);
         self.wanted = wanted.cloned();
-        let (args, made) =
-            self.inferred(Maker { unit, decl: method, skipped, of: None }, &vars, call, span)?;
+        let (args, made) = self.inferred(
+            Maker { unit, decl: method, skipped, of: None, known: Vec::new() },
+            &vars,
+            call,
+            span,
+        )?;
         let known: Vec<(Name, Type)> = vars.into_iter().zip(args).collect();
         let own = self.world.class_vars(decl);
         let of = |name: &Name| known.iter().find(|(var, _)| var == name).map(|(_, kind)| kind.clone());

@@ -1,5 +1,4 @@
 use types::syntax::Compare;
-use types::syntax::Name;
 use types::syntax::diagnostics::{Span, large};
 use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
@@ -75,7 +74,7 @@ impl FnCx<'_, '_> {
         let wanted = self.world.compares_with(class);
         let right = self.fitted(right, &wanted).ok_or(Failed)?;
         let func = self.world.derived(Derive::Same, &self.world.own_type(class));
-        self.world.reach(class, &Name::from(EQUALS));
+        self.world.reach(class, EQUALS, Vec::new());
         Ok(self.add(ExprKind::Virtual(func, vec![left, right]), Type::Bool, span))
     }
 

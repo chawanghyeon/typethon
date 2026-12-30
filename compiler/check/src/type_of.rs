@@ -71,7 +71,7 @@ impl FnCx<'_, '_> {
             return Ok(self.text_literal(&name, span));
         }
         let func = self.world.derived(Derive::Name, &self.world.own_type(class));
-        self.world.reach(class, &Name::from(NAMES));
+        self.world.reach(class, NAMES, Vec::new());
         Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span))
     }
 
@@ -135,7 +135,7 @@ impl FnCx<'_, '_> {
             return Ok(self.literal_int(i64::from(class.0), span));
         }
         let func = self.world.derived(Derive::Number, &self.world.own_type(class));
-        self.world.reach(class, &Name::from(NUMBERS));
+        self.world.reach(class, NUMBERS, Vec::new());
         Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Int, span))
     }
 }

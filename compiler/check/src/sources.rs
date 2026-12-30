@@ -110,7 +110,7 @@ impl FnCx<'_, '_> {
             return self.expressed(*made, over, span);
         }
         let made = self.iterating(id)?;
-        self.object_source(made, span)
+        self.drained(made, span)
     }
 
     fn called_source(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<Source> {

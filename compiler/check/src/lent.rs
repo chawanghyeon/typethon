@@ -324,4 +324,37 @@ impl FnCx<'_, '_> {
             _ => true,
         }
     }
+
+    fn gives_parts(&self, of: ExprId) -> bool {
+        let is_open = self.of(of).class().is_some_and(|class| {
+            let class = &self.world.classes[class];
+            class.ends.is_some() || class.is_open || class.is_shared
+        });
+        let is_made = match &self.tree[of].kind {
+            ExprKind::Field(of, _) => self.gives_parts(*of),
+            ExprKind::Call(func, _) => !self.world.func(*func).lends,
+            _ => false,
+        };
+        is_made && !is_open
+    }
+
+    fn is_own_tuple(&self, of: ExprId) -> bool {
+        let is_local = matches!(self.tree[of].kind, ExprKind::Local(_));
+        is_local && matches!(self.of(of), Type::Tuple(_)) && !self.lends(of)
+    }
+
+    pub(crate) fn lends(&self, made: ExprId) -> bool {
+        match &self.tree[made].kind {
+            ExprKind::Field(of, _) => !(self.is_own_tuple(*of) || self.gives_parts(*of)),
+            ExprKind::Global(_) => true,
+            ExprKind::Local(local) => {
+                self.is_borrowed(*local) || !self.locals[large(local.0)].name.is_empty()
+            }
+            ExprKind::Member(of) => self.lends(*of),
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
+            ExprKind::Choice(_, then, other) => self.lends(*then) || self.lends(*other),
+            ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.lends(*value),
+            _ => false,
+        }
+    }
 }

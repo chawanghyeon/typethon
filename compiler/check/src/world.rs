@@ -42,7 +42,7 @@ pub(crate) struct World<'a> {
     pub(crate) values: Vec<Global>,
     pub(crate) errors: Vec<Diagnostic>,
     pub(crate) done: Vec<Function>,
-    pub(crate) virtuals: Vec<(ClassId, Name)>,
+    pub(crate) virtuals: Vec<(ClassId, Name, Vec<Type>)>,
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,

@@ -55,7 +55,11 @@ pub(crate) fn values(world: &mut World) {
             continue;
         };
         let scope = Scope { unit, ..Scope::default() };
-        let wanted = kinds::annotated(world, &scope, annotation).unwrap_or(Type::Unknown);
+        let wanted = match name.starts_with('$') {
+            true => kinds::contract(world, &scope, annotation).map(|(_, kind)| kind),
+            false => kinds::annotated(world, &scope, annotation),
+        };
+        let wanted = wanted.unwrap_or(Type::Unknown);
         if let Some(got) = got
             && !wanted.is_unknown()
             && !world.fits(&got, &wanted)
@@ -98,7 +102,7 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
         params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
     }
     params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
-    let lends = matches!(&result, Some(Ok((true, of))) if !(scope.unit == 0 && gives_value(world, of)));
+    let lends = matches!(&result, Some(Ok((true, of))) if !gives_value(world, scope.unit, of));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
     func.lends = lends;
@@ -310,6 +314,6 @@ pub(crate) fn result_fix(after: Span, result: &Type) -> Fix {
     Fix::safe(format!("write the type it returns: `-> {result}`"), vec![edit])
 }
 
-fn gives_value(world: &World, of: &Type) -> bool {
-    matches!(of, Type::Union(_)) && world.classes.is_shared(of)
+fn gives_value(world: &World, unit: usize, of: &Type) -> bool {
+    unit == 0 && world.classes.is_shared(of)
 }

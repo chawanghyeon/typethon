@@ -39,7 +39,9 @@ impl FnCx<'_, '_> {
         let value = &self.world.values[at];
         let written = &self.world.units[value.unit].found.values[value.at];
         let (id, name, kind) = (written.written, written.name.clone(), value.kind.clone());
-        let made = self.expected(id, kind.as_ref())?;
+        let is_open = self.world.takes_items(value.unit, written.annotation);
+        let made =
+            if is_open { self.items_for(id, kind.as_ref()) } else { self.expected(id, kind.as_ref()) }?;
         let got = self.of(made);
         let kind = kind.unwrap_or(got.clone());
         self.world.values[at].kind = Some(kind.clone());

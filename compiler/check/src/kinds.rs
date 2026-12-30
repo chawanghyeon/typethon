@@ -7,6 +7,14 @@ use crate::funcs::Scope;
 use crate::world::World;
 use crate::{Checked, Failed};
 
+pub(crate) fn stands_as(what: &str) -> Option<&'static str> {
+    match what {
+        "Iterable" | "Sequence" | "Collection" => Some("list"),
+        "Mapping" => Some("dict"),
+        _ => None,
+    }
+}
+
 pub(crate) fn contract(world: &mut World, scope: &Scope, id: ExprId) -> Checked<(Mode, Type)> {
     if let ExprKind::Subscript(of, inside) = &world.units[scope.unit].module.exprs[id].kind
         && let ExprKind::Name(name) = &world.units[scope.unit].module.exprs[*of].kind
@@ -14,11 +22,34 @@ pub(crate) fn contract(world: &mut World, scope: &Scope, id: ExprId) -> Checked<
         let mode = match world.special(scope.unit, name).as_deref() {
             Some("inout") => Mode::Change,
             Some("own") => Mode::Keep,
+            Some(what) if let Some(name) = stands_as(what) => {
+                let args = all(world, scope, *inside)?;
+                let decl = world.library_class(name).ok_or(Failed)?;
+                let span = world.units[scope.unit].module.exprs[id].span;
+                return class(world, decl, args, span).map(|kind| (Mode::Read, kind));
+            }
             _ => return annotated(world, scope, id).map(|kind| (Mode::Read, kind)),
         };
         return annotated(world, scope, *inside).map(|kind| (mode, kind));
     }
     annotated(world, scope, id).map(|kind| (Mode::Read, kind))
+}
+
+impl World<'_> {
+    pub(crate) fn takes_items(&self, unit: usize, annotation: Option<ExprId>) -> bool {
+        let exprs = &self.units[unit].module.exprs;
+        let of = annotation.and_then(|id| match &exprs[id].kind {
+            ExprKind::Subscript(of, _) => Some(*of),
+            _ => None,
+        });
+        let ExprKind::Name(name) = (match of {
+            Some(of) => &exprs[of].kind,
+            None => return false,
+        }) else {
+            return false;
+        };
+        self.special(unit, name).is_some_and(|what| stands_as(&what) == Some("list"))
+    }
 }
 
 pub(crate) fn result(world: &mut World, scope: &Scope, id: ExprId) -> Checked<(bool, Type)> {

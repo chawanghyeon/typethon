@@ -1,0 +1,9 @@
+[Item(name='bb', tags=['bb', 'BB']), Item(name='ccc', tags=['ccc', 'CCC'])]
+{'a': Item(name='a', tags=['x']), 'b': Item(name='b', tags=[])}
+[Item(name='a', tags=['a', 'A']), Item(name='b', tags=['b', 'B'])]
+['a', 'stop'] []
+[1, 2]
+3 -1
+['pr', 'ps', 'qr', 'qs']
+{'m': ['m', 'M'], 'n': ['n', 'N']}
+[Item(name='k', tags=['k', 'K', 'z'])]

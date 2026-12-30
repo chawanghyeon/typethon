@@ -312,12 +312,12 @@ impl<'a> World<'a> {
 
     pub(crate) fn reach_virtuals(&mut self) {
         let mut at = 0;
-        while let Some((base, name)) = self.virtuals.get(at).cloned() {
+        while let Some((base, name, args)) = self.virtuals.get(at).cloned() {
             at += 1;
             for class in 0..self.classes.0.len() {
                 let id = ClassId(small(class));
                 if self.classes.is_below(id, base) {
-                    let method = self.method(id, &name);
+                    let method = self.method_with(id, &name, args.clone());
                     self.classes.0[class].slots.resize(at, None);
                     if let Some(found) = method {
                         self.function(found);

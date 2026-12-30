@@ -113,6 +113,13 @@ impl FnCx<'_, '_> {
 
     fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {
         let wanted = param.map(|param| &param.kind);
+        let func = self.world.func(id);
+        let written = func.decl.zip(param).and_then(|(decl, param)| {
+            decl.params.iter().find(|one| one.name == param.name).and_then(|one| one.annotation)
+        });
+        if self.world.takes_items(func.scope.unit, written) {
+            return self.items_for(given, wanted);
+        }
         let of = wanted.filter(|_| self.world.func(id).scope.unit > 0).cloned();
         let name = of.as_ref().and_then(Type::class).map(|class| self.world.classes[class].name.clone());
         let how = match name.as_deref() {
@@ -124,20 +131,39 @@ impl FnCx<'_, '_> {
                 return self.expected(given, wanted);
             }
         };
-        let span = self.exprs[given].span;
         if self.reads_here(given) {
-            return self.collected(how, given, of.as_ref(), span);
+            return self.collected(how, given, of.as_ref(), self.exprs[given].span);
         }
+        self.looped_for(given, wanted, how)
+    }
+
+    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let is_pure = match &self.exprs[given].kind {
+            ast::ExprKind::Call(call) => match &self.exprs[call.callee].kind {
+                ast::ExprKind::Name(name) => matches!(&**name, "range" | "zip" | "enumerate" | "reversed"),
+                _ => true,
+            },
+            _ => false,
+        };
+        if is_pure && self.reads_here(given) {
+            return self.collected(ast::Many::List, given, wanted, self.exprs[given].span);
+        }
+        self.looped_for(given, wanted, ast::Many::List)
+    }
+
+    fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
+        let span = self.exprs[given].span;
+        let name = crate::displays::library(how).0;
         self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
         let made = self.expected(given, wanted)?;
         let got = self.of(made);
-        let is_same = got.class().is_some_and(|class| Some(&self.world.classes[class].name) == name.as_ref());
+        let is_same = got.class().is_some_and(|class| *self.world.classes[class].name == *name);
         if is_same || !self.is_looped(made) {
             return Ok(made);
         }
         let source = self.object_source(made, span)?;
         let step = self.step_of(source, span);
-        self.gathered(how, step, of.as_ref(), span)
+        self.gathered(how, step, wanted, span)
     }
 
     fn is_looped(&mut self, made: ExprId) -> bool {

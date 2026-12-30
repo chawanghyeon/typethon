@@ -70,8 +70,9 @@ impl Drops<'_> {
         let is_exact = paths.exact(place) == Some(at);
         let state = if is_exact { paths.state(now, at) } else { now[at] };
         let kind = body.kind(place, self.classes, self.globals);
-        let is_whole = kind.class().is_some_and(|id| self.classes[id].ends.is_some());
-        let has_parts = is_exact && !is_whole && !paths.all[at].below.is_empty();
+        let has_end = kind.class().is_some_and(|id| self.classes[id].ends.is_some());
+        let has_parts =
+            is_exact && if has_end { self.is_opened(now, at) } else { !paths.all[at].below.is_empty() };
         match state {
             HELD => out.push(StepKind::Drop(place.clone())),
             gone if gone & HELD == 0 => {}
@@ -81,6 +82,11 @@ impl Drops<'_> {
                 out.push(StepKind::DropIf(place.clone(), flag));
             }
         }
+    }
+
+    fn is_opened(&self, now: &[u8], at: usize) -> bool {
+        let paths = &self.assigned.paths;
+        now[at] == HELD && paths.all[at].below.iter().any(|part| paths.state(now, *part) & HELD == 0)
     }
 
     fn parts(&mut self, body: &mut Body, place: &Place, now: &[u8], out: &mut Vec<StepKind>) {

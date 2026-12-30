@@ -60,13 +60,18 @@ impl Reader<'_> {
 
     pub(crate) fn made_default(&mut self, value: ExprId, annotation: Option<ExprId>) -> ExprId {
         let span = self.exprs[value].span;
-        let is_made = match &self.exprs[value].kind {
-            ExprKind::Attribute(..) | ExprKind::Call(_) | ExprKind::Subscript(..) => true,
-            ExprKind::Literal(Literal::Bytes(_)) => true,
-            ExprKind::List(_) | ExprKind::Dict(_) | ExprKind::Set(_) | ExprKind::Many { .. } => true,
-            ExprKind::Tuple(all) => all.is_empty(),
-            _ => false,
-        };
+        let is_made = matches!(
+            &self.exprs[value].kind,
+            ExprKind::Attribute(..)
+                | ExprKind::Call(_)
+                | ExprKind::Subscript(..)
+                | ExprKind::Literal(Literal::Bytes(_))
+                | ExprKind::List(_)
+                | ExprKind::Dict(_)
+                | ExprKind::Set(_)
+                | ExprKind::Tuple(_)
+                | ExprKind::Many { .. }
+        );
         if !is_made || self.is_inside {
             return value;
         }

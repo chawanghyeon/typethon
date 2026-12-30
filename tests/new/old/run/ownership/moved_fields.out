@@ -1,0 +1,11 @@
+Report(title='c', tags=['c', 'x'], lines={'a': [1, 2]})
+p {'a': [1, 2]}
+['p', 'x'] ['q']
+[['r', 'x'], ['again']]
+Order(name='r', tags=[], lines={'a': [1, 2]}, note='n')
+0 n
+2 n
+[['0', 'x'], ['1', 'x'], ['2', 'x']]
+[['good', 'x']] {'a': [1, 2]}
+failed bad1
+[[1, 2]] [3]

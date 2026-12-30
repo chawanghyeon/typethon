@@ -42,7 +42,7 @@ impl Step {
     }
 }
 
-fn library(how: Many) -> (&'static str, &'static str) {
+pub(crate) fn library(how: Many) -> (&'static str, &'static str) {
     match how {
         Many::Set => ("set", "add"),
         Many::Dict => ("dict", "__setitem__"),

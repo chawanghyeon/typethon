@@ -3,7 +3,7 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::sources::Source;
+use crate::sources::{Gives, Source};
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -165,6 +165,32 @@ impl FnCx<'_, '_> {
         let info = &self.world.infos[large(of.class()?.0)];
         let is_list = self.world.library_class("list") == Some(info.decl);
         info.args.first().filter(|_| is_list).cloned()
+    }
+
+    pub(crate) fn drained(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+        let of = self.of(made);
+        let gives_away =
+            |of: &Type| !self.world.classes.is_shared(of) && !matches!(of, Type::Lent(_) | Type::Unknown);
+        if !self.item_in(&of).is_some_and(|item| gives_away(&item)) || !self.is_new(made) {
+            return self.object_source(made, span);
+        }
+        let (local, read) = self.kept(made);
+        let known = ["reverse", "__len__", "pop"].map(|name| self.method_of(read, name));
+        let [Some(turns), Some(counts), Some(pops)] = known else {
+            return Err(Failed);
+        };
+        let turned = self.send(turns, read, Vec::new(), span)?;
+        let count = self.send(counts, read, Vec::new(), span)?;
+        let last = self.literal_int(-1, span);
+        let item = self.send(pops, read, vec![last], span)?;
+        let none = self.literal_int(0, span);
+        let some = self.add(ExprKind::Compare(Compare::More, count, none), Type::Bool, span);
+        let (taken, item_read) = self.kept(item);
+        let done = self.add(ExprKind::Literal(Literal::Bool(true)), Type::Bool, span);
+        let takes = self.blocked(vec![StmtKind::Set(taken, item)], done, span);
+        let test = self.add(ExprKind::And(some, takes), Type::Bool, span);
+        let before = vec![StmtKind::Set(local, made), StmtKind::Expr(turned)];
+        Ok(Source::new(before, test, Gives::One(item_read)))
     }
 
     pub(crate) fn range_length(&mut self, args: &[ast::ExprId], span: Span) -> Checked<ExprId> {

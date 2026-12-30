@@ -100,9 +100,10 @@ impl<'a> World<'a> {
         found
     }
 
-    pub(crate) fn reach(&mut self, class: ClassId, name: &Name) {
-        if !self.virtuals.iter().any(|(id, known)| *id == class && known == name) {
-            self.virtuals.push((class, name.clone()));
+    pub(crate) fn reach(&mut self, class: ClassId, name: &str, args: Vec<Type>) {
+        let slot = (class, Name::from(name), args);
+        if !self.virtuals.contains(&slot) {
+            self.virtuals.push(slot);
         }
     }
 
@@ -399,6 +400,16 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {
+        self.method_with(id, name, Vec::new())
+    }
+
+    pub(crate) fn own_args(&self, id: FuncId) -> Vec<Type> {
+        let func = self.func(id);
+        let skipped = func.home.map_or(0, |home| self.class_vars(home).len());
+        func.scope.vars.iter().skip(skipped).map(|(_, kind)| kind.clone()).collect()
+    }
+
+    pub(crate) fn method_with(&mut self, id: ClassId, name: &str, args: Vec<Type>) -> Option<FuncId> {
         let told =
             [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number), (EQUALS, Derive::Same)];
         if let Some((_, how)) = told.into_iter().find(|(known, _)| *known == name) {
@@ -408,7 +419,7 @@ impl<'a> World<'a> {
             return Some(calls);
         }
         let (home, at) = self.find_method(id, name)?;
-        self.method_at(id, (home, at), Vec::new()).ok()
+        self.method_at(id, (home, at), args).ok()
     }
 
     pub(crate) fn method_at(

@@ -88,7 +88,10 @@ impl<'a> Builder<'a> {
     }
 
     fn is_loose(&self, of: ExprId) -> bool {
-        !self.is_placed(of) && !self.is_choice_of_places(of)
+        match self.tree[of].kind {
+            ExprKind::Field(of, _) => self.is_loose(of),
+            _ => !self.is_placed(of) && !self.is_choice_of_places(of),
+        }
     }
 
     fn taken(&mut self, of: ExprId, at: usize, expr: &types::Expr) -> Place {

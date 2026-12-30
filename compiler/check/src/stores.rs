@@ -279,20 +279,6 @@ impl<'a> FnCx<'_, 'a> {
         if self.is_borrowed(local) { StmtKind::Refer(local, made) } else { StmtKind::Set(local, made) }
     }
 
-    pub(crate) fn lends(&self, made: ExprId) -> bool {
-        match &self.tree[made].kind {
-            ExprKind::Field(..) | ExprKind::Global(_) => true,
-            ExprKind::Local(local) => {
-                self.is_borrowed(*local) || !self.locals[large(local.0)].name.is_empty()
-            }
-            ExprKind::Member(of) => self.lends(*of),
-            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
-            ExprKind::Choice(_, then, other) => self.lends(*then) || self.lends(*other),
-            ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.lends(*value),
-            _ => false,
-        }
-    }
-
     fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {
         if matches!(wanted, Type::Lent(_)) || !self.world.fits(&self.of(made), wanted) {
             return Ok(());
@@ -316,9 +302,9 @@ impl<'a> FnCx<'_, 'a> {
     fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {
         let of = self.of(given.made);
         let span = self.exprs[given.written].span;
-        let has_star = targets.iter().any(|id| matches!(self.exprs[*id].kind, AstKind::Star(_)));
-        let sides = self.world.sides_of(&of).filter(|all| all.len() == targets.len() && !has_star);
-        let Some(all) = sides else {
+        let is_star = |id: &ast::ExprId| matches!(self.exprs[*id].kind, AstKind::Star(_));
+        let sides = self.world.sides_of(&of).filter(|all| all.len() == targets.len());
+        let Some(all) = sides.filter(|_| !targets.iter().any(is_star)) else {
             return self.taken_apart(targets, given.made, given.written);
         };
         let mut out = Vec::new();

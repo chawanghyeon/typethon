@@ -170,7 +170,7 @@ impl Paths {
         self.known.get(&(local, fields_of(place))).copied()
     }
 
-    pub fn nearest(&self, place: &Place) -> Option<usize> {
+    pub(crate) fn nearest(&self, place: &Place) -> Option<usize> {
         let Root::Local(local) = place.root else {
             return None;
         };
@@ -198,6 +198,14 @@ impl Paths {
         let own = if path.count > 0 && path.below.len() == path.count { 0 } else { now[at] };
         let state = path.below.iter().fold(own, |state, below| state | self.state(now, *below));
         if state == 0 { HELD } else { state }
+    }
+
+    pub fn state_of(&self, now: &[u8], place: &Place) -> Option<u8> {
+        if let Some(at) = self.exact(place) {
+            return Some(self.state(now, at));
+        }
+        let state = now[self.nearest(place)?];
+        Some(if state == 0 { HELD } else { state })
     }
 
     fn apply(&self, now: &mut [u8], effect: &Effect) {

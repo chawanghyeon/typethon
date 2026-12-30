@@ -4,7 +4,7 @@ use types::{ExprId, FuncType, Type};
 
 use crate::context::FnCx;
 use crate::funcs::Scope;
-use crate::kinds::function_form;
+use crate::kinds::{function_form, stands_as};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -13,6 +13,7 @@ pub(crate) struct Maker<'d> {
     pub(crate) decl: &'d ast::Function,
     pub(crate) skipped: usize,
     pub(crate) of: Option<usize>,
+    pub(crate) known: Vec<(Name, Type)>,
 }
 
 pub(crate) struct Binding<'v> {
@@ -28,8 +29,8 @@ impl Binding<'_> {
         };
         let slot = &mut self.found[at];
         match slot {
-            Some(known) if world.fits(got, known) => {}
-            Some(known) if !world.fits(known, got) => {}
+            Some(known) if !known.is_unknown() && (got.is_unknown() || world.fits(got, known)) => {}
+            Some(known) if !known.is_unknown() && !world.fits(known, got) => {}
             _ => *slot = Some(got.clone()),
         }
         true
@@ -74,6 +75,9 @@ impl Binding<'_> {
                 let special = world.special(self.unit, name);
                 match special.as_deref() {
                     Some("inout" | "own" | "borrow" | "Optional") => self.bind(world, *inside, got),
+                    Some(what) if let Some(name) = stands_as(what) => {
+                        self.inside(world, &Name::from(name), *inside, got);
+                    }
                     _ if &**name == "Lent" => self.bind(world, *inside, got),
                     _ => self.inside(world, name, *inside, got),
                 }
@@ -150,7 +154,8 @@ impl FnCx<'_, '_> {
             return Ok(list);
         }
         self.iterates = unit > 0;
-        let mut value = self.expr(id)?;
+        let is_open = self.world.takes_items(unit, annotation);
+        let mut value = if is_open { self.items_for(id, None)? } else { self.expr(id)? };
         if let Some(wraps) = wraps {
             self.told_task(call, &self.of(value), value)?;
             value = self.wrapped_wait(wraps, value)?;
@@ -166,7 +171,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn inferred(
         &mut self,
-        Maker { unit, decl, skipped, of }: Maker,
+        Maker { unit, decl, skipped, of, known }: Maker,
         vars: &[Name],
         call: &ast::Call,
         span: Span,
@@ -197,7 +202,7 @@ impl FnCx<'_, '_> {
         }
         binding.prefer(self.world, hoped);
         for (inside, id) in waiting {
-            self.bind_function(&mut binding, inside, id)?;
+            self.bind_function((&mut binding, &known), inside, id)?;
         }
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
@@ -234,9 +239,15 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn bind_function(&mut self, binding: &mut Binding, inside: AstId, id: AstId) -> Checked<()> {
+    fn bind_function(
+        &mut self,
+        (binding, more): (&mut Binding, &[(Name, Type)]),
+        inside: AstId,
+        id: AstId,
+    ) -> Checked<()> {
         let known = binding.vars.iter().cloned().zip(binding.found.iter().cloned());
-        let vars = known.map(|(name, found)| (name, found.unwrap_or(Type::Unknown))).collect();
+        let known = known.map(|(name, found)| (name, found.unwrap_or(Type::Unknown)));
+        let vars = known.chain(more.iter().cloned()).collect();
         let scope = Scope { unit: binding.unit, vars, own: None };
         let given = function_form(self.world, &scope, inside)?;
         let Some(aim) = self.aimed_at(id, Some(&given))? else {

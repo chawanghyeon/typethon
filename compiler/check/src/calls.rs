@@ -183,7 +183,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let vars = self.world.vars_of(unit, decl);
         self.wanted = wanted.cloned();
-        self.inferred(Maker { unit, decl, skipped: 0, of: None }, &vars, call, span)
+        self.inferred(Maker { unit, decl, skipped: 0, of: None, known: Vec::new() }, &vars, call, span)
     }
 
     fn by_variant(
@@ -276,8 +276,14 @@ impl FnCx<'_, '_> {
         if vars.is_empty() {
             return Ok((self.world.method_at(class, (home, at), Vec::new())?, Vec::new()));
         }
-        let (args, made) =
-            self.inferred(Maker { unit: scope.unit, decl, skipped: 1, of: None }, &vars, call, span)?;
+        let is_static = has(&self.world.units[scope.unit].module.exprs, &decl.decorators, "staticmethod");
+        let skipped = usize::from(!is_static);
+        let (args, made) = self.inferred(
+            Maker { unit: scope.unit, decl, skipped, of: None, known: scope.vars.clone() },
+            &vars,
+            call,
+            span,
+        )?;
         Ok((self.world.method_at(class, (home, at), args)?, made))
     }
 
@@ -292,7 +298,8 @@ impl FnCx<'_, '_> {
         if is_free || !self.world.classes[class].is_open {
             return false;
         }
-        self.world.reach(class, &name);
+        let args = if calls { Vec::new() } else { self.world.own_args(func) };
+        self.world.reach(class, &name, args);
         true
     }
 

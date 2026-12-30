@@ -38,11 +38,10 @@ impl Moves<'_> {
             let (Effect::Read(place) | Effect::Move(place)) = effect else {
                 return;
             };
-            if let (Root::Local(local), Some(path)) = (place.root, paths.nearest(place)) {
-                let state = paths.state(now, path);
-                if state != HELD {
-                    self.uses.push(Use { local, span, state });
-                }
+            if let (Root::Local(local), Some(state)) = (place.root, paths.state_of(now, place))
+                && state != HELD
+            {
+                self.uses.push(Use { local, span, state });
             }
             if let Effect::Move(place) = effect {
                 self.moved(place, span);
