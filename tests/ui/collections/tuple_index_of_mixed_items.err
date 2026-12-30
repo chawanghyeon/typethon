@@ -1,0 +1,28 @@
+error[invalid-index]: the index of tuple[Box, Box] must be an int literal, as its items can change
+  --> tuple_index_of_mixed_items.py:14:15
+   |
+14 |         print(pair[i])
+   |               ^^^^^^^
+   = help: annotate `pair: tuple[Box, ...]`, a tuple of any length (safe fix)
+
+error[invalid-index]: the index of tuple[int, str] must be an int literal, as its items have different types
+  --> tuple_index_of_mixed_items.py:15:15
+   |
+15 |         print(mixed[i])
+   |               ^^^^^^^^
+   = help: a `tuple[A, B]` is a record, read by a literal index; keep its items in a list
+
+error[invalid-index]: a list index must be int, got bool
+  --> tuple_index_of_mixed_items.py:16:17
+   |
+16 |         print(t[i > 0])
+   |                 ^^^^^
+
+error[invalid-index]: a list index must be int, got float
+  --> tuple_index_of_mixed_items.py:17:17
+   |
+17 |         print(t[i / 1])
+   |                 ^^^^^
+   = help: `/` gives a float, also of two ints; divide with `//` for an index
+
+4 errors

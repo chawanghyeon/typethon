@@ -1,8 +1,0 @@
-error[invalid-index]: a tuple index must be an int literal
- --> tuple_index_not_constant.py:4:11
-  |
-4 |     print(t[i])
-  |           ^^^^
-  = help: annotate `t: tuple[int, ...]`, a tuple of any length (safe fix)
-
-1 error

@@ -1,22 +1,22 @@
-error[invalid-index]: a tuple index must be an int literal
+error[unresolved-attribute]: `index` needs a list or str, got tuple[int, int]
  --> tuple_table_of_another_name.py:9:16
   |
-9 |         return self.sizes[i]
-  |                ^^^^^^^^^^^^^
+9 |         return self.sizes.index(i)
+  |                ^^^^^^^^^^^^^^^^
   = help: annotate it `tuple[int, ...]`, a tuple of any length
 
-error[invalid-index]: a tuple index must be an int literal
+error[unresolved-attribute]: `count` needs a list or str, got tuple[int, int]
   --> tuple_table_of_another_name.py:15:18
    |
-15 |         total *= dims[i]
-   |                  ^^^^^^^
+15 |         total += dims.count(i)
+   |                  ^^^^^^^^^^
    = help: annotate it `tuple[int, ...]`, a tuple of any length
 
-error[invalid-index]: a tuple index must be an int literal
+error[unresolved-attribute]: `index` needs a list or str, got tuple[int, int]
   --> tuple_table_of_another_name.py:21:16
    |
-21 |     return max(SIDES[k] for k in range(2))
-   |                ^^^^^^^^
+21 |     return max(SIDES.index(k) for k in (7, 8))
+   |                ^^^^^^^^^^^
    = help: annotate `SIDES: tuple[int, ...]`, a tuple of any length (safe fix)
 
 3 errors

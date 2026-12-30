@@ -48,6 +48,7 @@ from typethon.middle.types import (
     of_any_length,
     parts_of,
     present,
+    repeated_item,
     sequenced,
     shared_items,
     show,
@@ -181,6 +182,15 @@ def place_base(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> Type | None:
     return base
 
 
+LONGEST_PICKED = 64
+
+
+def picks_item(e: ast.expr, base: TupleT) -> bool:
+    if not isinstance(e, ast.Subscript) or not isinstance(e.ctx, ast.Load) or isinstance(e.slice, ast.Slice):
+        return False
+    return int_literal(e.slice) is None and len(base.elems) <= LONGEST_PICKED and repeated_item(base) is not None
+
+
 def computed(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
     if isinstance(base, EnumT) or base in (INT, FLOAT, EXCEPTION) or distinct_of(cx, base) is not None:
         return True
@@ -189,8 +199,10 @@ def computed(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
     if isinstance(base, OpaqueT):
         rules = base.rules
         return not rules.fields or bool(rules.attributes) or reads_property(e, base)
-    if isinstance(base, NamedT):
-        return isinstance(e, ast.Attribute) and e.attr not in base.names
+    if isinstance(base, NamedT) and isinstance(e, ast.Attribute):
+        return e.attr not in base.names
+    if isinstance(base, TupleT):
+        return picks_item(e, base)
     thrown = isinstance(e, ast.Attribute) and exception_object(cx, e, base)
     return thrown or getter_of(cx, e, base) is not None
 
@@ -441,7 +453,9 @@ def list_item(cx: FnCtxt, t: ListT, index: ast.expr) -> Type:
 def tuple_index(cx: FnCtxt, e: ast.Subscript, base: TupleT) -> int:
     i = int_literal(e.slice)
     if i is None:
-        raise error_at(e, Code.INVALID_INDEX, "a tuple index must be an int literal", as_table(cx, e.value, base))
+        why = "can change" if len(set(base.elems)) == 1 else "have different types"
+        message = f"the index of {show(base)} must be an int literal, as its items {why}"
+        raise error_at(e, Code.INVALID_INDEX, message, as_table(cx, e.value, base))
     if not -len(base.elems) <= i < len(base.elems):
         raise error_at(e, Code.INVALID_INDEX, f"tuple index {i} is out of range for {show(base)}")
     cx.tuple_indexes[e] = i % len(base.elems)

@@ -1590,6 +1590,7 @@ layers = [
     "turned_rows",
     "range_lengths",
     "translations",
+    "tuple_items",
     "templates",
     "lasting_copies",
     "assignments",

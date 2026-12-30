@@ -19,7 +19,8 @@ the limits that change how a program is written.
 - A name that starts with `_`, as `self._rows` or `def _load`, `raise X(...) from e` and `@dataclass(frozen=True)` work as in Python.
 - `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. One of numbers and texts is
   shared freely, without `own` or a copy. A `TypedDict` is a class whose keys are read by literal name.
-- `t.index(x)`, `t.count(x)` and `t[i]` with a variable `i` need a tuple annotated as `tuple[int, ...]`.
+- `t.index(x)` and `t.count(x)` need a tuple annotated as `tuple[int, ...]`; so does `t[i]` with a variable `i`, unless the tuple
+  has up to 64 items of one type that never changes.
 - A `Protocol` is a type anywhere: `shapes: list[Shape]` holds objects of every class with its methods and fields. Test the
   classes with `isinstance`, not the protocol.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.

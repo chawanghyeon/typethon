@@ -1,17 +1,3 @@
-error[invalid-index]: a tuple index must be an int literal
-  --> tuple_as_table.py:10:16
-   |
-10 |         return self.TURNS[k]
-   |                ^^^^^^^^^^^^^
-   = help: annotate `TURNS: ClassVar[tuple[int, ...]]`, a tuple of any length (safe fix)
-
-error[invalid-index]: a tuple index must be an int literal
-  --> tuple_as_table.py:14:12
-   |
-14 |     return DAYS[n % 3]
-   |            ^^^^^^^^^^^
-   = help: annotate `DAYS: tuple[str, ...]`, a tuple of any length (safe fix)
-
 error[unresolved-attribute]: `index` needs a list or str, got tuple[str, str, str]
   --> tuple_as_table.py:19:30
    |
@@ -19,11 +5,4 @@ error[unresolved-attribute]: `index` needs a list or str, got tuple[str, str, st
    |                              ^^^^^^^^^^
    = help: annotate `DAYS: tuple[str, ...]`, a tuple of any length (safe fix)
 
-error[invalid-index]: a tuple index must be an int literal
-  --> tuple_as_table.py:20:12
-   |
-20 |     print([STEPS[k] for k in range(3)], len(STEPS), max(STEPS))
-   |            ^^^^^^^^
-   = help: annotate `STEPS: tuple[int, ...]`, a tuple of any length (safe fix)
-
-4 errors
+1 error

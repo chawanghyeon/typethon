@@ -1,11 +1,10 @@
-from typing import ClassVar
 DAYS: tuple[str, ...] = ("Mon", "Tue", "Wed")
-STEPS: tuple[int, ...] = (1, 0, -1)
+STEPS = (1, 0, -1)
 MIXED = (1, "a")
 
 
 class Walk:
-    TURNS: ClassVar[tuple[int, ...]] = (0, 1)
+    TURNS = (0, 1)
 
     def at(self, k: int) -> int:
         return self.TURNS[k]

@@ -40,7 +40,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `unsupported-operator` | convert one side; give a part of an `Any` a typed variable first; test a union with `isinstance`; define `__lt__` or `__eq__` |
 | `implicit-truthiness` | test a field, or drop the test: an object without `__bool__` or `__len__` is always true; `check --fix` drops it |
 | `invalid-key-type` | use an `int`, `str`, `bool`, `bytes`, `Decimal`, `Fraction`, `UUID`, enum, date or a tuple of them as the key |
-| `invalid-index` | index a tuple with a literal; use `int` for a list; use a `TypedDict` key by its literal name |
+| `invalid-index` | index a tuple of different types with a literal; use `int` for a list; use a `TypedDict` key by its literal name |
 | `invalid-format` | write a spec CPython accepts for the type; give a template held in a variable `str(x)` of a value it does not take; a class takes a spec when it defines `__format__(self, spec: str) -> str`; an f-string takes only `!s` and `!r` |
 | `invalid-type-form` | write a type typethon knows; not `object`, nor a union of a class and its subclass |
 | `invalid-generic` | name the type variable in a parameter; write `Stack[int]`; take a concrete type where the body needs more than `==` |
