@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.exceptions import ancestors
 from typethon.middle.intrinsic import Intrinsic
-from typethon.middle.program import InstanceOf, NewException
+from typethon.middle.program import InstanceOf, NewException, Rewrite
 from typethon.middle.special import family, generated_from_fields, runs_user_code
 from typethon.middle.types import (
     BASE_GROUP,
@@ -28,14 +28,14 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none
-from typethon.syntax.new_nodes import called
+from typethon.syntax.new_nodes import called, is_present
 from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
 from typethon.typeck.lineage import method_named
-from typethon.typeck.method_calls import receive
+from typethon.typeck.method_calls import receive, rewrite_as
 from typethon.typeck.narrowing import RAISED, narrowed_type, path_key
 from typethon.typeck.places import ATTRIBUTES, OWNERS
 from typethon.typeck.state import FnCtxt
@@ -182,7 +182,20 @@ def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     return narrowed_type(cx, e, found) if e.attr in ONCE_SET else found
 
 
+def maybe_exception(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+    thrown = isinstance(t, OptT) and isinstance(t.inner, ClassT) and t.inner.name in cx.module.thrown.bases
+    if not thrown or expected != OptT(EXCEPTION) or path_key(cx, e) is None:
+        return None
+    first, second = cx.bindings.copied(e), cx.bindings.copied(e)
+    made = placed(ast.IfExp(is_present(first, e), second, placed(ast.Constant(None), e)), e)
+    cx.enter.expr(cx, made, expected, use)
+    cx.types[e] = expected
+    return rewrite_as(cx, e, Rewrite(made))
+
+
 def exception_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+    if isinstance(t, OptT) and use is not Mode.INOUT:
+        return maybe_exception(cx, e, t, expected, use)
     if present(expected) != EXCEPTION or use is Mode.INOUT or not isinstance(t, ClassT):
         return None
     if t.name not in cx.module.thrown.bases:

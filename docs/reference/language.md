@@ -363,7 +363,9 @@ if __name__ == "__main__":
 
 - An exception frees what each function on its way out owns. `finally` and `with` run as in Python.
 - A caught exception is a value with a class, a message, notes and a cause. It can be stored as an `Exception`, returned
-  and raised again.
+  and raised again. A handler of the program's own class lends its object, so what keeps it is annotated with `Exception`:
+  `last: Exception | None = None` before the loop and `last = e` in `except ParseError as e`.
+- `raise Failed("...") from last` takes a `last` that may be None, which then shows no cause.
 - `except ParseError as e` reads the fields of the program's own exception class. Of a variable of type `Exception`,
   `isinstance(e, ParseError)` tests the class, and the fields can be read where the test is true.
 - An exception class may extend several exceptions, `class Missing(ShopError, KeyError)`, and `except` of either catches it.
