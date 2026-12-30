@@ -23,7 +23,8 @@ fn libraries(root: &Path) -> io::Result<BTreeSet<String>> {
 }
 
 fn tests(root: &Path) -> io::Result<BTreeSet<String>> {
-    let names = files(&root.join("tests"), "py")?;
+    let mut names = files(&root.join("tests"), "py")?;
+    names.retain(|path| !path.starts_with(root.join("tests/limits")));
     let stems = names.iter().filter_map(|p| p.file_stem()?.to_str());
     Ok(stems.filter(|name| name.contains('_') && !name.starts_with("__")).map(str::to_owned).collect())
 }
@@ -34,13 +35,14 @@ fn in_source(source: &Source, libraries: &BTreeSet<String>, tests: &BTreeSet<Str
         let Some(text) = text_of(&token.text) else {
             continue;
         };
-        let head = text.split(['.', '/']).next().unwrap_or(text);
-        if libraries.contains(head) {
-            let shown = format!("the compiler names the library `{head}`");
+        let parts = || text.split(['.', '/']);
+        if let Some(name) = parts().find(|part| libraries.contains(*part)) {
+            let shown = format!("the compiler names the library `{name}`");
             found.push(Problem::new(&source.path, token.line, "library-name", shown));
         }
-        if tests.contains(head) || text.starts_with("tests/") {
-            let shown = format!("the compiler names the test `{head}`");
+        let test = parts().find(|part| tests.contains(*part));
+        if let Some(name) = test.or_else(|| text.starts_with("tests/").then_some("tests")) {
+            let shown = format!("the compiler names the test `{name}`");
             found.push(Problem::new(&source.path, token.line, "test-name", shown));
         }
     }

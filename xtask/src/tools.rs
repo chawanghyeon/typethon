@@ -8,7 +8,11 @@ use crate::kept::Kept;
 use crate::workspace::{Problem, files};
 
 pub(crate) fn run(root: &Path, program: &str, args: &[&str]) -> Result<Vec<Problem>, Failure> {
-    let ended = Command::new(program).args(args).current_dir(root).output()?;
+    let ended = Command::new(program)
+        .args(args)
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", cargo_folder(root))
+        .output()?;
     if ended.status.success() {
         return Ok(Vec::new());
     }
@@ -24,21 +28,29 @@ pub(crate) fn format(root: &Path) -> Result<Vec<Problem>, Failure> {
 }
 
 pub(crate) fn clippy(root: &Path) -> Result<Vec<Problem>, Failure> {
-    run(root, "cargo", &["clippy", "--quiet", "--locked", "--workspace"])
+    run(root, "cargo", &["clippy", "--quiet", "--locked", "--workspace", "--all-targets"])
+}
+
+fn cargo_folder(root: &Path) -> PathBuf {
+    root.join("target")
 }
 
 const DENY: [&str; 7] = ["deny", "--offline", "--locked", "check", "bans", "licenses", "sources"];
 
 pub(crate) fn packages(root: &Path, kept: &Kept) -> Result<Vec<Problem>, Failure> {
-    let read = [root.join("deny.toml"), root.join("Cargo.lock")];
+    let mut read = vec![root.join("deny.toml"), root.join("Cargo.lock"), root.join("Cargo.toml")];
+    for folder in ["compiler", "sys", "xtask"] {
+        read.extend(files(&root.join(folder), "toml")?);
+    }
+    read.push(root.join("xtask/src/tools.rs"));
     kept.unless_passed("packages", &read, || run(root, "cargo", &DENY))
 }
 
 pub(crate) fn refused(root: &Path, kept: &Kept) -> Result<Vec<Problem>, Failure> {
     let mut read = vec![root.join("deny.toml"), root.join("Cargo.toml"), root.join("clippy.toml")];
-    read.push(root.join("rust-toolchain.toml"));
+    read.extend(["rust-toolchain.toml", "xtask/src/tools.rs"].map(|name| root.join(name)));
     let folder = root.join("tests/limits/tools");
-    for suffix in ["rs", "toml", "txt"] {
+    for suffix in ["rs", "toml", "txt", "lock"] {
         read.extend(files(&folder, suffix)?);
     }
     kept.unless_passed("refused", &read, || {

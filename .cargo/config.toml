@@ -1,5 +1,5 @@
 [alias]
-xtask = "run --quiet --locked --package xtask --"
+xtask = "run --quiet --locked --target-dir target --package xtask --"
 
 [build]
 jobs = 4

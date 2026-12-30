@@ -4,9 +4,9 @@ use std::process::Command;
 
 use toml::{Table, Value};
 
-use crate::Failure;
 use crate::crates::{PLAN, table};
 use crate::workspace::Problem;
+use crate::{Failure, times};
 
 const TAG: &str = "limits";
 const RULE: &str = "looser-limit";
@@ -17,9 +17,17 @@ pub(crate) fn problems(root: &Path) -> Result<Vec<Problem>, Failure> {
         .current_dir(root)
         .output()?;
     if !known.status.success() {
-        return Ok(Vec::new());
+        let text = format!("the tag {TAG} is missing: `git fetch --tags`");
+        let missing = Problem::new(PLAN, 1, RULE, text);
+        return Ok(if times::stage(root)? > 1 { vec![missing] } else { Vec::new() });
     }
-    against(root, &|path| at_tag(root, path))
+    let mut found = against(root, &|path| at_tag(root, path))?;
+    let changed = ["diff", "--name-only", "--diff-filter=a", TAG, "--", "tests/limits"];
+    let changed = Command::new("git").args(changed).current_dir(root).output()?;
+    for path in String::from_utf8(changed.stdout)?.lines() {
+        found.push(Problem::new(path, 1, RULE, format!("the example changed since the tag {TAG}")));
+    }
+    Ok(found)
 }
 
 fn at_tag(root: &Path, path: &str) -> Result<String, Failure> {
@@ -61,20 +69,38 @@ fn lints(manifest: &Table) -> Value {
 }
 
 fn looser(path: &str, name: &str, old: &Value, new: Option<&Value>, found: &mut Vec<Problem>) {
-    let kept = match (old, new) {
-        (Value::Table(old), Some(Value::Table(new))) => {
-            for (key, value) in old {
-                looser(path, &format!("{name}.{key}"), value, new.get(key), found);
-            }
-            new.keys().all(|key| old.contains_key(key) || path == "Cargo.toml")
+    if let (Value::Table(old), Some(Value::Table(new))) = (old, new) {
+        for (key, value) in old {
+            looser(path, &format!("{name}.{key}"), value, new.get(key), found);
         }
-        (Value::Array(old), Some(Value::Array(new))) => new.iter().all(|item| old.contains(item)),
-        (Value::Integer(old), Some(Value::Integer(new))) => new <= old,
-        (Value::Float(old), Some(Value::Float(new))) => new <= old,
-        (old, new) => new == Some(old),
-    };
-    if !kept {
-        let text = format!("`{}` is looser than at the tag {TAG}", name.trim_start_matches('.'));
-        found.push(Problem::new(path, 1, RULE, text));
+        for (key, value) in new.iter().filter(|(key, _)| !old.contains_key(*key)) {
+            if path != "Cargo.toml" || !refuses(value) {
+                report(path, &format!("{name}.{key}"), found);
+            }
+        }
+    } else if !new.is_some_and(|new| new == old || is_stricter(path, name, old, new)) {
+        report(path, name, found);
     }
+}
+
+fn is_stricter(path: &str, name: &str, old: &Value, new: &Value) -> bool {
+    let counts = path != "deny.toml";
+    match (old, new) {
+        (Value::Integer(old), Value::Integer(new)) => counts && new < old,
+        (Value::Float(old), Value::Float(new)) => counts && new < old,
+        (Value::Array(old), Value::Array(new)) => {
+            name.ends_with(".allow") && !new.is_empty() && new.iter().all(|item| old.contains(item))
+        }
+        _ => false,
+    }
+}
+
+fn report(path: &str, name: &str, found: &mut Vec<Problem>) {
+    let text = format!("`{}` is looser than at the tag {TAG}", name.trim_start_matches('.'));
+    found.push(Problem::new(path, 1, RULE, text));
+}
+
+fn refuses(lint: &Value) -> bool {
+    let level = lint.get("level").unwrap_or(lint).as_str();
+    matches!(level, Some("deny" | "forbid"))
 }

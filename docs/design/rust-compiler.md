@@ -125,7 +125,21 @@ difference is listed; no other expected output changes. The output of CPython is
 
 | stage | state | measured |
 |---|---|---|
-| 1 | not started | |
+| 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
+| 2 | in progress | |
+
+## How the frame measures
+
+- `xtask` reads Rust with `syn`, as rustc's own `tidy` reads its tree by a tool of the repository. It counts a `match` whose every arm is one
+  expression as one path, because such a table has no steps to follow; any other `match` counts each arm, as McCabe's measure does.
+- The same piece of code is 40 tokens or more, with local names renamed.
+- `cargo deny` lists every package of the lock file by name, also those that a package brings, so a new one stops the check.
+- The commit hook refuses to run while the work tree holds a change that is not staged, because Cargo builds the work tree.
+- `CARGO_TARGET_DIR` of the shell is not used: `cargo xtask` builds into `target/`, whose size can then be held under its limit.
+
+A review of the frame found these gaps, which stand until they are closed: `macro_rules!`, `include!` and `#[path]` hide code from the
+checks; a global whose own type holds a `Mutex` in a field is not seen; copied methods shorter than 40 tokens each are not seen; a second
+`clippy.toml` in a crate is not refused; a public type that another crate uses only through a result has to be named there.
 
 ## Questions
 

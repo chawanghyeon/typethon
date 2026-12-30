@@ -15,7 +15,9 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn owner(&self) -> &str {
-        self.path.split("/src/").next().unwrap_or(&self.path)
+        let deep = usize::from(self.is_in("compiler")) + 1;
+        let end = self.path.match_indices('/').nth(deep - 1).map_or(self.path.len(), |(at, _)| at);
+        self.path.get(..end).unwrap_or(&self.path)
     }
 
     pub(crate) fn is_in(&self, folder: &str) -> bool {

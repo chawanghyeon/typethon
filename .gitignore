@@ -4,7 +4,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .import_linter_cache/
-build/
+/build/
 bench/out/
 CLAUDE.local.md
 bench/rust/target/

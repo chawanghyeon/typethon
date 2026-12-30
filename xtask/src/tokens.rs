@@ -39,6 +39,13 @@ impl Tokens {
 pub(crate) fn tokens(text: &str) -> syn::Result<Tokens> {
     let mut found = Vec::new();
     add(TokenStream::from_str(text)?, &mut found);
+    let is_doc = |at: usize| {
+        let before = at.checked_sub(2).and_then(|from| found.get(from..at));
+        before.is_some_and(|two| two.iter().map(|t| t.text.as_str()).eq(["doc", "="]))
+    };
+    let kept: Vec<bool> = (0..found.len()).map(|at| !is_doc(at)).collect();
+    let mut kept = kept.into_iter();
+    found.retain(|_| kept.next().unwrap_or(true));
     Ok(Tokens(found))
 }
 
