@@ -715,7 +715,8 @@ class Evidence:
             return param.type
         t = plain(guessed(self.cx, self.func, param))
         if param.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
-            return t or self.of(param.name)
+            read = t or self.of(param.name)
+            return None if t is None and present(read) == FLOAT else read
         return None if t is None else ListT(t) if param.kind is ParamKind.PACKED else DictT(STR, t)
 
     def distinct_result(self, held: NewT, name: str) -> Type | None:
@@ -879,8 +880,9 @@ class Evidence:
     def type_Call(self, e: ast.Call) -> Type | None:
         if isinstance(e.func, ast.Attribute):
             return self.method_result(e, e.func) or self.made_by(e.func) or library_result(self.cx, e, self.local)
-        if not isinstance(e.func, ast.Name):
-            return None
+        if not isinstance(e.func, ast.Name) or e.func.id in self.local:
+            value = self.type_of(e.func)
+            return plain(value.ret) if isinstance(value, FnT) else None
         name = e.func.id
         if name in self.cx.classes and name not in self.cx.generic_classes:
             return ClassT(name)

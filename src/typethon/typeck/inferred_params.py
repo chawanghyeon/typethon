@@ -491,7 +491,10 @@ def guess_with(
     unread = {place for place, t in answers.items() if t is not None and None in callers.passed(*waiting[place])}
     early = {*answers} if cx.early_guesses else unread
     for place, t in answers.items():
-        keep_guess(cx, place, t)
+        if t is not None and place in unread and present(t) == FLOAT:
+            cx.early_floats[place] = t
+        else:
+            keep_guess(cx, place, t)
     cx.early_guesses |= early.intersection(cx.guessed)
     return any(place in cx.guessed for place in answers)
 
@@ -524,6 +527,12 @@ def report_entered(cx: FnCtxt) -> None:
                 raise missing_param(arg, param_fix(cx, func, arg))
 
 
+def certainty(cx: FnCtxt, place: Span) -> Types:
+    if place in cx.early_floats and place not in cx.guessed:
+        return Types.WIDENED
+    return Types.GUESSED if place in cx.early_guesses else Types.FOUND
+
+
 def report_pending(cx: FnCtxt) -> None:
     guess_pending(cx)
     report_entered(cx)
@@ -532,8 +541,7 @@ def report_pending(cx: FnCtxt) -> None:
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
             with cx.errors.within(func.node):
                 outside = package_parameter(cx, func, arg, passed_to(cx, func, arg))
-                types = Types.GUESSED if span_of(arg) in cx.early_guesses else Types.FOUND
-                found = replace(param_fix(cx, func, arg), types=types)
+                found = replace(param_fix(cx, func, arg), types=certainty(cx, span_of(arg)))
                 raise outside or missing_param(arg, no_call_fills(cx, func, arg) or found)
 
 
@@ -723,7 +731,7 @@ def option_types(cx: FnCtxt, func: Func, arg: ast.arg, passed: list[Type]) -> se
 
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
-    guess = plain(cx.guessed.get(span_of(arg)))
+    guess = plain(cx.guessed.get(span_of(arg), cx.early_floats.get(span_of(arg))))
     t = None if guess is None else described(loose_annotation(arg), any_length(default_of(func, arg), guess))
     if t is None or awaits_type(t) or not (nameable(t) or isinstance(present(t), FnT)):
         return written_by_hand(cx, func, arg, optional)

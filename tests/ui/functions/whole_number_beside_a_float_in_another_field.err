@@ -1,0 +1,43 @@
+error[missing-annotation]: function `Shelf.__init__` needs a return annotation
+ --> whole_number_beside_a_float_in_another_field.py:5:5
+  |
+5 |     def __init__(self, stock: int):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[invalid-generic]: no argument says what `T` of `deque` is
+ --> whole_number_beside_a_float_in_another_field.py:7:25
+  |
+7 |         self.pipeline = deque()
+  |                         ^^^^^^^
+  = help: name the types, as `deque[T](...)`
+
+error[missing-annotation]: function `Shelf.order` needs a return annotation
+ --> whole_number_beside_a_float_in_another_field.py:9:5
+  |
+9 |     def order(self, today: int, amount, lead: int):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `amount` needs a type annotation
+ --> whole_number_beside_a_float_in_another_field.py:9:33
+  |
+9 |     def order(self, today: int, amount, lead: int):
+  |                                 ^^^^^^
+  = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> whole_number_beside_a_float_in_another_field.py:14:1
+   |
+14 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> whole_number_beside_a_float_in_another_field.py:20:10
+   |
+20 | def pick(n):
+   |          ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+6 errors

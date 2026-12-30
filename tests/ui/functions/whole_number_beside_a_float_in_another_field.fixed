@@ -1,0 +1,27 @@
+from typethon import inout
+from typing import Self
+from collections import deque
+
+
+class Shelf:
+    def __init__(self, stock: int) -> None:
+        self.stock: int = stock
+        self.pipeline: deque[tuple[int, int]] = deque()
+
+    def order(self: inout[Self], today: int, amount: int, lead: int) -> None:
+        self.pipeline.append((today + lead, amount))
+        self.stock += round(12.5 + 0.4 * amount)
+
+
+def main() -> None:
+    shelf = Shelf(3)
+    shelf.order(1, pick(3), 3)
+    print(len(shelf.pipeline))
+
+
+def pick(n: int) -> int:
+    return n
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,7 @@ from typethon.shipped import is_installed
 from typethon.targets import Target
 
 FIX_ROUNDS = 50
+LATE = (Types.WIDENED, Types.GUESSED)
 PROJECT_MARKS = ("pyproject.toml", ".git")
 
 
@@ -55,14 +56,17 @@ def left_alone(target: Target, error: CompileError, unsafe: bool) -> str:
 
 def finds_type(d: Diagnostic) -> bool:
     guessed = d.code == Code.MISSING_ANNOTATION and d.fix is not None and d.fix.applicability == Applicability.UNSAFE
-    return guessed or (d.fix is not None and d.fix.types in (Types.FOUND, Types.GUESSED))
+    return guessed or (d.fix is not None and d.fix.types in (Types.FOUND, *LATE))
 
 
 def known_first(found: list[Diagnostic], unsafe: bool) -> list[Diagnostic]:
-    guessed = [d for d in found if d.fix is not None and d.fix.types is Types.GUESSED]
-    return (
-        [d for d in found if d not in guessed] if any(fixable(d, unsafe) for d in found if d not in guessed) else found
-    )
+    late = {kind: [d for d in found if d.fix is not None and d.fix.types is kind] for kind in LATE}
+    for kind in LATE:
+        sooner = [d for d in found if d not in late[kind]]
+        if not any(fixable(d, unsafe) for d in sooner):
+            return found
+        found = sooner
+    return found
 
 
 class Rounds:
