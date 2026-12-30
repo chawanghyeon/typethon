@@ -89,7 +89,8 @@ CHECKED = (ast.Call, ast.List, ast.Dict, ast.Set, ast.Tuple)
 SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div)
-SIZED = ("abs", "round", "min", "max")
+KEEPS_KIND = ("abs", "min", "max")
+SIZED = (*KEEPS_KIND, "round")
 SCALARS = (STR, INT, FLOAT, BYTES)
 RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "repr": STR, "chr": STR, "float": FLOAT}
 RESULTS |= {"input": STR, "bool": BOOL, "isinstance": BOOL, "hex": STR, "oct": STR, "bin": STR, "bytes": BYTES}
@@ -242,8 +243,15 @@ class Evidence:
             return kind
         shown = [t for use in uses for t in self.shown_by(use) if t is not None]
         typed = [t for t in shown if t != JSONV]
-        found = (one_number(typed) if typed else self.taken(uses)) or self.class_with(uses)
+        whole = {*typed} == {FLOAT} and any(map(self.stored_whole, uses))
+        found = INT if whole else (one_number(typed) if typed else self.taken(uses)) or self.class_with(uses)
         return found or (JSONV if shown and not typed else None)
+
+    def stored_whole(self, use: ast.expr) -> bool:
+        around = self.parents.get(use)
+        while isinstance(around, ast.Call) and named(around.func, KEEPS_KIND) and use in around.args:
+            use, around = around, self.parents.get(around)
+        return isinstance(around, ast.Assign) and self.target_type(around, use) == INT
 
     def captured(self) -> Iterator[tuple[ast.expr, Type]]:
         for made in [n for n in walk(self.body) if isinstance(n, FunctionValue)]:

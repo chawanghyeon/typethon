@@ -1,0 +1,22 @@
+error[missing-annotation]: function `Running.feed` needs a return annotation
+  --> whole_field_fed_from_json.py:11:5
+   |
+11 |     def feed(self, value):
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> whole_field_fed_from_json.py:11:20
+   |
+11 |     def feed(self, value):
+   |                    ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> whole_field_fed_from_json.py:17:1
+   |
+17 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+3 errors
