@@ -17,7 +17,7 @@ from typethon.codegen.python_values import running, to_python, value_of
 from typethon.codegen.python_visits import see_object
 from typethon.middle.program import Func, Program, completion
 from typethon.middle.special import BACKWARD, BINARY, EXTENDS, REFLECTED, RETURNS_SELF, reached_classes, reached_types
-from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type
+from typethon.middle.types import BOOL, BoxFnT, ClassT, IterT, Mode, Type
 from typethon.mir.body import Body
 
 UNARY_SLOTS = {
@@ -86,7 +86,9 @@ def special_entry(func: Func) -> Entry:
     if name in OPERATORS:
         return Entry(plain.head, plain.bind, fail="return tt_py_unfit();")
     if name == "__exit__":
-        return Entry(plain.head, f'if (!tt_py_leaving("{func.qualified}", args, nargs, kw, given)) return NULL;')
+        reads = str(func.params[1].type != BOOL).lower()
+        leaving = f'tt_py_leaving("{func.qualified}", args, nargs, kw, given, {reads})'
+        return Entry(plain.head, f"if (!{leaving}) return NULL;")
     return plain
 
 

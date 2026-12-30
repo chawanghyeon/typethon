@@ -582,8 +582,12 @@ if __name__ == "__main__":
   `async with` takes a variable or a field, such as a lock, as well as a call, with or without `as`.
 - `__exit__` has the three parameters `exc_type: object, exc: object, tb: object`, or `*args: object` for all of them.
 - The parameters of `__exit__` may be written with `type[BaseException] | None`, `BaseException | None` and
-  `TracebackType | None` of `types`. `__exit__` cannot swallow the exception. A `@contextmanager` function can,
+  `TracebackType | None` of `types`.
+- The second one is the exception or None: `str(error)`, `isinstance(error, KeyError)` and `raise Failed("...") from error` work,
+  and an object may store it. Of the first one, `is None`, `issubclass(exc_type, KeyError)` and `exc_type.__name__` can be read,
+  of the third one only `is None`. An `__exit__` that returns True swallows the exception, as does a `@contextmanager` function
   with `except` around its `yield`.
+- Where an `__aexit__` of the program reads its exception, `async with` takes a call or a variable, and no field.
 - A `@contextmanager` function may `yield` an object that it made and use it after the block, as one that commits the
   connection it lent. The function is then written into each `with` that enters it, so it is only called there, and its
   one `yield` stands outside of a loop.

@@ -6,7 +6,7 @@ from typing import TypeGuard, TypeVar, cast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.lowering.exits import Method, lower_exit, transform
+from typethon.lowering.exits import PLAIN, Exit, Method, exit_of, lower_exit, transform
 from typethon.lowering.stores import bodies_of
 from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import MANAGES, RETURNS_SELF
@@ -27,7 +27,13 @@ from typethon.syntax.statements import only_name, replaced_in, yielding
 from typethon.syntax.substitution import renamed_within
 from typethon.syntax.walk import Transformer, children, copied, nodes_in, own_nodes, walk
 from typethon.validate.annotation_names import is_callable
-from typethon.validate.class_shape import CANCELLED_EXIT, RAISED_EXIT, is_async_context_manager, is_context_manager
+from typethon.validate.class_shape import (
+    CANCELLED_EXIT,
+    RAISED_EXIT,
+    class_bases,
+    is_async_context_manager,
+    is_context_manager,
+)
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
@@ -52,6 +58,7 @@ class ClassManager:
     cancels: bool = False
     raises: bool = False
     gives_other: bool = False
+    leaves: Exit = PLAIN
 
 
 @dataclass(frozen=True)
@@ -106,7 +113,7 @@ def lower_enter(method: Method, owner: str) -> bool:
     return True
 
 
-def collect_class(cls: ast.ClassDef, managers: Managers) -> None:
+def collect_class(cls: ast.ClassDef, managers: Managers, leaves: Exit) -> None:
     methods = functions_by_name(cls.body)
     for asynchronous in (False, True):
         enter, leave = methods.get(ENTERS[asynchronous]), methods.get(EXITS[asynchronous])
@@ -121,8 +128,20 @@ def collect_class(cls: ast.ClassDef, managers: Managers) -> None:
         cancels, raises = (asynchronous and name in methods for name in (CANCELLED_EXIT, RAISED_EXIT))
         given = enter.returns is not None and not is_none(enter.returns)
         alias = lower_enter(enter, cls.name)
-        managers.classes[asynchronous][cls.name] = ClassManager(alias, cancels, raises, given and not alias)
-        lower_exit(leave)
+        managers.classes[asynchronous][cls.name] = ClassManager(alias, cancels, raises, given and not alias, leaves)
+        lower_exit(leave, leaves)
+
+
+def family_exits(module: Module) -> dict[str, Exit]:
+    roots: dict[str, str] = {}
+    found: dict[str, Exit] = {}
+    for cls in module.classes:
+        root = next((roots[base] for base in class_bases(cls) if base in roots), cls.name)
+        roots[cls.name] = root
+        methods = functions_by_name(cls.body)
+        for method in (methods[name] for name in EXITS.values() if name in methods):
+            found[root] = found.get(root, Exit()).beside(exit_of(method))
+    return {name: found.get(root, Exit()) for name, root in roots.items()}
 
 
 def yield_statement(func: ast.FunctionDef, decorator: str = "contextmanager") -> ast.Expr:
@@ -170,17 +189,25 @@ def handles_yield(func: ast.FunctionDef, point: ast.Expr) -> bool:
     return any(completes(h) for t in around for h in t.handlers)
 
 
-def managers_around(func: ast.FunctionDef) -> set[str | None]:
-    point = yield_statement(func)
+def swallowing(managers: Managers) -> set[str]:
+    classes = [pair for known in managers.classes.values() for pair in known.items()]
+    generators = {name for name, manager in managers.generators.items() if manager.swallows}
+    return generators | {name for name, manager in classes if manager.leaves.swallows}
+
+
+def managers_around(func: ast.FunctionDef, managers: Managers) -> set[str | None]:
+    point, kept = yield_statement(func), kept_managers(func, managers)
     around = [n for n in own_nodes(func) if isinstance(n, ast.With) and encloses(n.body, point)]
-    return {called_name(item.context_expr) for w in around for item in w.items}
+    given = [item.context_expr for w in around for item in w.items]
+    return {kept.get(e.id) if isinstance(e, ast.Name) else class_made(managers, e) for e in given}
 
 
-def spread_swallowing(managers: Managers, entered: dict[str, set[str | None]]) -> None:
+def spread_swallowing(managers: Managers, entered: list[ast.FunctionDef]) -> None:
+    around = {func.name: managers_around(func, managers) for func in entered}
     growing = True
     while growing:
-        swallowing = {name for name, manager in managers.generators.items() if manager.swallows}
-        found = [name for name, inside in entered.items() if name not in swallowing and inside & swallowing]
+        known = swallowing(managers)
+        found = [name for name, inside in around.items() if name not in known and inside & known]
         for name in found:
             managers.generators[name] = replace(managers.generators[name], swallows=True)
         growing = bool(found)
@@ -279,20 +306,18 @@ def collect_aiter(cls: ast.ClassDef) -> None:
         cls.body.remove(method)
 
 
-def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> set[str | None] | None:
+def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> None:
     if is_context_manager(func) and lends_its_own(func, module.unchanging()):
         func.decorator_list = []
         managers.inlined[func.name] = func
         module.funcs.remove(func)
     elif is_context_manager(func):
         managers.generators[func.name] = lower_generator(func)
-        return managers_around(func)
     elif is_async_context_manager(func):
         managers.inlined[func.name] = checked_async_manager(func)
         module.funcs.remove(func)
     elif (made := result_class(func)) in managers.classes[False]:
         managers.makers[func.name] = made
-    return None
 
 
 def result_class(func: ast.FunctionDef) -> str | None:
@@ -318,25 +343,23 @@ def collect_methods(module: Module, managers: Managers) -> None:
 
 
 def collect_managers(module: Module, managers: Managers, errors: Diagnostics) -> None:
+    leaves = family_exits(module)
     for cls in module.classes:
         with errors.within():
             managers.refused.add(cls.name)
-            collect_class(cls, managers)
+            collect_class(cls, managers, leaves[cls.name])
             collect_aiter(cls)
             managers.refused.remove(cls.name)
     collect_methods(module, managers)
     collect_parts(module, managers)
-    entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
         with errors.within():
             managers.refused.add(func.name)
-            around = collect_function(module, func, managers)
+            collect_function(module, func, managers)
             managers.refused.remove(func.name)
-            if around is not None:
-                entered[func.name] = around
     lost = {UNKNOWN, *errors.gone, *managers.refused}
     managers.refused |= lost | {func.name for func in module.funcs if result_class(func) in lost}
-    spread_swallowing(managers, entered)
+    spread_swallowing(managers, [func for func in module.funcs if func.name in managers.generators])
 
 
 class Spliced(Transformer):
@@ -565,6 +588,13 @@ class WithRewriter(Transformer):
                     "an `async with` of a variable or field takes no `as` where an `__aenter__` returns another object",
                     help_only("write `async with name:` and use `name` in the block"),
                 )
+            if isinstance(call, ast.Attribute) and any(m.leaves.reads for m in self.managers.classes[True].values()):
+                raise error_at(
+                    call,
+                    Code.UNSUPPORTED_SYNTAX,
+                    "an `async with` takes no field where an `__aexit__` of the program reads its exception",
+                    help_only("keep the manager in a variable that is annotated with its class"),
+                )
             return self.class_scope(node, call, target, body, True)
         opened = isinstance(call, ast.Name) and self.kept.get(call.id) == "open"
         if opened and target is None:
@@ -603,9 +633,9 @@ class WithRewriter(Transformer):
         return placed(ast.Expr(value), node)
 
     def method_call(
-        self, node: ast.stmt, held: str, method: str, args: list[bool], asynchronous: bool = False
+        self, node: ast.stmt, held: str, method: str, args: list[ast.expr], asynchronous: bool = False
     ) -> ast.expr:
-        call = called_method(loaded(held, node), method, [placed(ast.Constant(a), node) for a in args], node)
+        call = called_method(loaded(held, node), method, args, node)
         return placed(ast.Await(call), node) if asynchronous else call
 
     def failing(self, node: ast.stmt, message: str, cause: ast.expr | None) -> ast.stmt:
@@ -648,6 +678,25 @@ class WithRewriter(Transformer):
             found.append(self.caught(node, [stop, *ended(), self.reraise(node)], error))
         return found
 
+    def failed_exit(
+        self,
+        node: ast.stmt,
+        leaves: Exit,
+        leaving_with: Callable[[ast.expr], ast.expr],
+        ended: Callable[[], list[ast.stmt]],
+    ) -> ast.ExceptHandler:
+        if not leaves.reads:
+            told = self.statement(node, leaving_with(placed(ast.Constant(True), node)))
+            return self.caught(node, [told, *ended(), self.reraise(node)])
+        error = f"$e{self.fresh()}"
+        leave = leaving_with(loaded(error, node))
+        if not leaves.swallows:
+            return self.caught(node, [self.statement(node, leave), *ended(), self.reraise(node)], error)
+        done = self.hidden()
+        raising = placed(ast.UnaryOp(ast.Not(), loaded(done, node)), node)
+        again = placed(ast.If(raising, [self.reraise(node)], []), node)
+        return self.caught(node, [assigning(done, leave, node), *ended(), again], error)
+
     def manager_named(self, node: ast.stmt, call: ast.expr, kept: bool) -> tuple[str, list[ast.stmt]]:
         if kept and isinstance(call, ast.Name):
             return call.id, []
@@ -677,16 +726,19 @@ class WithRewriter(Transformer):
             else self.statement(node, enter)
         )
 
-        def leave(failed: bool) -> ast.stmt:
-            return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
+        def leaving_with(given: ast.expr) -> ast.expr:
+            return self.method_call(node, held, EXITS[asynchronous], [given], asynchronous)
 
         def ended() -> list[ast.stmt]:
             return [deleting(entering, node)] if isinstance(call, ast.Call) and not alias else []
 
-        failed = self.caught(node, [leave(True), *ended(), self.reraise(node)])
-        handlers = [*self.early_exits(node, held, manager, ended), failed]
+        handlers = [
+            *self.early_exits(node, held, manager, ended),
+            self.failed_exit(node, manager.leaves, leaving_with, ended),
+        ]
+        last = leaving_with(placed(ast.Constant(None if manager.leaves.reads else False), node))
         given: list[ast.stmt] = [assigning(held, loaded(entering, call), node)] if alias else []
-        return self.scope(node, [*made, entered, *given], body, handlers, [leave(False), *ended()])
+        return self.scope(node, [*made, entered, *given], body, handlers, [self.statement(node, last), *ended()])
 
     def class_name(self, call: ast.expr) -> str:
         if isinstance(call, ast.Call):
@@ -734,10 +786,9 @@ class WithRewriter(Transformer):
     def passes(self, s: ast.stmt) -> TypeGuard[ast.Try | ast.With | ast.AsyncWith]:
         if isinstance(s, ast.Try):
             return not any(map(completes, s.handlers))
-        known = self.managers
-        swallowing = {*known.inlined, *(name for name, manager in known.generators.items() if manager.swallows)}
+        known = swallowing(self.managers) | {*self.managers.inlined}
         return isinstance(s, ast.With | ast.AsyncWith) and not any(
-            called_name(item.context_expr) in swallowing for item in s.items
+            {called_name(item.context_expr), self.class_name(item.context_expr)} & known for item in s.items
         )
 
     def local_names(self, func: ast.FunctionDef, target: ast.Name | None) -> dict[str, str]:

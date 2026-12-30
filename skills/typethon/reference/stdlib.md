@@ -14,7 +14,8 @@ the limits that change how a program is written.
 - `collections.abc`: `MutableMapping` and `MutableSequence` are bases of a class, not types: write `dict[K, V]` or `list[T]`.
   No `Hashable`, `Collection`.
 - A class with `with` has `def __exit__(self: inout[Self], kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> bool`.
-  It can only test `error is None`.
+  It reads `error` as an `except` does, and returning True swallows it. `kind` works only in `kind is None`, `issubclass(kind, X)` and
+  `kind.__name__`.
 - A name that starts with `_`, as `self._rows` or `def _load`, `raise X(...) from e` and `@dataclass(frozen=True)` work as in Python.
 - `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. One of numbers and texts is
   shared freely, without `own` or a copy. A `TypedDict` is a class whose keys are read by literal name.

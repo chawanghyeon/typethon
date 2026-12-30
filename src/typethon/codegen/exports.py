@@ -436,11 +436,12 @@ def constructed_by(prog: Program, t: ClassT) -> list[Func]:
     return [*methods(prog, t), *([init] if init else [])]
 
 
+RAISED = OptT(EXCEPTION)
 KEPT_INSIDE = help_only("call it from a function of the module, or leave it out of `__all__`")
 
 
 def reject_exception_value(prog: Program, t: Type, node: ast.AST) -> None:
-    if t == EXCEPTION or (isinstance(t, ClassT) and prog.classes[t.name].thrown):
+    if t in (EXCEPTION, RAISED) or (isinstance(t, ClassT) and prog.classes[t.name].thrown):
         raise error_at(
             node,
             Code.INVALID_EXPORT,
@@ -648,6 +649,9 @@ class Crossing:
     def passed(self, func: Func) -> list[Type]:
         types = signature(func)
         self.give(given_types(func))
+        if func.name.endswith(".__exit__") and RAISED in types:
+            types.remove(RAISED)
+            self.types += [] if RAISED in self.types else [RAISED]
         return types
 
     def apart(self) -> AbstractContextManager[None]:
@@ -771,4 +775,5 @@ FROM_PYTHON: dict[Type, str] = {
     BOOL: "tt_py_bool",
     STR: "tt_py_str",
     BYTES: "tt_py_bytes",
+    EXCEPTION: "tt_py_exception",
 }

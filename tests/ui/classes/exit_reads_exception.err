@@ -1,8 +1,28 @@
-error[unsupported-syntax]: `exc` is the exception an `__exit__` receives, which typethon can only test against None
- --> exit_reads_exception.py:9:15
-  |
-9 |         print(exc)
-  |               ^^^
-  = help: write `exc is None` or `exc is not None`
+error[unsupported-syntax]: `exc_type` of an `__exit__` is not a value of its own in typethon
+  --> exit_reads_exception.py:10:15
+   |
+10 |         print(exc_type)
+   |               ^^^^^^^^
+   = help: test it against None, or read the exception itself, `exc`: `isinstance(exc, ValueError)` tests its class
 
-1 error
+error[unsupported-syntax]: `tb` of an `__exit__` is not a value of its own in typethon
+  --> exit_reads_exception.py:19:20
+   |
+19 |         print(exc, tb)
+   |                    ^^
+   = help: test it against None, or read the exception itself, `exc`: `print(repr(exc))` prints it
+
+error[invalid-return-type]: `__exit__` returns a bool or None
+  --> exit_reads_exception.py:26:70
+   |
+26 |     def __exit__(self, exc_type: object, exc: object, tb: object) -> str:
+   |                                                                      ^^^
+
+error[unsupported-syntax]: an `async with` takes no field where an `__aexit__` of the program reads its exception
+  --> exit_reads_exception.py:43:20
+   |
+43 |         async with self.later:
+   |                    ^^^^^^^^^^
+   = help: keep the manager in a variable that is annotated with its class
+
+4 errors

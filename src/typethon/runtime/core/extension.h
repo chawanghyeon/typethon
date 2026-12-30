@@ -610,12 +610,26 @@ static PyObject *tt_py_as_inherited(PyObject *answer, const char *base, const ch
 
 static Py_hash_t tt_py_identity(PyObject *o) { return PyBaseObject_Type.tp_hash(o); }
 
-static bool tt_py_leaving(const char *fn, PyObject *const *args, Py_ssize_t nargs, PyObject *kw, PyObject **given) {
+static int tt_py_exception(const tt_py_at *at, PyObject *o, tt_exception *out) {
+    (void)at;
+    tt_call kept = tt_call_aside();
+    *out = tt_py_read_part(o);
+    tt_unwinding = false;
+    tt_call_back(kept);
+    return 1;
+}
+
+static bool tt_py_leaving(const char *fn, PyObject *const *args, Py_ssize_t nargs, PyObject *kw, PyObject **given,
+                          bool reads) {
     if (nargs != 3 || (kw && PyTuple_GET_SIZE(kw))) {
         PyErr_Format(PyExc_TypeError, "%s() takes self and the type, value and traceback of an exception", fn);
         return false;
     }
-    given[1] = args[0] == Py_None ? Py_False : Py_True;
+    if (reads && args[1] != Py_None && !PyExceptionInstance_Check(args[1])) {
+        PyErr_Format(PyExc_TypeError, "%s() takes an exception or None, not '%s'", fn, Py_TYPE(args[1])->tp_name);
+        return false;
+    }
+    given[1] = reads ? args[1] : args[0] == Py_None ? Py_False : Py_True;
     return true;
 }
 
