@@ -195,10 +195,14 @@ def swallowing(managers: Managers) -> set[str]:
     return generators | {name for name, manager in classes if manager.leaves.swallows}
 
 
-def managers_around(func: ast.FunctionDef, managers: Managers) -> set[str | None]:
-    point, kept = yield_statement(func), kept_managers(func, managers)
+def items_around(func: ast.FunctionDef, point: ast.Expr) -> list[ast.withitem]:
     around = [n for n in own_nodes(func) if isinstance(n, ast.With) and encloses(n.body, point)]
-    given = [item.context_expr for w in around for item in w.items]
+    return [item for w in around for item in w.items]
+
+
+def managers_around(func: ast.FunctionDef, managers: Managers) -> set[str | None]:
+    kept = kept_managers(func, managers)
+    given = [item.context_expr for item in items_around(func, yield_statement(func))]
     return {kept.get(e.id) if isinstance(e, ast.Name) else class_made(managers, e) for e in given}
 
 
@@ -261,7 +265,13 @@ def gives_shared(func: ast.FunctionDef, unchanging: Container[str]) -> bool:
     return item is None or immutable(unquoted(item), unchanging)
 
 
-def lends_its_own(func: ast.FunctionDef, unchanging: Container[str]) -> bool:
+def left_with(func: ast.FunctionDef, point: ast.Expr, name: str, managers: Managers) -> bool:
+    items = [(item.context_expr, item.optional_vars) for item in items_around(func, point)]
+    own = {cls for cls, manager in managers.classes[False].items() if manager.alias}
+    return any(named(e, (name,)) or (named(to, (name,)) and class_made(managers, e) in own) for e, to in items)
+
+
+def lends_its_own(func: ast.FunctionDef, unchanging: Container[str], managers: Managers) -> bool:
     point, args = yield_statement(func), func.args
     given = yielded_value(point)
     if not isinstance(given, ast.Name) or gives_shared(func, unchanging) or not stands_in_its_try(func, point):
@@ -269,7 +279,7 @@ def lends_its_own(func: ast.FunctionDef, unchanging: Container[str]) -> bool:
     plain = not (args.vararg or args.kwarg or args.kwonlyargs) and first_return(func) is None
     changed = any(a.annotation is not None and contract_of(a.annotation)[0] == INOUT for a in args.args)
     inside = [n for n in own_nodes(func) if isinstance(n, ast.Name) and n.id == given.id]
-    again = any(start(n) > start(given) for n in inside)
+    again = any(start(n) > start(given) for n in inside) or left_with(func, point, given.id, managers)
     return plain and not changed and again and func.name not in {called_name(n) for n in own_nodes(func)}
 
 
@@ -307,7 +317,7 @@ def collect_aiter(cls: ast.ClassDef) -> None:
 
 
 def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> None:
-    if is_context_manager(func) and lends_its_own(func, module.unchanging()):
+    if is_context_manager(func) and lends_its_own(func, module.unchanging(), managers):
         func.decorator_list = []
         managers.inlined[func.name] = func
         module.funcs.remove(func)
@@ -812,7 +822,7 @@ class WithRewriter(Transformer):
         if (
             value is None
             or is_none(value)
-            or (target is not None and isinstance(value, ast.Name) and value.id == target.id)
+            or (isinstance(value, ast.Name) and (target is None or value.id == target.id))
         ):
             return []
         held = target.id if target is not None else self.hidden()
