@@ -45,7 +45,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.branches import removed
 from typethon.syntax.calls import empty_set, empty_table
-from typethon.syntax.expressions import access_path, impure, is_place, same_expression
+from typethon.syntax.expressions import access_path, impure, is_none, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method, loaded, store_name, tuple_of
 from typethon.syntax.scopes import parameter_names
@@ -186,6 +186,24 @@ def taken_fields(s: ast.Assign, target: ast.Tuple) -> list[ast.stmt]:
     ]
 
 
+def two_and_two(s: ast.Assign, target: ast.Tuple) -> tuple[ast.expr, ast.expr, ast.expr, ast.expr] | None:
+    if not isinstance(s.value, ast.Tuple) or len(target.elts) != 2 or len(s.value.elts) != 2:
+        return None
+    (first, second), (left, right) = target.elts, s.value.elts
+    return first, second, left, right
+
+
+def read_then_stored(s: ast.Assign, target: ast.Tuple) -> list[ast.stmt]:
+    parts = two_and_two(s, target)
+    if parts is None:
+        return []
+    name, place, old, new = parts
+    given = isinstance(name, ast.Name) and is_field_path(place) and same_expression(place, old)
+    if not given or not is_none(new) or {name.id} & read_names(place):
+        return []
+    return [placed(ast.Assign([part], value), s) for part, value in ((name, old), (place, new))]
+
+
 def run_in_turn(cx: FnCtxt, s: ast.Assign, body: list[ast.stmt]) -> None:
     object.__setattr__(s, "__class__", Steps)
     steps = cast(Steps, s)
@@ -210,6 +228,8 @@ def assign_tuple(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         swap(cx, s)
     elif takes(cx, s, target):
         take(cx, s, target)
+    elif steps := read_then_stored(s, target):
+        run_in_turn(cx, s, steps)
     else:
         unpack(cx, s, target)
 
@@ -322,9 +342,10 @@ def may_overlap(places: list[ast.expr]) -> bool:
 
 
 def takes(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
-    if not isinstance(s.value, ast.Tuple) or len(target.elts) != 2 or len(s.value.elts) != 2:
+    parts = two_and_two(s, target)
+    if parts is None:
         return False
-    (into, place), (old, new) = target.elts, s.value.elts
+    into, place, old, new = parts
     if not is_variable_place(cx, into) or isinstance(place, ast.Name) or not is_variable_place(cx, place):
         return False
     owner = access_path(into)[0]
@@ -344,6 +365,7 @@ def out_of_reach(cx: FnCtxt, place: ast.expr, new: ast.expr) -> bool:
 def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     assert isinstance(s.value, ast.Tuple)
     (name, place), new = target.elts, s.value.elts[1]
+    known = known_of(cx, place)
     note_change(cx, place)
     t = place_type(cx, place)
     check_writable(cx, place)
@@ -358,7 +380,8 @@ def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     kinds = (Kind.LOCAL, Kind.OWN, Kind.INOUT)
     if var is not None and (var.type != t or not fits(t, var.type) or var.kind not in kinds):
         raise mismatch(name, t, name.id, var.type)
-    return bind_local(cx, name, var, t)
+    bind_local(cx, name, var, t)
+    cx.exchanged[s] = known_as(cx, name, known)
 
 
 def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
@@ -556,10 +579,14 @@ def store_part(cx: FnCtxt, target: ast.expr, value: ast.expr, t: Type) -> None:
     cx.types[target] = t
 
 
-def known_as(cx: FnCtxt, given: ast.expr, name: ast.expr) -> Narrowed:
-    key, held = path_key(cx, name), path_key(cx, given)
-    kinds = () if key is None or held is None else ("", ASSIGNED, MEMBERS)
-    return {f"{key}{kind}": cx.narrowed[f"{held}{kind}"] for kind in kinds if f"{held}{kind}" in cx.narrowed}
+def known_of(cx: FnCtxt, given: ast.expr) -> Narrowed:
+    held = path_key(cx, given)
+    return {kind: cx.narrowed[f"{held}{kind}"] for kind in ("", ASSIGNED, MEMBERS) if f"{held}{kind}" in cx.narrowed}
+
+
+def known_as(cx: FnCtxt, name: ast.expr, known: Narrowed) -> Narrowed:
+    key = path_key(cx, name)
+    return {} if key is None else {f"{key}{kind}": t for kind, t in known.items()}
 
 
 def swap(cx: FnCtxt, s: ast.Assign) -> None:
@@ -577,7 +604,7 @@ def swap(cx: FnCtxt, s: ast.Assign) -> None:
     if lt != rt or not (fits(lt, kept[1]) and fits(rt, kept[0])):
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
     cx.destructures[s] = Destructure.SWAP
-    cx.exchanged[s] = {**known_as(cx, left, right), **known_as(cx, right, left)}
+    cx.exchanged[s] = {**known_as(cx, right, known_of(cx, left)), **known_as(cx, left, known_of(cx, right))}
 
 
 def set_by_method(cx: FnCtxt, target: ast.expr) -> bool:

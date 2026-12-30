@@ -1,0 +1,8 @@
+error[optional-value]: this value is Wagon | None
+  --> taken_out_after_a_call.py:22:16
+   |
+22 |         return found.number
+   |                ^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+1 error
