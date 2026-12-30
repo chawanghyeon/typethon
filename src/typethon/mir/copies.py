@@ -25,11 +25,9 @@ from typethon.mir.body import (
 from typethon.mir.dataflow import Liveness, solve, states_after
 
 
-def held_whole(body: Body, place: Place) -> Place:
-    decl, steps = body.locals[place.local], place.projection
-    owned = decl.ref is None and decl.kind in (Kind.LOCAL, Kind.OWN)
-    ends = [k for k in range(1, len(steps) + 1) if owned and moves_whole(body, Place(place.local, steps[:k]))]
-    return Place(place.local, steps[: max(ends, default=0)])
+def taken_first(body: Body, place: Place, fields: Fields) -> Place | None:
+    parts = [Place(place.local, place.projection[:k]) for k in range(len(place.projection), 0, -1)]
+    return next((part for part in parts if moves_whole(body, part) or moves_part(body, part, fields)), None)
 
 
 class ImplicitCopies:
@@ -80,18 +78,22 @@ class ImplicitCopies:
         op = rv.operand if isinstance(rv, Use) else None
         if not isinstance(stmt, Assign) or not isinstance(op, Move):
             return [stmt]
-        whole = held_whole(self.body, op.place)
-        local, rest = op.place.local, op.place.projection[len(whole.projection) :]
-        if not whole.projection or not rest or local in live or self.lent(local, live):
+        place, decl = op.place, self.body.locals[op.place.local]
+        owned = decl.ref is None and decl.kind in (Kind.LOCAL, Kind.OWN)
+        if not owned or place.local in live or self.lent(place.local, live):
             return [stmt]
-        held = LocalDecl(place_type(self.body, whole, self.fields), Kind.LOCAL, self.body.locals[local].named_by)
-        taken = Place(len(self.body.locals), rest)
-        self.body.locals.append(held)
-        if not moves_part(self.body, taken, self.fields):
-            self.body.locals.pop()
+        made, known = list[Statement](), len(self.body.locals)
+        while (first := taken_first(self.body, place, self.fields)) not in (None, place):
+            assert first is not None
+            held = LocalDecl(place_type(self.body, first, self.fields), Kind.LOCAL, decl.named_by)
+            self.body.locals.append(held)
+            made.append(Assign(Place(len(self.body.locals) - 1), Use(Move(first)), stmt.span))
+            place = Place(len(self.body.locals) - 1, place.projection[len(first.projection) :])
+        if first is None:
+            del self.body.locals[known:]
             return [stmt]
-        moved = Assign(Place(taken.local), Use(Move(whole)), stmt.span)
-        return [moved, dataclasses.replace(stmt, rvalue=Use(Move(taken))), Drop(Place(taken.local), stmt.span)]
+        ended = [Drop(Place(local), stmt.span) for local in reversed(range(known, len(self.body.locals)))]
+        return [*made, dataclasses.replace(stmt, rvalue=Use(Move(place))), *ended]
 
     def operands(self, given: tuple[Operand, ...], live: frozenset[Local]) -> tuple[Operand, ...] | None:
         found = tuple(self.operand(op, live) for op in given)
