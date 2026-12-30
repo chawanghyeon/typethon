@@ -1,13 +1,18 @@
 from dataclasses import astuple, dataclass
 
 
+class Coin:
+    def __init__(self, n: int) -> None:
+        self.n: int = n
+
+
 @dataclass
 class Bag:
-    items: list[int]
+    items: list[Coin]
 
 
 def main() -> None:
-    print(astuple(Bag([1])))
+    print(astuple(Bag([Coin(1)])))
 
 
 if __name__ == "__main__":

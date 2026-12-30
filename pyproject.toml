@@ -1290,6 +1290,7 @@ layers = [
     "library",
     "values",
     "functions",
+    "tuples",
     "asdict",
 ]
 

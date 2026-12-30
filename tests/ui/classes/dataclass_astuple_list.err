@@ -1,7 +1,7 @@
-error[invalid-argument-type]: `astuple` takes an object whose fields are `int`, `float`, `bool`, `str`, enums or optionals of them, which `Bag` does not have
-  --> dataclass_astuple_list.py:10:19
+error[invalid-argument-type]: `astuple` takes an object whose fields are values that never change, dataclasses without subclasses, or lists, dicts, sets and tuples of them, which `Bag` does not have
+  --> dataclass_astuple_list.py:15:19
    |
-10 |     print(astuple(Bag([1])))
-   |                   ^^^^^^^^
+15 |     print(astuple(Bag([Coin(1)])))
+   |                   ^^^^^^^^^^^^^^
 
 1 error

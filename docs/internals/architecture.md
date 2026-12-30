@@ -204,6 +204,7 @@ The classes of `collections.abc` as bases.
 |---|---|---|
 | `libraries/dataclasses/library.py` | the hidden calls of `replace`, `astuple`, `fields`, `is_dataclass` and `asdict`: `replace` as the constructor call with the old field read for each field not given, `is_dataclass` of a value as the test that its type leaves open, the others as calls of the functions `libraries/dataclasses/functions.py` wrote, and the check that an `Any` holds each field `asdict` gives | CPython `Lib/dataclasses.py` |
 | `libraries/dataclasses/functions.py` | `replace`, `astuple`, `fields` and `is_dataclass` of `dataclasses`: each call becomes a hidden call the checker resolves by the class of its argument, with the functions `C__astuple` and `C__fields` written for each dataclass | CPython `Lib/dataclasses.py` |
+| `libraries/dataclasses/tuples.py` | the tuple that `astuple` makes, from the annotations of the fields: a value that never changes as it is, a dataclass as its own tuple, and a list, dict, set or tuple as a new one of them | CPython `Lib/dataclasses.py` `_astuple_inner` |
 | `libraries/dataclasses/values.py` | the C that makes the tree of `asdict(obj)`: a dataclass as an object, and an enum, a date, a `Decimal`, a `UUID`, a `Path` or a named tuple as a kept value, which holds its `repr`, its `str`, its JSON and its class | CPython `Lib/dataclasses.py` `_asdict_inner` |
 | `libraries/dataclasses/asdict.py` | each `asdict(obj)` as a hidden call | CPython `Lib/dataclasses.py` `asdict` |
 

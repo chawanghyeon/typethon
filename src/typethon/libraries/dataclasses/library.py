@@ -217,8 +217,8 @@ def astuple(site: Site, e: ast.Call, expected: Type | None) -> Type:
         raise error_at(
             e.args[0],
             Code.INVALID_ARGUMENT_TYPE,
-            "`astuple` takes an object whose fields are `int`, `float`, `bool`, `str`, enums or optionals of "
-            f"them, which `{owner}` does not have",
+            "`astuple` takes an object whose fields are values that never change, dataclasses without subclasses, or "
+            f"lists, dicts, sets and tuples of them, which `{owner}` does not have",
         )
     return site.call_instead(e, f"${owner}__astuple", e.args, [])
 
@@ -279,7 +279,7 @@ def write_asdict(tree: ast.Module, expansion: Expansion) -> None:
 
 
 def add_functions(tree: ast.Module, expansion: Expansion) -> None:
-    lower_dataclass_functions(tree, expansion.errors)
+    lower_dataclass_functions(tree, expansion)
     expansion.called |= {YES, NO}
 
 

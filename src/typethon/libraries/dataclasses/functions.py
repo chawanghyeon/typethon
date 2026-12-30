@@ -4,18 +4,18 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.dataclasses.asdict import HIDDEN, from_dataclasses
-from typethon.syntax.annotation_parts import union_parts
+from typethon.libraries.dataclasses.tuples import Tuples, listed
+from typethon.middle.library import Expansion, Libraries
 from typethon.syntax.astutil import anchor_of, placed, source_at, source_text, tree_text, write_as
 from typethon.syntax.calls import visit_arguments
 from typethon.syntax.declarations import annotated_fields, classes_by_name
-from typethon.syntax.expressions import is_none, named
+from typethon.syntax.expressions import named
 from typethon.syntax.imports import drop_imports
 from typethon.syntax.new_nodes import constants_at
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, parents_in, walk
 
 FUNCTIONS = ("replace", "astuple", "fields", "is_dataclass")
-SIMPLE = ("int", "float", "str", "bool")
 ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
 FIELD_TABLE = "__dataclass_fields__"
 READERS = ("list", "tuple", "set", "frozenset", "sorted", "len", "enumerate", "zip", "iter")
@@ -96,22 +96,15 @@ def named_items(node: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> list[as
     return list({tree_text(i.target): i for i in [*inherited, *own]}.values())
 
 
-def simple(annotation: ast.expr, enums: set[str]) -> bool:
-    if isinstance(annotation, ast.Name):
-        return annotation.id in SIMPLE or annotation.id in enums
-    sides = union_parts(annotation)
-    return sides is not None and is_none(sides[1]) and simple(sides[0], enums)
-
-
-def class_source(node: ast.ClassDef, items: list[ast.AnnAssign], enums: set[str], wanted: set[str]) -> str:
+def class_source(node: ast.ClassDef, items: list[ast.AnnAssign], tuples: Tuples | None, wanted: set[str]) -> str:
     names = [tree_text(i.target) for i in items]
     parts: list[str] = []
     if "fields" in wanted:
         made = ", ".join(f"Field__({n!r})" for n in names)
         parts.append(f"def ${node.name}__fields() -> list[Field__]:\n    return [{made}]")
-    if "astuple" in wanted and items and all(simple(i.annotation, enums) for i in items):
-        types = ", ".join(tree_text(i.annotation) for i in items)
-        values = ", ".join(f"self.{n}" for n in names)
+    held = None if tuples is None else tuples.of_class(node.name)
+    if held is not None:
+        types, values = listed(held)
         parts.append(f"def ${node.name}__astuple(self: {node.name}) -> tuple[{types}]:\n    return ({values},)")
     return "\n\n\n".join(parts)
 
@@ -160,7 +153,20 @@ class FieldTables(Transformer):
         return Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(call, text),), needs)
 
 
-def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:
+def tuples_of(tree: ast.Module, classes: dict[str, ast.ClassDef], libraries: Libraries) -> Tuples:
+    enums = {n.name for n in classes.values() if any(named(b, ENUM_BASES) for b in n.bases)}
+    handles = {name for name, rules in libraries.class_rules.items() if rules.handle}
+    extended = {tree_text(base) for n in classes.values() for base in n.bases}
+
+    def items_of(name: str) -> list[ast.AnnAssign] | None:
+        node = classes.get(name)
+        return field_items(node, classes) if node is not None and is_record(node, classes) else None
+
+    return Tuples({*enums, *handles, *libraries.origins, *libraries.distinct}, extended, items_of)
+
+
+def lower_dataclass_functions(tree: ast.Module, given: Expansion) -> None:
+    errors = given.errors
     if any(is_field_table(n) for n in walk(tree)):
         FieldTables(tree, errors).visit(tree)
     names = {i.path: i.name for i in drop_imports(tree, lambda i: from_dataclasses(i, FUNCTIONS))}
@@ -169,13 +175,13 @@ def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:
     Renames(names, errors).visit(tree)
     wanted = set(names.values())
     classes = classes_by_name(tree.body)
-    enums = {n.name for n in classes.values() if any(named(b, ENUM_BASES) for b in n.bases)}
+    tuples = tuples_of(tree, classes, given.libraries) if "astuple" in wanted else None
     body: list[ast.stmt] = []
     for node in tree.body:
         body.append(node)
         if isinstance(node, ast.ClassDef) and is_record(node, classes):
             items = field_items(node, classes)
-            source = "" if items is None else class_source(node, items, enums, wanted)
+            source = "" if items is None else class_source(node, items, tuples, wanted)
             body += source_at(source, node) if source else []
     tree.body = body
     if wanted & {"fields", "is_dataclass"}:
