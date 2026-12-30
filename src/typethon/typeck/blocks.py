@@ -27,7 +27,7 @@ from typethon.syntax.statements import assigned_target, followed
 from typethon.syntax.walk import nodes_in, walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import same_kind
-from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
+from typethon.typeck.conditions import ASSIGNED, either, merged, narrowing
 from typethon.typeck.inferred_params import learn_inner, learn_later_calls
 from typethon.typeck.lineage import method_named
 from typethon.typeck.narrowing import (
@@ -257,4 +257,4 @@ def after_loop(cx: FnCtxt, s: ast.For | ast.While, end: Narrowed | None, exits: 
     forever = isinstance(s, ast.While) and endless(s)
     states = [*([] if end is None or forever else [end]), *exits.breaks]
     if states:
-        narrow(cx, common(states))
+        narrow(cx, merged(cx, states))

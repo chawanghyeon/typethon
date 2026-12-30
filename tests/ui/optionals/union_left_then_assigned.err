@@ -1,4 +1,4 @@
-error[invalid-argument-type]: argument 1 of `taken` must be int | None, got int | str | None
+error[invalid-argument-type]: argument 1 of `taken` must be int | None, got int | str
   --> union_left_then_assigned.py:11:18
    |
 11 |     return taken(x)

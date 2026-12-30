@@ -22,7 +22,7 @@ from typethon.syntax.astutil import source_text
 from typethon.syntax.rebinding import start
 from typethon.syntax.walk import walk
 from typethon.typeck.blocks import block, narrowed_block
-from typethon.typeck.conditions import common
+from typethon.typeck.conditions import merged
 from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_groups import known_exception, misshapen_group
 from typethon.typeck.exception_values import caught_object, kept_cause, message_types, not_a_message
@@ -59,11 +59,11 @@ def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
     ends.append(None if end is None else done)
     reached = [end for end in ends if end is not None]
     if reached and last_end is not None:
-        narrow(cx, left_by(cx, s.finalbody, common(reached)) | last_end)
+        narrow(cx, left_by(cx, s.finalbody, merged(cx, reached)) | last_end)
 
 
 def after_ending(cx: FnCtxt, body: list[ast.stmt], end: Narrowed, left: list[Narrowed]) -> Narrowed | None:
-    done = narrowed_block(cx, body, common([end, *left]))
+    done = narrowed_block(cx, body, merged(cx, [end, *left]))
     return done if done is None or not left else left_by(cx, body, end) | done
 
 

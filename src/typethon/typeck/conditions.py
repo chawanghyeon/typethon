@@ -73,10 +73,20 @@ def common(parts: list[Narrowed]) -> Narrowed:
     return found
 
 
+def merged(cx: FnCtxt, parts: list[Narrowed]) -> Narrowed:
+    found = common(parts)
+    for key in parts[0].keys() - found.keys():
+        var = cx.current().vars.get(key)
+        whole = var.type.inner if var is not None and isinstance(var.type, OptT) else None
+        if isinstance(whole, UnionT) and all(part.get(key) in (whole, *whole.members) for part in parts):
+            found[key] = whole
+    return found
+
+
 def narrow_after(cx: FnCtxt, ends: list[Narrowed | None]) -> None:
     reached = [end for end in ends if end is not None]
     if reached:
-        narrow(cx, common(reached))
+        narrow(cx, merged(cx, reached))
 
 
 def compares_once(test: ast.expr, kinds: UnionType) -> TypeGuard[ast.Compare]:
