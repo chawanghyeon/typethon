@@ -475,7 +475,8 @@ if __name__ == "__main__":
   `hatch-vcs` write.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
   It may hold None, as `sampler: str | None = None`. A subclass that writes `sampler = None` or `sampler = "a"` keeps the type of its base. In a
-  `@dataclass` it is written `ClassVar[str | None]`, as one without `ClassVar` is a field there.
+  `@dataclass` it is written `ClassVar[str | None]`, as one without `ClassVar` is a field there, and it may be computed too, as
+  `TAX: ClassVar[Decimal] = Decimal("0.07")`.
 - A method that `__init__` calls before every field is set is a `@staticmethod` that takes what it reads. `check --fix` writes that where the
   method reads no field, or only fields that are set before the call.
 - `@dataclass class E(Exception)` is an exception made from its fields, as `E(code=1, text="a")`.

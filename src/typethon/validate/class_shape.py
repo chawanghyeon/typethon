@@ -25,6 +25,7 @@ from typethon.middle.special import SPECIAL, UPDATING, Special
 from typethon.middle.types import GROUPS, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text, write_as
+from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_ellipsis, is_none, named, string_literal
 from typethon.syntax.loose_types import loose_annotation
@@ -706,6 +707,10 @@ def is_field(item: ast.stmt) -> TypeGuard[ast.AnnAssign]:
 
 
 ATTRIBUTE_WRAPPERS = ("ClassVar", "Final")
+
+
+def names_dataclass(decorator: ast.expr) -> bool:
+    return named(decorator, ("dataclass",)) or called_name(decorator) == "dataclass"
 
 
 def attribute_wrapper(annotation: ast.expr) -> str | None:

@@ -15,7 +15,15 @@ from typethon.validate.class_defaults import (
     reject_class_defaults,
     reject_declared_defaults,
 )
-from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, class_bases, is_enum, is_record
+from typethon.validate.class_shape import (
+    attribute_wrapper,
+    attributes_of,
+    based_on,
+    class_bases,
+    is_enum,
+    is_record,
+    names_dataclass,
+)
 from typethon.validate.method_aliases import write_method_aliases
 from typethon.validate.nested_classes import hoist_nested_classes
 
@@ -107,8 +115,8 @@ def computes(value: ast.expr) -> bool:
 
 
 def plain_class(node: ast.ClassDef) -> bool:
-    kept = all(isinstance(b, ast.Name) for b in node.bases) and not node.keywords and not node.decorator_list
-    return kept and not is_enum(node)
+    kept = all(isinstance(b, ast.Name) for b in node.bases) and not node.keywords
+    return kept and all(map(names_dataclass, node.decorator_list)) and not is_enum(node)
 
 
 def holds_none(value: ast.expr | None) -> bool:

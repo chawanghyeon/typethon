@@ -15,14 +15,14 @@ from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import declaring, loaded
 from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import children, copied, walk
-from typethon.validate.class_shape import based_on, is_field
+from typethon.validate.class_shape import based_on, is_field, names_dataclass
 from typethon.validate.constant_shape import is_frozen_call
 from typethon.validate.dataclass_shape import bound_in, is_field_call, unfit_part
 from typethon.validate.module_values import built_names
 from typethon.validate.type_names import ABSTRACT
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-INOUT, PROTOCOL, DATACLASS, DEFAULT, FACTORY = "inout", "Protocol", "dataclass", "default", "default_factory"
+INOUT, PROTOCOL, DEFAULT, FACTORY = "inout", "Protocol", "default", "default_factory"
 WORKED_OUT = (
     ast.Call,
     ast.Lambda,
@@ -41,7 +41,7 @@ WORKED_OUT = (
 
 
 def is_dataclass(node: ast.ClassDef) -> bool:
-    return any(named(d, (DATACLASS,)) or called_name(d) == DATACLASS for d in node.decorator_list)
+    return any(map(names_dataclass, node.decorator_list))
 
 
 def field_keyword(value: ast.expr | None, name: str) -> ast.keyword | None:
