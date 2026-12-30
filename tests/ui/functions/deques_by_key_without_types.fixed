@@ -1,0 +1,30 @@
+from typethon import inout
+from typing import Self
+from collections import defaultdict, deque
+
+
+class Desk:
+    def __init__(self) -> None:
+        self.holds: defaultdict[str, deque[str]] = defaultdict(deque)
+
+    def hold(self: inout[Self], item: str, reader: str) -> int:
+        self.holds[item].append(reader)
+        return len(self.holds[item])
+
+    def back(self: inout[Self], item: str) -> str | None:
+        if self.holds[item]:
+            return self.holds[item].popleft()
+        return None
+
+
+def main() -> None:
+    d = Desk()
+    print(d.hold("a", "x"), d.hold("a", "y"), d.back("a"), d.back("b"))
+    print({item: list(queue) for item, queue in d.holds.items() if queue})
+    seen = defaultdict(deque)
+    seen["k"].append(1)
+    print(list(seen["k"]))
+
+
+if __name__ == "__main__":
+    main()

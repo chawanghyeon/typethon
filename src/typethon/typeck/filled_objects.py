@@ -3,14 +3,14 @@ from collections.abc import Callable, Iterator
 
 from typethon.diagnostics.errors import CompileError, Fix
 from typethon.middle.contracts import nameable, typed_target
-from typethon.middle.types import JSONV, NONE, DictT, ListT, OptT, SetT, Type, components, or_none, present
+from typethon.middle.types import JSONV, NONE, DictT, ListT, OptT, ParamT, SetT, Type, components, or_none, present
 from typethon.syntax.calls import call_args, called_on
 from typethon.syntax.expressions import is_none
 from typethon.syntax.rebinding import start
 from typethon.syntax.walk import walk
 from typethon.typeck.caller_evidence import Callers, spread_over
 from typethon.typeck.filled_fields import held_as
-from typethon.typeck.instances import instance_of, unify_type
+from typethon.typeck.instances import instance_of, made_instance, unify_type
 from typethon.typeck.lineage import generic_in
 from typethon.typeck.param_evidence import Evidence, one_of
 from typethon.typeck.param_uses import receiver_of, stored_field
@@ -52,7 +52,16 @@ def stored_in(evidence: Evidence, pattern: Type, held: Held) -> Iterator[tuple[T
             yield pattern.key, n.slice
         elif isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript) and held(n.targets[0].value):
             yield pattern.value, n.value
-    yield from stored_in(evidence, pattern.value, lambda e: isinstance(e, ast.Subscript) and held(e.value))
+
+    def held_value(e: ast.expr) -> bool:
+        return isinstance(e, ast.Subscript) and held(e.value)
+
+    yield from stored_in(evidence, pattern.value, held_value)
+    made = made_instance(evidence.cx, pattern.value)
+    if made is not None:
+        items = dict(zip(evidence.cx.generic_classes[made.template], made.args, strict=True))
+        given = filled_with(evidence, made.template, held_value)
+        yield from ((items[p.name], a) for p, a, _ in given if isinstance(p, ParamT))
 
 
 def unknown_key(t: Type) -> bool:

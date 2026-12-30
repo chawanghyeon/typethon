@@ -1,0 +1,43 @@
+error[missing-annotation]: function `Desk.__init__` needs a return annotation
+ --> deques_by_key_without_types.py:5:5
+  |
+5 |     def __init__(self):
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[invalid-generic]: no argument says what `K` of `defaultdict` is
+ --> deques_by_key_without_types.py:6:22
+  |
+6 |         self.holds = defaultdict(deque)
+  |                      ^^^^^^^^^^^^^^^^^^
+  = help: name the types, as `defaultdict[K, deque[V]](...)`
+
+error[missing-annotation]: parameter `item` needs a type annotation
+ --> deques_by_key_without_types.py:8:20
+  |
+8 |     def hold(self, item, reader):
+  |                    ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `reader` needs a type annotation
+ --> deques_by_key_without_types.py:8:26
+  |
+8 |     def hold(self, item, reader):
+  |                          ^^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `item` needs a type annotation
+  --> deques_by_key_without_types.py:12:20
+   |
+12 |     def back(self, item):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> deques_by_key_without_types.py:18:1
+   |
+18 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+6 errors
