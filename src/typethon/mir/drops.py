@@ -1,6 +1,6 @@
 import dataclasses
 
-from typethon.middle.types import BOOL, ClassT, Fields, IterT, Kind, OptT, Type, is_copy, parted, parts_of
+from typethon.middle.types import BOOL, ClassT, Fields, IterT, Kind, OptT, Type, UnionT, is_copy, parted, parts_of
 from typethon.mir.body import (
     Assign,
     Await,
@@ -65,12 +65,21 @@ def assigns(node: Statement | Terminator) -> list[Path]:
     return [] if path is None else [path]
 
 
-def tracked_paths(body: Body) -> list[Path]:
+def opened_names(body: Body, node: Statement | Terminator, path: Path, fields: Fields) -> tuple[str, ...]:
+    if isinstance(node, Drop | Delete):
+        for k in range(len(path[1])):
+            if isinstance(place_type(body, path_place((path[0], path[1][:k])), fields), OptT | UnionT):
+                return path[1][:k]
+    return path[1]
+
+
+def tracked_paths(body: Body, fields: Fields) -> list[Path]:
     owned = {i for i, decl in enumerate(body.locals) if decl.owns_heap}
     paths: dict[Path, None] = {(i, ()): None for i in sorted(owned)}
     for block in body.blocks:
         for node in [*block.statements, block.terminator]:
-            for local, names in moves(body, node):
+            for path in moves(body, node):
+                local, names = path[0], opened_names(body, node, path, fields)
                 if local in owned:
                     paths.update(((local, names[:k]), None) for k in range(len(names) + 1))
     return list(paths)
@@ -157,7 +166,7 @@ class DropElaborator:
     def __init__(self, body: Body, fields: Fields) -> None:
         self.body = body
         self.fields = fields
-        self.analysis = MaybeInit(body, tracked_paths(body))
+        self.analysis = MaybeInit(body, tracked_paths(body, fields))
         self.entry = solve(body, self.analysis)
         self.flags: dict[Path, Local] = {}
 

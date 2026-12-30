@@ -114,7 +114,7 @@ class Visits:
 
     def standing(self, t: IterT) -> Iterator[list[int]]:
         body = self.bodies[t.func]
-        analysis = MaybeInit(body, tracked_paths(body))
+        analysis = MaybeInit(body, tracked_paths(body, self.prog.fields()))
         states = solve(body, analysis)
         owned = [i for i, d in enumerate(body.locals) if i and d.owns_heap and d.kind is not Kind.ABSENT]
         yield [i for i in owned if i <= body.arg_count]

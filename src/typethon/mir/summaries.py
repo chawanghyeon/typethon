@@ -27,6 +27,7 @@ from typethon.middle.types import (
     ClosureT,
     CoroT,
     DynT,
+    Fields,
     FnT,
     IterT,
     Kind,
@@ -143,8 +144,8 @@ def spread(t: Type) -> list[Type]:
     return [t, *(part for inner in components(t) for part in spread(inner))]
 
 
-def idle_drops(body: Body) -> set[int]:
-    analysis = MaybeInit(body, tracked_paths(body))
+def idle_drops(body: Body, fields: Fields) -> set[int]:
+    analysis = MaybeInit(body, tracked_paths(body, fields))
     entry = solve(body, analysis)
     idle, needed = set(), set()
     for b, block in enumerate(body.blocks):
@@ -245,7 +246,7 @@ class Summaries:
         self.share(bodies)
 
     def renew(self, body: Body) -> None:
-        self.idle[body.name] = idle_drops(body) if self.finalizes(body) else set()
+        self.idle[body.name] = idle_drops(body, self.fields) if self.finalizes(body) else set()
         self.lent[body.name] = lenders(body.locals, body.blocks)
         self.made[body.name] = closures_made(body)
         self.handed_over.clear()
