@@ -242,9 +242,10 @@ def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
 
 def handle_owner(cx: FnCtxt, e: ast.expr) -> Type | None:
     held = owner_type(cx, e)
-    if held is not None or not isinstance(e, ast.Attribute | ast.Subscript) or not isinstance(e.value, ast.Attribute):
+    if held is not None or not isinstance(e, ast.Attribute | ast.Subscript):
         return held
-    read = cx.enter.expr(cx, e.value, None, Mode.READ) if is_place(e.value.value) else None
+    asked = isinstance(e.value, ast.Call) or (isinstance(e.value, ast.Attribute) and is_place(e.value.value))
+    read = cx.enter.expr(cx, e.value, None, Mode.READ) if asked else None
     return read if isinstance(read, ClassT) and read.rules.handle else None
 
 

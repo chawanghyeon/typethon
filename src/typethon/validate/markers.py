@@ -8,7 +8,7 @@ from typethon.middle.function_names import UNKNOWN
 from typethon.middle.special import SETTER
 from typethon.middle.types import PARAMETER
 from typethon.syntax.annotation_parts import named_base, type_names, unquoted
-from typethon.syntax.astutil import in_order, placed, tree_text
+from typethon.syntax.astutil import in_library, in_order, placed, tree_text
 from typethon.syntax.contracts import mode_of, written_contract
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
@@ -188,9 +188,11 @@ def property_getter(node: ast.ClassDef, item: ast.FunctionDef, owner: ast.expr) 
 
 def check_setter(item: ast.FunctionDef, getter: ast.FunctionDef) -> None:
     args = item.args
-    changes_self(item)
+    if not in_library(item):
+        changes_self(item)
     receiver = args.args[0].annotation if args.args else None
-    if len(args.args) != 2 or args.vararg or args.kwonlyargs or receiver is None or tree_text(receiver) != SETTER_SELF:
+    kept = receiver is not None and tree_text(receiver) != SETTER_SELF
+    if len(args.args) != 2 or args.vararg or args.kwonlyargs or kept:
         raise error_at(
             item,
             Code.INVALID_CLASS_DEFINITION,
