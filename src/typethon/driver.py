@@ -216,7 +216,10 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     prog.stored, prog.held_by_python = stores.found, given.held_by_python
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
-    prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
+    written = {name: text for name, text in joined.renames.items() if name in classes} | shown
+    copies = {name: name.partition("[")[0] for name in prog.classes if "[" in name}
+    named = {name: joined.renames.get(of) or errors.shown.get(of) for name, of in copies.items()}
+    prog.class_names = {name: named_in_python(text) for name, text in named.items() if text is not None} | written
     prog.renames, prog.unfolded, prog.bundle = joined.renames, joined.unfolded, joined.bundle
     if prog.exports is not None:
         prog.bundle = joined.bundle.offering(prog.exports)

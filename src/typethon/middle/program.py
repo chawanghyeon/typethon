@@ -704,6 +704,9 @@ class Program:
     def compared(self) -> Fields:
         return {name: {f: t for f, t in c.fields.items() if f not in c.uncompared} for name, c in self.classes.items()}
 
+    def written_class(self, name: str) -> str:
+        return self.shown_as.get(name) or self.class_names.get(name, name.partition("[")[0])
+
     def open_classes(self) -> list[str]:
         bases = {held.base for held in self.classes.values()}
         return [name for name, held in self.classes.items() if held.protocol or name in bases]

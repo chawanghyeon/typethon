@@ -59,7 +59,7 @@ def head(prog: Program, cls: str) -> str:
     c = c_name(cls)
     eq = f"tt_ve_{c}" if prog.classes[cls].by_fields or cls in user_equality(prog) else "NULL"
     ident = prog.class_ranges()[cls][0]
-    name = prog.shown_as.get(cls, cls.partition("[")[0]).encode()
+    name = prog.written_class(cls).encode()
     text = "".join(f"\\{b:03o}" for b in name)
     return f'{{{ident}, sizeof(tt_C_{c}), tt_vd_{c}, tt_vc_{c}, tt_vr_{c}, tt_vs_{c}, {eq}, "{text}", {len(name)}}}'
 

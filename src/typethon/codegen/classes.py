@@ -57,7 +57,7 @@ def class_shown(prog: Program, name: str) -> list[str]:
     t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
     fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown and holds_text(ft)]
-    written = prog.class_names.get(name, name.partition("[")[0])
+    written = prog.written_class(name)
     if c.thrown:
         shown = f'tt_out_text("{written}"); tt_repr_args(&p->f_{ARGS_TEXT}, &p->f_{ARGS_FORM});'
         text = "tt_print_str(&p->f_$args_text);"
