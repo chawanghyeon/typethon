@@ -34,7 +34,9 @@ static const char tt_host_source[] =
 
 enum { TT_HOST_RUNNING, TT_HOST_CURRENT, TT_HOST_RUN, TT_HOST_WAITING, TT_HOST_SEEN, TT_HOST_LATER, TT_HOST_LEFT };
 
-static TT_THREAD PyObject *tt_host_loop, *tt_host_alarm, *tt_host_words;
+static TT_THREAD PyObject *tt_host_loop;
+static TT_THREAD PyObject *tt_host_alarm;
+static TT_THREAD PyObject *tt_host_words;
 static TT_THREAD int64_t tt_host_due;
 
 static int64_t tt_host_home(void) {

@@ -1,7 +1,10 @@
 static TT_THREAD tt_exception tt_quit_error;
 static TT_THREAD int tt_quits;
-static TT_THREAD void (*tt_signal_turn)(void), (*tt_signal_close)(void), (*tt_wire_close_all)(void);
-static TT_THREAD void (*tt_child_turn)(void), (*tt_child_close_all)(void);
+static TT_THREAD void (*tt_signal_turn)(void);
+static TT_THREAD void (*tt_signal_close)(void);
+static TT_THREAD void (*tt_wire_close_all)(void);
+static TT_THREAD void (*tt_child_turn)(void);
+static TT_THREAD void (*tt_child_close_all)(void);
 
 static void tt_task_swap_context(tt_task *task) { task->context = TT_CONTEXT_SWAP(task->context); }
 
@@ -328,7 +331,8 @@ static void tt_loop_heard(void) {
 }
 #else
 static volatile sig_atomic_t tt_signalled;
-static struct sigaction tt_old_int, tt_old_term;
+static struct sigaction tt_old_int;
+static struct sigaction tt_old_term;
 
 static void tt_on_stop_signal(int sig) {
     int saved = errno;

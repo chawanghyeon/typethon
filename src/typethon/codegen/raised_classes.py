@@ -33,7 +33,7 @@ def filler(c: ThrownClass) -> str:
     sets += [f'tt_py_put_installed(self, "{name}", {value})' for name, value in made.items()]
     names = "".join(f'"{name}", ' for name in c.fields)
     return (
-        f"static const char *const tt_py_names_{m}[] = {{{names}NULL}}; "
+        f"static const char *const tt_py_names_{m}[] = {{{names}NULL}};\n"
         f"static bool tt_py_fill_{m}(PyObject *self, {ctype(c.type)} *v) {{ (void)v; "
         f"return {' && '.join(sets) or 'true'}; }}"
     )

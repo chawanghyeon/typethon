@@ -175,12 +175,12 @@ def block_make(prog: Program, t: ClosureT, shown: bool) -> str:
     captured = captured_types(prog, t)
     box, k = BoxFnT(t.sig), block_name(t)
     giver = shown_function(t) if shown else "NULL"
-    declared = f"static void *{giver}(void *p); " if shown else ""
+    declared = f"static void *{giver}(void *p);\n" if shown else ""
     if not captured:
         rest = f", {giver}" if prog.imported else ""
         shared = f"{{ {{ {{ {thunk_name(t, True)} }}, {STATIC_REFS}, NULL, NULL{rest} }} }}"
         return (
-            f"{declared}static {k} {static_name(t)} = {shared}; "
+            f"{declared}static {k} {static_name(t)} = {shared};\n"
             f"static {ctype(box)} {make_name(t)}(void) {{ return &{static_name(t)}.q; }}"
         )
     params = ", ".join(f"{ctype(c)} c{i}" for i, c in enumerate(captured))

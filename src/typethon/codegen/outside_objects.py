@@ -17,7 +17,7 @@ def maker(t: ClassT, func: Func) -> str:
     made = f"PyObject *given = {to_python(ret, '&r')}; {dropped([(ret, '&r')])}"
     call = f"PyObject *o = given ? PyObject_CallFunctionObjArgs(tt_py_maker_{m}, owner, given, NULL) : NULL;"
     return (
-        f"static PyObject *tt_py_maker_{m}; static PyObject *tt_py_left_{m}({ctype(t)} *v, PyObject *owner) {{ "
+        f"static PyObject *tt_py_maker_{m};\nstatic PyObject *tt_py_left_{m}({ctype(t)} *v, PyObject *owner) {{ "
         f"{values} {made} {call} Py_XDECREF(given); return o; }}"
     )
 

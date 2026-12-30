@@ -40,10 +40,14 @@ struct tt_page {
     bool full, bare;
 };
 
-static tt_page *tt_page_now[TT_CLASSES], *tt_page_open[TT_CLASSES], *tt_page_empty;
+static tt_page *tt_page_now[TT_CLASSES];
+static tt_page *tt_page_open[TT_CLASSES];
+static tt_page *tt_page_empty;
 static tt_page *tt_page_table;
 static uintptr_t tt_heap_base;
-static size_t tt_heap_span, tt_heap_used, tt_page_spare;
+static size_t tt_heap_span;
+static size_t tt_heap_used;
+static size_t tt_page_spare;
 
 static bool tt_heap_reserve(void) {
     static bool tried;

@@ -52,7 +52,8 @@ static void tt_json_quote(tt_text *out, const char *text) { tt_json_put_str(out,
 
 static void tt_json_put_text(tt_text *o, tt_str *s) { tt_json_put_str(o, s->ptr, s->len); }
 
-static bool tt_json_bad_float, tt_json_keep;
+static bool tt_json_bad_float;
+static bool tt_json_keep;
 
 static const char *tt_json_token(double v) { return isnan(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity"; }
 

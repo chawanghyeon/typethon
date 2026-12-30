@@ -53,7 +53,8 @@ typedef struct {
 typedef tt_Agather tt_Asettled;
 
 static TT_THREAD tt_handle *tt_handles;
-static TT_THREAD int64_t tt_handle_count, tt_handle_limit = 64;
+static TT_THREAD int64_t tt_handle_count;
+static TT_THREAD int64_t tt_handle_limit = 64;
 
 static void tt_handle_apart(tt_handle *h) {
     if (!h->listed) return;

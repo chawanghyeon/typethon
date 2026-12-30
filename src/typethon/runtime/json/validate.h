@@ -21,7 +21,8 @@ static void tt_json_unfit(tt_text *out, int line) {
 static int64_t tt_dump_flags;
 
 typedef struct tt_dump_node tt_dump_node;
-static const tt_dump_node *tt_dump_inc, *tt_dump_exc;
+static const tt_dump_node *tt_dump_inc;
+static const tt_dump_node *tt_dump_exc;
 
 typedef struct {
     int64_t flags, style;

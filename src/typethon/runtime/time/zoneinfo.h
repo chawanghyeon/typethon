@@ -49,7 +49,8 @@ typedef struct {
 
 static const tt_zi_tti tt_zi_none = {0, 0, {0}};
 static tt_zone **tt_zi_zones;
-static int64_t tt_zi_count, tt_zi_cap;
+static int64_t tt_zi_count;
+static int64_t tt_zi_cap;
 static const char *tt_zi_path;
 static void tt_path_repr(tt_text *t, tt_str *path);
 static void tt_raise_os(int e, tt_str *path, int line);

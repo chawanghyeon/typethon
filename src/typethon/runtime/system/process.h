@@ -7,10 +7,12 @@ enum { TT_PROC_INHERIT, TT_PROC_PIPE, TT_PROC_NULL, TT_PROC_MERGE };
 enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128, TT_PROC_SESSION = 256 };
 enum { TT_PROC_SEARCH = 512, TT_PROC_NO_NULL = -2 };
 
-static TT_THREAD tt_text tt_proc_out, tt_proc_err;
+static TT_THREAD tt_text tt_proc_out;
+static TT_THREAD tt_text tt_proc_err;
 static TT_THREAD int64_t tt_proc_state;
 static TT_THREAD int tt_proc_error;
-static int tt_proc_left_count, *tt_proc_left_pids;
+static int tt_proc_left_count;
+static int *tt_proc_left_pids;
 
 enum { TT_PROC_LATE = 1, TT_PROC_FAILED = 2 };
 
@@ -421,7 +423,8 @@ static tt_bytes tt_fs_proc_err(int line) {
     return tt_proc_take(&tt_proc_err);
 }
 
-static TT_THREAD int tt_proc_ends[3], tt_proc_asked;
+static TT_THREAD int tt_proc_ends[3];
+static TT_THREAD int tt_proc_asked;
 
 static int64_t tt_fs_proc_start(
     tt_str *args, tt_str *env, tt_str *cwd, int64_t flags, int in, int out, int err, int line) {

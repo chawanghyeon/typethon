@@ -391,7 +391,10 @@ typedef struct {
 } tt_handled_entry;
 
 static tt_handled_entry *tt_handled;
-static int64_t tt_handled_len, tt_handled_cap, tt_handled_serial, tt_exception_serial;
+static int64_t tt_handled_len;
+static int64_t tt_handled_cap;
+static int64_t tt_handled_serial;
+static int64_t tt_exception_serial;
 static TT_THREAD const tt_exception *tt_handled_outer;
 
 static void tt_identify(tt_exception *e) {

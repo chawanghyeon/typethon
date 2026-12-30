@@ -1,4 +1,5 @@
-static int64_t tt_bytes_val, tt_bytes_ser;
+static int64_t tt_bytes_val;
+static int64_t tt_bytes_ser;
 
 static int tt_json_b64_digit(unsigned char c, bool urlsafe) {
     if (c >= 'A' && c <= 'Z') return c - 'A';

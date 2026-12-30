@@ -159,17 +159,29 @@ typedef struct {
     tt_waker *waker;
 } tt_pool;
 
-static TT_THREAD tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
-static TT_THREAD int64_t tt_ready_len, tt_clock_base;
-static TT_THREAD bool tt_closing, tt_loop_active, tt_stop_soft;
+static TT_THREAD tt_task *tt_ready_head;
+static TT_THREAD tt_task *tt_ready_tail;
+static TT_THREAD tt_task *tt_current;
+static TT_THREAD tt_task *tt_live_head;
+static TT_THREAD tt_task *tt_live_tail;
+static TT_THREAD int64_t tt_ready_len;
+static TT_THREAD int64_t tt_clock_base;
+static TT_THREAD bool tt_closing;
+static TT_THREAD bool tt_loop_active;
+static TT_THREAD bool tt_stop_soft;
 static TT_THREAD tt_timer *tt_timers;
-static TT_THREAD int64_t tt_timer_len, tt_timer_cap;
+static TT_THREAD int64_t tt_timer_len;
+static TT_THREAD int64_t tt_timer_cap;
 static TT_THREAD uint64_t tt_timer_seq;
 static TT_THREAD tt_watch *tt_watches;
-static TT_THREAD int64_t tt_watch_cap, tt_watching;
+static TT_THREAD int64_t tt_watch_cap;
+static TT_THREAD int64_t tt_watching;
 static TT_THREAD tt_task **tt_stops;
-static TT_THREAD int64_t tt_stop_len, tt_stop_cap;
-static TT_THREAD int tt_stop_count, tt_stop_signal, tt_poller = -1;
+static TT_THREAD int64_t tt_stop_len;
+static TT_THREAD int64_t tt_stop_cap;
+static TT_THREAD int tt_stop_count;
+static TT_THREAD int tt_stop_signal;
+static TT_THREAD int tt_poller = -1;
 static TT_THREAD tt_task *tt_main;
 static TT_THREAD tt_waker tt_wake = {.pipe = {-1, -1}};
 static TT_THREAD tt_pool tt_lookups = {

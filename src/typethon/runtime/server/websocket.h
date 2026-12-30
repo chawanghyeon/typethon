@@ -40,7 +40,8 @@ typedef struct {
 } tt_ws_slot;
 
 static tt_ws_slot *tt_ws_slots;
-static int64_t tt_ws_slot_count, tt_ws_slot_cap;
+static int64_t tt_ws_slot_count;
+static int64_t tt_ws_slot_cap;
 static const char tt_ws_digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 static bool tt_ws_key_valid(const tt_str *key) {

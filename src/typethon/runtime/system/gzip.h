@@ -42,7 +42,8 @@ static tt_bytes tt_gzip_compress(tt_bytes *data, int level, bool partial, int li
     return tt_deflated(data, level, 31, partial ? TT_DEFLATE_PARTIAL : TT_DEFLATE_FLUSHED);
 }
 
-static TT_THREAD int64_t tt_zlib_status, tt_zlib_used;
+static TT_THREAD int64_t tt_zlib_status;
+static TT_THREAD int64_t tt_zlib_used;
 static TT_THREAD char tt_zlib_message[96];
 
 static tt_bytes tt_fs_zlib_deflate(tt_bytes *data, int level, int wbits, int line) {

@@ -27,7 +27,8 @@ typedef struct {
 } tt_call;
 
 static bool tt_in_library;
-static tt_py_bits tt_py_taken, tt_py_lends;
+static tt_py_bits tt_py_taken;
+static tt_py_bits tt_py_lends;
 
 static tt_call tt_state_aside(void) {
     tt_call c = {.was = {tt_unwinding, tt_raised}, .into = tt_capture(NULL), .lates = tt_lates};
@@ -101,7 +102,8 @@ typedef struct {
 } tt_mark;
 
 static tt_mark *tt_marks;
-static int64_t tt_marks_len, tt_marks_cap;
+static int64_t tt_marks_len;
+static int64_t tt_marks_cap;
 
 #define TT_EACH_MARK(m) for (const tt_mark *m = tt_marks; m < tt_marks + tt_marks_len; m++)
 

@@ -146,8 +146,11 @@ static bool tt_entropy(void *into, size_t n) {
     return true;
 }
 
-static char tt_out_room[1 << 16], *tt_out_buf = tt_out_room;
-static size_t tt_out_start, tt_out_len, tt_out_size = sizeof tt_out_room;
+static char tt_out_room[1 << 16];
+static char *tt_out_buf = tt_out_room;
+static size_t tt_out_start;
+static size_t tt_out_len;
+static size_t tt_out_size = sizeof tt_out_room;
 
 static _Noreturn void tt_panic_exit(void) { _exit(101); }
 
