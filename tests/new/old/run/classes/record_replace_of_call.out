@@ -1,0 +1,15 @@
+made a
+Chord(root='a', bass='b', notes=(1, 2)) None
+made x
+made y
+Chord(root='q', bass='z', notes=(1, 2))
+made a
+made b
+[Chord(root='a!', bass='a', notes=(1, 2)), Chord(root='b!', bass='b', notes=(1, 2))]
+made a
+made b
+[Chord(root='a!', bass='a', notes=(1, 2)), Chord(root='b!', bass='b', notes=(1, 2))]
+made k
+Chord(root='k', bass='w', notes=(3,))
+Chord(root='x', bass='0', notes=(1, 2))
+Chord(root='y', bass='1', notes=(1, 2))

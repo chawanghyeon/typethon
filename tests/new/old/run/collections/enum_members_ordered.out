@@ -1,0 +1,12 @@
+[<Extra.EXPRESS: 'express'>, <Extra.SIGNED: 'signed'>]
+[<Level.LOW: 1>, <Level.HIGH: 3>] 3 express
+1 Mark.X
+2 Mark.CIRCLE
+Mark.X a
+Mark.CIRCLE b
+[Route(prefix='a', action=<Extra.EXPRESS: 'express'>, metric=0), Route(prefix='b', action=<Extra.SIGNED: 'signed'>, metric=0)] b
+[(<Level.LOW: 1>, 'b'), (<Level.HIGH: 3>, 'a')] [(<Level.LOW: 1>, 'b'), (<Level.HIGH: 3>, 'a')]
+3 express signed
+('express', <Level.LOW: 1>) True
+True [<Level.HIGH: 3>, <Level.HIGH: 3>, <Level.LOW: 1>]
+['Mark.X', 'Mark.CIRCLE']

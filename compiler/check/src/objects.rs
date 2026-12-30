@@ -64,6 +64,11 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<Option<ExprId>> {
+        if op == Binary::Add
+            && let Some(made) = self.tuples_joined(left, right, span)
+        {
+            return Ok(Some(made));
+        }
         let name = special(op);
         if let Some(made) = self.sent_one(left, &format!("__{name}__"), right, span)? {
             return Ok(Some(made));
@@ -96,18 +101,19 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn holds(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(right);
-        let taken = match &of {
-            Type::Tuple(all) => all.to_vec(),
+        let sides = self.world.sides_of(&of);
+        let is_tuple = sides.is_some();
+        let taken = match sides {
+            Some(all) => all,
             _ => self.class_args(right).map_or_else(|_| vec![of.clone()], |(_, args)| args),
         };
         self.seek(left, &taken);
-        let is_ordered = !matches!(of, Type::Tuple(_))
-            && (self.is_still(right) || matches!(self.tree[left].kind, ExprKind::Literal(_)));
+        let is_ordered =
+            !is_tuple && (self.is_still(right) || matches!(self.tree[left].kind, ExprKind::Literal(_)));
         let found = if is_ordered {
             self.found_in(left, right, &taken, span)?
         } else {
-            let ((one, item), (other, home)) = (self.lent(left), self.lent(right));
-            let starts = vec![self.starts(one, left), self.starts(other, right)];
+            let (starts, [item, home]) = self.both_lent(left, right);
             let found = self.found_in(item, home, &taken, span)?;
             found.map(|found| self.blocked(starts, found, span))
         };
@@ -136,7 +142,7 @@ impl FnCx<'_, '_> {
         taken: &[Type],
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        if matches!(self.of(right), Type::Tuple(_)) {
+        if self.world.sides_of(&self.of(right)).is_some() {
             return self.among(left, right, span).map(Some);
         }
         if (self.of(left), self.of(right)) == (Type::Str, Type::Str) {
@@ -158,9 +164,17 @@ impl FnCx<'_, '_> {
     ) -> Checked<ExprId> {
         let (mut left, mut right) = (left, right);
         if self.of(left) != self.of(right) {
+            (left, right) = (self.as_tuple(left), self.as_tuple(right));
             (left, right) = (self.thawed(left)?, self.thawed(right)?);
         }
         let (a, b) = (self.of(left), self.of(right));
+        if let (Type::Tuple(all), Type::Tuple(others)) = (&a, &b)
+            && matches!(op, Compare::Eq | Compare::NotEq)
+            && a != b
+            && all.len() == others.len()
+        {
+            return self.parts_equal(op, (left, all), (right, others), span);
+        }
         let sides = match (self.fitted(left, &b), self.fitted(right, &a)) {
             _ if a == b => (left, right),
             (_, Some(right)) => (left, right),
@@ -210,8 +224,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn hash(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
-        let is_number = self.world.stands_for(&self.of(value)) == Some(Type::Int);
-        let value = if is_number { self.plain(value)? } else { value };
+        let value = self.plain(value)?;
         let of = self.of(value);
         if let Type::Int | Type::Float | Type::Bool | Type::Str = of {
             return self.library(&format!("hash_{of}"), vec![value], span);
@@ -221,6 +234,10 @@ impl FnCx<'_, '_> {
         }
         if let Some(func) = self.method_of(value, "__hash__") {
             return self.send(func, value, Vec::new(), span);
+        }
+        if self.world.record_fields(&of).is_some() {
+            let made = self.as_tuple(value);
+            return self.hash(made, span);
         }
         if of.class().is_some() || matches!(of, Type::Func(_) | Type::Raw(_)) {
             let text = format!("{of} cannot be a dict key or a set item");

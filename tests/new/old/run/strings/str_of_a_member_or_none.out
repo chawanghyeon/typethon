@@ -1,0 +1,20 @@
+None None None 0 no None
+None None None 0 no None
+None None None 0 no None
+None None None None 0 no
+None None None None
+None None [None] [None]
+<route 1> <level 1> <box 1> <route 1> <level 1> <level 1>
+<route 1> <level 1> <box 1> <route 1> <level 1> <level 1>
+<route 1> <level 1> <box 1> <route 1> <level 1> <level 1>
+<route 1> <level 1> <route 1> <level 1> <route 1> <level 1>
+<route 1> None <level 1> None
+Route(a=1) <Level.LOW: 1> [Route(a=1)] [<Level.LOW: 1>]
+<route 1> <level 1> <route 1> <level 1>
+<route 2> <level 1> <box 2> <route 2> <level 1> <route 2>
+<route 2> <level 1> <box 2> <route 2> <level 1> <route 2>
+<route 2> <level 1> <box 2> <route 2> <level 1> <route 2>
+<route 2> <level 1> <route 2> <level 1> <route 2> <level 1>
+<route 2> None <level 1> None
+Route(a=2) <Level.LOW: 1> [Route(a=2)] [<Level.LOW: 1>]
+<route 2> <level 1> <route 2> <level 1>

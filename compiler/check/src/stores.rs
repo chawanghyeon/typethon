@@ -8,9 +8,9 @@ use crate::kinds::{annotated, iterator};
 use crate::signatures::as_float;
 use crate::{Checked, Failed};
 
-struct Given {
-    made: ExprId,
-    written: ast::ExprId,
+pub(crate) struct Given {
+    pub(crate) made: ExprId,
+    pub(crate) written: ast::ExprId,
 }
 
 impl<'a> FnCx<'_, 'a> {
@@ -117,7 +117,7 @@ impl<'a> FnCx<'_, 'a> {
             AstKind::Attribute(of, name) => {
                 let made = self.expr(*of)?;
                 match self.field(made, name, span)? {
-                    Some(place) => Ok(place),
+                    Some(place) => self.not_record(place, made),
                     None => {
                         let kind = self.of(made);
                         if kind.members().contains(&Type::None) {
@@ -146,7 +146,7 @@ impl<'a> FnCx<'_, 'a> {
         match &exprs[target].kind {
             AstKind::Tuple(all) | AstKind::List(all) => self.spread(all, given),
             AstKind::Name(name) if !self.globals.contains(name) => self.set_local(name, target, given),
-            AstKind::Subscript(of, at) => self.set_item(*of, *at, given),
+            AstKind::Subscript(of, at) => self.set_item(target, (*of, *at), given),
             _ => {
                 let place = self.target(target)?;
                 self.changeable(place)?;
@@ -159,7 +159,7 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn now_holds(&mut self, place: ExprId, made: ExprId) {
+    pub(crate) fn now_holds(&mut self, place: ExprId, made: ExprId) {
         self.changed(place);
         let mut of = made;
         while let ExprKind::Into(inner) = self.tree[of].kind {
@@ -207,7 +207,12 @@ impl<'a> FnCx<'_, 'a> {
         Ok(vec![self.kept_in(local, made)])
     }
 
-    fn set_item(&mut self, of: ast::ExprId, at: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
+    fn set_item(
+        &mut self,
+        target: ast::ExprId,
+        (of, at): (ast::ExprId, ast::ExprId),
+        given: &Given,
+    ) -> Checked<Vec<StmtKind>> {
         let made = self.expr(of)?;
         let span = self.exprs[of].span;
         if let AstKind::Slice(ends) = &self.exprs[at].kind {
@@ -219,8 +224,7 @@ impl<'a> FnCx<'_, 'a> {
         }
         let func = kind.class().and_then(|class| self.world.method(class, "__setitem__"));
         let Some(func) = func else {
-            let text = format!("cannot set an item of {kind}");
-            return self.fail(Code::UnsupportedOperator, span, text);
+            return self.no_item_set(&kind, self.exprs[target].span, span);
         };
         self.changeable(made)?;
         self.takes_no_items(made, ("__setitem__", types::Mode::Change))?;
@@ -299,20 +303,20 @@ impl<'a> FnCx<'_, 'a> {
         let of = self.of(given.made);
         let span = self.exprs[given.written].span;
         let has_star = targets.iter().any(|id| matches!(self.exprs[*id].kind, AstKind::Star(_)));
-        let all = match &of {
-            Type::Tuple(all) if all.len() == targets.len() && !has_star => all,
-            _ => return self.taken_apart(targets, given.made, given.written),
+        let sides = self.world.sides_of(&of).filter(|all| all.len() == targets.len() && !has_star);
+        let Some(all) = sides else {
+            return self.taken_apart(targets, given.made, given.written);
         };
         let mut out = Vec::new();
         let mut parts = Vec::new();
         let made = match &self.tree[given.made].kind {
-            ExprKind::Make(made) => made.clone(),
+            ExprKind::Make(made) if matches!(of, Type::Tuple(_)) => made.clone(),
             _ => Vec::new(),
         };
         if made.is_empty() {
             let (local, read) = self.kept(given.made);
             out.push(self.kept_in(local, given.made));
-            parts = self.fields_of(read, all, span);
+            parts = self.fields_of(read, &all, span);
         }
         for one in made {
             let one = match self.tree[one].kind {
@@ -335,7 +339,7 @@ impl<'a> FnCx<'_, 'a> {
         local
     }
 
-    fn fits(&mut self, name: &Name, wanted: &Type, given: &Given) -> Checked<ExprId> {
+    pub(crate) fn fits(&mut self, name: &Name, wanted: &Type, given: &Given) -> Checked<ExprId> {
         if let Some(made) = self.fitted(given.made, wanted) {
             return Ok(made);
         }

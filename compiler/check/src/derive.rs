@@ -126,13 +126,19 @@ impl FnCx<'_, '_> {
     }
 
     fn same_member(&mut self, one: &Type, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
-        let also = self.is_member(right, vec![one.clone()], span);
-        if *one == Type::None {
-            return Ok(also);
+        let of = self.of(right);
+        let mut whole = self.literal(&Literal::Bool(false), span)?;
+        let others: Vec<Type> =
+            of.members().iter().filter(|other| self.world.may_be_equal(one, other)).cloned().collect();
+        for other in &others {
+            let mut found = self.is_member(right, vec![other.clone()], span);
+            if *one != Type::None {
+                let (a, b) = (self.seen_as(left, one.clone()), self.seen_as(right, other.clone()));
+                found = self.also_equal(found, a, b)?;
+            }
+            whole = self.add(ExprKind::Or(whole, found), Type::Bool, span);
         }
-        let (a, b) = (self.seen_as(left, one.clone()), self.seen_as(right, one.clone()));
-        let parts = self.compared(Compare::Eq, a, b, span)?;
-        Ok(self.add(ExprKind::And(also, parts), Type::Bool, span))
+        Ok(whole)
     }
 
     fn hash_body(&mut self, of: &Type, span: Span) -> Checked<Vec<StmtKind>> {

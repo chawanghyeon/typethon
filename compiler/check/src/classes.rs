@@ -194,6 +194,7 @@ impl<'a> World<'a> {
         self.shape(id);
         self.note_members(id, decl);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
+        self.share_record(id);
         let is_shared = is_handle
             || is_counted && self.infos[large(id.0)].args.iter().all(|of| self.classes.is_shared(of));
         self.classes.0[large(id.0)].is_shared |= is_shared;

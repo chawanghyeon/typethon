@@ -53,7 +53,8 @@ impl FnCx<'_, '_> {
             };
             let is_whole = matches!(self.exprs[of].kind, Ast::Name(_) | Ast::Tuple(_) | Ast::Attribute(..));
             let made = if is_whole { Some(self.expr(of)?) } else { None };
-            let Some((made, Type::Tuple(items))) = made.map(|made| (made, self.of(made))) else {
+            let items = made.and_then(|made| Some((made, self.world.sides_of(&self.of(made))?)));
+            let Some((made, items)) = items else {
                 return self.spread_items(all, wanted, span);
             };
             let (local, read) = self.lent(made);
@@ -62,8 +63,7 @@ impl FnCx<'_, '_> {
                 parts.push(self.add(ExprKind::Field(read, at), kind.clone(), span));
             }
         }
-        let of = Type::Tuple(parts.iter().map(|one| self.of(*one)).collect());
-        let whole = self.add(ExprKind::Make(parts), of, span);
+        let whole = self.tuple_made(parts, span);
         Ok(self.after_all(kept, whole, span))
     }
 
@@ -142,9 +142,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn among(&mut self, item: ExprId, of: ExprId, span: Span) -> Checked<ExprId> {
-        let Type::Tuple(all) = self.of(of) else {
-            return Err(Failed);
-        };
+        let all = self.world.sides_of(&self.of(of)).ok_or(Failed)?;
         let mut found = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
         for (at, kind) in all.iter().enumerate().rev() {
             let part = self.add(ExprKind::Field(of, at), kind.clone(), span);

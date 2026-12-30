@@ -176,9 +176,10 @@ impl FnCx<'_, '_> {
 
     fn length(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(value);
-        if let Type::Tuple(all) = &of {
+        if let Some(all) = self.world.sides_of(&of) {
             let long = i64::try_from(all.len()).map_err(|_| Failed)?;
-            return Ok(self.literal_int(long, span));
+            let long = self.literal_int(long, span);
+            return Ok(self.after_made(value, long, span));
         }
         if of == Type::Str {
             return self.library("raw_text_letters", vec![value], span);

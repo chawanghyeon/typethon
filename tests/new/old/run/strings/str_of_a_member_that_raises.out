@@ -1,0 +1,21 @@
+got a end
+[a]
+a!
+got error no text for B
+got q/3 end
+[q/3]
+q/3!
+got error negative z
+got (1;2) end
+[(1;2)]
+(1;2)!
+got None end
+[None]
+None!
+['A', 'A', 'A', 'B']
+a    |    a|    a/1   |
+(1;2) (1;2) None {'k': Dot(x=1, y=2)}
+(1;2) and     a (3;4)    a
+(1;2),(3;4) a
+(<Bad.A: 1>, Dot(x=5, y=6)) (5;6) a a (5;6)
+(5;6) (1;2)

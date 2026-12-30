@@ -52,6 +52,8 @@ run/classes/method_named_setdefault.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
 run/classes/named_tuple_patterns.py
+run/classes/named_tuple_with_methods.py
+run/classes/named_tuples.py
 run/classes/object_base.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
@@ -59,7 +61,11 @@ run/classes/print_objects.py
 run/classes/property_named_like_field.py
 run/classes/property_names.py
 run/classes/receiver_names_its_class.py
+run/classes/record_replace_of_call.py
 run/classes/replace_method.py
+run/classes/replace_of_an_item.py
+run/classes/replace_of_call.py
+run/classes/replace_once.py
 run/classes/repr_unprintable.py
 run/classes/slots.py
 run/classes/sort_method_of_a_class.py
@@ -74,6 +80,7 @@ run/classes/special_not_equal.py
 run/classes/special_raises_in_helpers.py
 run/classes/special_str_raises.py
 run/classes/special_str_repr.py
+run/classes/static_method_of_a_member.py
 run/classes/str_enums.py
 run/classes/temporary_fields.py
 run/classes/type_name.py
@@ -103,6 +110,7 @@ run/collections/dict_setdefault.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
 run/collections/enum_keys.py
+run/collections/enum_members_ordered.py
 run/collections/exchange_with_two_missing_places.py
 run/collections/extend_with_new_items.py
 run/collections/fold_generators.py
@@ -162,11 +170,14 @@ run/collections/star_of_mixed_tuple.py
 run/collections/star_unpack.py
 run/collections/swap_index_range.py
 run/collections/tuple_as_the_default_of_max.py
+run/collections/tuple_concat.py
 run/collections/tuple_index_errors.py
 run/collections/tuple_keys.py
 run/collections/tuple_messages.py
+run/collections/tuple_slices.py
 run/collections/tuple_table_of_another_name.py
 run/collections/tuples.py
+run/collections/tuples_of_one_shape_compared.py
 run/collections/unpack_iterator_lists.py
 run/collections/unpacked_map.py
 run/collections/unpacked_texts.py
@@ -211,6 +222,7 @@ run/control/loop_variables_nested.py
 run/control/manager_ends_with_its_block.py
 run/control/match.py
 run/control/match_capture_beside_guard.py
+run/control/match_capture_of_failed_guard.py
 run/control/match_capture_of_subject.py
 run/control/match_names_when_guard_raises.py
 run/control/name_twice_in_target.py
@@ -404,6 +416,7 @@ run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
 run/optionals/union_after_a_default_for_none.py
 run/optionals/union_from_variable.py
+run/optionals/union_members_equal_across_types.py
 run/optionals/union_truth.py
 run/optionals/unpack_into_optional.py
 run/optionals/use_optional_after_move.py
@@ -499,6 +512,8 @@ run/strings/replace_first.py
 run/strings/search_and_case_random.py
 run/strings/shown_values.py
 run/strings/str_index_unicode.py
+run/strings/str_of_a_member_or_none.py
+run/strings/str_of_a_member_that_raises.py
 run/strings/string_append.py
 run/strings/string_case.py
 run/strings/string_methods.py

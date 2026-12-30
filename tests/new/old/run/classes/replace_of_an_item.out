@@ -1,0 +1,3 @@
+Cue(at=1, text='x', lines=[]) Cue(at=5, text='b', lines=['n']) Cue(at=2, text='x', lines=[])
+Cue(at=2, text='x', lines=['q'])
+list index out of range

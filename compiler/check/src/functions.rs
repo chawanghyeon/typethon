@@ -325,7 +325,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn adapted_body(&mut self, adapt: &Adapt, span: Span) -> Checked<Vec<StmtKind>> {
         let mut args = Vec::new();
-        let own = self.local_read(0, span);
+        let own = self.local_read(LocalId(0), span);
         for (at, points) in adapt.pointed.iter().enumerate() {
             let class = self.of(own).class().ok_or(Failed)?;
             let kind = self.world.classes[class].fields[at].kind.clone();
@@ -341,7 +341,7 @@ impl<'a> FnCx<'_, 'a> {
             });
         }
         for at in 1..self.locals.len() {
-            args.push(self.local_read(small(at), span));
+            args.push(self.local_read(LocalId(small(at)), span));
         }
         let made = self.aimed(&adapt.target, args, span)?;
         let wanted = self.world.func(self.id).result.clone().unwrap_or(Type::None);
@@ -358,7 +358,7 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn local_read(&mut self, at: u32, span: Span) -> ExprId {
+    pub(crate) fn local_read(&mut self, LocalId(at): LocalId, span: Span) -> ExprId {
         let kind = self.locals[large(at)].kind.clone();
         self.add(ExprKind::Local(LocalId(at)), kind, span)
     }

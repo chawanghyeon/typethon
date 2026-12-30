@@ -99,6 +99,10 @@ impl FnCx<'_, '_> {
             return Some(self.lend(inner));
         }
         if !self.world.fits(&got, wanted) {
+            if self.world.record_fields(&got).is_some() {
+                let made = self.as_tuple(made);
+                return self.fitted(made, wanted);
+            }
             return self.turned_parts(made, wanted).or_else(|| {
                 self.learn_from(made, wanted);
                 self.kept_items(made, wanted)

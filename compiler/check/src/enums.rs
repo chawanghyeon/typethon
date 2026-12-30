@@ -148,6 +148,12 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(made) = self.class_constant(id, name) {
             return Ok(Some(made));
         }
+        let of = self.world.own_type(id);
+        if &**name == "_fields"
+            && let Some(names) = self.field_names(&of, span)
+        {
+            return Ok(Some(names));
+        }
         self.fail(Code::UnresolvedAttribute, span, format!("`{class}` has no attribute `{name}`"))
     }
 

@@ -28,7 +28,11 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         let made = self.expr(subject)?;
         let mut out = Vec::new();
-        let read = if self.spot(made).is_some() {
+        let read = if self.is_captured(made, cases) {
+            let (local, read) = self.kept(made);
+            out.push(self.starts(local, made));
+            read
+        } else if self.spot(made).is_some() {
             made
         } else {
             let (local, read) = self.lent(made);
@@ -97,10 +101,11 @@ impl<'a> FnCx<'_, 'a> {
         for (name, span, value) in &found.binds {
             let value = self.read(*value);
             let earlier = self.names.get(name).copied();
-            let local = self.captured(name, *span, value);
+            let (local, value) = self.captured(name, *span, value);
             outer.extend(earlier.filter(|earlier| *earlier != local).map(|earlier| (name.clone(), earlier)));
             binds.push((local, value));
         }
+        let taken: Vec<types::LocalId> = binds.iter().map(|(local, _)| *local).collect();
         binds.sort_by_key(|(local, _)| Some(*local) == self.root_of(read));
         let mut test = found.test;
         if let Some(guard) = case.guard {
@@ -126,6 +131,10 @@ impl<'a> FnCx<'_, 'a> {
             self.names.insert(name, earlier);
         }
         ways.push((self.reached, std::mem::replace(&mut self.narrowed, before)));
+        for local in taken {
+            let read = self.local_read(local, case.span);
+            self.changed(read);
+        }
         self.reached = test.is_some();
         if let (Some(no), None) = (&found.no, case.guard) {
             self.reached &= !no.iter().any(|(_, kind)| *kind == Type::Never);
@@ -142,18 +151,48 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn captured(&mut self, name: &Name, span: Span, value: ExprId) -> types::LocalId {
+    fn is_captured(&self, made: ExprId, cases: &[Case]) -> bool {
+        let Some(root) = self.root_of(made).filter(|_| self.world.classes.is_shared(&self.of(made))) else {
+            return false;
+        };
+        let mut waiting: Vec<&Pattern> =
+            cases.iter().filter(|case| case.guard.is_some()).map(|case| &case.pattern).collect();
+        while let Some(pattern) = waiting.pop() {
+            match &pattern.kind {
+                PatternKind::Capture(name, inner) => {
+                    if name.as_ref().and_then(|name| self.names.get(name)) == Some(&root) {
+                        return true;
+                    }
+                    waiting.extend(inner.as_deref());
+                }
+                PatternKind::Class { args, named, .. } => {
+                    waiting.extend(args.iter().chain(named.iter().map(|(_, one)| one)));
+                }
+                PatternKind::Sequence(all) => waiting.extend(all),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn captured(&mut self, name: &Name, span: Span, value: ExprId) -> (types::LocalId, ExprId) {
         let of = self.of(value);
         let is_shared = self.world.classes.is_shared(&of);
-        let local = match self.names.get(name).copied() {
-            Some(local) if self.locals[large(local.0)].kind == of => local,
-            _ => self.local(name, of, span),
-        };
+        let earlier = self.names.get(name).map(|local| (*local, self.locals[large(local.0)].kind.clone()));
+        if let Some((local, kind)) = earlier
+            && (kind == of || is_shared && self.world.fits(&of, &kind))
+            && let Some(value) = self.fitted(value, &kind)
+        {
+            let read = self.local_read(local, span);
+            self.now_holds(read, value);
+            return (local, value);
+        }
+        let local = self.local(name, of, span);
         if !is_shared {
             self.locals[large(local.0)].hold = types::Hold::Ref;
         }
         self.names.insert(name.clone(), local);
-        local
+        (local, value)
     }
 
     fn pattern(&mut self, pattern: &Pattern, subject: ExprId) -> Checked<Matched> {
@@ -264,7 +303,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn sequence_pattern(&mut self, all: &[Pattern], subject: ExprId, span: Span) -> Checked<Matched> {
-        let Type::Tuple(parts) = self.of(subject) else {
+        let Some(parts) = self.world.sides_of(&self.of(subject)) else {
             return self.unsupported(&format!("a sequence pattern of {}", self.of(subject)), span);
         };
         if parts.len() != all.len() {

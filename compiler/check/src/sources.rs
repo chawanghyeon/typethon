@@ -344,8 +344,8 @@ impl FnCx<'_, '_> {
             source.gives = Gives::One(self.send(item, read, vec![at], span)?);
             return Ok(source);
         }
-        if let Type::Tuple(all) = &of {
-            let list = self.tuple_listed(made, all, span)?;
+        if let Some(all) = self.world.sides_of(&of) {
+            let list = self.tuple_listed(made, &all, span)?;
             return self.object_source(list, span);
         }
         if self.method_of(made, "next_spot").is_some() {
@@ -374,8 +374,7 @@ impl FnCx<'_, '_> {
             Gives::One(value) => value,
             Gives::Many(all) => {
                 let parts: Vec<ExprId> = all.into_iter().map(|one| self.joined_up(one, span)).collect();
-                let of = Type::Tuple(parts.iter().map(|part| self.of(*part)).collect());
-                self.add(ExprKind::Make(parts), of, span)
+                self.tuple_made(parts, span)
             }
         }
     }

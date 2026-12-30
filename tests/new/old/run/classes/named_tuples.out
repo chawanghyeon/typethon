@@ -1,0 +1,10 @@
+Point(x=1, y=2) Point(x=3, y=0) 1 2 0 2
+True True True [Point(x=0, y=9), Point(x=1, y=2), Point(x=3, y=0)]
+1 2 Point(x=11, y=2) Point(x=1, y=2)
+p True {Point(x=1, y=2), Point(x=3, y=0)}
+Entry(name='e', at=Point(x=1, y=2), tags=('a', 'b')) 2 b Entry(name='f', at=Point(x=3, y=0), tags=())
+0
+2
+6
+Point(x=2, y=4) [0, 1, 4] Point(x=1, y=2) Point(x=3, y=0) Entry(name='e', at=Point(x=1, y=2), tags=('a', 'b'))
+Point(x=1, y=2) Point(x=1, y=2)

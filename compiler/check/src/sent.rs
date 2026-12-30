@@ -1,3 +1,4 @@
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, FuncId, Type};
@@ -51,6 +52,12 @@ impl FnCx<'_, '_> {
                 None => self.no_member(home, name, span),
             };
         }
+        if matches!(self.world.bound(self.scope.unit, home), Some((_, Bound::Module(module))) if &*module == "dataclasses")
+            && !self.is_variable(home)
+            && let Some(made) = self.data_call(name, call, span)?
+        {
+            return Ok(Some(made));
+        }
         if let Some(class) = self.class_called(home) {
             return self.class_call(class, name, call, span).map(Some);
         }
@@ -82,6 +89,9 @@ impl FnCx<'_, '_> {
             self.known_class(&kind, (class, name), func, span)?;
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);
+        }
+        if let Some(done) = self.record_sent(made, name, call, span)? {
+            return Ok(done);
         }
         if let Some(done) = self.held_called(made, name, call, span)? {
             return Ok(done);

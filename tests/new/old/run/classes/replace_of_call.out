@@ -1,0 +1,13 @@
+made z
+number
+Float(number=7, theme='z', wide=1.0)
+number
+number
+Float(number=7, theme='x', wide=1.0) Float(number=2, theme='q', wide=1.0)
+made a
+made b
+[Float(number=3, theme='a', wide=2.0), Float(number=3, theme='b', wide=2.0)] Float(number=5, theme='w', wide=1.0)
+fresh
+number
+Float(number=7, theme='p', wide=1.0) Float(number=2, theme='a', wide=1.0)
+[Float(number=0, theme='x', wide=1.0), Float(number=0, theme='y', wide=1.0)]

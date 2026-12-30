@@ -68,6 +68,12 @@ impl FnCx<'_, '_> {
                 self.construct_as(decl, call, wanted, span)
             }
             (_, Bound::Value(_)) => self.not_called(call, span),
+            (_, Bound::From(home, what)) if &*home == "dataclasses" => {
+                match self.data_call(&what, call, span)? {
+                    Some(made) => Ok(made),
+                    None => self.unsupported(&format!("`{name}`"), span),
+                }
+            }
             _ => self.unsupported(&format!("`{name}`"), span),
         }
     }

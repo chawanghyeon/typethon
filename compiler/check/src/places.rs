@@ -167,6 +167,11 @@ impl FnCx<'_, '_> {
                 return self.unsupported("a method used as a value", span);
             }
         }
+        if &**name == "_fields"
+            && let Some(names) = self.field_names(&kind, span)
+        {
+            return Ok(self.after_made(of, names, span));
+        }
         self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no attribute `{name}`"))
     }
 
@@ -182,13 +187,16 @@ impl FnCx<'_, '_> {
             return self.enum_found(found, at, true, span);
         }
         let made = self.expr(of)?;
-        if let Type::Tuple(all) = self.of(made) {
+        if let Some(all) = self.world.sides_of(&self.of(made)) {
             return self.tuple_item(made, &all, at, span);
         }
         self.item(made, at, span)
     }
 
     fn tuple_item(&mut self, of: ExprId, all: &[Type], at: ast::ExprId, span: Span) -> Checked<ExprId> {
+        if let ast::ExprKind::Slice(ends) = &self.exprs[at].kind {
+            return self.tuple_slice(of, all, ends, span);
+        }
         let index = self.expr(at)?;
         let ExprKind::Literal(Literal::Int(n)) = self.tree[index].kind else {
             return self.picked(of, all, index, span);

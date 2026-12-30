@@ -1,0 +1,13 @@
+True False True
+3 [1, 2, 2]
+True False
+1
+[True, True, False, False, False]
+4
+3 [['a', 'b'], ['c'], ['d', 'e']]
+True False
+2
+True False False
+{Point(x=1, y=2): 2, Size(width=2, height=1): 2}
+[True, True, False, False] [True, True, False, False]
+3

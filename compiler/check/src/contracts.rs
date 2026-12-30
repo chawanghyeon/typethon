@@ -56,7 +56,7 @@ impl FnCx<'_, '_> {
 
     fn not_frozen(&mut self, place: ExprId, of: ExprId) -> Checked<()> {
         match self.data_of(&self.of(of)) {
-            Some((data, class)) if data.is_frozen => {
+            Some((data, class)) if data.is_frozen && !data.is_record => {
                 let span = self.tree[place].span;
                 let shown = self.world.input.sources.text(span);
                 let text = format!("cannot change `{shown}`: `{class}` is a frozen dataclass");

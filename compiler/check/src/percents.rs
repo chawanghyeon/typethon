@@ -128,7 +128,7 @@ impl FnCx<'_, '_> {
             _ => {
                 let read = self.put_by(values, &mut kept)?;
                 let of = self.of(read);
-                if matches!(of, Type::Tuple(_)) || self.world.many_of(&of).is_some() {
+                if self.world.sides_of(&of).is_some() || self.world.many_of(&of).is_some() {
                     let text = "`%` formats the items of a tuple, not the tuple";
                     let fix = Fix::help(
                         "pass one value per field, as `% (a, b)`, or `% (pair,)` to show the tuple",

@@ -1,9 +1,10 @@
 use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, Passing};
-use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, Field, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::funcs::has;
+use crate::world::World;
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy)]
@@ -25,6 +26,7 @@ pub(crate) struct Data {
     pub(crate) orders: bool,
     pub(crate) is_frozen: bool,
     pub(crate) by_name: bool,
+    pub(crate) is_record: bool,
 }
 
 pub(crate) fn word(call: &ast::Call, name: &str) -> Option<ast::ExprId> {
@@ -40,6 +42,20 @@ fn says(exprs: &ast::Exprs, call: &ast::Call, name: &str, other: bool) -> bool {
 
 impl Data {
     pub(crate) fn of(exprs: &ast::Exprs, decl: &ast::Class) -> Option<Self> {
+        let is_record = |base: &ast::ExprId| match &exprs[*base].kind {
+            Ast::Name(name) | Ast::Attribute(_, name) => &**name == "NamedTuple",
+            _ => false,
+        };
+        if decl.bases.iter().any(is_record) {
+            return Some(Self {
+                equals: true,
+                shows: true,
+                orders: true,
+                is_frozen: true,
+                by_name: false,
+                is_record: true,
+            });
+        }
         if !has(exprs, &decl.decorators, "dataclass") {
             return None;
         }
@@ -54,6 +70,7 @@ impl Data {
             orders: says(exprs, call, "order", false),
             is_frozen: says(exprs, call, "frozen", false),
             by_name: says(exprs, call, "kw_only", false),
+            is_record: false,
         }))
     }
 }
@@ -89,6 +106,20 @@ impl Rule {
     }
 }
 
+pub(crate) struct Shape {
+    pub(crate) name: Name,
+    pub(crate) fields: Vec<Field>,
+    pub(crate) rules: Vec<Rule>,
+}
+
+impl World<'_> {
+    pub(crate) fn shape_of(&self, class: ClassId) -> Shape {
+        let known = &self.classes[class];
+        let rules = self.infos[large(class.0)].rules.clone();
+        Shape { name: known.name.clone(), fields: known.fields.clone(), rules }
+    }
+}
+
 impl FnCx<'_, '_> {
     pub(crate) fn made_of_fields(
         &mut self,
@@ -96,9 +127,7 @@ impl FnCx<'_, '_> {
         (call, given): (&ast::Call, Vec<Option<ExprId>>),
         span: Span,
     ) -> Checked<ExprId> {
-        let rules = self.world.infos[large(class.0)].rules.clone();
-        let fields = self.world.classes[class].fields.clone();
-        let name = self.world.classes[class].name.clone();
+        let Shape { name, fields, rules } = self.world.shape_of(class);
         let mut order: Vec<usize> = (0..fields.len()).filter(|at| rules[*at].is_given).collect();
         order.sort_by_key(|at| rules[*at].by_name);
         let declared = order.iter().map(|at| {
@@ -127,6 +156,17 @@ impl FnCx<'_, '_> {
                 fitted
             });
         }
+        self.made_of_parts(class, parts, out, span)
+    }
+
+    pub(crate) fn made_of_parts(
+        &mut self,
+        class: ClassId,
+        parts: Vec<Option<ExprId>>,
+        out: Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let Shape { name, fields, rules } = self.world.shape_of(class);
         let mut made = Vec::new();
         for (at, part) in parts.into_iter().enumerate() {
             made.push(match part {

@@ -26,8 +26,8 @@ impl FnCx<'_, '_> {
         let span = self.exprs[written].span;
         let star = self.star(targets, span)?;
         let mut out = Vec::new();
-        let parts = match self.of(made) {
-            Type::Tuple(all) => self.tuple_parts((targets.len(), star), (made, &all), &mut out, span)?,
+        let parts = match self.world.sides_of(&self.of(made)) {
+            Some(all) => self.tuple_parts((targets.len(), star), (made, &all), &mut out, span)?,
             _ => self.list_parts((targets.len(), star), made, &mut out, span)?,
         };
         for (target, part) in targets.iter().zip(parts) {
@@ -190,6 +190,9 @@ impl FnCx<'_, '_> {
             index = read;
         }
         let Some(mut item) = self.sent_one(held, "__getitem__", index, span)? else {
+            if self.world.sides_of(&self.of(held)).is_some() {
+                return self.no_item_set(&self.of(held), span, span);
+            }
             let text = format!("cannot read an item of {} by {}", self.of(held), self.of(index));
             return self.fail(Code::UnsupportedOperator, span, text);
         };
@@ -208,11 +211,7 @@ impl FnCx<'_, '_> {
         let params = func.and_then(|func| self.world.func(func).params.clone());
         let wanted = params.and_then(|params| params.get(2).map(|param| param.kind.clone()));
         let (Some(func), Some(wanted)) = (func, wanted) else {
-            return self.fail(
-                Code::UnsupportedOperator,
-                span,
-                format!("cannot set an item of {}", self.of(held)),
-            );
+            return self.no_item_set(&self.of(held), span, span);
         };
         let Some(value) = self.fitted(value, &wanted) else {
             let text = format!("this would change the type from {of} to {}", self.of(made));

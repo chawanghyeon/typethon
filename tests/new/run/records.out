@@ -1,0 +1,13 @@
+Point(x=3, y=0) 3 0 (0,) (0, 3) 3 0 2 True [3, 0] 3
+True True (3, 0, 5) True [Point(x=1, y=9), Point(x=2, y=1), Point(x=3, y=0)]
+a 2
+made 4
+Point(x=3, y=7) Point(x=1, y=5) {'x': 3, 'y': 0} ('x', 'y') ('x', 'y')
+made 1
+Row(name='a', marks=[1, 2, 3]) 2
+[True, True, False] 2
+made 2
+Spot(at=Point(x=1, y=2), label='there') Spot(at=Point(x=2, y=3), label='here') Spot(at=Point(x=1, y=2), label='here') (Point(x=1, y=2), 'here')
+True False
+[True, True, False, False, False] 3 True
+falling 2 1 rising 1 1 int 5
