@@ -714,7 +714,7 @@ class WithRewriter(Transformer):
         unknown = ClassManager(isinstance(call, ast.Name | ast.Attribute))
         manager = self.managers.classes[asynchronous].get(self.class_name(call), unknown)
         alias = manager.alias and target is not None
-        named = not asynchronous and not alias and isinstance(call, ast.Name) and stays_bound(body, call.id)
+        named = not alias and isinstance(call, ast.Name) and stays_bound(body, call.id)
         entering, made = self.manager_named(node, call, alias or named)
         held = target.id if alias and target is not None else entering
         if alias:
