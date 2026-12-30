@@ -1,12 +1,16 @@
 import ast
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 
-from typethon.middle.contracts import nameable
+from typethon.diagnostics.errors import Applicability, Fix
+from typethon.middle.contracts import nameable, typed_target
 from typethon.middle.types import FLOAT, INT, JSONV, NONE, STR, DictT, ListT, SetT, Type, or_none, present
 from typethon.syntax.calls import called_on, empty_table
+from typethon.syntax.rebinding import end, start
 from typethon.syntax.walk import walk
 from typethon.typeck.field_evidence import holders_of
 from typethon.typeck.param_evidence import Evidence, one_of, table_type
+from typethon.typeck.param_uses import receiver_of, stored_field
 from typethon.typeck.state import FnCtxt
 
 KINDS: dict[type[ast.expr], type] = {ast.List: ListT, ast.Dict: DictT, ast.Call: SetT}
@@ -107,3 +111,39 @@ def filled_field(cx: FnCtxt, owner: str, field: str, start: ast.expr | None) -> 
     if start is None or type(start) not in KINDS:
         return None
     return told(contents([(m, held_as(m, owner, field)) for m in whole_program(cx)], KINDS[type(start)]))
+
+
+def own_parts(value: ast.expr) -> list[ast.expr]:
+    if isinstance(value, ast.List | ast.Dict):
+        return value.elts if isinstance(value, ast.List) else value.values
+    return [value.elt] if isinstance(value, ast.ListComp) else [value.value] if isinstance(value, ast.DictComp) else []
+
+
+def key_of(evidence: Evidence, value: ast.expr, holders: Holders) -> Type | None:
+    keys = value.keys if isinstance(value, ast.Dict) else [value.key] if isinstance(value, ast.DictComp) else []
+    parts = [(m, held, n) for m, held in holders for n in walk(m.body) if isinstance(n, ast.Subscript)]
+    read = [m.type_of(n.slice) for m, held, n in parts if held(n.value)]
+    return together([evidence.type_of(k) for k in keys if k is not None]) or together(read)
+
+
+def of_empties(evidence: Evidence, value: ast.expr, holders: Holders) -> Type | None:
+    if empty_table(value):
+        return contents(holders, KINDS[type(value)]) if type(value) in KINDS else None
+    parts, inside = own_parts(value), [(m, within(held)) for m, held in holders]
+    item = of_empties(evidence, parts[0], inside) if parts and len({type(p) for p in parts}) == 1 else None
+    if item is None or isinstance(value, ast.List | ast.ListComp):
+        return None if item is None else ListT(item)
+    return table_type(key_of(evidence, value, holders), item)
+
+
+def empties_fix(cx: FnCtxt, empty: ast.expr) -> Fix | None:
+    func = cx.current()
+    evidence = Evidence(cx, func)
+    around = [s for s in evidence.assigns if start(s.value) <= start(empty) and end(empty) <= end(s.value)]
+    target = around[0].targets[0] if around and len(around[0].targets) == 1 else None
+    field = None if target is None else stored_field(target, receiver_of(func))
+    if target is None or field is None or func.owner is None:
+        return None
+    t = told(of_empties(evidence, around[0].value, [(m, held_as(m, func.owner, field)) for m in whole_program(cx)]))
+    fix = None if t is None else typed_target(cx.errors, target, t, "the type of what the program puts in it")
+    return None if fix is None else replace(fix, applicability=Applicability.UNSAFE)

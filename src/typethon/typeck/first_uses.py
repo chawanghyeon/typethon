@@ -33,6 +33,7 @@ from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import present_path
+from typethon.typeck.filled_fields import own_parts
 from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.lineage import PENDING, field_of_items
 from typethon.typeck.narrowing import narrow
@@ -391,14 +392,7 @@ def report_early(cx: FnCtxt) -> None:
 
 
 def holds_empties(value: ast.expr) -> bool:
-    if isinstance(value, ast.List):
-        held = value.elts
-    elif isinstance(value, ast.Dict):
-        held = value.values
-    else:
-        held = (
-            [value.elt] if isinstance(value, ast.ListComp) else [value.value] if isinstance(value, ast.DictComp) else []
-        )
+    held = own_parts(value)
     return bool(held) and all(map(empty_table, held)) and len(set(map(type, held))) == 1
 
 

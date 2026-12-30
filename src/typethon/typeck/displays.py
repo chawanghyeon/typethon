@@ -63,6 +63,7 @@ from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch, each_leaf
+from typethon.typeck.filled_fields import empties_fix
 from typethon.typeck.float_starts import floats_in_display, floats_in_rows
 from typethon.typeck.iteration import iterated
 from typethon.typeck.joins import optional_of, sides, value_joined
@@ -558,7 +559,7 @@ def infer_Tuple(cx: FnCtxt, e: ast.Tuple, expected: Type | None, use: Mode) -> T
 
 def untyped_empty(cx: FnCtxt, e: ast.expr, expected: Type | None, shown: tuple[str, str, str]) -> CompileError:
     kind, literal, example = shown
-    fix = as_any(cx, e)
+    fix = empties_fix(cx, e) or as_any(cx, e)
     if fix is None and isinstance(expected, KNOWN) and expected not in UNKNOWN:
         advice = help_only(f"write {show(expected)} here, or give the place it goes to the type of the {kind}")
         message = f"`{literal}` is a {kind}, where {show(expected)} is wanted"

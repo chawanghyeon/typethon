@@ -1,0 +1,85 @@
+error[missing-annotation]: function `Graph.__init__` needs a return annotation
+ --> field_of_empty_tables.py:2:5
+  |
+2 |     def __init__(self, n, names):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+ --> field_of_empty_tables.py:2:24
+  |
+2 |     def __init__(self, n, names):
+  |                        ^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+ --> field_of_empty_tables.py:2:27
+  |
+2 |     def __init__(self, n, names):
+  |                           ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `Graph.link` needs a return annotation
+  --> field_of_empty_tables.py:10:5
+   |
+10 |     def link(self, a, b, cost=1.5):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `a` needs a type annotation
+  --> field_of_empty_tables.py:10:20
+   |
+10 |     def link(self, a, b, cost=1.5):
+   |                    ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `b` needs a type annotation
+  --> field_of_empty_tables.py:10:23
+   |
+10 |     def link(self, a, b, cost=1.5):
+   |                       ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `cost` needs a type annotation
+  --> field_of_empty_tables.py:10:26
+   |
+10 |     def link(self, a, b, cost=1.5):
+   |                          ^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: function `Graph.price` needs a return annotation
+  --> field_of_empty_tables.py:18:5
+   |
+18 |     def price(self, name, day, cost):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> field_of_empty_tables.py:18:21
+   |
+18 |     def price(self, name, day, cost):
+   |                     ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+  --> field_of_empty_tables.py:18:27
+   |
+18 |     def price(self, name, day, cost):
+   |                           ^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `cost` needs a type annotation
+  --> field_of_empty_tables.py:18:32
+   |
+18 |     def price(self, name, day, cost):
+   |                                ^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> field_of_empty_tables.py:22:1
+   |
+22 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+12 errors

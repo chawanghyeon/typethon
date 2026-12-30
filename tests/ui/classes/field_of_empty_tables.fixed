@@ -1,0 +1,34 @@
+from typethon import inout
+from typing import Self
+class Graph:
+    def __init__(self, n: int, names: list[str]) -> None:
+        self.adj: list[list[tuple[int, float]]] = [[] for _ in range(n)]
+        self.rev: list[set[int]] = [set() for _ in range(n)]
+        self.groups: dict[str, list[int]] = {"odd": [], "even": []}
+        self.grid: list[list[list[str]]] = [[[] for _ in range(2)] for _ in range(n)]
+        self.costs: dict[str, dict[int, float]] = {name: {} for name in names}
+        self.pair: list[list[int]] = [[], []]
+
+    def link(self: inout[Self], a: int, b: int, cost: float = 1.5) -> None:
+        self.adj[a].append((b, cost))
+        self.rev[b].add(a)
+        self.groups["odd" if a % 2 else "even"].append(b)
+        self.grid[a][b % 2].append(str(b))
+        self.pair[0].append(a)
+        self.pair[1].extend([b, b])
+
+    def price(self: inout[Self], name: str, day: int, cost: float) -> None:
+        self.costs[name][day] = cost
+
+
+def main() -> None:
+    g = Graph(3, ["x", "y"])
+    g.link(0, 1)
+    g.link(1, 2, 2.0)
+    g.price("x", 3, 1.25)
+    g.price("y", 4, 2.5)
+    print(g.adj, g.rev, g.groups, g.grid, g.costs, g.pair)
+
+
+if __name__ == "__main__":
+    main()

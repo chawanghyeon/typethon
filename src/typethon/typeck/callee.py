@@ -17,6 +17,7 @@ from typethon.typeck.attribute_calls import call_attribute, called_object
 from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
 from typethon.typeck.exception_groups import GROUP_STEPS, group_step
 from typethon.typeck.files import SPECIAL_CALLS, input_line, open_file, std_stream
+from typethon.typeck.filled_fields import empties_fix
 from typethon.typeck.function_values import call_expression, local_call
 from typethon.typeck.generic_constructors import construct_generic, generic_called
 from typethon.typeck.instance_tests import callable_call, instance_call
@@ -184,7 +185,7 @@ def infer_Call(cx: FnCtxt, e: ast.Call, expected: Type | None, use: Mode) -> Typ
                 e,
                 Code.MISSING_ANNOTATION,
                 f"cannot infer the type of `{e.func.id}()`",
-                help_only(f"annotate it like `s: {e.func.id}[int] = {e.func.id}()`"),
+                empties_fix(cx, e) or help_only(f"annotate it like `s: {e.func.id}[int] = {e.func.id}()`"),
             )
         t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
         cx.calls[e] = t

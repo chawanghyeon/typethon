@@ -1,0 +1,64 @@
+error[missing-annotation]: function `Planner.__init__` needs a return annotation
+ --> field_of_empty_tables_by_key.py:6:5
+  |
+6 |     def __init__(self, shows):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `shows` needs a type annotation
+ --> field_of_empty_tables_by_key.py:6:24
+  |
+6 |     def __init__(self, shows):
+  |                        ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> field_of_empty_tables_by_key.py:11:21
+   |
+11 |     def hours(self, name):
+   |                     ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: function `Planner.give` needs a return annotation
+  --> field_of_empty_tables_by_key.py:14:5
+   |
+14 |     def give(self, show, name):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `show` needs a type annotation
+  --> field_of_empty_tables_by_key.py:14:20
+   |
+14 |     def give(self, show, name):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> field_of_empty_tables_by_key.py:14:26
+   |
+14 |     def give(self, show, name):
+   |                          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> field_of_empty_tables_by_key.py:18:21
+   |
+18 |     def order(self, names):
+   |                     ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `words` needs a type annotation
+  --> field_of_empty_tables_by_key.py:27:11
+   |
+27 | def local(words):
+   |           ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> field_of_empty_tables_by_key.py:37:1
+   |
+37 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+9 errors
