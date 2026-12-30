@@ -1,0 +1,10 @@
+error[borrow-conflict]: this call changes the module-level `LOG` while it is still borrowed here
+  --> printed_beside_a_log_of_repr.py:16:5
+   |
+10 |         LOG.append("shown")
+   |         --- `Token.__repr__` changes `LOG` here
+16 |     print(LOG, spare)
+   |     ^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `LOG` into a local first
+
+1 error

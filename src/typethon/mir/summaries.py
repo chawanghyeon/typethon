@@ -666,9 +666,15 @@ class Summaries:
         hooks = self.hooks if derived is not None and derived.runs else []
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
-        ended = self.implied([t for t in types if t not in boxed], node.callee in MOVING)
+        ended = self.ended_by(body, node, [t for t in types if t not in boxed])
         swept = self.left if self.makes_handle(body, node) else []
         return [*self.resumed(types), *stored, *shown, *ended, *swept, *started, *hooks]
+
+    def ended_by(self, body: Body, node: Call, types: list[Type]) -> list[str]:
+        if node.callee not in SHOWING:
+            return self.implied(types, node.callee in MOVING)
+        given = [place_type(body, op.place, self.fields) for op in node.args if isinstance(op, Move)]
+        return self.implied(given, moved=True)
 
     def makes_handle(self, body: Body, node: Call) -> bool:
         made = None if node.written is None else place_type(body, node.written, self.fields)
