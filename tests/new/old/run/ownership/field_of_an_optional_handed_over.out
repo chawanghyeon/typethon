@@ -1,0 +1,5 @@
+Part(names=['a']) Chain(head=Link(item=Part(names=['b']), after=None)) Part(names=['z'])
+Part(names=['q'])
+[] ['p'] ['l', '!']
+[Part(names=['a']), Part(names=['b'])] Chain(head=None)
+Part(names=['y']) Part(names=['x']) GChain(head=None)

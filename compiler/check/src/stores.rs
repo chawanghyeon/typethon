@@ -48,7 +48,7 @@ impl<'a> FnCx<'_, 'a> {
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_in(*target, value));
         self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));
-        if let Some(done) = self.exchanged(targets, value, wanted.as_ref(), span)? {
+        if let Some(done) = self.exchanged(targets, value, span)? {
             return Ok(done);
         }
         let made = self.expected(value, wanted.as_ref())?;

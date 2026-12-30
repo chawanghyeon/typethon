@@ -1,0 +1,7 @@
+missing 'q'
+old ['y'] IndexError('list index out of range') KeyError('k') [['x'], ['new']]
+KeyError('zz') IndexError('list index out of range') KeyError('zz')
+done {'k': [2]} [[1], [3]]
+[1, 0, 1, 2]
+{'first!': 'first', 'first!!': 'first!?'}
+[1, 0, 3, 2] 2

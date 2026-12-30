@@ -1,3 +1,4 @@
+use crate::deep::Waiting;
 use std::ffi::c_void;
 
 pub(crate) const KEPT: usize = 32;
@@ -137,6 +138,7 @@ pub(crate) struct State {
     pub(crate) failed: bool,
     pub(crate) used: usize,
     pub(crate) held: [u8; HELD],
+    pub(crate) waiting: Waiting,
 }
 
 const _: () = assert!(size_of::<State>() <= 2048 * 8);
@@ -147,7 +149,7 @@ unsafe extern "C" {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {
+pub(crate) unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {
     let made = unsafe { malloc(size.max(1)) };
     if made.is_null() {
         eprintln!("MemoryError");
@@ -165,7 +167,7 @@ unsafe extern "C" fn tt_alloc_many(state: &mut State, count: usize, size: usize)
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_free(state: &mut State, place: *mut c_void) {
+pub(crate) unsafe extern "C" fn tt_free(state: &mut State, place: *mut c_void) {
     if !place.is_null() {
         state.live -= 1;
         unsafe { free(place) };

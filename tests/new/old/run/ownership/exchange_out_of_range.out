@@ -1,0 +1,13 @@
+[2, 3] [[1], [0]]
+caught list index out of range [0]
+[0, -1] [[1], [0]]
+[0, 8] [[9], [1, 7]]
+0 [9]
+1 [1, 7]
+held at the end [1, 7]
+caught list index out of range
+[[100], [9]]
+not taken list index out of range
+[100] [7] [9] [[], []]
+no entry 'b'
+[1] [8] {'a': [0]}

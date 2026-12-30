@@ -50,7 +50,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) wraps: Option<usize>,
     pub(crate) only_waits: bool,
     pub(crate) yields: Option<Yields>,
-    before: Vec<Stmt>,
+    pub(crate) before: Vec<Stmt>,
     made: Option<LocalId>,
     pub(crate) told: Option<[ExprId; 2]>,
 }
@@ -225,7 +225,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let func = self.world.func(self.id);
         let (params, span) = (func.params.clone().unwrap_or_default(), func.span);
         let makes = func.makes();
-        let mut copied = Vec::new();
+        let (mut copied, mut walkers) = (Vec::new(), Vec::new());
         for param in params {
             let is_register = param.kind.is_register();
             let hold = match param.mode {
@@ -237,6 +237,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 || (hold == Hold::Lent && self.stored.contains(&param.name));
             let local = self.held(&param.name, param.kind.clone(), span, hold);
             self.modes.push(param.mode);
+            walkers.push((param.clone(), local));
             if copies {
                 copied.push((param.name, param.kind, local));
             } else {
@@ -248,6 +249,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let into = self.local(&name, kind, span);
             self.names.insert(name, into);
             self.before.push(Stmt { kind: StmtKind::Set(into, value), span });
+        }
+        for (param, local) in walkers {
+            self.walker((&param.name, &param.kind, param.mode), local, span);
         }
         if makes {
             self.own_object(span);

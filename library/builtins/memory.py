@@ -42,3 +42,10 @@ def exchanged[T](place: inout[T], new: own[T]) -> T:
     old = raw_take(spot, 0)
     raw_put(spot, 0, new)
     return old
+
+
+def swapped[T](left: Raw[T], right: Raw[T]) -> None:
+    one = raw_take(left, 0)
+    other = raw_take(right, 0)
+    raw_put(left, 0, other)
+    raw_put(right, 0, one)

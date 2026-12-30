@@ -295,6 +295,37 @@ impl Classes {
         fields.iter().any(|field| matches!(field.kind, Type::Raw(_)))
     }
 
+    pub fn is_deep(&self, of: &Type) -> bool {
+        let (mut seen, mut waiting) = (Vec::new(), self.kept_by(of));
+        while let Some(one) = waiting.pop() {
+            if one == *of {
+                return true;
+            }
+            if !seen.contains(&one) {
+                waiting.extend(self.kept_by(&one));
+                seen.push(one);
+            }
+        }
+        false
+    }
+
+    fn kinds_in(&self, id: ClassId) -> Vec<Type> {
+        self[id].fields.iter().map(|field| field.kind.clone()).collect()
+    }
+
+    fn kept_by(&self, of: &Type) -> Vec<Type> {
+        match of {
+            Type::Raw(of) => vec![(**of).clone()],
+            Type::Tuple(all) | Type::Union(all) => all.to_vec(),
+            Type::Class(id, _) if self[*id].is_open => {
+                let ids = (0..self.0.len()).map(|at| ClassId(syntax::diagnostics::small(at)));
+                ids.filter(|at| self.is_below(*at, *id)).flat_map(|at| self.kinds_in(at)).collect()
+            }
+            Type::Class(id, _) | Type::Bare(id, _) => self.kinds_in(*id),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn is_boxed(&self, member: &Type) -> bool {
         let is_inline = member.class().is_some() && self.bare(member) == *member;
         is_inline && self.holds(member, member, &mut Vec::new())

@@ -58,6 +58,7 @@ run/classes/item_set_inside_its_with.py
 run/classes/items_of_a_record_field.py
 run/classes/iter_returns_field.py
 run/classes/iterator_receivers.py
+run/classes/long_chains_dropped.py
 run/classes/made_object_called.py
 run/classes/match_classes.py
 run/classes/method_decorators.py
@@ -102,6 +103,7 @@ run/classes/special_str_repr.py
 run/classes/static_method_of_a_member.py
 run/classes/store_order.py
 run/classes/str_enums.py
+run/classes/swap_beside_a_setter.py
 run/classes/temporary_fields.py
 run/classes/type_name.py
 run/classes/type_names.py
@@ -202,6 +204,7 @@ run/collections/tuple_keys.py
 run/collections/tuple_messages.py
 run/collections/tuple_slices.py
 run/collections/tuple_table_of_another_name.py
+run/collections/tuple_targets.py
 run/collections/tuples.py
 run/collections/tuples_of_one_shape_compared.py
 run/collections/unpack_iterator_lists.py
@@ -257,6 +260,7 @@ run/control/nested_index_calls.py
 run/control/nested_target_star.py
 run/control/nested_targets.py
 run/control/nested_targets_comprehended.py
+run/control/order_of_an_exchange.py
 run/control/range_step_of_zero.py
 run/control/targets_left_to_right.py
 run/control/walrus.py
@@ -450,6 +454,7 @@ run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
 run/optionals/or_of_an_item.py
 run/optionals/slice_bound_that_may_be_none.py
+run/optionals/swapped_with_a_tested_name.py
 run/optionals/tested_name_as_key.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
@@ -476,14 +481,17 @@ run/ownership/change_through_local_borrow.py
 run/ownership/copy_list_of_locks.py
 run/ownership/deep_copy.py
 run/ownership/default_lookups.py
+run/ownership/exchange_out_of_range.py
 run/ownership/field_from_loop_item.py
 run/ownership/field_kept_when_its_new_value_raises.py
+run/ownership/field_of_an_optional_handed_over.py
 run/ownership/field_taken_as_a_made_value_goes_in.py
 run/ownership/fresh_list_loops.py
 run/ownership/generic_written_contracts.py
 run/ownership/immutable_borrowed_in_call.py
 run/ownership/immutable_copies.py
 run/ownership/inout_changes_caller.py
+run/ownership/inout_temporary.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/lending_members.py
 run/ownership/lent_changed_after_search.py

@@ -1,0 +1,5 @@
+Link(item=Part(names=['x', '!']), after=Link(item=Part(names=['y', '?']), after=None))
+[Part(names=['a']), Part(names=['b'])] Chain(head=None) [1]
+caught list index out of range [0]
+[2, 3] [0] [[1], [0]]
+{'a': [2], 'b': [1]}

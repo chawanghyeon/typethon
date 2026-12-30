@@ -8,6 +8,7 @@ use crate::kinds::PAIR;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Glue {
     Drop,
+    Deep,
     Copy,
 }
 
@@ -59,6 +60,7 @@ no:
 declare ptr @tt_alloc(ptr, i64) allocsize(1)
 declare ptr @tt_alloc_many(ptr, i64, i64) allocsize(1, 2)
 declare void @tt_free(ptr, ptr)
+declare void @tt_drop(ptr, ptr, ptr, i64)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
 ";
@@ -97,7 +99,14 @@ impl Out<'_> {
             self.waiting.push((how, of.clone()));
             next
         });
-        format!("@{}{at}", if how == Glue::Drop { "drop" } else { "twin" })
+        format!(
+            "@{}{at}",
+            match how {
+                Glue::Drop => "drop",
+                Glue::Deep => "deep",
+                Glue::Copy => "twin",
+            }
+        )
     }
 
     pub(crate) fn glues(&mut self) -> String {
@@ -105,13 +114,17 @@ impl Out<'_> {
         while let Some((how, of)) = self.waiting.pop() {
             let name = self.glue(how, &of);
             let mut parts = Parts { code: String::new(), made: 0 };
-            let params = if how == Glue::Drop {
-                self.dropped(&of, &mut parts);
-                "ptr %from"
-            } else {
-                self.copied(&of, &mut parts);
-                "ptr %to, ptr %from"
-            };
+            let params = if how == Glue::Copy { "ptr %to, ptr %from" } else { "ptr %from" };
+            match how {
+                Glue::Copy => self.copied(&of, &mut parts),
+                Glue::Drop if matches!(of, Type::Class(..)) && self.kinds.classes.is_deep(&of) => {
+                    let (deep, size) = (self.glue(Glue::Deep, &of), self.kinds.bytes(&of));
+                    parts.add(&format!(
+                        "call void @tt_drop(ptr @tt_state, ptr {deep}, ptr %from, i64 {size})"
+                    ));
+                }
+                _ => self.dropped(&of, &mut parts),
+            }
             let _ = writeln!(whole, "define internal void {name}({params}) {{\n{}  ret void\n}}", parts.code);
         }
         whole
@@ -121,11 +134,11 @@ impl Out<'_> {
         let needs = self.kinds.classes.needs_drop(of);
         let held = self.kinds.held(of);
         match how {
-            Glue::Drop if needs => {
+            Glue::Drop | Glue::Deep if needs => {
                 let glue = self.glue(how, of);
                 parts.add(&format!("call void {glue}(ptr {from})"));
             }
-            Glue::Drop => {}
+            Glue::Drop | Glue::Deep => {}
             Glue::Copy if needs => {
                 let glue = self.glue(how, of);
                 parts.add(&format!("call void {glue}(ptr {to}, ptr {from})"));

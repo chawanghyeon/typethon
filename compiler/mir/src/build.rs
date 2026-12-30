@@ -24,6 +24,7 @@ pub(crate) struct Builder<'a> {
     pub(crate) temps: Vec<LocalId>,
     pub(crate) ended_here: Vec<LocalId>,
     pub(crate) lasting: Vec<LocalId>,
+    pub(crate) referred: Vec<(LocalId, ExprId)>,
     pub(crate) depth: usize,
     pub(crate) answer: Option<LocalId>,
     pub(crate) exit: BlockId,
@@ -33,17 +34,31 @@ pub(crate) struct Builder<'a> {
 }
 
 pub fn build(program: &Program, function: &Function) -> Body {
+    let mut locals = function.locals.clone();
+    loop {
+        let (body, owners) = built(program, function, locals.clone());
+        if owners.is_empty() {
+            return body;
+        }
+        for owner in owners {
+            locals[large(owner.0)].hold = Hold::Own;
+        }
+    }
+}
+
+fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, Vec<LocalId>) {
     let mut builder = Builder {
         program,
         tree: &function.tree,
         lends: function.lends,
         gives: function.gives.is_some(),
         is_start: program.starts == Some(function.id),
-        locals: function.locals.clone(),
+        locals,
         around: Vec::new(),
         temps: Vec::new(),
         ended_here: Vec::new(),
         lasting: Vec::new(),
+        referred: Vec::new(),
         depth: 0,
         answer: None,
         exit: BlockId(1),
@@ -64,8 +79,9 @@ pub fn build(program: &Program, function: &Function) -> Body {
     }
     builder.ended(builder.exit, End::Return);
     builder.ended(builder.unwind, End::Resume);
+    let owners = builder.owners(function.params.len());
     let Builder { locals, blocks, answer, .. } = builder;
-    Body {
+    let body = Body {
         id: function.id,
         locals,
         params: function.params.clone(),
@@ -74,7 +90,8 @@ pub fn build(program: &Program, function: &Function) -> Body {
         lends: function.lends,
         answer,
         blocks,
-    }
+    };
+    (body, owners)
 }
 
 impl<'a> Builder<'a> {

@@ -128,7 +128,7 @@ impl FnCx<'_, '_> {
         Ok(whole)
     }
 
-    fn is_constant(&self, id: ast::ExprId) -> bool {
+    pub(crate) fn is_constant(&self, id: ast::ExprId) -> bool {
         match &self.exprs[id].kind {
             Ast::Unary(_, of) => self.is_constant(*of),
             Ast::Binary(_, left, right) => self.is_constant(*left) && self.is_constant(*right),

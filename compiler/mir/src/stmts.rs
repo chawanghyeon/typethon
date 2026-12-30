@@ -52,10 +52,13 @@ impl<'a> Builder<'a> {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Expr(id) => self.done(*id),
-            StmtKind::Set(local, id) if self.locals[large(local.0)].hold != Hold::Ref => {
+            StmtKind::Set(local, id) | StmtKind::Refer(local, id)
+                if self.locals[large(local.0)].hold != Hold::Ref =>
+            {
                 self.assign(&Place::local(*local), *id, span);
             }
             StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
+                self.referred.push((*local, *id));
                 let (kept, ended) = (self.temps.len(), self.ended_here.len());
                 self.refer_into(*local, *id);
                 self.temps.truncate(kept);
