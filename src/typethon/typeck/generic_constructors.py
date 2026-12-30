@@ -119,7 +119,8 @@ def inferred_argument(cx: FnCtxt, a: ast.expr, p: Param, bound: dict[str, Type])
 def bind_lambdas(cx: FnCtxt, name: str, given: list[tuple[ast.expr, Param]], bound: dict[str, Type]) -> None:
     written = written_types(cx, name)
     for a, p in given:
-        pattern = callable_part(written_contract(written[p.name])[1]) if is_lambda(cx, a) else None
+        known = is_lambda(cx, a) and p.name in written
+        pattern = callable_part(written_contract(written[p.name])[1]) if known else None
         taken = None if pattern is None else pair(pattern, SIGNATURE)[0]
         if pattern is not None and taken is not None and not unbound(cx, taken, bound):
             bind_result(cx, a, pattern, bound)

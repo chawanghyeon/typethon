@@ -1,0 +1,38 @@
+error[missing-annotation]: function `Ranking.__init__` needs a return annotation
+ --> generic_init_untyped_function.py:8:5
+  |
+8 |     def __init__(self, items: list[T], score):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Ranking[str].__init__` needs a return annotation
+  --> generic_init_untyped_function.py:8:5
+   |
+ 8 |     def __init__(self, items: list[T], score):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+13 |     r = Ranking(["a", "bb"], lambda s: len(s) / 2)
+   |         ------------------------------------------ in `Ranking[str]`
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `score` needs a type annotation
+ --> generic_init_untyped_function.py:8:40
+  |
+8 |     def __init__(self, items: list[T], score):
+  |                                        ^^^^^
+  = help: write its type after the name, as `score: TYPE`; the body uses it in `score(item)`
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> generic_init_untyped_function.py:12:1
+   |
+12 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> generic_init_untyped_function.py:13:30
+   |
+13 |     r = Ranking(["a", "bb"], lambda s: len(s) / 2)
+   |                              ^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+5 errors
