@@ -1,0 +1,64 @@
+error[missing-annotation]: parameter `xs` needs a type annotation
+ --> generator_result_unwritten.py:1:12
+  |
+1 | def picked(xs, limit):
+  |            ^^
+  = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+ --> generator_result_unwritten.py:1:16
+  |
+1 | def picked(xs, limit):
+  |                ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+ --> generator_result_unwritten.py:8:11
+  |
+8 | def pages(names):
+  |           ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> generator_result_unwritten.py:16:13
+   |
+16 | def nothing(n):
+   |             ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `Walk.__init__` needs a return annotation
+  --> generator_result_unwritten.py:22:5
+   |
+22 |     def __init__(self, items):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `items` needs a type annotation
+  --> generator_result_unwritten.py:22:24
+   |
+22 |     def __init__(self, items):
+   |                        ^^^^^
+   = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> generator_result_unwritten.py:33:1
+   |
+33 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> generator_result_unwritten.py:34:15
+   |
+34 |     def inner(n):
+   |               ^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> generator_result_unwritten.py:38:14
+   |
+38 |     def told(n):
+   |              ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+9 errors

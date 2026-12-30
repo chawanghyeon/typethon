@@ -18,7 +18,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.contracts import nameable
 from typethon.middle.function_names import INIT, shown_name
 from typethon.middle.program import FnDef, Func
-from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges, has_error, show
+from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, IterT, Type, diverges, has_error, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_none
 from typethon.syntax.flow import may_fall_off
@@ -103,6 +103,8 @@ def result_without_value(cx: FnCtxt, func: Func) -> Type:
 
 
 def returning(func: Func, t: Type) -> Type:
+    if isinstance(func.ret, IterT):
+        return t if isinstance(t, IterT) and t.func == func.ret.func else replace(func.ret, result=t)
     return CoroT(func.ret.func, t) if isinstance(func.ret, CoroT) else t
 
 

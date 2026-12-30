@@ -75,6 +75,7 @@ MODULE_OF = {
     "Callable": "collections.abc",
     "Awaitable": "collections.abc",
     "Coroutine": "collections.abc",
+    "Generator": "collections.abc",
     "Iterator": "collections.abc",
     "AsyncIterator": "collections.abc",
 }

@@ -247,12 +247,12 @@ def widen_return(cx: FnCtxt, func: Func, t: Type) -> None:
 
 
 def returns_as(cx: FnCtxt, func: Func, t: Type) -> None:
-    cx.choices.result = t
+    cx.choices.result = returning(func, t) if func.generator else t
     raise Again()
 
 
 def join_return(cx: FnCtxt, func: Func, got: Type, value: ast.expr) -> None:
-    if func.node.returns is not None or got == NONE or func.generator:
+    if func.node.returns is not None or got == NONE:
         return
     have = func.returned
     none = isinstance(have, OptT) or isinstance(got, OptT)
@@ -277,7 +277,7 @@ def only_false(func: Func) -> bool:
 
 def end_open(cx: FnCtxt, func: Func) -> None:
     returned = func.returned
-    if func.node.returns is not None or func.generator or is_lambda_func(cx, func) or returned in (NONE, INFERRED):
+    if func.node.returns is not None or is_lambda_func(cx, func) or returned in (NONE, INFERRED):
         return
     if isinstance(returned, OptT) or not may_fall_off(func.node.body, cx.never):
         return
@@ -285,7 +285,7 @@ def end_open(cx: FnCtxt, func: Func) -> None:
 
 
 def close_end(cx: FnCtxt, func: Func) -> None:
-    if func.node.returns is not None or not isinstance(func.returned, OptT) or func.generator:
+    if func.node.returns is not None or not isinstance(func.returned, OptT):
         return
     if not is_lambda_func(cx, func) and may_fall_off(func.node.body):
         end = func.node.body[-1] if func.node.body else func.node

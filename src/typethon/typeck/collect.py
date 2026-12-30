@@ -73,6 +73,7 @@ from typethon.validate.annotation_names import is_callable
 from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.class_shape import method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
+from typethon.validate.function_rules import values_returned
 from typethon.validate.generator_types import iterated_type, result_part, yields
 from typethon.validate.type_names import ABSTRACT, is_generic
 
@@ -189,7 +190,10 @@ def return_type(cx: FnCtxt, node: ast.FunctionDef, name: str) -> Type:
     asynchronous = is_coroutine(node)
     iterator = AsyncIterT if asynchronous else IterT
     if node.returns is None:
-        return iterator(name, INFERRED) if yields(node) else CoroT(name, INFERRED) if asynchronous else INFERRED
+        if yields(node):
+            ends = not asynchronous and not all(map(is_none, values_returned(node)))
+            return IterT(name, INFERRED, INFERRED) if ends else iterator(name, INFERRED)
+        return CoroT(name, INFERRED) if asynchronous else INFERRED
     item = iterated_type(unquoted(node.returns), asynchronous)
     if item is None or (asynchronous and not yields(node)):
         ret = known_type(cx, node, partial(result_type, cx, node.returns))

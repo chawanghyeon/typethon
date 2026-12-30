@@ -1,0 +1,65 @@
+from collections.abc import Generator
+from typethon import own
+from collections.abc import Iterator
+def picked(xs: list[int], limit: int) -> Generator[int, None, int | None]:
+    for x in xs:
+        if x > limit:
+            return x
+        yield x
+    return None
+
+
+def pages(names: list[str]) -> Generator[int, None, list[str]]:
+    seen = []
+    for name in names:
+        seen.append(name)
+        yield len(name)
+    return seen
+
+
+def nothing(n: int) -> Iterator[int]:
+    yield n
+    return
+
+
+class Walk:
+    def __init__(self, items: own[list[int]]) -> None:
+        self.items: list[int] = items
+
+    def steps(self) -> Generator[int, None, tuple[int, int]]:
+        total = 0
+        for item in self.items:
+            yield item * 2
+            total += item
+        return total, len(self.items)
+
+
+def main() -> None:
+    def inner(n: int) -> Generator[int, None, str]:
+        yield n
+        return "end"
+
+    def told(n: int) -> Iterator[int]:
+        word = yield from inner(n)
+        yield len(word)
+
+    for word in told(4):
+        print(word)
+    for line in shown():
+        print(line)
+    print(list(nothing(2)))
+
+
+def shown() -> Iterator[int]:
+    over = yield from picked([1, 2, 30], 9)
+    yield over or 0
+    none = yield from picked([1], 9)
+    yield 0 if none is None else none
+    names = yield from pages(["ab", "c"])
+    yield len(names)
+    total, count = yield from Walk([1, 2, 3]).steps()
+    yield total + count
+
+
+if __name__ == "__main__":
+    main()
