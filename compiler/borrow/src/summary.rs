@@ -96,6 +96,22 @@ impl<'a> Summaries<'a> {
         }
     }
 
+    pub(crate) fn reaches(&self, from: FuncId, wanted: FuncId) -> bool {
+        let mut seen: HashSet<FuncId> = HashSet::new();
+        let mut waiting = vec![from];
+        while let Some(at) = waiting.pop() {
+            for called in self.known.get(&at).iter().flat_map(|known| &known.calls) {
+                if *called == wanted {
+                    return true;
+                }
+                if seen.insert(*called) {
+                    waiting.push(*called);
+                }
+            }
+        }
+        false
+    }
+
     pub(crate) fn enders(&self, of: &Type) -> Vec<FuncId> {
         let mut found = Vec::new();
         let mut seen: HashSet<ClassId> = HashSet::new();

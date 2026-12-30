@@ -1,3 +1,4 @@
+mod aims;
 mod args;
 mod builtins;
 mod calls;
@@ -14,11 +15,13 @@ mod fit;
 mod flow;
 mod folds;
 mod funcs;
+mod functions;
 mod infer;
 mod kinds;
 mod loops;
 mod matches;
 mod narrow;
+mod nested;
 mod objects;
 mod operators;
 mod places;

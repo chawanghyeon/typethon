@@ -154,13 +154,19 @@ fn tuple(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<Type> {
 }
 
 fn callable(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<Type> {
+    let func = function_form(world, scope, inside)?;
+    world.callable(func)
+}
+
+pub(crate) fn function_form(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<FuncType> {
     let [params, result] = inner(world, scope.unit, inside)[..] else {
-        return unknown_form(world, scope, inside);
+        unknown_form(world, scope, inside)?;
+        return Err(Failed);
     };
     let mut given = Vec::new();
     for id in inner(world, scope.unit, params) {
         given.push(contract(world, scope, id)?);
     }
     let result = annotated(world, scope, result)?;
-    Ok(Type::Func(FuncType { params: given, result }.into()))
+    Ok(FuncType { params: given, result })
 }

@@ -1,0 +1,8 @@
+error[borrow-conflict]: this can run `add` again, which changes `items` while it is still borrowed here
+  --> function_entered_again.py:12:17
+   |
+12 |                 HOOKS[0](n - 1)
+   |                 ^^^^^^^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+1 error

@@ -1,0 +1,8 @@
+error[borrow-conflict]: this can run `add` again, which changes `items` while it is still borrowed here
+  --> function_entered_through_helper.py:19:17
+   |
+19 |         total = walk(items, n)
+   |                 ^^^^^^^^^^^^^^
+   = help: copy what it needs of `items` into a local first
+
+1 error

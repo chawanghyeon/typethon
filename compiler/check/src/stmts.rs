@@ -68,7 +68,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
             Ast::Continue => self.fail(Code::InvalidSyntax, stmt.span, "'continue' not properly in loop"),
             Ast::Pass | Ast::Global(_) => Ok(Vec::new()),
-            Ast::Function(_) => self.unsupported("a function inside a function", stmt.span),
+            Ast::Function(_) | Ast::Nonlocal(_) => Ok(Vec::new()),
             Ast::Other(what) => self.unsupported(what, stmt.span),
             _ => self.unsupported("this statement here", stmt.span),
         }

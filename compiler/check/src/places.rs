@@ -8,7 +8,16 @@ use crate::{Checked, Failed};
 impl FnCx<'_, '_> {
     pub(crate) fn name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
         let made = self.named(name, span)?;
-        Ok(self.read(made))
+        let is_changed = match self.tree[made].kind {
+            ExprKind::Local(local) => {
+                self.changed_inside.contains(name)
+                    || self.modes.get(large(local.0)) == Some(&types::Mode::Change)
+            }
+            _ => false,
+        };
+        let read = self.read(made);
+        let of = self.of(read);
+        Ok(if is_changed && of.is_register() { self.add(ExprKind::Copy(read), of, span) } else { read })
     }
 
     pub(crate) fn named(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
@@ -25,6 +34,9 @@ impl FnCx<'_, '_> {
                 Ok(self.add(ExprKind::Local(local), kind, span))
             };
         }
+        if self.nested_named(name).is_some() {
+            return self.no_value(name, span);
+        }
         if self.stored.contains(name) && !self.globals.contains(name) {
             return self.fail(Code::UnboundVariable, span, format!("`{name}` is used before it is assigned"));
         }
@@ -35,7 +47,7 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         }
         if self.world.bound(self.scope.unit, name).is_some() {
-            return self.unsupported("a function used as a value", span);
+            return self.no_value(name, span);
         }
         self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
     }

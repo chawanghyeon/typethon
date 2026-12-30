@@ -6,10 +6,12 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 use crate::args::Sent;
 use crate::builtins::{Builtin, builtin};
 use crate::context::FnCx;
+use crate::funcs::Derive;
+use crate::functions::CALLS;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
-    fn is_variable(&self, name: &str) -> bool {
+    pub(crate) fn is_variable(&self, name: &str) -> bool {
         self.names.contains_key(name) || self.stored.contains(name)
     }
 
@@ -24,10 +26,14 @@ impl FnCx<'_, '_> {
         let name = match &exprs[call.callee].kind {
             Ast::Name(name) => name,
             Ast::Attribute(of, name) => return self.sent(*of, name, call, span),
-            _ => return self.unsupported("this form of call", span),
+            _ => return self.not_called(call, span),
         };
+        if let Some(nested) = self.nested_named(name) {
+            let id = self.nested_function(&nested, None)?;
+            return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
+        }
         if self.is_variable(name) {
-            return self.not_called(name, call, span);
+            return self.not_called(call, span);
         }
         match self.world.bound(self.scope.unit, name) {
             Some((unit, Bound::Function(at))) => self.function((unit, at), call, wanted, span),
@@ -35,14 +41,18 @@ impl FnCx<'_, '_> {
                 let decl = self.world.units[unit].classes + at;
                 self.construct_as(decl, call, wanted, span)
             }
-            Some((_, Bound::Value(_))) => self.not_called(name, call, span),
+            Some((_, Bound::Value(_))) => self.not_called(call, span),
             Some(_) => self.unsupported(&format!("`{name}`"), span),
             None => self.known_builtin(name, call, wanted, (place, span)),
         }
     }
 
-    fn not_called(&mut self, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    fn not_called(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let made = self.expr(call.callee)?;
+        if let Some(done) = self.called_value(made, call, span)? {
+            return Ok(done);
+        }
+        let name = self.world.text(self.scope.unit, call.callee);
         let text = format!("`{name}` is {}, which cannot be called", self.tree[made].of);
         self.fail(Code::InvalidCall, span, text)
     }
@@ -166,6 +176,9 @@ impl FnCx<'_, '_> {
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);
         }
+        if let Some(done) = self.held_called(made, name, call, span)? {
+            return Ok(done);
+        }
         if let Type::Str | Type::Int | Type::Float = kind {
             return self.library_method(made, name, call, span);
         }
@@ -173,6 +186,23 @@ impl FnCx<'_, '_> {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
         self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+    }
+
+    fn held_called(
+        &mut self,
+        own: ExprId,
+        name: &Name,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if self.of(own).class().is_none() {
+            return Ok(None);
+        }
+        let Some(held) = self.field(own, name, span)? else {
+            return Ok(None);
+        };
+        let held = self.read(held);
+        self.called_value(held, call, span)
     }
 
     fn library_method(&mut self, own: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -194,7 +224,7 @@ impl FnCx<'_, '_> {
         (home, at): (usize, usize),
         call: &ast::Call,
         span: Span,
-    ) -> Checked<(FuncId, Vec<ExprId>)> {
+    ) -> Checked<(FuncId, Vec<Option<ExprId>>)> {
         let ast::StmtKind::Function(decl) = &self.world.class_decls[home].decl.body[at].kind else {
             return Err(Failed);
         };
@@ -212,8 +242,9 @@ impl FnCx<'_, '_> {
             return false;
         };
         let known = self.world.func(func);
-        let is_free = known.home.is_none() || known.makes();
-        let name = known.name.clone();
+        let calls = matches!(known.derived, Some((Derive::Call, _)));
+        let is_free = (known.home.is_none() && !calls) || known.makes();
+        let name = if calls { CALLS.into() } else { known.name.clone() };
         if is_free || !self.world.classes[class].is_open {
             return false;
         }

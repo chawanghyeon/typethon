@@ -377,7 +377,13 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         let place = self.target(to)?;
         self.changeable(place)?;
-        let left = self.read(place);
+        let read = self.read(place);
+        let (of, mut calls) = (self.of(read), false);
+        crate::flow::walk(self.exprs, by, &mut |id| {
+            calls |= matches!(self.exprs[id].kind, AstKind::Call(_));
+        });
+        let is_copied = calls && of.is_register();
+        let left = if is_copied { self.add(ExprKind::Copy(read), of, span) } else { read };
         let right = self.expr(by)?;
         if let Some(done) = self.changed_in_place(op, left, right, span)? {
             return Ok(vec![StmtKind::Expr(done)]);

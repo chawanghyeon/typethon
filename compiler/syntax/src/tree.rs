@@ -122,7 +122,7 @@ pub enum ExprKind {
     Dict(Vec<(Option<ExprId>, ExprId)>),
     Star(ExprId),
     Text(Vec<Piece>),
-    Lambda(Vec<Param>, ExprId),
+    Lambda(Box<Function>),
     Many { how: Many, made: ExprId, value: Option<ExprId>, over: Vec<Over> },
     Named(ExprId, ExprId),
     Await(ExprId),
@@ -166,6 +166,15 @@ pub struct Function {
     pub decorators: Vec<ExprId>,
     pub vars: Vec<TypeVar>,
     pub is_async: bool,
+}
+
+impl Function {
+    pub fn answer(&self) -> Option<ExprId> {
+        match self.body.as_slice() {
+            [Stmt { kind: StmtKind::Return(value), .. }] => *value,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

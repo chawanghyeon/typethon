@@ -12,7 +12,7 @@ pub(crate) type Declared = Vec<(Name, Passing, bool)>;
 pub(crate) struct Sent<'c> {
     pub(crate) own: Option<ExprId>,
     pub(crate) call: &'c ast::Call,
-    pub(crate) made: Vec<ExprId>,
+    pub(crate) made: Vec<Option<ExprId>>,
 }
 
 impl FnCx<'_, '_> {
@@ -21,11 +21,18 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
+        let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
         let (skipped, first) = self.skipped(id, sent.own.is_some());
         let func = self.world.func(id);
         let params = func.params.clone();
-        let declared = func.decl.map_or(Vec::new(), |decl| Self::declared(decl, skipped));
+        let declared = match (func.decl, &params) {
+            (Some(decl), _) => Self::declared(decl, skipped),
+            (None, Some(params)) => {
+                params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
+            }
+            _ => Vec::new(),
+        };
         let written = self.placed(&name, &declared, sent.call, span)?;
         let mut made = Vec::new();
         let own = sent.own.filter(|_| first == 1);
@@ -33,11 +40,14 @@ impl FnCx<'_, '_> {
         if let (Some(own), Some(params)) = (own, &params) {
             made.push((0, self.receiver(own, &params[0], is_virtual)?));
         }
+        made.extend(front.iter().enumerate().map(|(at, (value, _))| (at, *value)));
+        let first = first + front.len();
         for (number, (at, given)) in written.iter().enumerate() {
             let param = params.as_ref().and_then(|params| params.get(at + first));
+            self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
             let value = match sent.made.get(number) {
-                Some(value) => *value,
-                None => self.expected(*given, param.map(|param| &param.kind))?,
+                Some(Some(value)) => *value,
+                _ => self.expected(*given, param.map(|param| &param.kind))?,
             };
             let got = self.of(value);
             self.world.passed(id, at + skipped, got);
@@ -103,6 +113,10 @@ impl FnCx<'_, '_> {
         at: (usize, ast::ExprId),
         value: ExprId,
     ) -> Checked<ExprId> {
+        let value = match self.tree[value].kind {
+            ExprKind::Copy(place) if param.mode == Mode::Change => place,
+            _ => value,
+        };
         if param.mode == Mode::Change {
             self.changeable(value)?;
         }

@@ -178,6 +178,8 @@ pub struct Signature {
     pub params: Vec<ParamType>,
     pub result: Type,
     pub lends: bool,
+    pub is_adapter: bool,
+    pub captured: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -232,6 +234,11 @@ impl Classes {
             Type::Union(all) => all.iter().any(|one| self.is_boxed(one) || self.needs_drop(one)),
             _ => false,
         }
+    }
+
+    pub fn points(&self, of: &Type) -> bool {
+        let fields = of.class().map_or(&[][..], |id| &self[id].fields);
+        fields.iter().any(|field| matches!(field.kind, Type::Raw(_)))
     }
 
     pub fn is_boxed(&self, member: &Type) -> bool {

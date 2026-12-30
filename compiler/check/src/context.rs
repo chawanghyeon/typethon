@@ -8,6 +8,7 @@ use crate::evidence::literal_result;
 use crate::flow::each_stmt;
 use crate::funcs::Scope;
 use crate::narrow::{Known, Narrowed};
+use crate::nested::{Nested, changed_outside, nested_in};
 use crate::signatures::result_fix;
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -38,6 +39,9 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) learned: bool,
     pub(crate) modes: Vec<Mode>,
     pub(crate) retyped: HashSet<Name>,
+    pub(crate) nested: Vec<Nested<'a>>,
+    pub(crate) changed_inside: HashSet<Name>,
+    pub(crate) lends_value: bool,
     before: Vec<Stmt>,
     made: Option<LocalId>,
 }
@@ -47,6 +51,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let func = world.func(id);
         let (scope, body) = (func.scope.clone(), func.body);
         let exprs = &world.units[scope.unit].module.exprs;
+        let mut nested = func.around.clone();
+        nested.extend(nested_in(body, id));
+        let mut stored = stored(exprs, body);
+        let changed_inside = changed_outside(exprs, body);
+        stored.extend(changed_inside.iter().cloned());
         Self {
             world,
             id,
@@ -56,7 +65,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             tree: Tree::default(),
             locals: Vec::new(),
             names: HashMap::new(),
-            stored: stored(exprs, body),
+            stored,
             globals: HashSet::new(),
             loops: 0,
             caught: Vec::new(),
@@ -71,6 +80,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             learned: false,
             modes: Vec::new(),
             retyped: HashSet::new(),
+            nested,
+            changed_inside,
+            lends_value: false,
             before: Vec::new(),
             made: None,
         }
@@ -84,7 +96,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.hints = std::mem::take(&mut hints);
             cx.params();
             let body = cx.whole();
-            if !cx.learned {
+            let is_again = cx.world.again.remove(&id);
+            if !cx.learned && !is_again {
                 if cx.world.errors.len() == before {
                     cx.still_open();
                 }
@@ -93,6 +106,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             }
             hints = cx.hints;
             world.errors.truncate(before);
+            world.forget_nested(id);
             world.func_mut(id).result.clone_from(&result);
         }
     }
@@ -105,8 +119,15 @@ impl<'w, 'a> FnCx<'w, 'a> {
         if let Some(derived) = self.world.func(self.id).derived.clone() {
             return self.derived(derived);
         }
+        if let Some(adapt) = self.world.func(self.id).adapts.clone() {
+            return self.adapted(&adapt);
+        }
         self.declare_globals(self.body);
-        self.block(self.body)
+        let made = self.block(self.body);
+        if !self.learned {
+            self.check_nested();
+        }
+        made
     }
 
     pub(crate) fn learn(&mut self, at: Span, kind: Type) -> bool {

@@ -206,8 +206,10 @@ impl FnCx<'_, '_> {
     }
 
     fn made_by_factory(&mut self, factory: ast::ExprId, wanted: &Type) -> Checked<ExprId> {
-        if let Ast::Lambda(_, body) = &self.exprs[factory].kind {
-            return self.expected(*body, Some(wanted));
+        if let Ast::Lambda(made) = &self.exprs[factory].kind
+            && let Some(body) = made.answer()
+        {
+            return self.expected(body, Some(wanted));
         }
         let call = ast::Call { callee: factory, args: Vec::new(), keywords: Vec::new() };
         self.call(&call, Some(wanted), self.exprs[factory].span)

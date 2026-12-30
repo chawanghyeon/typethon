@@ -2,7 +2,6 @@ use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
-use crate::builtins::builtin;
 use crate::context::FnCx;
 use crate::data::word;
 use crate::sources::wrapped;
@@ -143,8 +142,10 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn applied(&mut self, func: ast::ExprId, value: ExprId, span: Span) -> Checked<ExprId> {
         let exprs = self.exprs;
-        if let Ast::Lambda(params, body) = &exprs[func].kind {
-            let [param] = params.as_slice() else {
+        if let Ast::Lambda(made) = &exprs[func].kind
+            && let Some(body) = made.answer()
+        {
+            let [param] = made.params.as_slice() else {
                 return self.fail(
                     Code::InvalidArguments,
                     exprs[func].span,
@@ -154,27 +155,27 @@ impl FnCx<'_, '_> {
             let names = self.names.clone();
             let (local, _) = self.lent(value);
             self.names.insert(param.name.clone(), local);
-            let made = self.expr(*body);
+            let made = self.expr(body);
             self.names = names;
             let made = made?;
             let of = self.of(made);
             return Ok(self.add(ExprKind::Set(local, value, made), of, span));
         }
-        if let Ast::Name(name) = &exprs[func].kind {
-            if self.is_builtin(func, name)
-                && let Some(known) = builtin(name)
-            {
-                return self.of_one(known, name, value, span);
-            }
-            if let Some((unit, resolve::Bound::Function(at))) = self.world.bound(self.scope.unit, name) {
-                let id = self.world.plain(unit, at)?;
-                return self.send(id, value, Vec::new(), span);
-            }
-        }
-        if let Ast::Attribute(_, name) = &exprs[func].kind
+        if let Ast::Attribute(of, name) = &exprs[func].kind
+            && !matches!(&exprs[*of].kind, Ast::Name(class) if self.names.contains_key(class))
             && let Some(method) = self.method_of(value, name)
         {
             return self.send(method, value, Vec::new(), span);
+        }
+        if let Some(aim) = self.aimed_at(func, None)? {
+            let args = aim.front.iter().map(|(one, _)| *one).chain([value]).collect();
+            return self.aimed(&aim.target, args, span);
+        }
+        let held = self.expr(func)?;
+        if let Some(class) = self.of(held).class()
+            && let Some(calls) = self.world.method(class, crate::functions::CALLS)
+        {
+            return self.send(calls, held, vec![value], span);
         }
         self.unsupported("this function as a value", exprs[func].span)
     }

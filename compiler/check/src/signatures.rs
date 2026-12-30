@@ -4,6 +4,7 @@ use types::syntax::{self as ast, ExprKind, Literal, Name};
 use types::{FuncId, Mode, ParamType, Type};
 
 use crate::funcs::Scope;
+use crate::nested::LAMBDA;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
 
@@ -166,7 +167,7 @@ pub(crate) fn missing(world: &mut World) {
     for at in 0..world.funcs.len() {
         let id = FuncId(small(at));
         let func = world.func(id);
-        let Some(decl) = func.decl.filter(|_| func.scope.unit == 0) else {
+        let Some(decl) = func.decl.filter(|decl| func.scope.unit == 0 && &*decl.name != LAMBDA) else {
             continue;
         };
         let (makes, skipped) = (func.makes(), usize::from(func.home.is_some()));

@@ -7,6 +7,7 @@ use types::{Class, ClassId, Field, FuncId, Type};
 
 use crate::data::{Data, Rule};
 use crate::funcs::{Derive, Func, Key, SHOWS, Scope, has};
+use crate::functions::CALLS;
 use crate::world::World;
 use crate::{Checked, Failed, kinds, signatures};
 
@@ -35,6 +36,7 @@ pub(crate) struct ClassInfo {
     pub(crate) shown: Name,
     pub(crate) data: Option<Data>,
     pub(crate) rules: Vec<Rule>,
+    pub(crate) calls: Option<FuncId>,
 }
 
 impl<'a> World<'a> {
@@ -142,14 +144,20 @@ impl<'a> World<'a> {
             return ClassId(small(at));
         }
         let class = &self.class_decls[decl];
-        let name = class.decl.name.clone();
+        let mut name = class.decl.name.clone();
         let written: Vec<String> = args.iter().map(ToString::to_string).collect();
-        let shown =
-            if args.is_empty() { name.clone() } else { format!("{name}[{}]", written.join(", ")).into() };
+        let shown = match args.as_slice() {
+            [] => name.clone(),
+            [Type::Func(func)] => func.to_string().into(),
+            _ => format!("{name}[{}]", written.join(", ")).into(),
+        };
+        if matches!(args.as_slice(), [Type::Func(_)]) {
+            name = shown.clone();
+        }
         let is_open = class.is_open;
         let id = ClassId(small(self.infos.len()));
         self.classes.0.push(Class { name, is_open, ..Class::default() });
-        self.infos.push(ClassInfo { decl, args, shown, data: None, rules: Vec::new() });
+        self.infos.push(ClassInfo { decl, args, shown, data: None, rules: Vec::new(), calls: None });
         self.shape(id);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
         self.classes.0[large(id.0)].copies = self.method(id, "__copy__");
@@ -346,6 +354,9 @@ impl<'a> World<'a> {
     pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {
         if name == SHOWS {
             return Some(self.derived(Derive::Show, &self.own_type(id)));
+        }
+        if let (CALLS, Some(calls)) = (name, self.infos[large(id.0)].calls) {
+            return Some(calls);
         }
         let (home, at) = self.find_method(id, name)?;
         self.method_at(id, (home, at), Vec::new()).ok()

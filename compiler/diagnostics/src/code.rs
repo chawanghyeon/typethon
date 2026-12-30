@@ -20,6 +20,7 @@ pub enum Code {
     InvalidSyntax,
     InvalidTopLevel,
     InvalidTypeForm,
+    LentFunction,
     MissingAnnotation,
     MovedValue,
     MoveOutOfBorrow,

@@ -1,0 +1,13 @@
+add True
+shout True
+now ['a', 'B', 'B'] 1
+show False
+clear True
+then [] 1
+show False
+y ['y'] 0
+True False
+103 2 2
+['ab!', 'abab']
+[5, 1, 2]
+[5, 1, 2, 3, 3]

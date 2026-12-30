@@ -1,9 +1,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{Hold, LocalId, Mode, Program};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
+use mir::types::{FuncId, Hold, LocalId, Mode, Program};
 use mir::{
     Block, BlockId, Body, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end, of_step,
+    operands,
 };
 
 use crate::live::{Live, Lives};
@@ -48,7 +49,8 @@ struct Loans<'a> {
 }
 
 pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Diagnostic> {
-    let is_holder = |local: &mir::types::Local| local.hold == Hold::Ref;
+    let points = |local: &mir::types::Local| program.classes.points(&local.kind);
+    let has_loans = body.locals.iter().any(|local| local.hold == Hold::Ref || points(local));
     let mut loans = Loans { body, program, known, found: Vec::new() };
     let lives = Lives::new(body);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
@@ -57,7 +59,7 @@ pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Di
     while let Some(at) = waiting.pop().map(|at| large(at.0)) {
         let mut now = starts[at].clone().unwrap_or_default();
         let block = &body.blocks[at];
-        if body.locals.iter().any(is_holder) {
+        if has_loans {
             block.steps.iter().for_each(|step| loans.step(&step.kind, &mut now));
             loans.end(block, &mut now);
         }
@@ -122,10 +124,28 @@ impl Loans<'_> {
     }
 
     fn step(&self, kind: &StepKind, now: &mut State) {
-        if let StepKind::Set(into, Value::Use(Operand::Refer(place, _))) = kind
-            && let Some(local) = into.whole_local()
-        {
+        let StepKind::Set(into, value) = kind else {
+            return;
+        };
+        let Some(local) = into.whole_local() else {
+            return;
+        };
+        if let Value::Use(Operand::Refer(place, _)) = value {
             now.insert(local, self.base(place, now));
+            return;
+        }
+        let mut held = Held::default();
+        for operand in operands(value) {
+            let more = match operand {
+                Operand::Refer(place, _) => Some(self.base(place, now)),
+                Operand::Move(place) => place.whole_local().and_then(|local| now.get(&local).cloned()),
+                _ => None,
+            };
+            held.places.extend(more.iter().flat_map(|more| more.places.iter().cloned()));
+            held.through.extend(more.iter().flat_map(|more| more.through.iter().copied()));
+        }
+        if !held.places.is_empty() {
+            now.insert(local, held);
         }
     }
 
@@ -157,6 +177,13 @@ impl Loans<'_> {
             for effect in effects {
                 self.effect(&effect, now, (&live[at + 1], step.span));
             }
+            if let StepKind::Set(_, value @ Value::Make(_)) = &step.kind {
+                for operand in operands(value) {
+                    if let Operand::Refer(place, Mode::Change) = operand {
+                        self.write(place, "change", now, (&live[at + 1], step.span));
+                    }
+                }
+            }
             self.step(&step.kind, now);
         }
         let after = lives.after_end(block);
@@ -169,7 +196,9 @@ impl Loans<'_> {
         }
         if let End::Call { callee, args, .. } = &block.end {
             self.told_args(args, now, (&after, block.span));
-            let changes = self.known.changes(&self.known.called(*callee));
+            let called = self.known.called(*callee);
+            self.told_again(&called, args, now, (&after, block.span));
+            let changes = self.known.changes(&called);
             self.told_globals(&changes, args, now, (&after, block.span));
         }
         self.end(block, now);
@@ -214,6 +243,9 @@ impl Loans<'_> {
         let (text, help) = if Some(holder) == self.body.answer {
             let help = "return a new value, or take the value it is a part of as a parameter";
             (format!("`{own}` lends a part of its own `{name}`, which ends with the call"), help)
+        } else if self.body.hold(holder) != Hold::Ref {
+            let help = "work out one of the two in a variable first";
+            (format!("`{name}` is borrowed by another argument of this call"), help)
         } else if by.is_empty() {
             let help = "gather the changes in a list and make them after the loop, or loop over a copy";
             (format!("cannot {how} `{name}` while looping over it"), help)
@@ -234,7 +266,9 @@ impl Loans<'_> {
             for (_, other) in others {
                 let (Operand::Refer(other, _) | Operand::Peek(other)) = other else { continue };
                 let of = self.body.kind(other, &self.program.classes, &self.program.values);
-                let also = self.base(other, now);
+                let mut also = self.base(other, now);
+                let held = other.whole_local().and_then(|local| now.get(&local));
+                also.places.extend(held.iter().flat_map(|held| held.places.iter().cloned()));
                 let is_same =
                     also.places.iter().any(|one| base.places.iter().any(|place| overlap(place, one)));
                 if is_same && self.program.classes.needs_drop(&of) {
@@ -244,6 +278,37 @@ impl Loans<'_> {
                     self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
                     return;
                 }
+            }
+        }
+    }
+
+    fn told_again(&mut self, called: &[FuncId], args: &[Operand], now: &State, at: (&Live, Span)) {
+        let own = self.body.id;
+        let signature = &self.program.signatures[large(own.0)];
+        let is_again = |id: &FuncId| *id != own && self.known.reaches(*id, own);
+        if signature.captured == 0 || !called.iter().any(is_again) {
+            return;
+        }
+        for (number, mode) in self.body.params.iter().enumerate().take(signature.captured) {
+            let local = LocalId(small(number));
+            if *mode != Mode::Change || !self.program.classes.needs_drop(&self.body.locals[number].kind) {
+                continue;
+            }
+            let place = Place { root: Root::Local(local), path: vec![Inside::Deref] };
+            let is_it = |held: &Held| held.places.iter().any(|one| overlap(one, &place));
+            let captures = |id: &FuncId| self.program.signatures[large(id.0)].captured;
+            let shared = called.iter().map(captures).min().unwrap_or_default();
+            let is_lent = args.iter().skip(shared).any(|arg| match arg {
+                Operand::Refer(one, _) => is_it(&self.base(one, now)),
+                _ => false,
+            });
+            if is_lent || at.0.iter().filter_map(|one| now.get(one)).any(is_it) {
+                let (name, by) = (&self.body.locals[number].name, &signature.name);
+                let text = format!(
+                    "this can run `{by}` again, which changes `{name}` while it is still borrowed here"
+                );
+                let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
+                self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
             }
         }
     }

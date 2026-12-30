@@ -12,6 +12,12 @@ pub(crate) struct Lives<'a> {
 }
 
 fn used(body: &Body, effect: &Effect, now: &mut Live) {
+    if let Effect::Read(place) | Effect::Move(place) = effect
+        && let Some(local) = place.whole_local()
+        && body.hold(local) == Hold::Own
+    {
+        now.insert(local);
+    }
     let (Effect::Read(place) | Effect::Move(place) | Effect::Fill(place) | Effect::End(place)) = effect;
     if let Root::Local(local) = place.root
         && body.hold(local) == Hold::Ref

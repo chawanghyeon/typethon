@@ -25,6 +25,7 @@ impl FnCx<'_, '_> {
             Derive::LessEq => self.less_body(&of, true, span),
             Derive::Show => self.show_body(&of, span),
             Derive::Text => self.text_body(&of, span),
+            Derive::Call => self.never_body(span),
         };
         made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
     }

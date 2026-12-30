@@ -73,6 +73,9 @@ impl FnCx<'_, '_> {
         if self.world.classes.is_shared(&self.locals[large(local.0)].kind) {
             return Ok(());
         }
+        if self.changes_captured(large(local.0)) {
+            return Err(Failed);
+        }
         let text = format!("cannot change read-only parameter `{name}`");
         match self.declared_as(&name, "inout") {
             Some(fix) => self.fail_with(Code::ReadonlyParameter, span, text, fix),

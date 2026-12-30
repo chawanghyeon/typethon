@@ -1,0 +1,153 @@
+use resolve::Bound;
+use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::{self as ast, ExprKind as Ast, Name};
+use types::{FuncType, Mode, ParamType, Type};
+
+use crate::builtins::builtin;
+use crate::context::FnCx;
+use crate::functions::{Aim, Target};
+use crate::nested::Nested;
+use crate::{Checked, Failed};
+
+impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn aimed_at(&mut self, id: ast::ExprId, given: Option<&FuncType>) -> Checked<Option<Aim>> {
+        let exprs = self.exprs;
+        let span = exprs[id].span;
+        match &exprs[id].kind {
+            Ast::Lambda(decl) => {
+                let nested = Nested { decl, span, owner: self.id };
+                self.aim_inside(&nested, given, span).map(Some)
+            }
+            Ast::Name(name) => {
+                if let Some(nested) = self.nested_named(name) {
+                    return self.aim_inside(&nested, None, span).map(Some);
+                }
+                if self.is_variable(name) { Ok(None) } else { self.aim_name(name, span) }
+            }
+            Ast::Attribute(of, name) => self.aim_method(*of, name, span),
+            _ => Ok(None),
+        }
+    }
+
+    fn aim_inside(&mut self, nested: &Nested<'a>, given: Option<&FuncType>, span: Span) -> Checked<Aim> {
+        let func = self.nested_function(nested, given)?;
+        let front = self.captured_by(func, span)?;
+        Ok(Aim { target: Target::Function(func), front })
+    }
+
+    fn aim_name(&mut self, name: &Name, span: Span) -> Checked<Option<Aim>> {
+        let target = match self.world.bound(self.scope.unit, name) {
+            Some((unit, Bound::Function(at))) => {
+                if self.world.is_generic(unit, self.world.units[unit].found.functions[at].0) {
+                    let text = format!(
+                        "`{name}` is generic, so typethon compiles a copy only for the types a call passes"
+                    );
+                    let fix = Fix::help(format!("pass a lambda that calls it, as `lambda x: {name}(x)`"));
+                    return self.fail_with(Code::LentFunction, span, text, fix);
+                }
+                Target::Function(self.world.plain(unit, at)?)
+            }
+            Some((unit, Bound::Class(at))) => Target::Class(self.world.units[unit].classes + at),
+            Some(_) => return Ok(None),
+            None => match builtin(name) {
+                Some(known) => Target::Builtin(known, name.clone()),
+                None => return Ok(None),
+            },
+        };
+        Ok(Some(Aim { target, front: Vec::new() }))
+    }
+
+    fn aim_method(&mut self, of: ast::ExprId, name: &Name, _: Span) -> Checked<Option<Aim>> {
+        if let Ast::Name(class) = &self.exprs[of].kind {
+            if self.is_builtin(of, class) && Type::named(class).is_some() {
+                return Ok(Some(Aim { target: Target::Method(name.clone()), front: Vec::new() }));
+            }
+            if let Some(decl) = self.class_value(class) {
+                return Ok(self.aim_unbound(decl, name));
+            }
+        }
+        self.aim_bound(of, name)
+    }
+
+    fn aim_unbound(&mut self, decl: usize, name: &Name) -> Option<Aim> {
+        if !self.world.class_vars(decl).is_empty() {
+            return None;
+        }
+        let id = self.world.class(decl, Vec::new());
+        let func = self.world.method(id, name)?;
+        let known = self.world.func(func);
+        let exprs = &self.world.units[known.scope.unit].module.exprs;
+        let is_free = known.has(exprs, "staticmethod") || known.has(exprs, "classmethod");
+        let target = if is_free { Target::Function(func) } else { Target::Method(name.clone()) };
+        Some(Aim { target, front: Vec::new() })
+    }
+
+    fn aim_bound(&mut self, of: ast::ExprId, name: &Name) -> Checked<Option<Aim>> {
+        let target = Target::Method(name.clone());
+        let made = self.expr(of)?;
+        let kind = self.of(made);
+        if matches!(kind, Type::Str | Type::Int | Type::Float) {
+            return Ok(Some(Aim { target, front: vec![(made, Mode::Read)] }));
+        }
+        let Some(func) = kind.class().and_then(|class| self.world.method(class, name)) else {
+            return Ok(None);
+        };
+        let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
+        if self.world.func(func).has(exprs, "property") {
+            return Ok(None);
+        }
+        let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        let mode = params.first().map_or(Mode::Read, |own| own.mode);
+        if mode == Mode::Change {
+            self.changeable(made)?;
+        }
+        Ok(Some(Aim { target, front: vec![(made, mode)] }))
+    }
+
+    pub(crate) fn shown_type(&mut self, aim: &Aim, span: Span) -> Checked<Option<FuncType>> {
+        let Target::Function(func) = aim.target else {
+            return Ok(None);
+        };
+        let result = self.result_of(func, span)?;
+        let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        let own = params.into_iter().skip(aim.front.len()).filter(|param| param.default.is_none());
+        Ok(Some(FuncType { params: own.map(|param| (param.mode, param.kind)).collect(), result }))
+    }
+
+    fn fits_func(&self, own: &[ParamType], got: &FuncType, wanted: &FuncType) -> bool {
+        let takes = |(given, param): (&(Mode, Type), &ParamType)| {
+            let is_kept = param.mode == Mode::Keep && self.world.classes.is_shared(&param.kind);
+            let is_same = param.mode == Mode::Read || param.mode == given.0 || is_kept;
+            is_same && self.world.fits(&given.1, &param.kind)
+        };
+        let is_long = wanted.params.len() >= got.params.len() && wanted.params.len() <= own.len();
+        let gives = wanted.result == Type::None || self.world.fits(&got.result, &wanted.result);
+        is_long && gives && wanted.params.iter().zip(own).all(takes)
+    }
+
+    pub(crate) fn fits_place(&mut self, aim: &Aim, wanted: &FuncType, id: ast::ExprId) -> Checked<()> {
+        let span = self.exprs[id].span;
+        let Some(got) = self.shown_type(aim, span)? else {
+            return Ok(());
+        };
+        let Target::Function(func) = aim.target else {
+            return Ok(());
+        };
+        let own = self.world.func(func).params.clone().unwrap_or_default();
+        let own = &own[aim.front.len()..];
+        let shown = self.world.text(self.scope.unit, id).to_owned();
+        if let Some(only) = own.iter().find(|p| p.passing == ast::Passing::Keyword && p.default.is_none()) {
+            let text = format!(
+                "`{shown}` cannot be passed as a function value: its parameter `{}` is keyword-only",
+                only.name
+            );
+            let fix = Fix::help("a `Callable[...]` passes each argument by position");
+            return self.fail_with(Code::LentFunction, span, text, fix);
+        }
+        if self.fits_func(own, &got, wanted) {
+            return Ok(());
+        }
+        let text = format!("`{shown}` is {got}, but this parameter takes {wanted}");
+        self.fail(Code::InvalidArgumentType, span, text)
+    }
+}

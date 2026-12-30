@@ -2,7 +2,10 @@ use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprId as AstId, ExprKind as Ast, Name};
 use types::{ExprId, FuncType, Type};
 
+use crate::classes::ClassInfo;
 use crate::context::FnCx;
+use crate::funcs::Scope;
+use crate::kinds::function_form;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -63,6 +66,12 @@ impl Binding<'_> {
         }
     }
 
+    fn bind_parts(&mut self, world: &World, inside: AstId, func: &FuncType) {
+        if let Ast::Tuple(parts) = &world.units[self.unit].module.exprs[inside].kind {
+            self.of_function(world, parts, func);
+        }
+    }
+
     fn inside(&mut self, world: &World, name: &Name, inside: AstId, got: &Type) {
         let exprs = &world.units[self.unit].module.exprs;
         let parts = match &exprs[inside].kind {
@@ -72,11 +81,12 @@ impl Binding<'_> {
         let given = match got {
             Type::Tuple(all) if &**name == "tuple" => all.to_vec(),
             Type::Raw(of) if &**name == "Raw" => vec![(**of).clone()],
-            Type::Func(func) => return self.of_function(world, &parts, func),
-            _ => match got.class().map(|id| &world.infos[large(id.0)]) {
-                Some(info) if world.class_named(self.unit, name) == Some(info.decl) => info.args.clone(),
-                _ => return,
-            },
+            _ if let Some(func) = world.func_type(got) => return self.of_function(world, &parts, &func),
+            _ => {
+                let info = got.class().map(|id| &world.infos[large(id.0)]);
+                let is_named = |info: &&ClassInfo| world.class_named(self.unit, name) == Some(info.decl);
+                info.filter(is_named).map_or(Vec::new(), |info| info.args.clone())
+            }
         };
         for (part, kind) in parts.into_iter().zip(given) {
             self.bind(world, part, &kind);
@@ -91,7 +101,7 @@ impl FnCx<'_, '_> {
         vars: &[Name],
         call: &ast::Call,
         span: Span,
-    ) -> Checked<(Vec<Type>, Vec<ExprId>)> {
+    ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let wanted = self.wanted.take();
         let declared = Self::declared(decl, skipped);
         let written = self.placed(&decl.name, &declared, call, span)?;
@@ -100,13 +110,22 @@ impl FnCx<'_, '_> {
             binding.bind(self.world, result, wanted);
         }
         let mut made = Vec::new();
+        let mut waiting = Vec::new();
         for (at, id) in written {
+            if let Some(inside) = self.callable_written(unit, decl.params[at + skipped].annotation, id) {
+                waiting.push((inside, id));
+                made.push(None);
+                continue;
+            }
             let value = self.expr(id)?;
             if let Some(annotation) = decl.params[at + skipped].annotation {
                 let got = self.of(value);
                 binding.bind(self.world, annotation, &got);
             }
-            made.push(value);
+            made.push(Some(value));
+        }
+        for (inside, id) in waiting {
+            self.bind_function(&mut binding, inside, id)?;
         }
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
@@ -118,5 +137,58 @@ impl FnCx<'_, '_> {
             args.push(found);
         }
         if args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
+    }
+
+    fn callable_written(&self, unit: usize, annotation: Option<AstId>, given: AstId) -> Option<AstId> {
+        let is_function = match &self.exprs[given].kind {
+            Ast::Lambda(_) => true,
+            Ast::Name(name) => !self.is_variable(name),
+            Ast::Attribute(..) => true,
+            _ => false,
+        };
+        let exprs = &self.world.units[unit].module.exprs;
+        let mut at = annotation.filter(|_| is_function)?;
+        loop {
+            at = match &exprs[at].kind {
+                Ast::Subscript(of, inside) => match &exprs[*of].kind {
+                    Ast::Name(name) if self.world.special(unit, name).as_deref() == Some("Callable") => {
+                        return Some(*inside);
+                    }
+                    _ => *inside,
+                },
+                Ast::Binary(Binary::BitOr, left, _) => *left,
+                _ => return None,
+            };
+        }
+    }
+
+    fn bind_function(&mut self, binding: &mut Binding, inside: AstId, id: AstId) -> Checked<()> {
+        let known = binding.vars.iter().cloned().zip(binding.found.iter().cloned());
+        let vars = known.map(|(name, found)| (name, found.unwrap_or(Type::Unknown))).collect();
+        let scope = Scope { unit: binding.unit, vars, own: None };
+        let given = function_form(self.world, &scope, inside)?;
+        let Some(aim) = self.aimed_at(id, Some(&given))? else {
+            let made = self.expr(id)?;
+            if let Some(func) = self.world.func_type(&self.of(made)) {
+                binding.bind_parts(self.world, inside, &func);
+            }
+            return Ok(());
+        };
+        let span = self.exprs[id].span;
+        let func = match self.shown_type(&aim, span)? {
+            Some(func) => func,
+            None => {
+                let front = aim.front.iter().map(|(value, _)| *value).collect::<Vec<_>>();
+                let mut args = front;
+                for (_, kind) in &given.params {
+                    let local = self.hidden(kind.clone(), span);
+                    args.push(self.add(types::ExprKind::Local(local), kind.clone(), span));
+                }
+                let made = self.aimed(&aim.target, args, span)?;
+                FuncType { params: given.params.clone(), result: self.of(made) }
+            }
+        };
+        binding.bind_parts(self.world, inside, &func);
+        Ok(())
     }
 }

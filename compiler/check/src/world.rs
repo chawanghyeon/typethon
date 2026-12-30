@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use resolve::{Bound, File, Resolved, resolve};
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
@@ -42,6 +42,8 @@ pub(crate) struct World<'a> {
     pub(crate) done: Vec<Function>,
     pub(crate) virtuals: Vec<(ClassId, Name)>,
     pub(crate) lost: Option<Span>,
+    pub(crate) changing: HashSet<(Span, Name)>,
+    pub(crate) again: HashSet<FuncId>,
     library: HashMap<Name, (usize, Bound)>,
 }
 
@@ -59,6 +61,8 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         done: Vec::new(),
         virtuals: Vec::new(),
         lost: None,
+        changing: HashSet::new(),
+        again: HashSet::new(),
         library: HashMap::new(),
     };
     world.unit(world.input.program, world.input.is_program);
@@ -127,8 +131,12 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn library(&mut self, name: &str) -> Checked<FuncId> {
+        self.library_for(name, Vec::new())
+    }
+
+    pub(crate) fn library_for(&mut self, name: &str, args: Vec<Type>) -> Checked<FuncId> {
         match self.library.get(name).cloned() {
-            Some((unit, Bound::Function(at))) => self.plain(unit, at),
+            Some((unit, Bound::Function(at))) => self.instance(unit, at, args),
             _ => {
                 let span = self.input.program.span.at_start();
                 self.error(Code::UnresolvedReference, span, format!("the library has no `{name}`"));
@@ -187,6 +195,7 @@ impl<'a> World<'a> {
         }
         let (Ok(fails), Some(error), true) = (fails, error, self.errors.is_empty()) else {
             self.errors.sort_by_key(|e| (e.span.file, e.span.start));
+            self.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
             return Err(self.errors);
         };
         let mut signatures = Vec::new();
@@ -198,6 +207,8 @@ impl<'a> World<'a> {
                 params: func.params.clone().unwrap_or_default(),
                 result: func.result.clone().unwrap_or(Type::None),
                 lends: func.lends,
+                is_adapter: func.adapts.is_some(),
+                captured: func.captured,
             });
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();

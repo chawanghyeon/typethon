@@ -4,6 +4,8 @@ use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{ClassId, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
+use crate::functions::Adapt;
+use crate::nested::Nested;
 use crate::world::World;
 use crate::{Checked, Failed, signatures};
 
@@ -22,6 +24,7 @@ pub(crate) enum Derive {
     LessEq,
     Show,
     Text,
+    Call,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -29,6 +32,8 @@ pub(crate) enum Key {
     Function { unit: usize, at: usize, args: Vec<Type> },
     Method { owner: ClassId, home: usize, at: usize, args: Vec<Type> },
     Derived(Derive, Type),
+    Nested { owner: FuncId, at: u32, kinds: Vec<Type> },
+    Adapter { owner: FuncId, class: ClassId },
 }
 
 #[derive(Clone, Default)]
@@ -52,6 +57,10 @@ pub(crate) struct Func<'a> {
     pub(crate) lends: bool,
     pub(crate) state: State,
     pub(crate) passed: Vec<Vec<Type>>,
+    pub(crate) around: Vec<Nested<'a>>,
+    pub(crate) captured: usize,
+    pub(crate) is_met: bool,
+    pub(crate) adapts: Option<Adapt>,
 }
 
 impl<'a> Func<'a> {
@@ -70,6 +79,10 @@ impl<'a> Func<'a> {
             lends: false,
             state: State::Waiting,
             passed: Vec::new(),
+            around: Vec::new(),
+            captured: 0,
+            is_met: false,
+            adapts: None,
         }
     }
 
@@ -190,6 +203,7 @@ impl<'a> World<'a> {
         match how {
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash => {}
+            Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
                 params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
             }
@@ -198,6 +212,7 @@ impl<'a> World<'a> {
         func.result = Some(match how {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Hash => Type::Int,
+            Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,
         });
         let id = self.push(key, func);

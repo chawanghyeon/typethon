@@ -12,6 +12,7 @@ run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
 run/classes/init_uses_self_whole.py
 run/classes/items_of_a_record_field.py
+run/classes/made_object_called.py
 run/classes/match_classes.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
@@ -21,6 +22,7 @@ run/classes/print_objects.py
 run/classes/property_named_like_field.py
 run/classes/repr_unprintable.py
 run/classes/slots.py
+run/classes/special_contains_getitem_call.py
 run/classes/special_del.py
 run/classes/special_len_bool.py
 run/classes/special_lt.py
@@ -67,6 +69,7 @@ run/control/chained_assignment.py
 run/control/choice_as_statement.py
 run/control/control.py
 run/control/declared_later.py
+run/control/deep_nesting.py
 run/control/edge_paths.py
 run/control/endless_loop_return.py
 run/control/expression_statements.py
@@ -94,11 +97,18 @@ run/exceptions/try_except.py
 run/exceptions/try_except_as.py
 run/functions/argument_order.py
 run/functions/builtin_names_as_variables.py
+run/functions/callables_with_contracts.py
 run/functions/default_arguments.py
+run/functions/function_table.py
+run/functions/function_value_runs_itself.py
+run/functions/generic_callables.py
 run/functions/generic_optional_left_out.py
 run/functions/generic_properties.py
+run/functions/local_named_like_a_function.py
 run/functions/max_of_values_by_key.py
+run/functions/method_of_a_class_as_value.py
 run/functions/none_call_returned.py
+run/functions/nonlocal_variables.py
 run/functions/params_from_calls.py
 run/functions/params_from_calls_body_uses.py
 run/functions/params_from_calls_chain.py
@@ -106,6 +116,7 @@ run/functions/positional_only.py
 run/functions/print_keywords.py
 run/functions/return_inferred_plain.py
 run/functions/scoped_names.py
+run/functions/tuple_into_outer_variables.py
 run/modules/all_in_program.py
 run/modules/module_constants.py
 run/modules/value_before_same_named_method.py
@@ -135,6 +146,7 @@ run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
 run/optionals/union_after_a_default_for_none.py
 run/optionals/unpack_into_optional.py
+run/ownership/augmented_nonlocal.py
 run/ownership/borrow_from_loop_variable.py
 run/ownership/borrow_then_either.py
 run/ownership/borrow_then_own.py
@@ -149,6 +161,7 @@ run/ownership/lent_changed_after_search.py
 run/ownership/local_borrows.py
 run/ownership/loop_changes_any_element.py
 run/ownership/match_captures.py
+run/ownership/module_values_end_as_object.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py
 run/ownership/swap_of_fields_by_index.py

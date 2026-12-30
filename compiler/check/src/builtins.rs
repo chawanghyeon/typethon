@@ -86,7 +86,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn miscounted(&mut self, name: &str, count: usize, span: Span) -> Checked<ExprId> {
+    pub(crate) fn miscounted<T>(&mut self, name: &str, count: usize, span: Span) -> Checked<T> {
         let text = format!("`{name}` does not take {count} argument(s) here");
         self.fail(Code::InvalidArguments, span, text)
     }
@@ -232,7 +232,16 @@ impl FnCx<'_, '_> {
     fn print(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let made = self.all(&call.args, Self::expr);
         let options = self.options(call, span);
-        let (values, options) = (made?, options?);
+        self.printed(made?, options?, span)
+    }
+
+    pub(crate) fn printed(
+        &mut self,
+        values: Vec<ExprId>,
+        options: Vec<(Name, ExprId)>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let count = values.len();
         let mut kept = Vec::new();
         let mut reads = Vec::new();
         for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
@@ -240,7 +249,7 @@ impl FnCx<'_, '_> {
             kept.push((local, value));
             reads.push(read);
         }
-        let named = reads.split_off(call.args.len());
+        let named = reads.split_off(count);
         let read =
             |name: &str| options.iter().zip(&named).find(|((n, _), _)| **n == *name).map(|(_, read)| *read);
         let (between, end, flush) = (read("sep"), read("end"), read("flush"));

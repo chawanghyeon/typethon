@@ -15,6 +15,12 @@ pub(crate) struct FuncOut<'o, 'a> {
     made: usize,
 }
 
+const LONG: usize = 1000;
+
+fn effort(body: &Body) -> &'static str {
+    if body.blocks.len() > LONG { " minsize optsize" } else { "" }
+}
+
 impl<'o, 'a> FuncOut<'o, 'a> {
     pub(crate) fn new(out: &'o mut Out<'a>, body: &'o Body) -> Self {
         Self { out, body, code: String::new(), made: 0 }
@@ -33,7 +39,12 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         }
         let result = self.out.kinds.answer(&body.result, body.lends);
         let symbol = self.out.symbol(body.id);
-        let _ = writeln!(self.code, "define internal {result} {symbol}({}) {{", params.join(", "));
+        let _ = writeln!(
+            self.code,
+            "define internal {result} {symbol}({}){} {{",
+            params.join(", "),
+            effort(body)
+        );
         self.locals();
         if is_recursive {
             self.stack_check();

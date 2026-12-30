@@ -1,3 +1,4 @@
+mod again;
 mod assigned;
 mod live;
 mod loans;
@@ -19,6 +20,7 @@ pub fn check(bodies: &[Body], program: &Program) -> Vec<Diagnostic> {
             found.extend(loans::check(body, program, &known));
         }
         found.extend(wrong);
+        found.extend(again::check(body, program, &known));
     }
     found
 }

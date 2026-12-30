@@ -1,0 +1,15 @@
+error[shared-reference]: `i` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `lambda: i` keeps the value `i` has when it is made
+  --> function_shares_variable.py:19:20
+   |
+19 |         out.append(lambda: i)
+   |                    ^^^^^^^^^
+   = help: make the function in a helper that takes the value as a parameter
+
+error[shared-reference]: `inc` changes `n`, and CPython's function would share that variable with the code around it, while `inc` keeps a value of its own
+  --> function_shares_variable.py:26:28
+   |
+26 |     g: Callable[[], int] = inc
+   |                            ^^^
+   = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
+
+2 errors

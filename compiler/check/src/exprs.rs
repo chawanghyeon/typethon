@@ -11,8 +11,15 @@ impl FnCx<'_, '_> {
         let expr = &exprs[id];
         let span = expr.span;
         let wanted = self.wanted.take();
+        let lends = std::mem::take(&mut self.lends_value);
+        if let Some(wanted) = &wanted
+            && let Some(made) = self.as_value(id, wanted, lends)?
+        {
+            return Ok(made);
+        }
         match &expr.kind {
             Ast::Literal(value) => self.literal(value, span),
+            Ast::Lambda(_) => self.untyped_lambda(span),
             Ast::Name(name) => self.name(name, span),
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),

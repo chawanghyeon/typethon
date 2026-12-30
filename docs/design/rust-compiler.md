@@ -165,6 +165,11 @@ time of its own build past the limit.
   other operation of a number that has a rule of its own, as `//` of two floats or `round`, is typethon in `library/builtins`.
 - **The recursion check reads the address of the frame** and stands only in functions that can reach themselves, as Go checks the stack at the
   start of a function that may need more.
+- **A function value is an object of a class of its own**, below the library class `Callable[F]`, whose fields are the variables it keeps, as Rust
+  makes a type for each closure and calls it through a table when it is a `dyn Fn`. A nested function that is only called gets the variables it
+  reads as parameters, so it costs no object. A kept function that a call can enter again is refused where a borrow of its variables is alive.
+- **A function of more than 1000 blocks is optimized for size**, because the time `clang -O2` takes grows with the square of its length: a program
+  with one function of 1200 lines took 8.9 s to build and takes 3.3 s.
 - **The object of a program is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does.
 - **A module of Python is a table that `sys` reads**: each function with its parameters, defaults and types. One function of `sys` converts the
   arguments of all, where the old compiler wrote C for each. It asks CPython's stable functions only, declared by hand, so no package is needed.

@@ -53,7 +53,7 @@ impl FnCx<'_, '_> {
         match &self.tree[id].kind {
             ExprKind::Local(local) => Some(Spot { start: Start::Local(*local), fields: Vec::new() }),
             ExprKind::Global(at) => Some(Spot { start: Start::Global(*at), fields: Vec::new() }),
-            ExprKind::Member(of) => self.spot(*of),
+            ExprKind::Member(of) | ExprKind::Copy(of) => self.spot(*of),
             ExprKind::Field(of, at) => {
                 let mut spot = self.spot(*of)?;
                 spot.fields.push(self.field_name(&self.tree[*of].of, *at));

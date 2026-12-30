@@ -4,7 +4,8 @@ use ruff_text_size::Ranged;
 use crate::Reader;
 
 use crate::tree::{
-    Binary, Call, Compare, ExprId, ExprKind, Keyword, Literal, Many, Name, Over, Piece, Shown, Unary,
+    Binary, Call, Compare, ExprId, ExprKind, Function, Keyword, Literal, Many, Name, Over, Piece, Shown,
+    Stmt, StmtKind, Unary,
 };
 
 impl Reader<'_> {
@@ -63,7 +64,18 @@ impl Reader<'_> {
 
     fn lambda(&mut self, e: &py::ExprLambda) -> ExprKind {
         let params = e.parameters.as_ref().map_or_else(Vec::new, |p| self.params(p));
-        ExprKind::Lambda(params, self.expr(&e.body))
+        let span = self.span(&*e.body);
+        let value = self.expr(&e.body);
+        ExprKind::Lambda(Box::new(Function {
+            name: Name::from("<lambda>"),
+            signature_end: span.at_start(),
+            params,
+            result: None,
+            body: vec![Stmt { kind: StmtKind::Return(Some(value)), span }],
+            decorators: Vec::new(),
+            vars: Vec::new(),
+            is_async: false,
+        }))
     }
 
     fn suspended(&mut self, expr: &py::Expr) -> ExprKind {

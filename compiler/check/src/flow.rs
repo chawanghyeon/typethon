@@ -86,7 +86,7 @@ fn displayed(exprs: &Exprs, id: ExprId) -> Vec<ExprId> {
                 over.iter().flat_map(|one| [one.items, one.target].into_iter().chain(one.tests.clone()));
             loops.chain([*made]).chain(*value).collect()
         }
-        ExprKind::Lambda(_, of) | ExprKind::Await(of) | ExprKind::YieldFrom(of) => vec![*of],
+        ExprKind::Await(of) | ExprKind::YieldFrom(of) => vec![*of],
         ExprKind::Yield(of) => of.iter().copied().collect(),
         _ => Vec::new(),
     }
