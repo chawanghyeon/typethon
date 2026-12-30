@@ -1,0 +1,136 @@
+[
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": " Bolt ",
+   "stock": 3,
+   "sizes": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Nut"
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Bolt"
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "x"
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Gear",
+   "team": "blue",
+   "stock": 9
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Cog",
+   "team": "green",
+   "stock": 1,
+   "sizes": [
+    0
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Cog",
+   "team": "green",
+   "stock": 1,
+   "sizes": [
+    4
+   ]
+  }
+ },
+ {
+  "method": "POST",
+  "path": "/items",
+  "json": {
+   "name": "Pin",
+   "stock": -1
+  }
+ },
+ {
+  "method": "GET",
+  "path": "/items"
+ },
+ {
+  "method": "GET",
+  "path": "/items?team=red"
+ },
+ {
+  "method": "GET",
+  "path": "/items?team=red&team=blue&order=stock"
+ },
+ {
+  "method": "GET",
+  "path": "/items?at_least=1&limit=5"
+ },
+ {
+  "method": "GET",
+  "path": "/items?limit=9"
+ },
+ {
+  "method": "GET",
+  "path": "/items?at_least=-1"
+ },
+ {
+  "method": "GET",
+  "path": "/items?offset=2&limit=5&order=stock"
+ },
+ {
+  "method": "GET",
+  "path": "/items?team=none"
+ },
+ {
+  "method": "GET",
+  "path": "/items?team=red&at_least=2"
+ },
+ {
+  "method": "GET",
+  "path": "/items/1"
+ },
+ {
+  "method": "GET",
+  "path": "/items/2"
+ },
+ {
+  "method": "GET",
+  "path": "/items/3?plain=1"
+ },
+ {
+  "method": "GET",
+  "path": "/items/9"
+ },
+ {
+  "method": "GET",
+  "path": "/items/x"
+ },
+ {
+  "method": "GET",
+  "path": "/items/1?plain=maybe"
+ }
+]
