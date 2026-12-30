@@ -94,7 +94,7 @@ def validate(tree: ast.Module, given: Expansion, serves: bool) -> Module:
     for node in tree.body:
         with errors.within():
             validate_text(node)
-    keep_default_values(tree, errors)
+    keep_default_values(tree, errors, libraries.origins)
     module = Module(
         [],
         [],

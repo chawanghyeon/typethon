@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.function_names import LAMBDA, SUPER, nested
@@ -8,7 +9,8 @@ from typethon.syntax.astutil import in_library, placed, source_text
 from typethon.syntax.calls import called_name, empty_table, gives_stream
 from typethon.syntax.contracts import written_contract
 from typethon.syntax.declarations import definition_names
-from typethon.syntax.expressions import access_path, display_items, named
+from typethon.syntax.expressions import access_path, display_items, dotted_name, named
+from typethon.syntax.imports import imports_in
 from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import declaring, loaded
 from typethon.syntax.statements import assigned_value
@@ -64,7 +66,9 @@ def named_by(maker: str, tree: ast.Module) -> set[str]:
 
 
 class Defaults:
-    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+    def __init__(self, tree: ast.Module, errors: Diagnostics, opaque: Container[str]) -> None:
+        self.opaque = opaque
+        self.modules = {i.local for i in imports_in(tree) if i.whole}
         self.taken = read_names(tree) | definition_names(walk(tree))
         self.errors = errors
         self.made: list[ast.stmt] = []
@@ -83,10 +87,16 @@ class Defaults:
         if value is not None and self.works_out(value):
             self.values.update(built_names(node))
 
+    def of_opaque(self, e: ast.AST) -> bool:
+        owner = dotted_name(e.value) if isinstance(e, ast.Attribute) else None
+        if owner is None or owner.rpartition(".")[2] not in self.opaque:
+            return False
+        return owner not in self.modules or (isinstance(e, ast.Attribute) and e.attr.isupper())
+
     def works_out(self, e: ast.AST) -> bool:
         if isinstance(e, ast.Call) and (is_frozen_call(e) or named(e.func, self.new_types)):
             return any(self.works_out(item) for arg in e.args for item in display_items(arg) or [arg])
-        if of_member(e, self.classes):
+        if of_member(e, self.classes) or self.of_opaque(e):
             return True
         return isinstance(e, WORKED_OUT) or named(e, self.values) or any(map(self.works_out, children(e)))
 
@@ -158,8 +168,8 @@ class Defaults:
         self.scoped = set()
 
 
-def keep_default_values(tree: ast.Module, errors: Diagnostics) -> None:
-    defaults, body = Defaults(tree, errors), list[ast.stmt]()
+def keep_default_values(tree: ast.Module, errors: Diagnostics, opaque: Container[str]) -> None:
+    defaults, body = Defaults(tree, errors, opaque), list[ast.stmt]()
     for node in tree.body:
         if isinstance(node, FUNCTIONS) and not in_library(node):
             defaults.of(node)

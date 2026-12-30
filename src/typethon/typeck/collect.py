@@ -39,6 +39,7 @@ from typethon.middle.types import (
     IterT,
     Kind,
     Mode,
+    OpaqueT,
     OptT,
     ParamT,
     Type,
@@ -58,7 +59,7 @@ from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import dotted_name, is_literal, is_none, named
 from typethon.syntax.loose_types import loose_annotation
-from typethon.syntax.new_nodes import loaded, tuple_of
+from typethon.syntax.new_nodes import loaded, part_of, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import copied, walk
@@ -526,8 +527,21 @@ def kept_from_callers(cx: FnCtxt, owner: str, default: ast.expr) -> ast.expr:
     raise error_at(default, Code.INVALID_CONSTANT, message, advice)
 
 
+def constant_of(made: ast.expr | None, t: Type) -> ast.expr | None:
+    held = present(t) or t
+    member = made.func if isinstance(made, ast.Call) and not made.args and not made.keywords else made
+    if not isinstance(held, OpaqueT) or not isinstance(member, ast.Attribute):
+        return None
+    owner = dotted_name(member.value) or ""
+    return part_of(loaded(show(held), member), member.attr, member) if owner.endswith(show(held)) else None
+
+
 def made_of_constants(cx: FnCtxt, default: ast.expr, t: Type) -> bool:
     made = assigned_value(cx.module.values[default.id]) if isinstance(default, ast.Name) else None
+    constant = constant_of(made, t)
+    if constant is not None:
+        vars(default)[MADE_FROM] = constant
+        return True
     if not isinstance(made, ast.Call) or not named(made.func, [show(m) for m in members_of(present(t) or t)]):
         return False
     if not all(is_literal(a) for a in (*made.args, *(kw.value for kw in made.keywords))):
