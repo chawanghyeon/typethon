@@ -11,7 +11,7 @@ from typethon.middle.types import ClassRules
 from typethon.syntax.astutil import anchor_of, placed, shared_at, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import decorated_by
-from typethon.syntax.expressions import int_literal, is_literal, named
+from typethon.syntax.expressions import int_literal, is_literal, named, string_literal
 from typethon.syntax.import_forms import imports_name
 from typethon.syntax.new_nodes import called, loaded, name_import, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
@@ -237,7 +237,11 @@ def class_source(flags: Flags) -> str:
         *iter_lines(flags),
     ]
     tail = [f"def ${flags.name}__members() -> list[{flags.name}]:", f"    return [{members}]"]
-    return "\n".join([f"class {flags.name}:", *body, "", "", *tail])
+    named = [f"def ${flags.name}__named(key: str) -> {flags.name}:"]
+    for name, value in flags.values.items():
+        named += [f"    if key == {name!r}:", f"        return {flags.name}({value})"]
+    named += ["    raise KeyError(key)"]
+    return "\n".join([f"class {flags.name}:", *body, "", "", *tail, "", "", *named])
 
 
 def kept_members(node: ast.ClassDef) -> tuple[list[ast.Assign], list[ast.FunctionDef]]:
@@ -301,6 +305,16 @@ class FlagUses(Shadowing):
         self.generic_visit(node)
         found = self.member(node) if isinstance(node.ctx, ast.Load) else None
         return node if found is None else written_call(found[0], [placed(ast.Constant(found[1]), node)], node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        self.generic_visit(node)
+        name = self.visible(node.value, self.flags) if isinstance(node.ctx, ast.Load) else None
+        if name is None:
+            return node
+        found = self.flags[name].values.get(string_literal(node.slice) or "")
+        if found is None:
+            return written_call(f"${name}__named", [node.slice], node)
+        return written_call(name, [placed(ast.Constant(found), node)], node)
 
     def visit_MatchValue(self, node: ast.MatchValue) -> ast.pattern:
         found = self.member(node.value)
