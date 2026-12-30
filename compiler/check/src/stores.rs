@@ -46,8 +46,11 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
-        let wanted = targets.first().and_then(|target| self.wanted_by(*target));
+        let wanted = targets.first().and_then(|target| self.wanted_in(*target, value));
         self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));
+        if let Some(done) = self.exchanged(targets, value, wanted.as_ref(), span)? {
+            return Ok(done);
+        }
         let made = self.expected(value, wanted.as_ref())?;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });
@@ -65,6 +68,16 @@ impl<'a> FnCx<'_, 'a> {
             out.extend(self.set(*target, &Given { made, written: value })?);
         }
         Ok(out)
+    }
+
+    fn wanted_in(&mut self, target: ast::ExprId, value: ast::ExprId) -> Option<Type> {
+        match (&self.exprs[target].kind, &self.exprs[value].kind) {
+            (AstKind::Tuple(all), AstKind::Tuple(given)) if all.len() == given.len() => {
+                let parts = all.iter().map(|one| self.wanted_by(*one).unwrap_or(Type::Unknown));
+                Some(Type::Tuple(parts.collect()))
+            }
+            _ => self.wanted_by(target),
+        }
     }
 
     fn wanted_by(&mut self, target: ast::ExprId) -> Option<Type> {
@@ -299,6 +312,10 @@ impl<'a> FnCx<'_, 'a> {
             parts = self.fields_of(read, all, span);
         }
         for one in made {
+            let one = match self.tree[one].kind {
+                ExprKind::Into(inner) => inner,
+                _ => one,
+            };
             let (local, read) = self.kept(one);
             out.push(self.kept_in(local, one));
             parts.push(read);

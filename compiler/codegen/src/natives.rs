@@ -24,7 +24,8 @@ const INLINE: [(&str, &str); 16] = [
     ("raw_text_bytes", "extractvalue { ptr, i64 } {0}, 1"),
 ];
 
-const FRAMES: [&str; 5] = ["raw_given", "raw_has_answer", "raw_answer", "raw_finish", "raw_end"];
+const FRAMES: [&str; 6] =
+    ["raw_given", "raw_has_given", "raw_has_answer", "raw_answer", "raw_finish", "raw_end"];
 
 const HEADER: usize = 16;
 
@@ -117,6 +118,11 @@ impl FuncOut<'_, '_> {
                 self.answered(&raw, answer, &made);
             }
             ("raw_slot", _) => self.answered(&raw, answer, "@thrown"),
+            ("raw_shares", _) => {
+                let shares = self.out.kinds.classes.is_shared(of).to_string();
+                self.answered(&Type::Bool, answer, &shares);
+            }
+            ("raw_spot", [at]) => self.answered(&raw, answer, at),
             ("raw_none", _) => self.answered(&raw, answer, "null"),
             ("raw_free", [items]) => self.add(&format!("call void @tt_free(ptr @tt_state, ptr {items})")),
             ("raw_move", [items, to, from, count]) => self.shifted(of, (items, to), (items, from), count),

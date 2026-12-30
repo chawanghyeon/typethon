@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
+use crate::displays::Step;
 use crate::signatures::as_float;
 use crate::{Checked, Failed};
 
@@ -17,7 +18,8 @@ pub(crate) struct Sent<'c> {
 
 impl FnCx<'_, '_> {
     pub(crate) fn declared(decl: &ast::Function, skipped: usize) -> Declared {
-        decl.params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, p.default.is_some())).collect()
+        let has_default = |p: &ast::Param| p.default.is_some() || p.passing == Passing::Rest;
+        decl.params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, has_default(p))).collect()
     }
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
@@ -29,14 +31,15 @@ impl FnCx<'_, '_> {
         let (skipped, first) = self.skipped(id, own.is_some());
         let func = self.world.func(id);
         let params = func.params.clone();
-        let declared = match (func.decl, &params) {
-            (Some(decl), _) => Self::declared(decl, skipped),
-            (None, Some(params)) => {
-                params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
-            }
-            _ => Vec::new(),
+        let undeclared = |params: &Vec<ParamType>| {
+            params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
+        };
+        let declared = match func.decl {
+            Some(decl) => Self::declared(decl, skipped),
+            None => params.as_ref().map(undeclared).unwrap_or_default(),
         };
         let written = self.placed(&name, &declared, sent.call, span)?;
+        let rest = declared.iter().position(|p| p.1 == Passing::Rest);
         let mut made = Vec::new();
         let own = own.filter(|_| first == 1);
         let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));
@@ -46,15 +49,17 @@ impl FnCx<'_, '_> {
         }
         made.extend(front.iter().enumerate().map(|(at, (value, _))| (at, *value)));
         let first = first + front.len();
-        for (number, (at, given)) in written.iter().enumerate() {
+        let rest = rest.filter(|_| params.is_some());
+        for (number, (at, given)) in written.iter().enumerate().filter(|(_, (at, _))| Some(*at) != rest) {
             let param = params.as_ref().and_then(|params| params.get(at + first));
             self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
-            let value = match sent.made.get(number) {
-                Some(Some(value)) => *value,
-                _ => self.argument(id, *given, param)?,
-            };
+            let ready = sent.made.get(number).copied().flatten();
+            let value = ready.map_or_else(|| self.argument(id, *given, param), Ok)?;
             let got = self.of(value);
             self.world.passed(id, at + skipped, got);
+            if let (Some(param), false) = (param, self.runs_whole(id)) {
+                self.told_task(sent.call, &param.kind, value)?;
+            }
             let value = match param {
                 Some(param) => self.takes(&name, param, (number, *given), value)?,
                 None => value,
@@ -62,6 +67,12 @@ impl FnCx<'_, '_> {
             made.push((at + first, value));
         }
         let params = params.ok_or(Failed)?;
+        if let Some(rest) = rest {
+            let given = written.iter().zip(sent.made.iter().copied().chain(std::iter::repeat(None)));
+            let given = given.filter(|((at, _), _)| *at == rest).map(|((_, id), made)| (*id, made)).collect();
+            made.push((rest + first, self.packed(&params[rest + first].kind, given, span)?));
+            made.sort_by_key(|(at, _)| *at);
+        }
         let result = self.result_of(id, span)?;
         self.after_call(id, &params, &made);
         let (before, told) = match known {
@@ -74,6 +85,29 @@ impl FnCx<'_, '_> {
         Ok(if before.is_empty() { done } else { self.blocked(before, done, span) })
     }
 
+    fn packed(
+        &mut self,
+        many: &Type,
+        given: Vec<(ast::ExprId, Option<ExprId>)>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.world.many_of(many).ok_or(Failed)?;
+        let mut steps = Vec::new();
+        for (id, made) in given {
+            steps.push(match (&self.exprs[id].kind, made) {
+                (ast::ExprKind::Star(_), Some(made)) => {
+                    let source = self.object_source(made, span)?;
+                    self.step_of(source, span)
+                }
+                (_, Some(made)) => Step::of(made),
+                (ast::ExprKind::Star(all), _) => self.steps_over(*all, span)?,
+                _ => Step::of(self.expected(id, Some(&of))?),
+            });
+        }
+        let list = self.filled(ast::Many::List, steps, vec![of], span)?;
+        self.many_from(list, span)
+    }
+
     fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {
         let wanted = param.map(|param| &param.kind);
         let of = wanted.filter(|_| self.world.func(id).scope.unit > 0).cloned();
@@ -82,7 +116,10 @@ impl FnCx<'_, '_> {
             Some("list") => ast::Many::List,
             Some("set") => ast::Many::Set,
             Some("dict") => ast::Many::Dict,
-            _ => return self.expected(given, wanted),
+            _ => {
+                self.iterates = of.is_some_and(|of| self.world.waits(&of));
+                return self.expected(given, wanted);
+            }
         };
         let span = self.exprs[given].span;
         if self.reads_here(given) {
@@ -120,7 +157,7 @@ impl FnCx<'_, '_> {
                 self.changed(*value);
             }
         }
-        if self.world.func(id).scope.unit == 0 {
+        if self.world.func(id).scope.unit == 0 || self.scope.unit > 0 || self.runs_whole(id) {
             self.may_change();
         }
     }
@@ -189,11 +226,13 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Written> {
         let by_place = params.iter().filter(|p| p.1 != Passing::Keyword).count();
-        if call.args.len() > by_place {
+        let rest = params.iter().position(|p| p.1 == Passing::Rest);
+        if call.args.len() > by_place && rest.is_none() {
             let text = format!("`{name}` takes {by_place} argument(s), got {}", call.args.len());
             return self.fail(Code::InvalidArguments, span, text);
         }
-        let mut written: Written = call.args.iter().copied().enumerate().collect();
+        let place = |(at, id): (usize, &ast::ExprId)| (rest.map_or(at, |rest| at.min(rest)), *id);
+        let mut written: Written = call.args.iter().enumerate().map(place).collect();
         for keyword in &call.keywords {
             let at = self.keyword(name, params, keyword)?;
             if written.iter().any(|(taken, _)| *taken == at) {

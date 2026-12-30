@@ -46,6 +46,7 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
     let written: Vec<String> = args.iter().map(ToString::to_string).collect();
     match args {
         [] => name.clone(),
+        [gives] if is_iterator => format!("AsyncIterator[{gives}]").into(),
         [of] if is_counted => format!("{name}[{of}, ...]").into(),
         [Type::Func(func)] => func.to_string().into(),
         [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
@@ -160,10 +161,11 @@ impl<'a> World<'a> {
         }
         let class = &self.class_decls[decl];
         let mut name = class.decl.name.clone();
-        let is_iterator = class.unit > 0 && &*name == "Generator";
+        let is_iterator = class.unit > 0 && matches!(&*name, "Generator" | "AsyncGenerator");
         let is_function = class.unit > 0 && &*name == "Callable";
-        let is_counted =
-            class.unit > 0 && has(&self.units[class.unit].module.exprs, &class.decl.decorators, "counted");
+        let exprs = &self.units[class.unit].module.exprs;
+        let [is_counted, is_handle] =
+            ["counted", "handle"].map(|word| class.unit > 0 && has(exprs, &class.decl.decorators, word));
         let shown = shown_class(&name, &args, (is_counted, is_iterator));
         if matches!(args.as_slice(), [Type::Func(_)]) {
             name = shown.clone();
@@ -171,7 +173,15 @@ impl<'a> World<'a> {
         let is_open = class.is_open;
         let borrows = args.iter().any(|of| self.classes.borrows(of));
         let id = ClassId(small(self.infos.len()));
-        self.classes.0.push(Class { name, is_open, is_iterator, is_function, borrows, ..Class::default() });
+        self.classes.0.push(Class {
+            name,
+            is_open,
+            is_iterator,
+            is_function,
+            borrows,
+            is_shared: is_handle,
+            ..Class::default()
+        });
         self.infos.push(ClassInfo {
             decl,
             args,
@@ -184,8 +194,8 @@ impl<'a> World<'a> {
         self.shape(id);
         self.note_members(id, decl);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
-        let is_shared =
-            is_counted && self.infos[large(id.0)].args.iter().all(|of| self.classes.is_shared(of));
+        let is_shared = is_handle
+            || is_counted && self.infos[large(id.0)].args.iter().all(|of| self.classes.is_shared(of));
         self.classes.0[large(id.0)].is_shared |= is_shared;
         self.classes.0[large(id.0)].copies =
             self.method(id, if is_shared { "__share__" } else { "__copy__" });

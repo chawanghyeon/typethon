@@ -1,0 +1,11 @@
+0 5 [9, 0, 0]
+3 4 {4: 'seven'}
+3 2
+Box(size=4, items=[]) 5
+too many values to unpack (expected 2)
+0 0 0
+1 2 10
+not enough values to unpack (expected 2, got 1)
+1 2 10
+2 [0, 0, 9]
+not enough values to unpack (expected 2, got 1) 7

@@ -1,0 +1,9 @@
+ann: 3 items, 20 total
+['pen', 'book', 'cup']
+Item(name='pen', price=3)
+HI! [2, 4]
+positive negative zero
+liftoff 120 (1, 'x')
+log: done
+item 7
+['item 0', 'item 1', 'item 2']

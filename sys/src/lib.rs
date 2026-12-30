@@ -1,3 +1,4 @@
+mod clock;
 mod formats;
 mod letters;
 mod module;

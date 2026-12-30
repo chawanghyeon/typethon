@@ -108,7 +108,8 @@ impl FnCx<'_, '_> {
             Start::Global(at) => !units[values[at].unit].found.values[values[at].at].changes,
             Start::Local(local) => {
                 let name = &self.locals[large(local.0)].name;
-                let is_used = !known.fields.is_empty() && self.inside.1.contains(name);
+                let is_used =
+                    !known.fields.is_empty() && (self.scope.unit > 0 || self.inside.1.contains(name));
                 !is_used && !self.inside.0.contains(name)
             }
         });

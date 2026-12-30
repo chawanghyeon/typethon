@@ -9,6 +9,7 @@ pub enum Code {
     InvalidArgumentType,
     InvalidArguments,
     InvalidAssignment,
+    InvalidAsync,
     InvalidCall,
     InvalidConstant,
     InvalidEntryPoint,

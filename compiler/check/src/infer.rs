@@ -94,21 +94,24 @@ impl Binding<'_> {
         }
     }
 
+    fn args_of(&self, world: &World, name: &Name, got: &Type) -> Vec<Type> {
+        let info = got.class().map(|id| &world.infos[large(id.0)]);
+        let is_named = |info: &&ClassInfo| world.class_named(self.unit, name) == Some(info.decl);
+        info.filter(is_named).map_or(Vec::new(), |info| info.args.clone())
+    }
+
     fn inside(&mut self, world: &World, name: &Name, inside: AstId, got: &Type) {
         let exprs = &world.units[self.unit].module.exprs;
         let parts = match &exprs[inside].kind {
             Ast::Tuple(all) => all.clone(),
             _ => vec![inside],
         };
-        let given = match got {
-            Type::Tuple(all) if &**name == "tuple" => all.to_vec(),
-            Type::Raw(of) if &**name == "Raw" => vec![(**of).clone()],
+        let given = match (got, &**name) {
+            (Type::Tuple(all), "tuple") => all.to_vec(),
+            (Type::Raw(of), "Raw") => vec![(**of).clone()],
+            _ if let Some((gives, result)) = world.iterated(got) => vec![gives, Type::None, result],
             _ if let Some(func) = world.func_type(got) => return self.of_function(world, &parts, &func),
-            _ => {
-                let info = got.class().map(|id| &world.infos[large(id.0)]);
-                let is_named = |info: &&ClassInfo| world.class_named(self.unit, name) == Some(info.decl);
-                info.filter(is_named).map_or(Vec::new(), |info| info.args.clone())
-            }
+            _ => self.args_of(world, name, got),
         };
         for (part, kind) in parts.into_iter().zip(given) {
             self.bind(world, part, &kind);
@@ -117,6 +120,37 @@ impl Binding<'_> {
 }
 
 impl FnCx<'_, '_> {
+    fn given_for(
+        &mut self,
+        annotation: Option<AstId>,
+        id: AstId,
+        call: &ast::Call,
+        (binding, hoped): (&mut Binding, &mut Binding),
+    ) -> Checked<ExprId> {
+        let unit = binding.unit;
+        let wraps = annotation.and_then(|annotation| self.world.wrapper(unit, annotation));
+        if let (Ast::Star(all), Some(annotation)) = (&self.exprs[id].kind, annotation) {
+            let list = self.started(*all, wraps)?;
+            let class = self.of(list).class().ok_or(Failed)?;
+            let of = self.world.infos[large(class.0)].args.first().cloned().ok_or(Failed)?;
+            binding.bind(self.world, annotation, &of);
+            return Ok(list);
+        }
+        self.iterates = unit > 0;
+        let mut value = self.expr(id)?;
+        if let Some(wraps) = wraps {
+            self.told_task(call, &self.of(value), value)?;
+            value = self.wrapped_wait(wraps, value)?;
+        }
+        if let Some(annotation) = annotation {
+            let got = self.of(value);
+            let got = if unit == 0 { self.world.unlent(&got) } else { got };
+            binding.bind(self.world, annotation, &got);
+            hoped.leave(self.world, annotation, &got);
+        }
+        Ok(value)
+    }
+
     pub(crate) fn inferred(
         &mut self,
         (unit, decl, skipped): (usize, &ast::Function, usize),
@@ -140,14 +174,8 @@ impl FnCx<'_, '_> {
                 made.push(None);
                 continue;
             }
-            let value = self.expr(id)?;
-            if let Some(annotation) = decl.params[at + skipped].annotation {
-                let got = self.of(value);
-                let got = if unit == 0 { self.world.unlent(&got) } else { got };
-                binding.bind(self.world, annotation, &got);
-                hoped.leave(self.world, annotation, &got);
-            }
-            made.push(Some(value));
+            let annotation = decl.params[at + skipped].annotation;
+            made.push(Some(self.given_for(annotation, id, call, (&mut binding, &mut hoped))?));
         }
         binding.prefer(self.world, hoped);
         for (inside, id) in waiting {

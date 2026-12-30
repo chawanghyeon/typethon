@@ -278,10 +278,13 @@ impl FnCx<'_, '_> {
             let text = format!("cannot loop over reversed {}", self.of(made));
             return self.fail(Code::InvalidLoop, span, text);
         };
-        let long = self.send(long, read, Vec::new(), span)?;
-        let (at, at_read) = self.kept(long);
-        let before = vec![self.starts(local, made), StmtKind::Set(at, long)];
+        let first = self.send(long, read, Vec::new(), span)?;
+        let (at, at_read) = self.kept(first);
+        let before = vec![self.starts(local, made), StmtKind::Set(at, first)];
         let test = self.is_spot(at_read, span);
+        let still = self.send(long, read, Vec::new(), span)?;
+        let still = self.add(ExprKind::Compare(Compare::Less, at_read, still), Type::Bool, span);
+        let test = self.add(ExprKind::And(test, still), Type::Bool, span);
         let test = self.stepped(at, -1, test, span);
         let item = self.send(item, read, vec![at_read], span)?;
         Ok(Source::new(before, test, Gives::One(item)))

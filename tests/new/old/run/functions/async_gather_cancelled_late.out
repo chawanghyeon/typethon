@@ -1,0 +1,15 @@
+child 0 ends
+cancel True
+turn 0 False
+parent cancelled
+turn 1 True
+turn 2 True
+True
+child 0 ends
+child 1 ends
+cancel True
+turn 0 False
+parent cancelled
+turn 1 True
+turn 2 True
+True

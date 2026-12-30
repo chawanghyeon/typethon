@@ -9,6 +9,9 @@ def raw_step[T](frame: Raw[T]) -> bool: ...
 def raw_given[T](frame: Raw[T]) -> T: ...
 
 
+def raw_has_given[T](frame: Raw[T]) -> bool: ...
+
+
 def raw_throw[T](frame: Raw[T]) -> bool: ...
 
 
@@ -55,6 +58,23 @@ class Generator[T, R]:
         return raw_answer(self.frame)
 
 
+class AsyncGenerator[T]:
+    def __init__(self) -> None:
+        self.frame: Raw[T] = raw_none()
+
+    def __del__(self: inout[Self]) -> None:
+        raw_end(self.frame)
+
+    def step(self: inout[Self]) -> bool:
+        return raw_step(self.frame)
+
+    def has_given(self) -> bool:
+        return raw_has_given(self.frame)
+
+    def given(self: inout[Self]) -> T:
+        return raw_given(self.frame)
+
+
 def no_more() -> NoReturn:
     raise StopIteration()
 
@@ -96,3 +116,31 @@ def fail_uneven(at: int, is_longer: bool) -> bool:
     others = "argument 1" if at == 1 else f"arguments 1-{at}"
     how = "longer" if is_longer else "shorter"
     raise ValueError(f"zip() argument {at + 1} is {how} than {others}")
+
+
+def fail_unasked() -> NoReturn:
+    raise StopAsyncIteration()
+
+
+def entered_wait[T](held: inout[AsyncGenerator[Raw[T]]], is_given: bool) -> borrow[T]:
+    if is_given:
+        return raw_at(held.given(), 0)
+    raise RuntimeError("generator didn't yield")
+
+
+def left_wait(is_given: bool) -> None:
+    if is_given:
+        raise RuntimeError("generator didn't stop")
+
+
+def thrown_wait(is_given: bool) -> None:
+    if is_given:
+        raise RuntimeError("generator didn't stop after athrow()")
+
+
+def thrown_into[T](held: inout[AsyncGenerator[Raw[T]]], error: own[BaseException]) -> bool:
+    is_thrown: Raw[int] = raw_slot()
+    raw_put(is_thrown, 2, 1)
+    thrown: Raw[BaseException] = raw_slot()
+    raw_put(thrown, 0, error)
+    return raw_throw(held.frame)

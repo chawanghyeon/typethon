@@ -1,0 +1,10 @@
+made b
+Block(name='a', rows=[], under=None) Page(block=Block(name='b', rows=['x'], under=None), spare=None)
+rows 2
+['x'] Page(block=Block(name='b', rows=['r', 'r'], under=None), spare=None)
+rows 1
+rows 1
+None Block(name='s', rows=['r'], under=None) Page(block=Block(name='b', rows=['r', 'r'], under=None), spare=Block(name='t', rows=['r'], under=None))
+made 
+no name Page(block=Block(name='b', rows=['r', 'r'], under=None), spare=Block(name='t', rows=['r'], under=None))
+Block(name='w', rows=[], under=None) Block(name='v', rows=[], under=Block(name='bc', rows=[], under=Block(name='in', rows=['x'], under=None)))

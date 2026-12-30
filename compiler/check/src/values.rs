@@ -8,7 +8,9 @@ use crate::context::FnCx;
 impl FnCx<'_, '_> {
     pub(crate) fn module_values(&mut self) -> Vec<Stmt> {
         let mut out = Vec::new();
-        for at in 0..self.world.values.len() {
+        let (own, library): (Vec<usize>, Vec<usize>) =
+            (0..self.world.values.len()).partition(|at| self.world.values[*at].unit == 0);
+        for at in library.into_iter().chain(own) {
             let value = &self.world.values[at];
             let unit = &self.world.units[value.unit];
             let written: &ModuleValue = &unit.found.values[value.at];

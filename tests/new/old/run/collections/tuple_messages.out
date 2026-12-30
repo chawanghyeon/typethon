@@ -1,0 +1,7 @@
+3 ValueError: tuple.index(x): x not in tuple ValueError: tuple.index(x): x not in tuple
+3 ValueError: tuple.index(x): x not in tuple
+ValueError: tuple.index(x): x not in tuple
+0 IndexError: tuple index out of range IndexError: tuple index out of range IndexError: tuple index out of range c
+2 IndexError: tuple index out of range IndexError: list index out of range
+list assignment index out of range
+'c' is not in list

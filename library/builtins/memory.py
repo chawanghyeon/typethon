@@ -1,4 +1,4 @@
-from typethon import borrow, own
+from typethon import borrow, inout, own
 
 
 def raw_none[T]() -> Raw[T]: ...
@@ -19,6 +19,12 @@ def raw_take[T](items: Raw[T], at: int) -> T: ...
 def raw_at[T](items: Raw[T], at: int) -> borrow[T]: ...
 
 
+def raw_spot[T](place: inout[T]) -> Raw[T]: ...
+
+
+def raw_shares[T](items: Raw[T]) -> bool: ...
+
+
 def raw_drop[T](items: Raw[T], at: int) -> None: ...
 
 
@@ -29,3 +35,10 @@ def raw_send[T](into: Raw[T], to: int, items: Raw[T], start: int, count: int) ->
 
 
 def raw_is[T](left: T, right: T) -> bool: ...
+
+
+def exchanged[T](place: inout[T], new: own[T]) -> T:
+    spot = raw_spot(place)
+    old = raw_take(spot, 0)
+    raw_put(spot, 0, new)
+    return old

@@ -1,0 +1,7 @@
+120
+['label 0 label 0 label 0 label 0 label 0 ', 'label 1 label 1 label 1 label 1 label 1 ', 'label 2 label 2 label 2 label 2 label 2 ']
+label 0 label 0 label 0 label 0 label 0  label 1 label 1 label 1 label 1 label 1  20
+[('pair 0 pair 0 pair 0 pair 0 pair 0 ', 0), ('pair 1 pair 1 pair 1 pair 1 pair 1 ', 1)]
+('pair 1 pair 1 pair 1 pair 1 pair 1 ', 1) ('pair 0 pair 0 pair 0 pair 0 pair 0 ', 0)
+maybe 1 maybe 1 maybe 1 maybe 1 maybe 1 
+[None, 'maybe 1 maybe 1 maybe 1 maybe 1 maybe 1 '] None

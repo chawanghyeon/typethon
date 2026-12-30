@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
@@ -9,9 +9,11 @@ use crate::context::{FnCx, names_in, stored};
 use crate::{Checked, Failed};
 
 pub(crate) const EXIT: &str = "__exit__";
+pub(crate) const EXIT_WAIT: &str = "__aexit__";
 
 type Held = (ExprId, FuncId);
 type Item = (ast::ExprId, Option<ast::ExprId>);
+type Inside<'a> = (&'a [Item], &'a [ast::Stmt], bool);
 
 struct Ends {
     failed: Vec<StmtKind>,
@@ -24,57 +26,85 @@ fn placed(all: Vec<StmtKind>, span: Span) -> Vec<Stmt> {
     all.into_iter().map(|kind| Stmt { kind, span }).collect()
 }
 
+pub(crate) fn is_exit(name: &str) -> bool {
+    matches!(name, EXIT | EXIT_WAIT)
+}
+
 impl<'a> FnCx<'_, 'a> {
-    pub(crate) fn within(
-        &mut self,
-        items: &'a [Item],
-        body: &'a [ast::Stmt],
-        span: Span,
-    ) -> Checked<Vec<Stmt>> {
+    pub(crate) fn within(&mut self, (items, body, is_async): Inside<'a>, span: Span) -> Checked<Vec<Stmt>> {
         let Some(((of, into), rest)) = items.split_first() else {
             return Ok(self.block(body));
         };
         let at = self.exprs[*of].span;
         let made = self.iterating(*of)?;
         let of_made = self.of(made);
-        if self.world.iterated(&of_made).is_some_and(|(gives, _)| matches!(gives, Type::Raw(_))) {
-            return self.lent_by(made, *into, (rest, body), at);
+        if self.is_lending(&of_made, is_async) {
+            return self.lent_by(made, *into, (rest, body, is_async), at);
         }
-        let (enter, exit) = self.managed(made, at)?;
+        let (enter, exit) = self.managed(made, is_async, at)?;
         let gives_itself = self.world.gives_itself(enter);
         let is_new = self.spot(made).is_none();
         let own = into.filter(|_| is_new && gives_itself).and_then(|into| self.new_name(into));
         if let Some((name, into)) = own {
             let local = self.bind(&name, of_made.clone(), into);
             let read = self.add(ExprKind::Local(local), of_made, at);
-            let entered = self.send(enter, read, Vec::new(), at)?;
+            let entered = self.send_wait(enter, (read, Vec::new()), at, is_async)?;
             let before = vec![StmtKind::Set(local, made), StmtKind::Expr(entered)];
-            return self.guarded(before, (read, exit), (rest, body), span);
+            return self.guarded(before, (read, exit), (rest, body, is_async), span);
         }
         let mut before = Vec::new();
         let read = self.manager(made, (*of, body), &mut before);
-        let entered = self.send(enter, read, Vec::new(), at)?;
+        let inside = (rest, body, is_async);
+        self.entering(((*of, *into), is_new), (read, enter, exit), (before, span), inside)
+    }
+
+    fn is_lending(&self, of: &Type, is_async: bool) -> bool {
+        let gives = match self.world.iterated(of) {
+            Some((gives, _)) => Some(gives),
+            None => self.world.waited_items(of).filter(|_| is_async),
+        };
+        matches!(gives, Some(Type::Raw(_)))
+    }
+
+    fn entering(
+        &mut self,
+        ((of, into), is_new): (Item, bool),
+        (read, enter, exit): (ExprId, FuncId, FuncId),
+        (mut before, span): (Vec<StmtKind>, Span),
+        inside: Inside<'a>,
+    ) -> Checked<Vec<Stmt>> {
+        let (at, is_async) = (self.exprs[of].span, inside.2);
+        let gives_itself = self.world.gives_itself(enter);
+        let made_here = before.first().and_then(|kind| match kind {
+            StmtKind::Set(local, _) if is_new => Some(*local),
+            _ => None,
+        });
+        let entered = self.send_wait(enter, (read, Vec::new()), at, is_async)?;
+        let ends = made_here.filter(|_| into.is_none() || !gives_itself && !self.lends(entered));
         match into {
-            Some(into) if !gives_itself => before.extend(self.set_made(*into, entered, *of)?),
+            Some(into) if !gives_itself => before.extend(self.set_made(into, entered, of)?),
             Some(into) => {
                 before.push(StmtKind::Expr(entered));
-                before.extend(self.set_made(*into, read, *of)?);
+                before.extend(self.set_made(into, read, of)?);
             }
             None => before.push(StmtKind::Expr(entered)),
         }
-        self.guarded(before, (read, exit), (rest, body), span)
+        let mut all = self.guarded(before, (read, exit), inside, span)?;
+        all.extend(ends.map(|local| Stmt { kind: StmtKind::Delete(local), span }));
+        Ok(all)
     }
 
-    fn managed(&mut self, made: ExprId, at: Span) -> Checked<(FuncId, FuncId)> {
-        let missing = match (self.method_of(made, "__enter__"), self.method_of(made, EXIT)) {
+    fn managed(&mut self, made: ExprId, is_async: bool, at: Span) -> Checked<(FuncId, FuncId)> {
+        let (word, first, last) =
+            if is_async { ("async with", "__aenter__", EXIT_WAIT) } else { ("with", "__enter__", EXIT) };
+        let missing = match (self.method_of(made, first), self.method_of(made, last)) {
             (Some(enter), Some(exit)) => return Ok((enter, exit)),
-            (None, _) => "__enter__",
-            _ => EXIT,
+            (None, _) => first,
+            _ => last,
         };
         let of = self.of(made);
-        let text = format!(
-            "`with` takes an object that has `__enter__` and `__exit__`, and {of} has no `{missing}`"
-        );
+        let text =
+            format!("`{word}` takes an object that has `{first}` and `{last}`, and {of} has no `{missing}`");
         self.fail(Code::InvalidCall, at, text)
     }
 
@@ -122,7 +152,13 @@ impl<'a> FnCx<'_, 'a> {
         names.iter().any(|name| changed.contains(name))
     }
 
-    fn exits(&mut self, (read, exit): Held, error: Option<ExprId>, span: Span) -> Checked<ExprId> {
+    fn exits(
+        &mut self,
+        (read, exit): Held,
+        error: Option<ExprId>,
+        is_async: bool,
+        span: Span,
+    ) -> Checked<ExprId> {
         let count = self.world.func(exit).params.as_ref().ok_or(Failed)?.len();
         let mut made = Vec::new();
         for _ in 1..count {
@@ -131,27 +167,49 @@ impl<'a> FnCx<'_, 'a> {
                 None => self.literal(&Literal::None, span)?,
             });
         }
-        self.send(exit, read, made, span)
+        self.send_wait(exit, (read, made), span, is_async)
+    }
+
+    fn kept_error(
+        &mut self,
+        caught: LocalId,
+        error: ExprId,
+        is_async: bool,
+        span: Span,
+    ) -> Checked<(Vec<StmtKind>, ExprId, Vec<StmtKind>)> {
+        if !is_async {
+            return Ok((Vec::new(), error, vec![StmtKind::RaiseAgain(caught)]));
+        }
+        let of = self.of(error);
+        let joined = Type::union([of.clone(), Type::None]);
+        let made = self.fitted(error, &joined).ok_or(Failed)?;
+        let (held, read) = self.kept(made);
+        let (again, _) = self.caught_error(span)?;
+        let back = self.seen_as(read, of);
+        let last = vec![StmtKind::Set(again, back), StmtKind::RaiseAgain(again)];
+        Ok((vec![StmtKind::Set(held, made)], read, last))
     }
 
     fn guarded(
         &mut self,
         before: Vec<StmtKind>,
         held: Held,
-        inside: (&'a [Item], &'a [ast::Stmt]),
+        inside: Inside<'a>,
         span: Span,
     ) -> Checked<Vec<Stmt>> {
         let (caught, error) = self.caught_error(span)?;
-        let answer = self.exits(held, Some(error), span)?;
+        let (first, error, again) = self.kept_error(caught, error, inside.2, span)?;
+        let answer = self.exits(held, Some(error), inside.2, span)?;
         let swallows = !matches!(self.of(answer), Type::None);
-        let again = StmtKind::RaiseAgain(caught);
-        let failed = if swallows {
+        let mut failed = first;
+        if swallows {
             let answer = self.truth(answer)?;
-            vec![StmtKind::If(answer, Vec::new(), placed(vec![again], span))]
+            failed.push(StmtKind::If(answer, Vec::new(), placed(again, span)));
         } else {
-            vec![StmtKind::Expr(answer), again]
-        };
-        let passed = vec![StmtKind::Expr(self.exits(held, None, span)?)];
+            failed.push(StmtKind::Expr(answer));
+            failed.extend(again);
+        }
+        let passed = vec![StmtKind::Expr(self.exits(held, None, inside.2, span)?)];
         self.ended(before, Ends { failed, caught, passed, swallows }, inside, span)
     }
 
@@ -159,13 +217,13 @@ impl<'a> FnCx<'_, 'a> {
         &mut self,
         mut before: Vec<StmtKind>,
         ends: Ends,
-        (rest, body): (&'a [Item], &'a [ast::Stmt]),
+        (rest, body, is_async): Inside<'a>,
         span: Span,
     ) -> Checked<Vec<Stmt>> {
         self.may_change();
         let base = self.error_class()?;
         let known = self.narrowed.clone();
-        let body = self.within(rest, body, span)?;
+        let body = self.within((rest, body, is_async), span)?;
         if ends.swallows {
             self.meet(vec![(self.reached, self.narrowed.clone()), (true, known)]);
         }
@@ -187,11 +245,14 @@ impl<'a> FnCx<'_, 'a> {
         &mut self,
         made: ExprId,
         into: Option<ast::ExprId>,
-        inside: (&'a [Item], &'a [ast::Stmt]),
+        inside: Inside<'a>,
         span: Span,
     ) -> Checked<Vec<Stmt>> {
         let (local, read) = self.kept(made);
         let mut before = vec![StmtKind::Set(local, made)];
+        if let Some(gives) = self.world.waited_items(&self.of(read)) {
+            return self.lent_waiting((read, local, gives), before, into, inside);
+        }
         let (gives, result) = self.world.iterated(&self.of(read)).ok_or(Failed)?;
         let Type::Raw(gives) = gives else {
             return Err(Failed);
@@ -202,16 +263,65 @@ impl<'a> FnCx<'_, 'a> {
             cx.send(func, read, args, span)
         };
         let first = asked(self, "entered", Vec::new())?;
+        self.given_to(into, first, &mut before)?;
+        let (caught, error) = self.caught_error(span)?;
+        let failed = vec![StmtKind::Expr(asked(self, "left_by", vec![error])?)];
+        let passed = vec![StmtKind::Expr(asked(self, "left", Vec::new())?)];
+        self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
+    }
+
+    fn given_to(
+        &mut self,
+        into: Option<ast::ExprId>,
+        first: ExprId,
+        before: &mut Vec<StmtKind>,
+    ) -> Checked<()> {
         match into {
             Some(target) => before.extend(self.set_made(target, first, target)?),
             None => before.push(StmtKind::Expr(first)),
         }
-        let (caught, error) = self.caught_error(span)?;
-        let failed = vec![StmtKind::Expr(asked(self, "left_by", vec![error])?)];
-        let passed = vec![StmtKind::Expr(asked(self, "left", Vec::new())?)];
-        let mut all = self.ended(before, Ends { failed, caught, passed, swallows: true }, inside, span)?;
+        Ok(())
+    }
+
+    fn lent_until(
+        &mut self,
+        local: LocalId,
+        before: Vec<StmtKind>,
+        ends: Ends,
+        inside: Inside<'a>,
+    ) -> Checked<Vec<Stmt>> {
+        let span = self.locals[large(local.0)].span;
+        let mut all = self.ended(before, ends, inside, span)?;
         all.push(Stmt { kind: StmtKind::Delete(local), span });
         Ok(all)
+    }
+
+    fn lent_waiting(
+        &mut self,
+        (read, local, gives): (ExprId, LocalId, Type),
+        mut before: Vec<StmtKind>,
+        into: Option<ast::ExprId>,
+        inside: Inside<'a>,
+    ) -> Checked<Vec<Stmt>> {
+        let span = self.tree[read].span;
+        let Type::Raw(of) = gives else {
+            return Err(Failed);
+        };
+        let step = self.method_of(read, "step").ok_or(Failed)?;
+        let entered = self.world.library_for("entered_wait", vec![(*of).clone()])?;
+        let first = self.send(step, read, Vec::new(), span)?;
+        let first = self.waited_step(first, read, span)?;
+        let first = self.send(entered, read, vec![first], span)?;
+        self.given_to(into, first, &mut before)?;
+        let (caught, error) = self.caught_error(span)?;
+        let thrown = self.world.library_for("thrown_into", vec![(*of).clone()])?;
+        let thrown = self.send(thrown, read, vec![error], span)?;
+        let thrown = self.waited_step(thrown, read, span)?;
+        let failed = vec![StmtKind::Expr(self.library("thrown_wait", vec![thrown], span)?)];
+        let last = self.send(step, read, Vec::new(), span)?;
+        let last = self.waited_step(last, read, span)?;
+        let passed = vec![StmtKind::Expr(self.library("left_wait", vec![last], span)?)];
+        self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
     }
 
     pub(crate) fn lends_out(&mut self, made: ExprId, span: Span) -> Vec<StmtKind> {
@@ -226,7 +336,7 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn is_exit_class(&self, id: ast::ExprId) -> bool {
         let func = self.world.func(self.id);
-        let named = func.decl.filter(|_| &*func.name == EXIT).and_then(|decl| decl.params.get(1));
+        let named = func.decl.filter(|_| is_exit(&func.name)).and_then(|decl| decl.params.get(1));
         matches!((&self.exprs[id].kind, named), (Ast::Name(name), Some(param)) if *name == param.name)
     }
 }

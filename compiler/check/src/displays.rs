@@ -150,6 +150,20 @@ impl FnCx<'_, '_> {
         Ok(self.step_of(source, span))
     }
 
+    pub(crate) fn started(&mut self, items: ast::ExprId, wraps: Option<usize>) -> Checked<ExprId> {
+        let span = self.exprs[items].span;
+        let step = match &self.exprs[items].kind {
+            Ast::Many { how: Many::Each | Many::List, made, over, .. } => {
+                self.wraps = wraps;
+                let step = self.inside(over, &[*made], &[]);
+                self.wraps = None;
+                step?
+            }
+            _ => self.steps_over(items, span)?,
+        };
+        self.gathered(Many::List, step, None, span)
+    }
+
     fn inside(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
         let (names, narrowed) = (self.names.clone(), self.narrowed.clone());
         let step = self.inside_scope(over, made, held);
@@ -161,9 +175,6 @@ impl FnCx<'_, '_> {
     fn inside_scope(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
         let mut around = Vec::new();
         for one in over {
-            if one.is_async {
-                return self.unsupported("`async for`", self.exprs[one.target].span);
-            }
             let (source, binds) = self.entered(one)?;
             around.extend(source.around(binds));
             for test in &one.tests {
@@ -173,6 +184,10 @@ impl FnCx<'_, '_> {
             }
         }
         let mut values = Vec::new();
+        if let (Some(wraps), [id]) = (self.wraps.take(), made) {
+            let made = self.iterating(*id)?;
+            return Ok(Step { around, made: vec![self.wrapped_wait(wraps, made)?] });
+        }
         for (at, id) in made.iter().enumerate() {
             values.push(self.expected(*id, held.get(at))?);
         }
@@ -180,7 +195,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn entered(&mut self, one: &ast::Over) -> Checked<(Source, Vec<StmtKind>)> {
-        let mut source = self.source(one.items)?;
+        let mut source = if one.is_async { self.waited_source(one.items)? } else { self.source(one.items)? };
         let mut hidden = std::collections::BTreeSet::new();
         names_in(self.exprs, one.target, &mut hidden);
         hidden.iter().for_each(|name| {

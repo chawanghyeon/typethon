@@ -43,12 +43,16 @@ pub(crate) fn iterator(world: &mut World, scope: &Scope, id: ExprId) -> Option<C
     let ExprKind::Name(name) = &exprs[*of].kind else {
         return None;
     };
-    let what = world.special(scope.unit, name).filter(|what| matches!(&**what, "Iterator" | "Generator"))?;
+    let known = ["Iterator", "Generator", "AsyncIterator", "AsyncGenerator", "AsyncIterable"];
+    let what = world.special(scope.unit, name).filter(|what| known.contains(&&**what))?;
     Some(all(world, scope, *inside).and_then(|args| match (&*what, args.as_slice()) {
         ("Iterator", [gives]) | ("Generator", [gives] | [gives, Type::None]) => {
             world.iterator(gives.clone(), Type::None)
         }
         ("Generator", [gives, Type::None, result]) => world.iterator(gives.clone(), result.clone()),
+        ("AsyncGenerator", [gives] | [gives, Type::None]) | ("AsyncIterator" | "AsyncIterable", [gives]) => {
+            world.async_iterator(gives.clone())
+        }
         ("Generator", [_, _, _]) => {
             let span = world.units[scope.unit].module.exprs[id].span;
             world.error(Code::InvalidTypeForm, span, "a generator here takes nothing through `send`");
@@ -62,17 +66,50 @@ pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked
     let expr = &world.units[scope.unit].module.exprs[id];
     match &expr.kind {
         ExprKind::Literal(Literal::None) => Ok(Type::None),
-        ExprKind::Name(name) => named(world, scope, name, expr.span),
-        ExprKind::Literal(Literal::Str(name)) => named(world, scope, name, expr.span),
+        ExprKind::Name(name) | ExprKind::Literal(Literal::Str(name)) => named(world, scope, name, expr.span),
         ExprKind::Binary(Binary::BitOr, left, right) => {
             let (left, right) = (annotated(world, scope, *left)?, annotated(world, scope, *right)?);
             Ok(Type::union([left, right]))
         }
         ExprKind::Subscript(of, inside) => match &world.units[scope.unit].module.exprs[*of].kind {
             ExprKind::Name(name) => form(world, scope, (name, id), *inside),
-            _ => unknown_form(world, scope, id),
+            _ => {
+                let decl = member_class(world, scope.unit, *of);
+                let args = decl.map(|_| all(world, scope, *inside)).transpose()?;
+                member_type(world, scope, id, decl.zip(args))
+            }
         },
-        _ => unknown_form(world, scope, id),
+        _ => {
+            let decl = member_class(world, scope.unit, id);
+            member_type(world, scope, id, decl.zip(Some(Vec::new())))
+        }
+    }
+}
+
+fn member_type(
+    world: &mut World,
+    scope: &Scope,
+    id: ExprId,
+    found: Option<(usize, Vec<Type>)>,
+) -> Checked<Type> {
+    let span = world.units[scope.unit].module.exprs[id].span;
+    match found {
+        Some((decl, args)) => class(world, decl, args, span),
+        None => unknown_form(world, scope, id),
+    }
+}
+
+fn member_class(world: &World, unit: usize, id: ExprId) -> Option<usize> {
+    let exprs = &world.units[unit].module.exprs;
+    let ExprKind::Attribute(of, name) = &exprs[id].kind else {
+        return None;
+    };
+    let ExprKind::Name(home) = &exprs[*of].kind else {
+        return None;
+    };
+    match world.member(world.module_unit(unit, home)?, name)? {
+        (unit, Bound::Class(at)) => Some(world.units[unit].classes + at),
+        _ => None,
     }
 }
 
@@ -153,7 +190,10 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         return class(world, decl, args, span);
     }
     let what = world.special(scope.unit, name).unwrap_or_else(|| name.clone());
-    if let "Iterator" | "Generator" = &*what {
+    if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" = &*what {
+        if scope.unit > 0 {
+            return iterator(world, scope, id).unwrap_or(Err(Failed));
+        }
         let text = format!("`{what}[...]` is only the return type of a generator function");
         return world.pinned(span, &text);
     }

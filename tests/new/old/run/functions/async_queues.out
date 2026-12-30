@@ -1,0 +1,19 @@
+put 0
+put 1
+c got item-0
+c got item-1
+put 2
+put 3
+c got item-2
+c got item-3
+c got stop
+0 True False 2
+a 1 1
+b 2
+empty
+True
+full
+[1, 2]
+consumer_of got 7
+7
+task_done() called too many times

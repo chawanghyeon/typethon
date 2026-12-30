@@ -191,7 +191,7 @@ impl<'a> FnCx<'_, 'a> {
         nested: &Nested<'a>,
         given: Option<&FuncType>,
     ) -> Checked<FuncId> {
-        if nested.decl.is_async || !nested.decl.decorators.is_empty() {
+        if !nested.decl.decorators.is_empty() {
             return self.unsupported("this kind of function inside a function", nested.span);
         }
         let captures = self.captures(nested)?;

@@ -5,6 +5,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 use crate::context::{FnCx, stored};
 use crate::flow::{each_expr, leaves_loop};
 use crate::narrow::{Known, Narrowed};
+use crate::sources::Source;
 use crate::{Checked, Failed};
 
 impl<'a> FnCx<'_, 'a> {
@@ -49,9 +50,11 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Try(tried) => self.tried(tried, stmt.span),
             Ast::Assert(test, message) => self.asserted(*test, *message),
             Ast::Match(subject, cases) => self.matched(*subject, cases, stmt.span),
-            Ast::With { items, body, is_async: false } => {
-                Ok(self.within(items, body, stmt.span)?.into_iter().map(|stmt| stmt.kind).collect())
-            }
+            Ast::With { items, body, is_async } => Ok(self
+                .within((items, body, *is_async), stmt.span)?
+                .into_iter()
+                .map(|stmt| stmt.kind)
+                .collect()),
             _ => self.other(stmt),
         }
     }
@@ -63,10 +66,16 @@ impl<'a> FnCx<'_, 'a> {
         if let AstKind::Yield(value) = self.exprs[id].kind {
             return self.yielded(value, span);
         }
+        if let AstKind::Await(of) = self.exprs[id].kind {
+            let made = self.awaited_only(of, span)?;
+            self.reached &= self.of(made) != Type::Never;
+            return Ok(vec![StmtKind::Expr(made)]);
+        }
         if let Some(made) = self.super_init(id, span)? {
             return Ok(made);
         }
         let made = self.iterating(id)?;
+        self.unawaited(made)?;
         self.reached &= self.of(made) != Type::Never;
         Ok(vec![StmtKind::Expr(made)])
     }
@@ -163,9 +172,11 @@ impl<'a> FnCx<'_, 'a> {
         match &stmt.kind {
             Ast::If { test, then, other } => self.if_else(*test, then, other),
             Ast::While(test, inside) => self.while_loop(*test, inside),
-            Ast::For { is_async: true, .. } => self.unsupported("`async for`", stmt.span),
-            Ast::For { target, items, inside, .. } if !self.is_counted(*target, *items) => {
-                self.for_each(stmt, (*target, *items), inside)
+            Ast::For { target, items, inside, is_async }
+                if *is_async || !self.is_counted(*target, *items) =>
+            {
+                let source = if *is_async { self.waited_source(*items) } else { self.source(*items) };
+                self.for_each(stmt, (*target, *items, source), inside)
             }
             Ast::For { target, items, inside, .. } => {
                 let range = self.range(*target, *items);
@@ -189,10 +200,9 @@ impl<'a> FnCx<'_, 'a> {
     fn for_each(
         &mut self,
         stmt: &'a ast::Stmt,
-        (target, items): (ast::ExprId, ast::ExprId),
+        (target, items, source): (ast::ExprId, ast::ExprId, Checked<Source>),
         inside: &'a ast::Loop,
     ) -> Checked<Vec<StmtKind>> {
-        let source = self.source(items);
         let taken = source.and_then(|source| {
             let binds = self.take(target, source.gives, items)?;
             Ok((source.before, source.test, binds, (source.keeps, source.after)))

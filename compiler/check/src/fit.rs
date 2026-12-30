@@ -85,9 +85,13 @@ impl FnCx<'_, '_> {
         made
     }
 
+    fn is_plain_in(&self, got: &Type, wanted: &Type) -> bool {
+        wanted.class().is_none() && !wanted.members().contains(got) && self.world.stands_for(got).is_some()
+    }
+
     pub(crate) fn fitted(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
         let got = self.of(made);
-        if got == *wanted {
+        if got == *wanted || got == Type::Never {
             return Some(made);
         }
         if let Type::Lent(inner) = wanted {
@@ -100,10 +104,7 @@ impl FnCx<'_, '_> {
                 self.kept_items(made, wanted)
             });
         }
-        if wanted.class().is_none()
-            && !wanted.members().contains(&got)
-            && self.world.stands_for(&got).is_some()
-        {
+        if self.is_plain_in(&got, wanted) {
             let value = self.plain(made).ok()?;
             return self.fitted(value, wanted);
         }
@@ -132,6 +133,23 @@ impl FnCx<'_, '_> {
     pub(crate) fn class_value(&self, name: &Name) -> Option<usize> {
         let is_local = self.names.contains_key(name) || self.stored.contains(name);
         if is_local { None } else { self.world.class_named(self.scope.unit, name) }
+    }
+
+    pub(crate) fn class_at(&self, id: ast::ExprId) -> Option<usize> {
+        match &self.exprs[id].kind {
+            ast::ExprKind::Name(name) => self.class_value(name),
+            ast::ExprKind::Attribute(of, name) => match &self.exprs[*of].kind {
+                ast::ExprKind::Name(home) if !self.is_variable(home) => {
+                    let home = self.world.module_unit(self.scope.unit, home)?;
+                    match self.world.member(home, name)? {
+                        (unit, resolve::Bound::Class(at)) => Some(self.world.units[unit].classes + at),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     pub(crate) fn class_called(&mut self, name: &Name) -> Option<ClassId> {

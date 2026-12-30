@@ -1,4 +1,8 @@
-__all__ = ["contextmanager"]
+__all__ = ["asynccontextmanager", "contextmanager"]
+
+
+def asynccontextmanager() -> None:
+    return None
 
 
 def contextmanager() -> None:

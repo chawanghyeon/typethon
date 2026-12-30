@@ -56,7 +56,7 @@ impl FnCx<'_, '_> {
             Ast::Named(target, value) => self.walrus(*target, *value, span),
             Ast::Text(pieces) => self.f_string(pieces, span),
             Ast::List(_) | Ast::Set(_) | Ast::Dict(_) => self.display(id, wanted),
-            Ast::Many { .. } | Ast::YieldFrom(_) | Ast::Yield(_) => self.repeated(id, wanted),
+            Ast::Many { .. } | Ast::YieldFrom(_) | Ast::Yield(_) | Ast::Await(_) => self.repeated(id, wanted),
             Ast::Other(what) => self.unsupported(what, span),
             _ => self.unsupported("this expression", span),
         }
@@ -68,6 +68,7 @@ impl FnCx<'_, '_> {
             Ast::Many { how: Many::Each, .. } => self.unsupported("a generator expression here", span),
             Ast::Many { .. } => self.comprehended(id, wanted),
             Ast::YieldFrom(items) => self.yielded_from(*items, span),
+            Ast::Await(of) => self.awaited(*of, span),
             _ => {
                 let text = "`yield` is a statement of its own; a generator takes no value sent in";
                 self.fail(Code::InvalidGenerator, span, text)
@@ -116,8 +117,9 @@ impl FnCx<'_, '_> {
         };
         let mut made = Vec::new();
         for (at, id) in all.iter().enumerate() {
-            let one = self.expected(*id, parts.get(at))?;
-            made.push(parts.get(at).and_then(|part| self.fitted(one, part)).unwrap_or(one));
+            let part = parts.get(at).filter(|part| !part.is_unknown());
+            let one = self.expected(*id, part)?;
+            made.push(part.and_then(|part| self.fitted(one, part)).unwrap_or(one));
         }
         let of = Type::Tuple(made.iter().map(|one| self.of(*one)).collect());
         Ok(self.add(ExprKind::Make(made), of, span))

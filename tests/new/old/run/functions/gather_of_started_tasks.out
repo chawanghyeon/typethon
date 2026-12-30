@@ -1,0 +1,14 @@
+a 0 starts
+a 1 starts
+a 2 starts
+a 0 ends
+a 1 ends
+a 2 ends
+[0, 2, 4]
+b 8 starts
+b 8 ends
+16
+c 4 starts
+c 5 starts
+c 4 ends
+five

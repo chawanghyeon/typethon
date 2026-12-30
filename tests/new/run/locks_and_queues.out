@@ -1,0 +1,25 @@
+put 0
+put 1
+got 0
+got 1
+put 2
+put 3
+got 2
+got 3
+put 4
+got 4
+a locked
+a slot
+b locked
+b slot
+c locked
+c slot
+d locked
+d slot
+e locked
+e slot
+True
+too long
+f locked
+f slot
+unhandled errors in a TaskGroup (1 sub-exception) 1

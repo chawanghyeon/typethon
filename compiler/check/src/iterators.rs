@@ -8,6 +8,7 @@ use crate::world::World;
 use crate::{Checked, Failed};
 
 const NEXT: &str = "__next__";
+const NEXT_WAIT: &str = "__anext__";
 
 impl World<'_> {
     pub(crate) fn gives_itself(&self, id: FuncId) -> bool {
@@ -17,14 +18,18 @@ impl World<'_> {
         let is_own = |id: ast::ExprId| matches!(&exprs[id].kind, Ast::Name(name) if Some(name) == own);
         let returns = matches!(func.body.last().map(|stmt| &stmt.kind),
             Some(AstStmt::Return(Some(value))) if is_own(*value));
-        if &*func.name == "__enter__" {
+        if let "__enter__" | "__aenter__" = &*func.name {
             return returns;
         }
-        &*func.name == "__iter__"
-            && returns
+        let next = match &*func.name {
+            "__iter__" => NEXT,
+            "__aiter__" => NEXT_WAIT,
+            _ => return false,
+        };
+        returns
             && func.home.is_some_and(|home| {
                 let lineage = self.lineage(home);
-                lineage.into_iter().any(|decl| self.class_decls[decl].method(NEXT).is_some())
+                lineage.into_iter().any(|decl| self.class_decls[decl].method(next).is_some())
             })
     }
 }
@@ -42,13 +47,15 @@ impl FnCx<'_, '_> {
         let mut before = Vec::new();
         let read = self.held_first(made, &mut before);
         before.push(StmtKind::Expr(self.send(func, read, Vec::new(), span)?));
-        let mut source = self.asked_each(read, span)?;
+        let mut source = self.asked_each(read, span, false)?;
         before.append(&mut source.before);
         source.before = before;
         Ok(Some(source))
     }
 
-    pub(crate) fn asked_each(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+    pub(crate) fn asked_each(&mut self, made: ExprId, span: Span, is_async: bool) -> Checked<Source> {
+        let (next, ended) =
+            if is_async { (NEXT_WAIT, "StopAsyncIteration") } else { (NEXT, "StopIteration") };
         let mut before = Vec::new();
         let mut read = made;
         if self.spot(made).is_none() && !matches!(self.tree[made].kind, ExprKind::Local(_)) {
@@ -56,13 +63,13 @@ impl FnCx<'_, '_> {
             before.push(StmtKind::Set(local, made));
             read = kept;
         }
-        let next = self.method_of(read, NEXT).ok_or(Failed)?;
-        let given = self.send(next, read, Vec::new(), span)?;
+        let next = self.method_of(read, next).ok_or(Failed)?;
+        let given = self.send_wait(next, (read, Vec::new()), span, is_async)?;
         let (item, item_read) = self.kept(given);
         let yes = self.add(ExprKind::Literal(Literal::Bool(true)), Type::Bool, span);
         let (more, more_read) = self.kept(yes);
         let no = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
-        let ended = self.world.library_class("StopIteration").ok_or(Failed)?;
+        let ended = self.world.library_class(ended).ok_or(Failed)?;
         let class = self.world.class(ended, Vec::new());
         let caught = self.hidden(self.world.type_of(class), span);
         let one = |kind| vec![Stmt { kind, span }];
@@ -84,9 +91,6 @@ impl FnCx<'_, '_> {
     }
 
     fn expressed_in(&mut self, made: ast::ExprId, one: &ast::Over, span: Span) -> Checked<Source> {
-        if one.is_async {
-            return self.unsupported("`async for`", span);
-        }
         let (mut source, binds) = self.entered(one)?;
         if source.keeps.is_some() {
             return self.unsupported("a `filter` inside a generator expression", span);

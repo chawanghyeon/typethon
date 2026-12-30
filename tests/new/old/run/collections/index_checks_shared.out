@@ -1,0 +1,14 @@
+3
+held list index out of range
+2
+nested list index out of range
+7
+global list index out of range
+3
+awaited list index out of range
+[1, 2]
+slice list index out of range
+[3]
+[2]
+[3]
+[2]

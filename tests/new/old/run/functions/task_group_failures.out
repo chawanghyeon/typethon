@@ -1,0 +1,14 @@
+body ends
+a cancelled
+unhandled errors in a TaskGroup (1 sub-exception) ['ValueError: failed 1']
+['ValueError: failed 2']
+goes on
+unhandled errors in a TaskGroup (3 sub-exceptions) ['ValueError: failed 3', 'ValueError: failed 4', "KeyError: 'late'"]
+b cancelled
+["KeyError: 'late'", 'TypeError: body']
+c cancelled
+outside True
+d cancelled
+timed out
+e cancelled
+['ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)']

@@ -1,0 +1,15 @@
+main:
+main a0 1 2
+main b0 1 2
+a 0 b0
+b 0 b0
+main a1 2 4
+main b1 2 4
+a 1 nothing
+b 1 nothing
+main a2 3 5
+a 2 b1
+main:a0,b0,a1,b1,a2
+48 ['a0', 'b0', 'x!', 'z!', 'y!', 'a1', 'b1', 'a2']
+2 5
+['MAIN-DB:INSERT 0', 'MAIN-DB:INSERT 0', 'MAIN-DB:INSERT 2', 'MAIN-DB:INSERT 2', 'MAIN-DB:INSERT 4'] 10

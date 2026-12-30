@@ -117,8 +117,7 @@ impl FuncOut<'_, '_> {
         if let Some(value) = value {
             let part = self.part(1);
             self.put(value, &part, &gives);
-            let state = if drops { GIVEN } else { 0 };
-            self.add(&format!("store i64 {state}, ptr %promise"));
+            self.add(&format!("store i64 {GIVEN}, ptr %promise"));
         }
         let made = self.line("call i8 @llvm.coro.suspend(token none, i1 false)");
         let name = made.trim_start_matches('%').to_owned();
@@ -228,8 +227,8 @@ impl FuncOut<'_, '_> {
     fn promised(&mut self, (how, of): (&str, &Type), frame: &str, result: &Type, answer: Option<&str>) {
         let promise = self.line(&format!("call ptr @llvm.coro.promise(ptr {frame}, i32 16, i1 false)"));
         let state = self.line(&format!("load i64, ptr {promise}"));
-        if how == "has_answer" {
-            let made = self.has(&state, ANSWERED);
+        if let "has_answer" | "has_given" = how {
+            let made = self.has(&state, if how == "has_given" { GIVEN } else { ANSWERED });
             return self.answered(&Type::Bool, answer, &made);
         }
         let (bit, at) = if how == "given" { (GIVEN, 1) } else { (ANSWERED, 2) };

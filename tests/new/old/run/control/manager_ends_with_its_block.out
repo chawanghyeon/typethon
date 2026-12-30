@@ -1,0 +1,40 @@
+enter loop 0
+body 0
+exit loop 0 True
+del loop 0
+next
+enter loop 1
+exit loop 1 True
+del loop 1
+enter loop 2
+body 2
+exit loop 2 True
+del loop 2
+next
+enter outer
+enter inner
+both
+exit inner True
+del inner
+exit outer True
+del outer
+after both
+enter early
+exit early True
+del early
+1
+enter early
+exit early True
+del early
+fell through
+0
+enter failing
+exit failing False
+del failing
+caught boom
+enter async
+inside
+exit async True
+del async
+after async
+end

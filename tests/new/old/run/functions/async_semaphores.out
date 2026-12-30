@@ -1,0 +1,14 @@
+a starts
+b starts
+a ends
+b ends
+c starts
+d starts
+c ends
+d ends
+False
+True True
+too many BoundedSemaphore released too many times
+negative Semaphore initial value must be >= 0
+z cancelled
+False

@@ -7,6 +7,16 @@ use crate::{Callee, End, Operand, Place, StepKind, Value};
 
 type Sides = (Operand, Operand);
 
+fn leaves_nothing(kind: &ExprKind, of: &Type) -> bool {
+    match kind {
+        ExprKind::Then(_) => true,
+        ExprKind::Block(..) | ExprKind::Call(..) | ExprKind::Virtual(..) | ExprKind::Choice(..) => {
+            *of == Type::Never
+        }
+        _ => false,
+    }
+}
+
 impl<'a> Builder<'a> {
     pub(crate) fn done(&mut self, id: ExprId) {
         let expr = &self.tree[id];
@@ -87,6 +97,7 @@ impl<'a> Builder<'a> {
         let expr = &self.tree[id];
         let span = expr.span;
         match &expr.kind {
+            kind if leaves_nothing(kind, &expr.of) => self.done(id),
             ExprKind::And(..) | ExprKind::Or(..) => self.decided(id, into),
             ExprKind::Choice(test, then, other) => {
                 self.forked(*test, |builder, holds| {
@@ -102,9 +113,8 @@ impl<'a> Builder<'a> {
                 self.inner(stmts);
                 self.value_into(into, *value);
             }
-            ExprKind::Then(_) => self.done(id),
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) if !self.lending(*func) => {
-                self.call(id, (!matches!(expr.of, Type::None | Type::Never)).then(|| into.clone()));
+                self.call(id, (expr.of != Type::None).then(|| into.clone()));
             }
             _ => self.computed(into, id),
         }

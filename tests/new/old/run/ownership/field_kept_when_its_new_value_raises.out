@@ -1,0 +1,7 @@
+new Node(name='start', after=None, tags=[]) Node(name='v', after=Node(name='w', after=None, tags=['t']), tags=['x'])
+failed a ['old'] ['x']
+['old'] ['x']
+Node(name='v', after=Node(name='w', after=None, tags=['t']), tags=['x'])
+Node(name='w', after=None, tags=['t']) Node(name='v', after=Node(name='new', after=None, tags=[]), tags=['x'])
+['x'] ['a', 'b']
+Node(name='v', after=Node(name='new', after=None, tags=[]), tags=['a', 'b'])

@@ -1,0 +1,2 @@
+asyncio.run() cannot be called from a running event loop
+True 1

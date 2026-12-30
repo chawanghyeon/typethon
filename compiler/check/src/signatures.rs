@@ -6,7 +6,7 @@ use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{FuncId, Mode, ParamType, Type};
 
 use crate::funcs::Scope;
-use crate::withs::EXIT;
+use crate::withs::is_exit;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
 
@@ -79,7 +79,8 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let is_method = func.home.is_some() && !func.has(exprs, "staticmethod");
     let makes = func.makes();
     let own = scope.own.clone().filter(|_| is_method);
-    let takes_own = !makes && !func.has(exprs, "classmethod");
+    let takes_own = !(makes || func.has(exprs, "classmethod"));
+    let is_leaving = is_method && is_exit(&decl.name);
     let result = decl.result.map(|id| kinds::result(world, &scope, id));
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
@@ -87,30 +88,52 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
             params.extend(takes_own.then(|| receiver(world, &scope, param, own)));
             continue;
         }
-        let is_error = is_method && &*decl.name == EXIT && index < 4;
-        params.extend(match (is_error, once(world, &decl.params[..index], param)) {
-            (true, _) => passed_error(world, param).map(Ok),
-            (false, is_new) => Some(is_new.and_then(|()| parameter(world, &scope, (id, index), param))),
-        });
+        if is_leaving && index < 4 {
+            params.extend(passed_error(world, param).map(Ok));
+            continue;
+        }
+        let is_new = once(world, &decl.params[..index], param);
+        params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
     }
     params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
     func.lends = matches!(result, Some(Ok((true, _))));
-    let written = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
-    func.result = if makes { own } else { written };
-    let is_lender = world.func(id).has(exprs, "contextmanager");
-    finish(world, id, is_lender);
+    func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
+    if makes {
+        func.result = own;
+    }
+    waits(world, id);
+    finish(world, id);
 }
 
-fn finish(world: &mut World, id: FuncId, is_lender: bool) {
+fn waits(world: &mut World, id: FuncId) {
+    let func = world.func(id);
+    if func.makes() || !func.decl.is_some_and(|decl| decl.is_async) {
+        return;
+    }
+    let result = func.result.clone().unwrap_or(Type::None);
+    if world.waited_items(&result).is_none() || !world.has_yield(id) {
+        world.func_mut(id).result = world.iterator(Type::None, result).ok();
+    }
+}
+
+fn finish(world: &mut World, id: FuncId) {
+    let func = world.func(id);
+    let exprs = &world.units[func.scope.unit].module.exprs;
+    let is_lender = ["contextmanager", "asynccontextmanager"].iter().any(|word| func.has(exprs, word));
     if is_lender
         && let Some((gives, result)) = world.func(id).result.clone().and_then(|of| world.iterated(&of))
     {
         world.func_mut(id).result = world.iterator(Type::Raw(Arc::new(gives)), result).ok();
     }
+    if is_lender && let Some(gives) = world.func(id).result.clone().and_then(|of| world.waited_items(&of)) {
+        world.func_mut(id).result = world.async_iterator(Type::Raw(Arc::new(gives))).ok();
+    }
     if world.gives_itself(id) {
-        world.func_mut(id).result = Some(Type::None);
+        let is_async = world.func(id).decl.is_some_and(|decl| decl.is_async);
+        let result = if is_async { world.iterator(Type::None, Type::None).ok() } else { Some(Type::None) };
+        world.func_mut(id).result = result;
     }
 }
 
@@ -179,6 +202,17 @@ fn parameter(
         world.passed(at.0, at.1, literal_type(value));
     }
     let (mode, kind) = kind.unwrap_or(Err(Failed))?;
+    if param.passing == Passing::Rest {
+        let many = world.library_class("tuple").ok_or(Failed)?;
+        let kind = world.class_type(many, vec![kind]);
+        return Ok(ParamType {
+            name: param.name.clone(),
+            kind,
+            mode: Mode::Read,
+            passing: param.passing,
+            default,
+        });
+    }
     if let (Some(id), Some(value)) = (param.default, &default)
         && !world.fits(&literal_type(value), &kind)
     {

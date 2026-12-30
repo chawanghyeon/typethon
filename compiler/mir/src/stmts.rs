@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Span, large};
-use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind};
+use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::build::{Around, Builder};
 use crate::{BlockId, End, Operand, Place, Root, StepKind, Value};
@@ -7,7 +7,7 @@ use crate::{BlockId, End, Operand, Place, Root, StepKind, Value};
 impl<'a> Builder<'a> {
     pub(crate) fn stmts(&mut self, body: &'a [Stmt]) {
         for (at, stmt) in body.iter().enumerate() {
-            let is_loop = matches!(stmt.kind, StmtKind::While(..));
+            let is_loop = matches!(stmt.kind, StmtKind::While(..) | StmtKind::Finally(..));
             let ends = body[at + 1..].iter().map_while(|next| match next.kind {
                 StmtKind::Delete(local) if is_loop => Some(Around::Iterator(local)),
                 _ => None,
@@ -42,7 +42,7 @@ impl<'a> Builder<'a> {
         let is_held =
             matches!(stmt.kind, StmtKind::Set(local, _) if self.locals[large(local.0)].hold == Hold::Ref);
         let is_function = of.members().iter().any(|one| match one {
-            types::Type::Func(_) => true,
+            Type::Func(_) => true,
             one => one.class().is_some_and(|class| classes[class].is_function),
         });
         !is_held && !is_function && !classes.borrows(of) && !classes.is_iterator(of)
@@ -100,6 +100,9 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn assign(&mut self, into: &Place, id: ExprId, span: Span) {
+        if self.tree[id].of == Type::Never {
+            return self.done(id);
+        }
         let made = self.operand(id);
         self.replace(into, made, span);
     }
@@ -228,7 +231,7 @@ impl<'a> Builder<'a> {
         let (outer, after) = self.guarded(body, other, span);
         for handler in handlers {
             let (runs, next) = (self.block(), self.block());
-            let test = self.hidden(types::Type::Bool, span);
+            let test = self.hidden(Type::Bool, span);
             self.set(test, Value::Raised(handler.classes.clone()), span);
             self.end_into(End::Branch(Operand::Peek(Place::local(test)), runs, next), span, runs);
             self.caught(handler.caught, span);

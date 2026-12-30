@@ -1,0 +1,6 @@
+['A', 'B', 'B!?', 'note', 'one'] Person(name='new', note=None, tags=['a', 'b'])
+q 9
+{'v': 'k'} ['qq', 'rrr']
+n
+[('gone', 0), ('n', 2), ('mx', 2), ('nx', 3)]
+new later

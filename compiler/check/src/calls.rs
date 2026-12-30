@@ -132,16 +132,66 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
+        let is_only = std::mem::take(&mut self.only_waits);
+        if let Some(other) = self.variant((unit, at), call, is_only)
+            && let Some(made) = self.by_variant((unit, at, other), call, wanted, span)?
+        {
+            return Ok(made);
+        }
         let (decl, _) = self.world.units[unit].found.functions[at];
         if !self.world.is_generic(unit, decl) {
             let id = self.world.plain(unit, at)?;
             return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
         }
-        let vars = self.world.vars_of(unit, decl);
-        self.wanted = wanted.cloned();
-        let (args, made) = self.inferred((unit, decl, 0), &vars, call, span)?;
+        let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
         let id = self.world.instance(unit, at, args)?;
         self.invoke(id, Sent { own: None, call, made }, span)
+    }
+
+    fn variant(&self, (unit, at): (usize, usize), call: &ast::Call, is_only: bool) -> Option<usize> {
+        let found = &self.world.units[unit].found;
+        let name = &found.functions[at].0.name;
+        let has_star = call.args.iter().any(|arg| matches!(self.exprs[*arg].kind, Ast::Star(_)));
+        let only = is_only.then(|| format!("{name}__only"));
+        let last = if is_only { "_only" } else { "" };
+        let count = (!has_star).then(|| format!("{name}__{}{last}", call.args.len()));
+        let words = call.keywords.iter().filter_map(|word| word.name.as_ref());
+        let mut known =
+            words.map(|word| format!("{name}__{word}")).chain(count).chain(only).filter(|_| unit > 0);
+        known.find_map(|name| match found.bound(&name) {
+            Some(Bound::Function(at)) => Some(*at),
+            _ => None,
+        })
+    }
+
+    fn told_args(
+        &mut self,
+        (unit, decl): (usize, &ast::Function),
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
+        let vars = self.world.vars_of(unit, decl);
+        self.wanted = wanted.cloned();
+        self.inferred((unit, decl, 0), &vars, call, span)
+    }
+
+    fn by_variant(
+        &mut self,
+        (unit, base, at): (usize, usize, usize),
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let (decl, _) = self.world.units[unit].found.functions[at];
+        let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
+        let is_same = args.len() > 1 && args.windows(2).all(|pair| pair[0] == pair[1]);
+        let id = if is_same {
+            self.world.instance(unit, base, args[..1].to_vec())?
+        } else {
+            self.world.instance(unit, at, args)?
+        };
+        self.invoke(id, Sent { own: None, call, made }, span).map(Some)
     }
 
     pub(crate) fn construct(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<ExprId> {

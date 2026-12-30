@@ -1,0 +1,25 @@
+a holds 0
+a lets go 0
+b holds 0
+b lets go 0
+c holds 0
+c lets go 0
+a holds 1
+a lets go 1
+b holds 1
+b lets go 1
+False
+w1 waits
+w2 waits
+False
+True
+w1 released
+w2 released
+False
+True True
+x asks
+cancelled while it waited
+False
+release Lock is not acquired.
+y asks
+y got it

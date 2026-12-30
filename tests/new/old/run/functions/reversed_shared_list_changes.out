@@ -1,0 +1,11 @@
+read 3
+read 2
+pair 2 20
+read 1
+pair 1 10
+all read
+left 5
+left 4
+ended
+[1, 2, 3, 4] 3 [9]
+[] [4, 3, 1]

@@ -1,0 +1,14 @@
+opened 2
+closed ['open', 'a', 'b'] True
+5
+opened 2
+closed ['open', 'a', 'b'] False
+lookup empty
+opened 1
+inside
+closed ['open'] True
+opened 2
+opened 2
+closed ['open', 'x'] True
+closed ['open', 'y', 'z'] True
+[2, 5]

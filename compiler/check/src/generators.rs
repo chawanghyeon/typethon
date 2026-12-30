@@ -45,7 +45,7 @@ impl World<'_> {
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn generator(&mut self) -> Option<Yields> {
         let func = self.world.func(self.id);
-        let decl = func.decl.filter(|decl| !decl.is_async)?;
+        let decl = func.decl?;
         let (exprs, name, result) = (self.exprs, func.name.clone(), func.result.clone());
         let mut has_yield = false;
         each_expr(exprs, self.body, &mut |id| {
@@ -53,6 +53,15 @@ impl<'a> FnCx<'_, 'a> {
         });
         let parts = result.as_ref().and_then(|result| self.world.iterated(result));
         let span = decl.result.map_or(func.span, |id| exprs[id].span);
+        if let (true, true, Some(gives)) =
+            (decl.is_async, has_yield, result.as_ref().and_then(|result| self.world.waited_items(result)))
+        {
+            return Some(Yields { gives: Some(gives), result: Type::None, delegates: false });
+        }
+        if decl.is_async {
+            let result = parts.map_or(Type::None, |(_, result)| result);
+            return Some(Yields { gives: Some(Type::None), result, delegates: false });
+        }
         match (has_yield, parts, result) {
             (true, Some((gives, result)), _) => Some(Yields { gives: Some(gives), result, delegates: false }),
             (true, None, None) => Some(Yields { gives: None, result: Type::None, delegates: false }),
@@ -150,18 +159,33 @@ impl<'a> FnCx<'_, 'a> {
             let body = wrapped(step.around, vec![gives], span);
             return Ok(self.blocked(body, none, span));
         }
-        let mut source = self.source(items)?;
-        let (iterator, is_new) = (source.iterator, !source.after.is_empty());
-        let from = iterator.and_then(|it| match self.tree[it].kind {
+        let source = self.source(items)?;
+        let from = source.iterator.and_then(|it| match self.tree[it].kind {
             ExprKind::Local(local) if source.after.is_empty() => Some(local),
             _ => None,
         });
+        self.passed_on(source, from, span)
+    }
+
+    pub(crate) fn passed_on(
+        &mut self,
+        mut source: Source,
+        from: Option<types::LocalId>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let none = self.literal(&Literal::None, span)?;
+        let (iterator, is_new) = (source.iterator, !source.after.is_empty());
         let result = iterator.and_then(|it| self.world.iterated(&self.of(it))).map(|(_, result)| result);
         if result.as_ref().is_some_and(|result| *result != Type::None) {
             source.after.clear();
         }
         let step = self.step_of(source, span);
-        let mut gives = self.gives(step.only()?, span)?;
+        let mut gives = if self.asks_wait() {
+            self.may_change();
+            StmtKind::Yield(None, None)
+        } else {
+            self.gives(step.only()?, span)?
+        };
         if let StmtKind::Yield(_, into) = &mut gives {
             *into = from;
         }
@@ -169,10 +193,14 @@ impl<'a> FnCx<'_, 'a> {
         let (Some(iterator), Some(_)) = (iterator, result.filter(|result| *result != Type::None)) else {
             return Ok(self.blocked(body, none, span));
         };
+        if self.world.iterated(&self.of(iterator)).is_some_and(|(_, result)| result == Type::Never) {
+            let never = self.library("fail_unasked", Vec::new(), span)?;
+            return Ok(self.blocked(body, never, span));
+        }
         let answer = self.method_of(iterator, "answer").ok_or(Failed)?;
         let value = self.send(answer, iterator, Vec::new(), span)?;
         if is_new {
-            return Ok(self.blocked(body, value, span));
+            return Ok(self.ends_with(body, value, span));
         }
         let has = self.method_of(iterator, "has_answer").ok_or(Failed)?;
         let test = self.send(has, iterator, Vec::new(), span)?;
@@ -189,17 +217,31 @@ impl<'a> FnCx<'_, 'a> {
         Step::over(source, made)
     }
 
-    pub(crate) fn iterator_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
-        let (mut before, mut after, mut read) = (Vec::new(), Vec::new(), made);
-        if !matches!(self.tree[made].kind, ExprKind::Local(_)) {
-            let (local, kept) = self.kept(made);
-            before.push(StmtKind::Set(local, made));
-            after.push(StmtKind::Delete(local));
-            read = kept;
+    pub(crate) fn stepper(
+        &mut self,
+        made: ExprId,
+        before: &mut Vec<StmtKind>,
+        after: &mut Vec<StmtKind>,
+    ) -> ExprId {
+        if matches!(self.tree[made].kind, ExprKind::Local(_)) {
+            return made;
         }
+        let (local, kept) = self.kept(made);
+        before.push(StmtKind::Set(local, made));
+        after.push(StmtKind::Delete(local));
+        kept
+    }
+
+    pub(crate) fn step_and_item(&mut self, read: ExprId, span: Span) -> Checked<(ExprId, ExprId)> {
         let (step, given) = (self.method_of(read, "step"), self.method_of(read, "given"));
-        let test = self.send(step.ok_or(Failed)?, read, Vec::new(), span)?;
-        let value = self.send(given.ok_or(Failed)?, read, Vec::new(), span)?;
+        let step = self.send(step.ok_or(Failed)?, read, Vec::new(), span)?;
+        Ok((step, self.send(given.ok_or(Failed)?, read, Vec::new(), span)?))
+    }
+
+    pub(crate) fn iterator_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let read = self.stepper(made, &mut before, &mut after);
+        let (test, value) = self.step_and_item(read, span)?;
         let mut source = Source::new(before, test, Gives::One(value));
         (source.after, source.iterator) = (after, Some(read));
         Ok(source)
@@ -252,7 +294,7 @@ impl<'a> FnCx<'_, 'a> {
         }
         let source = match self.world.iterated(&of) {
             Some(_) => self.iterator_source(made, span)?,
-            None => self.asked_each(made, span)?,
+            None => self.asked_each(made, span, false)?,
         };
         let step = self.step_of(source, span);
         self.first_of(step, other, span)

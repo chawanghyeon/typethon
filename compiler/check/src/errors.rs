@@ -51,11 +51,7 @@ impl<'a> FnCx<'_, 'a> {
             let made = self.expr(cause)?;
             out.push(StmtKind::Expr(made));
         }
-        let named = match &self.exprs[what].kind {
-            AstKind::Name(name) => self.class_value(name),
-            _ => None,
-        };
-        let made = match named {
+        let made = match self.class_at(what) {
             Some(decl) => {
                 let none = ast::Call { callee: what, args: Vec::new(), keywords: Vec::new() };
                 self.construct(decl, &none, span)?
@@ -159,16 +155,17 @@ impl<'a> FnCx<'_, 'a> {
 
     fn named_error(&mut self, id: ast::ExprId) -> Checked<ClassId> {
         let span = self.exprs[id].span;
-        if let AstKind::Name(name) = &self.exprs[id].kind {
-            if let Some(decl) = self.class_value(name) {
-                let class = self.world.class(decl, Vec::new());
-                let kind = self.world.type_of(class);
-                if self.is_error(&kind)? {
-                    return Ok(class);
-                }
-            } else if self.world.bound(self.scope.unit, name).is_none() {
-                return self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"));
+        if let Some(decl) = self.class_at(id) {
+            let class = self.world.class(decl, Vec::new());
+            let kind = self.world.type_of(class);
+            if self.is_error(&kind)? {
+                return Ok(class);
             }
+        }
+        if let AstKind::Name(name) = &self.exprs[id].kind
+            && self.world.bound(self.scope.unit, name).is_none()
+        {
+            return self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"));
         }
         let text =
             format!("`except` takes exception classes, not `{}`", self.world.text(self.scope.unit, id));

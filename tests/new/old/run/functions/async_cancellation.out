@@ -1,0 +1,44 @@
++ a.leaf
+True False
+a.leaf stops
+- a.leaf False
+a cancelled True False
+s ignores
+s anyway
+early never ran
++ inner
+inner stops
+- inner False
+holds sees inner
+h cancelled
++ ga
++ gb
+ga stops
+- ga False
+gb stops
+- gb False
+g cancelled
++ lim.leaf
+lim.leaf stops
+- lim.leaf False
+timeout
++ ga
++ gb
+ga stops
+- ga False
+gb stops
+- gb False
+group timeout
+w ignores
+w anyway
++ quick
+- quick True
+quick
+slept too long True
+two finishes
+one finishes
+4
++ left
+main ends False
+left stops
+- left False
