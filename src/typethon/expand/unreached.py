@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, Diagnostics, Edit, Fix, error_at, help_only, replaced
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import named, same_expression
@@ -21,6 +21,10 @@ TEXT = "Expected code to be unreachable, but got: "
 def never_given(stmt: ast.stmt) -> ast.expr | None:
     call = called_statement(stmt)
     return sole_argument(call) if call is not None and called_name(call) == NAME else None
+
+
+def raised_in_place(stmt: ast.stmt, given: ast.expr) -> Edit:
+    return replaced(stmt, f'raise AssertionError(f"{TEXT}{{{source_text(given)}!r}}")')
 
 
 def takes_every_value(pattern: ast.pattern | None) -> bool:
@@ -54,8 +58,7 @@ class Unreached(Transformer):
     def visit_Expr(self, node: ast.Expr) -> ast.Expr:
         given = never_given(node)
         if given is not None:
-            raised = f'raise AssertionError(f"{TEXT}{{{source_text(given)}!r}}")'
-            self.refuse(node, Fix(ELSEWHERE, Applicability.UNSAFE, (replaced(node, raised),)))
+            self.refuse(node, Fix(ELSEWHERE, Applicability.UNSAFE, (raised_in_place(node, given),)))
             return node
         self.generic_visit(node)
         return node

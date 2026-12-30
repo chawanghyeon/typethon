@@ -1,0 +1,22 @@
+error[missing-annotation]: function `advice` needs a return annotation
+ --> assert_never_beside_a_case_left_out.py:4:1
+  |
+4 | def advice(ends):
+  | ^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `ends` needs a type annotation
+ --> assert_never_beside_a_case_left_out.py:4:12
+  |
+4 | def advice(ends):
+  |            ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> assert_never_beside_a_case_left_out.py:14:1
+   |
+14 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+3 errors

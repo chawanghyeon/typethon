@@ -17,6 +17,7 @@ from typethon.diagnostics.errors import (
     help_only,
     source_lines,
 )
+from typethon.expand.unreached import never_given, raised_in_place
 from typethon.lowering.patterns import Matched
 from typethon.middle.program import Class, Enumeration
 from typethon.middle.special import ancestry
@@ -284,7 +285,18 @@ def unreachable(source: str, case: ast.match_case) -> CompileError:
     )
 
 
+def closing_call(source: str, m: ast.Match) -> tuple[ast.stmt, ast.expr] | None:
+    written = next((n for n in walk(ast.parse(source)) if isinstance(n, ast.Match) and start(n) == start(m)), m)
+    last = written.cases[-1].body[0]
+    given = never_given(last) if len(written.cases) > len(m.cases) else None
+    return None if given is None else (last, given)
+
+
 def not_covered(source: str, m: ast.Match, witness: str) -> CompileError:
+    closing = closing_call(source, m) if witness == "_" else None
+    if closing is not None:
+        fix = Fix("raise there, as any other value arrives in it", Applicability.UNSAFE, (raised_in_place(*closing),))
+        return error_at(m.subject, Code.NON_EXHAUSTIVE_MATCH, "the cases do not cover every value", fix)
     on = goes_on_after(source, m.subject)
     runs, does = ("pass", "does nothing") if on else ("raise NotImplementedError", "raises")
     edit = Edit(case_span(source, m.cases[-1]), f"case {witness}:{INNER_LINE}{runs}", Fit.LINE_AFTER)

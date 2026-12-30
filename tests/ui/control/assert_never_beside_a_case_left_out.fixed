@@ -1,0 +1,20 @@
+from typing import assert_never
+
+
+def advice(ends: str) -> str:
+    match ends:
+        case "lf" | "none":
+            return "keep"
+        case "mixed":
+            return "look at it"
+        case _:
+            raise AssertionError(f"Expected code to be unreachable, but got: {ends!r}")
+
+
+def main() -> None:
+    for e in ["lf", "mixed"]:
+        print(advice(e))
+
+
+if __name__ == "__main__":
+    main()
