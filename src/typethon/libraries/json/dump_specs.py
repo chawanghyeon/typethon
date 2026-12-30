@@ -21,6 +21,9 @@ class DumpSpec:
     exclude: DumpNode | None = None
 
 
+FILTERS_HELD = "const tt_dump_node *inc0 = tt_dump_inc, *exc0 = tt_dump_exc;"
+FILTERS_NONE = "tt_dump_inc = tt_dump_exc = NULL;"
+FILTERS_BACK = "tt_dump_inc = inc0; tt_dump_exc = exc0;"
 TYPES = """
 typedef struct { const char *name; int64_t len; const tt_dump_node *sub; } tt_dump_entry;
 struct tt_dump_node { const tt_dump_entry *entries; int64_t count; };

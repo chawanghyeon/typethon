@@ -23,6 +23,7 @@ from typethon.libraries.json.crossing import (
     form_of,
     wrong_limit,
 )
+from typethon.libraries.json.dump_specs import FILTERS_BACK, FILTERS_HELD, FILTERS_NONE
 from typethon.libraries.json.names import (
     BOUND,
     CLOSE,
@@ -155,8 +156,6 @@ def moded(t: Type, var: str, encoding: str, call: str) -> str:
 
 
 COLON, QUOTE, LIST_OPEN, LIST_CLOSE = put(":"), put('"'), put("["), put("]")
-FILTERS_HELD = "const tt_dump_node *inc0 = tt_dump_inc, *exc0 = tt_dump_exc;"
-FILTERS_BACK = "tt_dump_inc = inc0; tt_dump_exc = exc0;"
 EACH_ITEM = '"__all__", 7'
 
 
@@ -339,6 +338,9 @@ class Codec:
             write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_$tree); else {write}"
         return [*codec(t, read, write), text_def(t)]
 
+    def unfiltered(self, write: str) -> str:
+        return f"{{ {FILTERS_HELD} {FILTERS_NONE} {write} {FILTERS_BACK} }}" if self.picks else write
+
     def each_item(self, items: str) -> str:
         if not self.picks:
             return items
@@ -410,11 +412,9 @@ class Codec:
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem), past_most(t, "r.used"))
         each = f"TT_EACH_LIVE(v, j) {{ if (!first) {COMMA} first = false; {writer(t.elem)}(out, &v->keys.data[j]); }}"
         guard = list_guard("TT_ET_FROZEN" if isinstance(t, FrozenSetT) else "TT_ET_SET")
-        if self.picks:
-            each = f"{FILTERS_HELD} tt_dump_inc = tt_dump_exc = NULL; {each} {FILTERS_BACK}"
         return [
             define(read_head(t), f"{guard} tt_v_floor(e, TT_LAX); {BOUND} {read}"),
-            write_def(t, f"{LIST_OPEN} bool first = true; {each} {LIST_CLOSE}"),
+            write_def(t, f"{LIST_OPEN} bool first = true; {self.unfiltered(each)} {LIST_CLOSE}"),
         ]
 
     def key_writer(self, key: Type) -> str:
@@ -759,7 +759,7 @@ class Codec:
 
     def serialized(self, s: Serialization) -> str:
         call = asked(s.type, f"{c_function(s.func)}(v)")
-        return f"{{ {call} {writer(s.type)}(out, &got); {dropped(s.type, '&got')} }}"
+        return f"{{ {call} {self.unfiltered(f'{writer(s.type)}(out, &got);')} {dropped(s.type, '&got')} }}"
 
     def written(self, s: Serialization | None, plain: str) -> str:
         if s is None:
