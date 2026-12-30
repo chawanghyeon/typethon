@@ -764,6 +764,8 @@ class WithRewriter(Transformer):
             if given is None or is_none(given):
                 raise yields_nothing(target, func.name)
         names = self.local_names(func, target)
+        inside = kept_managers(func, self.managers).items()
+        self.kept = {**{names.get(name, name): made for name, made in inside}, **self.kept}
         bind = self.bound_parameters(func, call, names)
         values = argument_values(func, call).items()
         lasts = None if target is None else target.id
