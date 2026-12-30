@@ -4,11 +4,11 @@ from functools import partial
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only, inside_library
 from typethon.lowering.lowered import Lowered
 from typethon.middle.function_names import INIT, LOCALS, field_local, for_python, public
 from typethon.middle.library import QUALIFIER
-from typethon.middle.program import Class, Definitions, FnDef, Fresh, Func, Program, completion
+from typethon.middle.program import Class, Definitions, FnDef, Fresh, Func, FunctionValue, Program, completion
 from typethon.middle.special import ENTERING, SETTER, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
@@ -19,7 +19,7 @@ from typethon.resolve.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import is_shared, placed
 from typethon.syntax.names import identifiers
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import constant_type, constant_value, defaults_of, resolve
@@ -117,11 +117,20 @@ def split_definitions(cx: FnCtxt) -> Definitions:
     return Definitions(generic, outside, frozenset(written))
 
 
+def of_compiler(node: ast.AST) -> bool:
+    return inside_library(node) or is_shared(node)
+
+
+def on_demand(cx: FnCtxt, func: Func) -> bool:
+    names = {func.name, written_name(func), func.name.rpartition(".")[2]}
+    return of_compiler(func.node) and names.isdisjoint(cx.module.called) and func.name != INIT
+
+
 def checked_program(cx: FnCtxt) -> Program:
     collect_items(cx)
     cx.tried |= {f.name for f in cx.funcs.values() if read_in_place(cx, f) or library_template(cx, f)}
     tried = cx.tried | {f.name for f in special_methods(cx) if from_library(cx, f)}
-    plain = [f for f in cx.funcs.values() if f.node not in cx.copies and f.name not in tried]
+    plain = [f for f in cx.funcs.values() if f.node not in cx.copies and f.name not in tried and not on_demand(cx, f)]
     check_all(cx, [*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
     report_unsettled(cx)
     refuse_unusable(cx)
@@ -205,17 +214,38 @@ def checked_program(cx: FnCtxt) -> Program:
     )
 
 
-def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
+def beside(cx: FnCtxt, n: ast.AST) -> list[ast.AST]:
+    if isinstance(n, ast.ExceptHandler):
+        return [cx.guards[n]] if n in cx.guards else []
+    if not isinstance(n, ast.expr):
+        return []
+    made = [r[n] for r in (cx.rewrites, cx.truths) if n in r]
+    given = cx.arguments.get(n, []) if isinstance(n, ast.Call) else []
+    filters = [cx.refilters[n]] if n in cx.refilters else []
+    return [*(part for rewrite in made for part in (*rewrite.before, rewrite.call)), iterator_of(n), *given, *filters]
+
+
+def nodes_checked(cx: FnCtxt, func: Func) -> dict[ast.AST, None]:
     found: dict[ast.AST, None] = {}
     waiting: list[ast.AST] = [func.node]
     while waiting:
-        fresh = [n for n in walk(waiting.pop()) if n not in found]
+        top = waiting.pop()
+        fresh = [] if top in found else [n for n in walk(top) if n not in found]
         found |= dict.fromkeys(fresh)
-        nodes = [n for n in fresh if isinstance(n, ast.expr)]
-        made = [r[n] for n in nodes for r in (cx.rewrites, cx.truths) if n in r]
-        waiting += [part for rewrite in made for part in (*rewrite.before, rewrite.call)]
-        waiting += [iterator_of(n) for n in nodes if iterator_of(n) is not n]
-    return [n for n in found if isinstance(n, ast.Call)]
+        waiting += [part for n in fresh for part in beside(cx, n) if part not in found]
+    return found
+
+
+def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
+    return [n for n in nodes_checked(cx, func) if isinstance(n, ast.Call)]
+
+
+def names_called(cx: FnCtxt, func: Func) -> list[str]:
+    nodes = [n for n in nodes_checked(cx, func) if isinstance(n, ast.expr)]
+    targets = [cx.calls.get(n) for n in nodes if isinstance(n, ast.Call)]
+    values = [cx.bound_values.get(n, n) for n in nodes]
+    passed = [v.func for v in values if isinstance(v, FunctionValue)]
+    return [*(t.name for t in targets if isinstance(t, FnDef)), *passed]
 
 
 def publish_values(cx: FnCtxt) -> None:
@@ -292,8 +322,7 @@ def special_methods(cx: FnCtxt) -> list[Func]:
 def called_copies(cx: FnCtxt) -> list[Func]:
     funcs = [f for name, f in cx.funcs.items() if name in cx.checked and name not in cx.followed]
     cx.followed |= {f.name for f in funcs}
-    targets = [cx.calls.get(n) for f in funcs for n in calls_in(cx, f)]
-    called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
+    called = dict.fromkeys(name for f in funcs for name in names_called(cx, f))
     return [cx.funcs[name] for name in called if name in cx.funcs and name not in cx.checked]
 
 
