@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+import os
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
@@ -36,8 +38,17 @@ class Page(BaseModel):
     items: list[ItemOut]
 
 
-engine = create_engine("sqlite:///w1.db")
-app = FastAPI()
+PATH = f"/tmp/paged_web_{os.getpid()}.db"
+engine = create_engine(f"sqlite:///{PATH}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    os.remove(PATH)
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 def opened() -> Iterator[Session]:

@@ -1,4 +1,5 @@
 import csv
+import tempfile
 
 
 def read(path):
@@ -16,9 +17,10 @@ def write(month, amount):
 
 
 def main() -> None:
-    with open("held.csv", "w") as f:
-        f.write("month,amount\nmay,2.5\n")
-    budget = read("held.csv")
+    with tempfile.TemporaryDirectory() as folder:
+        with open(f"{folder}/held.csv", "w") as f:
+            f.write("month,amount\nmay,2.5\n")
+        budget = read(f"{folder}/held.csv")
     if not budget:
         return
     budget["flag"] = "yes"

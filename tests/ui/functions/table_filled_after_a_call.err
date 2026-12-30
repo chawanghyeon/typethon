@@ -1,28 +1,28 @@
 error[missing-annotation]: parameter `path` needs a type annotation
- --> table_filled_after_a_call.py:4:10
+ --> table_filled_after_a_call.py:5:10
   |
-4 | def read(path):
+5 | def read(path):
   |          ^^^^
   = help: write the type its calls pass: `: str` (safe fix)
 
 error[missing-annotation]: function `write` needs a return annotation
-  --> table_filled_after_a_call.py:14:1
+  --> table_filled_after_a_call.py:15:1
    |
-14 | def write(month, amount):
+15 | def write(month, amount):
    | ^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
 error[missing-annotation]: parameter `month` needs a type annotation
-  --> table_filled_after_a_call.py:14:11
+  --> table_filled_after_a_call.py:15:11
    |
-14 | def write(month, amount):
+15 | def write(month, amount):
    |           ^^^^^
    = help: write its type after the name, as `month: TYPE`; the body uses it in `print(month, str(amount))`
 
 error[missing-annotation]: parameter `amount` needs a type annotation
-  --> table_filled_after_a_call.py:14:18
+  --> table_filled_after_a_call.py:15:18
    |
-14 | def write(month, amount):
+15 | def write(month, amount):
    |                  ^^^^^^
    = help: write its type after the name, as `amount: TYPE`; the body uses it in `str(amount)`
 
