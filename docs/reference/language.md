@@ -795,7 +795,7 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   type written, which the fix does with `dict[str, Any]`.
 - `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
   `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
-  whatever a condition takes.
+  whatever a condition takes. `len(range(a, b, c))` counts the numbers without making them.
 - `x is y` compares with `None` or two members of one enum. Objects are compared by `==` or a field.
 - `None` alone and `type[C]` are no types of a value: write `str | None` in each part of a tuple, and `Callable[[str], C]`
   for a class that is passed to be called.

@@ -32,6 +32,7 @@ from typethon.typeck.native_calls import library_call, native_call
 from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
 from typethon.typeck.places import variable_place
+from typethon.typeck.range_lengths import range_length
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.turned_rows import columns, turns_rows
@@ -131,7 +132,8 @@ def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         no_keywords(e)
     if name in REDUCERS:
         return reduce_call(cx, e, name)
-    return size_by_member(cx, e, name) or typed_builtin(cx, e, name)
+    counted = range_length(cx, e) if name == "len" else None
+    return counted or size_by_member(cx, e, name) or typed_builtin(cx, e, name)
 
 
 def size_by_member(cx: FnCtxt, e: ast.Call, name: str) -> Type | None:
