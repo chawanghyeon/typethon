@@ -98,6 +98,8 @@ impl FnCx<'_, '_> {
         let (a, b) = (self.of(left), self.of(right));
         let found = if (&a, &b) == (&Type::Str, &Type::Str) {
             Some(self.library("str_holds", vec![right, left], span)?)
+        } else if matches!(b, Type::Tuple(_)) {
+            Some(self.among(left, right, span)?)
         } else {
             self.sent_one(right, "__contains__", left, span)?
         };
@@ -119,6 +121,10 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
+        let (mut left, mut right) = (left, right);
+        if self.of(left) != self.of(right) {
+            (left, right) = (self.thawed(left)?, self.thawed(right)?);
+        }
         let (a, b) = (self.of(left), self.of(right));
         let sides = match (self.fitted(left, &b), self.fitted(right, &a)) {
             _ if a == b => (left, right),

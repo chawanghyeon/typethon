@@ -1,0 +1,11 @@
+IndexError index out of range
+IndexError index out of range
+ValueError slice step cannot be zero
+ValueError byte must be in range(0, 256)
+ValueError bytes must be in range(0, 256)
+ValueError negative count
+ValueError non-hexadecimal number found in fromhex() arg at position 1
+ValueError empty separator
+KeyError b"x'y"
+LookupError b'\x00\xff'
+b'' b'abc' b'abc' b'bc'

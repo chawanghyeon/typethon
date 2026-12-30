@@ -9,9 +9,11 @@ def same_text(a: str, b: str) -> bool: ...
 def text_order(a: str, b: str) -> int: ...
 
 
+@inner
 def str_holds(whole: str, part: str) -> bool: ...
 
 
+@inner
 def float_text(x: float) -> str: ...
 
 
@@ -73,6 +75,7 @@ class TextMaker:
         return raw_text_end(self.text, self.size, self.letters)
 
 
+@inner
 def str_add(a: str, b: str) -> str:
     size = raw_text_bytes(a)
     more = raw_text_bytes(b)
@@ -86,6 +89,7 @@ def str_add(a: str, b: str) -> str:
     return raw_text_end(text, size + more, raw_text_letters(a) + raw_text_letters(b))
 
 
+@inner
 def str_times(text: str, count: int) -> str:
     maker = TextMaker()
     if count <= 0 or raw_text_bytes(text) == 0:
@@ -131,6 +135,7 @@ def show_str(out: inout[TextMaker], text: str) -> None:
 def quoted_text(text: str) -> str: ...
 
 
+@inner
 def int_text(n: int) -> str:
     maker = TextMaker()
     show_int(maker, n)

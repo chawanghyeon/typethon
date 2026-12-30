@@ -270,7 +270,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut given = args;
         for param in params.iter().skip(given.len()) {
             let value = param.default.clone().ok_or(Failed)?;
-            let value = self.literal(&value, span)?;
+            let value = self.default(&value, span)?;
             given.push(self.fitted(value, &param.kind).ok_or(Failed)?);
         }
         let made = self.add(ExprKind::Call(init, given), result, span);

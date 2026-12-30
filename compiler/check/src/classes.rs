@@ -47,7 +47,7 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
     match args {
         [] => name.clone(),
         [gives] if is_iterator => format!("AsyncIterator[{gives}]").into(),
-        [of] if is_counted => format!("{name}[{of}, ...]").into(),
+        [of] if is_counted && &**name == "tuple" => format!("{name}[{of}, ...]").into(),
         [Type::Func(func)] => func.to_string().into(),
         [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
         [gives, result] if is_iterator => format!("Generator[{gives}, None, {result}]").into(),
@@ -341,7 +341,8 @@ impl<'a> World<'a> {
             match annotation {
                 Some(annotation) => {
                     let kind = kinds::annotated(self, scope, annotation).unwrap_or(Type::Unknown);
-                    self.field(id, name, kind, Rule::new(exprs, scope.unit, None, false));
+                    let rule = Rule::new(exprs, scope.unit, None, false);
+                    self.field(id, name, kind, Rule { is_inner: scope.unit > 0, ..rule });
                 }
                 None => self.open_field(id, scope, name, (init, value)),
             }
@@ -382,6 +383,14 @@ impl<'a> World<'a> {
         self.error_with(Code::MissingAnnotation, expr.span, text, fix);
         let rule = Rule::new(&self.units[scope.unit].module.exprs, scope.unit, None, false);
         self.field(id, name, shown.unwrap_or(Type::Unknown), rule);
+    }
+
+    pub(crate) fn is_open_to(&self, unit: usize, (home, at): (usize, usize)) -> bool {
+        let class = &self.class_decls[home];
+        let StmtKind::Function(decl) = &class.decl.body[at].kind else {
+            return true;
+        };
+        unit > 0 || class.unit == 0 || !has(&self.units[class.unit].module.exprs, &decl.decorators, "inner")
     }
 
     pub(crate) fn find_method(&self, id: ClassId, name: &str) -> Option<(usize, usize)> {

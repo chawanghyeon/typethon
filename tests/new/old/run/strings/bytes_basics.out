@@ -1,0 +1,10 @@
+b"hello\x00\xff\n'" 9 104 39 b'el' b"'\n\xff\x00olleh" b"hlo\xff'" b"\x00\xff\n'" b''
+b"hello\x00\xff\n'" b'say "hi"' b"hello\x00\xff\n'" and b'q'
+b"hello\x00\xff\n'!?" b"hello\x00\xff\n'!?hello\x00\xff\n'!?" b'abab' b'' True True False True
+True False True True True False
+b'\x00\x00\x00' b'\x01\x02\xff' b"hello\x00\xff\n'" 68656c6c6f00ff0a27 b'\n\xff\x7f'
+836 0 0 False True
+True False True
+97
+98
+99

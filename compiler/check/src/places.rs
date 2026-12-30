@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Name};
-use types::{ExprId, ExprKind, Hold, LocalId, Type};
+use types::{ExprId, ExprKind, Hold, LocalId, Start, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -82,12 +82,24 @@ impl FnCx<'_, '_> {
         unit.found.value(name).map(|at| unit.values + at)
     }
 
+    pub(crate) fn default(&mut self, start: &Start, span: Span) -> Checked<ExprId> {
+        match start {
+            Start::Literal(value) => self.literal(value, span),
+            Start::Value(at) => {
+                let kind = self.world.values[*at].kind.clone().ok_or(Failed)?;
+                Ok(self.add(ExprKind::Global(*at), kind, span))
+            }
+        }
+    }
+
     pub(crate) fn literal(&mut self, value: &Literal, span: Span) -> Checked<ExprId> {
         if *value == Literal::HugeInt {
             return self.fail(Code::IntegerOverflow, span, "this int does not fit in 64 bits");
         }
         if matches!(value, Literal::Bytes(_)) {
-            return self.unsupported("`bytes`", span);
+            let held = self.add(ExprKind::Literal(value.clone()), Type::Str, span);
+            let decl = self.world.library_class("bytes").ok_or(Failed)?;
+            return self.made_object(decl, vec![held], span);
         }
         let of = crate::signatures::literal_type(value);
         Ok(self.add(ExprKind::Literal(value.clone()), of, span))
@@ -126,6 +138,9 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let kind = fields[at].kind.clone();
+        if self.scope.unit == 0 && self.world.infos[large(class.0)].rules[at].is_inner {
+            return Ok(None);
+        }
         if kind.is_unknown() { Err(Failed) } else { Ok(Some(self.add(ExprKind::Field(of, at), kind, span))) }
     }
 
@@ -172,7 +187,7 @@ impl FnCx<'_, '_> {
     fn tuple_item(&mut self, of: ExprId, all: &[Type], at: ast::ExprId, span: Span) -> Checked<ExprId> {
         let index = self.expr(at)?;
         let ExprKind::Literal(Literal::Int(n)) = self.tree[index].kind else {
-            return self.unsupported("a tuple read at a position that only the running program knows", span);
+            return self.picked(of, all, index, span);
         };
         let place =
             usize::try_from(n).or_else(|_| usize::try_from(n + i64::try_from(all.len()).unwrap_or(0)));

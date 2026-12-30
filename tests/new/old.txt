@@ -32,6 +32,7 @@ run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
 run/classes/generic_quoted_inside.py
 run/classes/init_uses_self_whole.py
+run/classes/isinstance_subclass_tuple.py
 run/classes/item_augmented.py
 run/classes/item_augmented_key_is_computed.py
 run/classes/item_methods.py
@@ -58,6 +59,7 @@ run/classes/replace_method.py
 run/classes/repr_unprintable.py
 run/classes/slots.py
 run/classes/sort_method_of_a_class.py
+run/classes/special_bytes.py
 run/classes/special_contains_getitem_call.py
 run/classes/special_del.py
 run/classes/special_eq.py
@@ -89,7 +91,9 @@ run/collections/enum_keys.py
 run/collections/exchange_with_two_missing_places.py
 run/collections/extend_with_new_items.py
 run/collections/fold_generators.py
+run/collections/frozenset_values.py
 run/collections/generator_spread_into_a_display.py
+run/collections/hash_of_tuples.py
 run/collections/index_checks_alias.py
 run/collections/index_checks_kept.py
 run/collections/index_checks_shared.py
@@ -107,6 +111,7 @@ run/collections/list_slices.py
 run/collections/list_tools.py
 run/collections/lookup_key_calls.py
 run/collections/map_filter.py
+run/collections/membership.py
 run/collections/min_max_default.py
 run/collections/module_table_filled_later.py
 run/collections/nested_target_in_dict.py
@@ -119,6 +124,7 @@ run/collections/reductions.py
 run/collections/repeat_empty.py
 run/collections/repeat_in_place.py
 run/collections/set_building.py
+run/collections/set_presized_order.py
 run/collections/set_without_str.py
 run/collections/slice_step.py
 run/collections/slice_target_places.py
@@ -129,6 +135,7 @@ run/collections/sort_floats.py
 run/collections/sort_key_reads_other_fields.py
 run/collections/sort_keys.py
 run/collections/sort_reverse_expression.py
+run/collections/sort_stable_keys.py
 run/collections/sorted_of_made_objects.py
 run/collections/sorted_views_of_loop_names.py
 run/collections/spread_beside_optional.py
@@ -137,10 +144,13 @@ run/collections/star_unpack.py
 run/collections/swap_index_range.py
 run/collections/tuple_as_the_default_of_max.py
 run/collections/tuple_index_errors.py
+run/collections/tuple_keys.py
 run/collections/tuple_messages.py
+run/collections/tuple_table_of_another_name.py
 run/collections/tuples.py
 run/collections/unpack_iterator_lists.py
 run/collections/unpacked_map.py
+run/collections/unpacked_texts.py
 run/collections/unpacking_stops_early.py
 run/collections/var_tuple_owners.py
 run/collections/var_tuples.py
@@ -149,6 +159,7 @@ run/constants/changed_globals_alias.py
 run/constants/constant_not.py
 run/constants/constant_shadowed_by_comprehension.py
 run/constants/constants_folded.py
+run/constants/default_from_module_value.py
 run/constants/global_rebound.py
 run/constants/module_value_key.py
 run/constants/module_values_chain.py
@@ -200,6 +211,7 @@ run/exceptions/buffer_error.py
 run/exceptions/cancelled_error_shown.py
 run/exceptions/caught_shown_by_class.py
 run/exceptions/caught_subclass_name.py
+run/exceptions/codec_error_fields.py
 run/exceptions/comprehension_raises_in_loop.py
 run/exceptions/exception_class_copied.py
 run/exceptions/exceptions_deep_copied.py
@@ -262,7 +274,9 @@ run/functions/callables_with_contracts.py
 run/functions/closures_read_numbers.py
 run/functions/coroutine_starts_itself.py
 run/functions/default_arguments.py
+run/functions/empty_defaults.py
 run/functions/ended_before_later_value.py
+run/functions/enum_as_a_mark.py
 run/functions/filter_with_inner_name.py
 run/functions/function_table.py
 run/functions/function_value_iterators.py
@@ -323,6 +337,7 @@ run/modules/quoted_annotations.py
 run/modules/value_before_same_named_method.py
 run/numbers/bit_ops.py
 run/numbers/bool_builtin.py
+run/numbers/bytes_to_number.py
 run/numbers/chained_compare.py
 run/numbers/division_rounding.py
 run/numbers/enumerate_start_near_limit.py
@@ -336,6 +351,7 @@ run/numbers/numeric_boundaries.py
 run/numbers/proved_checks_kept.py
 run/numbers/proved_checks_overflow.py
 run/numbers/range_bounds.py
+run/numbers/to_no_bytes.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
 run/optionals/given_in_finally.py
@@ -352,10 +368,12 @@ run/optionals/none_then_tuple_target.py
 run/optionals/none_together.py
 run/optionals/optional_bool_truth.py
 run/optionals/optional_empty_literal.py
+run/optionals/optional_into_union.py
 run/optionals/optional_read_borrows.py
 run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
 run/optionals/or_of_an_item.py
+run/optionals/slice_bound_that_may_be_none.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
@@ -418,11 +436,21 @@ run/ownership/views_reordered.py
 run/programs/condition_wait_for.py
 run/programs/graph_bfs.py
 run/programs/habits_bank.py
+run/programs/habits_calc.py
 run/programs/habits_dijkstra.py
 run/programs/habits_inventory.py
 run/programs/habits_life.py
 run/programs/stack_vm.py
 run/programs/token_tree.py
+run/strings/bytes_all_methods.py
+run/strings/bytes_basics.py
+run/strings/bytes_codecs.py
+run/strings/bytes_errors.py
+run/strings/bytes_joined_from_generator.py
+run/strings/bytes_methods.py
+run/strings/bytes_more_methods.py
+run/strings/bytes_owned.py
+run/strings/encode_with_surrogate_handlers.py
 run/strings/float_of_str.py
 run/strings/fstrings.py
 run/strings/int_base.py
@@ -430,6 +458,8 @@ run/strings/int_digit_limit.py
 run/strings/int_long_invalid.py
 run/strings/join_generator.py
 run/strings/replace_edges.py
+run/strings/replace_first.py
+run/strings/search_and_case_random.py
 run/strings/shown_values.py
 run/strings/str_index_unicode.py
 run/strings/string_append.py

@@ -31,6 +31,7 @@ def raw_shift_left(n: int, by: int) -> int: ...
 def raw_shift_right(n: int, by: int) -> int: ...
 
 
+@inner
 def int_div(a: int, b: int) -> float:
     if b == 0:
         raise ZeroDivisionError("division by zero")
@@ -59,6 +60,7 @@ def int_div(a: int, b: int) -> float:
     return -result if (a < 0) != (b < 0) else result
 
 
+@inner
 def int_pow(base: int, power: int) -> int:
     if power < 0:
         raise ValueError("an int to a negative power is a float; convert the base with float()")
@@ -77,6 +79,7 @@ def int_pow(base: int, power: int) -> int:
         power = power_left
 
 
+@inner
 def int_pow_mod(base: int, power: int, modulus: int) -> int:
     if modulus == 0:
         raise ValueError("pow() 3rd argument cannot be 0")
@@ -108,6 +111,7 @@ def times_mod(a: int, b: int, size: int) -> int:
     return total
 
 
+@inner
 def int_left(n: int, by: int) -> int:
     if by < 0:
         raise ValueError("negative shift count")
@@ -121,12 +125,14 @@ def int_left(n: int, by: int) -> int:
     return moved
 
 
+@inner
 def int_right(n: int, by: int) -> int:
     if by < 0:
         raise ValueError("negative shift count")
     return raw_shift_right(n, 63 if by > 63 else by)
 
 
+@inner
 def float_mod(a: float, b: float) -> float:
     if b == 0.0:
         raise ZeroDivisionError("float modulo")
@@ -136,6 +142,7 @@ def float_mod(a: float, b: float) -> float:
     return rest + b if (rest < 0.0) != (b < 0.0) else rest
 
 
+@inner
 def float_floordiv(a: float, b: float) -> float:
     if b == 0.0:
         raise ZeroDivisionError("float floor division by zero")
@@ -153,6 +160,7 @@ def is_finite(x: float) -> bool:
     return x - x == 0.0
 
 
+@inner
 def float_pow(a: float, b: float) -> float:
     if a == 0.0 and b < 0.0 and is_finite(b):
         raise ZeroDivisionError("0.0 cannot be raised to a negative power")
@@ -164,6 +172,7 @@ def float_pow(a: float, b: float) -> float:
     return result
 
 
+@inner
 def float_to_int(x: float) -> int:
     if x != x:
         raise ValueError("cannot convert float NaN to integer")
@@ -174,38 +183,47 @@ def float_to_int(x: float) -> int:
     return raw_whole(x)
 
 
+@inner
 def int_abs(n: int) -> int:
     return -n if n < 0 else n
 
 
+@inner
 def float_abs(x: float) -> float:
     return raw_abs(x)
 
 
+@inner
 def int_min(a: int, b: int) -> int:
     return b if b < a else a
 
 
+@inner
 def int_max(a: int, b: int) -> int:
     return b if b > a else a
 
 
+@inner
 def float_min(a: float, b: float) -> float:
     return b if b < a else a
 
 
+@inner
 def float_max(a: float, b: float) -> float:
     return b if b > a else a
 
 
+@inner
 def int_round(n: int) -> int:
     return n
 
 
+@inner
 def float_round(x: float) -> int:
     return float_to_int(raw_rint(x))
 
 
+@inner
 def int_round_to(n: int, digits: int) -> int:
     if digits >= 0:
         return n
@@ -221,6 +239,7 @@ def int_round_to(n: int, digits: int) -> int:
     return n - rest
 
 
+@inner
 def float_round_to(x: float, digits: int) -> float:
     if not is_finite(x) or x == 0.0:
         return x
@@ -230,6 +249,7 @@ def float_round_to(x: float, digits: int) -> float:
     return result
 
 
+@inner
 def int_float(n: int, x: float) -> int:
     if x != x:
         return 2
@@ -244,15 +264,18 @@ def int_float(n: int, x: float) -> int:
     return -1 if n < whole else 1 if n > whole else 0
 
 
+@inner
 def int_float_turned(n: int, x: float) -> int:
     order = int_float(n, x)
     return 2 if order == 2 else -order
 
 
+@inner
 def float_int(x: float, n: int) -> int:
     return int_float_turned(n, x)
 
 
+@inner
 def float_int_turned(x: float, n: int) -> int:
     return int_float(n, x)
 
@@ -287,3 +310,21 @@ def raw_unsigned_div(a: int, b: int) -> int: ...
 
 def range_at(start: int, at: int, step: int) -> int:
     return raw_wrap_add(start, raw_wrap_mul(at, step))
+
+
+def int_to_bytes(value: int, length: int = 1, byteorder: str = "big", signed: bool = False) -> bytes:
+    if byteorder != "big" and byteorder != "little":
+        raise ValueError("byteorder must be either 'little' or 'big'")
+    if length < 0:
+        raise ValueError("length argument must be non-negative")
+    if value < 0 and not signed:
+        raise OverflowError("can't convert negative int to unsigned")
+    bits = length * 8 - (1 if signed else 0)
+    if value == -1 and length == 0:
+        return bytes_from([])
+    if bits < 63 and (value >> max(bits, 0) != (-1 if value < 0 else 0) or (bits < 0 and value != 0)):
+        raise OverflowError("int too big to convert")
+    items = [value >> min(at * 8, 63) & 255 for at in range(length)]
+    if byteorder == "big":
+        items.reverse()
+    return bytes_from(items)

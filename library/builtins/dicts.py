@@ -16,9 +16,11 @@ class dict[K, V]:
         self.size: int = 0
         self.slots: int = 0
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         self.clear()
 
+    @inner
     def __copy__(self) -> dict[K, V]:
         made: dict[K, V] = dict()
         for at in range(self.used):
@@ -51,6 +53,7 @@ class dict[K, V]:
         raw_free(values)
         raw_free(hashes)
 
+    @inner
     def next_spot(self, at: int) -> int:
         next = at + 1
         while next < self.used:
@@ -59,12 +62,15 @@ class dict[K, V]:
             next += 1
         return -1
 
+    @inner
     def at_spot(self, at: int) -> borrow[K]:
         return raw_at(self.keys_at, at)
 
+    @inner
     def value_at(self, at: int) -> borrow[V]:
         return raw_at(self.values_at, at)
 
+    @inner
     def find(self, key: K, hash: int) -> int:
         if self.size == 0:
             return -1
@@ -77,6 +83,7 @@ class dict[K, V]:
                 return at
             slot = (slot + 1) & (self.slots - 1)
 
+    @inner
     def rebuild(self: inout[Self]) -> None:
         slots = 8
         while slots * 2 < (self.size + 1) * 4:
@@ -108,12 +115,14 @@ class dict[K, V]:
         for at in range(to):
             self.note(raw_at(hashes, at), at)
 
+    @inner
     def note(self, hash: int, at: int) -> None:
         slot = spread(hash) & (self.slots - 1)
         while raw_at(self.index, slot) != -1:
             slot = (slot + 1) & (self.slots - 1)
         raw_put(self.index, slot, at)
 
+    @inner
     def add(self: inout[Self], key: own[K], hash: int, value: own[V]) -> int:
         if self.left == 0:
             self.rebuild()
@@ -127,6 +136,7 @@ class dict[K, V]:
         self.size += 1
         return at
 
+    @inner
     def take(self: inout[Self], at: int) -> V:
         slot = spread(raw_at(self.hashes, at)) & (self.slots - 1)
         while raw_at(self.index, slot) != at:
@@ -214,6 +224,14 @@ class dict[K, V]:
             if raw_at(other.hashes, at) != -1:
                 self[raw_at(other.keys_at, at)] = raw_at(other.values_at, at)
 
+    @inner
+    def fill_set(self, out: inout[set[K]]) -> None:
+        out.make_room(self.size)
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                out.add(raw_copy(raw_at(self.keys_at, at)))
+
+    @inner
     def own_update(self: inout[Self], other: own[dict[K, V]]) -> None:
         for at in range(other.used):
             if raw_at(other.hashes, at) != -1:
@@ -231,6 +249,7 @@ class dict[K, V]:
     def __ior__(self: inout[Self], other: dict[K, V]) -> None:
         self.update(other)
 
+    @inner
     def own___ior__(self: inout[Self], other: own[dict[K, V]]) -> None:
         self.own_update(other)
 
@@ -244,6 +263,7 @@ class dict[K, V]:
                     return False
         return True
 
+    @inner
     def __show__(self, out: inout[TextMaker]) -> None:
         out.add("{")
         is_first = True

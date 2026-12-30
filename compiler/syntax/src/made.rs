@@ -1,7 +1,9 @@
 use diagnostics::Span;
 
 use crate::Reader;
-use crate::tree::{Call, ExprId, ExprKind, Function, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind};
+use crate::tree::{
+    Call, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind,
+};
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
 
@@ -54,6 +56,32 @@ impl Reader<'_> {
             is_async: false,
         };
         Some(Stmt { kind: StmtKind::Function(decl), span })
+    }
+
+    pub(crate) fn made_default(&mut self, value: ExprId, annotation: Option<ExprId>) -> ExprId {
+        let span = self.exprs[value].span;
+        let is_made = match &self.exprs[value].kind {
+            ExprKind::Attribute(..) | ExprKind::Call(_) | ExprKind::Subscript(..) => true,
+            ExprKind::Literal(Literal::Bytes(_)) => true,
+            ExprKind::List(_) | ExprKind::Dict(_) | ExprKind::Set(_) | ExprKind::Many { .. } => true,
+            ExprKind::Tuple(all) => all.is_empty(),
+            _ => false,
+        };
+        if !is_made || self.is_inside {
+            return value;
+        }
+        let name = Name::from(format!("$default{}", span.start));
+        let target = self.exprs.add(ExprKind::Name(name.clone()), span);
+        let annotation = annotation.map(|id| match &self.exprs[id].kind {
+            ExprKind::Subscript(of, inside) if matches!(&self.exprs[*of].kind, ExprKind::Name(name) if matches!(&**name, "own" | "inout")) => *inside,
+            _ => id,
+        });
+        let kind = match annotation {
+            Some(annotation) => StmtKind::Annotated { target, annotation, value: Some(value) },
+            None => StmtKind::Assign(vec![target], value),
+        };
+        self.defaults.push(Stmt { kind, span });
+        self.exprs.add(ExprKind::Name(name), span)
     }
 
     fn is_reader(&self, call: &Call) -> bool {

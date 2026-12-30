@@ -1,0 +1,4 @@
+b'\x01\x03abc' 5 b'\x01\x03abc' b'abc'
+b'\x01\x03abc|\x02\x00!|\x03\x01\xff'
+b'held' [0, 1, 2] b'held' 6d616465
+no bytes

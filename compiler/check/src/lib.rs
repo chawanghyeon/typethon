@@ -35,6 +35,7 @@ mod open;
 mod operators;
 mod places;
 mod prints;
+mod sent;
 mod signatures;
 mod sources;
 mod spreads;

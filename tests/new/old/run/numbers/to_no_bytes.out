@@ -1,0 +1,7 @@
+0 b'' b'\x00'
+-1 b'' b'\xff'
+1 OverflowError int too big to convert b'\x01'
+-2 OverflowError int too big to convert b'\xfe'
+b'' OverflowError int too big to convert b'\xff' OverflowError int too big to convert
+b'\x7f' OverflowError int too big to convert b'\x80' OverflowError int too big to convert
+b'\x80\x00\x00\x00\x00\x00\x00\x00' OverflowError int too big to convert

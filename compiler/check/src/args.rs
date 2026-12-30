@@ -301,8 +301,8 @@ impl FnCx<'_, '_> {
             args.push(match (value, &param.default) {
                 (Some(value), _) => value,
                 (None, Some(default)) => {
-                    let made = self.literal(default, span)?;
-                    self.fitted(made, &param.kind).ok_or(Failed)?
+                    let made = self.default(default, span)?;
+                    self.passed_as(made, param).ok_or(Failed)?
                 }
                 (None, None) => return Err(Failed),
             });

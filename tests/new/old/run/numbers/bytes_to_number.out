@@ -1,0 +1,43 @@
+12
+-7
+1000
+42
+9223372036854775807
+12
+invalid literal for int() with base 10: b'x'
+could not convert string to float: b'x'
+invalid literal for int() with base 10: b''
+could not convert string to float: b''
+invalid literal for int() with base 10: b'  '
+could not convert string to float: b'  '
+invalid literal for int() with base 10: b'1 2'
+could not convert string to float: b'1 2'
+invalid literal for int() with base 10: b'1_'
+could not convert string to float: b'1_'
+invalid literal for int() with base 10: b'\x1c5'
+could not convert string to float: b'\x1c5'
+invalid literal for int() with base 10: b'5\x00'
+could not convert string to float: b'5\x00'
+invalid literal for int() with base 10: b'\xd9\xa1'
+could not convert string to float: b'\xd9\xa1'
+invalid literal for int() with base 10: b'\xff'
+could not convert string to float: b'\xff'
+invalid literal for int() with base 10: b"it's"
+could not convert string to float: b"it's"
+invalid literal for int() with base 10: b'1.5'
+1.5
+invalid literal for int() with base 10: b'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+255
+31
+5
+invalid literal for int() with base 0: b'012'
+invalid literal for int() with base 8: b'9'
+int() base must be >= 2 and <= 36, or 0
+1.5
+-2000.0
+10.25
+inf
+nan
+0.5
+5.0
+43 0.5

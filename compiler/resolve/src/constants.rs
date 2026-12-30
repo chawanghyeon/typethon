@@ -9,6 +9,7 @@ pub fn fold(cx: &Folded, id: ExprId) -> Answer {
     let expr = &cx.exprs[id];
     let found = match &expr.kind {
         ExprKind::Literal(Literal::HugeInt) => Err(Wrong::TooBig),
+        ExprKind::Literal(Literal::Bytes(_)) => Err(Wrong::Shape),
         ExprKind::Literal(value) => Ok(value.clone()),
         ExprKind::Name(name) => (cx.names)(name).ok_or(Wrong::Shape),
         ExprKind::Unary(op, of) => unary(*op, &fold(cx, *of)?),

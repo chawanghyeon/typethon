@@ -12,6 +12,7 @@ class tuple[T]:
         self.holders: Raw[int] = raw_none()
         self.size: int = 0
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         if self.size == 0:
             return
@@ -27,6 +28,7 @@ class tuple[T]:
             raw_drop(items, at)
         raw_free(items)
 
+    @inner
     def __share__(self) -> tuple[T, ...]:
         made: tuple[T, ...] = tuple()
         if self.size > 0:
@@ -36,6 +38,7 @@ class tuple[T]:
             made.size = self.size
         return made
 
+    @inner
     def __copy__(self) -> tuple[T, ...]:
         items: list[T] = list()
         items.reserve(self.size)
@@ -47,9 +50,11 @@ class tuple[T]:
     def __len__(self) -> int:
         return self.size
 
+    @inner
     def next_spot(self, at: int) -> int:
         return at + 1 if at + 1 < self.size else -1
 
+    @inner
     def at_spot(self, at: int) -> borrow[T]:
         return raw_at(self.items, at)
 
@@ -80,6 +85,7 @@ class tuple[T]:
                 return at
         raise ValueError("tuple.index(x): x not in tuple")
 
+    @inner
     def best_at(self, largest: bool) -> int:
         best = 0
         for at in range(1, self.size):
@@ -111,6 +117,7 @@ class tuple[T]:
     def __rmul__(self, count: int) -> tuple[T, ...]:
         return self * count
 
+    @inner
     @shares
     def __slice__(self, start: int | None, stop: int | None, step: int | None) -> tuple[T, ...]:
         by = slice_step(step)
@@ -147,6 +154,7 @@ class tuple[T]:
             whole = hash_more(whole, raw_hash(raw_at(self.items, at)))
         return hash_done(whole, self.size)
 
+    @inner
     def __show__(self, out: inout[TextMaker]) -> None:
         out.add("(")
         for at in range(self.size):
@@ -154,6 +162,13 @@ class tuple[T]:
                 out.add(", ")
             raw_show(raw_at(self.items, at), out)
         out.add(",)" if self.size == 1 else ")")
+
+
+def tuple_place(at: int, size: int) -> int:
+    place = at + size if at < 0 else at
+    if place < 0 or place >= size:
+        raise IndexError("tuple index out of range")
+    return place
 
 
 def tuple_of[T](items: own[list[T]]) -> tuple[T, ...]:

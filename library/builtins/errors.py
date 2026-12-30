@@ -213,10 +213,13 @@ def fail_no_name(shown: str, name: str) -> NoReturn:
 
 
 class ExceptionGroup(Exception):
+    message: str
+    exceptions: tuple[BaseException, ...]
+
     def __init__(self, message: str, exceptions: own[list[BaseException]]) -> None:
         count = len(exceptions)
         if count == 0:
             raise ValueError("second argument (exceptions) must be a non-empty sequence")
         super().__init__(f"{message} ({count} sub-exception{'' if count == 1 else 's'})")
-        self.message: str = message
-        self.exceptions: tuple[BaseException, ...] = tuple_of(exceptions)
+        self.message = message
+        self.exceptions = tuple_of(exceptions)

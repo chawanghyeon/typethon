@@ -21,6 +21,9 @@ class Enum:
 
 
 class IntEnum(int, Enum):
+    def __hash__(self) -> int:
+        return hash_int(self.value)
+
     def __str__(self) -> str:
         return str(self.value)
 

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::world::World;
@@ -171,7 +171,7 @@ impl FnCx<'_, '_> {
         (matches!(of, Type::Lent(_)) && !self.lends(raw)).then(|| (of.clone(), raw))
     }
 
-    pub(crate) fn passed_as(&mut self, made: ExprId, param: &ParamType) -> Option<ExprId> {
+    pub(crate) fn passed_as(&mut self, mut made: ExprId, param: &ParamType) -> Option<ExprId> {
         let (got, wanted) = (self.of(made), &param.kind);
         let borrows = self.world.classes.borrows(&got) || self.world.classes.borrows(wanted);
         if param.mode == Mode::Read
@@ -183,7 +183,22 @@ impl FnCx<'_, '_> {
             let span = self.tree[made].span;
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
         }
+        if param.mode == Mode::Read && got != *wanted && self.method_of_type(wanted, "displayed") {
+            made = self.thawed(made).ok()?;
+        }
         self.fitted(made, wanted)
+    }
+
+    pub(crate) fn thawed(&mut self, made: ExprId) -> Checked<ExprId> {
+        let span = self.tree[made].span;
+        match self.method_of(made, "thawed") {
+            Some(thaw) => self.send(thaw, made, Vec::new(), span),
+            None => Ok(made),
+        }
+    }
+
+    fn method_of_type(&mut self, of: &Type, name: &str) -> bool {
+        of.class().is_some_and(|class| self.world.find_method(class, name).is_some())
     }
 
     pub(crate) fn sharing(&mut self, func: FuncId, own: ExprId) -> (FuncId, ExprId) {
@@ -271,8 +286,7 @@ impl FnCx<'_, '_> {
         if self.of(own) != self.of(other) {
             return Ok(func);
         }
-        let class = self.of(own).class().ok_or(Failed)?;
-        let args = self.world.infos[large(class.0)].args.clone();
+        let (class, args) = self.class_args(own)?;
         let Some(item) = args.iter().find(|of| !self.world.classes.is_shared(of)) else {
             return Ok(func);
         };
@@ -285,6 +299,11 @@ impl FnCx<'_, '_> {
         let text = format!("`{shown}` puts the same {item} objects in both {both} in CPython");
         let fix = Fix::help(format!("use `copy.deepcopy({shown})`"));
         self.fail_with(Code::SharedReference, span, text, fix)
+    }
+
+    pub(crate) fn class_args(&self, made: ExprId) -> Checked<(ClassId, Vec<Type>)> {
+        let class = self.of(made).class().ok_or(Failed)?;
+        Ok((class, self.world.infos[large(class.0)].args.clone()))
     }
 
     fn is_kept_value(&self, made: ExprId) -> bool {

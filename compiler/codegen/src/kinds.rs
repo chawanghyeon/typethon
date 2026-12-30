@@ -123,16 +123,16 @@ pub(crate) fn text(value: &[u8]) -> String {
 
 pub(crate) fn literal_kind(value: &Literal) -> Type {
     match value {
-        Literal::None | Literal::Bytes(_) => Type::None,
+        Literal::None => Type::None,
         Literal::Bool(_) => Type::Bool,
         Literal::Int(_) | Literal::HugeInt => Type::Int,
         Literal::Float(_) => Type::Float,
-        Literal::Str(_) => Type::Str,
+        Literal::Str(_) | Literal::Bytes(_) => Type::Str,
     }
 }
 
 pub(crate) struct Texts {
-    known: BTreeMap<String, usize>,
+    known: BTreeMap<(Vec<u8>, usize), usize>,
     pub(crate) out: String,
 }
 
@@ -142,18 +142,23 @@ impl Texts {
     }
 
     fn number(&mut self, value: &str) -> usize {
-        if let Some(at) = self.known.get(value) {
+        self.held(value.as_bytes(), value.chars().count())
+    }
+
+    fn held(&mut self, value: &[u8], letters: usize) -> usize {
+        let key = (value.to_vec(), letters);
+        if let Some(at) = self.known.get(&key) {
             return *at;
         }
         let at = self.known.len();
-        self.known.insert(value.to_owned(), at);
+        self.known.insert(key, at);
         let _ = writeln!(
             self.out,
             "@text{at} = private unnamed_addr constant {{ i64, i64, [{} x i8] }} {{ i64 -1, i64 {}, [{} x i8] {} }}, align 8",
             value.len(),
-            value.chars().count(),
+            letters,
             value.len(),
-            text(value.as_bytes())
+            text(value)
         );
         at
     }
@@ -168,7 +173,8 @@ impl Texts {
 
     pub(crate) fn literal(&mut self, value: &Literal) -> String {
         match value {
-            Literal::None | Literal::HugeInt | Literal::Bytes(_) => "false".to_owned(),
+            Literal::None | Literal::HugeInt => "false".to_owned(),
+            Literal::Bytes(b) => format!("{{ ptr @text{}, i64 {} }}", self.held(b, b.len()), b.len()),
             Literal::Bool(b) => b.to_string(),
             Literal::Int(n) => n.to_string(),
             Literal::Float(x) => format!("0x{:016X}", x.to_bits()),

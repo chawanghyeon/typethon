@@ -15,6 +15,7 @@ pub(crate) struct Rule {
     pub(crate) by_name: bool,
     pub(crate) shows: bool,
     pub(crate) compares: bool,
+    pub(crate) is_inner: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -59,8 +60,16 @@ impl Data {
 
 impl Rule {
     pub(crate) fn new(exprs: &ast::Exprs, home: usize, value: Option<ast::ExprId>, by_name: bool) -> Self {
-        let mut rule =
-            Self { home, value, factory: None, is_given: true, by_name, shows: true, compares: true };
+        let mut rule = Self {
+            home,
+            value,
+            factory: None,
+            is_given: true,
+            by_name,
+            shows: true,
+            compares: true,
+            is_inner: false,
+        };
         if let Some(id) = value
             && let Ast::Call(call) = &exprs[id].kind
             && has(exprs, &[call.callee], "field")

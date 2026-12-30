@@ -7,12 +7,15 @@ def next_letter(text: str, at: int) -> int: ...
 def letter_at(text: str, at: int) -> str: ...
 
 
+@inner
 def str_cut(text: str, start: int, count: int, step: int) -> str: ...
 
 
+@inner
 def str_first(text: str, part: str, start: int, stop: int) -> int: ...
 
 
+@inner
 def str_last(text: str, part: str, start: int, stop: int) -> int: ...
 
 
@@ -25,18 +28,23 @@ def byte_seek(text: str, part: str, start: int) -> int: ...
 def byte_cut(text: str, start: int, stop: int) -> str: ...
 
 
+@inner
 def str_stands(text: str, part: str, last: bool) -> bool: ...
 
 
+@inner
 def str_replaced(text: str, old: str, count: int, new: str) -> str: ...
 
 
+@inner
 def str_stripped(text: str, letters: str, how: int) -> str: ...
 
 
+@inner
 def str_cased(text: str, how: int) -> str: ...
 
 
+@inner
 def str_is(text: str, how: int) -> bool: ...
 
 
@@ -46,27 +54,33 @@ def letter_number(text: str) -> int: ...
 def number_letter(number: int) -> str: ...
 
 
+@inner
 def int_state(text: str, base: int) -> int: ...
 
 
+@inner
 def int_read(text: str, base: int) -> int: ...
 
 
 def is_float(text: str) -> bool: ...
 
 
+@inner
 def float_read(text: str) -> float: ...
 
 
 def format_problem(spec: str, of: str) -> str: ...
 
 
+@inner
 def int_formatted(value: int, spec: str) -> str: ...
 
 
+@inner
 def float_formatted(value: float, spec: str) -> str: ...
 
 
+@inner
 def str_formatted(value: str, spec: str) -> str: ...
 
 
@@ -95,16 +109,19 @@ def format_str(out: inout[TextMaker], value: str, spec: str) -> None:
     out.add(str_formatted(value, spec))
 
 
+@inner
 def str_next_spot(text: str, at: int) -> int:
     if raw_text_letters(text) == raw_text_bytes(text):
         return at + 1 if at + 1 < raw_text_bytes(text) else -1
     return next_letter(text, at)
 
 
+@inner
 def str_at_spot(text: str, at: int) -> str:
     return letter_at(text, at)
 
 
+@inner
 def str_item(text: str, at: int) -> str:
     size = raw_text_letters(text)
     place = at + size if at < 0 else at
@@ -115,6 +132,7 @@ def str_item(text: str, at: int) -> str:
     return str_cut(text, place, 1, 1)
 
 
+@inner
 def str_slice(text: str, start: int | None, stop: int | None, step: int | None) -> str:
     size = raw_text_letters(text)
     by = slice_step(step)
@@ -380,6 +398,7 @@ def chr_int(number: int) -> str:
     return number_letter(number)
 
 
+@inner
 def str_to_int(text: str, base: int) -> int:
     state = int_state(text, base)
     if state == 1:
@@ -396,6 +415,7 @@ def str_to_int(text: str, base: int) -> int:
     return int_read(text, base)
 
 
+@inner
 def str_to_float(text: str) -> float:
     if not is_float(text):
         raise ValueError(f"could not convert string to float: {text!r}")

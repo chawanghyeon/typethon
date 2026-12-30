@@ -12,11 +12,15 @@ pub(crate) struct Text {
 }
 
 impl Text {
-    pub(crate) fn read<'t>(self) -> &'t str {
+    pub(crate) fn bytes<'t>(self) -> &'t [u8] {
         if self.start.is_null() {
-            return "";
+            return &[];
         }
-        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.start, self.long)) }
+        unsafe { std::slice::from_raw_parts(self.start, self.long) }
+    }
+
+    pub(crate) fn read<'t>(self) -> &'t str {
+        unsafe { std::str::from_utf8_unchecked(self.bytes()) }
     }
 }
 
@@ -29,10 +33,18 @@ pub(crate) struct Str {
 
 impl Str {
     pub(crate) fn new(state: &mut State, text: &str) -> Self {
+        Self::made(state, text.as_bytes(), text.chars().count())
+    }
+
+    pub(crate) fn held(state: &mut State, bytes: &[u8]) -> Self {
+        Self::made(state, bytes, bytes.len())
+    }
+
+    fn made(state: &mut State, text: &[u8], letters: usize) -> Self {
         unsafe {
             let block = tt_alloc(state, HEADER + text.len()).cast::<i64>();
             *block = 1;
-            *block.add(1) = i64::try_from(text.chars().count()).unwrap_or(0);
+            *block.add(1) = i64::try_from(letters).unwrap_or(0);
             block.byte_add(HEADER).cast::<u8>().copy_from_nonoverlapping(text.as_ptr(), text.len());
             Self { block, long: text.len() }
         }

@@ -1,11 +1,11 @@
 use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
 use crate::state::{State, Str, Text};
 
-fn size(n: i64) -> usize {
+pub(crate) fn size(n: i64) -> usize {
     usize::try_from(n).unwrap_or(0)
 }
 
-fn signed(n: usize) -> i64 {
+pub(crate) fn signed(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
@@ -39,7 +39,7 @@ fn sought(text: &str, (start, stop): (i64, i64), found: impl Fn(&str) -> Option<
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_text_hash(_state: &mut State, text: Text) -> i64 {
     let mut hash = 0x51_7c_c1_b7_27_22_0a_95_u64 ^ u64::try_from(text.long).unwrap_or(0);
-    for part in text.read().as_bytes().chunks(8) {
+    for part in text.bytes().chunks(8) {
         let mut word = [0; 8];
         word[..part.len()].copy_from_slice(part);
         hash = (hash ^ u64::from_le_bytes(word)).wrapping_mul(0x9e37_79b9_7f4a_7c15);

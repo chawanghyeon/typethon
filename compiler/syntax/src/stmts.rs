@@ -243,12 +243,9 @@ impl Reader<'_> {
     }
 
     fn param(&mut self, p: &py::Parameter, default: Option<&py::Expr>, passing: Passing) -> Param {
-        Param {
-            name: self.name(p.name.as_str()),
-            span: self.span(p),
-            passing,
-            annotation: p.annotation.as_ref().map(|a| self.annotation(a)),
-            default: default.map(|d| self.expr(d)),
-        }
+        let annotation = p.annotation.as_ref().map(|a| self.annotation(a));
+        let default = default.map(|d| self.expr(d));
+        let default = default.map(|value| self.made_default(value, annotation));
+        Param { name: self.name(p.name.as_str()), span: self.span(p), passing, annotation, default }
     }
 }

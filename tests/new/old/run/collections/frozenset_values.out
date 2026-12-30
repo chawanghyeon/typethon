@@ -1,0 +1,16 @@
+if: keyword x: name 3 0 frozenset()
+True False frozenset({2, 3, 5, 7, 11}) frozenset({1, 2, 3, 4}) frozenset({2, 3}) frozenset({11, 5, 7})
+8 {frozenset({0, 2, 3, 6, 7, 9, 10}), frozenset({0, 2, 3, 6, 7, 10}), frozenset({0, 3, 7}), frozenset({0, 10, 3, 7}), frozenset({0, 7}), frozenset(), frozenset({0, 3, 6, 7, 10}), frozenset({0})}
+{frozenset(): 'n0', frozenset({0}): 'n1', frozenset({0, 7}): 'n2', frozenset({0, 3, 7}): 'n3', frozenset({0, 10, 3, 7}): 'n4', frozenset({0, 3, 6, 7, 10}): 'n5'} n3 True False
+5 n5 None
+Group(name='g', members=frozenset({0, 3, 6, 7, 10})) Group(name='h', members=frozenset({0, 3, 6, 7, 10})) False True
+[frozenset({0, 3, 7}), frozenset({0, 10, 3, 7}), frozenset({0, 3, 7}), frozenset({0, 3, 7, 10})] 4 True True
+frozenset({0, 50, 3, 7}) frozenset({0, 3, 7}) frozenset({0, 3, 7})
+(frozenset({0, 7}), frozenset({0, 3, 7})) frozenset({0, 3, 7})
+None
+frozenset({0, 3, 7}) 3
+{frozenset({frozenset({0, 7}), frozenset({0})})} 1
+True frozenset({(1, 2), (3, 4)}) True
+frozenset({3, 70}) frozenset({3, 70, 7, 10, 80})
+[1, 2, 3, 70]
+missing frozenset({999})

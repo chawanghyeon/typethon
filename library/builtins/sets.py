@@ -17,9 +17,11 @@ class set[T]:
         self.size: int = 0
         self.finger: int = 0
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         self.clear()
 
+    @inner
     def __copy__(self) -> set[T]:
         made: set[T] = set()
         if self.size == 0:
@@ -55,10 +57,12 @@ class set[T]:
         raw_free(items)
         raw_free(hashes)
 
+    @inner
     def is_live(self, at: int) -> bool:
         hash = raw_at(self.hashes, at)
         return hash != EMPTY and hash != GONE
 
+    @inner
     def next_spot(self, at: int) -> int:
         next = at + 1
         while next < self.slots:
@@ -67,9 +71,11 @@ class set[T]:
             next += 1
         return -1
 
+    @inner
     def at_spot(self, at: int) -> borrow[T]:
         return raw_at(self.items, at)
 
+    @inner
     def find(self, item: T, hash: int) -> int:
         mask = self.slots - 1
         first = hash & mask
@@ -90,6 +96,7 @@ class set[T]:
             more = raw_unsigned_div(more, 32)
             first = next_slot(first, more) & mask
 
+    @inner
     def empty_slot(self, hash: int) -> int:
         mask = self.slots - 1
         first = hash & mask
@@ -104,6 +111,7 @@ class set[T]:
             more = raw_unsigned_div(more, 32)
             first = next_slot(first, more) & mask
 
+    @inner
     def resize(self: inout[Self], least: int) -> None:
         slots = 8
         while slots <= least:
@@ -128,9 +136,11 @@ class set[T]:
         raw_free(items)
         raw_free(hashes)
 
+    @inner
     def grow(self: inout[Self]) -> None:
         self.resize(self.size * 2 if self.size > 50000 else self.size * 4)
 
+    @inner
     def make_room(self: inout[Self], more: int) -> None:
         if self.slots == 0:
             self.resize(0)
@@ -154,6 +164,7 @@ class set[T]:
             if self.fill * 5 >= (self.slots - 1) * 3:
                 self.grow()
 
+    @inner
     def take(self: inout[Self], at: int) -> T:
         raw_put(self.hashes, at, GONE)
         self.size -= 1
@@ -182,6 +193,7 @@ class set[T]:
         self.finger = at + 1
         return self.take(at)
 
+    @inner
     @shares
     def displayed(self) -> set[T]:
         again: set[T] = set()
@@ -197,8 +209,20 @@ class set[T]:
         if other.size == 0:
             return
         self.make_room(other.size)
-        for item in other:
-            self.add(item)
+        if self.fill > 0 or self.slots != other.slots or other.fill != other.size:
+            for item in other:
+                self.add(item)
+            return
+        for at in range(other.slots):
+            if other.is_live(at):
+                raw_put(self.items, at, raw_copy(raw_at(other.items, at)))
+                raw_put(self.hashes, at, raw_at(other.hashes, at))
+        self.size = other.size
+        self.fill = other.size
+
+    @inner
+    def fill_set(self, out: inout[set[T]]) -> None:
+        out.update(self)
 
     def difference_update(self: inout[Self], other: set[T]) -> None:
         for item in other:
@@ -206,6 +230,7 @@ class set[T]:
         if self.fill - self.size > (self.slots - 1) // 4:
             self.grow()
 
+    @inner
     @shares
     def common(self, other: set[T]) -> set[T]:
         made: set[T] = set()
@@ -320,6 +345,7 @@ class set[T]:
     def __gt__(self, other: set[T]) -> bool:
         return other.size < self.size and other.issubset(self)
 
+    @inner
     def __show__(self, out: inout[TextMaker]) -> None:
         if self.size == 0:
             out.add("set()")
@@ -342,6 +368,7 @@ def raw_mix(n: int) -> int: ...
 def text_hash(text: str) -> int: ...
 
 
+@inner
 def float_hash(x: float) -> int: ...
 
 

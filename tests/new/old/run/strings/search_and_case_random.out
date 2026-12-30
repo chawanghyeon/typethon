@@ -1,0 +1,201 @@
+675289425 AAAÉBAABBBÉAABABAAAAÉÉABAÉBAABAAAA aaaébaabbbéaababaaaaééabaébaabaaaa True
+aAaÉBaaBBBÉaaBaBaaAAÉÉaBAÉBaaBaaaA Aaaébaabbbéaababaaaaééabaébaabaaaa Aaaébaabbbéaababaaaaééabaébaabaaaa
+True False 8 b'AAA\xc3\xa9BAABBB\xc3\xa9AABABAAAA\xc3\xa9\xc3\xa9ABA\xc3\xa9BAABAAAA' 0
+['AaAébAAbbbéAAbAbAAaaééAbaébAAbAAAa'] True False False
+['ébAAbbbéAAbAbAAaaééAbaébAAbAAAa', 'bbbéAAbAbAAaaéé', 'bbbéAAbAbAAaaéb', 'AaAébAAbbbéAAbAbAAaaééAbaébAAbAAAa', 'AaAébAAbb']
+328544190 AABBAAAAABBABAABABBABABABBAAABBAAA aabbaaaaabbabaababbabababbaaabbaaa True
+aABBAAaAaBBaBaaBaBBABaBABBaaaBBAaA Aabbaaaaabbabaababbabababbaaabbaaa Aabbaaaaabbabaababbabababbaaabbaaa
+True False 21 b'AABBAAAAABBABAABABBABABABBAAABBAAA' 0
+['AabbaaAaAbbAbAAbAbbabAbabbAAAbbaAa'] True False False
+['AabbaaAaA', 'AabbaaAaAbbAbAAbAbbabAbabbAAAbbaAa', 'AbabbAAAbbaAa', 'AbabbAAAbbaAb', 'baaAaAbbAbAAbAbbabAbabbAAAbbaAa']
+115007516 AABABBBBABAAABABAABAAAAAAAAAAAAAAAAAABBBBABABAAAAABBAAABABAAABBABB aababbbbabaaababaabaaaaaaaaaaaaaaaaaabbbbababaaaaabbaaababaaabbabb True
+AaBABBBBaBaAaBaBAaBAaaAaaaAAAAaAaAAAABBBBABaBaAAAABBaAABaBaaaBBaBB Aababbbbabaaababaabaaaaaaaaaaaaaaaaaabbbbababaaaaabbaaababaaabbabb Aababbbbabaaababaabaaaaaaaaaaaaaaaaaabbbbababaaaaabbaaababaaabbabb
+True False 14 b'AABABBBBABAAABABAABAAAAAAAAAAAAAAAAAABBBBABABAAAAABBAAABABAAABBABB' 0
+['aAbabbbbAbAaAbAbaAbaAAaAAAaaaaAaAaaaabbbbabAbAaaaabbAaabAbAAAbbAbb'] False True False
+['abbbbAbAaAbAbaAbaAAaAAAaaaaAaAaaaabbbbabAbAaaaabbAaabAbAAAbbAbb', 'aAbabbbbAbAaAbAbaAbaAAaAAAaaaaAaAaaaabbbbabAbAaaaabbAaabAbAAAbbAbb', 'aAbabbbbA', 'AbaAbaAAaAAAb', 'AbaAbaAAaAAAa']
+458994303 AABÉAABBABÉÉBAÉBÉBBÉÉÉBABÉAAAÉÉAAAÉAÉABAABÉAAB aabéaabbabéébaébébbééébabéaaaééaaaéaéabaabéaab True
+AABÉAABBaBÉÉBaÉBÉBBÉÉÉBABÉaAaÉÉAAAÉaÉaBAaBÉaAB Aabéaabbabéébaébébbééébabéaaaééaaaéaéabaabéaab Aabéaabbabéébaébébbééébabéaaaééaaaéaéabaabéaab
+True False 26 b'AAB\xc3\xa9AABBAB\xc3\xa9\xc3\xa9BA\xc3\xa9B\xc3\xa9BB\xc3\xa9\xc3\xa9\xc3\xa9BAB\xc3\xa9AAA\xc3\xa9\xc3\xa9AAA\xc3\xa9A\xc3\xa9ABAAB\xc3\xa9AAB' 0
+['aabéaabbAbéébAébébbééébabéAaAééaaaéAéAbaAbéAab'] True False False
+['aabéaabbA', 'aabéaabbAbéébAébébbééébabéAaAééaaaéAéAbaAbéAab', 'éaabbAbéébAébébbééébabéAaAééaaaéAéAbaAbéAab', 'éébabéA', 'éébabéb']
+890629722 AAAABBBAAABAABAABB aaaabbbaaabaabaabb True
+aaaaBBBAaaBAABAABB Aaaabbbaaabaabaabb Aaaabbbaaabaabaabb
+True True 0 b'AAAABBBAAABAABAABB' 7
+['AAAA', '', '', 'aAA', 'aa', 'aa', '', ''] False False False
+['b', 'AbbbaAAbaabaabb', 'AAAAbbbaAAbaabaabb', 'AAAAbbbaA', '']
+642425658 BBAAABBBAAAAAAABBAAABAAABAABBBAAAAAAAABBBA bbaaabbbaaaaaaabbaaabaaabaabbbaaaaaaaabbba True
+BBaaaBBBAaaaAaaBBAaaBAAaBAaBBBAaAAaaAaBBBa Bbaaabbbaaaaaaabbaaabaaabaabbbaaaaaaaabbba Bbaaabbbaaaaaaabbaaabaaabaabbbaaaaaaaabbba
+True True 0 b'BBAAABBBAAAAAAABBAAABAAABAABBBAAAAAAAABBBA' 15
+['', '', 'AAA', '', '', 'aAAAaAA', '', 'aAA', 'aaA', 'aA', '', '', 'aAaaAAaA', '', '', 'A'] False True False
+['', 'AAbbbaAAAaAAbbaAAbaaAbaAbbbaAaaAAaAbbbA', 'b', 'bbAAAbbba', 'bbAAAbbbaAAAaAAbbaAAbaaAbaAbbbaAaaAAaAbbbA']
+142215615 ABBAAAABÉABABBAÉBABAABABAABBBÉABBBAAÉÉÉAAÉABABBÉAÉAAAÉÉABÉBÉBÉAÉ abbaaaabéababbaébabaababaabbbéabbbaaéééaaéababbéaéaaaééabébébéaé True
+ABBaaaaBÉaBaBBAÉBaBAABABAaBBBÉaBBBaaÉÉÉaaÉABaBBÉAÉAAaÉÉaBÉBÉBÉAÉ Abbaaaabéababbaébabaababaabbbéabbbaaéééaaéababbéaéaaaééabébébéaé Abbaaaabéababbaébabaababaabbbéabbbaaéééaaéababbéaéaaaééabébébéaé
+True True 0 b'ABBAAAAB\xc3\xa9ABABBA\xc3\xa9BABAABABAABBB\xc3\xa9ABBBAA\xc3\xa9\xc3\xa9\xc3\xa9AA\xc3\xa9ABABB\xc3\xa9A\xc3\xa9AAA\xc3\xa9\xc3\xa9AB\xc3\xa9B\xc3\xa9B\xc3\xa9A\xc3\xa9' 22
+['a', '', 'AAAA', 'éA', 'A', '', 'aé', 'A', 'aa', 'a', 'aA', '', '', 'éA', '', '', 'AAéééAAéa', 'A', '', 'éaéaaAééA', 'é', 'é', 'éaé'] False False False
+['b', 'abbAAAAbéAbAbbaébAbaababaAbbbéAbbbAAéééAAéabAbbéaéaaAééAbébébéaé', 'abbAAAAbé', 'a', 'AAAAbéAbAbbaébAbaababaAbbbéAbbbAAéééAAéabAbbéaéaaAééAbébébéaé']
+93326389 A a True
+a A A
+True False 0 b'A' 0
+['A'] False False False
+['', '', 'A', 'A', 'b']
+828324839 BAAAAAAAAAAAABAAAAB baaaaaaaaaaaabaaaab True
+BAaaAaAaaaAAaBAAaaB Baaaaaaaaaaaabaaaab Baaaaaaaaaaaabaaaab
+True True 0 b'BAAAAAAAAAAAABAAAAB' 3
+['', 'aAAaAaAAAaaA', 'aaAA', ''] False True False
+['baAAaAaAAAaaAbaaAAb', 'baAAaAaAA', 'b', 'AaAaAAAaaAbaaAAb', '']
+510832376 ÉAÉBÉÉÉABÉAAÉBÉAABAÉBAÉBÉAÉABAÉABABBABABABAAÉBAAÉBÉAAABAABÉÉÉABBAAÉBÉAAABAAAAAABA éaébéééabéaaébéaabaébaébéaéabaéababbabababaaébaaébéaaabaabéééabbaaébéaaabaaaaaaba True
+ÉaÉBÉÉÉABÉaAÉBÉAaBaÉBaÉBÉAÉABaÉaBaBBaBaBABAaÉBAAÉBÉaaaBaABÉÉÉABBaaÉBÉaAABAAAAaaBa Éaébéééabéaaébéaabaébaébéaéabaéababbabababaaébaaébéaaabaabéééabbaaébéaaabaaaaaaba Éaébéééabéaaébéaabaébaébéaéabaéababbabababaaébaaébéaaabaabéééabbaaébéaaabaaaaaaba
+True True 16 b'\xc3\xa9A\xc3\xa9B\xc3\xa9\xc3\xa9\xc3\xa9AB\xc3\xa9AA\xc3\xa9B\xc3\xa9AABA\xc3\xa9BA\xc3\xa9B\xc3\xa9A\xc3\xa9ABA\xc3\xa9ABABBABABABAA\xc3\xa9BAA\xc3\xa9B\xc3\xa9AAABAAB\xc3\xa9\xc3\xa9\xc3\xa9ABBAA\xc3\xa9B\xc3\xa9AAABAAAAAABA' 1
+['éAébéééabé', 'éaAbAébAébéaéabAéAbAbbAbAbabaAébaaébéAAAbAabéééabbAAébéAaabaaaaAAbA'] False True False
+['Aaéb', 'Aaéb', 'béééabéAaébéaAbAébAébéaéabAéAbAbbAbAbabaAébaaébéAAAbAabéééabbAAébéAaabaaaaAAbA', 'éAébéééab', 'éAébéééabéAaébéaAbAébAébéaéabAéAbAbbAbAbabaAébaaébéAAAbAabéééabbAAébéAaabaaaaAAbA']
+873643946 AAABAABBAABAABAABAAAAAAAAAAABABAAAABAAABAAAAABBAABBAABAAAAA aaabaabbaabaabaabaaaaaaaaaaababaaaabaaabaaaaabbaabbaabaaaaa True
+aAaBaaBBaABAABaABaaaaaAaAAAABaBAaAaBaAABaAaaABBaaBBAABaAAAa Aaabaabbaabaabaabaaaaaaaaaaababaaaabaaabaaaaabbaabbaabaaaaa Aaabaabbaabaabaabaaaaaaaaaaababaaaabaaabaaaaabbaabbaabaaaaa
+True False 9 b'AAABAABBAABAABAABAAAAAAAAAAABABAAAABAAABAAAAABBAABBAABAAAAA' 0
+['AaAbAAbbAabaabAabAAAAAaAaaaabAbaAaAbAaabAaAAabbAAbbaabAaaaA'] True False False
+['bAAbbAabaabAabAAAAAaAaaaabAbaAaAbAaabAaAAabbAAbbaabAaaaA', 'abaabAabb', 'abaabAabA', 'AaAbAAbbAabaabAabAAAAAaAaaaabAbaAaAbAaabAaAAabbAAbbaabAaaaA', 'AaAbAAbbA']
+508868188 BBBAABAABAAAABAABAAAAABABABBBBAABBABBAAAA bbbaabaabaaaabaabaaaaabababbbbaabbabbaaaa True
+BBBaABaABAAaABAABAaAAaBABABBBBAaBBaBBAaaA Bbbaabaabaaaabaabaaaaabababbbbaabbabbaaaa Bbbaabaabaaaabaabaaaaabababbbbaabbabbaaaa
+True True 0 b'BBBAABAABAAAABAABAAAAABABABBBBAABBABBAAAA' 17
+['', '', '', 'Aa', 'Aa', 'aaAa', 'aa', 'aAaaA', 'a', 'a', '', '', '', 'aA', '', 'A', '', 'aAAa'] False True False
+['', 'AabAabaaAabaabaAaaAbababbbbaAbbAbbaAAa', 'b', 'bbbAabAab', 'bbbAabAabaaAabaabaAaaAbababbbbaAbbAbbaAAa']
+535203127 BBÉÉABÉAAAAAÉÉAÉABÉAAAAÉÉBÉBÉÉÉAÉBAAÉÉÉBAÉÉAAAABABBABBAA bbééabéaaaaaééaéabéaaaaéébébéééaébaaééébaééaaaababbabbaa True
+BBÉÉaBÉAAAaAÉÉAÉABÉAaAaÉÉBÉBÉÉÉAÉBAAÉÉÉBAÉÉAAaABaBBaBBAA Bbééabéaaaaaééaéabéaaaaéébébéééaébaaééébaééaaaababbabbaa Bbééabéaaaaaééaéabéaaaaéébébéééaébaaééébaééaaaababbabbaa
+True False 29 b'BB\xc3\xa9\xc3\xa9AB\xc3\xa9AAAAA\xc3\xa9\xc3\xa9A\xc3\xa9AB\xc3\xa9AAAA\xc3\xa9\xc3\xa9B\xc3\xa9B\xc3\xa9\xc3\xa9\xc3\xa9A\xc3\xa9BAA\xc3\xa9\xc3\xa9\xc3\xa9BA\xc3\xa9\xc3\xa9AAAABABBABBAA' 0
+['bbééAbéaaaAaééaéabéaAaAéébébéééaébaaééébaééaaAabAbbAbbaa'] False True False
+['éAbéaaaAaééaéabéaAaAéébébéééaébaaééébaééaaAabAbbAbbaa', 'bbééAbéaaaAaééaéabéaAaAéébébéééaébaaééébaééaaAabAbbAbbaa', 'bbééAbéaa', 'Aéébébéééaébaaé', 'Aéébébéééaébaab']
+812350683 ABAAABBBBBAAAAABBBBBAAABBABBBABBAAABAAAABAAAAABAAABABAAABBAB abaaabbbbbaaaaabbbbbaaabbabbbabbaaabaaaabaaaaabaaababaaabbab True
+aBAAaBBBBBAaaAABBBBBaaABBaBBBABBAaABAAaaBaaAaABAAABABAaABBAB Abaaabbbbbaaaaabbbbbaaabbabbbabbaaabaaaabaaaaabaaababaaabbab Abaaabbbbbaaaaabbbbbaaabbabbbabbaaabaaaabaaaaabaaababaaabbab
+True False 35 b'ABAAABBBBBAAAAABBBBBAAABBABBBABBAAABAAAABAAAAABAAABABAAABBAB' 0
+['AbaaAbbbbbaAAaabbbbbAAabbAbbbabbaAabaaAAbAAaAabaaababaAabbab'] True False False
+['AbaaAbbbb', 'AbaaAbbbbbaAAaabbbbbAAabbAbbbabbaAabaaAAbAAaAabaaababaAabbab', 'aAbbbbbaAAaabbbbbAAabbAbbbabbaAabaaAAbAAaAabaaababaAabbab', 'baaAAbAAaA', 'baaAAbAAab']
+113265139 BAAAABAABBBAABAAABABAAABAAAABAABABABBAAAAAAAABAABBAAAABABABBABBBAABABBABAA baaaabaabbbaabaaababaaabaaaabaabababbaaaaaaaabaabbaaaabababbabbbaababbabaa True
+BAaaABaaBBBAaBAaABABAAaBAaAABAABaBABBaaaAaaaABaaBBAAaaBaBaBBaBBBAABABBaBaA Baaaabaabbbaabaaababaaabaaaabaabababbaaaaaaaabaabbaaaabababbabbbaababbabaa Baaaabaabbbaabaaababaaabaaaabaabababbaaaaaaaabaabbaaaabababbabbbaababbabaa
+True True 0 b'BAAAABAABBBAABAAABABAAABAAAABAABABABBAAAAAAAABAABBAAAABABABBABBBAABABBABAA' 28
+['', 'aAAa', 'AA', '', '', 'aA', 'aAa', 'a', 'aaA', 'aAaa', 'aa', 'A', 'a', '', 'AAAaAAAa', 'AA', '', 'aaAA', 'A', 'A', '', 'A', '', '', 'aa', 'a', '', 'A', 'Aa'] False True False
+['baAAabAAbbbaAbaAababaaAbaAaabaabAbabbAAAaAAAabAAbbaaAAbAbAbbAbbbaababbAbAa', 'baAAabAAb', 'b', 'AabAAbbbaAbaAababaaAbaAaabaabAbabbAAAaAAAabAAbbaaAAbAbAbbAbbbaababbAbAa', '']
+393031712 É é True
+É É É
+True False 0 b'\xc3\xa9' 0
+['é'] False True False
+['', '', 'b', 'é', 'é']
+318163862 BAAAAAABABABBBBAABAAABAAAABBAABAAAAAAA baaaaaabababbbbaabaaabaaaabbaabaaaaaaa True
+BaAaAaaBaBABBBBaaBaAaBaaaABBaaBAaaAAAa Baaaaaabababbbbaabaaabaaaabbaabaaaaaaa Baaaaaabababbbbaabaaabaaaabbaabaaaaaaa
+True False 35 b'BAAAAAABABABBBBAABAAABAAAABBAABAAAAAAA' 0
+['bAaAaAAbAbabbbbAAbAaAbAAAabbAAbaAAaaaA'] False True False
+['bAaAaAAbAbabbbbAAbAaAbAAAabbAAbaAAaaaA', 'bAaAaAAbA', 'aab', 'aaA', 'AaAAbAbabbbbAAbAaAbAAAabbAAbaAAaaaA']
+468655803 AAABAAAAAABBAABBBAAABBAABAAABAAAAABBBA aaabaaaaaabbaabbbaaabbaabaaabaaaaabbba True
+AAABaAAAaABBAaBBBaaABBaaBaaABAaAAABBBA Aaabaaaaaabbaabbbaaabbaabaaabaaaaabbba Aaabaaaaaabbaabbbaaabbaabaaabaaaaabbba
+True True 8 b'AAABAAAAAABBAABBBAAABBAABAAABAAAAABBBA' 3
+['aaabAaaa', 'baAbbbA', 'bAAbA', 'aAaaabbba'] False True False
+['Aab', 'Aab', 'aaabAaaaA', 'aaabAaaaAabbaAbbbAAabbAAbAAabaAaaabbba', 'bAaaaAabbaAbbbAAabbAAbAAabaAaaabbba']
+96229160 AAAÉABÉABBBAÉAAAAABABABAABAABÉAABABÉAAAABÉAÉAAAAABAAAAAAÉB aaaéabéabbbaéaaaaabababaabaabéaababéaaaabéaéaaaaabaaaaaaéb True
+AaAÉABÉaBBBAÉaaAAABaBaBAaBaaBÉAaBABÉaaaaBÉAÉaaAAABAaaaAAÉB Aaaéabéabbbaéaaaaabababaabaabéaababéaaaabéaéaaaaabaaaaaaéb Aaaéabéabbbaéaaaaabababaabaabéaababéaaaabéaéaaaaabaaaaaaéb
+True True 0 b'AAA\xc3\xa9AB\xc3\xa9ABBBA\xc3\xa9AAAAABABABAABAAB\xc3\xa9AABAB\xc3\xa9AAAAB\xc3\xa9A\xc3\xa9AAAAABAAAAAA\xc3\xa9B' 14
+['aAaéa', 'éA', '', '', 'aéAAaaa', 'A', 'A', 'aA', 'AA', 'éaA', 'a', 'éAAAA', 'éaéAAaaa', 'aAAAaaé', ''] False False False
+['éabéAbbbaéAAaaabAbAbaAbAAbéaAbabéAAAAbéaéAAaaabaAAAaaéb', 'b', 'aAaéabéAbbbaéAAaaabAbAbaAbAAbéaAbabéAAAAbéaéAAaaabaAAAaaéb', 'aAaéabéAb', '']
+592744354 AAAAAABBBBAABBBBABAAABABAABAAABAABAA aaaaaabbbbaabbbbabaaababaabaaabaabaa True
+AaaAAaBBBBAaBBBBaBAAaBABAaBaAaBAaBaa Aaaaaabbbbaabbbbabaaababaabaaabaabaa Aaaaaabbbbaabbbbabaaababaabaaabaabaa
+True False 9 b'AAAAAABBBBAABBBBABAAABABAABAAABAABAA' 0
+['aAAaaAbbbbaAbbbbAbaaAbabaAbAaAbaAbAA'] True False False
+['aAAaaAbbb', 'aAAaaAbbbbaAbbbbAbaaAbabaAbAaAbaAbAA', 'aaAbbbbaAbbbbAbaaAbabaAbAaAbaAbAA', 'baAbbbbAbaa', 'baAbbbbAbab']
+528766474 AAAAB aaaab True
+aaAAB Aaaab Aaaab
+True True 0 b'AAAAB' 1
+['AAaa', ''] False False False
+['b', 'ab', 'AAaab', 'AAaab', '']
+800646009 AAABABAAABAABAABABAÉAAAABABÉBBÉAAAÉAAÉABBÉBÉÉAAAAABAÉ aaababaaabaabaababaéaaaababébbéaaaéaaéabbébééaaaaabaé True
+AAaBaBaaABAABAaBaBAÉAAAABABÉBBÉAAAÉAaÉABBÉBÉÉAaAAaBAÉ Aaababaaabaabaababaéaaaababébbéaaaéaaéabbébééaaaaabaé Aaababaaabaabaababaéaaaababébbéaaaéaaéabbébééaaaaabaé
+True True 0 b'AAABABAAABAABAABABA\xc3\xa9AAAABAB\xc3\xa9BB\xc3\xa9AAA\xc3\xa9AA\xc3\xa9ABB\xc3\xa9B\xc3\xa9\xc3\xa9AAAAABA\xc3\xa9' 14
+['aaA', 'A', 'AAa', 'aa', 'aA', 'A', 'aéaaaa', 'a', 'é', '', 'éaaaéaAéa', '', 'é', 'ééaAaaA', 'aé'] False False False
+['a', 'aaAbAbAAa', 'aaAbAbAAabaabaAbAbaéaaaababébbéaaaéaAéabbébééaAaaAbaé', 'b', 'bAbAAabaabaAbAbaéaaaababébbéaaaéaAéabbébééaAaaAbaé']
+633203679 ABABBAABB ababbaabb True
+ABaBBAABB Ababbaabb Ababbaabb
+True True 0 b'ABABBAABB' 5
+['a', 'A', '', 'aa', '', ''] False False False
+['bbaabb', 'b', 'abAbbaabb', 'abAbbaabb', '']
+287871623 AAAABABABAAABAAA aaaabababaaabaaa True
+aAAABaBaBaaABAaa Aaaabababaaabaaa Aaaabababaaabaaa
+True False 8 b'AAAABABABAAABAAA' 0
+['AaaabAbAbAAabaAA'] True False False
+['AaaabAbAb', 'AaaabAbAbAAabaAA', 'abAbAbAAabaAA', 'bAAabaAA', 'bAAabaAb']
+491374483 ÉABBÉBAAAÉBAÉAAAAAAAAABÉABBÉÉBBAABBAABAAAÉABAÉABBAAAAAAAA éabbébaaaébaéaaaaaaaaabéabbéébbaabbaabaaaéabaéabbaaaaaaaa True
+ÉABBÉBaaAÉBaÉaAAaaaAAABÉaBBÉÉBBAABBAABaAaÉaBaÉABBAAaaAaaA Éabbébaaaébaéaaaaaaaaabéabbéébbaabbaabaaaéabaéabbaaaaaaaa Éabbébaaaébaéaaaaaaaaabéabbéébbaabbaabaaaéabaéabbaaaaaaaa
+True True 18 b'\xc3\xa9ABB\xc3\xa9BAAA\xc3\xa9BA\xc3\xa9AAAAAAAAAB\xc3\xa9ABB\xc3\xa9\xc3\xa9BBAABBAABAAA\xc3\xa9ABA\xc3\xa9ABBAAAAAAAA' 5
+['é', 'bébAAaébAéAaaAAAaa', 'éAbbéébba', 'ba', 'AaAéAbAé', 'baaAAaAAa'] False True False
+['éabbébAAaébAéAaaAAAaaabéAbbéébbaabbaabAaAéAbAéabbaaAAaAAa', 'éabbébAAa', 'bébAAaébAéAaaAAAaaabéAbbéébbaabbaabAaAéAbAéabbaaAAaAAa', 'ab', 'aa']
+111783277 ABAABBBBBBAABBBAABABAAABAABBAAAAAABAABBABAAABAABBAAAAAAAAABABAAABBAABAAAAABBA abaabbbbbbaabbbaababaaabaabbaaaaaabaabbabaaabaabbaaaaaaaaababaaabbaabaaaaabba True
+ABaABBBBBBAaBBBaaBABAaABaaBBaaaaAABaABBaBAAaBaaBBaAaaAAAaABaBAAaBBaABaaAAABBa Abaabbbbbbaabbbaababaaabaabbaaaaaabaabbabaaabaabbaaaaaaaaababaaabbaabaaaaabba Abaabbbbbbaabbbaababaaabaabbaaaaaabaabbabaaabaabbaaaaaaaaababaaabbaabaaaaabba
+True False 22 b'ABAABBBBBBAABBBAABABAAABAABBAAAAAABAABBABAAABAABBAAAAAAAAABABAAABBAABAAAAABBA' 0
+['abAabbbbbbaAbbbAAbabaAabAAbbAAAAaabAabbAbaaAbAAbbAaAAaaaAabAbaaAbbAabAAaaabbA'] False True False
+['abAAbbA', 'abAAbbb', 'abAabbbbb', 'abAabbbbbbaAbbbAAbabaAabAAbbAAAAaabAabbAbaaAbAAbbAaAAaaaAabAbaaAbbAabAAaaabbA', 'abbbbbbaAbbbAAbabaAabAAbbAAAAaabAabbAbaaAbAAbbAaAAaaaAabAbaaAbbAabAAaaabbA']
+758522354 ABBBABAAAAAAAAABABAAABAAAABBAABAAAAABAAAAAB abbbabaaaaaaaaababaaabaaaabbaabaaaaabaaaaab True
+aBBBABaAaAaAAAaBaBaAaBaAaABBaABaAAaABAaaaAB Abbbabaaaaaaaaababaaabaaaabbaabaaaaabaaaaab Abbbabaaaaaaaaababaaabaaaabbaabaaaaabaaaaab
+True False 34 b'ABBBABAAAAAAAAABABAAABAAAABBAABAAAAABAAAAAB' 0
+['AbbbabAaAaAaaaAbAbAaAbAaAabbAabAaaAabaAAAab'] False True False
+['babAaAaAaaaAbAbAaAbAaAabbAabAaaAabaAAAab', 'AbbbabAaAaAaaaAbAbAaAbAaAabbAabAaaAabaAAAab', 'AbbbabAaA', 'AabaAAAb', 'AabaAAAa']
+283096881 B b True
+B B B
+True True 0 b'B' 1
+['', ''] False False False
+['', '', 'b', 'b', 'b']
+953540959 AAABAAAABAAA aaabaaaabaaa True
+aaaBAaaaBaaa Aaabaaaabaaa Aaabaaaabaaa
+True True 0 b'AAABAAAABAAA' 2
+['AAA', 'aAAA', 'AAA'] False False False
+['baAAAbAAA', 'b', 'AAAbaAAAbAAA', 'AAAbaAAAb', '']
+123505954 BBAAABAAAABAABBBA bbaaabaaaabaabbba True
+BBAAaBAAaaBaaBBBa Bbaaabaaaabaabbba Bbaaabaaaabaabbba
+True True 4 b'BBAAABAAAABAABBBA' 7
+['', '', 'aaA', 'aaAA', 'AA', '', '', 'A'] False True False
+['A', 'aAbaaAAbAAbbbA', 'b', 'bbaaAbaaA', 'bbaaAbaaAAbAAbbbA']
+524736847 ABÉBÉÉAAAÉAAÉÉAAAAAAAAAABBBABAAÉAÉÉABAAAAAAAAAÉBAAÉAAÉAABBAAABAÉBÉAÉB abébééaaaéaaééaaaaaaaaaabbbabaaéaééabaaaaaaaaaébaaéaaéaabbaaabaébéaéb True
+ABÉBÉÉaaaÉAAÉÉAAaaaaaAaaBBBABaAÉaÉÉaBaAaaAAAAAÉBaAÉAaÉaaBBAAABAÉBÉaÉB Abébééaaaéaaééaaaaaaaaaabbbabaaéaééabaaaaaaaaaébaaéaaéaabbaaabaébéaéb Abébééaaaéaaééaaaaaaaaaabbbabaaéaééabaaaaaaaaaébaaéaaéaabbaaabaébéaéb
+True True 28 b'AB\xc3\xa9B\xc3\xa9\xc3\xa9AAA\xc3\xa9AA\xc3\xa9\xc3\xa9AAAAAAAAAABBBABAA\xc3\xa9A\xc3\xa9\xc3\xa9ABAAAAAAAAA\xc3\xa9BAA\xc3\xa9AA\xc3\xa9AABBAAABA\xc3\xa9B\xc3\xa9A\xc3\xa9B' 2
+['abébééAAAéaaééaaAAAAAa', 'babAaéAééAbAaAAaaaaaébAaéaAé', 'aaabaébéAéb'] False True False
+['bééAAAéaaééaaAAAAAaAAbbbabAaéAééAbAaAAaaaaaébAaéaAéAAbbaaabaébéAéb', 'abébééAAAéaaééaaAAAAAaAAbbbabAaéAééAbAaAAaaaaaébAaéaAéAAbbaaabaébéAéb', 'abébééAAA', 'AAbb', 'AAbb']
+856078117 ABAABA abaaba True
+aBaaBa Abaaba Abaaba
+True True 0 b'ABAABA' 2
+['A', 'AA', 'A'] False False False
+['', 'AbA', 'AbAAbA', 'AbAAbA', 'b']
+258514720 AAAABAAAABAAAAAAAABAAAAAAAAABAAAAAABABABABABBABBAAABAA aaaabaaaabaaaaaaaabaaaaaaaaabaaaaaabababababbabbaaabaa True
+AAaABAaAABAAaaaaaaBAaAaAaaaaBAAaaAABaBaBaBABBABBAAABAA Aaaabaaaabaaaaaaaabaaaaaaaaabaaaaaabababababbabbaaabaa Aaaabaaaabaaaaaaaabaaaaaaaaabaaaaaabababababbabbaaabaa
+True False 47 b'AAAABAAAABAAAAAAAABAAAAAAAAABAAAAAABABABABABBABBAAABAA' 0
+['aaAabaAaabaaAAAAAAbaAaAaAAAAbaaAAaabAbAbAbabbabbaaabaa'] True False False
+['baaabab', 'baaabaa', 'abaAaabaaAAAAAAbaAaAaAAAAbaaAAaabAbAbAbabbabbaaabaa', 'aaAabaAaabaaAAAAAAbaAaAaAAAAbaaAAaabAbAbAbabbabbaaabaa', 'aaAabaAaa']
+348375802 ÉAAABABAÉÉBAÉAÉBBAABAAAAÉÉAÉÉBABÉÉABAABBÉBAÉBAAAABAAAAÉBBÉAAAABAÉBÉBABAABBÉAAAÉAA éaaababaéébaéaébbaabaaaaééaéébabééabaabbébaébaaaabaaaaébbéaaaabaébébabaabbéaaaéaa True
+ÉaaABaBAÉÉBAÉAÉBBAABaaaAÉÉAÉÉBABÉÉaBaABBÉBaÉBaAAABaAaAÉBBÉaAAaBAÉBÉBaBaABBÉAaAÉAA Éaaababaéébaéaébbaabaaaaééaéébabééabaabbébaébaaaabaaaaébbéaaaabaébébabaabbéaaaéaa Éaaababaéébaéaébbaabaaaaééaéébabééabaabbébaébaaaabaaaaébbéaaaabaébébabaabbéaaaéaa
+True True 62 b'\xc3\xa9AAABABA\xc3\xa9\xc3\xa9BA\xc3\xa9A\xc3\xa9BBAABAAAA\xc3\xa9\xc3\xa9A\xc3\xa9\xc3\xa9BAB\xc3\xa9\xc3\xa9ABAABB\xc3\xa9BA\xc3\xa9BAAAABAAAA\xc3\xa9BB\xc3\xa9AAAABA\xc3\xa9B\xc3\xa9BABAABB\xc3\xa9AAA\xc3\xa9AA' 1
+['éAAabAbaéébaéaébbaabAAAaééaéébabééAbAabbébAébAaaa', 'ébAbAabbéaAaéaa'] False True False
+['abAbaéébaéaébbaabAAAaééaéébabééAbAabbébAébAaaabAaAaébbéAaaAbaébébAbAabbéaAaéaa', 'bAaAaébbéAaaAbaéb', 'bAaAaébbéAaaAbaéb', 'éAAabAbaé', 'éAAabAbaéébaéaébbaabAAAaééaéébabééAbAabbébAébAaaabAaAaébbéAaaAbaébébAbAabbéaAaéaa']
+630854342 AAAABAAABBAAAAABAABAABBABBABABAAABAAAAAABBAABBABABABBABBBBAAAAABBAA aaaabaaabbaaaaabaabaabbabbababaaabaaaaaabbaabbabababbabbbbaaaaabbaa True
+aaaaBAaABBAaAAaBaABAABBABBABABAaaBAaaAaABBaABBaBaBABBaBBBBAaaaABBaa Aaaabaaabbaaaaabaabaabbabbababaaabaaaaaabbaabbabababbabbbbaaaaabbaa Aaaabaaabbaaaaabaabaabbabbababaaabaaaaaabbaabbabababbabbbbaaaaabbaa
+True False 25 b'AAAABAAABBAAAAABAABAABBABBABABAAABAAAAAABBAABBABABABBABBBBAAAAABBAA' 0
+['AAAAbaAabbaAaaAbAabaabbabbababaAAbaAAaAabbAabbAbAbabbAbbbbaAAAabbAA'] True False False
+['bababaAAbaAAaAabbAb', 'bababaAAbaAAaAabbAa', 'AbaAabbaAaaAbAabaabbabbababaAAbaAAaAabbAabbAbAbabbAbbbbaAAAabbAA', 'AAAAbaAabbaAaaAbAabaabbabbababaAAbaAAaAabbAabbAbAbabbAbbbbaAAAabbAA', 'AAAAbaAab']
+853810962 BBAAABABABAABAAAABAAABAAABBBBBAABABBAAAABAAAABBBBAAABAAAABAABAABAA bbaaabababaabaaaabaaabaaabbbbbaababbaaaabaaaabbbbaaabaaaabaabaabaa True
+BBAaaBABABAABaAAABAAABAaABBBBBaaBaBBaAAABAaAaBBBBaaABAaaaBAABaaBAa Bbaaabababaabaaaabaaabaaabbbbbaababbaaaabaaaabbbbaaabaaaabaabaabaa Bbaaabababaabaaaabaaabaaabbbbbaababbaaaabaaaabbbbaaabaaaabaabaabaa
+True False 42 b'BBAAABABABAABAAAABAAABAAABBBBBAABABBAAAABAAAABBBBAAABAAAABAABAABAA' 0
+['bbaAAbababaabAaaabaaabaAabbbbbAAbAbbAaaabaAaAbbbbAAabaAAAbaabAAbaA'] False True False
+['AAbababaabAaaabaaabaAabbbbbAAbAbbAaaabaAaAbbbbAAabaAAAbaabAAbaA', 'AaAbbbbAAabaA', 'AaAbbbbAAabab', 'bbaAAbaba', 'bbaAAbababaabAaaabaaabaAabbbbbAAbAbbAaaabaAaAbbbbAAabaAAAbaabAAbaA']
+760304650 ÉBAABÉÉAÉÉABABÉÉAABBBAAABÉÉÉAÉAAÉBAABAÉAAAÉBAAAAÉÉAÉ ébaabééaééababééaabbbaaabéééaéaaébaabaéaaaébaaaaééaé True
+ÉBaABÉÉAÉÉABABÉÉAABBBAAaBÉÉÉaÉAAÉBaABaÉaAaÉBAaaaÉÉAÉ Ébaabééaééababééaabbbaaabéééaéaaébaabaéaaaébaaaaééaé Ébaabééaééababééaabbbaaabéééaéaaébaabaéaaaébaaaaééaé
+True False 42 b'\xc3\xa9BAAB\xc3\xa9\xc3\xa9A\xc3\xa9\xc3\xa9ABAB\xc3\xa9\xc3\xa9AABBBAAAB\xc3\xa9\xc3\xa9\xc3\xa9A\xc3\xa9AA\xc3\xa9BAABA\xc3\xa9AAA\xc3\xa9BAAAA\xc3\xa9\xc3\xa9A\xc3\xa9' 0
+['ébAabééaééababééaabbbaaAbéééAéaaébAabAéAaAébaAAAééaé'] False True False
+['ébAabééaééababééaabbbaaAbéééAéaaébAabAéAaAébaAAAééaé', 'ébAabééaé', 'aébAabAéAaAébaAb', 'aébAabAéAaAébaAA', 'abééaééababééaabbbaaAbéééAéaaébAabAéAaAébaAAAééaé']
+889484872 ABAAAAABAAAABAAAABAAA abaaaaabaaaabaaaabaaa True
+ABaaAaABAaAABAAAaBAaa Abaaaaabaaaabaaaabaaa Abaaaaabaaaabaaaabaaa
+True False 4 b'ABAAAAABAAAABAAAABAAA' 0
+['abAAaAabaAaabaaaAbaAA'] False True False
+['AaAabaAaabaaaAbaAA', 'aAabaAaabaaaAbaAA', 'aAabaAaabaaaAbaAb', 'abAAaAaba', 'abAAaAabaAaabaaaAbaAA']
+712765715 BABAAABBABBABABAABABABAABAABABBBAAAAAABAABABAAABAAABAAAAABABAABAAABAABAAAABABA babaaabbabbababaabababaabaababbbaaaaaabaababaaabaaabaaaaababaabaaabaabaaaababa True
+BaBAAaBBaBBABaBaaBABaBaaBAABABBBAAaaAaBaaBABAaaBaaaBAaAaABABaaBAAaBAABaaAaBABa Babaaabbabbababaabababaabaababbbaaaaaabaababaaabaaabaaaaababaabaaabaabaaaababa Babaaabbabbababaabababaabaababbbaaaaaabaababaaabaaabaaaaababaabaaabaabaaaababa
+True False 5 b'BABAAABBABBABABAABABABAABAABABBBAAAAAABAABABAAABAAABAAAAABABAABAAABAABAAAABABA' 0
+['bAbaaAbbAbbabAbAAbabAbAAbaababbbaaAAaAbAAbabaAAbAAAbaAaAababAAbaaAbaabAAaAbabA'] False True False
+['bAbaaAbbAbbabAbAAbabAbAAbaababbbaaAAaAbAAbabaAAbAAAbaAaAababAAbaaAbaabAAaAbabA', 'bAbaaAbbA', 'aaAbbAbbabAbAAbabAbAAbaababbbaaAAaAbAAbabaAAbAAAbaAaAababAAbaaAbaabAAaAbabA', 'AbbAbbabAbAAbabb', 'AbbAbbabAbAAbabA']
+190546597 ÉÉA ééa True
+ÉÉA Ééa Ééa
+True False 0 b'\xc3\xa9\xc3\xa9A' 0
+['ééa'] False True False
+['', '', 'b', 'ééa', 'ééa']
+646905283

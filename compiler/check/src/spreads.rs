@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Code, Span, large};
-use types::syntax::{self as ast, ExprKind as Ast, Many};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -117,6 +117,43 @@ impl FnCx<'_, '_> {
             }
         };
         self.object_source(made, span)
+    }
+
+    pub(crate) fn picked(&mut self, of: ExprId, all: &[Type], index: ExprId, span: Span) -> Checked<ExprId> {
+        let same = all.first().filter(|first| all.iter().all(|one| one == *first)).cloned();
+        let Some(kind) = same.filter(|kind| self.world.classes.is_shared(kind)) else {
+            let text = "a tuple read at a position that only the running program knows, whose items differ";
+            return self.unsupported(text, span);
+        };
+        let (whole, read) = self.lent(of);
+        let starts = self.starts(whole, of);
+        let size = self.literal_int(i64::try_from(all.len()).map_err(|_| Failed)?, span);
+        let place = self.library("tuple_place", vec![index, size], span)?;
+        let (at, at_read) = self.kept(place);
+        let part = |cx: &mut Self, at: usize| cx.add(ExprKind::Field(read, at), kind.clone(), span);
+        let mut made = part(self, all.len() - 1);
+        for number in (0..all.len() - 1).rev() {
+            let here = self.literal_int(i64::try_from(number).map_err(|_| Failed)?, span);
+            let test = self.add(ExprKind::Compare(Compare::Eq, at_read, here), Type::Bool, span);
+            let one = part(self, number);
+            made = self.add(ExprKind::Choice(test, one, made), kind.clone(), span);
+        }
+        Ok(self.blocked(vec![starts, StmtKind::Set(at, place)], made, span))
+    }
+
+    pub(crate) fn among(&mut self, item: ExprId, of: ExprId, span: Span) -> Checked<ExprId> {
+        let Type::Tuple(all) = self.of(of) else {
+            return Err(Failed);
+        };
+        let ((left, item_read), (whole, read)) = (self.lent(item), self.lent(of));
+        let starts = vec![self.starts(left, item), self.starts(whole, of)];
+        let mut found = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
+        for (at, kind) in all.iter().enumerate().rev() {
+            let part = self.add(ExprKind::Field(read, at), kind.clone(), span);
+            let same = self.same_or_equal(item_read, part, span)?;
+            found = self.add(ExprKind::Or(same, found), Type::Bool, span);
+        }
+        Ok(self.blocked(starts, found, span))
     }
 
     fn item_of(&self, made: ExprId) -> Option<Type> {

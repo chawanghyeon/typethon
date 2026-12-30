@@ -1,0 +1,16 @@
+a+b+c+d ·a·é·b· x
+b'abc' b'|\xc3|\xa9|'
+ssssss
+a-b-c-d aéb 
+b'a--b--c' b'\xc3\xa9'
+ßßß
+a+b-c-d ·aéb x
+b'ab--c' b'|\xc3\xa9'
+ssßß
+a+b+c-d ·a·éb x
+b'abc' b'|\xc3|\xa9'
+ssssß
+a+b+c+d ·a·é·b· x
+b'abc' b'|\xc3|\xa9|'
+ssssss
+b'|\xc3|\xa9|' ba none

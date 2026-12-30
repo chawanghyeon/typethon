@@ -9,7 +9,7 @@ unsafe extern "C" fn tt_same_text(
     wide: usize,
 ) -> bool {
     let (left, right) = (Text { start: left, long }, Text { start: right, long: wide });
-    left.read() == right.read()
+    left.bytes() == right.bytes()
 }
 
 #[unsafe(no_mangle)]
@@ -26,7 +26,7 @@ unsafe extern "C" fn tt_text_order(
     wide: usize,
 ) -> i64 {
     let (left, right) = (Text { start: left, long }, Text { start: right, long: wide });
-    left.read().cmp(right.read()) as i64
+    left.bytes().cmp(right.bytes()) as i64
 }
 
 #[unsafe(no_mangle)]

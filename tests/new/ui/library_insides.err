@@ -1,0 +1,13 @@
+error[unresolved-attribute]: `list[int]` has no method `reserve`
+ --> library_insides.py:3:5
+  |
+3 |     xs.reserve(3)
+  |     ^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `list[int]` has no attribute `size`
+ --> library_insides.py:4:11
+  |
+4 |     print(xs.size, b"a".cut(0, 1))
+  |           ^^^^^^^
+
+2 errors

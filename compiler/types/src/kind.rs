@@ -164,12 +164,18 @@ impl Type {
 pub struct FuncId(pub u32);
 
 #[derive(Debug, Clone)]
+pub enum Start {
+    Literal(Literal),
+    Value(usize),
+}
+
+#[derive(Debug, Clone)]
 pub struct ParamType {
     pub name: Name,
     pub kind: Type,
     pub mode: Mode,
     pub passing: Passing,
-    pub default: Option<Literal>,
+    pub default: Option<Start>,
 }
 
 #[derive(Debug, Clone)]

@@ -9,15 +9,16 @@ use crate::{Checked, Failed};
 pub(crate) struct Step {
     pub(crate) around: Vec<Around>,
     made: Vec<ExprId>,
+    is_whole: bool,
 }
 
 impl Step {
     pub(crate) fn of(made: ExprId) -> Self {
-        Self { around: Vec::new(), made: vec![made] }
+        Self { around: Vec::new(), made: vec![made], is_whole: false }
     }
 
     pub(crate) fn over(source: Source, made: ExprId) -> Self {
-        Self { around: source.around(Vec::new()), made: vec![made] }
+        Self { around: source.around(Vec::new()), made: vec![made], is_whole: false }
     }
 
     pub(crate) fn starts(&mut self) -> Vec<StmtKind> {
@@ -66,7 +67,7 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         };
         let pair = pair.into_iter().map(|one| self.joined_up(one, span)).collect();
-        Ok(Step { around: source.around(Vec::new()), made: pair })
+        Ok(Step { around: source.around(Vec::new()), made: pair, is_whole: false })
     }
 
     pub(crate) fn listed(
@@ -93,8 +94,7 @@ impl FnCx<'_, '_> {
             self.told_items(rows, &mut steps)?;
         }
         let made = self.filled(how, steps, held, span)?;
-        let is_plain =
-            |row: &Vec<ast::ExprId>| row.iter().all(|id| matches!(self.exprs[*id].kind, Ast::Literal(_)));
+        let is_plain = |row: &Vec<ast::ExprId>| row.iter().all(|id| self.is_constant(*id));
         if how != Many::Set || rows.len() < 3 || !rows.iter().all(is_plain) {
             return Ok(made);
         }
@@ -113,13 +113,22 @@ impl FnCx<'_, '_> {
                 _ => self.expected(*id, held.get(at)).map(Step::of),
             });
         }
-        let mut whole = Step { around: Vec::new(), made: Vec::new() };
+        let mut whole = Step { around: Vec::new(), made: Vec::new(), is_whole: row.len() == 1 };
         for one in made {
             let one = one?;
+            whole.is_whole &= one.is_whole;
             whole.around.extend(one.around);
             whole.made.extend(one.made);
         }
         Ok(whole)
+    }
+
+    fn is_constant(&self, id: ast::ExprId) -> bool {
+        match &self.exprs[id].kind {
+            Ast::Unary(_, of) => self.is_constant(*of),
+            Ast::Tuple(all) => all.iter().all(|one| self.is_constant(*one)),
+            other => matches!(other, Ast::Literal(_)),
+        }
     }
 
     fn is_empty_display(&self, id: ast::ExprId) -> bool {
@@ -149,7 +158,8 @@ impl FnCx<'_, '_> {
             return self.inside(over, &[*made], &[]);
         }
         let source = self.source(items)?;
-        Ok(self.step_of(source, span))
+        let step = self.step_of(source, span);
+        Ok(Step { is_whole: true, ..step })
     }
 
     pub(crate) fn started(&mut self, items: ast::ExprId, wraps: Option<usize>) -> Checked<ExprId> {
@@ -188,12 +198,12 @@ impl FnCx<'_, '_> {
         let mut values = Vec::new();
         if let (Some(wraps), [id]) = (self.wraps.take(), made) {
             let made = self.iterating(*id)?;
-            return Ok(Step { around, made: vec![self.wrapped_wait(wraps, made)?] });
+            return Ok(Step { around, made: vec![self.wrapped_wait(wraps, made)?], is_whole: false });
         }
         for (at, id) in made.iter().enumerate() {
             values.push(self.expected(*id, held.get(at))?);
         }
-        Ok(Step { around, made: values })
+        Ok(Step { around, made: values, is_whole: false })
     }
 
     pub(crate) fn entered(&mut self, one: &ast::Over) -> Checked<(Source, Vec<StmtKind>)> {
@@ -268,21 +278,29 @@ impl FnCx<'_, '_> {
         let mut steps = Vec::new();
         for (at, kind) in all.iter().enumerate() {
             let part = self.add(ExprKind::Field(read, at), kind.clone(), span);
-            steps.push(Step { around: Vec::new(), made: vec![part] });
+            steps.push(Step { around: Vec::new(), made: vec![part], is_whole: false });
         }
         let list = self.filled(Many::List, steps, Vec::new(), span)?;
         let of = self.of(list);
         Ok(self.add(ExprKind::Set(local, made, list), of, span))
     }
 
-    pub(crate) fn filled(
-        &mut self,
-        how: Many,
-        steps: Vec<Step>,
-        held: Vec<Type>,
-        span: Span,
-    ) -> Checked<ExprId> {
-        let (name, adds) = library(how);
+    fn whole_into(&mut self, step: &Step, out: ExprId, (how, of): (Many, &Type)) -> Option<Checked<ExprId>> {
+        let item = *step.made.first()?;
+        let ExprKind::Call(_, args) = &self.tree[item].kind else {
+            return None;
+        };
+        let (read, span) = (*args.first()?, self.tree[out].span);
+        if how != Many::Set || !step.is_whole || !self.world.classes.is_shared(&self.of(item)) {
+            return None;
+        }
+        let fill = self.method_of(read, "fill_set")?;
+        self.result_of(fill, span).ok()?;
+        let takes = &self.world.func(fill).params.as_ref()?.get(1)?.kind;
+        (takes == of).then(|| self.send(fill, read, vec![out], span))
+    }
+
+    fn item_types(&mut self, how: Many, steps: &[Step], held: Vec<Type>, span: Span) -> Checked<Vec<Type>> {
         let count = if how == Many::Dict { 2 } else { 1 };
         let mut args = held;
         if args.is_empty() {
@@ -292,7 +310,7 @@ impl FnCx<'_, '_> {
                 self.agree(&column)?;
             }
             args = vec![Type::Never; count];
-            for step in &steps {
+            for step in steps {
                 for (arg, made) in args.iter_mut().zip(&step.made) {
                     *arg = self.one_type(arg, &self.of(*made), span)?;
                 }
@@ -303,6 +321,18 @@ impl FnCx<'_, '_> {
             let column: Vec<ExprId> = steps.iter().filter_map(|step| step.made.get(at)).copied().collect();
             *arg = self.lent_arg(arg, &column);
         }
+        Ok(args)
+    }
+
+    pub(crate) fn filled(
+        &mut self,
+        how: Many,
+        steps: Vec<Step>,
+        held: Vec<Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let (name, adds) = library(how);
+        let args = self.item_types(how, &steps, held, span)?;
         let decl = self.world.library_class(name).ok_or(Failed)?;
         let of = self.world.class_type(decl, args.clone());
         let class = of.class().ok_or(Failed)?;
@@ -310,7 +340,13 @@ impl FnCx<'_, '_> {
         let local = self.hidden(of.clone(), span);
         let out = self.add(ExprKind::Local(local), of.clone(), span);
         let mut body = vec![StmtKind::Set(local, made)];
-        for step in steps {
+        for mut step in steps {
+            if let Some(whole) = self.whole_into(&step, out, (how, &of)) {
+                let mut first = step.starts();
+                first.push(StmtKind::Expr(whole?));
+                body.append(&mut first);
+                continue;
+            }
             let add = self.world.method(class, adds).ok_or(Failed)?;
             let mut given = Vec::new();
             for (made, arg) in step.made.iter().zip(&args) {

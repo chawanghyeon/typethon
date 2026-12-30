@@ -20,6 +20,7 @@ pub(crate) struct Reader<'t> {
     exprs: Exprs,
     is_inside: bool,
     is_quoted: bool,
+    defaults: Vec<Stmt>,
     private: Option<String>,
 }
 
@@ -36,10 +37,22 @@ fn span(file: u32, range: TextRange) -> Span {
 pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text)
         .map_err(|e| Diagnostic::new(Code::InvalidSyntax, span(file, e.location), e.error.to_string()))?;
-    let mut reader =
-        Reader { file, text, exprs: Exprs::default(), is_inside: false, is_quoted: false, private: None };
+    let mut reader = Reader {
+        file,
+        text,
+        exprs: Exprs::default(),
+        is_inside: false,
+        is_quoted: false,
+        defaults: Vec::new(),
+        private: None,
+    };
     let whole = parsed.syntax();
-    let body = reader.block(&whole.body);
+    let mut body = Vec::new();
+    for stmt in &whole.body {
+        let made = reader.block(std::slice::from_ref(stmt));
+        body.append(&mut reader.defaults);
+        body.extend(made);
+    }
     let span = reader.span(whole);
     Ok(Module { exprs: reader.exprs, body, span })
 }

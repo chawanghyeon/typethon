@@ -34,15 +34,19 @@ class Generator[T, R]:
     def __init__(self) -> None:
         self.frame: Raw[T] = raw_none()
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         raw_end(self.frame)
 
+    @inner
     def step(self: inout[Self]) -> bool:
         return raw_step(self.frame)
 
+    @inner
     def given(self: inout[Self]) -> T:
         return raw_given(self.frame)
 
+    @inner
     def taken(self: inout[Self]) -> T:
         if raw_step(self.frame):
             return raw_given(self.frame)
@@ -51,9 +55,11 @@ class Generator[T, R]:
     def close(self: inout[Self]) -> None:
         raw_finish(self.frame)
 
+    @inner
     def has_answer(self) -> bool:
         return raw_has_answer(self.frame)
 
+    @inner
     def answer(self: inout[Self]) -> R:
         return raw_answer(self.frame)
 
@@ -62,15 +68,19 @@ class AsyncGenerator[T]:
     def __init__(self) -> None:
         self.frame: Raw[T] = raw_none()
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         raw_end(self.frame)
 
+    @inner
     def step(self: inout[Self]) -> bool:
         return raw_step(self.frame)
 
+    @inner
     def has_given(self) -> bool:
         return raw_has_given(self.frame)
 
+    @inner
     def given(self: inout[Self]) -> T:
         return raw_given(self.frame)
 

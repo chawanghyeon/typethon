@@ -3,7 +3,7 @@ use std::sync::Arc;
 use resolve::{Folded, fold};
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
-use types::{FuncId, Mode, ParamType, Type};
+use types::{FuncId, Mode, ParamType, Start, Type};
 
 use crate::funcs::Scope;
 use crate::withs::is_exit;
@@ -143,7 +143,7 @@ fn told_params(world: &mut World, id: FuncId, own: &Type) -> Vec<ParamType> {
         kind,
         mode: Mode::Read,
         passing: Passing::Keyword,
-        default: Some(Literal::Str(default.into())),
+        default: Some(Start::Literal(Literal::Str(default.into()))),
     };
     let is_told = own.class().is_some_and(|class| world.is_told(class));
     world.func_mut(id).is_told = is_told;
@@ -157,7 +157,7 @@ fn passed_error(world: &mut World, param: &ast::Param) -> Option<ParamType> {
     }
     let base = world.error_type().ok()?;
     let kind = Type::union([base, Type::None]);
-    let default = param.default.map(|_| Literal::None);
+    let default = param.default.map(|_| Start::Literal(Literal::None));
     Some(ParamType { name: param.name.clone(), kind, mode: Mode::Read, passing: param.passing, default })
 }
 
@@ -198,7 +198,7 @@ fn parameter(
     };
     let default = param.default.map(|id| default_of(world, (scope.unit, home), id));
     let default = default.transpose()?;
-    if let (None, Some(value)) = (&kind, &default) {
+    if let (None, Some(Start::Literal(value))) = (&kind, &default) {
         world.passed(at.0, at.1, literal_type(value));
     }
     let (mode, kind) = kind.unwrap_or(Err(Failed))?;
@@ -213,7 +213,7 @@ fn parameter(
             default,
         });
     }
-    if let (Some(id), Some(value)) = (param.default, &default)
+    if let (Some(id), Some(Start::Literal(value))) = (param.default, &default)
         && !world.fits(&literal_type(value), &kind)
     {
         mismatch(world, scope.unit, id, (&param.name, &kind, &literal_type(value)));
@@ -237,7 +237,7 @@ fn in_class(exprs: &ast::Exprs, body: &[ast::Stmt], (name, before): (&str, u32))
     }
 }
 
-fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::ExprId) -> Checked<Literal> {
+fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::ExprId) -> Checked<Start> {
     let of = &world.units[unit];
     let exprs = &of.module.exprs;
     let before = exprs[id].span.start;
@@ -250,7 +250,15 @@ fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::
         let stands_before = exprs[value.written].span.start < before;
         value.start.clone().filter(|_| stands_before && !value.changes)
     };
-    fold(&Folded { exprs, names: &earlier, allowed: DEFAULT }, id).map_err(|error| {
+    let found = fold(&Folded { exprs, names: &earlier, allowed: DEFAULT }, id);
+    let value = match &exprs[id].kind {
+        ExprKind::Name(name) if found.is_err() => of.found.value(name),
+        _ => None,
+    };
+    if let Some(at) = value.filter(|at| exprs[of.found.values[*at].written].span.start < before + 1) {
+        return Ok(Start::Value(of.values + at));
+    }
+    found.map(Start::Literal).map_err(|error| {
         world.errors.push(error);
         Failed
     })

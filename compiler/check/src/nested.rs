@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Function, Name, StmtKind};
-use types::{ExprId, ExprKind, FuncId, FuncType, Mode, ParamType, Type};
+use types::{ExprId, ExprKind, FuncId, FuncType, Mode, ParamType, Start, Type};
 
 use crate::args::Sent;
 use crate::context::{FnCx, stored};
@@ -269,6 +269,7 @@ impl<'a> FnCx<'_, 'a> {
                     return self.fail(Code::InvalidArgumentType, nested.span, text);
                 }
             };
+            let default = default.map(Start::Literal);
             found.push(ParamType { name: param.name.clone(), kind, mode, passing: param.passing, default });
         }
         Ok(found)

@@ -1,0 +1,21 @@
+(b'Content-Type', b'text/plain') (b'a=b', b'=', b'c')
+(b'abc', b'', b'') (b'', b'', b'abc')
+(b'\xff', b':', b'\xfe:') (b'', b'', b'')
+[b'a', b'b', b'c', b'd\x0be\x85', b''] [b'a\n', b'b\r\n', b'c\r'] []
+b'ab   ' b'...ab' b'\xff\xffab\xff' b'*abc**' b'abc'
+b'-00042' b'+7' b'00\xc3\xa9' b'00'
+b'a       bc      d\n        e' b'\xc3\xa9  x' b'ab'
+b"Hello World It'S 3Rd" b'Hello \xc3' b'' b'AbC\xe9'
+True False False False False
+True
+256 b'xxyyzd' b'xxzd' b'ab'
+b'ab' b'xyz'
+8 -1 0 12
+4 3 3 8 2
+True False
+True False
+ValueError: subsection not found
+ValueError: translation table must be 256 characters long
+ValueError: maketrans arguments must have same length
+ValueError: empty separator
+TypeError

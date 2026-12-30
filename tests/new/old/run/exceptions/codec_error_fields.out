@@ -1,0 +1,8 @@
+plain | plain
+utf-8 2 3 invalid start byte: b'\xff' | ascii 2 3 ordinal not in range(128): b'\xff'
+utf-8 3 5 unexpected end of data: b'\xe2\x82' | ascii 3 4 ordinal not in range(128): b'\xe2'
+utf-8 0 1 invalid continuation byte: b'\xed' | ascii 0 1 ordinal not in range(128): b'\xed'
+b'plain'
+ascii 3 4 ordinal not in range(128): é
+ascii 0 2 ordinal not in range(128): €€
+2 -2

@@ -1,0 +1,17 @@
+b'h\xc3\xa9llo, \xe4\xb8\x96\xe7\x95\x8c \xf0\x9f\x98\x80' 19 True
+b'h\xc3\xa9llo, \xe4\xb8\x96\xe7\x95\x8c \xf0\x9f\x98\x80' b'abc' b'caf\xe9' b'x'
+b'hllo' b'h?llo'
+b'n&#233;&#19990;&#128578;.' b'\xe9&#19990;'
+b'??x' b'\xe9'
+café é a�b
+ab ab� ���z
+😀 ���� 
+ab� ab  b''
+encode 'ascii' codec can't encode character '\xe9' in position 1: ordinal not in range(128)
+encode 'latin-1' codec can't encode characters in position 2-3: ordinal not in range(256)
+encode 'ascii' codec can't encode character '\U0001f600' in position 1: ordinal not in range(128)
+decode 'utf-8' codec can't decode byte 0xff in position 1: invalid start byte
+decode 'utf-8' codec can't decode bytes in position 2-3: unexpected end of data
+decode 'utf-8' codec can't decode bytes in position 0-1: invalid continuation byte
+decode 'utf-8' codec can't decode byte 0xc3 in position 0: unexpected end of data
+decode 'ascii' codec can't decode byte 0xe9 in position 2: ordinal not in range(128)

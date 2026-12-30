@@ -1,0 +1,6 @@
+{'detail': 'x', 'current': 3, 'name': 'a'} [3, 'a', 'end', 3] 3 a 3
+<3> <a> 3 Row(current=3, name='a')
+{'detail': 'x', 'current': None, 'name': 'b'} [None, 'b', 'end', None] b b None
+<None> <b> b Row(current=None, name='b')
+{'detail': 'x', 'current': 4, 'name': None} [4, None, 'end', 4] 4 None 4
+<4> <None> 4 Row(current=4, name=None)

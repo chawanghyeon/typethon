@@ -1,0 +1,9 @@
+frozenset({1, 2, 3}) frozenset() 3 [1, 2, 3] True True False
+frozenset({1, 2, 3, 9}) frozenset({1, 2}) frozenset({2, 3}) {1, 2, 3, 7} True True
+1 frozenset({1, 2, 3, 5}) True
+x e -272375401224217160 133146708735736
+frozenset({1, 2, 3}) {1, 2, 3} {2, 4, 6} frozenset({0, 1, 2})
+1 True True False
+1
+2
+3

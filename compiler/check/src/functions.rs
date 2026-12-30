@@ -258,7 +258,7 @@ impl<'a> FnCx<'_, 'a> {
         for (at, param) in params.iter().enumerate() {
             let value = match (given.next(), &param.default) {
                 (Some(value), _) => value,
-                (None, Some(default)) => self.literal(default, span)?,
+                (None, Some(default)) => self.default(default, span)?,
                 (None, None) => {
                     let name = self.world.func(func).name.clone();
                     return self.miscounted(&name, count, span);

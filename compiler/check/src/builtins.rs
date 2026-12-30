@@ -88,12 +88,19 @@ impl FnCx<'_, '_> {
             (Builtin::Pow, [base, power]) => self.combined(ast::Binary::Pow, *base, *power, span),
             (Builtin::Best, [_, _, ..]) => self.best(name, &made, span),
             (Builtin::Round, [value, digits]) => self.rounded(*value, *digits, span),
-            (Builtin::Int, [text, base]) => self.library("str_to_int", vec![*text, *base], span),
+            (Builtin::Int, [text, base]) => self.int_by_base(*text, *base, span),
             (Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool, []) => self.emptied(known, span),
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),
+        }
+    }
+
+    fn int_by_base(&mut self, text: ExprId, base: ExprId, span: Span) -> Checked<ExprId> {
+        match self.method_of(text, "whole_number") {
+            Some(func) => self.send(func, text, vec![base], span),
+            None => self.library("str_to_int", vec![text, base], span),
         }
     }
 
@@ -196,7 +203,7 @@ impl FnCx<'_, '_> {
                 let base = self.literal_int(10, span);
                 self.library("str_to_int", vec![value, base], span)
             }
-            _ => self.refused("int", value, span),
+            _ => self.by_special("__int__", "int", value, span),
         }
     }
 
@@ -209,7 +216,14 @@ impl FnCx<'_, '_> {
                 Ok(self.widened(whole, &Type::Float))
             }
             Type::Str => self.library("str_to_float", vec![value], span),
-            _ => self.refused("float", value, span),
+            _ => self.by_special("__float__", "float", value, span),
+        }
+    }
+
+    fn by_special(&mut self, method: &str, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+        match self.method_of(value, method) {
+            Some(func) => self.send(func, value, Vec::new(), span),
+            None => self.refused(name, value, span),
         }
     }
 

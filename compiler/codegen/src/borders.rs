@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use mir::types::syntax::diagnostics::small;
 use mir::types::syntax::{Literal, Passing};
-use mir::types::{FuncId, ParamType, Type};
+use mir::types::{FuncId, ParamType, Start, Type};
 
 use crate::emit::Out;
 use crate::glue::Glue;
@@ -93,7 +93,10 @@ fn param(out: &mut Out, param: &ParamType) -> String {
         Passing::Either => 1,
         _ => 2,
     };
-    let start = param.default.as_ref().map_or("{ ptr null, i64 0 }".to_owned(), |value| slot(out, value));
+    let start = match &param.default {
+        Some(Start::Literal(value)) => slot(out, value),
+        _ => "{ ptr null, i64 0 }".to_owned(),
+    };
     format!(
         "{PARAM} {{ ptr {}, i64 {}, i64 {}, i64 {passing}, i64 {}, {{ ptr, i64 }} {start} }}",
         out.texts.name(&param.name),

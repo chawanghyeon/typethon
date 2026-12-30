@@ -11,9 +11,11 @@ class list[T]:
         self.size: int = 0
         self.room: int = 0
 
+    @inner
     def __del__(self: inout[Self]) -> None:
         self.clear()
 
+    @inner
     def __copy__(self) -> list[T]:
         made: list[T] = list()
         made.reserve(self.size)
@@ -25,6 +27,7 @@ class list[T]:
     def __len__(self) -> int:
         return self.size
 
+    @inner
     def reserve(self: inout[Self], wanted: int) -> None:
         if wanted <= self.room:
             return
@@ -41,12 +44,15 @@ class list[T]:
         raw_put(self.items, self.size, item)
         self.size += 1
 
+    @inner
     def next_spot(self, at: int) -> int:
         return at + 1 if at + 1 < self.size else -1
 
+    @inner
     def at_spot(self, at: int) -> borrow[T]:
         return raw_at(self.items, at)
 
+    @inner
     def place_of(self, at: int, text: str) -> int:
         place = at + self.size if at < 0 else at
         if place < 0 or place >= self.size:
@@ -66,6 +72,7 @@ class list[T]:
         before = raw_take(self.items, place)
         self.close(place, 1)
 
+    @inner
     def close(self: inout[Self], at: int, count: int) -> None:
         raw_move(self.items, at, at + count, self.size - at - count)
         self.size -= count
@@ -105,6 +112,7 @@ class list[T]:
             low += 1
             high -= 1
 
+    @inner
     def find(self, item: T, start: int) -> int:
         for at in range(start, self.size):
             if raw_same(raw_at(self.items, at), item):
@@ -145,6 +153,7 @@ class list[T]:
         for at in range(other.size):
             self.append(raw_at(other.items, at))
 
+    @inner
     def own_extend(self: inout[Self], other: own[list[T]]) -> None:
         self.reserve(self.size + other.size)
         raw_send(self.items, self.size, other.items, 0, other.size)
@@ -155,6 +164,7 @@ class list[T]:
     def __iadd__(self: inout[Self], other: list[T]) -> None:
         self.extend(other)
 
+    @inner
     def own___iadd__(self: inout[Self], other: own[list[T]]) -> None:
         self.own_extend(other)
 
@@ -180,6 +190,7 @@ class list[T]:
     def __rmul__(self, count: int) -> list[T]:
         return self * count
 
+    @inner
     @shares
     def __slice__(self, start: int | None, stop: int | None, step: int | None) -> list[T]:
         by = slice_step(step)
@@ -190,6 +201,7 @@ class list[T]:
             at += by
         return made
 
+    @inner
     def __delslice__(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
         by = slice_step(step)
         at = slice_start(start, by, self.size)
@@ -207,9 +219,11 @@ class list[T]:
         if by != 1:
             gone.reverse()
 
+    @inner
     @shares
     def __setslice__(self: inout[Self], other: list[T]) -> None: ...
 
+    @inner
     def own___setslice__(
         self: inout[Self], start: int | None, stop: int | None, step: int | None, items: own[list[T]]
     ) -> None:
@@ -230,6 +244,7 @@ class list[T]:
         self.size += items.size - count
         items.size = 0
 
+    @inner
     def set_steps(self: inout[Self], start: int, by: int, count: int, items: inout[list[T]]) -> None:
         if items.size != count:
             raise ValueError(f"attempt to assign sequence of size {items.size} to extended slice of size {count}")
@@ -254,6 +269,7 @@ class list[T]:
                 return raw_at(self.items, at) < raw_at(other.items, at)
         return self.size < other.size
 
+    @inner
     def __show__(self, out: inout[TextMaker]) -> None:
         out.add("[")
         for at in range(self.size):
@@ -270,6 +286,7 @@ class list[T]:
         if reverse:
             self.reverse()
 
+    @inner
     def sorted_order(self, reverse: bool) -> list[int]:
         order: list[int] = list()
         order.reserve(self.size)
@@ -290,6 +307,7 @@ class list[T]:
             long *= 2
         return order
 
+    @inner
     def merge_order(self, order: list[int], into: inout[list[int]], start: int, long: int, reverse: bool) -> None:
         left = start
         middle = min(start + long, self.size)
@@ -308,6 +326,7 @@ class list[T]:
                 into.append(raw_at(order.items, left))
                 left += 1
 
+    @inner
     def arrange(self: inout[Self], order: list[int]) -> None:
         items: Raw[T] = raw_new(self.room)
         for at in range(self.size):
@@ -315,6 +334,7 @@ class list[T]:
         raw_free(self.items)
         self.items = items
 
+    @inner
     def best_at(self, largest: bool) -> int:
         best = 0
         for at in range(1, self.size):
@@ -324,6 +344,7 @@ class list[T]:
                 best = at
         return best if self.size > 0 else -1
 
+    @inner
     def sort_runs(self: inout[Self]) -> None:
         start = 0
         while start < self.size:
@@ -332,6 +353,7 @@ class list[T]:
                 self.sink(start, at)
             start = end
 
+    @inner
     def sink(self: inout[Self], start: int, at: int) -> None:
         to = at
         while to > start and raw_at(self.items, at) < raw_at(self.items, to - 1):
@@ -341,6 +363,7 @@ class list[T]:
             raw_move(self.items, to + 1, to, at - to)
             raw_put(self.items, to, item)
 
+    @inner
     def merge_runs(self: inout[Self]) -> None:
         if self.size <= 8:
             return
@@ -359,6 +382,7 @@ class list[T]:
         finally:
             raw_free(other)
 
+    @inner
     def merge(self, into: Raw[T], start: int, middle: int, end: int) -> None:
         left = start
         right = middle

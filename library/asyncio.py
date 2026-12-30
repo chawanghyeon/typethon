@@ -163,9 +163,11 @@ class Task[T]:
         self.answer: Raw[T] = answer
         self.is_full: Raw[int] = is_full
 
+    @inner
     def __share__(self) -> Task[T]:
         return Task(self.link, self.answer, self.is_full)
 
+    @inner
     @staticmethod
     def __wrap__(frame: own[Generator[None, None, T]]) -> Task[T]:
         return create_task(frame)
@@ -177,6 +179,7 @@ class Task[T]:
         woken()
         return self.result()
 
+    @inner
     def __wait__(self) -> Generator[None, None, None]:
         yield from waited(self.link)
 
@@ -777,6 +780,7 @@ class Lock:
         flag.count = 0
         self.wake()
 
+    @inner
     def wake(self) -> None:
         flag = raw_at(self.cell.spot, 0)
         if flag.waiters:
@@ -823,6 +827,7 @@ class Semaphore:
         raw_at(self.cell.spot, 0).count += 1
         self.wake()
 
+    @inner
     def wake(self) -> None:
         flag = raw_at(self.cell.spot, 0)
         for link in flag.waiters:
@@ -868,12 +873,15 @@ class Condition:
         self.lock: Lock = Lock() if lock is None else lock
         self.cell: Cell[Flag] = cell(Flag(0))
 
+    @inner
     def locked(self) -> bool:
         return self.lock.locked()
 
+    @inner
     async def acquire(self) -> bool:
         return await self.lock.acquire()
 
+    @inner
     def release(self) -> None:
         self.lock.release()
 
@@ -1077,6 +1085,7 @@ class TaskGroup:
     def __init__(self) -> None:
         self.link: Link = made(GROUP)
 
+    @inner
     def told(self, what: str) -> RuntimeError:
         core = raw_at(self.link.core, 0)
         tasks = f" tasks={len(core.parts)}" if core.parts else ""

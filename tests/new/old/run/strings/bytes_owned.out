@@ -1,0 +1,6 @@
+b'\x01\x03ab!\x02\x03\x00\x00\x00' [b'\x01', b'\x02'] b'\x01' b'\x89PNG\r\n' b'' b'abab' b'xy'
+b'<mid>' b'[mid]' [b'a', b'\x00', b'a', b'\x00']
+b'yes!'
+none
+{b'a': [b'a1', b'a1'], b'b': [b'b1']}
+b'\xc3\xa9\xc3\xa9' 195 169 2
