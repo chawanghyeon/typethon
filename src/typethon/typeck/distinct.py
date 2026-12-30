@@ -50,6 +50,7 @@ def nested_pairs(got: Type, want: Type) -> list[tuple[Type, Type]]:
 
 
 def read_as_base(cx: FnCtxt, args: list[ast.expr]) -> None:
+    cx.as_base.update(args)
     for leaf in (leaf for a in args for leaf in leaves(a)):
         cx.as_base.add(leaf)
         read_as_base(cx, display_items(leaf) or [])
