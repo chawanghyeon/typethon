@@ -49,6 +49,59 @@ class Session:
 
     def close(self: inout[Self]) -> None:
         self.ttw__conn.close()
+
+
+class SqlQuery:
+    def __init__(self, head: str) -> None:
+        self.ttw__head: str = head
+        self.ttw__tests: list[str] = []
+        self.ttw__order: list[str] = []
+        self.ttw__values: list[int | float | str | bytes | None] = []
+        self.ttw__most: int | None = None
+        self.ttw__first: int | None = None
+
+    def ttw__copied(self) -> "SqlQuery":
+        made = SqlQuery(self.ttw__head)
+        made.ttw__tests = self.ttw__tests.copy()
+        made.ttw__order = self.ttw__order.copy()
+        made.ttw__values = self.ttw__values.copy()
+        made.ttw__most = self.ttw__most
+        made.ttw__first = self.ttw__first
+        return made
+
+    def ttw__where(self, test: str, values: list[int | float | str | bytes | None]) -> "SqlQuery":
+        made = self.ttw__copied()
+        made.ttw__tests.append(test)
+        made.ttw__values += values
+        return made
+
+    def ttw__ordered(self, columns: str) -> "SqlQuery":
+        made = self.ttw__copied()
+        made.ttw__order.append(columns)
+        return made
+
+    def ttw__limit(self, most: int | None) -> "SqlQuery":
+        made = self.ttw__copied()
+        made.ttw__most = most
+        return made
+
+    def ttw__offset(self, first: int | None) -> "SqlQuery":
+        made = self.ttw__copied()
+        made.ttw__first = first
+        return made
+
+    def ttw__run(self, conn: SqliteConnection) -> SqliteCursor:
+        sql = self.ttw__head
+        if self.ttw__tests:
+            sql += " WHERE " + " AND ".join(self.ttw__tests)
+        if self.ttw__order:
+            sql += " ORDER BY " + ", ".join(self.ttw__order)
+        values = self.ttw__values.copy()
+        if self.ttw__most is not None or self.ttw__first is not None:
+            sql += " LIMIT ifnull(?, -1) OFFSET ifnull(?, 0)"
+            values.append(self.ttw__most)
+            values.append(self.ttw__first)
+        return conn.execute(sql, values)
 """
 SESSION = "session: Session"
 STORED = "ttw__sql_stored"

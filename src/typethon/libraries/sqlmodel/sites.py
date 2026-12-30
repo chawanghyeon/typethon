@@ -4,17 +4,17 @@ from collections import Counter
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.libraries.sqlmodel.changes import TERMINALS, Context, Scope, check_changes, session_call, terminal_of
-from typethon.libraries.sqlmodel.query import Query, compile_query
+from typethon.libraries.sqlmodel.query import compile_query, kept_query, queried_table
 from typethon.libraries.sqlmodel.tables import function_name
 from typethon.syntax.annotation_parts import type_names
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
-from typethon.syntax.expressions import is_literal, named, string_literal
+from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import assigning, called, called_method, loaded
 from typethon.syntax.scopes import own_parameters
-from typethon.syntax.statements import assigned_name, assigned_target, assigned_value
-from typethon.syntax.walk import Transformer, copied, own_nodes, visit_items, walk
+from typethon.syntax.statements import assigned_name, assigned_value
+from typethon.syntax.walk import Transformer, copied, own_nodes, visit_items
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
@@ -54,33 +54,25 @@ def bind_sessions(n: ast.AST, scope: Scope) -> None:
                 scope.sessions.add(item.optional_vars.id)
 
 
-def held_params(query: Query, name: str) -> list[ast.stmt]:
-    held: list[ast.stmt] = []
-    for i, param in enumerate(query.params):
-        if not isinstance(param, ast.Name) and not is_literal(param):
-            kept = f"$sql_param_{name}_{i}"
-            held.append(assigning(kept, param, param))
-            query.params[i] = loaded(kept, param)
-    return held
-
-
-def bind_queries(ctx: Context, n: ast.AST, scope: Scope, bound: Counter[str]) -> None:
-    if not isinstance(n, ast.Assign | ast.AnnAssign) or n.value is None:
-        return
-    target = assigned_target(n)
-    if not isinstance(target, ast.Name):
-        return
-    if session_call(n.value, scope, "exec") is not None:
-        scope.results.add(target.id)
-        return
-    query = compile_query(n.value, ctx.tables, True)
-    if query is None:
-        return
-    names = [p.id for e in query.params for p in walk(e) if isinstance(p, ast.Name)]
-    if bound[target.id] != 1 or any(bound[name] > 1 for name in names):
-        raise refuse(n, "a query kept in a variable, and the names it reads, are assigned once")
-    scope.queries[target.id] = query
-    scope.dropped[id(n)] = held_params(query, target.id)
+def bind_queries(ctx: Context, nodes: list[ast.AST], scope: Scope, bound: Counter[str]) -> None:
+    given: list[tuple[str, ast.expr]] = []
+    for n in nodes:
+        name, value = assigned_name(n), assigned_value(n)
+        if name is not None and value is not None:
+            given.append((name, value))
+            if session_call(value, scope, "exec") is not None:
+                scope.results.add(name)
+    known = -1
+    while known < len(scope.queries):
+        known = len(scope.queries)
+        for name, value in given:
+            table = queried_table(value, scope.queries, ctx.tables)
+            if table is not None:
+                scope.queries.setdefault(name, table)
+    for name, table in scope.queries.items():
+        same = [v for n, v in given if n == name and queried_table(v, scope.queries, ctx.tables) is table]
+        if len(same) != bound[name]:
+            raise refuse(same[0], f"`{name}` is also given something that is no query of `{table.cls}`: use two names")
 
 
 def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: Scope | None) -> Scope:
@@ -98,8 +90,7 @@ def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: S
     bound.update(a.arg for a in args)
     for n in nodes:
         bind_sessions(n, scope)
-    for n in nodes:
-        bind_queries(ctx, n, scope, bound)
+    bind_queries(ctx, nodes, scope, bound)
     return scope
 
 
@@ -170,23 +161,30 @@ class Sites(Transformer):
 
     def finished(self, node: ast.FunctionDef | ast.AsyncFunctionDef, scope: Scope) -> None:
         nodes = own_nodes(ast.Module(node.body, []))
+        chained = {id(n.value) for n in nodes if isinstance(n, ast.Attribute) and n.attr.startswith("$")}
         for n in nodes:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in scope.queries:
-                raise refuse(n, f"the query `{n.id}` is only handed to `session.exec`")
+                if id(n) not in chained:
+                    raise refuse(n, f"the query `{n.id}` is only extended or handed to `session.exec`")
         yields = [n.value for n in nodes if isinstance(n, ast.Yield)]
         if node.returns is None and any(isinstance(y, ast.Name) and y.id in scope.sessions for y in yields):
             node.returns = placed(ast.Subscript(loaded("Iterator", node), loaded("Session", node), ast.Load()), node)
             self.iterators = True
 
-    def dropped(self, node: ast.stmt) -> list[ast.stmt] | None:
-        held = self.scope.dropped.get(id(node))
-        return None if held is None else [self.visit(s) for s in held] or [placed(ast.Pass(), node)]
+    def query(self, e: ast.expr) -> ast.expr | None:
+        table = queried_table(e, self.scope.queries, self.ctx.tables)
+        return None if table is None else kept_query(self.visit(e), table, self.ctx.tables)
 
-    def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
-        return self.dropped(node) or self.generic_visit(node)
+    def visit_Assign(self, node: ast.Assign | ast.AnnAssign) -> ast.AST:
+        name = assigned_name(node)
+        if name not in self.scope.queries or node.value is None:
+            return self.generic_visit(node)
+        made = self.query(node.value)
+        assert name is not None and made is not None
+        return assigning(name, made, node)
 
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST | list[ast.stmt]:
-        return self.dropped(node) or self.generic_visit(node)
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+        return self.visit_Assign(node)
 
     def visit_With(self, node: ast.With) -> ast.AST | list[ast.stmt]:
         item = node.items[0]
@@ -297,19 +295,19 @@ class Sites(Transformer):
     def run(self, call: ast.Call, what: str, at: ast.AST) -> ast.expr:
         if len(call.args) != 1 or call.keywords:
             raise refuse(call, "`session.exec` takes one query")
-        arg = call.args[0]
-        if isinstance(arg, ast.Name) and arg.id in self.scope.queries:
-            query = copied(self.scope.queries[arg.id])
-        else:
-            query = compile_query(arg, self.ctx.tables, False)
-        if query is None:
-            raise refuse(arg, "`session.exec` takes `select(...)` or a name that was given one")
-        func = call.func
+        arg, func = call.args[0], call.func
         assert isinstance(func, ast.Attribute)
+        conn = placed(ast.Attribute(func.value, "$conn", ast.Load()), at)
+        table = queried_table(arg, self.scope.queries, self.ctx.tables)
+        if table is None:
+            raise refuse(arg, "`session.exec` takes `select(...)` or a name that was given one")
+        query = compile_query(arg, self.ctx.tables)
+        if query is None:
+            made = kept_query(self.visit(arg), table, self.ctx.tables)
+            return called(function_name(table.cls, what), [called_method(made, "$run", [conn], at)], at)
         args: list[ast.expr] = [placed(ast.Constant(query.sql), at)]
         if query.params:
             args.append(placed(ast.Tuple([self.visit(p) for p in query.params], ast.Load()), at))
-        conn = placed(ast.Attribute(func.value, "$conn", ast.Load()), at)
         return called(function_name(query.cls, what), [called_method(conn, "execute", args, at)], at)
 
     def metadata(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:

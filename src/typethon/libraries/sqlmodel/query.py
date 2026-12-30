@@ -1,12 +1,14 @@
 import ast
+from collections.abc import Container
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.libraries.sqlmodel.tables import Column, Table
+from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, method_call
-from typethon.syntax.expressions import compared_pair, impure, is_literal, is_none, name_attribute
-from typethon.syntax.new_nodes import called, minus_one
+from typethon.syntax.expressions import compared_pair, is_literal, is_none, name_attribute
+from typethon.syntax.new_nodes import called, called_method, minus_one
 
 COMPARES: dict[type[ast.cmpop], str] = {
     ast.Eq: "=",
@@ -51,14 +53,14 @@ def refuse(node: ast.AST, message: str, fix: Fix | None = None) -> CompileError:
     return error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
 
 
-def unwound(e: ast.expr) -> tuple[ast.Call, list[ast.Call]] | None:
+def unwound(e: ast.expr) -> tuple[ast.expr, list[ast.Call]]:
     calls: list[ast.Call] = []
     node = e
     while (step := method_call(node)) is not None:
         calls.append(step[0])
         node = step[1].value
     calls.reverse()
-    return (node, calls) if isinstance(node, ast.Call) and called_name(node) == "select" else None
+    return node, calls
 
 
 def one_argument(call: ast.Call) -> ast.expr:
@@ -68,10 +70,9 @@ def one_argument(call: ast.Call) -> ast.expr:
 
 
 class Compiler:
-    def __init__(self, table: Table, classes: set[str], pure: bool) -> None:
+    def __init__(self, table: Table, classes: Container[str]) -> None:
         self.table = table
         self.classes = classes
-        self.pure = pure
         self.params: list[ast.expr] = []
         self.where: list[str] = []
         self.order: list[str] = []
@@ -97,8 +98,6 @@ class Compiler:
         return f"{self.table.sql}.{c.sql}"
 
     def param(self, e: ast.expr, c: Column | None = None) -> str:
-        if self.pure and impure(e):
-            raise refuse(e, "a query kept in a variable takes values without calls: build it where it is run")
         self.params.append(called("int", [e], e) if c is not None and c.kind == "bool" else e)
         return "?"
 
@@ -206,9 +205,11 @@ class Compiler:
         given = self.paging.get(name)
         return None if given is None or is_none(given) else given
 
+    def head(self) -> str:
+        return f"SELECT {', '.join(self.name(c) for c in self.table.columns)} FROM {self.table.sql}"
+
     def text(self) -> str:
-        names = ", ".join(self.name(c) for c in self.table.columns)
-        sql = f"SELECT {names} FROM {self.table.sql}"
+        sql = self.head()
         sql += f" WHERE {' AND '.join(self.where)}" if self.where else ""
         sql += f" ORDER BY {', '.join(self.order)}" if self.order else ""
         offset, limit = self.paged("offset"), self.paged("limit")
@@ -222,16 +223,54 @@ class Compiler:
         return sql
 
 
-def compile_query(e: ast.expr, tables: dict[str, Table], pure: bool) -> Query | None:
-    chain = unwound(e)
-    if chain is None:
+def selected_table(root: ast.expr, tables: dict[str, Table]) -> Table | None:
+    if not isinstance(root, ast.Call) or called_name(root) != "select":
         return None
-    root, calls = chain
     table = tables.get(root.args[0].id) if len(root.args) == 1 and isinstance(root.args[0], ast.Name) else None
     if table is None or root.keywords:
         raise refuse(root, "`select` takes one table class, as `select(Hero)`: columns and joins are not supported")
-    compiler = Compiler(table, set(tables), pure)
+    return table
+
+
+def queried_table(e: ast.expr, held: dict[str, Table], tables: dict[str, Table]) -> Table | None:
+    if isinstance(e, ast.IfExp):
+        return queried_table(e.body, held, tables) or queried_table(e.orelse, held, tables)
+    root, _ = unwound(e)
+    return held.get(root.id) if isinstance(root, ast.Name) else selected_table(root, tables)
+
+
+def compile_query(e: ast.expr, tables: dict[str, Table]) -> Query | None:
+    root, calls = unwound(e)
+    table = selected_table(root, tables)
+    if table is None:
+        return None
+    compiler = Compiler(table, tables)
     for call in calls:
         compiler.clause(call)
     sql = compiler.text()
     return Query(table.cls, sql, compiler.params)
+
+
+def extended(query: ast.expr, call: ast.Call, compiler: Compiler) -> ast.expr:
+    compiler.clause(call)
+    if compiler.where:
+        values = placed(ast.List(compiler.params, ast.Load()), call)
+        text = placed(ast.Constant(" AND ".join(compiler.where)), call)
+        return called_method(query, "$where", [text, values], call)
+    if compiler.order:
+        return called_method(query, "$ordered", [placed(ast.Constant(", ".join(compiler.order)), call)], call)
+    for name, value in compiler.paging.items():
+        query = called_method(query, "$" + name, [value], call)
+    return query
+
+
+def kept_query(e: ast.expr, table: Table, tables: dict[str, Table]) -> ast.expr:
+    if isinstance(e, ast.IfExp):
+        return placed(ast.IfExp(e.test, kept_query(e.body, table, tables), kept_query(e.orelse, table, tables)), e)
+    root, calls = unwound(e)
+    made = called("SqlQuery", [placed(ast.Constant(Compiler(table, tables).head()), root)], root)
+    if isinstance(root, ast.Name):
+        made = root if calls else called_method(root, "$copied", [], root)
+    for call in calls:
+        made = extended(made, call, Compiler(table, tables))
+    return made

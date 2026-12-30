@@ -242,4 +242,4 @@ if __name__ == "__main__":
   and returns `None`; then `open` raises the `HTTPError`. Other methods of a handler are refused.
 - `jwt` and `jose` sign with HS256, HS384 and HS512. `passlib` hashes with bcrypt.
 - `sqlmodel` opens SQLite files. A changed object is given to `session.add` again. No `Relationship`, `echo=True`, joins or
-  `group_by`.
+  `group_by`. `query = query.where(...)` in an `if` or a loop builds a query step by step.

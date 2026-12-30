@@ -6,7 +6,6 @@ from itertools import takewhile
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, line_after
-from typethon.libraries.sqlmodel.query import Query
 from typethon.libraries.sqlmodel.tables import Table
 from typethon.syntax.annotation_parts import type_names
 from typethon.syntax.astutil import source_text
@@ -58,11 +57,10 @@ class Context:
 @dataclass
 class Scope:
     sessions: set[str] = field(default_factory=set)
-    queries: dict[str, Query] = field(default_factory=dict)
+    queries: dict[str, Table] = field(default_factory=dict)
     results: set[str] = field(default_factory=set)
     models: set[str] = field(default_factory=set)
     lent: set[str] = field(default_factory=set)
-    dropped: dict[int, list[ast.stmt]] = field(default_factory=dict)
 
 
 @dataclass

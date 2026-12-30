@@ -1256,6 +1256,9 @@ if __name__ == "__main__":
   read of it is refused until `session.refresh(hero)` or a new query. A function that calls `rollback` for its caller is not seen.
 - `select` takes one table with `where`, `order_by`, `offset` and `limit`. Join conditions with `&` and `|`, each in
   parentheses, and write `col(Hero.age)` for a column that may be `None`.
+  `col(Hero.id).in_(ids)` takes a list or a set, for a column of `int` or `str`; for another one the values are written out.
+- A query may be built step by step: `query = select(Hero)`, then `query = query.where(...)` in an `if` or a loop, then
+  `session.exec(query.limit(10))`. Such a name holds queries of one table only and is read by those calls alone.
 - A column is an `int`, `str`, `float`, `bool` or `bytes`, and `Field(...)` may stand in `Annotated[...]`. A table or column named like a word of SQL, as `order`, is quoted
   as SQLAlchemy quotes it.
 - `add` and `delete` run their SQL at once, so the key of a new object is set by `add`, where SQLAlchemy sets it at the

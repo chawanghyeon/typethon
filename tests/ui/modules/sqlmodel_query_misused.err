@@ -1,0 +1,19 @@
+error[unsupported-syntax]: the query `query` is only extended or handed to `session.exec`
+  --> sqlmodel_query_misused.py:18:11
+   |
+18 |     print(query)
+   |           ^^^^^
+
+error[unsupported-syntax]: `distinct` is not supported on a query: use where, order_by, offset and limit
+  --> sqlmodel_query_misused.py:19:42
+   |
+19 |     return [h.name for h in session.exec(query.distinct()).all()]
+   |                                          ^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `query` is also given something that is no query of `Hero`: use two names
+  --> sqlmodel_query_misused.py:23:13
+   |
+23 |     query = select(Hero)
+   |             ^^^^^^^^^^^^
+
+3 errors
