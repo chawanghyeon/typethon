@@ -1,0 +1,8 @@
+error[mismatched-types]: list elements must share one type, got tuple[str, float, date] and tuple[str, int, date]
+ --> rows_with_dates_beside_json.py:8:53
+  |
+8 |     for serial, raw, on in [("PT-7", 109.7, today), ("PT-7", 100, today)]:
+  |                                                     ^^^^^^^^^^^^^^^^^^^^
+  = help: make it a float: `100.0`; a whole number then prints as `3.0`, so `round` it or give it a format where that matters
+
+1 error

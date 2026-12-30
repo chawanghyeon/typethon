@@ -35,7 +35,7 @@ from typethon.middle.types import (
     present,
 )
 from typethon.syntax.calls import starred
-from typethon.syntax.expressions import string_literal
+from typethon.syntax.expressions import display_items, string_literal
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import record_names
 from typethon.typeck.open_types import loosen, loosened
@@ -76,12 +76,17 @@ def kept_alone(cx: FnCtxt, t: Type) -> bool:
     return t == BYTES or isinstance(t, SetT | OpaqueT) or distinct_of(cx, t) is not None
 
 
+def rows_with_objects(cx: FnCtxt, e: ast.expr) -> bool:
+    rows = [row for row in display_items(e) if isinstance(row, ast.Tuple)]
+    return any(t is not None and kept_alone(cx, t) for row in rows for t in map(cx.types.get, row.elts))
+
+
 def mixed_display(cx: FnCtxt, e: ast.expr, infer: Callable[[Type | None], Type]) -> Type:
     loose = loosened(cx, e)
     try:
         return infer(JSON_DISPLAYS[type(e)] if loose else None)
     except CompileError as error:
-        if loose or any(d.code in MIXED for d in error.diagnostics):
+        if loose or (any(d.code in MIXED for d in error.diagnostics) and not rows_with_objects(cx, e)):
             loosen(cx, e)
         raise
 
