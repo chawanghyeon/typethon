@@ -749,18 +749,17 @@ class SchemaBook:
         return {key: final_name(key, split) for key in self.defs}
 
     def split_models(self) -> set[str]:
-        both = sorted({name for name, mode in self.defs if mode == VALIDATION and (name, SERIALIZATION) in self.defs})
-        split: set[str] = set()
+        split = {name for name, mode in self.defs if mode == VALIDATION and (name, SERIALIZATION) in self.defs}
         while True:
             names = self.final_names(split)
             differ = {
                 name
-                for name in both
+                for name in split
                 if resolved(self.defs[(name, VALIDATION)], names) != resolved(self.defs[(name, SERIALIZATION)], names)
             }
-            if differ <= split:
+            if differ == split:
                 return split
-            split |= differ
+            split = differ
 
     def finish(self, document: Json) -> tuple[Json, Json]:
         split = self.split_models()

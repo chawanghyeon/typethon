@@ -1,0 +1,1 @@
+[{"method":"POST","path":"/r","json":{"text":"q","below":[{"text":"z"}]}},{"method":"GET","path":"/openapi.json"}]
