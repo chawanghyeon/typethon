@@ -549,10 +549,11 @@ class FuncEmitter:
             polls = term.callee is Intrinsic.INTERRUPT
             if not polls:
                 self.call(term)
-            if term.unwind is not None:
+            if term.unwind is not None and not isinstance(term.callee, Catch):
                 failed = f"tt_poll_interrupt({term.span.line})" if polls else "tt_unwinding"
-                kept = None if isinstance(term.callee, Catch) else term.destination
-                self.emit(f"if ({failed}) {{ {self.passed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
+                self.emit(
+                    f"if ({failed}) {{ {self.passed(term)}{self.discard(term.destination)}goto bb{term.unwind}; }}"
+                )
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
             nothing = "NULL" if self.body.locals[0].ref is not None else zero(self.body.ret)
@@ -588,18 +589,18 @@ class FuncEmitter:
     def exception_code(self, name: str) -> str:
         return exception_code(self.prog, name)
 
-    def catch_call(self, errors: tuple[str, ...], held: str, guard: str) -> str:
+    def catch_call(self, errors: tuple[str, ...], held: str, guard: str, missed: str) -> str:
         taken = f"tt_unwinding = false; {held} = tt_take(); tt_caught(&{held});"
         if CATCH_ALL in errors:
-            return f"{{ {taken} }}"
+            return taken
         tests = [raised_test(self.prog, errors)] if errors else []
-        return f"if ({' || '.join([*tests, *([guard] if guard else [])])}) {{ {taken} }}"
+        return f"if (!({' || '.join([*tests, *([guard] if guard else [])])})) {{ {missed} }} {taken}"
 
     def site(self, term: Call | Assert | Await) -> str:
         return self.literals.sites.passed(self.body.name, term.span)
 
     def passed(self, term: Call) -> str:
-        again = isinstance(term.callee, Catch) or (isinstance(term.callee, Raise) and term.callee.bare)
+        again = isinstance(term.callee, Raise) and term.callee.bare
         return "" if again else self.blamed(term) + self.site(term)
 
     def blamed(self, term: Call) -> str:
@@ -680,7 +681,9 @@ class FuncEmitter:
     def caught(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Catch) and term.destination is not None
         guard = "" if term.callee.guard is None else self.derived_value(term.callee.guard, term, types, BOOL, args)
-        self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0], guard))
+        assert term.unwind is not None or CATCH_ALL in term.callee.errors
+        missed = f"goto bb{term.unwind};"
+        self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0], guard, missed))
 
     def native_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Extern)
