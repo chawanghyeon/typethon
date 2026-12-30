@@ -842,6 +842,7 @@ layers = [
     "closures",
     "except_groups",
     "contexts",
+    "exits",
     "declared",
     "file_lowering",
     "inherit",
