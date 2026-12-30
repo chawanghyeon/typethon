@@ -160,7 +160,7 @@ def note_named(cx: FnCtxt, e: ast.expr, plan: Plan, params: tuple[Type, ...]) ->
         return
     taken = params[0]
     if e.value.id in cx.classes and isinstance(taken, ClassT | DynT):
-        cx.named_methods.setdefault((e.value.id, e.attr, taken.name), e)
+        cx.named_methods[e] = (e.value.id, e.attr, taken.name)
 
 
 def wrapper(e: ast.expr, plan: Plan, name: str, arity: int) -> ast.FunctionDef:

@@ -414,18 +414,22 @@ def undecided_types(func: Func) -> bool:
 
 
 def check_named_methods(cx: FnCtxt) -> None:
-    for (owner, m, taken), node in cx.named_methods.items():
+    for node, (owner, m, taken) in cx.named_methods.items():
         named = cx.funcs[f"{owner}.{m}"]
-        for name in sorted({taken, *conforming(cx, taken)}):
-            got = cx.funcs.get(f"{name}.{m}")
-            if got is None or owner not in lineage(cx, name) or span_of(got.node) == span_of(named.node):
-                continue
-            raise error_at(
-                node,
-                Code.INVALID_CALL,
-                f"`{owner}.{m}` is not a value where it may take a `{name}`, whose own `{m}` CPython would not run",
-                help_only(f"write a lambda that calls `{m}` on the object, to run the method of its own class"),
-            )
+        others = [
+            name
+            for name in sorted({taken, *conforming(cx, taken)})
+            if (got := cx.funcs.get(f"{name}.{m}")) is not None
+            and owner in lineage(cx, name)
+            and span_of(got.node) != span_of(named.node)
+        ]
+        with cx.errors.within():
+            for other in others[:1]:
+                message = (
+                    f"`{owner}.{m}` is not a value where it may take a `{other}`, whose own `{m}` CPython would not run"
+                )
+                advice = f"write a lambda that calls `{m}` on the object, to run the method of its own class"
+                raise error_at(node, Code.INVALID_CALL, message, help_only(advice))
 
 
 def check_held(cx: FnCtxt) -> None:
