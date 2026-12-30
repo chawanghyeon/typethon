@@ -35,6 +35,7 @@ from typethon.middle.types import (
     ListT,
     LitT,
     NamedT,
+    NewT,
     OptT,
     ParamT,
     Prim,
@@ -719,6 +720,8 @@ class SchemaBook:
         return {**schema, "minItems": len(items), "maxItems": len(items)}
 
     def primitive_schema(self, t: Prim, mode: str, cons: Constraints) -> Json | None:
+        if isinstance(t, NewT) and t.twin is not None and t.twin.module == "pathlib":
+            return {**string_schema(cons), "format": "path"}
         if t == BYTES:
             return self.bytes_schema(mode, cons)
         return scalar_schema(t, self.bounded(cons) if t.name == "str" else cons)
