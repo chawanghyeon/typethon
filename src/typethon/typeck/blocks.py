@@ -231,6 +231,8 @@ def narrow_to(cx: FnCtxt, key: str, declared: Type, got: Type | None) -> None:
 
 
 def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
+    if isinstance(s, ast.Assign):
+        narrow(cx, cx.exchanged.get(s, {}))
     for name, got in given_names(cx, s):
         whole, at = cx.wraps.get(name, cx.types.get(name)), path_key(cx, name)
         if at is not None and whole is not None and whole != JSONV:

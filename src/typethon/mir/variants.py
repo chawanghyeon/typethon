@@ -1,6 +1,7 @@
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Note, Span, error_in, help_only
@@ -149,6 +150,10 @@ def touched(node: Node) -> tuple[Place, ...]:
     return reads if target is None else (*reads, target)
 
 
+def swaps(node: Node) -> TypeGuard[Call]:
+    return isinstance(node, Call) and node.callee is Intrinsic.SWAP
+
+
 def lent_to_change(node: Node) -> set[Local]:
     lent = node.rvalue if isinstance(node, Assign) else None
     return {lent.place.local} if isinstance(lent, Ref) and lent.kind is RefKind.MUT else set()
@@ -295,8 +300,21 @@ class ChangedVariants:
         after, ended = self.stored(state, node), self.ended.get(id(node))
         return after if ended is None else self.unwind(after, ended)
 
+    def exchanged(self, node: Call, doubts: Doubts) -> Doubts:
+        sides = [self.aliases(op.place) for op in node.args if isinstance(op, Copy | Move)]
+        found: set[Doubt] = set()
+        for doubt in doubts:
+            kept = doubt.tested
+            at = [k for k, side in enumerate(sides) if (kept.local, kept.steps) in {(p.local, bare(p)) for p in side}]
+            others = [place for k in at for place in sides[1 - k]]
+            found |= {replace(doubt, tested=replace(kept, local=p.local, steps=bare(p), place=p)) for p in others}
+            found |= set() if at else {doubt}
+        return frozenset(found)
+
     def stored(self, state: Known | None, node: Node) -> Known | None:
         left, target = self.unwind(state, node), node.written
+        if left is not None and swaps(node):
+            return left.each(partial(self.exchanged, node))
         if left is None or target is None:
             return left
         after = left.each(partial(outside, place=target))
@@ -347,7 +365,8 @@ class ChangedVariants:
 
     def lent_change(self, tested: Tested, node: Node, effect: Effect) -> bool:
         whole = [place for lent in self.summaries.overwritten(self.body, node) for place in self.aliases(lent)]
-        if any(holds(place, tested) for place in whole):
+        beneath = 1 if swaps(node) else 0
+        if any(holds(place, tested) and len(tested.steps) >= len(bare(place)) + beneath for place in whole):
             return True
         given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection]
         given += [node.place] if isinstance(node, Drop) and not node.place.projection else []

@@ -75,7 +75,7 @@ from typethon.typeck.assignments import (
     starts_as_none,
     writable_place,
 )
-from typethon.typeck.conditions import each_leaf
+from typethon.typeck.conditions import ASSIGNED, each_leaf
 from typethon.typeck.displays import stmt_Steps
 from typethon.typeck.distinct import kept_apart, read_beside
 from typethon.typeck.enum_calls import held_value
@@ -84,7 +84,7 @@ from typethon.typeck.iteration import in_a_list, listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
 from typethon.typeck.method_calls import operator_call, sliced_call
-from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.narrowing import MEMBERS, kill_paths, path_key
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_fields import learn_joined, learn_store
 from typethon.typeck.open_types import partial_kind
@@ -101,7 +101,7 @@ from typethon.typeck.places import (
     stored_type,
 )
 from typethon.typeck.renames import rebinding, turned_float
-from typethon.typeck.state import FnCtxt
+from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.turned_rows import named_columns
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
 from typethon.typeck.variables import named_variable, variable, visible
@@ -531,6 +531,12 @@ def store_part(cx: FnCtxt, target: ast.expr, value: ast.expr, t: Type) -> None:
     cx.types[target] = t
 
 
+def known_as(cx: FnCtxt, given: ast.expr, name: ast.expr) -> Narrowed:
+    key, held = path_key(cx, name), path_key(cx, given)
+    kinds = () if key is None or held is None else ("", ASSIGNED, MEMBERS)
+    return {f"{key}{kind}": cx.narrowed[f"{held}{kind}"] for kind in kinds if f"{held}{kind}" in cx.narrowed}
+
+
 def swap(cx: FnCtxt, s: ast.Assign) -> None:
     target = s.targets[0]
     assert isinstance(target, ast.Tuple)
@@ -546,6 +552,7 @@ def swap(cx: FnCtxt, s: ast.Assign) -> None:
     if lt != rt or not (fits(lt, kept[1]) and fits(rt, kept[0])):
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
     cx.destructures[s] = Destructure.SWAP
+    cx.exchanged[s] = {**known_as(cx, left, right), **known_as(cx, right, left)}
 
 
 def set_by_method(cx: FnCtxt, target: ast.expr) -> bool:

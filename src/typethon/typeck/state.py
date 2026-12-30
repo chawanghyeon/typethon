@@ -174,6 +174,7 @@ class FnCtxt:
     guessed: dict[Span, Type] = field(default_factory=dict)
     early_guesses: set[Span] = field(default_factory=set)
     early_floats: dict[Span, Type] = field(default_factory=dict)
+    exchanged: dict[ast.Assign, Narrowed] = field(default_factory=dict)
     float_fields: set[tuple[str, str]] | None = None
     lambda_tables: dict[Span, FunctionValue] = field(default_factory=dict)
     bare_given: dict[Span, list[Type | Span | None]] = field(default_factory=dict)
