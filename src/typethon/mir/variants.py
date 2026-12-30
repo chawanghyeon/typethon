@@ -136,6 +136,14 @@ def holds(outer: Place, inner: Tested) -> bool:
     return outer.local == inner.local and inner.steps[: len(steps)] == steps
 
 
+def moved_to(tested: Tested, old: Place, new: Place) -> Tested:
+    beneath, above = list(tested.place.projection), len(bare(old))
+    while above:
+        above -= bare(Place(tested.local, (beneath.pop(0),))) != ()
+    place = Place(new.local, (*new.projection, *beneath))
+    return replace(tested, local=place.local, steps=bare(place), place=place)
+
+
 def outside(doubts: Doubts, place: Place) -> Doubts:
     return frozenset(doubt for doubt in doubts if not holds(place, doubt.tested))
 
@@ -305,10 +313,9 @@ class ChangedVariants:
         found: set[Doubt] = set()
         for doubt in doubts:
             kept = doubt.tested
-            at = [k for k, side in enumerate(sides) if (kept.local, kept.steps) in {(p.local, bare(p)) for p in side}]
-            others = [place for k in at for place in sides[1 - k]]
-            found |= {replace(doubt, tested=replace(kept, local=p.local, steps=bare(p), place=p)) for p in others}
-            found |= set() if at else {doubt}
+            within = [(p, k) for k, side in enumerate(sides) for p in side if holds(p, kept)]
+            found |= {replace(doubt, tested=moved_to(kept, p, other)) for p, k in within for other in sides[1 - k]}
+            found |= set() if within else {doubt}
         return frozenset(found)
 
     def stored(self, state: Known | None, node: Node) -> Known | None:
@@ -365,9 +372,8 @@ class ChangedVariants:
 
     def lent_change(self, tested: Tested, node: Node, effect: Effect) -> bool:
         whole = [place for lent in self.summaries.overwritten(self.body, node) for place in self.aliases(lent)]
-        beneath = 1 if swaps(node) else 0
-        if any(holds(place, tested) and len(tested.steps) >= len(bare(place)) + beneath for place in whole):
-            return True
+        if any(holds(place, tested) for place in whole):
+            return not swaps(node)
         given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection]
         given += [node.place] if isinstance(node, Drop) and not node.place.projection else []
         reached = [place for p in given if carries(self.body.locals[p.local]) for place in self.aliases(p)]

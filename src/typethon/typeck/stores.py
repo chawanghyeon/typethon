@@ -589,6 +589,11 @@ def known_as(cx: FnCtxt, name: ast.expr, known: Narrowed) -> Narrowed:
     return {} if key is None else {f"{key}{kind}": t for kind, t in known.items()}
 
 
+def read_whole(cx: FnCtxt, place: ast.expr, t: Type) -> Type:
+    cx.types[place] = cx.unwrapped.pop(place, t)
+    return cx.types[place]
+
+
 def swap(cx: FnCtxt, s: ast.Assign) -> None:
     target = s.targets[0]
     assert isinstance(target, ast.Tuple)
@@ -600,6 +605,8 @@ def swap(cx: FnCtxt, s: ast.Assign) -> None:
     lt, rt = place_type(cx, left), place_type(cx, right)
     check_writable(cx, left)
     check_writable(cx, right)
+    if lt != rt:
+        lt, rt = read_whole(cx, left, lt), read_whole(cx, right, rt)
     kept = [required_type(cx.unwrapped.get(e, t)) for e, t in ((left, lt), (right, rt))]
     if lt != rt or not (fits(lt, kept[1]) and fits(rt, kept[0])):
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")

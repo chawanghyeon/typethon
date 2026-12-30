@@ -1,0 +1,22 @@
+error[invalid-argument-type]: `len` does not take str | None
+  --> swapped_forgets_the_parts.py:24:15
+   |
+24 |         print(len(r.a.note))
+   |               ^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: this value is Node | None
+  --> swapped_forgets_the_parts.py:28:19
+   |
+28 |         print(len(r.c.note))
+   |                   ^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-argument-type]: `len` does not take str | None
+  --> swapped_forgets_the_parts.py:30:15
+   |
+30 |         print(len(r.d.note))
+   |               ^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+3 errors
