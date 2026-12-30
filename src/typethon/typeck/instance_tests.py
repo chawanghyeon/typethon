@@ -90,6 +90,7 @@ NOT_JSON = tuple(
 HANDLED = "only the handler that caught a `{}` can test its class, and not a function it was passed on to"
 AS_EXCEPTION = help_only("annotate the value as `Exception`, which keeps the class that was raised")
 NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
+EXACT = "exact"
 
 
 def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
@@ -347,6 +348,11 @@ def optional_any_test(cx: FnCtxt, e: ast.Call, value: ast.expr) -> Type:
 
 
 def class_test(cx: FnCtxt, e: ast.Call, value: ast.expr, t: Type, cls: str) -> Type:
+    if EXACT in vars(e):
+        held = path_key(cx, value)
+        cx.instance_tests[e] = ({} if held is None else narrowed_to(held, [ClassT(cls)]), {})
+        cx.calls[e] = InstanceOf(cls, False, False)
+        return BOOL
     inner = t.inner if isinstance(t, OptT) else t
     always = (e in cx.class_tests or inner != t) and cls in lineage_of(cx, inner)
     base = None if always else tested_class(cx, e, inner, cls)

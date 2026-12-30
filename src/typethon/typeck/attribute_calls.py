@@ -70,6 +70,7 @@ from typethon.typeck.open_objects import is_open
 from typethon.typeck.open_steps import call_open
 from typethon.typeck.open_types import fill, fill_list, partial_kind
 from typethon.typeck.other_defaults import get_or_other
+from typethon.typeck.overridden_generators import overridden_generator
 from typethon.typeck.places import require_value, static_owner
 from typethon.typeck.record_methods import RECORD_METHODS, record_method
 from typethon.typeck.reductions import keyed_call
@@ -241,6 +242,8 @@ def called_member(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv:
     if callee.decorator == "property":
         return called_property(cx, e, f)
     require_own_items(cx, e, f, recv)
+    if isinstance(recv, DynT) and callee.generator and (made := overridden_generator(cx, e, f, callee, recv)):
+        return made
     return user_method(cx, e, f, variant(cx, e, callee), recv)
 
 

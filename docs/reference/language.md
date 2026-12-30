@@ -156,7 +156,8 @@ if __name__ == "__main__":
   sees it. A list parameter that needs a new value gives it another name.
 - A parameter or a local may have the name of an import, as `def f(html: str)` beside `import html`.
 - An override writes the same types and the same contract as the method of its base, even when its own body changes
-  nothing. A difference is `subclass-as-base` at the call that would reach it.
+  nothing. A difference is `subclass-as-base` at the call that would reach it. A generator method that a subclass overrides is
+  called on the base too, as `for part in shape.parts()`; a coroutine, and an overridden `__iter__` in a loop over the object, are not.
 - `Callable[[A], R]` lends its arguments read-only. A function that changes or keeps an argument is a value of
   `Callable[[inout[A]], R]` or `Callable[[own[A]], R]`, and one that only reads it fits there too, so a table of commands
   holds both. A function with a `borrow` result cannot be passed as a value (`lent-function`), and Python gives a module

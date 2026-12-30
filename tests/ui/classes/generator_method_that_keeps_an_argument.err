@@ -1,0 +1,8 @@
+error[invalid-generator]: `Base.pick` is a generator, and each subclass's override makes its own iterator
+  --> generator_method_that_keeps_an_argument.py:20:21
+   |
+20 |         for name in one.pick(["a", "b"]):
+   |                     ^^^^^^^^
+   = help: call it on the subclass, or narrow the object with `isinstance` first
+
+1 error
