@@ -154,6 +154,13 @@ def converting(held: ast.AST | None, value: ast.expr, made: tuple[str, ...]) -> 
     return None
 
 
+def untold(cx: FnCtxt, e: ast.expr, value: ast.expr, t: EitherT, fix: Fix | None = None) -> CompileError:
+    kind = distinct_of(cx, t)
+    assert kind is not None
+    message = f"typethon keeps a `{t.label}` as its text, so no test tells which of the two it was"
+    return error_at(e, Code.INVALID_ARGUMENT_TYPE, message, fix or made_first(kind, value))
+
+
 def undecided(cx: FnCtxt, e: ast.Call, t: EitherT) -> CompileError:
     value, parents = e.args[0], parents_in(cx.current().node)
     held, turned = parents.get(e), False
@@ -161,13 +168,8 @@ def undecided(cx: FnCtxt, e: ast.Call, t: EitherT) -> CompileError:
         held, turned = parents.get(held), not turned
     answer = converting(held, value, (t.name, t.covers))
     fix = help_only("") if answer is None else without_test(cx, e, answer is not turned)
-    message = f"typethon keeps a `{t.label}` as its text, so no test tells which of the two it was"
-    if not fix.edits:
-        kind = distinct_of(cx, t)
-        assert kind is not None
-        return error_at(e, Code.INVALID_ARGUMENT_TYPE, message, made_first(kind, value))
     said = f"leave out `{source_text(e)}`, as the conversion takes both"
-    return error_at(e, Code.INVALID_ARGUMENT_TYPE, message, Fix(said, Applicability.SAFE, fix.edits))
+    return untold(cx, e, value, t, Fix(said, Applicability.SAFE, fix.edits) if fix.edits else None)
 
 
 def distinct_classes(cx: FnCtxt, e: ast.Call, t: Type, names: list[str]) -> list[str]:

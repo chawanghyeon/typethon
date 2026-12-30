@@ -891,7 +891,8 @@ def class_name(t: Type) -> str:
         return "generator"
     if isinstance(t, FnT | ClosureT | BoxFnT):
         return "function"
-    return runtime_class(t).partition("[")[0]
+    of_text = t.twin.text_class if isinstance(t, NewT) and t.twin is not None else ""
+    return of_text or runtime_class(t).partition("[")[0]
 
 
 def member_help(t: Type | None) -> Fix | None:

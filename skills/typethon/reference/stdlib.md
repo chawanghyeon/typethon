@@ -136,7 +136,7 @@ if __name__ == "__main__":
   `own[TextIO]`.
 - `Path` is not `str`: pass `Path(text)` where a `Path` is expected and `str(path)` where a `str` is, and compare
   `str(path)` with a text. A parameter of type `str | Path` or `str | os.PathLike[str]` takes both: start with
-  `path = Path(path)`, without an `isinstance` test. `iterdir` and `glob` give lists.
+  `path = Path(path)`, without a test of `isinstance` or `type`. `iterdir` and `glob` give lists.
 - A `csv` writer is made over a file that a variable or a field holds, and is not passed on: pass the file. Options are keywords.
   Give `csv.DictReader` a `restval=""` where a row may be short: without it such a row raises `csv.Error`, and so does a long one.
 - `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` change the environment of a program. An extension

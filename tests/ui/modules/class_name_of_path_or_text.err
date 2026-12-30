@@ -1,0 +1,15 @@
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+ --> class_name_of_path_or_text.py:5:12
+  |
+5 |     return type(p).__name__
+  |            ^^^^^^^
+  = help: make it a `Path` first, as `path = Path(p)`, which leaves a `Path` as it is
+
+error[invalid-call]: `type(x)` is only supported as `type(x).__name__` and where a class of the program or a builtin is shown
+ --> class_name_of_path_or_text.py:9:28
+  |
+9 |     print(kind(Path("a")), type(Path("a")))
+  |                            ^^^^^^^^^^^^^^^
+  = help: compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`
+
+2 errors

@@ -107,7 +107,8 @@ class Field:
 
 
 class Message:
-    def __init__(self, *, ttw__modern: bool = False, ttw__leaf: bool = False) -> None:
+    def __init__(self, *, ttw__modern: bool = False, ttw__leaf: bool = False, ttw__named: str = "Message") -> None:
+        self.ttw__named: str = ttw__named
         self.ttw__modern: bool = ttw__modern
         self.ttw__leaf: bool = ttw__leaf
         self.ttw__fields: list[Field] = []
@@ -118,6 +119,9 @@ class Message:
         self.preamble: str | None = None
         self.epilogue: str | None = None
         self.ttw__spare: str = spare_boundary()
+
+    def ttw__type_name(self) -> str:
+        return self.ttw__named
 
     def as_string(self, unixfrom: bool = False, maxheaderlen: int | None = None) -> str:
         width = (HEADER_WIDTH if self.ttw__modern else 0) if maxheaderlen is None else maxheaderlen
@@ -506,7 +510,7 @@ class Message:
             now = self.get_content_subtype()
             if now == subtype or now in barred.split():
                 raise ValueError(f"Cannot convert {now} to {subtype}")
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.ttw__fields = self.ttw__take_content_fields()
         filled = len(part.ttw__fields) > 0
         part.ttw__state = self.ttw__state
@@ -550,7 +554,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
         self.ttw__add_part("alternative", "mixed", part, "")
 
@@ -565,7 +569,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
         self.ttw__add_part("alternative", "mixed", part, "")
 
@@ -580,7 +584,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
         self.ttw__add_part("related", "alternative mixed", part, "inline")
 
@@ -595,7 +599,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
         self.ttw__add_part("related", "alternative mixed", part, "inline")
 
@@ -610,7 +614,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.set_content(string, subtype, charset, cte, disposition, filename, cid, params)
         self.ttw__add_part("mixed", "", part, "attachment")
 
@@ -625,7 +629,7 @@ class Message:
         cid: str | None = None,
         params: dict[str, str] | None = None,
     ) -> None:
-        part = Message(ttw__modern=True)
+        part = Message(ttw__modern=True, ttw__named=self.ttw__named)
         part.ttw__set_content__data(string, maintype, subtype, cte, disposition, filename, cid, params)
         self.ttw__add_part("mixed", "", part, "attachment")
 
@@ -789,13 +793,13 @@ class MIMEApplication(Message):
 
 
 def new_message() -> Message:
-    return Message(ttw__modern=True)
+    return Message(ttw__modern=True, ttw__named="EmailMessage")
 
 
 def typed_message(
-    maintype: str, subtype: str, leaf: bool, params: dict[str, str | tuple[str, str, str] | None]
+    kind: str, maintype: str, subtype: str, params: dict[str, str | tuple[str, str, str] | None]
 ) -> Message:
-    made = Message(ttw__leaf=leaf)
+    made = Message(ttw__leaf=kind == "MIMEApplication", ttw__named=kind)
     made["Content-Type"] = header_value(f"{maintype}/{subtype}", params)
     made["MIME-Version"] = "1.0"
     return made
@@ -803,7 +807,7 @@ def typed_message(
 
 def new_text(_text: str, _subtype: str = "plain", _charset: str | None = None) -> Message:
     charset = ("us-ascii" if _text.isascii() else "utf-8") if _charset is None else _charset
-    made = Message(ttw__leaf=True)
+    made = Message(ttw__leaf=True, ttw__named="MIMEText")
     made["Content-Type"] = f"text/{_subtype}; " + option_text("charset", charset)
     made["MIME-Version"] = "1.0"
     made.set_payload(_text, charset)
@@ -811,13 +815,13 @@ def new_text(_text: str, _subtype: str = "plain", _charset: str | None = None) -
 
 
 def new_base(_maintype: str, _subtype: str, **_params: str | tuple[str, str, str] | None) -> Message:
-    return typed_message(_maintype, _subtype, False, _params)
+    return typed_message("MIMEBase", _maintype, _subtype, _params)
 
 
 def new_multipart(
     _subtype: str = "mixed", boundary: str | None = None, **_params: str | tuple[str, str, str] | None
 ) -> Message:
-    made = typed_message("multipart", _subtype, False, _params)
+    made = typed_message("MIMEMultipart", "multipart", _subtype, _params)
     made.ttw__state = PART_LIST
     if boundary is not None and boundary != "":
         made.set_boundary(boundary)
@@ -827,7 +831,7 @@ def new_multipart(
 def new_application(
     _data: str | bytes, _subtype: str = "octet-stream", **_params: str | tuple[str, str, str] | None
 ) -> Message:
-    made = typed_message("application", _subtype, True, _params)
+    made = typed_message("MIMEApplication", "application", _subtype, _params)
     made.set_payload(_data)
     encode_base64(made)
     return made

@@ -51,7 +51,7 @@ from typethon.typeck.any_values import any_test, is_kind, kind_test
 from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
-from typethon.typeck.distinct import distinct_classes
+from typethon.typeck.distinct import distinct_classes, untold
 from typethon.typeck.exception_values import caught_object, exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
@@ -107,9 +107,11 @@ def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
         t = cx.enter.expr(cx, value, None, Mode.READ)
         if t == NONE:
             raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
+        if (either := next((m for m in members_of(present(t) or NONE) if isinstance(m, EitherT)), None)) is not None:
+            raise untold(cx, call, value, either)
         if e.attr == CLASS_PATH:
             return class_path(cx, e, t)
-        if t == JSONV:
+        if method_named(cx, t, "$type_name") is not None:
             return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "$type_name", [value], t)[0]))
     return STR
 
@@ -134,6 +136,8 @@ def class_path(cx: FnCtxt, e: ast.Attribute, t: Type) -> Type:
 
 
 def module_of(cx: FnCtxt, t: Type | None) -> str | None:
+    if isinstance(t, NewT) and t.twin is not None and t.twin.text_class:
+        return None
     if t is None or t == JSONV or isinstance(t, NewT) or class_name(t) in BUILTIN_CLASSES:
         return ""
     node = cx.classes[t.name].node if isinstance(t, ClassT | DynT) and t.name in cx.classes else None

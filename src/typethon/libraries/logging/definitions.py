@@ -518,6 +518,9 @@ class Handler:
             raise AttributeError(f"'{SINKS[self.ttw__number].made}' object has no attribute 'baseFilename'")
         return SINKS[self.ttw__number].path
 
+    def ttw__type_name(self) -> str:
+        return SINKS[self.ttw__number].made
+
     def ttw__is_a(self, kind: str) -> bool:
         return is_kind(SINKS[self.ttw__number].made, kind)
 
@@ -721,8 +724,11 @@ class Logger:
     def log(self, level: int, msg: str) -> None:
         record_message(self, level, msg)
 
+    def ttw__type_name(self) -> str:
+        return "RootLogger" if self.ttw__number == 0 else "Logger"
+
     def __repr__(self) -> str:
-        kind = "RootLogger" if self.ttw__number == 0 else "Logger"
+        kind = self.ttw__type_name()
         return f"<{kind} {self.name} ({getLevelName(self.getEffectiveLevel())})>"
 
 
