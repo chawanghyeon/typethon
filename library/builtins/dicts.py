@@ -1,0 +1,245 @@
+from typing import Self
+
+from typethon import borrow, inout, own
+
+__all__ = ["dict"]
+
+
+class dict[K, V]:
+    def __init__(self) -> None:
+        self.keys_at: Raw[K] = raw_none()
+        self.values_at: Raw[V] = raw_none()
+        self.hashes: Raw[int] = raw_none()
+        self.index: Raw[int] = raw_none()
+        self.used: int = 0
+        self.size: int = 0
+        self.slots: int = 0
+
+    def __del__(self: inout[Self]) -> None:
+        self.clear()
+
+    def __copy__(self) -> dict[K, V]:
+        made: dict[K, V] = dict()
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                made.add(raw_copy(raw_at(self.keys_at, at)), raw_at(self.hashes, at), raw_copy(raw_at(self.values_at, at)))
+        return made
+
+    def __len__(self) -> int:
+        return self.size
+
+    def clear(self: inout[Self]) -> None:
+        keys = self.keys_at
+        values = self.values_at
+        hashes = self.hashes
+        used = self.used
+        raw_free(self.index)
+        self.keys_at = raw_none()
+        self.values_at = raw_none()
+        self.hashes = raw_none()
+        self.index = raw_none()
+        self.used = 0
+        self.size = 0
+        self.slots = 0
+        for at in range(used):
+            if raw_at(hashes, at) != -1:
+                raw_drop(keys, at)
+                raw_drop(values, at)
+        raw_free(keys)
+        raw_free(values)
+        raw_free(hashes)
+
+    def next_spot(self, at: int) -> int:
+        next = at + 1
+        while next < self.used:
+            if raw_at(self.hashes, next) != -1:
+                return next
+            next += 1
+        return -1
+
+    def at_spot(self, at: int) -> borrow[K]:
+        return raw_at(self.keys_at, at)
+
+    def value_at(self, at: int) -> borrow[V]:
+        return raw_at(self.values_at, at)
+
+    def find(self, key: K, hash: int) -> int:
+        if self.size == 0:
+            return -1
+        slot = spread(hash) & (self.slots - 1)
+        while True:
+            at = raw_at(self.index, slot)
+            if at == -1:
+                return -1
+            if at >= 0 and raw_at(self.hashes, at) == hash and raw_at(self.keys_at, at) == key:
+                return at
+            slot = (slot + 1) & (self.slots - 1)
+
+    def rebuild(self: inout[Self]) -> None:
+        slots = 8
+        while slots * 2 < (self.size + 1) * 4:
+            slots *= 2
+        room = slots // 3 * 2
+        keys: Raw[K] = raw_new(room)
+        values: Raw[V] = raw_new(room)
+        hashes: Raw[int] = raw_new(room)
+        to = 0
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                raw_send(keys, to, self.keys_at, at, 1)
+                raw_send(values, to, self.values_at, at, 1)
+                raw_send(hashes, to, self.hashes, at, 1)
+                to += 1
+        raw_free(self.keys_at)
+        raw_free(self.values_at)
+        raw_free(self.hashes)
+        self.keys_at = keys
+        self.values_at = values
+        self.hashes = hashes
+        self.used = to
+        raw_free(self.index)
+        self.index = raw_new(slots)
+        self.slots = slots
+        for slot in range(slots):
+            raw_put(self.index, slot, -1)
+        for at in range(to):
+            self.note(raw_at(hashes, at), at)
+
+    def note(self, hash: int, at: int) -> None:
+        slot = spread(hash) & (self.slots - 1)
+        while raw_at(self.index, slot) != -1:
+            slot = (slot + 1) & (self.slots - 1)
+        raw_put(self.index, slot, at)
+
+    def add(self: inout[Self], key: own[K], hash: int, value: own[V]) -> int:
+        if self.used >= self.slots // 3 * 2:
+            self.rebuild()
+        at = self.used
+        raw_put(self.keys_at, at, key)
+        raw_put(self.values_at, at, value)
+        raw_put(self.hashes, at, hash)
+        self.note(hash, at)
+        self.used += 1
+        self.size += 1
+        return at
+
+    def take(self: inout[Self], at: int) -> V:
+        slot = spread(raw_at(self.hashes, at)) & (self.slots - 1)
+        while raw_at(self.index, slot) != at:
+            slot = (slot + 1) & (self.slots - 1)
+        raw_put(self.index, slot, -2)
+        raw_put(self.hashes, at, -1)
+        self.size -= 1
+        key = raw_take(self.keys_at, at)
+        return raw_take(self.values_at, at)
+
+    def __getitem__(self, key: K) -> borrow[V]:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            raise KeyError(key)
+        return raw_at(self.values_at, at)
+
+    def __setitem__(self: inout[Self], key: own[K], value: own[V]) -> None:
+        hashed = raw_hash(key)
+        at = self.find(key, hashed)
+        if at < 0:
+            self.add(key, hashed, value)
+            return
+        before = raw_take(self.values_at, at)
+        raw_put(self.values_at, at, value)
+
+    def __delitem__(self: inout[Self], key: K) -> None:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            raise KeyError(key)
+        self.take(at)
+
+    def __contains__(self, key: K) -> bool:
+        return self.find(key, raw_hash(key)) >= 0
+
+    def setdefault(self: inout[Self], key: own[K], value: own[V]) -> borrow[V]:
+        hashed = raw_hash(key)
+        at = self.find(key, hashed)
+        if at < 0:
+            at = self.add(key, hashed, value)
+        return raw_at(self.values_at, at)
+
+    @shares
+    def get__1(self, key: K) -> V | None:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            return None
+        return raw_at(self.values_at, at)
+
+    @shares
+    def get__2(self, key: K, other: V) -> V:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            return other
+        return raw_at(self.values_at, at)
+
+    def pop__1(self: inout[Self], key: K) -> V:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            raise KeyError(key)
+        return self.take(at)
+
+    def pop__2(self: inout[Self], key: K, other: own[V]) -> V:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            return other
+        return self.take(at)
+
+    def popitem(self: inout[Self]) -> tuple[K, V]:
+        at = self.used - 1
+        while at >= 0 and raw_at(self.hashes, at) == -1:
+            at -= 1
+        if at < 0:
+            raise KeyError("popitem(): dictionary is empty")
+        key = raw_copy(raw_at(self.keys_at, at))
+        value = self.take(at)
+        self.used = at
+        return key, value
+
+    @shares
+    def copy(self) -> dict[K, V]:
+        return self.__copy__()
+
+    @shares
+    def update(self: inout[Self], other: dict[K, V]) -> None:
+        for at in range(other.used):
+            if raw_at(other.hashes, at) != -1:
+                self[raw_at(other.keys_at, at)] = raw_at(other.values_at, at)
+
+    @shares
+    def __or__(self, other: dict[K, V]) -> dict[K, V]:
+        made = self.__copy__()
+        made.update(other)
+        return made
+
+    @shares
+    def __ior__(self: inout[Self], other: dict[K, V]) -> None:
+        self.update(other)
+
+    def __eq__(self, other: dict[K, V]) -> bool:
+        if self.size != other.size:
+            return False
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                also = other.find(raw_at(self.keys_at, at), raw_at(self.hashes, at))
+                if also < 0 or raw_at(self.values_at, at) != raw_at(other.values_at, also):
+                    return False
+        return True
+
+    def __show__(self, out: inout[TextMaker]) -> None:
+        out.add("{")
+        is_first = True
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                if not is_first:
+                    out.add(", ")
+                is_first = False
+                raw_show(raw_at(self.keys_at, at), out)
+                out.add(": ")
+                raw_show(raw_at(self.values_at, at), out)
+        out.add("}")

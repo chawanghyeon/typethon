@@ -1,7 +1,11 @@
 mod borders;
+mod calls;
 mod emit;
 mod func;
+mod glue;
 mod kinds;
+mod natives;
+mod places;
 mod recursion;
 mod values;
 

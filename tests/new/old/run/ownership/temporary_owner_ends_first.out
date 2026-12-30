@@ -1,0 +1,22 @@
+del held
+held0
+held1
+held2
+del sized
+sized 5
+del shown
+shown
+del counted
+3
+del picked
+picked1
+del kept
+then kept
+del listed
+then ['listed0', 'listed1', 'listed2']
+del f
+del g
+f g
+del returned
+returned
+end

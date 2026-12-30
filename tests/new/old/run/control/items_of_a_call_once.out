@@ -1,0 +1,12 @@
+called a
+a 1
+aa 1
+called b
+{2: 'bb'}
+called c
+c 3
+cc 3
+make sized
+del sized
+sized 5
+['a', 'b', 'c']

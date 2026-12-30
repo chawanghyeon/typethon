@@ -1,0 +1,342 @@
+use std::collections::{HashMap, HashSet};
+
+use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::syntax::{self as ast, ExprKind as AstKind, Name, PatternKind, StmtKind as Ast};
+use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
+
+use crate::evidence::literal_result;
+use crate::flow::each_stmt;
+use crate::funcs::Scope;
+use crate::narrow::{Known, Narrowed};
+use crate::signatures::result_fix;
+use crate::world::World;
+use crate::{Checked, Failed};
+
+pub(crate) type Hints = HashMap<u32, Type>;
+
+pub(crate) struct FnCx<'w, 'a> {
+    pub(crate) world: &'w mut World<'a>,
+    pub(crate) id: FuncId,
+    pub(crate) scope: Scope,
+    pub(crate) exprs: &'a ast::Exprs,
+    pub(crate) body: &'a [ast::Stmt],
+    pub(crate) tree: Tree,
+    pub(crate) locals: Vec<Local>,
+    pub(crate) names: HashMap<Name, LocalId>,
+    pub(crate) stored: HashSet<Name>,
+    pub(crate) globals: HashSet<Name>,
+    pub(crate) loops: usize,
+    pub(crate) caught: Vec<LocalId>,
+    pub(crate) narrowed: Narrowed,
+    pub(crate) narrow_after: Known,
+    pub(crate) reached: bool,
+    pub(crate) wanted: Option<Type>,
+    pub(crate) hints: Hints,
+    pub(crate) origins: HashMap<LocalId, ExprId>,
+    pub(crate) until: usize,
+    pub(crate) written: HashSet<LocalId>,
+    pub(crate) learned: bool,
+    pub(crate) modes: Vec<Mode>,
+    pub(crate) retyped: HashSet<Name>,
+    before: Vec<Stmt>,
+    made: Option<LocalId>,
+}
+
+impl<'w, 'a> FnCx<'w, 'a> {
+    pub(crate) fn new(world: &'w mut World<'a>, id: FuncId) -> Self {
+        let func = world.func(id);
+        let (scope, body) = (func.scope.clone(), func.body);
+        let exprs = &world.units[scope.unit].module.exprs;
+        Self {
+            world,
+            id,
+            scope,
+            exprs,
+            body,
+            tree: Tree::default(),
+            locals: Vec::new(),
+            names: HashMap::new(),
+            stored: stored(exprs, body),
+            globals: HashSet::new(),
+            loops: 0,
+            caught: Vec::new(),
+            narrowed: Narrowed::new(),
+            narrow_after: Known::new(),
+            reached: true,
+            wanted: None,
+            hints: Hints::new(),
+            origins: HashMap::new(),
+            until: usize::MAX,
+            written: HashSet::new(),
+            learned: false,
+            modes: Vec::new(),
+            retyped: HashSet::new(),
+            before: Vec::new(),
+            made: None,
+        }
+    }
+
+    pub(crate) fn checked(world: &mut World<'a>, id: FuncId) -> Option<Function> {
+        let (before, result) = (world.errors.len(), world.func(id).result.clone());
+        let mut hints = Hints::new();
+        loop {
+            let mut cx = FnCx::new(world, id);
+            cx.hints = std::mem::take(&mut hints);
+            cx.params();
+            let body = cx.whole();
+            if !cx.learned {
+                if cx.world.errors.len() == before {
+                    cx.still_open();
+                }
+                let result = cx.settled();
+                return cx.finished(before, body, result);
+            }
+            hints = cx.hints;
+            world.errors.truncate(before);
+            world.func_mut(id).result.clone_from(&result);
+        }
+    }
+
+    fn whole(&mut self) -> Vec<Stmt> {
+        if self.world.func(self.id).decl.is_none() {
+            let found = &self.world.units[self.scope.unit].found;
+            self.globals = self.stored.iter().filter(|n| found.value(n).is_some()).cloned().collect();
+        }
+        if let Some(derived) = self.world.func(self.id).derived.clone() {
+            return self.derived(derived);
+        }
+        self.declare_globals(self.body);
+        self.block(self.body)
+    }
+
+    pub(crate) fn learn(&mut self, at: Span, kind: Type) -> bool {
+        let is_new = self.hints.get(&at.start) != Some(&kind);
+        if is_new {
+            self.hints.insert(at.start, kind);
+            self.learned = true;
+        }
+        is_new
+    }
+
+    fn finished(mut self, errors: usize, body: Vec<Stmt>, result: Type) -> Option<Function> {
+        if self.world.errors.len() > errors {
+            return None;
+        }
+        let mut whole = std::mem::take(&mut self.before);
+        whole.extend(body);
+        if let Some(made) = self.made {
+            let span = self.world.func(self.id).span;
+            let own = self.locals[large(made.0)].kind.clone();
+            let value = self.add(ExprKind::Local(made), own, span);
+            whole.push(Stmt { kind: StmtKind::Return(Some(value)), span });
+        }
+        Some(Function {
+            id: self.id,
+            locals: self.locals,
+            params: self.modes,
+            result,
+            lends: self.world.func(self.id).lends,
+            tree: self.tree,
+            body: whole,
+        })
+    }
+
+    pub(crate) fn run_values(mut self) -> Option<Function> {
+        let before = self.world.errors.len();
+        let body = self.module_values();
+        self.finished(before, body, Type::None)
+    }
+
+    fn params(&mut self) {
+        let func = self.world.func(self.id);
+        let (params, span) = (func.params.clone().unwrap_or_default(), func.span);
+        let makes = func.makes();
+        let own_name = func.decl.and_then(|decl| decl.params.first()).map(|param| param.name.clone());
+        let mut copied = Vec::new();
+        for param in params {
+            let is_register = param.kind.is_register();
+            let hold = match param.mode {
+                Mode::Keep => Hold::Own,
+                Mode::Read if is_register => Hold::Lent,
+                _ => Hold::Ref,
+            };
+            let copies = hold == Hold::Lent && self.stored.contains(&param.name);
+            let local = self.held(&param.name, param.kind.clone(), span, hold);
+            self.modes.push(param.mode);
+            if copies {
+                copied.push((param.name, param.kind, local));
+            } else {
+                self.names.insert(param.name, local);
+            }
+        }
+        for (name, kind, from) in copied {
+            let value = self.add(ExprKind::Local(from), kind.clone(), span);
+            let into = self.local(&name, kind, span);
+            self.names.insert(name, into);
+            self.before.push(Stmt { kind: StmtKind::Set(into, value), span });
+        }
+        if let (true, Some(own), Some(name)) = (makes, self.scope.own.clone(), own_name) {
+            let local = self.local(&name, own, span);
+            self.names.insert(name, local);
+            self.made = Some(local);
+        }
+    }
+
+    fn settled(&mut self) -> Type {
+        let ends = self.reached;
+        if self.made.is_some() {
+            return self.world.func(self.id).result.clone().unwrap_or(Type::Unknown);
+        }
+        let func = self.world.func_mut(self.id);
+        let result = func.result.get_or_insert(Type::None).clone();
+        if ends && !matches!(result, Type::None | Type::Unknown) {
+            let text = format!("`{}` can reach its end without returning a value", func.name);
+            let span = func.span;
+            self.world.error(Code::InvalidReturnType, span, text);
+        }
+        result
+    }
+
+    pub(crate) fn held(&mut self, name: &Name, kind: Type, span: Span, hold: Hold) -> LocalId {
+        self.locals.push(Local { name: name.clone(), kind, span, hold });
+        LocalId(small(self.locals.len() - 1))
+    }
+
+    pub(crate) fn local(&mut self, name: &Name, kind: Type, span: Span) -> LocalId {
+        self.held(name, kind, span, Hold::Own)
+    }
+
+    pub(crate) fn hidden(&mut self, kind: Type, span: Span) -> LocalId {
+        self.local(&Name::from(""), kind, span)
+    }
+
+    pub(crate) fn fail<T>(&mut self, code: Code, span: Span, text: impl Into<String>) -> Checked<T> {
+        self.world.error(code, span, text);
+        Err(Failed)
+    }
+
+    pub(crate) fn fail_with<T>(
+        &mut self,
+        code: Code,
+        span: Span,
+        text: impl Into<String>,
+        fix: Fix,
+    ) -> Checked<T> {
+        self.world.error_with(code, span, text, fix);
+        Err(Failed)
+    }
+
+    pub(crate) fn unsupported<T>(&mut self, what: &str, span: Span) -> Checked<T> {
+        self.fail(Code::UnsupportedSyntax, span, format!("typethon does not have {what} yet"))
+    }
+
+    pub(crate) fn add(&mut self, kind: ExprKind, of: Type, span: Span) -> ExprId {
+        self.tree.add(kind, of, span)
+    }
+
+    pub(crate) fn of(&self, id: ExprId) -> Type {
+        self.tree[id].of.clone()
+    }
+
+    pub(crate) fn kept(&mut self, value: ExprId) -> (LocalId, ExprId) {
+        let (of, span) = (self.of(value), self.tree[value].span);
+        let local = self.hidden(of.clone(), span);
+        (local, self.add(ExprKind::Local(local), of, span))
+    }
+
+    pub(crate) fn lent(&mut self, value: ExprId) -> (LocalId, ExprId) {
+        let (local, read) = self.kept(value);
+        if !self.world.classes.is_shared(&self.of(value)) {
+            self.locals[large(local.0)].hold = Hold::Ref;
+        }
+        (local, read)
+    }
+
+    pub(crate) fn result_of(&mut self, id: FuncId, at: Span) -> Checked<Type> {
+        let func = self.world.at_least_checked(id);
+        if let Some(result) = &func.result {
+            return if result.is_unknown() { Err(Failed) } else { Ok(result.clone()) };
+        }
+        let Some(decl) = func.decl.filter(|_| func.params.is_some()) else {
+            return Err(Failed);
+        };
+        let name = &func.name;
+        let text = format!(
+            "`{name}` is used before a `return` of its own gives its type, so its return type is not known here"
+        );
+        let body = func.body;
+        let shown =
+            literal_result(&self.world.units[self.world.func(id).scope.unit].module.exprs, body, false);
+        self.world.func_mut(id).result = Some(Type::Unknown);
+        match shown {
+            Some(result) => {
+                self.fail_with(Code::MissingAnnotation, at, text, result_fix(decl.signature_end, &result))
+            }
+            None => self.fail_with(Code::MissingAnnotation, at, text, Fix::help("write the type it returns")),
+        }
+    }
+}
+
+pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet<Name> {
+    let mut found = HashSet::new();
+    each_stmt(body, &mut |stmt| {
+        let targets = match &stmt.kind {
+            Ast::Assign(targets, _) => targets.clone(),
+            Ast::Annotated { target, .. } | Ast::Augmented(target, ..) | Ast::For { target, .. } => {
+                vec![*target]
+            }
+            _ => Vec::new(),
+        };
+        targets.into_iter().for_each(|target| names_in(exprs, target, &mut found));
+        match &stmt.kind {
+            Ast::Try(tried) => {
+                found.extend(tried.handlers.iter().filter_map(|handler| handler.name.clone()));
+            }
+            Ast::Match(_, cases) => {
+                cases.iter().for_each(|case| captures(&case.pattern, &mut found));
+            }
+            Ast::With { items, .. } => {
+                let targets = items.iter().filter_map(|(_, target)| *target);
+                targets.for_each(|target| names_in(exprs, target, &mut found));
+            }
+            _ => {}
+        }
+    });
+    found
+}
+
+fn captures(pattern: &ast::Pattern, found: &mut HashSet<Name>) {
+    let inner: Vec<&ast::Pattern> = match &pattern.kind {
+        PatternKind::Capture(name, inner) => {
+            found.extend(name.clone());
+            inner.iter().map(|inner| &**inner).collect()
+        }
+        PatternKind::Star(name) => {
+            found.extend(name.clone());
+            Vec::new()
+        }
+        PatternKind::Mapping(rows, rest) => {
+            found.extend(rest.clone());
+            rows.iter().map(|(_, value)| value).collect()
+        }
+        PatternKind::Class { args, named, .. } => {
+            args.iter().chain(named.iter().map(|(_, value)| value)).collect()
+        }
+        PatternKind::Or(all) | PatternKind::Sequence(all) => all.iter().collect(),
+        PatternKind::Value(_) => Vec::new(),
+    };
+    inner.into_iter().for_each(|inner| captures(inner, found));
+}
+
+pub(crate) fn names_in(exprs: &ast::Exprs, target: ast::ExprId, found: &mut HashSet<Name>) {
+    match &exprs[target].kind {
+        AstKind::Name(name) => {
+            found.insert(name.clone());
+        }
+        AstKind::Tuple(all) | AstKind::List(all) => {
+            all.iter().for_each(|one| names_in(exprs, *one, found));
+        }
+        AstKind::Star(of) => names_in(exprs, *of, found),
+        _ => {}
+    }
+}

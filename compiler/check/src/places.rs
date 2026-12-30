@@ -1,0 +1,165 @@
+use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::{self as ast, Literal, Name};
+use types::{ExprId, ExprKind, Hold, LocalId, Type};
+
+use crate::context::FnCx;
+use crate::{Checked, Failed};
+
+impl FnCx<'_, '_> {
+    pub(crate) fn name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        let made = self.named(name, span)?;
+        Ok(self.read(made))
+    }
+
+    pub(crate) fn named(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        if self.retyped.contains(name) {
+            let text = format!("`{name}` has another type after the `match` above");
+            let fix = Fix::help("give the captured value a name of its own");
+            return self.fail_with(Code::InvalidAssignment, span, text, fix);
+        }
+        if let Some(local) = self.names.get(name).copied() {
+            let kind = self.locals[large(local.0)].kind.clone();
+            return if kind.is_unknown() {
+                Err(Failed)
+            } else {
+                Ok(self.add(ExprKind::Local(local), kind, span))
+            };
+        }
+        if self.stored.contains(name) && !self.globals.contains(name) {
+            return self.fail(Code::UnboundVariable, span, format!("`{name}` is used before it is assigned"));
+        }
+        if let Some(at) = self.module_value(name) {
+            return self.global_value(name, at, span);
+        }
+        if self.world.units[self.scope.unit].found.is_failed(name) {
+            return Err(Failed);
+        }
+        if self.world.bound(self.scope.unit, name).is_some() {
+            return self.unsupported("a function used as a value", span);
+        }
+        self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
+    }
+
+    fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
+        if at >= self.until {
+            let text =
+                "a module constant is built from literals, operators, tuples and earlier module constants";
+            return self.fail(Code::InvalidConstant, span, text);
+        }
+        let value = &self.world.values[at];
+        let written = &self.world.units[value.unit].found.values[value.at];
+        if let (false, Some(start), Some(kind)) = (written.changes, &written.start, &value.kind)
+            && *kind == crate::signatures::literal_type(start)
+        {
+            let start = start.clone();
+            return self.literal(&start, span);
+        }
+        match value.kind.clone() {
+            Some(Type::Unknown) => Err(Failed),
+            Some(kind) => Ok(self.add(ExprKind::Global(at), kind, span)),
+            None => {
+                let text = format!("the type of `{name}` is not known here");
+                let fix = Fix::help(format!("write its type where it is assigned, as `{name}: TYPE = ...`"));
+                self.fail_with(Code::MissingAnnotation, span, text, fix)
+            }
+        }
+    }
+
+    pub(crate) fn module_value(&self, name: &str) -> Option<usize> {
+        let unit = &self.world.units[self.scope.unit];
+        unit.found.value(name).map(|at| unit.values + at)
+    }
+
+    pub(crate) fn literal(&mut self, value: &Literal, span: Span) -> Checked<ExprId> {
+        if *value == Literal::HugeInt {
+            return self.fail(Code::IntegerOverflow, span, "this int does not fit in 64 bits");
+        }
+        if matches!(value, Literal::Bytes(_)) {
+            return self.unsupported("`bytes`", span);
+        }
+        let of = crate::signatures::literal_type(value);
+        Ok(self.add(ExprKind::Literal(value.clone()), of, span))
+    }
+
+    pub(crate) fn attribute(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        let made = self.expr(of)?;
+        let place = self.field(made, name, span)?;
+        match place {
+            Some(place) => Ok(self.read(place)),
+            None => self.property(made, name, span),
+        }
+    }
+
+    pub(crate) fn field(&mut self, of: ExprId, name: &Name, span: Span) -> Checked<Option<ExprId>> {
+        let kind = self.of(of);
+        let Some(class) = kind.class() else {
+            return Ok(None);
+        };
+        let fields = &self.world.classes[class].fields;
+        let Some(at) = fields.iter().position(|field| field.name == *name) else {
+            return Ok(None);
+        };
+        let kind = fields[at].kind.clone();
+        if kind.is_unknown() { Err(Failed) } else { Ok(Some(self.add(ExprKind::Field(of, at), kind, span))) }
+    }
+
+    fn property(&mut self, of: ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        let kind = self.of(of);
+        if let Type::Union(all) = &kind
+            && all.contains(&Type::None)
+        {
+            return self.may_be_none(&format!("read `.{name}`"), of, span);
+        }
+        if let Some(class) = kind.class() {
+            if let Some(value) = self.class_constant(class, name) {
+                return Ok(value);
+            }
+            if let Some(func) = self.world.method(class, name) {
+                let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
+                if self.world.func(func).has(exprs, "property") {
+                    return self.send(func, of, Vec::new(), span);
+                }
+                return self.unsupported("a method used as a value", span);
+            }
+        }
+        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no attribute `{name}`"))
+    }
+
+    pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {
+        let shown = self.world.input.sources.text(self.tree[of].span).to_owned();
+        let text = format!("`{shown}` may be None, so typethon cannot {what}");
+        let fix = Fix::help(format!("test it first: `if {shown} is not None:`"));
+        self.fail_with(Code::OptionalValue, span, text, fix)
+    }
+
+    pub(crate) fn subscript(&mut self, of: ast::ExprId, at: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.expr(of)?;
+        if let Type::Tuple(all) = self.of(made) {
+            return self.tuple_item(made, &all, at, span);
+        }
+        self.item(made, at, span)
+    }
+
+    fn tuple_item(&mut self, of: ExprId, all: &[Type], at: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let index = self.expr(at)?;
+        let ExprKind::Literal(Literal::Int(n)) = self.tree[index].kind else {
+            return self.unsupported("a tuple read at a position that only the running program knows", span);
+        };
+        let place =
+            usize::try_from(n).or_else(|_| usize::try_from(n + i64::try_from(all.len()).unwrap_or(0)));
+        match place.ok().and_then(|at| all.get(at).map(|kind| (at, kind))) {
+            Some((at, kind)) => {
+                let made = self.add(ExprKind::Field(of, at), kind.clone(), span);
+                Ok(self.read(made))
+            }
+            None => {
+                let text = format!("a tuple of {} item(s) has no item {n}", all.len());
+                self.fail(Code::InvalidArguments, span, text)
+            }
+        }
+    }
+
+    pub(crate) fn is_borrowed(&self, local: LocalId) -> bool {
+        self.locals[large(local.0)].hold == Hold::Ref
+    }
+}

@@ -1,72 +1,115 @@
 use std::collections::HashSet;
 
-use mir::types::LocalId;
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Span, large};
-use mir::{Block, BlockId, Body, End, Step, StepKind};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
+use mir::types::{Hold, LocalId, Mode, Program};
+use mir::{Assigned, Body, Effect, HELD, Inside, MOVED, Paths, Place, Root, after, assigned};
 
-type Assigned = HashSet<LocalId>;
+struct Use {
+    local: LocalId,
+    span: Span,
+    state: u8,
+}
 
-pub fn check(body: &Body) -> Vec<Diagnostic> {
-    let mut starts: Vec<Option<Assigned>> = vec![None; body.blocks.len()];
-    if let Some(first) = starts.first_mut() {
-        *first =
-            Some((0..body.params).map(|at| LocalId(mir::types::syntax::diagnostics::small(at))).collect());
+struct Moves<'a> {
+    body: &'a Body,
+    program: &'a Program,
+    uses: Vec<Use>,
+    found: Vec<Diagnostic>,
+}
+
+pub(crate) fn check(body: &Body, program: &Program) -> Vec<Diagnostic> {
+    let known = assigned(body, &program.classes, &program.values);
+    let mut moves = Moves { body, program, uses: Vec::new(), found: Vec::new() };
+    for (at, start) in known.starts.iter().enumerate() {
+        if at == 0 || start.iter().any(|state| *state != 0) {
+            moves.block(at, &known);
+        }
     }
-    let mut waiting = vec![BlockId(0)];
-    while let Some(at) = waiting.pop() {
-        let block = &body.blocks[large(at.0)];
-        let Some(mut now) = starts[large(at.0)].clone() else {
-            continue;
+    moves.told()
+}
+
+impl Moves<'_> {
+    fn block(&mut self, at: usize, known: &Assigned) {
+        let block = &self.body.blocks[at];
+        let mut now = known.starts[at].clone();
+        let paths: &Paths = &known.paths;
+        after(paths, block, &mut now, &mut |now, (effect, step)| {
+            let span = block.steps.get(step).map_or(block.span, |step| step.span);
+            let (Effect::Read(place) | Effect::Move(place)) = effect else {
+                return;
+            };
+            if let (Root::Local(local), Some(path)) = (place.root, paths.nearest(place)) {
+                let state = paths.state(now, path);
+                if state != HELD {
+                    self.uses.push(Use { local, span, state });
+                }
+            }
+            if let Effect::Move(place) = effect {
+                self.moved(place, span);
+            }
+        });
+    }
+
+    fn moved(&mut self, place: &Place, span: Span) {
+        let of = self.body.kind(place, &self.program.classes, &self.program.values);
+        if self.program.classes.is_shared(&of) {
+            return;
+        }
+        let Root::Local(local) = place.root else {
+            let Root::Global(at) = place.root else {
+                return;
+            };
+            let (name, value) =
+                (&self.program.signatures[large(self.body.id.0)].name, &self.program.values[at].name);
+            let text = format!(
+                "`{value}` is a module-level value built once before `{name}` runs and is read-only, so it cannot be moved out"
+            );
+            return self.found.push(self.copied(Code::ReadonlyGlobal, span, text));
         };
-        after(block, &mut now, &mut |_, _| {});
-        for next in block.next() {
-            if joined(&mut starts[large(next.0)], &now) {
-                waiting.push(next);
+        let held = &self.body.locals[large(local.0)];
+        let is_through = place.path.contains(&Inside::Deref);
+        if !is_through && held.hold == Hold::Own {
+            return;
+        }
+        let name = &held.name;
+        let is_param = self.body.params.get(large(local.0)) == Some(&Mode::Read);
+        let is_whole = place.path.iter().all(|step| *step == Inside::Deref);
+        let error = if is_param && is_whole {
+            let text = format!("this keeps `{name}`, which the caller only lends");
+            let help = Fix::help("declare it `own[...]`, so the caller hands it over");
+            Diagnostic::new(Code::ReadonlyParameter, span, text).with(help)
+        } else if is_whole && !name.is_empty() {
+            let text = format!("cannot move out of `{name}`; it borrows a field or a list element");
+            self.copied(Code::MoveOutOfBorrow, span, text)
+        } else {
+            self.copied(
+                Code::MoveOutOfBorrow,
+                span,
+                "cannot move out of a field or a list element".to_owned(),
+            )
+        };
+        self.found.push(error);
+    }
+
+    fn copied(&self, code: Code, span: Span, text: String) -> Diagnostic {
+        Diagnostic::new(code, span, text).with(Fix::help("copy it: `copy.deepcopy(...)`"))
+    }
+
+    fn told(mut self) -> Vec<Diagnostic> {
+        self.uses.sort_by_key(|one| one.span);
+        let mut seen = HashSet::new();
+        for one in std::mem::take(&mut self.uses) {
+            if !seen.insert(one.local) {
+                continue;
             }
+            let name = &self.body.locals[large(one.local.0)].name;
+            let (code, text) = if one.state & MOVED != 0 {
+                (Code::MovedValue, format!("`{name}` is used after it was moved"))
+            } else {
+                (Code::UnboundVariable, format!("`{name}` is used before it is assigned"))
+            };
+            self.found.push(Diagnostic::new(code, one.span, text));
         }
+        self.found
     }
-    let mut found = Vec::new();
-    for (block, start) in body.blocks.iter().zip(starts) {
-        if let Some(mut now) = start {
-            after(block, &mut now, &mut |local, span| found.push((local, span)));
-        }
-    }
-    told(body, found)
-}
-
-fn joined(start: &mut Option<Assigned>, now: &Assigned) -> bool {
-    let Some(known) = start else {
-        *start = Some(now.clone());
-        return true;
-    };
-    let before = known.len();
-    known.retain(|local| now.contains(local));
-    known.len() < before
-}
-
-fn after(block: &Block, now: &mut Assigned, missing: &mut dyn FnMut(LocalId, Span)) {
-    for Step { kind, span } in &block.steps {
-        match kind {
-            StepKind::Set(local, _) => {
-                now.insert(*local);
-            }
-            StepKind::Checked { into, failed, .. } => now.extend([*into, *failed]),
-            StepKind::Read(local) if !now.contains(local) => missing(*local, *span),
-            StepKind::Read(_) | StepKind::SetGlobal(..) => {}
-        }
-    }
-    if let End::Call { into: Some(into), .. } = &block.end {
-        now.insert(*into);
-    }
-}
-
-fn told(body: &Body, mut found: Vec<(LocalId, Span)>) -> Vec<Diagnostic> {
-    found.sort_by_key(|(_, span)| *span);
-    let mut seen = HashSet::new();
-    found.retain(|(local, _)| seen.insert(*local));
-    let told = found.into_iter().map(|(local, span)| {
-        let name = &body.locals[large(local.0)].name;
-        Diagnostic::new(Code::UnboundVariable, span, format!("`{name}` is used before it is assigned"))
-    });
-    told.collect()
 }

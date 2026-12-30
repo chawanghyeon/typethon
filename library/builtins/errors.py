@@ -1,0 +1,188 @@
+from typing import NoReturn
+
+__all__ = [
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BaseException",
+    "BufferError",
+    "ConnectionError",
+    "EOFError",
+    "Exception",
+    "FileExistsError",
+    "FileNotFoundError",
+    "FloatingPointError",
+    "GeneratorExit",
+    "ImportError",
+    "IndexError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "LookupError",
+    "MemoryError",
+    "NameError",
+    "NotImplementedError",
+    "OSError",
+    "OverflowError",
+    "PermissionError",
+    "RecursionError",
+    "RuntimeError",
+    "StopIteration",
+    "TimeoutError",
+    "TypeError",
+    "UnicodeError",
+    "ValueError",
+    "ZeroDivisionError",
+]
+
+
+class BaseException:
+    def __init__(self, text: str = "", quoted: str | None = "()") -> None:
+        self.text: str = text
+        self.quoted: str | None = quoted
+
+    def __str__(self) -> str:
+        return self.text
+
+    def __repr__(self) -> str:
+        quoted = self.quoted
+        return raw_name(self) + (f"({self.text!r})" if quoted is None else quoted)
+
+
+class Exception(BaseException):
+    pass
+
+
+class ArithmeticError(Exception):
+    pass
+
+
+class AssertionError(Exception):
+    pass
+
+
+class AttributeError(Exception):
+    pass
+
+
+class BufferError(Exception):
+    pass
+
+
+class EOFError(Exception):
+    pass
+
+
+class ImportError(Exception):
+    pass
+
+
+class LookupError(Exception):
+    pass
+
+
+class MemoryError(Exception):
+    pass
+
+
+class NameError(Exception):
+    pass
+
+
+class OSError(Exception):
+    pass
+
+
+class RuntimeError(Exception):
+    pass
+
+
+class StopIteration(Exception):
+    pass
+
+
+class TypeError(Exception):
+    pass
+
+
+class ValueError(Exception):
+    pass
+
+
+class FloatingPointError(ArithmeticError):
+    pass
+
+
+class OverflowError(ArithmeticError):
+    pass
+
+
+class ZeroDivisionError(ArithmeticError):
+    pass
+
+
+class IndexError(LookupError):
+    pass
+
+
+class KeyError(LookupError):
+    pass
+
+
+class NotImplementedError(RuntimeError):
+    pass
+
+
+class RecursionError(RuntimeError):
+    pass
+
+
+class FileNotFoundError(OSError):
+    pass
+
+
+class FileExistsError(OSError):
+    pass
+
+
+class PermissionError(OSError):
+    pass
+
+
+class ConnectionError(OSError):
+    pass
+
+
+class TimeoutError(OSError):
+    pass
+
+
+class UnicodeError(ValueError):
+    pass
+
+
+class KeyboardInterrupt(BaseException):
+    pass
+
+
+class GeneratorExit(BaseException):
+    pass
+
+
+def fail_too_big() -> NoReturn:
+    raise OverflowError("integer result does not fit in 64 bits")
+
+
+def fail_int_by_zero() -> NoReturn:
+    raise ZeroDivisionError("integer division or modulo by zero")
+
+
+def fail_modulo_by_zero() -> NoReturn:
+    raise ZeroDivisionError("integer modulo by zero")
+
+
+def fail_float_by_zero() -> NoReturn:
+    raise ZeroDivisionError("float division by zero")
+
+
+def fail_too_deep() -> NoReturn:
+    raise RecursionError("maximum recursion depth exceeded")

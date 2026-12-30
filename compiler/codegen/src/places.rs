@@ -1,0 +1,194 @@
+use mir::types::{ClassId, Type};
+use mir::{Inside, Operand, Place, Root, Value};
+
+use crate::func::FuncOut;
+use crate::glue::Glue;
+use crate::kinds::PAIR;
+
+impl FuncOut<'_, '_> {
+    pub(crate) fn address(&mut self, place: &Place) -> String {
+        let mut at = match place.root {
+            Root::Local(local) => format!("%l{}", local.0),
+            Root::Global(at) => format!("@value{at}"),
+        };
+        let mut so_far = Place { root: place.root, path: Vec::new() };
+        for step in &place.path {
+            let of = self.kind(&so_far);
+            let held = self.out.kinds.held(&of);
+            at = match step {
+                Inside::Deref => self.line(&format!("load ptr, ptr {at}")),
+                Inside::Field(n) => self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {n}")),
+                Inside::Member(member) if matches!(of, Type::Union(_)) => self.payload(&at, &held, member),
+                Inside::Member(_) => at,
+                Inside::Open(_) => {
+                    let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
+                    self.line(&format!("load ptr, ptr {data}"))
+                }
+            };
+            so_far.path.push(step.clone());
+        }
+        at
+    }
+
+    fn payload(&mut self, at: &str, held: &str, member: &Type) -> String {
+        if matches!(member, Type::Union(_)) {
+            return at.to_owned();
+        }
+        let inside = self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 1"));
+        if self.out.kinds.classes.is_boxed(member) {
+            return self.line(&format!("load ptr, ptr {inside}"));
+        }
+        inside
+    }
+
+    fn copy_glue(&mut self, to: &str, from: &str, of: &Type) {
+        if self.out.kinds.classes.needs_drop(of) {
+            let glue = self.out.glue(Glue::Copy, of);
+            self.add(&format!("call void {glue}(ptr {to}, ptr {from})"));
+        } else {
+            self.moved(to, from, of);
+        }
+    }
+
+    pub(crate) fn unboxed(&mut self, place: &Place, at: &str) {
+        if let Some(Inside::Member(member)) = place.path.last()
+            && self.out.kinds.classes.is_boxed(member)
+        {
+            self.add(&format!("call void @tt_free(ptr @tt_state, ptr {at})"));
+        }
+    }
+
+    pub(crate) fn bits(&mut self, operand: &Operand) -> String {
+        match operand {
+            Operand::Constant(value) => self.out.texts.literal(value),
+            Operand::Refer(place, _) => self.address(place),
+            Operand::Copy(place) | Operand::Move(place) | Operand::Peek(place) => {
+                let held = self.out.kinds.held(&self.kind(place));
+                let at = self.address(place);
+                let made = self.line(&format!("load {held}, ptr {at}"));
+                if matches!(operand, Operand::Copy(_)) && self.kind(place) == Type::Str {
+                    let block = self.line(&format!("extractvalue {{ ptr, i64 }} {made}, 0"));
+                    self.add(&format!("call void @keep_text(ptr {block})"));
+                }
+                made
+            }
+        }
+    }
+
+    pub(crate) fn put(&mut self, operand: &Operand, into: &str, of: &Type) {
+        match operand {
+            Operand::Refer(place, _) => {
+                let at = self.address(place);
+                self.add(&format!("store ptr {at}, ptr {into}"));
+            }
+            Operand::Copy(place) if !of.is_register() => {
+                let from = self.address(place);
+                self.copy_glue(into, &from, of);
+            }
+            Operand::Move(place) | Operand::Peek(place) if !of.is_register() => {
+                let from = self.address(place);
+                self.moved(into, &from, of);
+                self.unboxed(place, &from);
+            }
+            _ => {
+                let made = self.bits(operand);
+                let held = self.out.kinds.held(of);
+                self.add(&format!("store {held} {made}, ptr {into}"));
+            }
+        }
+    }
+
+    pub(crate) fn set(&mut self, into: &Place, value: &Value) {
+        let of = self.kind(into);
+        let at = self.address(into);
+        match value {
+            Value::Use(operand) => self.put(operand, &at, &of),
+            Value::Make(parts) => self.make(parts, &at, &of),
+            Value::Wrap(member, operand) => self.wrap(member, operand, &at, &of),
+            Value::Widen(from, operand) => {
+                let from = if self.out.kinds.words(from) > self.out.kinds.words(&of) { &of } else { from };
+                self.put(operand, &at, from);
+            }
+            Value::Box(class, operand) => self.boxed(*class, operand, &at),
+            Value::Take => {
+                self.out.declare("tt_take", "void @tt_take(ptr, ptr)");
+                self.add(&format!("call void @tt_take(ptr @tt_state, ptr {at})"));
+            }
+            _ => {
+                let made = self.computed(value, &of);
+                let held = self.out.kinds.held(&of);
+                self.add(&format!("store {held} {made}, ptr {at}"));
+            }
+        }
+    }
+
+    fn make(&mut self, parts: &[Operand], at: &str, of: &Type) {
+        let kinds: Vec<Type> = match of {
+            Type::Tuple(all) => all.to_vec(),
+            _ => of.class().map_or(Vec::new(), |id| {
+                self.out.kinds.classes[id].fields.iter().map(|field| field.kind.clone()).collect()
+            }),
+        };
+        let held = self.out.kinds.held(of);
+        for (n, (part, kind)) in parts.iter().zip(&kinds).enumerate() {
+            let field = self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {n}"));
+            self.put(part, &field, kind);
+        }
+    }
+
+    fn room(&mut self, of: &Type) -> String {
+        let bytes = self.out.kinds.bytes(of);
+        self.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {bytes})"))
+    }
+
+    fn wrap(&mut self, member: &Type, operand: &Operand, at: &str, of: &Type) {
+        let number = self.out.kinds.number(member);
+        let held = self.out.kinds.held(of);
+        self.add(&format!("store i64 {number}, ptr {at}"));
+        let inside = self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 1"));
+        if self.out.kinds.classes.is_boxed(member) {
+            let room = self.room(member);
+            self.put(operand, &room, member);
+            self.add(&format!("store ptr {room}, ptr {inside}"));
+        } else {
+            self.put(operand, &inside, member);
+        }
+    }
+
+    fn boxed(&mut self, class: ClassId, operand: &Operand, at: &str) {
+        let classes = self.out.kinds.classes;
+        let name = classes[class].name.clone();
+        let bare = classes.bare(&Type::Class(class, name));
+        self.add(&format!("store ptr @info{}, ptr {at}", class.0));
+        let room = self.room(&bare);
+        self.put(operand, &room, &bare);
+        let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
+        self.add(&format!("store ptr {room}, ptr {data}"));
+    }
+
+    pub(crate) fn is_one_of(&mut self, place: &Place, members: &[Type]) -> String {
+        let at = self.address(place);
+        let tag = self.line(&format!("load i64, ptr {at}"));
+        let mut found = "false".to_owned();
+        for member in members {
+            let number = self.out.kinds.number(member);
+            let same = self.line(&format!("icmp eq i64 {tag}, {number}"));
+            found = self.line(&format!("or i1 {found}, {same}"));
+        }
+        found
+    }
+
+    pub(crate) fn is_class(&mut self, info: &str, class: ClassId) -> String {
+        self.line(&format!("call i1 @is_class(ptr {info}, ptr @info{})", class.0))
+    }
+
+    pub(crate) fn raised_class(&mut self, classes: &[ClassId]) -> String {
+        let info = self.line("load ptr, ptr getelementptr (i8, ptr @tt_state, i64 8)");
+        let mut found = "false".to_owned();
+        for class in classes {
+            let is = self.is_class(&info, *class);
+            found = self.line(&format!("or i1 {found}, {is}"));
+        }
+        found
+    }
+}

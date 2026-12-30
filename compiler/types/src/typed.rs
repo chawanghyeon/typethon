@@ -3,16 +3,24 @@ use std::ops::Index;
 use syntax::diagnostics::{Span, large, small};
 use syntax::{Binary, Compare, Literal, Name, Unary};
 
-use crate::{FuncId, Signature, Type};
+use crate::{ClassId, Classes, FuncId, Mode, Signature, Type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LocalId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Hold {
+    Own,
+    Lent,
+    Ref,
+}
 
 #[derive(Debug, Clone)]
 pub struct Local {
     pub name: Name,
     pub kind: Type,
     pub span: Span,
+    pub hold: Hold,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,6 +31,8 @@ pub enum ExprKind {
     Literal(Literal),
     Local(LocalId),
     Global(usize),
+    Field(ExprId, usize),
+    Member(ExprId),
     Binary(Binary, ExprId, ExprId),
     Unary(Unary, ExprId),
     Compare(Compare, ExprId, ExprId),
@@ -31,8 +41,15 @@ pub enum ExprKind {
     Choice(ExprId, ExprId, ExprId),
     Set(LocalId, ExprId, ExprId),
     Then(Vec<ExprId>),
+    Block(Vec<Stmt>, ExprId),
     Convert(ExprId),
     Call(FuncId, Vec<ExprId>),
+    Virtual(FuncId, Vec<ExprId>),
+    Make(Vec<ExprId>),
+    Into(ExprId),
+    Is(ExprId, Vec<Type>),
+    IsClass(ExprId, ClassId),
+    Copy(ExprId),
 }
 
 #[derive(Debug, Clone)]
@@ -57,21 +74,27 @@ pub struct Range {
 }
 
 #[derive(Debug, Clone)]
-pub struct Error {
-    pub name: Name,
-    pub message: Name,
+pub struct Handler {
+    pub classes: Vec<ClassId>,
+    pub caught: LocalId,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone)]
 pub enum StmtKind {
     Expr(ExprId),
     Set(LocalId, ExprId),
-    SetGlobal(usize, ExprId),
+    Refer(LocalId, ExprId),
+    Store(ExprId, ExprId),
     Return(Option<ExprId>),
     If(ExprId, Vec<Stmt>, Vec<Stmt>),
     While(ExprId, Vec<Stmt>, Vec<Stmt>),
     For(Range, Vec<Stmt>, Vec<Stmt>),
-    Raise(Error),
+    Try(Vec<Stmt>, Vec<Handler>, Vec<Stmt>),
+    Finally(Vec<Stmt>, Vec<Stmt>),
+    Raise(ExprId),
+    RaiseAgain(LocalId),
+    Delete(LocalId),
     Break,
     Continue,
 }
@@ -103,23 +126,38 @@ impl Index<ExprId> for Tree {
 pub struct Function {
     pub id: FuncId,
     pub locals: Vec<Local>,
-    pub params: usize,
+    pub params: Vec<Mode>,
     pub result: Type,
+    pub lends: bool,
     pub tree: Tree,
     pub body: Vec<Stmt>,
 }
 
 pub struct Value {
     pub name: Name,
-    pub start: Literal,
+    pub start: Option<Literal>,
     pub kind: Type,
     pub changes: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Fails {
+    pub too_big: FuncId,
+    pub int_by_zero: FuncId,
+    pub modulo_by_zero: FuncId,
+    pub float_by_zero: FuncId,
+    pub too_deep: FuncId,
 }
 
 pub struct Program {
     pub signatures: Vec<Signature>,
     pub functions: Vec<Function>,
+    pub classes: Classes,
     pub values: Vec<Value>,
     pub entry: Option<FuncId>,
+    pub starts: Option<FuncId>,
+    pub fails: Fails,
+    pub error: Type,
     pub own: usize,
 }

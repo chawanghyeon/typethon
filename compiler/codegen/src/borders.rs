@@ -5,34 +5,62 @@ use mir::types::syntax::{Literal, Passing};
 use mir::types::{FuncId, ParamType, Type};
 
 use crate::emit::Out;
-use crate::kinds::{answer, held};
+use crate::glue::Glue;
+
+fn started(out: &Out) -> String {
+    out.unit.program.starts.map_or(String::new(), |starts| {
+        format!(
+            "  %failed = call i1 {}()\n  br i1 %failed, label %ends, label %runs\nruns:\n",
+            out.symbol(starts)
+        )
+    })
+}
+
+fn ended(out: &mut Out) -> String {
+    let mut code = String::new();
+    for (at, value) in out.unit.program.values.iter().enumerate().rev() {
+        if (out.unit.program.starts.is_some() || value.start.is_some())
+            && (value.changes || value.start.is_none())
+            && out.kinds.classes.needs_drop(&value.kind)
+        {
+            let glue = out.glue(Glue::Drop, &value.kind);
+            let ends = format!("  call void {glue}(ptr @value{at})\n");
+            if value.start.is_some() {
+                code.push_str(&ends);
+                continue;
+            }
+            let _ = write!(
+                code,
+                "  %is{at} = load i1, ptr @made{at}\n  br i1 %is{at}, label %ends{at}, label %kept{at}\nends{at}:\n{ends}  br label %kept{at}\nkept{at}:\n"
+            );
+        }
+    }
+    code
+}
 
 pub(crate) fn main(out: &mut Out, name: &str) -> String {
     out.declare("tt_start", "void @tt_start(ptr)");
     out.declare("tt_finish", "i32 @tt_finish(ptr, i1 zeroext)");
-    let mut code =
-        format!("define i32 @{name}(i32 %n, ptr %args) {{\n  call void @tt_start(ptr @tt_state)\n");
-    let raised = match out.unit.program.entry {
-        Some(entry) => {
-            let _ = writeln!(code, "  %raised = call i1 @f{}()", entry.0);
-            "%raised"
-        }
-        None => "false",
-    };
-    let _ = writeln!(
-        code,
-        "  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext {raised})\n  ret i32 %code\n}}"
-    );
-    code
+    let starts = started(out);
+    let entry = out.unit.program.entry.map(|entry| format!("  %ran = call i1 {}()\n", out.symbol(entry)));
+    let (entry, ran) = entry.map_or((String::new(), "false"), |entry| (entry, "%ran"));
+    let ends = ended(out);
+    let (from, first) = if starts.is_empty() { ("%0", "") } else { ("%runs", "[ true, %0 ], ") };
+    let from = if starts.is_empty() { from.replace("%0", "%first") } else { from.to_owned() };
+    let first = first.replace("%0", "%first");
+    format!(
+        "define i32 @{name}(i32 %n, ptr %args) {{\nfirst:\n  call void @tt_start(ptr @tt_state)\n{starts}{entry}  br label %ends\nends:\n  %raised = phi i1 {first}[ {ran}, {from} ]\n{ends}  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %raised)\n  ret i32 %code\n}}\n"
+    )
 }
 
-fn number(of: &Type) -> u8 {
+fn number(of: &Type) -> Option<u8> {
     match of {
-        Type::None | Type::Unknown => 0,
-        Type::Int => 1,
-        Type::Float => 2,
-        Type::Bool => 3,
-        Type::Str => 4,
+        Type::None => Some(0),
+        Type::Int => Some(1),
+        Type::Float => Some(2),
+        Type::Bool => Some(3),
+        Type::Str => Some(4),
+        _ => None,
     }
 }
 
@@ -42,11 +70,11 @@ const VALUE: &str = "{ ptr, i64, i64, { ptr, i64 } }";
 
 fn slot(out: &mut Out, value: &Literal) -> String {
     match value {
-        Literal::Str(text) => format!("{{ ptr {}, i64 {} }}", out.texts.name(text), text.len()),
+        Literal::Str(text) => format!("{{ ptr {}, i64 {} }}", out.texts.block(text), text.len()),
         Literal::Int(n) => format!("{{ ptr null, i64 {n} }}"),
         Literal::Bool(b) => format!("{{ ptr null, i64 {} }}", u8::from(*b)),
         Literal::Float(x) => format!("{{ ptr null, i64 {} }}", x.to_bits()),
-        Literal::None | Literal::HugeInt => "{ ptr null, i64 0 }".to_owned(),
+        Literal::None | Literal::HugeInt | Literal::Bytes(_) => "{ ptr null, i64 0 }".to_owned(),
     }
 }
 
@@ -54,14 +82,14 @@ fn param(out: &mut Out, param: &ParamType) -> String {
     let passing = match param.passing {
         Passing::Position => 0,
         Passing::Either => 1,
-        Passing::Keyword => 2,
+        _ => 2,
     };
     let start = param.default.as_ref().map_or("{ ptr null, i64 0 }".to_owned(), |value| slot(out, value));
     format!(
         "{PARAM} {{ ptr {}, i64 {}, i64 {}, i64 {passing}, i64 {}, {{ ptr, i64 }} {start} }}",
         out.texts.name(&param.name),
         param.name.len(),
-        number(&param.kind),
+        number(&param.kind).unwrap_or(0),
         u8::from(param.default.is_some())
     )
 }
@@ -76,16 +104,16 @@ fn shim(out: &Out, id: FuncId) -> String {
         if matches!(param.kind, Type::Bool | Type::None) {
             let _ = writeln!(code, "  %w{at} = load i64, ptr %a{at}\n  %v{at} = trunc i64 %w{at} to i1");
         } else {
-            let _ = writeln!(code, "  %v{at} = load {}, ptr %a{at}", held(&param.kind));
+            let _ = writeln!(code, "  %v{at} = load {}, ptr %a{at}", out.kinds.held(&param.kind));
         }
-        given.push(format!("{} %v{at}", held(&param.kind)));
+        given.push(format!("{} %v{at}", out.kinds.held(&param.kind)));
     }
-    let whole = answer(&signature.result);
-    let _ = writeln!(code, "  %r = call {whole} @f{}({})", id.0, given.join(", "));
+    let whole = out.kinds.answer(&signature.result, false);
+    let _ = writeln!(code, "  %r = call {whole} {}({})", out.symbol(id), given.join(", "));
     let into = "  %to = getelementptr i64, ptr %into, i64 1\n";
     let taken = format!("  %raised = extractvalue {whole} %r, 0\n  %value = extractvalue {whole} %r, 1\n");
     match signature.result {
-        Type::None | Type::Unknown => code.push_str("  ret i1 %r\n}\n"),
+        Type::None => code.push_str("  ret i1 %r\n}\n"),
         Type::Str => {
             let _ = writeln!(code, "{taken}  store {{ ptr, i64 }} %value, ptr %into\n  ret i1 %raised\n}}");
         }
@@ -93,8 +121,8 @@ fn shim(out: &Out, id: FuncId) -> String {
             let wide = "  %wide = zext i1 %value to i64\n  store i64 %wide, ptr %to\n";
             let _ = writeln!(code, "{taken}{into}{wide}  ret i1 %raised\n}}");
         }
-        Type::Int | Type::Float => {
-            let of = held(&signature.result);
+        _ => {
+            let of = out.kinds.held(&signature.result);
             let _ = writeln!(code, "{taken}{into}  store {of} %value, ptr %to\n  ret i1 %raised\n}}");
         }
     }
@@ -103,7 +131,16 @@ fn shim(out: &Out, id: FuncId) -> String {
 
 fn exported(out: &Out) -> Vec<FuncId> {
     let ids = (0..out.unit.program.own).map(|at| FuncId(small(at)));
-    ids.filter(|id| !out.signature(*id).name.starts_with('_')).collect()
+    let is_seen = |id: &FuncId| {
+        let signature = out.signature(*id);
+        let mut kinds = signature.params.iter().map(|param| &param.kind).chain([&signature.result]);
+        let is_plain = |param: &ParamType| !matches!(param.passing, Passing::Rest | Passing::Named);
+        !signature.name.starts_with('_')
+            && signature.params.iter().all(is_plain)
+            && out.has_body(*id)
+            && kinds.all(|kind| number(kind).is_some())
+    };
+    ids.filter(is_seen).collect()
 }
 
 fn table(out: &mut Out, name: &str, of: &str, rows: &[String]) {
@@ -126,23 +163,27 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
             id.0,
             id.0,
             rows.len(),
-            number(&signature.result)
+            number(&signature.result).unwrap_or(0)
         ));
     }
     table(out, "functions", FUNCTION, &functions);
     let mut values = Vec::new();
     let program = out.unit.program;
     for value in program.values.iter().filter(|v| !v.changes && !v.name.starts_with('_')) {
-        let start = slot(out, &value.start);
+        let (Some(start), Some(of)) = (&value.start, number(&value.kind)) else {
+            continue;
+        };
+        let start = slot(out, start);
         let text = out.texts.name(&value.name);
-        let (long, of) = (value.name.len(), number(&value.kind));
+        let long = value.name.len();
         values.push(format!("{VALUE} {{ ptr {text}, i64 {long}, i64 {of}, {{ ptr, i64 }} {start} }}"));
     }
     table(out, "values", VALUE, &values);
     let text = out.texts.name(name);
+    let starts = program.starts.map_or("null".to_owned(), |starts| out.symbol(starts));
     let _ = writeln!(
         out.constants,
-        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64 }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {} }}",
+        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64, ptr }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {}, ptr {starts} }}",
         name.len(),
         functions.len(),
         values.len()

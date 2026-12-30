@@ -1,0 +1,14 @@
+before [4]
+caught 0 x
+caught 1 x
+[4, 4]
+skip even
+skip even
+skip even
+[0, 1, 1, 2, 3, 3, 4]
+before [6]
+return 6
+[6, 6, 6]
+before [7]
+raise inner
+[8]

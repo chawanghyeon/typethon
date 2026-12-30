@@ -1,0 +1,4 @@
+Point(1, 2) named a named a <a> Point(1, 2) named a
+[Point(1, 2), Point(3, 4)] {'k': <b>} (Point(5, 6), <c>)
+Point(7, 8) Box(point=Point(9, 9), label='q') LOUD [LOUD]
+Point(1, 2) Point(1, 2)

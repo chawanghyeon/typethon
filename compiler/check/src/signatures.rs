@@ -1,11 +1,11 @@
 use resolve::{Folded, fold};
-use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
 use types::syntax::{self as ast, ExprKind, Literal, Name};
-use types::{ParamType, Type};
+use types::{FuncId, Mode, ParamType, Type};
 
-use crate::evidence;
+use crate::funcs::Scope;
 use crate::world::World;
-use crate::{Checked, Failed};
+use crate::{Checked, Failed, evidence, kinds};
 
 const DEFAULT: &str =
     "a default value is built from literals, operators, tuples and earlier module constants";
@@ -17,6 +17,7 @@ pub(crate) fn literal_type(value: &Literal) -> Type {
         Literal::Int(_) | Literal::HugeInt => Type::Int,
         Literal::Float(_) => Type::Float,
         Literal::Str(_) => Type::Str,
+        Literal::Bytes(_) => Type::Unknown,
     }
 }
 
@@ -38,93 +39,122 @@ fn mismatch(world: &mut World, unit: usize, id: ast::ExprId, what: (&Name, &Type
     world.errors.push(found);
 }
 
-pub(crate) fn constants(world: &mut World) {
-    for unit in 0..world.units.len() {
-        let mut written = Vec::new();
-        for constant in &world.units[unit].found.constants {
-            if let Some(annotation) = constant.annotation {
-                written.push((
-                    constant.name.clone(),
-                    annotation,
-                    constant.written,
-                    literal_type(&constant.value),
-                ));
-            }
+pub(crate) fn values(world: &mut World) {
+    for at in 0..world.values.len() {
+        let value = &world.values[at];
+        let unit = value.unit;
+        let written = &world.units[unit].found.values[value.at];
+        let (name, annotation, start) = (written.name.clone(), written.annotation, written.start.clone());
+        let given = written.written;
+        let got = start.as_ref().map(literal_type);
+        let Some(annotation) = annotation else {
+            world.values[at].kind = got;
+            continue;
+        };
+        let scope = Scope { unit, ..Scope::default() };
+        let wanted = kinds::annotated(world, &scope, annotation).unwrap_or(Type::Unknown);
+        if let Some(got) = got
+            && !wanted.is_unknown()
+            && !world.fits(&got, &wanted)
+        {
+            mismatch(world, unit, given, (&name, &wanted, &got));
         }
-        for (name, annotation, value, got) in written {
-            if let Ok(wanted) = annotated(world, unit, annotation)
-                && wanted != got
-            {
-                mismatch(world, unit, value, (&name, &wanted, &got));
-            }
-        }
+        world.values[at].kind = Some(wanted);
     }
 }
 
-pub(crate) fn annotated(world: &mut World, unit: usize, id: ast::ExprId) -> Checked<Type> {
-    let expr = &world.units[unit].module.exprs[id];
-    let span = expr.span;
-    match &expr.kind {
-        ExprKind::Literal(Literal::None) => Ok(Type::None),
-        ExprKind::Name(name) => Type::named(name).ok_or_else(|| {
-            world.error(Code::InvalidTypeForm, span, format!("unknown type `{name}`"));
-            Failed
-        }),
-        _ => {
-            let text = format!("typethon does not have the type `{}` yet", world.text(unit, id));
-            world.error(Code::InvalidTypeForm, span, text);
-            Err(Failed)
-        }
-    }
-}
-
-pub(crate) fn collect(world: &mut World, at: usize) {
-    let func = &world.funcs[at];
-    let unit = func.unit;
+pub(crate) fn collect(world: &mut World, id: FuncId) {
+    let func = world.func(id);
+    let scope = func.scope.clone();
     let Some(decl) = func.decl else {
         return;
     };
-    let result = decl.result.map(|id| annotated(world, unit, id));
+    let exprs = &world.units[scope.unit].module.exprs;
+    let is_method = func.home.is_some() && !func.has(exprs, "staticmethod");
+    let makes = func.makes();
+    let own = scope.own.clone().filter(|_| is_method);
+    let is_class = func.has(exprs, "classmethod");
+    let result = decl.result.map(|id| kinds::result(world, &scope, id));
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
+        if let (0, Some(own)) = (index, &own) {
+            if !makes && !is_class {
+                params.push(receiver(world, &scope, param, own));
+            }
+            continue;
+        }
         let twice = decl.params[..index].iter().any(|p| p.name == param.name);
         if twice {
             let text = format!("duplicate argument '{}' in function definition", param.name);
             world.error(Code::InvalidSyntax, param.span, text);
         }
-        params.push(if twice { Err(Failed) } else { parameter(world, (at, index), param) });
+        params.push(if twice { Err(Failed) } else { parameter(world, &scope, (id, index), param) });
     }
-    let func = &mut world.funcs[at];
+    let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
-    func.result = result.map(|r| r.unwrap_or(Type::Unknown));
+    func.lends = matches!(result, Some(Ok((true, _))));
+    func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
+    if makes {
+        func.result = own;
+    }
 }
 
-fn parameter(world: &mut World, at: (usize, usize), param: &ast::Param) -> Checked<ParamType> {
-    let unit = world.funcs[at.0].unit;
-    let kind = param.annotation.map(|id| annotated(world, unit, id));
-    let default = param.default.map(|id| default_of(world, unit, id));
+fn receiver(world: &mut World, scope: &Scope, param: &ast::Param, own: &Type) -> Checked<ParamType> {
+    let mode = param.annotation.map(|id| kinds::contract(world, scope, id)).transpose()?;
+    let mode = mode.map_or(Mode::Read, |(mode, _)| mode);
+    Ok(ParamType { name: param.name.clone(), kind: own.clone(), mode, passing: param.passing, default: None })
+}
+
+fn parameter(
+    world: &mut World,
+    scope: &Scope,
+    at: (FuncId, usize),
+    param: &ast::Param,
+) -> Checked<ParamType> {
+    let kind = param.annotation.map(|id| kinds::contract(world, scope, id));
+    let home = world.func(at.0).home;
+    let default = param.default.map(|id| default_of(world, (scope.unit, home), id));
     let default = default.transpose()?;
     if let (None, Some(value)) = (&kind, &default) {
-        world.funcs[at.0].passed[at.1].push(literal_type(value));
+        world.passed(at.0, at.1, literal_type(value));
     }
-    let kind = kind.unwrap_or(Err(Failed))?;
+    let (mode, kind) = kind.unwrap_or(Err(Failed))?;
     if let (Some(id), Some(value)) = (param.default, &default)
-        && literal_type(value) != kind
+        && !world.fits(&literal_type(value), &kind)
     {
-        mismatch(world, unit, id, (&param.name, &kind, &literal_type(value)));
+        mismatch(world, scope.unit, id, (&param.name, &kind, &literal_type(value)));
     }
-    Ok(ParamType { name: param.name.clone(), kind, passing: param.passing, default })
+    Ok(ParamType { name: param.name.clone(), kind, mode, passing: param.passing, default })
 }
 
-fn default_of(world: &mut World, unit: usize, id: ast::ExprId) -> Checked<Literal> {
+fn in_class(exprs: &ast::Exprs, body: &[ast::Stmt], (name, before): (&str, u32)) -> Option<Literal> {
+    let given = body.iter().take_while(|stmt| stmt.span.start < before).filter_map(|stmt| {
+        let (target, value) = match &stmt.kind {
+            ast::StmtKind::Assign(targets, value) => (*targets.first()?, *value),
+            ast::StmtKind::Annotated { target, value, .. } => (*target, (*value)?),
+            _ => return None,
+        };
+        let is_it = matches!(&exprs[target].kind, ExprKind::Name(known) if **known == *name);
+        is_it.then_some(value)
+    });
+    match &exprs[given.last()?].kind {
+        ExprKind::Literal(value) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::ExprId) -> Checked<Literal> {
     let of = &world.units[unit];
     let exprs = &of.module.exprs;
     let before = exprs[id].span.start;
+    let body = home.map_or(&[][..], |home| &world.class_decls[home].decl.body);
     let earlier = |name: &str| {
-        let at = of.found.constant(name)?;
-        let constant = &of.found.constants[at];
-        let stands_before = exprs[constant.written].span.start < before;
-        (stands_before && !constant.changes).then(|| constant.value.clone())
+        if let Some(value) = in_class(exprs, body, (name, before)) {
+            return Some(value);
+        }
+        let value = &of.found.values[of.found.value(name)?];
+        let stands_before = exprs[value.written].span.start < before;
+        value.start.clone().filter(|_| stands_before && !value.changes)
     };
     fold(&Folded { exprs, names: &earlier, allowed: DEFAULT }, id).map_err(|error| {
         world.errors.push(error);
@@ -132,22 +162,25 @@ fn default_of(world: &mut World, unit: usize, id: ast::ExprId) -> Checked<Litera
     })
 }
 
-pub(crate) fn missing(world: &mut World, own: usize) {
-    for at in 0..own {
-        let Some(decl) = world.funcs[at].decl else {
+pub(crate) fn missing(world: &mut World) {
+    for at in 0..world.funcs.len() {
+        let id = FuncId(small(at));
+        let func = world.func(id);
+        let Some(decl) = func.decl.filter(|_| func.scope.unit == 0) else {
             continue;
         };
-        let open = decl.params.iter().any(|p| p.annotation.is_none());
-        for (index, param) in decl.params.iter().enumerate() {
+        let (makes, skipped) = (func.makes(), usize::from(func.home.is_some()));
+        let open = decl.params.iter().skip(skipped).any(|p| p.annotation.is_none());
+        for (index, param) in decl.params.iter().enumerate().skip(skipped) {
             if param.annotation.is_none() {
                 let fix = evidence::for_param(world, at, index);
                 let text = format!("parameter `{}` needs a type annotation", param.name);
                 world.error_with(Code::MissingAnnotation, param.span, text, fix);
             }
         }
-        let shown = if open { evidence::shown_result(world, at) } else { asked_result(world, at) };
-        if let (None, Some(result)) = (decl.result, shown) {
-            let span = world.funcs[at].span;
+        let shown = if open { world.shown_result(id) } else { asked_result(world, at) };
+        if let (None, Some(result), false) = (decl.result, shown, makes) {
+            let span = world.func(id).span;
             let text = format!("function `{}` needs a return annotation", decl.name);
             world.error_with(Code::MissingAnnotation, span, text, result_fix(decl.signature_end, &result));
         }

@@ -1,0 +1,142 @@
+use std::collections::{HashMap, HashSet};
+
+use mir::types::{ClassId, FuncId, Program, Type};
+use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
+
+type Globals = HashSet<usize>;
+
+#[derive(Default)]
+struct Summary {
+    changes: Globals,
+    lends: Globals,
+    calls: HashSet<FuncId>,
+}
+
+pub(crate) struct Summaries<'a> {
+    program: &'a Program,
+    known: HashMap<FuncId, Summary>,
+}
+
+fn is_changed(operand: &Operand) -> Option<&Place> {
+    match operand {
+        Operand::Refer(place, mir::types::Mode::Change) => Some(place),
+        _ => None,
+    }
+}
+
+impl<'a> Summaries<'a> {
+    pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
+        let mut made = Self { program, known: HashMap::new() };
+        for body in bodies {
+            let summary = made.of_body(body);
+            made.known.insert(body.id, summary);
+        }
+        made.close();
+        made
+    }
+
+    fn close(&mut self) {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            let ids: Vec<FuncId> = self.known.keys().copied().collect();
+            for id in ids {
+                let Some(mut own) = self.known.remove(&id) else { continue };
+                let before = own.changes.len() + own.lends.len();
+                for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
+                    own.changes.extend(&called.changes);
+                    own.lends.extend(&called.lends);
+                }
+                changed |= own.changes.len() + own.lends.len() > before;
+                self.known.insert(id, own);
+            }
+        }
+    }
+
+    fn of_body(&self, body: &Body) -> Summary {
+        let mut found = Summary::default();
+        for block in &body.blocks {
+            let mut see = |effect: Effect| match effect {
+                Effect::Fill(Place { root: Root::Global(at), .. }) => {
+                    found.changes.insert(*at);
+                }
+                Effect::End(place) => {
+                    let of = body.kind(place, &self.program.classes, &self.program.values);
+                    found.calls.extend(self.enders(&of));
+                }
+                _ => {}
+            };
+            block.steps.iter().for_each(|step| of_step(&step.kind, &mut see));
+            of_end(&block.end, &mut see);
+            for step in &block.steps {
+                if let mir::StepKind::Set(_, value @ Value::Use(_)) = &step.kind {
+                    found.lends.extend(operands(value).into_iter().filter_map(global));
+                }
+            }
+            if let End::Call { callee, args, .. } = &block.end {
+                found.calls.extend(self.called(*callee));
+                found.changes.extend(args.iter().filter(|arg| is_changed(arg).is_some()).filter_map(global));
+                found.lends.extend(args.iter().filter_map(global));
+            }
+        }
+        found
+    }
+
+    pub(crate) fn called(&self, callee: Callee) -> Vec<FuncId> {
+        match callee {
+            Callee::Direct(func) => vec![func],
+            Callee::Virtual(func) => {
+                let classes = &self.program.classes.0;
+                let mut slots =
+                    classes.iter().map(|class| class.slots.iter().position(|one| *one == Some(func)));
+                let slot = slots.find_map(|slot| slot);
+                let all = classes.iter().filter_map(|class| *class.slots.get(slot?)?);
+                all.chain([func]).collect()
+            }
+        }
+    }
+
+    pub(crate) fn enders(&self, of: &Type) -> Vec<FuncId> {
+        let mut found = Vec::new();
+        let mut seen: HashSet<ClassId> = HashSet::new();
+        let mut waiting = vec![of.clone()];
+        while let Some(of) = waiting.pop() {
+            match &of {
+                Type::Tuple(all) | Type::Union(all) => waiting.extend(all.iter().cloned()),
+                Type::Raw(inner) => waiting.push((**inner).clone()),
+                _ => {
+                    let classes = &self.program.classes;
+                    let Some(id) = of.class() else { continue };
+                    let below =
+                        (0..classes.0.len()).map(|at| ClassId(mir::types::syntax::diagnostics::small(at)));
+                    for one in below.filter(|one| classes.is_below(*one, id)) {
+                        if seen.insert(one) {
+                            found.extend(classes[one].ends);
+                            waiting.extend(classes[one].fields.iter().map(|field| field.kind.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    pub(crate) fn changes(&self, called: &[FuncId]) -> Globals {
+        called
+            .iter()
+            .filter_map(|id| self.known.get(id))
+            .flat_map(|one| one.changes.iter().copied())
+            .collect()
+    }
+
+    pub(crate) fn lends(&self, called: &[FuncId]) -> Globals {
+        called.iter().filter_map(|id| self.known.get(id)).flat_map(|one| one.lends.iter().copied()).collect()
+    }
+}
+
+fn global(operand: &Operand) -> Option<usize> {
+    match operand {
+        Operand::Refer(Place { root: Root::Global(at), .. }, _) => Some(*at),
+        _ => None,
+    }
+}

@@ -1,0 +1,24 @@
+given 1
+made first
+made flag
+made last
+post 1
+Row(first=['first'], flag=['flag'], n=1, last=['last'])
+made given last
+given 2
+made first
+made flag
+post 2
+Row(first=['first'], flag=['flag'], n=2, last=['given last'])
+made given flag
+made first
+made last
+post 0
+Row(first=['first'], flag=['given flag'], n=0, last=['last'])
+given 3
+made own first
+made flag
+made last
+made extra
+post 3
+Longer(first=['own first'], flag=['flag'], n=3, last=['last'], extra=['extra'])

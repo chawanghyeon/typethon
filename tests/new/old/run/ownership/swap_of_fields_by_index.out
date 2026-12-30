@@ -1,0 +1,6 @@
+[Seat(row=2, fare=0.5, name='b'), Seat(row=1, fare=0.25, name='a')]
+[Seat(row=2, fare=0.5, name='b'), Seat(row=1, fare=0.25, name='a')]
+{'a': Seat(row=1, fare=2.0, name='y'), 'b': Seat(row=3, fare=4.0, name='x')}
+[[4, 2], [3, 1]]
+[[2, 4], [3, 1]]
+[[2, 4], [1, 3]]

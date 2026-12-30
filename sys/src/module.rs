@@ -3,16 +3,16 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use crate::python as py;
 use crate::python::{Object, Owned};
 use crate::start::measure;
-use crate::state::{State, Text};
+use crate::state::{Boxed, State, Str, Text};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Slot {
-    start: *const u8,
+    start: *mut i64,
     bits: u64,
 }
 
-const EMPTY: Slot = Slot { start: std::ptr::null(), bits: 0 };
+const EMPTY: Slot = Slot { start: std::ptr::null_mut(), bits: 0 };
 
 #[repr(C)]
 struct Param {
@@ -46,6 +46,7 @@ struct Module {
     count: usize,
     values: *const Value,
     kept: usize,
+    starts: Option<unsafe extern "C" fn() -> bool>,
 }
 
 struct Export {
@@ -53,6 +54,7 @@ struct Export {
     function: &'static Function,
 }
 
+const TEXT: u64 = 4;
 const BY_KEYWORD: u64 = 2;
 const BY_POSITION: u64 = 0;
 const CAPSULE: &CStr = c"typethon.function";
@@ -62,7 +64,7 @@ type Read<T> = Result<T, ()>;
 fn raise<T>(kind: &CStr, text: &str) -> Read<T> {
     unsafe {
         let class = class_named(kind);
-        let shown = Owned(made(4, Slot { start: text.as_ptr(), bits: text.len() as u64 }));
+        let shown = text_object(Text { start: text.as_ptr(), long: text.len() });
         py::PyErr_SetObject(class.0, shown.0);
     }
     Err(())
@@ -102,7 +104,7 @@ fn class_for(kind: u64) -> (Object, &'static str) {
     }
 }
 
-fn read(function: &Function, param: &Param, of: Object) -> Read<Slot> {
+fn read(state: *mut State, function: &Function, param: &Param, of: Object) -> Read<Slot> {
     let (class, name) = class_for(param.kind);
     let whole = &raw mut py::PyLong_Type;
     let widens = param.kind == 2 && py::is_a(of, whole);
@@ -113,7 +115,7 @@ fn read(function: &Function, param: &Param, of: Object) -> Read<Slot> {
             &format!("{func}() argument '{own}' must be {name}, not {}", type_name(of)),
         );
     }
-    let bits = |bits| Slot { start: std::ptr::null(), bits };
+    let bits = |bits| Slot { start: std::ptr::null_mut(), bits };
     unsafe {
         match param.kind {
             0 => Ok(bits(0)),
@@ -123,7 +125,10 @@ fn read(function: &Function, param: &Param, of: Object) -> Read<Slot> {
                 let failed = value.to_bits() == (-1.0_f64).to_bits() && !py::PyErr_Occurred().is_null();
                 if failed { Err(()) } else { Ok(bits(value.to_bits())) }
             }
-            _ => text_of(of).map(|text| Slot { start: text.start, bits: text.long as u64 }),
+            _ => text_of(of).map(|text| {
+                let made = Str::new(&mut *state, text.read());
+                Slot { start: made.block, bits: made.long as u64 }
+            }),
         }
     }
 }
@@ -137,6 +142,15 @@ unsafe fn whole_number(of: Object) -> Read<u64> {
     Ok(value.cast_unsigned())
 }
 
+fn text_made(text: Text) -> Object {
+    let text = text.read();
+    unsafe { py::PyUnicode_FromStringAndSize(text.as_ptr().cast(), isize::try_from(text.len()).unwrap_or(0)) }
+}
+
+fn text_object(text: Text) -> Owned {
+    Owned(text_made(text))
+}
+
 fn made(kind: u64, slot: Slot) -> Object {
     unsafe {
         match kind {
@@ -144,9 +158,8 @@ fn made(kind: u64, slot: Slot) -> Object {
             2 => py::PyFloat_FromDouble(f64::from_bits(slot.bits)),
             3 => py::PyBool_FromLong(i64::from(slot.bits != 0)),
             4 => {
-                let empty: *const u8 = c"".as_ptr().cast();
-                let start = if slot.start.is_null() { empty } else { slot.start };
-                py::PyUnicode_FromStringAndSize(start.cast(), isize::try_from(slot.bits).unwrap_or(0))
+                let text = Str { block: slot.start, long: slot.bits.try_into().unwrap_or(0) };
+                text_made(text.text())
             }
             _ => py::Py_BuildValue(c"".as_ptr()),
         }
@@ -205,9 +218,9 @@ fn placed(function: &Function, params: &[Param], given: &Given) -> Read<Vec<Opti
     Ok(objects)
 }
 
-fn slot(function: &Function, param: &Param, object: Option<Object>) -> Read<Slot> {
+fn slot(state: *mut State, function: &Function, param: &Param, object: Option<Object>) -> Read<Slot> {
     if let Some(object) = object {
-        return read(function, param, object);
+        return read(state, function, param, object);
     }
     if param.has_default != 0 {
         return Ok(param.default);
@@ -217,9 +230,32 @@ fn slot(function: &Function, param: &Param, object: Option<Object>) -> Read<Slot
     raise(c"TypeError", &format!("{name}() missing 1 required {how} argument: '{own}'"))
 }
 
-fn bound(function: &Function, params: &[Param], given: &Given) -> Read<Vec<Slot>> {
+fn bound(state: *mut State, function: &Function, params: &[Param], given: &Given) -> Read<Vec<Slot>> {
     let objects = placed(function, params, given)?;
-    params.iter().zip(objects).map(|(param, object)| slot(function, param, object)).collect()
+    let mut slots = Vec::new();
+    for (param, object) in params.iter().zip(objects) {
+        match slot(state, function, param, object) {
+            Ok(slot) => slots.push(slot),
+            Err(()) => {
+                ended(state, params, &slots);
+                return Err(());
+            }
+        }
+    }
+    Ok(slots)
+}
+
+fn ended(state: *mut State, params: &[Param], slots: &[Slot]) {
+    for (param, slot) in params.iter().zip(slots) {
+        dropped(state, param.kind, *slot);
+    }
+}
+
+fn dropped(state: *mut State, kind: u64, slot: Slot) {
+    if kind == TEXT {
+        let text = Str { block: slot.start, long: 0 };
+        text.drop(unsafe { &mut *state });
+    }
 }
 
 unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, names: Object) -> Object {
@@ -231,32 +267,51 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
         } else {
             std::slice::from_raw_parts(function.params, function.count)
         };
-        let Ok(slots) = given(args, count, names).and_then(|given| bound(function, params, &given)) else {
+        let Ok(slots) =
+            given(args, count, names).and_then(|given| bound(export.state, function, params, &given))
+        else {
             return std::ptr::null_mut();
         };
         measure(&mut *export.state);
         let mut into = EMPTY;
-        if (function.call)(slots.as_ptr(), &raw mut into) {
-            left(&*export.state);
+        let raised = (function.call)(slots.as_ptr(), &raw mut into);
+        ended(export.state, params, &slots);
+        if raised {
+            left(export.state);
             return std::ptr::null_mut();
         }
-        made(function.result, into)
+        let object = made(function.result, into);
+        dropped(export.state, function.result, into);
+        object
     }
 }
 
-unsafe fn left(state: &State) {
+unsafe fn left(state: *mut State) {
     unsafe {
-        if !py::PyErr_Occurred().is_null() {
-            return;
+        let mut error: Boxed = (*state).error;
+        if py::PyErr_Occurred().is_null() {
+            let builtins = Owned(py::PyImport_ImportModule(c"builtins".as_ptr()));
+            while !error.is_none() && !known(builtins.0, &error) {
+                error = error.base();
+            }
+            let kind = CString::new(error.name()).unwrap_or_default();
+            if error.message().is_empty() {
+                py::PyErr_SetNone(class_named(&kind).0);
+            } else {
+                let _ = raise::<()>(&kind, error.message());
+            }
         }
-        let kind = CString::new(state.kind.read()).unwrap_or_default();
-        let message = state.message.read();
-        if message.is_empty() {
-            py::PyErr_SetNone(class_named(&kind).0);
-        } else {
-            let _ = raise::<()>(&kind, message);
-        }
+        crate::state::forget(&mut *state);
     }
+}
+
+unsafe fn known(builtins: Object, error: &Boxed) -> bool {
+    let name = CString::new(error.name()).unwrap_or_default();
+    let found = unsafe { Owned(py::PyObject_GetAttrString(builtins, name.as_ptr())) };
+    if found.0.is_null() {
+        unsafe { py::PyErr_Clear() };
+    }
+    !found.0.is_null()
 }
 
 unsafe fn on_stdout(method: &CStr, given: Object) -> bool {
@@ -276,7 +331,7 @@ unsafe fn on_stdout(method: &CStr, given: Object) -> bool {
 
 unsafe extern "C" fn write(text: Text) -> bool {
     unsafe {
-        let shown = Owned(made(4, Slot { start: text.start, bits: text.long as u64 }));
+        let shown = text_object(text);
         on_stdout(c"write", shown.0)
     }
 }
@@ -311,6 +366,11 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
     unsafe {
         (*state).writer = Some(write);
         (*state).flusher = Some(flushed);
+        measure(&mut *state);
+        if module.starts.is_some_and(|starts| starts()) {
+            left(state);
+            return std::ptr::null_mut();
+        }
         let nothing = std::ptr::null_mut();
         let def = Box::into_raw(Box::new(py::ModuleDef {
             head: py::ObjectHead { counted: 1, kind: nothing },

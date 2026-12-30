@@ -1,0 +1,3 @@
+Shape(x=4, y=0, name='sq', tags=[])
+True False
+4 sq 0

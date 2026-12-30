@@ -1,0 +1,4 @@
+0 start [] Config(name='base', level=1) [0, 1, 4, 9]
+2 new! ['a', 'a'] Config(name='next', level=2) [100, 101, 104, 109]
+12 new!-r
+['b', 'b'] Config(name='last', level=3)

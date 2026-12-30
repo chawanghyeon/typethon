@@ -1,9 +1,13 @@
 use ruff_python_ast as py;
+use ruff_text_size::Ranged;
 
 use crate::Reader;
-use crate::tree::{Binary, Call, Compare, ExprId, ExprKind, Keyword, Literal, Name, Unary};
 
-impl Reader {
+use crate::tree::{
+    Binary, Call, Compare, ExprId, ExprKind, Keyword, Literal, Many, Name, Over, Piece, Shown, Unary,
+};
+
+impl Reader<'_> {
     pub(crate) fn expr(&mut self, expr: &py::Expr) -> ExprId {
         let kind = match expr {
             py::Expr::Name(e) => ExprKind::Name(Name::from(e.id.as_str())),
@@ -19,15 +23,144 @@ impl Reader {
             py::Expr::Call(e) => ExprKind::Call(self.call(e)),
             py::Expr::Attribute(e) => ExprKind::Attribute(self.expr(&e.value), Name::from(e.attr.as_str())),
             py::Expr::Subscript(e) => ExprKind::Subscript(self.expr(&e.value), self.expr(&e.slice)),
-            py::Expr::EllipsisLiteral(_) => ExprKind::Ellipsis,
-            other => literal(other).map_or(ExprKind::Other("this expression"), ExprKind::Literal),
+            py::Expr::StringLiteral(e) if self.is_half(e) => {
+                ExprKind::Other("half of a surrogate pair in a str")
+            }
+            other => literal(other).map_or_else(|| self.larger_expr(other), ExprKind::Literal),
         };
         let span = self.span(expr);
         self.exprs.add(kind, span)
     }
 
-    fn exprs(&mut self, exprs: &[py::Expr]) -> Vec<ExprId> {
+    pub(crate) fn exprs(&mut self, exprs: &[py::Expr]) -> Vec<ExprId> {
         exprs.iter().map(|e| self.expr(e)).collect()
+    }
+
+    fn larger_expr(&mut self, expr: &py::Expr) -> ExprKind {
+        match expr {
+            py::Expr::List(e) => ExprKind::List(self.exprs(&e.elts)),
+            py::Expr::Tuple(e) => ExprKind::Tuple(self.exprs(&e.elts)),
+            py::Expr::Set(e) => ExprKind::Set(self.exprs(&e.elts)),
+            py::Expr::Dict(e) => self.dict(e),
+            py::Expr::Starred(e) => ExprKind::Star(self.expr(&e.value)),
+            py::Expr::Slice(e) => {
+                ExprKind::Slice([&e.lower, &e.upper, &e.step].map(|p| p.as_ref().map(|p| self.expr(p))))
+            }
+            py::Expr::Lambda(e) => self.lambda(e),
+            py::Expr::EllipsisLiteral(_) => ExprKind::Ellipsis,
+            py::Expr::FString(e) => ExprKind::Text(self.pieces(&e.value)),
+            _ => self.suspended(expr),
+        }
+    }
+
+    fn dict(&mut self, e: &py::ExprDict) -> ExprKind {
+        let mut items = Vec::new();
+        for item in &e.items {
+            items.push((item.key.as_ref().map(|k| self.expr(k)), self.expr(&item.value)));
+        }
+        ExprKind::Dict(items)
+    }
+
+    fn lambda(&mut self, e: &py::ExprLambda) -> ExprKind {
+        let params = e.parameters.as_ref().map_or_else(Vec::new, |p| self.params(p));
+        ExprKind::Lambda(params, self.expr(&e.body))
+    }
+
+    fn suspended(&mut self, expr: &py::Expr) -> ExprKind {
+        match expr {
+            py::Expr::Named(e) => ExprKind::Named(self.expr(&e.target), self.expr(&e.value)),
+            py::Expr::Await(e) => ExprKind::Await(self.expr(&e.value)),
+            py::Expr::Yield(e) => ExprKind::Yield(e.value.as_ref().map(|v| self.expr(v))),
+            py::Expr::YieldFrom(e) => ExprKind::YieldFrom(self.expr(&e.value)),
+            py::Expr::ListComp(e) => self.many(Many::List, (&e.elt, None), &e.generators),
+            py::Expr::SetComp(e) => self.many(Many::Set, (&e.elt, None), &e.generators),
+            py::Expr::Generator(e) => self.many(Many::Each, (&e.elt, None), &e.generators),
+            py::Expr::DictComp(e) => match &e.key {
+                Some(key) => self.many(Many::Dict, (key, Some(&e.value)), &e.generators),
+                None => ExprKind::Other("`**` in a comprehension"),
+            },
+            _ => ExprKind::Other("this expression"),
+        }
+    }
+
+    fn many(
+        &mut self,
+        how: Many,
+        made: (&py::Expr, Option<&py::Expr>),
+        over: &[py::Comprehension],
+    ) -> ExprKind {
+        let over = over
+            .iter()
+            .map(|c| Over {
+                target: self.expr(&c.target),
+                items: self.expr(&c.iter),
+                tests: self.exprs(&c.ifs),
+                is_async: c.is_async,
+            })
+            .collect();
+        let value = made.1.map(|v| self.expr(v));
+        ExprKind::Many { how, made: self.expr(made.0), value, over }
+    }
+
+    fn pieces(&mut self, value: &py::FStringValue) -> Vec<Piece> {
+        let mut found = Vec::new();
+        for part in value {
+            match part {
+                py::FStringPartRef::Literal(text) => found.push(Piece::Text(Name::from(&*text.value))),
+                py::FStringPartRef::FString(text) => found.extend(self.elements(&text.elements)),
+            }
+        }
+        found
+    }
+
+    fn elements(&mut self, elements: &py::InterpolatedStringElements) -> Vec<Piece> {
+        let mut found = Vec::new();
+        for element in elements {
+            found.push(match element {
+                py::InterpolatedStringElement::Literal(text) => Piece::Text(Name::from(&*text.value)),
+                py::InterpolatedStringElement::Interpolation(e) => self.interpolated(e),
+            });
+        }
+        found
+    }
+
+    fn interpolated(&mut self, e: &py::InterpolatedElement) -> Piece {
+        let shown = match e.conversion {
+            py::ConversionFlag::None => Shown::Plain,
+            py::ConversionFlag::Str => Shown::Str,
+            py::ConversionFlag::Ascii => Shown::Ascii,
+            py::ConversionFlag::Repr => Shown::Repr,
+        };
+        let value = self.expr(&e.expression);
+        let before = e.debug_text.as_ref().map(|d| {
+            let written = self.text.get(e.expression.range().to_std_range()).unwrap_or("");
+            Name::from(format!("{}{written}{}", d.leading(), d.trailing()))
+        });
+        let shown = if before.is_some() && shown == Shown::Plain && e.format_spec.is_none() {
+            Shown::Repr
+        } else {
+            shown
+        };
+        let spec = e.format_spec.as_ref().map_or_else(Vec::new, |spec| self.elements(&spec.elements));
+        Piece::Value { value, shown, spec, before }
+    }
+
+    pub(crate) fn keywords(&mut self, keywords: &[py::Keyword]) -> Vec<Keyword> {
+        let mut found = Vec::new();
+        for k in keywords {
+            found.push(Keyword {
+                name: k.arg.as_ref().map(|name| Name::from(name.as_str())),
+                value: self.expr(&k.value),
+                span: self.span(k),
+            });
+        }
+        found
+    }
+
+    fn is_half(&self, e: &py::ExprStringLiteral) -> bool {
+        let written = self.text.get(e.range().to_std_range()).unwrap_or("").to_lowercase();
+        let named = ["\\ufffd", "\\u0000fffd", "\\n{replacement", "\u{fffd}"];
+        e.value.to_str().contains('\u{fffd}') && !named.iter().any(|name| written.contains(name))
     }
 
     fn unary(&mut self, e: &py::ExprUnaryOp) -> ExprKind {
@@ -66,12 +199,8 @@ impl Reader {
     fn call(&mut self, e: &py::ExprCall) -> Call {
         let callee = self.expr(&e.func);
         let args = self.exprs(&e.arguments.args);
-        let keywords = e.arguments.keywords.iter().map(|k| Keyword {
-            name: k.arg.as_ref().map(|name| Name::from(name.as_str())),
-            value: self.expr(&k.value),
-            span: self.span(k),
-        });
-        Call { callee, args, keywords: keywords.collect() }
+        let keywords = self.keywords(&e.arguments.keywords);
+        Call { callee, args, keywords }
     }
 }
 
@@ -80,6 +209,7 @@ fn literal(expr: &py::Expr) -> Option<Literal> {
         py::Expr::NoneLiteral(_) => Some(Literal::None),
         py::Expr::BooleanLiteral(e) => Some(Literal::Bool(e.value)),
         py::Expr::StringLiteral(e) => Some(Literal::Str(Name::from(e.value.to_str()))),
+        py::Expr::BytesLiteral(e) => Some(Literal::Bytes(e.value.bytes().collect::<Vec<u8>>().into())),
         py::Expr::NumberLiteral(e) => match &e.value {
             py::Number::Int(n) => Some(n.as_i64().map_or(Literal::HugeInt, Literal::Int)),
             py::Number::Float(x) => Some(Literal::Float(*x)),

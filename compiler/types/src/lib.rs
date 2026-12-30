@@ -1,9 +1,9 @@
 mod kind;
 mod typed;
 
-pub use kind::{FuncId, ParamType, Signature, Type};
+pub use kind::{Class, ClassId, Classes, Field, FuncId, FuncType, Mode, ParamType, Signature, Type};
 pub use syntax;
 pub use typed::{
-    Error, Expr, ExprId, ExprKind, Function, Limit, Local, LocalId, Program, Range, Stmt, StmtKind, Tree,
-    Value,
+    Expr, ExprId, ExprKind, Fails, Function, Handler, Hold, Limit, Local, LocalId, Program, Range, Stmt,
+    StmtKind, Tree, Value,
 };

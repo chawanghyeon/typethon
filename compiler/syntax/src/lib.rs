@@ -1,22 +1,25 @@
 mod exprs;
+mod patterns;
 mod stmts;
 mod tree;
 
 pub use diagnostics;
 pub use tree::{
-    Binary, Call, Compare, Expr, ExprId, ExprKind, Exprs, Function, Keyword, Literal, Loop, Module, Name,
-    Param, Passing, Stmt, StmtKind, Unary,
+    Binary, Call, Case, Class, Compare, Expr, ExprId, ExprKind, Exprs, Function, Handler, Import, ImportName,
+    Keyword, Literal, Loop, Many, Module, Name, Over, Param, Passing, Pattern, PatternKind, Piece, Shown,
+    Stmt, StmtKind, Try, TypeVar, Unary,
 };
 
 use diagnostics::{Code, Diagnostic, Span};
 use ruff_text_size::{Ranged, TextRange};
 
-pub(crate) struct Reader {
+pub(crate) struct Reader<'t> {
     file: u32,
+    text: &'t str,
     exprs: Exprs,
 }
 
-impl Reader {
+impl Reader<'_> {
     pub(crate) fn span(&self, of: &impl Ranged) -> Span {
         span(self.file, of.range())
     }
@@ -29,7 +32,7 @@ fn span(file: u32, range: TextRange) -> Span {
 pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text)
         .map_err(|e| Diagnostic::new(Code::InvalidSyntax, span(file, e.location), e.error.to_string()))?;
-    let mut reader = Reader { file, exprs: Exprs::default() };
+    let mut reader = Reader { file, text, exprs: Exprs::default() };
     let whole = parsed.syntax();
     let body = reader.block(&whole.body);
     let span = reader.span(whole);

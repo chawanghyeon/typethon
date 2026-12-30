@@ -3,7 +3,7 @@ mod entry;
 mod names;
 
 pub use constants::fold;
-pub use names::{Resolved, resolve};
+pub use names::{Bound, ModuleValue, Resolved, resolve};
 pub use types;
 
 use types::syntax::diagnostics::{Diagnostic, Sources};

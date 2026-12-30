@@ -1,145 +1,182 @@
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{Binary, Compare, Literal, Unary};
-use types::{ExprId, ExprKind, FuncId, LocalId, Type};
+use types::{ExprId, ExprKind, FuncId, LocalId, Mode, Type};
 
 use crate::build::Builder;
-use crate::{End, Operand, StepKind, Value};
+use crate::{Callee, End, Operand, Place, StepKind, Value};
 
-const TOO_BIG: &str = "integer result does not fit in 64 bits";
+type Sides = (Operand, Operand);
 
-impl Builder<'_> {
-    pub(crate) fn operand(&mut self, id: ExprId) -> Operand {
-        self.value(id).unwrap_or(Operand::Constant(Literal::None))
-    }
-
-    pub(crate) fn value(&mut self, id: ExprId) -> Option<Operand> {
+impl<'a> Builder<'a> {
+    pub(crate) fn done(&mut self, id: ExprId) {
         let expr = &self.tree[id];
         match &expr.kind {
-            ExprKind::Literal(value) => Some(Operand::Constant(value.clone())),
-            ExprKind::Local(local) => {
-                let is_named = !self.locals[large(local.0)].name.is_empty();
-                if is_named {
-                    self.step(StepKind::Read(*local), expr.span);
-                }
-                Some(Operand::Local(*local))
+            ExprKind::Call(..) | ExprKind::Virtual(..) if matches!(expr.of, Type::None | Type::Never) => {
+                self.call(id, None);
             }
+            ExprKind::Then(all) => all.iter().for_each(|one| self.done(*one)),
             ExprKind::Set(local, value, then) => {
-                self.value_into(*local, *value);
-                self.value(*then)
+                self.bind(*local, *value, expr.span);
+                self.done(*then);
             }
-            ExprKind::Then(all) => {
-                let mut last = None;
-                for one in all {
-                    last = self.value(*one);
-                }
-                last
+            ExprKind::Block(stmts, value) => {
+                self.stmts(stmts);
+                self.done(*value);
             }
-            ExprKind::Call(func, args) => self.call(*func, args, id),
+            ExprKind::Choice(test, then, other) => {
+                self.forked(*test, |builder, holds| builder.done(if holds { *then } else { *other }));
+            }
             _ => {
-                let into = self.hidden(expr.of.clone(), expr.span);
-                self.value_into(into, id);
-                Some(Operand::Local(into))
+                self.place_or_temp(id);
             }
         }
     }
 
-    fn call(&mut self, func: FuncId, args: &[ExprId], id: ExprId) -> Option<Operand> {
+    pub(crate) fn call(&mut self, id: ExprId, into: Option<Place>) {
         let expr = &self.tree[id];
-        let args = args.iter().map(|arg| self.operand(*arg)).collect();
-        let into = (expr.of != Type::None).then(|| self.hidden(expr.of.clone(), expr.span));
+        let (callee, func, args) = match &expr.kind {
+            ExprKind::Call(func, args) => (Callee::Direct(*func), *func, args),
+            ExprKind::Virtual(func, args) => (Callee::Virtual(*func), *func, args),
+            _ => return,
+        };
+        let kept = self.temps.len();
+        let args = self.arguments(func, args);
         let next = self.block();
-        self.end_into(End::Call { func, args, into, next }, expr.span, next);
-        into.map(Operand::Local)
+        let never = expr.of == Type::Never;
+        self.end_into(End::Call { callee, args, into, next, unwind: self.unwind }, expr.span, next);
+        if never {
+            self.leave(End::Never, expr.span);
+        } else if !self.lending(func) {
+            let used = self.temps.split_off(kept);
+            used.into_iter().rev().for_each(|local| self.drop_local(local, expr.span));
+        }
     }
 
-    pub(crate) fn value_into(&mut self, into: LocalId, id: ExprId) {
+    fn arguments(&mut self, func: FuncId, args: &[ExprId]) -> Vec<Operand> {
+        let params = &self.program.signatures[large(func.0)].params;
+        let modes: Vec<Mode> = params.iter().map(|param| param.mode).collect();
+        args.iter().zip(modes).map(|(arg, mode)| self.given(*arg, mode)).collect()
+    }
+
+    pub(crate) fn value_into(&mut self, into: &Place, id: ExprId) {
         let expr = &self.tree[id];
         let span = expr.span;
         match &expr.kind {
             ExprKind::And(..) | ExprKind::Or(..) => self.decided(id, into),
             ExprKind::Choice(test, then, other) => {
                 self.forked(*test, |builder, holds| {
-                    builder.value_into(into, if holds { *then } else { *other });
+                    let side = if holds { *then } else { *other };
+                    builder.within(span, |builder| builder.value_into(into, side));
                 });
             }
+            ExprKind::Set(local, value, then) => {
+                self.bind(*local, *value, span);
+                self.value_into(into, *then);
+            }
+            ExprKind::Block(stmts, value) => {
+                self.stmts(stmts);
+                self.value_into(into, *value);
+            }
+            ExprKind::Then(_) => self.done(id),
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) if !self.lending(*func) => {
+                self.call(id, (!matches!(expr.of, Type::None | Type::Never)).then(|| into.clone()));
+            }
+            _ => self.computed(into, id),
+        }
+    }
+
+    fn computed(&mut self, into: &Place, id: ExprId) {
+        let expr = &self.tree[id];
+        match &expr.kind {
             ExprKind::Binary(op, left, right) => {
-                let (left, right) = (self.operand(*left), self.operand(*right));
-                self.binary(*op, (left, right), into, span);
+                let sides = (self.peeked(*left), self.peeked(*right));
+                self.binary(*op, sides, into, expr.span);
             }
             ExprKind::Unary(Unary::Neg, of) if expr.of == Type::Int => {
-                let of = self.operand(*of);
-                self.checked(Binary::Sub, (Self::number(0), of), into, span);
+                let of = self.peeked(*of);
+                self.checked(Binary::Sub, (Self::number(0), of), into, expr.span);
             }
             _ => {
                 let value = self.simple(id);
-                self.set(into, value, span);
+                self.step(StepKind::Set(into.clone(), value), expr.span);
             }
         }
     }
 
     fn simple(&mut self, id: ExprId) -> Value {
-        match &self.tree[id].kind {
-            ExprKind::Global(at) => Value::Global(*at),
-            ExprKind::Unary(op, of) => Value::Unary(*op, self.operand(*of)),
+        let expr = &self.tree[id];
+        match &expr.kind {
+            ExprKind::Unary(op, of) => Value::Unary(*op, self.peeked(*of)),
             ExprKind::Compare(op, left, right) => {
-                let (left, right) = (self.operand(*left), self.operand(*right));
-                Value::Compare(*op, left, right)
+                Value::Compare(*op, self.peeked(*left), self.peeked(*right))
             }
-            ExprKind::Convert(of) => Value::Convert(self.operand(*of)),
+            ExprKind::Convert(of) => Value::Convert(self.peeked(*of)),
+            ExprKind::Make(parts) => Value::Make(parts.iter().map(|part| self.operand(*part)).collect()),
+            ExprKind::Into(of) => self.into(*of, &expr.of),
+            ExprKind::Is(of, members) => Value::Is(self.place_or_temp(*of), members.clone()),
+            ExprKind::IsClass(of, class) => Value::IsClass(self.place_or_temp(*of), *class),
+            ExprKind::Copy(of) => Value::Use(Operand::Copy(self.place_or_temp(*of))),
             _ => Value::Use(self.operand(id)),
         }
     }
 
-    fn decided(&mut self, id: ExprId, into: LocalId) {
+    fn into(&mut self, id: ExprId, wanted: &Type) -> Value {
+        let of = self.tree[id].of.clone();
+        let made = self.operand(id);
+        match (&of, wanted) {
+            (Type::Union(_), _) => Value::Widen(of, made),
+            (_, Type::Union(_)) => Value::Wrap(of, made),
+            (Type::Bare(class, _), _) => Value::Box(*class, made),
+            (Type::Class(class, _), _) if !self.classes()[*class].is_open => Value::Box(*class, made),
+            _ => Value::Use(made),
+        }
+    }
+
+    fn decided(&mut self, id: ExprId, into: &Place) {
         let span = self.tree[id].span;
         self.forked(id, |builder, holds| {
-            builder.set(into, Value::Use(Operand::Constant(Literal::Bool(holds))), span);
+            let known = Value::Use(Operand::Constant(Literal::Bool(holds)));
+            builder.step(StepKind::Set(into.clone(), known), span);
         });
     }
 
-    fn binary(&mut self, op: Binary, sides: (Operand, Operand), into: LocalId, span: Span) {
-        let is_float = self.locals[large(into.0)].kind == Type::Float;
-        let (left, right) = sides;
+    fn binary(&mut self, op: Binary, (left, right): Sides, into: &Place, span: Span) {
+        let fails = self.program.fails;
         match op {
-            Binary::Add | Binary::Sub | Binary::Mul if !is_float && self.is_int(into) => {
+            Binary::Add | Binary::Sub | Binary::Mul if self.kind(into) == Type::Int => {
                 return self.checked(op, (left, right), into, span);
             }
-            Binary::Div => self.not_zero(&right, Literal::Float(0.0), "float division by zero", span),
+            Binary::Div => self.not_zero(&right, Literal::Float(0.0), fails.float_by_zero, span),
             Binary::FloorDiv => {
-                self.not_zero(&right, Literal::Int(0), "integer division or modulo by zero", span);
+                self.not_zero(&right, Literal::Int(0), fails.int_by_zero, span);
                 self.fits_division(&left, &right, span);
             }
-            Binary::Mod => self.not_zero(&right, Literal::Int(0), "integer modulo by zero", span),
+            Binary::Mod => self.not_zero(&right, Literal::Int(0), fails.modulo_by_zero, span),
             _ => {}
         }
-        self.set(into, Value::Binary(op, left, right), span);
+        self.step(StepKind::Set(into.clone(), Value::Binary(op, left, right)), span);
     }
 
-    fn is_int(&self, local: LocalId) -> bool {
-        self.locals[large(local.0)].kind == Type::Int
-    }
-
-    fn unless(&mut self, value: Value, (name, message): (&str, &str), span: Span) {
+    fn unless(&mut self, value: Value, fails: FuncId, span: Span) {
         let failed = self.hidden(Type::Bool, span);
         self.set(failed, value, span);
-        self.raise_if(failed, (name, message), span);
+        self.fail_if(failed, fails, span);
     }
 
-    fn raise_if(&mut self, failed: LocalId, (name, message): (&str, &str), span: Span) {
+    fn fail_if(&mut self, failed: LocalId, fails: FuncId, span: Span) {
         let (raises, goes) = (self.block(), self.block());
-        self.end_into(End::Branch(Operand::Local(failed), raises, goes), span, raises);
-        self.raise(name, message, span);
+        self.end_into(End::Branch(Operand::Peek(Place::local(failed)), raises, goes), span, raises);
+        self.fail(fails, span);
         self.enter(goes);
     }
 
-    fn not_zero(&mut self, right: &Operand, zero: Literal, message: &str, span: Span) {
-        let is_zero = match right {
+    fn not_zero(&mut self, right: &Operand, zero: Literal, fails: FuncId, span: Span) {
+        let may_be_zero = match right {
             Operand::Constant(value) => *value == zero,
-            Operand::Local(_) => true,
+            _ => true,
         };
-        if is_zero {
-            let test = Value::Compare(Compare::Eq, right.clone(), Operand::Constant(zero));
-            self.unless(test, ("ZeroDivisionError", message), span);
+        if may_be_zero {
+            self.unless(Value::Compare(Compare::Eq, right.clone(), Operand::Constant(zero)), fails, span);
         }
     }
 
@@ -151,15 +188,16 @@ impl Builder<'_> {
         let (least, minus) = (self.hidden(Type::Bool, span), self.hidden(Type::Bool, span));
         self.set(least, test(left, i64::MIN), span);
         self.set(minus, test(right, -1), span);
-        let both = Value::Binary(Binary::BitAnd, Operand::Local(least), Operand::Local(minus));
-        self.unless(both, ("OverflowError", TOO_BIG), span);
+        let peek = |local| Operand::Peek(Place::local(local));
+        let both = Value::Binary(Binary::BitAnd, peek(least), peek(minus));
+        self.unless(both, self.program.fails.too_big, span);
     }
 
-    fn checked(&mut self, op: Binary, (left, right): (Operand, Operand), into: LocalId, span: Span) {
+    fn checked(&mut self, op: Binary, (left, right): Sides, into: &Place, span: Span) {
         let failed = self.hidden(Type::Bool, span);
         let result = self.hidden(Type::Int, span);
         self.step(StepKind::Checked { op, left, right, into: result, failed }, span);
-        self.raise_if(failed, ("OverflowError", TOO_BIG), span);
-        self.set(into, Value::Use(Operand::Local(result)), span);
+        self.fail_if(failed, self.program.fails.too_big, span);
+        self.step(StepKind::Set(into.clone(), Value::Use(Operand::Peek(Place::local(result)))), span);
     }
 }

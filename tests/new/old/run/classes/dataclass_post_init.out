@@ -1,0 +1,5 @@
+Rect(width=3, height=4, area=12, name='rect!')
+Rect(width=2, height=5, area=10, name='big!')
+caught negative width
+Square(width=3, height=3, area=9, name='rect', side=2)
+[1, 4]

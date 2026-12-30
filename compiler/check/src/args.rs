@@ -1,35 +1,99 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Name, Passing};
-use types::{ExprId, ExprKind, FuncId, ParamType, Type};
+use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
+use crate::context::FnCx;
 use crate::signatures::as_float;
-use crate::stmts::FnCx;
 use crate::{Checked, Failed};
 
 type Written = Vec<(usize, ast::ExprId)>;
+pub(crate) type Declared = Vec<(Name, Passing, bool)>;
+
+pub(crate) struct Sent<'c> {
+    pub(crate) own: Option<ExprId>,
+    pub(crate) call: &'c ast::Call,
+    pub(crate) made: Vec<ExprId>,
+}
 
 impl FnCx<'_, '_> {
-    pub(crate) fn invoke(&mut self, id: FuncId, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let func = &self.world.funcs[large(id.0)];
-        let name = func.name.clone();
+    pub(crate) fn declared(decl: &ast::Function, skipped: usize) -> Declared {
+        decl.params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, p.default.is_some())).collect()
+    }
+
+    pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
+        let name = self.shown_name(id);
+        let (skipped, first) = self.skipped(id, sent.own.is_some());
+        let func = self.world.func(id);
         let params = func.params.clone();
-        let declared: Vec<(Name, Passing, bool)> = func.decl.map_or(Vec::new(), |decl| {
-            decl.params.iter().map(|p| (p.name.clone(), p.passing, p.default.is_some())).collect()
-        });
-        let written = self.placed(&name, &declared, call, span)?;
+        let declared = func.decl.map_or(Vec::new(), |decl| Self::declared(decl, skipped));
+        let written = self.placed(&name, &declared, sent.call, span)?;
         let mut made = Vec::new();
+        let own = sent.own.filter(|_| first == 1);
+        let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));
+        if let (Some(own), Some(params)) = (own, &params) {
+            made.push((0, self.receiver(own, &params[0], is_virtual)?));
+        }
         for (number, (at, given)) in written.iter().enumerate() {
-            let value = self.expr(*given)?;
-            let got = self.tree[value].of.clone();
-            self.world.funcs[large(id.0)].passed[*at].push(got);
-            if let Some(param) = params.as_ref().and_then(|params| params.get(*at)) {
-                self.takes(&name, param, (number, *given), value)?;
-            }
-            made.push((*at, value));
+            let param = params.as_ref().and_then(|params| params.get(at + first));
+            let value = match sent.made.get(number) {
+                Some(value) => *value,
+                None => self.expected(*given, param.map(|param| &param.kind))?,
+            };
+            let got = self.of(value);
+            self.world.passed(id, at + skipped, got);
+            let value = match param {
+                Some(param) => self.takes(&name, param, (number, *given), value)?,
+                None => value,
+            };
+            made.push((at + first, value));
         }
         let params = params.ok_or(Failed)?;
         let result = self.result_of(id, span)?;
-        self.ordered(id, &params, made, (result, span))
+        self.after_call(id, &params, &made);
+        self.ordered((id, is_virtual), &params, made, (result, span))
+    }
+
+    fn skipped(&self, id: FuncId, is_sent: bool) -> (usize, usize) {
+        let func = self.world.func(id);
+        let exprs = &self.world.units[func.scope.unit].module.exprs;
+        let is_bound = func.home.is_some() && !func.has(exprs, "staticmethod");
+        let is_plain = func.home.is_none() && is_sent;
+        let has_own = is_plain || (is_bound && !func.makes() && !func.has(exprs, "classmethod"));
+        (usize::from(is_bound || is_plain), usize::from(has_own))
+    }
+
+    fn after_call(&mut self, id: FuncId, params: &[ParamType], made: &[(usize, ExprId)]) {
+        for (at, value) in made {
+            if params[*at].mode == Mode::Change {
+                self.changed(*value);
+            }
+        }
+        if self.world.func(id).scope.unit == 0 {
+            self.may_change();
+        }
+    }
+
+    fn shown_name(&self, id: FuncId) -> Name {
+        let func = self.world.func(id);
+        match func.home.filter(|_| func.makes()) {
+            Some(home) => self.world.class_decls[home].decl.name.clone(),
+            None if func.scope.unit > 0 => {
+                func.name.split_once('_').map_or(&*func.name, |(_, name)| name).into()
+            }
+            None => func.name.clone(),
+        }
+    }
+
+    fn receiver(&mut self, own: ExprId, param: &ParamType, is_virtual: bool) -> Checked<ExprId> {
+        if param.mode == Mode::Change {
+            self.changeable(own)?;
+        }
+        let got = self.of(own);
+        if got == param.kind || is_virtual {
+            return Ok(own);
+        }
+        let span = self.tree[own].span;
+        Ok(self.add(ExprKind::Member(own), param.kind.clone(), span))
     }
 
     fn takes(
@@ -38,13 +102,22 @@ impl FnCx<'_, '_> {
         param: &ParamType,
         at: (usize, ast::ExprId),
         value: ExprId,
-    ) -> Checked<()> {
-        let got = self.tree[value].of.clone();
-        if got == param.kind {
-            return Ok(());
+    ) -> Checked<ExprId> {
+        if param.mode == Mode::Change {
+            self.changeable(value)?;
+        }
+        if let Some(value) = self.fitted(value, &param.kind) {
+            return Ok(value);
+        }
+        let got = self.of(value);
+        if got.members().contains(&Type::None) && matches!(got, Type::Union(_)) {
+            let some = got.without(|one| *one == Type::None);
+            if self.world.fits(&some, &param.kind) {
+                return self.may_be_none(&format!("give it to `{name}`"), value, self.exprs[at.1].span);
+            }
         }
         let text = format!("argument {} of `{name}` must be {}, got {got}", at.0 + 1, param.kind);
-        let fix = if param.kind == Type::Float { as_float(self.world, self.unit, at.1) } else { None };
+        let fix = if param.kind == Type::Float { as_float(self.world, self.scope.unit, at.1) } else { None };
         let span = self.exprs[at.1].span;
         match fix {
             Some(fix) => self.fail_with(Code::InvalidArgumentType, span, text, fix),
@@ -52,7 +125,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn placed(
+    pub(crate) fn placed(
         &mut self,
         name: &Name,
         params: &[(Name, Passing, bool)],
@@ -107,7 +180,7 @@ impl FnCx<'_, '_> {
 
     fn ordered(
         &mut self,
-        id: FuncId,
+        (id, is_virtual): (FuncId, bool),
         params: &[ParamType],
         made: Vec<(usize, ExprId)>,
         (result, span): (Type, Span),
@@ -119,7 +192,8 @@ impl FnCx<'_, '_> {
             given[at] = Some(if in_order {
                 value
             } else {
-                let (local, read) = self.kept(value);
+                let is_kept = params[at].mode == Mode::Keep;
+                let (local, read) = if is_kept { self.kept(value) } else { self.lent(value) };
                 kept.push((local, value));
                 read
             });
@@ -128,11 +202,15 @@ impl FnCx<'_, '_> {
         for (param, value) in params.iter().zip(given) {
             args.push(match (value, &param.default) {
                 (Some(value), _) => value,
-                (None, Some(default)) => self.literal(default, span)?,
+                (None, Some(default)) => {
+                    let made = self.literal(default, span)?;
+                    self.fitted(made, &param.kind).ok_or(Failed)?
+                }
                 (None, None) => return Err(Failed),
             });
         }
-        let call = self.add(ExprKind::Call(id, args), result.clone(), span);
+        let call = self.called((id, is_virtual), args, result, span);
+        let result = self.of(call);
         Ok(kept.into_iter().rev().fold(call, |inner, (local, value)| {
             self.add(ExprKind::Set(local, value, inner), result.clone(), span)
         }))

@@ -44,6 +44,7 @@ unsafe extern "C" {
     pub(crate) fn PyCapsule_New(held: *mut c_void, name: *const c_char, end: Object) -> Object;
     pub(crate) fn PyCapsule_GetPointer(capsule: Object, name: *const c_char) -> *mut c_void;
     pub(crate) fn PyImport_ImportModule(name: *const c_char) -> Object;
+    pub(crate) fn PyErr_Clear();
     pub(crate) fn PyErr_Occurred() -> Object;
     pub(crate) fn PyErr_SetObject(kind: Object, value: Object);
     pub(crate) fn PyErr_SetNone(kind: Object);

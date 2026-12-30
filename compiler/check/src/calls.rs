@@ -1,37 +1,61 @@
-use types::syntax::diagnostics::{Code, Span};
-use types::syntax::{self as ast, ExprKind as Ast};
-use types::{ExprId, Type};
+use resolve::Bound;
+use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::{self as ast, ExprKind as Ast, Name};
+use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
-use crate::Checked;
+use crate::args::Sent;
 use crate::builtins::{Builtin, builtin};
-use crate::stmts::FnCx;
+use crate::context::FnCx;
+use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
-    fn is_taken(&self, name: &str) -> bool {
-        self.names.contains_key(name)
-            || self.stored.contains(name)
-            || self.world.named(self.unit, name).is_some()
-            || self.module_value(name).is_some()
+    fn is_variable(&self, name: &str) -> bool {
+        self.names.contains_key(name) || self.stored.contains(name)
     }
 
     pub(crate) fn is_builtin(&self, callee: ast::ExprId, wanted: &str) -> bool {
-        matches!(&self.exprs[callee].kind, Ast::Name(name) if &**name == wanted && !self.is_taken(name))
+        matches!(&self.exprs[callee].kind, Ast::Name(name)
+            if &**name == wanted && !self.is_variable(name) && self.world.bound(self.scope.unit, name).is_none())
     }
 
-    pub(crate) fn call(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    pub(crate) fn call(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
         let exprs = self.exprs;
         let place = exprs[call.callee].span;
-        let Ast::Name(name) = &exprs[call.callee].kind else {
-            return self.unsupported("this form of call", span);
+        let name = match &exprs[call.callee].kind {
+            Ast::Name(name) => name,
+            Ast::Attribute(of, name) => return self.sent(*of, name, call, span),
+            _ => return self.unsupported("this form of call", span),
         };
-        let is_variable = self.names.contains_key(name) || self.stored.contains(name);
-        if !is_variable && let Some(id) = self.world.named(self.unit, name) {
-            return self.invoke(id, call, span);
+        if self.is_variable(name) {
+            return self.not_called(name, call, span);
         }
-        if self.is_taken(name) {
-            let made = self.expr(call.callee)?;
-            let text = format!("`{name}` is {}, which cannot be called", self.tree[made].of);
-            return self.fail(Code::InvalidCall, span, text);
+        match self.world.bound(self.scope.unit, name) {
+            Some((unit, Bound::Function(at))) => self.function((unit, at), call, wanted, span),
+            Some((unit, Bound::Class(at))) => {
+                let decl = self.world.units[unit].classes + at;
+                self.construct_as(decl, call, wanted, span)
+            }
+            Some((_, Bound::Value(_))) => self.not_called(name, call, span),
+            Some(_) => self.unsupported(&format!("`{name}`"), span),
+            None => self.known_builtin(name, call, wanted, (place, span)),
+        }
+    }
+
+    fn not_called(&mut self, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let made = self.expr(call.callee)?;
+        let text = format!("`{name}` is {}, which cannot be called", self.tree[made].of);
+        self.fail(Code::InvalidCall, span, text)
+    }
+
+    fn known_builtin(
+        &mut self,
+        name: &Name,
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        (place, span): (Span, Span),
+    ) -> Checked<ExprId> {
+        if let Some(made) = self.folded(name, call, wanted, span)? {
+            return Ok(made);
         }
         let Some(known) = builtin(name) else {
             return self.fail(Code::UnresolvedReference, place, format!("`{name}` is not defined"));
@@ -42,17 +66,220 @@ impl FnCx<'_, '_> {
         self.builtin(known, name, call, span)
     }
 
-    pub(crate) fn numbers(&mut self, name: &str, args: &[ast::ExprId]) -> Checked<Vec<ExprId>> {
-        let mut out = Vec::new();
-        for (at, id) in args.iter().enumerate() {
-            let made = self.expr(*id)?;
-            let got = self.tree[made].of.clone();
-            if got != Type::Int {
-                let text = format!("argument {} of `{name}` must be int, got {got}", at + 1);
-                return self.fail(Code::InvalidArgumentType, self.exprs[*id].span, text);
-            }
-            out.push(made);
+    fn function(
+        &mut self,
+        (unit, at): (usize, usize),
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let (decl, _) = self.world.units[unit].found.functions[at];
+        if !self.world.is_generic(unit, decl) {
+            let id = self.world.plain(unit, at)?;
+            return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
         }
-        Ok(out)
+        let vars = self.world.vars_of(unit, decl);
+        self.wanted = wanted.cloned();
+        let (args, made) = self.inferred((unit, decl, 0), &vars, call, span)?;
+        let id = self.world.instance(unit, at, args)?;
+        self.invoke(id, Sent { own: None, call, made }, span)
+    }
+
+    pub(crate) fn construct(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        self.construct_as(decl, call, None, span)
+    }
+
+    fn construct_as(
+        &mut self,
+        decl: usize,
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let vars = self.world.class_vars(decl);
+        let mut made = Vec::new();
+        let mut args = Vec::new();
+        if !vars.is_empty() {
+            let known = wanted.iter().flat_map(|wanted| wanted.members()).filter_map(Type::class);
+            let known = known.map(|id| &self.world.infos[types::syntax::diagnostics::large(id.0)]);
+            args = known
+                .filter(|info| info.decl == decl)
+                .map(|info| info.args.clone())
+                .next()
+                .unwrap_or_default();
+            if args.is_empty() {
+                let class = &self.world.class_decls[decl];
+                let (unit, name) = (class.unit, class.decl.name.clone());
+                let Some((_, init, _)) = class.method("__init__") else {
+                    return self.unsupported(&format!("`{name}` without its types"), span);
+                };
+                (args, made) = self.inferred((unit, init, 1), &vars, call, span)?;
+            }
+        }
+        let class = self.world.class(decl, args);
+        self.no_missing(class, span)?;
+        if self.takes_anything(class) {
+            let given = self.all(&call.args, Self::expr)?;
+            return self.made_error(class, given, span);
+        }
+        if let Some(init) = self.world.method(class, "__init__") {
+            return self.invoke(init, Sent { own: None, call, made }, span);
+        }
+        self.made_of_fields(class, call, span)
+    }
+
+    fn no_missing(&mut self, class: ClassId, span: Span) -> Checked<()> {
+        let Some(name) = self.world.abstract_method(class) else {
+            return Ok(());
+        };
+        let shown = self.world.classes[class].name.clone();
+        let text = format!("`{shown}` cannot be made: it leaves `{name}` abstract");
+        let fix = Fix::help(format!("make a subclass that defines `{name}`"));
+        self.fail_with(Code::InvalidCall, span, text, fix)
+    }
+
+    fn sent(&mut self, of: ast::ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        if let Ast::Name(class) = &exprs[of].kind
+            && let Some(decl) = self.class_value(class)
+        {
+            return self.class_call(decl, name, call, span);
+        }
+        if let Ast::Call(inner) = &exprs[of].kind
+            && self.is_builtin(inner.callee, "super")
+        {
+            return self.above(name, call, span);
+        }
+        let made = self.expr(of)?;
+        self.sent_to(made, name, call, span)
+    }
+
+    fn sent_to(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let kind = self.of(made);
+        if self.is_open_type(&kind) && self.learn_by_method(made, name, &call.args) {
+            return Err(Failed);
+        }
+        if let Some(class) = kind.class()
+            && let Some(at) = self.world.find_method(class, name)
+        {
+            let (func, made_args) = self.method_for(class, at, call, span)?;
+            let sent = Sent { own: Some(made), call, made: made_args };
+            return self.invoke(func, sent, span);
+        }
+        if let Type::Str | Type::Int | Type::Float = kind {
+            return self.library_method(made, name, call, span);
+        }
+        if matches!(kind, Type::Union(_)) && kind.members().contains(&Type::None) {
+            return self.may_be_none(&format!("call `.{name}()`"), made, span);
+        }
+        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+    }
+
+    fn library_method(&mut self, own: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let of = self.of(own);
+        let count = call.args.len() + call.keywords.len();
+        let known = [format!("{of}_{name}__{count}"), format!("{of}_{name}")];
+        for name in known {
+            if self.world.has_library(&name) {
+                let func = self.world.library(&name)?;
+                return self.invoke(func, Sent { own: Some(own), call, made: Vec::new() }, span);
+            }
+        }
+        self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no method `{name}`"))
+    }
+
+    fn method_for(
+        &mut self,
+        class: ClassId,
+        (home, at): (usize, usize),
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<(FuncId, Vec<ExprId>)> {
+        let ast::StmtKind::Function(decl) = &self.world.class_decls[home].decl.body[at].kind else {
+            return Err(Failed);
+        };
+        let scope = self.world.scope_of(class, home);
+        let vars = self.world.method_vars(&scope, decl);
+        if vars.is_empty() {
+            return Ok((self.world.method_at(class, (home, at), Vec::new())?, Vec::new()));
+        }
+        let (args, made) = self.inferred((scope.unit, decl, 1), &vars, call, span)?;
+        Ok((self.world.method_at(class, (home, at), args)?, made))
+    }
+
+    pub(crate) fn is_virtual(&mut self, func: FuncId, own: ExprId) -> bool {
+        let Type::Class(class, _) = self.of(own) else {
+            return false;
+        };
+        let known = self.world.func(func);
+        let is_free = known.home.is_none() || known.makes();
+        let name = known.name.clone();
+        if is_free || !self.world.classes[class].is_open {
+            return false;
+        }
+        self.world.reach(class, &name);
+        true
+    }
+
+    pub(crate) fn known_method(
+        &mut self,
+        class: ClassId,
+        name: &Name,
+        span: Span,
+    ) -> Checked<(usize, usize)> {
+        if let Some(at) = self.world.find_method(class, name) {
+            return Ok(at);
+        }
+        let shown = self.world.classes[class].name.clone();
+        self.fail(Code::UnresolvedAttribute, span, format!("`{shown}` has no method `{name}`"))
+    }
+
+    fn class_call(&mut self, decl: usize, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        if !self.world.class_vars(decl).is_empty() {
+            return self.unsupported("a method called on a generic class", span);
+        }
+        let class = self.world.class(decl, Vec::new());
+        let at = self.known_method(class, name, span)?;
+        let (func, made) = self.method_for(class, at, call, span)?;
+        let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
+        let is_free = ["staticmethod", "classmethod"].iter().any(|how| self.world.func(func).has(exprs, how));
+        if !is_free {
+            return self.unsupported("a method called through its class", span);
+        }
+        self.invoke(func, Sent { own: None, call, made }, span)
+    }
+
+    pub(crate) fn send(
+        &mut self,
+        func: FuncId,
+        own: ExprId,
+        args: Vec<ExprId>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        let result = self.result_of(func, span)?;
+        let given: Vec<ExprId> = std::iter::once(own).chain(args).collect();
+        let is_virtual = self.is_virtual(func, own);
+        let mut made = Vec::new();
+        for (at, (value, param)) in given.into_iter().zip(&params).enumerate() {
+            made.push(match self.fitted(value, &param.kind) {
+                _ if at == 0 && is_virtual => value,
+                Some(value) if at > 0 || self.of(own) == param.kind => value,
+                _ => self.add(ExprKind::Member(value), param.kind.clone(), span),
+            });
+        }
+        Ok(self.called((func, is_virtual), made, result, span))
+    }
+
+    pub(crate) fn called(
+        &mut self,
+        (func, is_virtual): (FuncId, bool),
+        args: Vec<ExprId>,
+        result: Type,
+        span: Span,
+    ) -> ExprId {
+        let kind = if is_virtual { ExprKind::Virtual(func, args) } else { ExprKind::Call(func, args) };
+        let done = self.add(kind, result, span);
+        self.opened(done)
     }
 }

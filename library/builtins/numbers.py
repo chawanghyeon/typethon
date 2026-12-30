@@ -22,7 +22,7 @@ def raw_remainder(x: float, y: float) -> float: ...
 def raw_whole(x: float) -> int: ...
 
 
-def raw_round_digits(x: float, digits: int) -> float: ...
+def round_digits(x: float, digits: int) -> float: ...
 
 
 def raw_shift_left(n: int, by: int) -> int: ...
@@ -224,7 +224,7 @@ def int_round_to(n: int, digits: int) -> int:
 def float_round_to(x: float, digits: int) -> float:
     if not is_finite(x) or x == 0.0:
         return x
-    result = raw_round_digits(x, digits)
+    result = round_digits(x, digits)
     if not is_finite(result):
         raise OverflowError("rounded value too large to represent")
     return result
@@ -260,6 +260,30 @@ def float_int_turned(x: float, n: int) -> int:
 def range_length(start: int, stop: int, step: int) -> int:
     if step == 0:
         raise ValueError("range() arg 3 must not be zero")
-    if step > 0:
-        return (stop - start - 1) // step + 1 if start < stop else 0
-    return (start - stop - 1) // -step + 1 if start > stop else 0
+    if start >= stop if step > 0 else start <= stop:
+        return 0
+    low = start if step > 0 else stop
+    high = stop if step > 0 else start
+    size = step if step > 0 else raw_wrap_mul(step, -1)
+    wide = raw_wrap_add(high, raw_wrap_add(raw_wrap_mul(low, -1), -1))
+    count = raw_wrap_add(raw_unsigned_div(wide, size), 1)
+    return count if count > 0 else 9223372036854775807
+
+
+def checked_length(long: int) -> int:
+    if long < 0:
+        raise ValueError("__len__() should return >= 0")
+    return long
+
+
+def raw_wrap_add(a: int, b: int) -> int: ...
+
+
+def raw_wrap_mul(a: int, b: int) -> int: ...
+
+
+def raw_unsigned_div(a: int, b: int) -> int: ...
+
+
+def range_at(start: int, at: int, step: int) -> int:
+    return raw_wrap_add(start, raw_wrap_mul(at, step))

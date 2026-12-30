@@ -1,10 +1,11 @@
 use types::syntax::diagnostics::{Applies, Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprKind as AstKind, Name, StmtKind as Ast};
-use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
+use types::{ExprId, ExprKind, Hold, LocalId, StmtKind, Type};
 
+use crate::context::FnCx;
 use crate::flow::each_expr;
-use crate::signatures::{annotated, as_float};
-use crate::stmts::FnCx;
+use crate::kinds::annotated;
+use crate::signatures::as_float;
 use crate::{Checked, Failed};
 
 struct Given {
@@ -17,7 +18,13 @@ impl<'a> FnCx<'_, 'a> {
         match &stmt.kind {
             Ast::Assign(targets, value) => self.assign(targets, *value, stmt.span),
             Ast::Annotated { target, annotation, value } => {
-                let kind = annotated(self.world, self.unit, *annotation)?;
+                if !matches!(self.exprs[*target].kind, AstKind::Name(_)) {
+                    let Some(value) = value else {
+                        return Ok(Vec::new());
+                    };
+                    return self.assign(std::slice::from_ref(target), *value, stmt.span);
+                }
+                let kind = annotated(self.world, &self.scope.clone(), *annotation)?;
                 self.declare(*target, kind, *value)
             }
             Ast::Augmented(target, op, value) => self.augmented(*target, *op, *value, stmt.span),
@@ -26,26 +33,45 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
-        let made = self.value(value)?;
+        let wanted = targets.first().and_then(|target| self.wanted_by(*target));
+        let made = self.expected(value, wanted.as_ref())?;
         if let [target] = targets {
-            return Ok(vec![self.set(*target, &Given { made, written: value })?]);
+            return self.set(*target, &Given { made, written: value });
         }
-        let of = self.tree[made].of.clone();
-        let kept = self.hidden(of.clone(), span);
+        let of = self.of(made);
+        if !self.world.classes.is_shared(&of) {
+            let text = "one value cannot have two names that each own it";
+            let fix = Fix::help("write one assignment for each name");
+            return self.fail_with(Code::SharedReference, span, text, fix);
+        }
+        let (kept, _) = self.kept(made);
         let mut out = vec![StmtKind::Set(kept, made)];
         for target in targets {
             let made = self.add(ExprKind::Local(kept), of.clone(), span);
-            out.push(self.set(*target, &Given { made, written: value })?);
+            out.extend(self.set(*target, &Given { made, written: value })?);
         }
         Ok(out)
     }
 
+    fn wanted_by(&mut self, target: ast::ExprId) -> Option<Type> {
+        let before = self.world.errors.len();
+        let found = match &self.exprs[target].kind {
+            AstKind::Name(name) => match self.names.get(name) {
+                Some(local) => Some(self.locals[large(local.0)].kind.clone()),
+                None if self.globals.contains(name) => {
+                    self.module_value(name).and_then(|at| self.world.values[at].kind.clone())
+                }
+                None => self.hints.get(&self.exprs[target].span.start).cloned(),
+            },
+            AstKind::Attribute(..) => self.target(target).ok().map(|place| self.of(place)),
+            _ => None,
+        };
+        self.world.errors.truncate(before);
+        found.filter(|kind| !kind.is_unknown())
+    }
+
     pub(crate) fn value(&mut self, id: ast::ExprId) -> Checked<ExprId> {
-        let made = self.expr(id)?;
-        if self.tree[made].of == Type::None {
-            return self.unsupported("a variable that holds None", self.exprs[id].span);
-        }
-        Ok(made)
+        self.expr(id)
     }
 
     pub(crate) fn name_of(&mut self, target: ast::ExprId) -> Checked<&'a Name> {
@@ -56,28 +82,191 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<StmtKind> {
-        let name = self.name_of(target)?;
-        let got = self.tree[given.made].of.clone();
-        if self.globals.contains(name) {
-            let (at, wanted) = self.module_value(name).ok_or(Failed)?;
-            self.fits(name, &wanted, given)?;
-            if wanted == Type::Str && !self.world.input.is_program {
-                let what = "a str of the module that a function gives another value, in a module of Python,";
-                return self.unsupported(what, self.exprs[target].span);
+    pub(crate) fn target(&mut self, target: ast::ExprId) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        let span = exprs[target].span;
+        match &exprs[target].kind {
+            AstKind::Name(name) => self.named(name, span),
+            AstKind::Attribute(of, name) => {
+                let made = self.expr(*of)?;
+                match self.field(made, name, span)? {
+                    Some(place) => Ok(place),
+                    None => {
+                        let kind = self.of(made);
+                        if kind.members().contains(&Type::None) {
+                            return self.may_be_none(&format!("set `.{name}`"), made, span);
+                        }
+                        let text = format!("`{kind}` has no field `{name}`");
+                        self.fail(Code::UnresolvedAttribute, span, text)
+                    }
+                }
             }
-            return Ok(StmtKind::SetGlobal(at, given.made));
+            _ => self.unsupported("this target of an assignment", span),
         }
-        let local = match self.names.get(name) {
-            Some(local) => {
-                let wanted = self.locals[large(local.0)].kind.clone();
-                let local = *local;
-                self.fits(name, &wanted, given)?;
-                local
+    }
+
+    pub(crate) fn set_to(
+        &mut self,
+        target: ast::ExprId,
+        made: ExprId,
+        written: ast::ExprId,
+    ) -> Checked<Vec<StmtKind>> {
+        self.set(target, &Given { made, written })
+    }
+
+    fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
+        let exprs = self.exprs;
+        match &exprs[target].kind {
+            AstKind::Tuple(all) | AstKind::List(all) => self.spread(all, given),
+            AstKind::Name(name) if !self.globals.contains(name) => self.set_local(name, target, given),
+            AstKind::Subscript(of, at) => self.set_item(*of, *at, given),
+            _ => {
+                let place = self.target(target)?;
+                self.changeable(place)?;
+                let wanted = self.of(place);
+                let shown = self.world.text(self.scope.unit, target).into();
+                let made = self.fits(&shown, &wanted, given)?;
+                self.now_holds(place, made);
+                Ok(vec![StmtKind::Store(place, made)])
             }
-            None => self.bind(name, got, target),
+        }
+    }
+
+    fn now_holds(&mut self, place: ExprId, made: ExprId) {
+        self.changed(place);
+        let mut of = made;
+        while let ExprKind::Into(inner) = self.tree[of].kind {
+            of = inner;
+        }
+        let (got, wanted) = (self.of(of), self.of(place));
+        if let (Some(spot), Type::Union(_)) = (self.spot(place), &wanted)
+            && got != wanted
+            && got != Type::Never
+        {
+            let seen = wanted.without(|one| !self.world.fits(one, &got) && !self.world.fits(&got, one));
+            self.narrowed.insert(spot, seen);
+        }
+    }
+
+    fn set_local(&mut self, name: &Name, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
+        let got = self.of(given.made);
+        let (local, made) = match self.names.get(name) {
+            Some(local) => {
+                let local = *local;
+                let wanted = self.locals[large(local.0)].kind.clone();
+                self.widened_later(local, &wanted, &got)?;
+                (local, self.fits(name, &wanted, given)?)
+            }
+            None => {
+                let hint = self.hints.get(&self.exprs[target].span.start).cloned();
+                let kind = hint.filter(|hint| self.world.fits(&got, hint)).unwrap_or(got);
+                let made = self.fitted(given.made, &kind).ok_or(Failed)?;
+                (self.bind(name, kind, target), made)
+            }
         };
-        Ok(StmtKind::Set(local, given.made))
+        let place = self.add(
+            ExprKind::Local(local),
+            self.locals[large(local.0)].kind.clone(),
+            self.exprs[target].span,
+        );
+        self.now_holds(place, made);
+        if self.modes.get(large(local.0)) == Some(&types::Mode::Change) {
+            return Ok(vec![StmtKind::Store(place, made)]);
+        }
+        Ok(vec![self.kept_in(local, made)])
+    }
+
+    fn set_item(&mut self, of: ast::ExprId, at: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
+        let made = self.expr(of)?;
+        let span = self.exprs[of].span;
+        let kind = self.of(made);
+        if self.is_open_type(&kind) && self.learn_by_method(made, "__setitem__", &[at, given.written]) {
+            return Err(Failed);
+        }
+        let func = kind.class().and_then(|class| self.world.method(class, "__setitem__"));
+        let Some(func) = func else {
+            let text = format!("cannot set an item of {kind}");
+            return self.fail(Code::UnsupportedOperator, span, text);
+        };
+        self.changeable(made)?;
+        let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        let [_, key, item] = params.as_slice() else {
+            return Err(Failed);
+        };
+        let shown = self.world.text(self.scope.unit, of).into();
+        let index = self.expected(at, Some(&key.kind))?;
+        let index = self.fits(&shown, &key.kind, &Given { made: index, written: at })?;
+        let value = self.fits(&shown, &item.kind, given)?;
+        Ok(vec![StmtKind::Expr(self.send(func, made, vec![index, value], span)?)])
+    }
+
+    pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> StmtKind {
+        if self.lends(made) && !self.world.classes.is_shared(&self.tree[made].of) {
+            self.locals[large(local.0)].hold = Hold::Ref;
+        }
+        if self.is_borrowed(local) {
+            self.origins.entry(local).or_insert(made);
+        }
+        if self.is_borrowed(local) { StmtKind::Refer(local, made) } else { StmtKind::Set(local, made) }
+    }
+
+    fn lends(&self, made: ExprId) -> bool {
+        match &self.tree[made].kind {
+            ExprKind::Field(..) | ExprKind::Global(_) => true,
+            ExprKind::Local(local) => {
+                self.is_borrowed(*local) || !self.locals[large(local.0)].name.is_empty()
+            }
+            ExprKind::Member(of) => self.lends(*of),
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
+            ExprKind::Choice(_, then, other) => self.lends(*then) || self.lends(*other),
+            ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.lends(*value),
+            _ => false,
+        }
+    }
+
+    fn widened_later(&mut self, local: LocalId, wanted: &Type, got: &Type) -> Checked<()> {
+        let at = self.locals[large(local.0)].span;
+        let holds_none = wanted.members().contains(&Type::None) || got.members().contains(&Type::None);
+        let is_written = self.written.contains(&local);
+        if !holds_none || is_written || self.world.fits(got, wanted) || wanted.is_unknown() {
+            return Ok(());
+        }
+        let both = Type::union([wanted.clone(), got.clone()]);
+        if self.learn(at, both) { Err(Failed) } else { Ok(()) }
+    }
+
+    fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {
+        let of = self.of(given.made);
+        let span = self.exprs[given.written].span;
+        let Type::Tuple(all) = &of else {
+            return self.unsupported(&format!("a {of} taken apart"), span);
+        };
+        if all.len() != targets.len() {
+            let text = format!("cannot take {} value(s) from a tuple of {}", targets.len(), all.len());
+            return self.fail(Code::InvalidAssignment, span, text);
+        }
+        let mut out = Vec::new();
+        let mut parts = Vec::new();
+        let made = match &self.tree[given.made].kind {
+            ExprKind::Make(made) => made.clone(),
+            _ => Vec::new(),
+        };
+        if made.is_empty() {
+            let (local, read) = self.kept(given.made);
+            out.push(self.kept_in(local, given.made));
+            for (at, kind) in all.iter().enumerate() {
+                parts.push(self.add(ExprKind::Field(read, at), kind.clone(), span));
+            }
+        }
+        for one in made {
+            let (local, read) = self.kept(one);
+            out.push(self.kept_in(local, one));
+            parts.push(read);
+        }
+        for (target, made) in targets.iter().zip(parts) {
+            out.extend(self.set(*target, &Given { made, written: given.written })?);
+        }
+        Ok(out)
     }
 
     pub(crate) fn bind(&mut self, name: &Name, kind: Type, target: ast::ExprId) -> LocalId {
@@ -86,17 +275,17 @@ impl<'a> FnCx<'_, 'a> {
         local
     }
 
-    fn fits(&mut self, name: &Name, wanted: &Type, given: &Given) -> Checked<()> {
-        let got = self.tree[given.made].of.clone();
-        if *wanted == got {
-            return Ok(());
+    fn fits(&mut self, name: &Name, wanted: &Type, given: &Given) -> Checked<ExprId> {
+        if let Some(made) = self.fitted(given.made, wanted) {
+            return Ok(made);
         }
+        let got = self.of(given.made);
         if wanted.is_unknown() {
             return Err(Failed);
         }
         let fix = match (wanted, &got) {
             (Type::Int, Type::Float) => self.started_as_float(name),
-            (Type::Float, Type::Int) => as_float(self.world, self.unit, given.written),
+            (Type::Float, Type::Int) => as_float(self.world, self.scope.unit, given.written),
             _ => self.renamed(name, &got, given.written),
         };
         let span = self.exprs[given.written].span;
@@ -142,7 +331,7 @@ impl<'a> FnCx<'_, 'a> {
                 start = start.or(Some(*value));
             }
         }
-        let mut fix = as_float(self.world, self.unit, start?)?;
+        let mut fix = as_float(self.world, self.scope.unit, start?)?;
         fix.message = fix.message.replace("make it a float", "start it as a float");
         fix.applies = Applies::Unsafe;
         Some(fix)
@@ -160,18 +349,22 @@ impl<'a> FnCx<'_, 'a> {
             let fix = Fix::help("write the type where the variable is first assigned");
             return self.fail_with(Code::InvalidAssignment, self.exprs[target].span, text, fix);
         }
-        let made = value.map(|id| self.expr(id).map(|made| (id, made))).transpose();
+        let made = value.map(|id| self.expected(id, Some(&kind)).map(|made| (id, made))).transpose();
         let local = self.bind(name, kind.clone(), target);
+        self.written.insert(local);
         let Some((written, made)) = made? else {
             return Ok(Vec::new());
         };
-        let got = self.tree[made].of.clone();
-        if got == kind {
-            return Ok(vec![StmtKind::Set(local, made)]);
+        if let Some(made) = self.fitted(made, &kind) {
+            let place = self.add(ExprKind::Local(local), kind, self.exprs[target].span);
+            self.now_holds(place, made);
+            return Ok(vec![self.kept_in(local, made)]);
         }
+        let got = self.of(made);
         let text = format!("cannot assign {got} to `{name}` of type {kind}");
         let other = Fix::help(format!("annotate `{name}: {got}`, or give it a value of type {kind}"));
-        let as_float = if kind == Type::Float { as_float(self.world, self.unit, written) } else { None };
+        let as_float =
+            if kind == Type::Float { as_float(self.world, self.scope.unit, written) } else { None };
         self.fail_with(Code::InvalidAssignment, self.exprs[written].span, text, as_float.unwrap_or(other))
     }
 
@@ -182,23 +375,27 @@ impl<'a> FnCx<'_, 'a> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
-        let name = self.name_of(to)?;
-        let left = self.expr(to)?;
+        let place = self.target(to)?;
+        self.changeable(place)?;
+        let left = self.read(place);
         let right = self.expr(by)?;
+        if let Some(done) = self.changed_in_place(op, left, right, span)? {
+            return Ok(vec![StmtKind::Expr(done)]);
+        }
         let made = self.combined(op, left, right, span)?;
-        let (wanted, got) = (self.tree[left].of.clone(), self.tree[made].of.clone());
+        let (wanted, got) = (self.of(left), self.of(made));
         if wanted != got {
             let text = format!("this would change the type from {wanted} to {got}");
-            let fix =
-                self.started_as_float(name).unwrap_or(Fix::help("give the new value a name of its own"));
+            let started = match &self.exprs[to].kind {
+                AstKind::Name(name) => self.started_as_float(name),
+                _ => None,
+            };
+            let fix = started.unwrap_or(Fix::help("give the new value a name of its own"));
             return self.fail_with(Code::InvalidAssignment, span, text, fix);
         }
-        Ok(vec![self.set(to, &Given { made, written: by })?])
-    }
-
-    pub(crate) fn module_value(&self, name: &str) -> Option<(usize, Type)> {
-        let found = &self.world.units[self.unit].found;
-        let at = found.constant(name)?;
-        Some((at, crate::signatures::literal_type(&found.constants[at].value)))
+        let held = self.of(place);
+        let made = self.fitted(made, &held).ok_or(Failed)?;
+        self.now_holds(place, made);
+        Ok(vec![StmtKind::Store(place, made)])
     }
 }

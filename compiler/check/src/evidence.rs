@@ -33,14 +33,14 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
 
 fn first_use(world: &World, at: usize, name: &str) -> Option<String> {
     let func = &world.funcs[at];
-    let exprs = &world.units[func.unit].module.exprs;
+    let exprs = &world.units[func.scope.unit].module.exprs;
     let mut found: Option<ExprId> = None;
     each_expr(exprs, func.body, &mut |id| {
         if found.is_none() && uses(exprs, id, name) {
             found = Some(id);
         }
     });
-    found.map(|id| world.text(func.unit, id).to_owned())
+    found.map(|id| world.text(func.scope.unit, id).to_owned())
 }
 
 fn uses(exprs: &Exprs, id: ExprId, name: &str) -> bool {
@@ -56,7 +56,7 @@ fn uses(exprs: &Exprs, id: ExprId, name: &str) -> bool {
 
 pub(crate) fn shown_result(world: &World, at: usize) -> Option<Type> {
     let func = &world.funcs[at];
-    literal_result(&world.units[func.unit].module.exprs, func.body, true)
+    literal_result(&world.units[func.scope.unit].module.exprs, func.body, true)
 }
 
 pub(crate) fn literal_result(exprs: &Exprs, body: &[Stmt], whole: bool) -> Option<Type> {

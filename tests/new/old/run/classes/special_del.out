@@ -1,0 +1,16 @@
+open scoped
+in scoped
+close scoped
+open first
+open second
+close first
+replaced second
+close second
+open kept
+open moved
+2
+open temporary
+close temporary
+end
+close moved
+close kept

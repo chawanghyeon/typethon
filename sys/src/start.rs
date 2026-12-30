@@ -6,6 +6,8 @@ use crate::state::{KEPT, State};
 
 const ROOM: usize = 256 * 1024;
 const FAILED_WRITE: c_int = 120;
+const LEAKED: c_int = 99;
+const LEAKS: &str = "TYPETHON_LEAKS";
 
 #[cfg(target_os = "macos")]
 fn stack() -> (*const c_void, usize) {
@@ -72,7 +74,7 @@ fn traceback(state: &State) -> String {
         let (file, func) = (place.file.read(), place.func.read());
         out.push_str(&format!("  File \"{file}\", line {}, in {func}\n", place.line));
     }
-    let (kind, message) = (state.kind.read(), state.message.read());
+    let (kind, message) = (state.error.name(), state.error.message());
     let between = if message.is_empty() { "" } else { ": " };
     out.push_str(&format!("{kind}{between}{message}\n"));
     out
@@ -83,6 +85,11 @@ unsafe extern "C" fn tt_finish(state: &mut State, raised: bool) -> c_int {
     flush(state);
     if raised {
         let _ = std::io::stderr().write_all(traceback(state).as_bytes());
+        crate::state::forget(state);
+    }
+    if state.live != 0 && std::env::var_os(LEAKS).is_some() {
+        eprintln!("{} block(s) were never freed", state.live);
+        return LEAKED;
     }
     if state.failed && !raised { FAILED_WRITE } else { c_int::from(raised) }
 }

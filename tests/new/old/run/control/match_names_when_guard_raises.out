@@ -1,0 +1,16 @@
+left with -1 -1
+origin line
+left with 3 4
+steep 3 4
+left with 6 9
+flat 6 9
+left with 7 0
+integer division or modulo by zero: 7 0
+long long one
+short ab
+caught empty []
+
+caught empty []
+long abc
+abc
+small 1 large 5 zero 0 text

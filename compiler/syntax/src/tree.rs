@@ -16,6 +16,7 @@ pub enum Literal {
     HugeInt,
     Float(f64),
     Str(Name),
+    Bytes(Arc<[u8]>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +72,36 @@ pub struct Call {
     pub keywords: Vec<Keyword>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Many {
+    List,
+    Set,
+    Dict,
+    Each,
+}
+
+#[derive(Debug, Clone)]
+pub struct Over {
+    pub target: ExprId,
+    pub items: ExprId,
+    pub tests: Vec<ExprId>,
+    pub is_async: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Plain,
+    Str,
+    Repr,
+    Ascii,
+}
+
+#[derive(Debug, Clone)]
+pub enum Piece {
+    Text(Name),
+    Value { value: ExprId, shown: Shown, spec: Vec<Piece>, before: Option<Name> },
+}
+
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Literal(Literal),
@@ -84,6 +115,19 @@ pub enum ExprKind {
     Call(Call),
     Attribute(ExprId, Name),
     Subscript(ExprId, ExprId),
+    Slice([Option<ExprId>; 3]),
+    List(Vec<ExprId>),
+    Tuple(Vec<ExprId>),
+    Set(Vec<ExprId>),
+    Dict(Vec<(Option<ExprId>, ExprId)>),
+    Star(ExprId),
+    Text(Vec<Piece>),
+    Lambda(Vec<Param>, ExprId),
+    Many { how: Many, made: ExprId, value: Option<ExprId>, over: Vec<Over> },
+    Named(ExprId, ExprId),
+    Await(ExprId),
+    Yield(Option<ExprId>),
+    YieldFrom(ExprId),
     Ellipsis,
     Other(&'static str),
 }
@@ -98,7 +142,9 @@ pub struct Expr {
 pub enum Passing {
     Position,
     Either,
+    Rest,
     Keyword,
+    Named,
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +163,81 @@ pub struct Function {
     pub params: Vec<Param>,
     pub result: Option<ExprId>,
     pub body: Vec<Stmt>,
+    pub decorators: Vec<ExprId>,
+    pub vars: Vec<TypeVar>,
+    pub is_async: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeVar {
+    pub name: Name,
+    pub bound: Option<ExprId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Class {
+    pub name: Name,
+    pub bases: Vec<ExprId>,
+    pub keywords: Vec<Keyword>,
+    pub decorators: Vec<ExprId>,
+    pub vars: Vec<TypeVar>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Import {
+    pub from: Option<Name>,
+    pub level: u32,
+    pub names: Vec<ImportName>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportName {
+    pub name: Name,
+    pub bound: Option<Name>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Handler {
+    pub class: Option<ExprId>,
+    pub name: Option<Name>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Try {
+    pub body: Vec<Stmt>,
+    pub handlers: Vec<Handler>,
+    pub other: Vec<Stmt>,
+    pub last: Vec<Stmt>,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Case {
+    pub pattern: Pattern,
+    pub guard: Option<ExprId>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub kind: PatternKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum PatternKind {
+    Value(ExprId),
+    Sequence(Vec<Pattern>),
+    Star(Option<Name>),
+    Mapping(Vec<(ExprId, Pattern)>, Option<Name>),
+    Class { class: ExprId, args: Vec<Pattern>, named: Vec<(Name, Pattern)> },
+    Or(Vec<Pattern>),
+    Capture(Option<Name>, Option<Box<Pattern>>),
 }
 
 #[derive(Debug, Clone)]
@@ -128,16 +249,24 @@ pub struct Loop {
 #[derive(Debug, Clone)]
 pub enum StmtKind {
     Function(Function),
+    Class(Class),
+    Import(Import),
+    Alias { name: Name, value: ExprId },
+    With { items: Vec<(ExprId, Option<ExprId>)>, body: Vec<Stmt>, is_async: bool },
+    Try(Try),
+    Match(ExprId, Vec<Case>),
+    Delete(Vec<ExprId>),
     Return(Option<ExprId>),
     Assign(Vec<ExprId>, ExprId),
     Annotated { target: ExprId, annotation: ExprId, value: Option<ExprId> },
     Augmented(ExprId, Binary, ExprId),
-    For { target: ExprId, items: ExprId, inside: Loop },
+    For { target: ExprId, items: ExprId, inside: Loop, is_async: bool },
     While(ExprId, Loop),
     If { test: ExprId, then: Vec<Stmt>, other: Vec<Stmt> },
     Assert(ExprId, Option<ExprId>),
     Global(Vec<Name>),
-    Raise(Option<ExprId>),
+    Nonlocal(Vec<Name>),
+    Raise(Option<ExprId>, Option<ExprId>),
     Expr(ExprId),
     Pass,
     Break,

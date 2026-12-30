@@ -134,7 +134,7 @@ fn group(root: &Path, home: &Home, at: usize, paths: &[PathBuf]) -> Result<Vec<P
     build_together(home, &made.iter().collect::<Vec<_>>(), &out)?;
     let mut found = Vec::new();
     for (number, path) in paths.iter().enumerate() {
-        let done = Command::new(&out).arg(number.to_string()).output()?;
+        let done = Command::new(&out).arg(number.to_string()).env("TYPETHON_LEAKS", "1").output()?;
         found.extend(compared(root, printed(root, path)?, &ended(&done)));
     }
     Ok(found)

@@ -2,11 +2,11 @@ use std::fmt::Write;
 
 use mir::types::syntax::Name;
 use mir::types::syntax::diagnostics::{Span, large};
-use mir::types::{LocalId, Type};
-use mir::{Block, Body, End, Operand, StepKind};
+use mir::types::{Hold, LocalId, Mode, Type};
+use mir::{Block, Body, End, Operand, Place, StepKind};
 
 use crate::emit::Out;
-use crate::kinds::{answer, held};
+use crate::kinds::Kinds;
 
 pub(crate) struct FuncOut<'o, 'a> {
     pub(crate) out: &'o mut Out<'a>,
@@ -21,24 +21,24 @@ impl<'o, 'a> FuncOut<'o, 'a> {
     }
 
     pub(crate) fn whole(mut self, is_recursive: bool) -> String {
-        let id = self.body.id.0;
+        let body = self.body;
         let mut params = Vec::new();
-        for (at, local) in self.body.locals.iter().take(self.body.params).enumerate() {
-            params.push(format!("{} %p{at}", held(&local.kind)));
+        if Kinds::through_out(&body.result, body.lends) {
+            params.push("ptr %out".to_owned());
         }
-        let result = answer(&self.body.result);
-        let _ = writeln!(self.code, "define internal {result} @f{id}({}) {{", params.join(", "));
-        for (at, local) in self.body.locals.iter().enumerate() {
-            let _ = writeln!(self.code, "  %l{at} = alloca {}", held(&local.kind));
-            if at < self.body.params {
-                let _ = writeln!(self.code, "  store {} %p{at}, ptr %l{at}", held(&local.kind));
-            }
+        for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
+            let by_value = body.params[at] != Mode::Change && local.kind.is_register();
+            let of = if by_value { self.out.kinds.held(&local.kind) } else { "ptr".to_owned() };
+            params.push(format!("{of} %p{at}"));
         }
+        let result = self.out.kinds.answer(&body.result, body.lends);
+        let symbol = self.out.symbol(body.id);
+        let _ = writeln!(self.code, "define internal {result} {symbol}({}) {{", params.join(", "));
+        self.locals();
         if is_recursive {
             self.stack_check();
         }
         self.code.push_str("  br label %b0\n");
-        let body = self.body;
         for (at, block) in body.blocks.iter().enumerate() {
             self.block(at, block);
         }
@@ -46,14 +46,40 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         self.code
     }
 
+    fn locals(&mut self) {
+        let body = self.body;
+        for (at, local) in body.locals.iter().enumerate() {
+            let of =
+                if local.hold == Hold::Ref { "ptr".to_owned() } else { self.out.kinds.held(&local.kind) };
+            let _ = writeln!(self.code, "  %l{at} = alloca {of}");
+        }
+        for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
+            if local.hold == Hold::Ref {
+                self.add(&format!("store ptr %p{at}, ptr %l{at}"));
+            } else if local.kind.is_register() {
+                let of = self.out.kinds.held(&local.kind);
+                self.add(&format!("store {of} %p{at}, ptr %l{at}"));
+            } else {
+                self.moved(&format!("%l{at}"), &format!("%p{at}"), &local.kind);
+            }
+        }
+    }
+
+    pub(crate) fn moved(&mut self, to: &str, from: &str, of: &Type) {
+        let bytes = self.out.kinds.bytes(of);
+        self.add(&format!("call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"));
+    }
+
     fn stack_check(&mut self) {
         self.out.declare("llvm.frameaddress.p0", "ptr @llvm.frameaddress.p0(i32)");
         let frame = self.line("call ptr @llvm.frameaddress.p0(i32 0)");
         let limit = self.line("load ptr, ptr @tt_state");
         let full = self.line(&format!("icmp ult ptr {frame}, {limit}"));
-        let _ = writeln!(self.code, "  br i1 {full}, label %full, label %fits\nfull:");
-        let span = self.out.signature(self.body.id).span;
-        self.raise("RecursionError", "maximum recursion depth exceeded", span);
+        self.add(&format!("br i1 {full}, label %full, label %fits\nfull:"));
+        let fails = self.out.symbol(self.out.unit.program.fails.too_deep);
+        self.line(&format!("call i1 {fails}()"));
+        self.passed(self.out.signature(self.body.id).span);
+        self.returned(true);
         self.code.push_str("fits:\n");
     }
 
@@ -64,107 +90,124 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         name
     }
 
-    pub(crate) fn kind(&self, local: LocalId) -> &'o Type {
+    pub(crate) fn add(&mut self, text: &str) {
+        let _ = writeln!(self.code, "  {text}");
+    }
+
+    pub(crate) fn local_kind(&self, local: LocalId) -> &'o Type {
         &self.body.locals[large(local.0)].kind
     }
 
-    pub(crate) fn store(&mut self, local: LocalId, value: &str) {
-        let _ = writeln!(self.code, "  store {} {value}, ptr %l{}", held(self.kind(local)), local.0);
-    }
-
-    pub(crate) fn operand(&mut self, operand: &Operand) -> String {
-        match operand {
-            Operand::Constant(value) => self.out.texts.literal(value),
-            Operand::Local(local) => {
-                let of = held(self.kind(*local));
-                self.line(&format!("load {of}, ptr %l{}", local.0))
-            }
-        }
+    pub(crate) fn kind(&self, place: &Place) -> Type {
+        self.body.kind(place, self.out.kinds.classes, &self.out.unit.program.values)
     }
 
     fn block(&mut self, at: usize, block: &Block) {
         let _ = writeln!(self.code, "b{at}:");
         for step in &block.steps {
             match &step.kind {
-                StepKind::Read(_) => {}
                 StepKind::Set(into, value) => {
-                    let made = self.value(value, self.kind(*into));
-                    self.store(*into, &made);
-                }
-                StepKind::SetGlobal(at, value) => {
-                    let of = held(&self.out.unit.program.values[*at].kind);
-                    let made = self.operand(value);
-                    let _ = writeln!(self.code, "  store {of} {made}, ptr @value{at}");
+                    self.set(into, value);
+                    self.made_value(into);
                 }
                 StepKind::Checked { op, left, right, into, failed } => {
                     self.checked(*op, (left, right), (*into, *failed));
+                }
+                StepKind::Drop(place) => self.dropped(place),
+                StepKind::DropIf(place, flag) => {
+                    let held = self.line(&format!("load i1, ptr %l{}", flag.0));
+                    let name = held.trim_start_matches('%').to_owned();
+                    self.add(&format!("br i1 {held}, label %d{name}, label %k{name}\nd{name}:"));
+                    self.dropped(place);
+                    self.add(&format!("br label %k{name}\nk{name}:"));
                 }
             }
         }
         self.end(block);
     }
 
+    fn made_value(&mut self, into: &Place) {
+        let program = self.out.unit.program;
+        if let Place { root: mir::Root::Global(at), path } = into
+            && path.is_empty()
+            && program.starts == Some(self.body.id)
+            && program.values[*at].start.is_none()
+        {
+            self.add(&format!("store i1 true, ptr @made{at}"));
+        }
+    }
+
+    fn dropped(&mut self, place: &Place) {
+        let of = self.kind(place);
+        if self.out.kinds.classes.needs_drop(&of) {
+            let at = self.address(place);
+            let glue = self.out.glue(crate::glue::Glue::Drop, &of);
+            self.add(&format!("call void {glue}(ptr {at})"));
+        }
+    }
+
     fn end(&mut self, block: &Block) {
         match &block.end {
-            End::Goto(next) => {
-                let _ = writeln!(self.code, "  br label %b{}", next.0);
-            }
+            End::Goto(next) => self.add(&format!("br label %b{}", next.0)),
             End::Branch(test, then, other) => {
-                let test = self.operand(test);
-                let _ = writeln!(self.code, "  br i1 {test}, label %b{}, label %b{}", then.0, other.0);
+                let test = self.bits(test);
+                self.add(&format!("br i1 {test}, label %b{}, label %b{}", then.0, other.0));
             }
-            End::Return(value) => self.returned(value.as_ref()),
-            End::Raise { name, message } => self.raise(name, message, block.span),
-            End::Call { func, args, into, next } => {
-                self.call(*func, args, *into, block.span);
-                let _ = writeln!(self.code, "  br label %b{}", next.0);
+            End::Return => self.returned(false),
+            End::Resume => self.returned(true),
+            End::Raise(error, unwind) => {
+                self.raise(error, block.span);
+                self.add(&format!("br label %b{}", unwind.0));
             }
+            End::Call { .. } => self.call(block),
             End::Never => self.code.push_str("  unreachable\n"),
         }
     }
 
-    fn returned(&mut self, value: Option<&Operand>) {
-        let result = &self.body.result;
-        let Some(value) = value.filter(|_| *result != Type::None) else {
-            self.code.push_str("  ret i1 false\n");
+    fn returned(&mut self, raised: bool) {
+        let (result, lends) = (&self.body.result, self.body.lends);
+        let whole = self.out.kinds.answer(result, lends);
+        if whole == "i1" {
+            if !raised
+                && Kinds::through_out(result, lends)
+                && let Some(answer) = self.body.answer
+            {
+                self.moved("%out", &format!("%l{}", answer.0), result);
+            }
+            return self.add(&format!("ret i1 {raised}"));
+        }
+        let of = if lends { "ptr".to_owned() } else { self.out.kinds.held(result) };
+        if raised {
+            return self.add(&format!("ret {whole} {{ i1 true, {of} undef }}"));
+        }
+        let answer = self.body.answer.map_or(0, |answer| answer.0);
+        let made = self.line(&format!("load {of}, ptr %l{answer}"));
+        let filled = self.line(&format!("insertvalue {whole} {{ i1 false, {of} undef }}, {of} {made}, 1"));
+        self.add(&format!("ret {whole} {filled}"));
+    }
+
+    fn raise(&mut self, error: &Operand, span: Span) {
+        let (Operand::Move(place) | Operand::Copy(place) | Operand::Peek(place) | Operand::Refer(place, _)) =
+            error
+        else {
             return;
         };
-        let made = self.operand(value);
-        let whole = answer(result);
-        let filled = self.line(&format!(
-            "insertvalue {whole} {{ i1 false, {} undef }}, {} {made}, 1",
-            held(result),
-            held(result)
-        ));
-        let _ = writeln!(self.code, "  ret {whole} {filled}");
+        let at = self.address(place);
+        self.out.declare("tt_raise", "void @tt_raise(ptr, ptr, i64) cold");
+        let is_new = u8::from(span.file != u32::MAX);
+        self.add(&format!("call void @tt_raise(ptr @tt_state, ptr {at}, i64 {is_new})"));
+        self.passed(span);
     }
 
-    fn raise(&mut self, name: &str, message: &str, span: Span) {
-        self.out.declare("tt_raise", "void @tt_raise(ptr, ptr, i64, ptr, i64) cold");
-        let (kind, text) = (self.out.texts.name(name), self.out.texts.name(message));
-        let (long, wide) = (name.len(), message.len());
-        let _ = writeln!(
-            self.code,
-            "  call void @tt_raise(ptr @tt_state, ptr {kind}, i64 {long}, ptr {text}, i64 {wide})"
-        );
-        self.unwind(span);
-    }
-
-    pub(crate) fn unwind(&mut self, span: Span) {
+    pub(crate) fn passed(&mut self, span: Span) {
         if span.file == 0 {
             self.out.declare("tt_passed", "void @tt_passed(ptr, ptr) cold");
-            let place = self.place(span);
-            let _ = writeln!(self.code, "  call void @tt_passed(ptr @tt_state, ptr {place})");
-        }
-        let result = &self.body.result;
-        if *result == Type::None {
-            self.code.push_str("  ret i1 true\n");
-        } else {
-            let _ = writeln!(self.code, "  ret {} {{ i1 true, {} undef }}", answer(result), held(result));
+            let place = self.trace_place(span);
+            self.add(&format!("call void @tt_passed(ptr @tt_state, ptr {place})"));
         }
     }
 
-    fn place(&mut self, span: Span) -> String {
+    fn trace_place(&mut self, span: Span) -> String {
         let sources = self.out.unit.sources;
         let path = sources.0.get(large(span.file)).map_or("", |s| s.path.as_str());
         let name: Name = self.out.signature(self.body.id).name.clone();

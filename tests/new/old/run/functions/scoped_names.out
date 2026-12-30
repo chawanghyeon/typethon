@@ -1,0 +1,12 @@
+caught first
+6
+kept
+caught 'k'
+again
+a
+value invalid literal for int() with base 10: 'a'
+index string index out of range
+value invalid literal for int() with base 10: ''
+[1, 2, 3]
+[0, 0, 2]
+['a', 'b', 'c']

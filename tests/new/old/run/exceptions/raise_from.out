@@ -1,0 +1,11 @@
+12
+config: bad number: x
+config: bad number: 
+1
+value: no b
+type: hidden
+same: invalid literal for int() with base 10: 'q'
+nested: outer
+loop 0 bad number: 
+loop 1 bad number: y
+loop 2 bad number: yy

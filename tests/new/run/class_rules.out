@@ -1,0 +1,16 @@
+Point(x=11, y=2) Point(x=16, y=2) False True
+square 9.0
+plain 0.0
+none
+0
+done
+1
+1
+done
+2
+2
+done
+3
+bad too big
+done
+(1, 'a', 2.5) 1 a 2.5 a

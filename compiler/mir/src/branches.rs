@@ -1,12 +1,16 @@
 use types::syntax::diagnostics::Span;
 use types::syntax::{Binary, Compare, Literal, Unary};
-use types::{ExprId, ExprKind, Limit, Range, Stmt, Type};
+use types::{ExprId, ExprKind, Limit, LocalId, Range, Stmt, Type};
 
-use crate::build::{Around, Builder};
-use crate::{BlockId, End, Operand, Value};
+use crate::build::Builder;
+use crate::{BlockId, End, Operand, Place, Value};
 
-impl Builder<'_> {
-    pub(crate) fn if_stmt(&mut self, test: ExprId, then: &[Stmt], other: &[Stmt]) {
+fn peek(local: LocalId) -> Operand {
+    Operand::Peek(Place::local(local))
+}
+
+impl<'a> Builder<'a> {
+    pub(crate) fn if_stmt(&mut self, test: ExprId, then: &'a [Stmt], other: &'a [Stmt]) {
         self.forked(test, |builder, holds| builder.stmts(if holds { then } else { other }));
     }
 
@@ -22,39 +26,37 @@ impl Builder<'_> {
         self.enter(after);
     }
 
-    pub(crate) fn while_stmt(&mut self, test: ExprId, body: &[Stmt], other: &[Stmt]) {
+    pub(crate) fn while_stmt(&mut self, test: ExprId, body: &'a [Stmt], other: &'a [Stmt]) {
         let span = self.tree[test].span;
         let (head, inside, ended, after) = (self.block(), self.block(), self.block(), self.block());
         self.end_into(End::Goto(head), span, head);
         self.branch(test, inside, ended);
-        self.looped(inside, body, Around { again: head, out: after });
+        self.looped(inside, body, (head, after));
         self.otherwise(head, (ended, other, after), span);
     }
 
-    fn otherwise(&mut self, head: BlockId, (ended, other, after): (BlockId, &[Stmt], BlockId), span: Span) {
+    fn otherwise(
+        &mut self,
+        head: BlockId,
+        (ended, other, after): (BlockId, &'a [Stmt], BlockId),
+        span: Span,
+    ) {
         self.end_into(End::Goto(head), span, ended);
         self.stmts(other);
         self.end_into(End::Goto(after), span, after);
     }
 
-    fn looped(&mut self, inside: BlockId, body: &[Stmt], around: Around) {
-        self.enter(inside);
-        self.loops.push(around);
-        self.stmts(body);
-        self.loops.pop();
-    }
-
-    pub(crate) fn for_stmt(&mut self, range: &Range, (body, other): (&[Stmt], &[Stmt]), span: Span) {
-        let start = self.operand(range.start);
+    pub(crate) fn for_stmt(&mut self, range: &'a Range, (body, other): (&'a [Stmt], &'a [Stmt]), span: Span) {
+        let start = self.peeked(range.start);
         let start = self.kept(start, span);
-        let step = self.operand(range.step);
+        let step = self.peeked(range.step);
         let step = self.kept(step, span);
         let (first, limit, test) = match range.limit {
             Limit::Stop { at, up } => {
-                let stop = self.operand(at);
+                let stop = self.peeked(at);
                 (start.clone(), stop, if up { Compare::Less } else { Compare::More })
             }
-            Limit::Count(count) => (Self::number(0), self.operand(count), Compare::Less),
+            Limit::Count(count) => (Self::number(0), self.peeked(count), Compare::Less),
         };
         let counts = matches!(range.limit, Limit::Count(_));
         let at = self.hidden(Type::Int, span);
@@ -64,19 +66,19 @@ impl Builder<'_> {
         let (ended, after) = (self.block(), self.block());
         self.end_into(End::Goto(head), span, head);
         let going = self.hidden(Type::Bool, span);
-        self.set(going, Value::Compare(test, Operand::Local(at), limit), span);
-        self.end_into(End::Branch(Operand::Local(going), inside, ended), span, inside);
+        self.set(going, Value::Compare(test, peek(at), limit), span);
+        self.end_into(End::Branch(peek(going), inside, ended), span, inside);
         if counts {
             let offset = self.hidden(Type::Int, span);
-            self.set(offset, Value::Binary(Binary::Mul, Operand::Local(at), step.clone()), span);
-            self.set(range.target, Value::Binary(Binary::Add, start, Operand::Local(offset)), span);
+            self.set(offset, Value::Binary(Binary::Mul, peek(at), step.clone()), span);
+            self.set(range.target, Value::Binary(Binary::Add, start, peek(offset)), span);
         } else {
-            self.set(range.target, Value::Use(Operand::Local(at)), span);
+            self.set(range.target, Value::Use(peek(at)), span);
         }
-        self.looped(inside, body, Around { again: next, out: after });
+        self.looped(inside, body, (next, after));
         self.end_into(End::Goto(next), span, next);
         let by = if counts { Self::number(1) } else { step };
-        self.set(at, Value::Binary(Binary::Add, Operand::Local(at), by), span);
+        self.set(at, Value::Binary(Binary::Add, peek(at), by), span);
         self.otherwise(head, (ended, other, after), span);
     }
 
@@ -86,7 +88,7 @@ impl Builder<'_> {
         }
         let local = self.hidden(Type::Int, span);
         self.set(local, Value::Use(value), span);
-        Operand::Local(local)
+        peek(local)
     }
 
     pub(crate) fn branch(&mut self, test: ExprId, yes: BlockId, no: BlockId) {
@@ -107,7 +109,7 @@ impl Builder<'_> {
                 self.end_into_branch(middle, *right, (yes, no));
             }
             _ => {
-                let test = self.operand(test);
+                let test = self.test_of(test);
                 self.end(End::Branch(test, yes, no), expr.span);
             }
         }

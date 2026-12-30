@@ -1,0 +1,5 @@
+kim 120 ['deposit 25']
+kim 120 ['deposit 25']
+lee 50 ['opened']
+[[1, 3], [2]]
+{'a': [1, 2]}

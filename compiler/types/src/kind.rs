@@ -1,7 +1,24 @@
 use std::fmt::{self, Display};
+use std::sync::Arc;
 
 use syntax::diagnostics::Span;
 use syntax::{Literal, Name, Passing};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ClassId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mode {
+    Read,
+    Change,
+    Keep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FuncType {
+    pub params: Vec<(Mode, Type)>,
+    pub result: Type,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -10,7 +27,14 @@ pub enum Type {
     Bool,
     Str,
     None,
+    Never,
     Unknown,
+    Class(ClassId, Name),
+    Bare(ClassId, Name),
+    Tuple(Arc<[Type]>),
+    Union(Arc<[Type]>),
+    Raw(Arc<Type>),
+    Func(Arc<FuncType>),
 }
 
 impl Type {
@@ -25,18 +49,112 @@ impl Type {
     pub fn named(name: &str) -> Option<Self> {
         [Self::Int, Self::Float, Self::Bool, Self::Str].into_iter().find(|t| t.to_string() == name)
     }
+
+    pub fn class(&self) -> Option<ClassId> {
+        match self {
+            Self::Class(id, _) | Self::Bare(id, _) => Some(*id),
+            _ => None,
+        }
+    }
+
+    pub fn members(&self) -> &[Self] {
+        match self {
+            Self::Union(all) => all,
+            only => std::slice::from_ref(only),
+        }
+    }
+
+    pub fn union(members: impl IntoIterator<Item = Self>) -> Self {
+        let mut found: Vec<Self> = Vec::new();
+        for member in members {
+            for one in member.members() {
+                if *one != Self::Never && !found.contains(one) {
+                    found.push(one.clone());
+                }
+            }
+        }
+        if let Some(at) = found.iter().position(|one| *one == Self::None) {
+            let none = found.remove(at);
+            found.push(none);
+        }
+        match found.as_slice() {
+            [] => Self::Never,
+            [only] => only.clone(),
+            _ => Self::Union(found.into()),
+        }
+    }
+
+    pub fn without(&self, leaves: impl Fn(&Self) -> bool) -> Self {
+        Self::union(self.members().iter().filter(|one| !leaves(one)).cloned())
+    }
+
+    pub fn is_register(&self) -> bool {
+        matches!(
+            self,
+            Self::Int
+                | Self::Float
+                | Self::Bool
+                | Self::Str
+                | Self::None
+                | Self::Never
+                | Self::Unknown
+                | Self::Raw(_)
+        )
+    }
+}
+
+fn listed(f: &mut fmt::Formatter<'_>, all: &[Type], between: &str) -> fmt::Result {
+    for (at, one) in all.iter().enumerate() {
+        write!(f, "{}{one}", if at > 0 { between } else { "" })?;
+    }
+    Ok(())
+}
+
+impl Display for FuncType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Callable[[")?;
+        for (at, (mode, of)) in self.params.iter().enumerate() {
+            let between = if at > 0 { ", " } else { "" };
+            match mode {
+                Mode::Read => write!(f, "{between}{of}")?,
+                Mode::Change => write!(f, "{between}inout[{of}]")?,
+                Mode::Keep => write!(f, "{between}own[{of}]")?,
+            }
+        }
+        write!(f, "], {}]", self.result)
+    }
 }
 
 impl Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        let plain = match self {
             Self::Int => "int",
             Self::Float => "float",
             Self::Bool => "bool",
             Self::Str => "str",
             Self::None => "None",
-            Self::Unknown => "unknown",
-        })
+            Self::Never => "NoReturn",
+            Self::Class(_, name) | Self::Bare(_, name) => name,
+            _ => return self.shown_parts(f),
+        };
+        f.write_str(plain)
+    }
+}
+
+impl Type {
+    fn shown_parts(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tuple(all) if all.is_empty() => f.write_str("tuple[()]"),
+            Self::Tuple(all) => {
+                f.write_str("tuple[")?;
+                listed(f, all, ", ")?;
+                f.write_str("]")
+            }
+            Self::Union(all) => listed(f, all, " | "),
+            Self::Raw(of) => write!(f, "Raw[{of}]"),
+            Self::Func(of) => write!(f, "{of}"),
+            _ => f.write_str("unknown"),
+        }
     }
 }
 
@@ -47,6 +165,7 @@ pub struct FuncId(pub u32);
 pub struct ParamType {
     pub name: Name,
     pub kind: Type,
+    pub mode: Mode,
     pub passing: Passing,
     pub default: Option<Literal>,
 }
@@ -54,7 +173,103 @@ pub struct ParamType {
 #[derive(Debug, Clone)]
 pub struct Signature {
     pub name: Name,
+    pub symbol: Name,
     pub span: Span,
     pub params: Vec<ParamType>,
     pub result: Type,
+    pub lends: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub name: Name,
+    pub kind: Type,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Class {
+    pub name: Name,
+    pub fields: Vec<Field>,
+    pub base: Option<ClassId>,
+    pub is_open: bool,
+    pub is_shared: bool,
+    pub ends: Option<FuncId>,
+    pub shows: Option<FuncId>,
+    pub copies: Option<FuncId>,
+    pub slots: Vec<Option<FuncId>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Classes(pub Vec<Class>);
+
+impl std::ops::Index<ClassId> for Classes {
+    type Output = Class;
+
+    fn index(&self, id: ClassId) -> &Class {
+        &self.0[syntax::diagnostics::large(id.0)]
+    }
+}
+
+impl Classes {
+    pub fn is_shared(&self, of: &Type) -> bool {
+        match of {
+            Type::Class(id, _) | Type::Bare(id, _) => self[*id].is_shared,
+            Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.is_shared(one)),
+            _ => true,
+        }
+    }
+
+    pub fn needs_drop(&self, of: &Type) -> bool {
+        match of {
+            Type::Str | Type::Func(_) => true,
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                let class = &self[*id];
+                (class.is_open && matches!(of, Type::Class(..)))
+                    || class.ends.is_some()
+                    || class.fields.iter().any(|field| self.needs_drop(&field.kind))
+            }
+            Type::Tuple(all) => all.iter().any(|one| self.needs_drop(one)),
+            Type::Union(all) => all.iter().any(|one| self.is_boxed(one) || self.needs_drop(one)),
+            _ => false,
+        }
+    }
+
+    pub fn is_boxed(&self, member: &Type) -> bool {
+        let is_inline = member.class().is_some() && self.bare(member) == *member;
+        is_inline && self.holds(member, member, &mut Vec::new())
+    }
+
+    pub fn bare(&self, of: &Type) -> Type {
+        match of {
+            Type::Class(id, name) if self[*id].is_open => Type::Bare(*id, name.clone()),
+            other => other.clone(),
+        }
+    }
+
+    pub fn is_below(&self, class: ClassId, base: ClassId) -> bool {
+        let mut at = Some(class);
+        while let Some(one) = at {
+            if one == base {
+                return true;
+            }
+            at = self[one].base;
+        }
+        false
+    }
+
+    fn holds(&self, of: &Type, wanted: &Type, seen: &mut Vec<ClassId>) -> bool {
+        match of {
+            Type::Union(all) if all.contains(wanted) => true,
+            Type::Tuple(all) | Type::Union(all) => all.iter().any(|one| self.holds(one, wanted, seen)),
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                let class = &self[*id];
+                if seen.contains(id) || (class.is_open && matches!(of, Type::Class(..))) {
+                    return false;
+                }
+                seen.push(*id);
+                class.fields.iter().any(|field| self.holds(&field.kind, wanted, seen))
+            }
+            _ => false,
+        }
+    }
 }

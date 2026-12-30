@@ -2,7 +2,7 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Literal, Name};
 use types::{ExprId, ExprKind, Type};
 
-use crate::stmts::FnCx;
+use crate::context::FnCx;
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,9 +16,17 @@ pub(crate) enum Builtin {
     Best,
     Round,
     Pow,
+    Len,
+    Str,
+    Repr,
+    Named(&'static str),
+    Hash,
+    Copy,
+    Show,
+    ClassName,
 }
 
-const NAMED: [(&str, Builtin); 10] = [
+const NAMED: [(&str, Builtin); 22] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -29,6 +37,18 @@ const NAMED: [(&str, Builtin); 10] = [
     ("max", Builtin::Best),
     ("round", Builtin::Round),
     ("pow", Builtin::Pow),
+    ("len", Builtin::Len),
+    ("str", Builtin::Str),
+    ("repr", Builtin::Repr),
+    ("ord", Builtin::Named("ord_str")),
+    ("chr", Builtin::Named("chr_int")),
+    ("hex", Builtin::Named("hex_int")),
+    ("bin", Builtin::Named("bin_int")),
+    ("oct", Builtin::Named("oct_int")),
+    ("raw_hash", Builtin::Hash),
+    ("raw_copy", Builtin::Copy),
+    ("raw_show", Builtin::Show),
+    ("raw_name", Builtin::ClassName),
 ];
 
 pub(crate) fn builtin(name: &str) -> Option<Builtin> {
@@ -58,6 +78,9 @@ impl FnCx<'_, '_> {
             (Builtin::Pow, [base, power]) => self.combined(ast::Binary::Pow, *base, *power, span),
             (Builtin::Best, [_, _, ..]) => self.best(name, &made, span),
             (Builtin::Round, [value, digits]) => self.rounded(*value, *digits, span),
+            (Builtin::Int, [text, base]) => self.library("str_to_int", vec![*text, *base], span),
+            (Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool, []) => self.emptied(known, span),
+            (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),
         }
@@ -68,13 +91,72 @@ impl FnCx<'_, '_> {
         self.fail(Code::InvalidArguments, span, text)
     }
 
-    fn of_one(&mut self, known: Builtin, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn of_one(
+        &mut self,
+        known: Builtin,
+        name: &str,
+        value: ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
         match known {
             Builtin::Int => self.made_int(value, span),
             Builtin::Float => self.made_float(value, span),
             Builtin::Bool => self.truth(value),
             Builtin::Abs | Builtin::Round => self.by_type(name, &[value], span),
+            Builtin::Named(func) => self.of_library(func, name, value, span),
+            Builtin::Len => self.length(value, span),
+            Builtin::Str => self.shown_text(value, span),
+            Builtin::Repr => self.repr_text(value, span),
+            Builtin::Hash => self.hash(value, span),
+            Builtin::ClassName => self.class_name(value, span),
+            Builtin::Copy => Ok(self.add(ExprKind::Copy(value), self.of(value), span)),
             _ => self.miscounted(name, 1, span),
+        }
+    }
+
+    fn of_library(&mut self, func: &str, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+        let wanted = if func.ends_with("str") { Type::Str } else { Type::Int };
+        match self.fitted(value, &wanted) {
+            Some(value) => self.library(func, vec![value], span),
+            None => self.refused(name, value, span),
+        }
+    }
+
+    fn class_name(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        let class = self.of(value).class().ok_or(Failed)?;
+        let name = self.world.classes[class].name.clone();
+        Ok(self.text_literal(&name, span))
+    }
+
+    fn emptied(&mut self, known: Builtin, span: Span) -> Checked<ExprId> {
+        let empty = match known {
+            Builtin::Int => Literal::Int(0),
+            Builtin::Float => Literal::Float(0.0),
+            Builtin::Bool => Literal::Bool(false),
+            _ => Literal::Str(Name::from("")),
+        };
+        self.literal(&empty, span)
+    }
+
+    fn length(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        let of = self.of(value);
+        if let Type::Tuple(all) = &of {
+            let long = i64::try_from(all.len()).map_err(|_| Failed)?;
+            return Ok(self.literal_int(long, span));
+        }
+        if of == Type::Str {
+            return self.library("raw_text_letters", vec![value], span);
+        }
+        match self.method_of(value, "__len__") {
+            Some(func) => {
+                let long = self.send(func, value, Vec::new(), span)?;
+                if self.world.func(func).scope.unit > 0 {
+                    return Ok(long);
+                }
+                self.library("checked_length", vec![long], span)
+            }
+            None if of.members().contains(&Type::None) => self.may_be_none("take its length", value, span),
+            None => self.refused("len", value, span),
         }
     }
 
@@ -88,6 +170,10 @@ impl FnCx<'_, '_> {
             Type::Int => Ok(value),
             Type::Bool => Ok(self.add(ExprKind::Convert(value), Type::Int, span)),
             Type::Float => self.library("float_to_int", vec![value], span),
+            Type::Str => {
+                let base = self.literal_int(10, span);
+                self.library("str_to_int", vec![value, base], span)
+            }
             _ => self.refused("int", value, span),
         }
     }
@@ -100,6 +186,7 @@ impl FnCx<'_, '_> {
                 let whole = self.add(ExprKind::Convert(value), Type::Int, span);
                 Ok(self.widened(whole, &Type::Float))
             }
+            Type::Str => self.library("str_to_float", vec![value], span),
             _ => self.refused("float", value, span),
         }
     }
@@ -149,7 +236,7 @@ impl FnCx<'_, '_> {
         let mut kept = Vec::new();
         let mut reads = Vec::new();
         for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
-            let (local, read) = self.kept(value);
+            let (local, read) = self.lent(value);
             kept.push((local, value));
             reads.push(read);
         }
@@ -186,11 +273,12 @@ impl FnCx<'_, '_> {
     }
 
     fn written(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
-        let of = self.tree[value].of.clone();
-        match of {
-            Type::None | Type::Unknown => self.unsupported("a value that is None in `print`", span),
-            _ => self.library(&format!("write_{of}"), vec![value], span),
+        let of = self.of(value);
+        if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
+            return self.library(&format!("write_{of}"), vec![value], span);
         }
+        let text = self.shown_text(value, span)?;
+        self.library("write_str", vec![text], span)
     }
 
     fn options(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<(Name, ExprId)>> {

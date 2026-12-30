@@ -35,9 +35,11 @@ fn stages(home: &Home, sources: &Sources, kind: Kind) -> Result<(Program, Vec<Bo
     let input =
         Input { sources, program: &module, library: &home.library, is_program: kind == Kind::Program };
     let program = check::check(input)?;
-    let bodies: Vec<Body> = program.functions.iter().map(mir::build).collect();
-    let mut errors: Vec<Diagnostic> = bodies.iter().flat_map(borrow::check).collect();
+    let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
+    let (classes, values) = (&program.classes, program.values.as_slice());
+    let mut errors: Vec<Diagnostic> = borrow::check(&bodies, &program);
     if errors.is_empty() {
+        let bodies = bodies.into_iter().map(|body| mir::elaborate(body, classes, values)).collect();
         return Ok((program, bodies));
     }
     errors.sort_by_key(|error| error.span);

@@ -1,0 +1,412 @@
+use std::collections::HashMap;
+
+use resolve::Bound;
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
+use types::syntax::{self as ast, ExprKind, Name, StmtKind};
+use types::{Class, ClassId, Field, FuncId, Type};
+
+use crate::data::{Data, Rule};
+use crate::funcs::{Derive, Func, Key, SHOWS, Scope, has};
+use crate::world::World;
+use crate::{Checked, Failed, kinds, signatures};
+
+pub(crate) struct ClassDecl<'a> {
+    pub(crate) unit: usize,
+    pub(crate) decl: &'a ast::Class,
+    pub(crate) is_open: bool,
+}
+
+impl<'a> ClassDecl<'a> {
+    pub(crate) fn new(unit: usize, decl: &'a ast::Class) -> Self {
+        Self { unit, decl, is_open: false }
+    }
+
+    pub(crate) fn method(&self, name: &str) -> Option<(usize, &'a ast::Function, Span)> {
+        self.decl.body.iter().enumerate().find_map(|(at, stmt)| match &stmt.kind {
+            StmtKind::Function(f) if *f.name == *name => Some((at, f, stmt.span)),
+            _ => None,
+        })
+    }
+}
+
+pub(crate) struct ClassInfo {
+    pub(crate) decl: usize,
+    pub(crate) args: Vec<Type>,
+    pub(crate) shown: Name,
+    pub(crate) data: Option<Data>,
+    pub(crate) rules: Vec<Rule>,
+}
+
+impl<'a> World<'a> {
+    pub(crate) fn open_classes(&mut self) {
+        let mut open = Vec::new();
+        for class in &self.class_decls {
+            for base in &class.decl.bases {
+                open.extend(self.class_decl(class.unit, *base));
+            }
+        }
+        open.extend((0..self.class_decls.len()).filter(|at| self.is_error_class(*at)));
+        for at in open {
+            self.class_decls[at].is_open = true;
+        }
+    }
+
+    fn is_error_class(&self, decl: usize) -> bool {
+        let class = &self.class_decls[decl];
+        &*class.decl.name == "BaseException"
+            || class.decl.bases.iter().any(|base| {
+                self.class_decl(class.unit, *base)
+                    .is_some_and(|above| above != decl && self.is_error_class(above))
+            })
+    }
+
+    pub(crate) fn abstract_method(&self, id: ClassId) -> Option<Name> {
+        let mut at = Some(id);
+        while let Some(class) = at {
+            let home = &self.class_decls[self.infos[large(class.0)].decl];
+            let exprs = &self.units[home.unit].module.exprs;
+            for stmt in &home.decl.body {
+                if let StmtKind::Function(decl) = &stmt.kind
+                    && has(exprs, &decl.decorators, "abstractmethod")
+                    && self
+                        .find_method(id, &decl.name)
+                        .is_some_and(|(found, _)| found == self.infos[large(class.0)].decl)
+                {
+                    return Some(decl.name.clone());
+                }
+            }
+            at = self.classes[class].base;
+        }
+        None
+    }
+
+    pub(crate) fn is_mixin(&self, wanted: &Type) -> bool {
+        let decl = wanted.class().map(|id| self.infos[large(id.0)].decl);
+        self.class_decls.iter().any(|class| {
+            let bases = class.decl.bases.iter().filter_map(|base| self.class_decl(class.unit, *base));
+            bases.skip(1).any(|base| Some(base) == decl)
+        })
+    }
+
+    pub(crate) fn lineage(&self, decl: usize) -> Vec<usize> {
+        let class = &self.class_decls[decl];
+        let mut found = vec![decl];
+        for base in &class.decl.bases {
+            if let Some(base) = self.class_decl(class.unit, *base).filter(|base| *base != decl) {
+                let above = self.lineage(base);
+                found.retain(|one| !above.contains(one));
+                found.extend(above);
+            }
+        }
+        found
+    }
+
+    pub(crate) fn reach(&mut self, class: ClassId, name: &Name) {
+        if !self.virtuals.iter().any(|(id, known)| *id == class && known == name) {
+            self.virtuals.push((class, name.clone()));
+        }
+    }
+
+    pub(crate) fn class_decl(&self, unit: usize, id: ast::ExprId) -> Option<usize> {
+        match &self.units[unit].module.exprs[id].kind {
+            ExprKind::Name(name) => self.class_named(unit, name),
+            ExprKind::Subscript(of, _) => self.class_decl(unit, *of),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn class_named(&self, unit: usize, name: &str) -> Option<usize> {
+        match self.bound(unit, name)? {
+            (home, Bound::Class(at)) => Some(self.units[home].classes + at),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn class_vars(&self, decl: usize) -> Vec<Name> {
+        let class = &self.class_decls[decl];
+        let mut found: Vec<Name> = class.decl.vars.iter().map(|var| var.name.clone()).collect();
+        for base in &class.decl.bases {
+            self.vars_in(class.unit, *base, &mut found);
+        }
+        found
+    }
+
+    pub(crate) fn class_type(&mut self, decl: usize, args: Vec<Type>) -> Type {
+        let id = self.class(decl, args);
+        Type::Class(id, self.infos[large(id.0)].shown.clone())
+    }
+
+    pub(crate) fn class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
+        let known = self.infos.iter().position(|info| info.decl == decl && info.args == args);
+        if let Some(at) = known {
+            return ClassId(small(at));
+        }
+        let class = &self.class_decls[decl];
+        let name = class.decl.name.clone();
+        let written: Vec<String> = args.iter().map(ToString::to_string).collect();
+        let shown =
+            if args.is_empty() { name.clone() } else { format!("{name}[{}]", written.join(", ")).into() };
+        let is_open = class.is_open;
+        let id = ClassId(small(self.infos.len()));
+        self.classes.0.push(Class { name, is_open, ..Class::default() });
+        self.infos.push(ClassInfo { decl, args, shown, data: None, rules: Vec::new() });
+        self.shape(id);
+        self.classes.0[large(id.0)].ends = self.method(id, "__del__");
+        self.classes.0[large(id.0)].copies = self.method(id, "__copy__");
+        id
+    }
+
+    pub(crate) fn scope_of(&self, id: ClassId, home: usize) -> Scope {
+        let own = Some(self.own_type(id));
+        let mut at = Some(id);
+        while let Some(class) = at {
+            let info = &self.infos[large(class.0)];
+            if info.decl == home {
+                let vars = self.class_vars(home).into_iter().zip(info.args.iter().cloned()).collect();
+                return Scope { unit: self.class_decls[home].unit, vars, own };
+            }
+            at = self.classes[class].base;
+        }
+        Scope { unit: self.class_decls[home].unit, vars: Vec::new(), own }
+    }
+
+    pub(crate) fn own_type(&self, id: ClassId) -> Type {
+        self.classes.bare(&Type::Class(id, self.infos[large(id.0)].shown.clone()))
+    }
+
+    fn shape(&mut self, id: ClassId) {
+        let decl_at = self.infos[large(id.0)].decl;
+        let scope = self.scope_of(id, decl_at);
+        let decl = self.class_decls[decl_at].decl;
+        self.shape_base(id, &scope, &decl.bases);
+        let exprs = &self.units[scope.unit].module.exprs;
+        let data = Data::of(exprs, decl);
+        let is_data = data.is_some();
+        let by_name = data.is_some_and(|data| data.by_name);
+        let info = &mut self.infos[large(id.0)];
+        info.data = data.or(info.data);
+        self.shape_fields(id, &scope, decl, (is_data, by_name));
+        if let Some((_, init, _)) = self.class_decls[decl_at].method("__init__") {
+            self.fields_of_init(id, &scope, init);
+        }
+    }
+
+    fn shape_fields(
+        &mut self,
+        id: ClassId,
+        scope: &Scope,
+        decl: &'a ast::Class,
+        (is_data, by_name): (bool, bool),
+    ) {
+        let exprs = &self.units[scope.unit].module.exprs;
+        let mut rest = by_name;
+        for stmt in &decl.body {
+            if let StmtKind::Annotated { target, annotation, value } = &stmt.kind
+                && let ExprKind::Name(name) = &exprs[*target].kind
+                && (is_data || value.is_none())
+                && !self.is_shared_value(scope, *annotation)
+                && let Ok(kind) = kinds::annotated(self, scope, *annotation)
+            {
+                rest |= matches!(kind, Type::None) && &**name == "_";
+                if &**name == "_" {
+                    continue;
+                }
+                let rule = Rule::new(&self.units[scope.unit].module.exprs, scope.unit, *value, rest);
+                self.field(id, name, kind, rule);
+            }
+        }
+    }
+
+    fn shape_base(&mut self, id: ClassId, scope: &Scope, bases: &[ast::ExprId]) {
+        for base in bases {
+            if self.class_decl(scope.unit, *base).is_some()
+                && let Ok(Type::Class(above, _)) = kinds::annotated(self, scope, *base)
+            {
+                if self.classes[id].base.is_some() {
+                    self.mixed_in(id, above);
+                    continue;
+                }
+                let above_info = &self.infos[large(above.0)];
+                let (rules, data) = (above_info.rules.clone(), above_info.data);
+                self.classes.0[large(id.0)].base = Some(above);
+                self.classes.0[large(id.0)].fields = self.classes[above].fields.clone();
+                let info = &mut self.infos[large(id.0)];
+                (info.rules, info.data) = (rules, data);
+            }
+        }
+    }
+
+    fn mixed_in(&mut self, id: ClassId, above: ClassId) {
+        let rules = self.infos[large(above.0)].rules.clone();
+        for (field, rule) in self.classes[above].fields.clone().into_iter().zip(rules) {
+            if !self.classes[id].fields.iter().any(|known| known.name == field.name) {
+                self.field(id, &field.name, field.kind, rule);
+            }
+        }
+    }
+
+    fn is_shared_value(&self, scope: &Scope, annotation: ast::ExprId) -> bool {
+        let exprs = &self.units[scope.unit].module.exprs;
+        let of = match &exprs[annotation].kind {
+            ExprKind::Subscript(of, _) => *of,
+            _ => annotation,
+        };
+        matches!(&exprs[of].kind, ExprKind::Name(name)
+            if self.special(scope.unit, name).as_deref() == Some("ClassVar"))
+    }
+
+    fn field(&mut self, id: ClassId, name: &Name, kind: Type, rule: Rule) {
+        let at = large(id.0);
+        match self.classes.0[at].fields.iter().position(|field| field.name == *name) {
+            Some(known) => {
+                self.classes.0[at].fields[known].kind = kind;
+                self.infos[at].rules[known] = rule;
+            }
+            None => {
+                self.classes.0[at].fields.push(Field { name: name.clone(), kind });
+                self.infos[at].rules.push(rule);
+            }
+        }
+    }
+
+    fn fields_of_init(&mut self, id: ClassId, scope: &Scope, init: &'a ast::Function) {
+        let exprs = &self.units[scope.unit].module.exprs;
+        let own = init.params.first().map(|param| param.name.clone());
+        let field_of = |target: ast::ExprId| match &exprs[target].kind {
+            ExprKind::Attribute(of, name) if matches!(&exprs[*of].kind, ExprKind::Name(n) if Some(n) == own.as_ref()) => {
+                Some(name)
+            }
+            _ => None,
+        };
+        let mut found = Vec::new();
+        crate::flow::each_stmt(&init.body, &mut |stmt| match &stmt.kind {
+            StmtKind::Annotated { target, annotation, .. } => {
+                found.extend(field_of(*target).map(|name| (name, Some(*annotation), *target)));
+            }
+            StmtKind::Assign(targets, value) if targets.len() == 1 => {
+                found.extend(field_of(targets[0]).map(|name| (name, None, *value)));
+            }
+            _ => {}
+        });
+        for (name, annotation, value) in found {
+            if self.classes[id].fields.iter().any(|field| field.name == *name) {
+                continue;
+            }
+            match annotation {
+                Some(annotation) => {
+                    let kind = kinds::annotated(self, scope, annotation).unwrap_or(Type::Unknown);
+                    self.field(id, name, kind, Rule::new(exprs, scope.unit, None, false));
+                }
+                None => self.open_field(id, scope, name, (init, value)),
+            }
+        }
+    }
+
+    fn open_field(
+        &mut self,
+        id: ClassId,
+        scope: &Scope,
+        name: &Name,
+        (init, value): (&'a ast::Function, ast::ExprId),
+    ) {
+        let expr = &self.units[scope.unit].module.exprs[value];
+        let shown = match &expr.kind {
+            ExprKind::Literal(value) => {
+                Some(signatures::literal_type(value)).filter(|kind| *kind != Type::None)
+            }
+            ExprKind::Name(given) => {
+                init.params.iter().find(|param| param.name == *given).and_then(|param| {
+                    kinds::contract(self, scope, param.annotation?).ok().map(|(_, kind)| kind)
+                })
+            }
+            _ => None,
+        };
+        let text = format!("field `{name}` needs a type annotation");
+        let first = Span { end: expr.span.start, ..expr.span };
+        let before = self.input.sources.text(Span { start: 0, ..first });
+        let end = before.trim_end().trim_end_matches('=').trim_end().len();
+        let place = Span { start: small(end), end: small(end), ..expr.span };
+        let fix = match &shown {
+            Some(kind) => Fix::safe(
+                format!("write its type: `: {kind}`"),
+                vec![Edit { span: place, text: format!(": {kind}") }],
+            ),
+            None => Fix::help("write its type after the name, as `self.x: int = ...`"),
+        };
+        self.error_with(Code::MissingAnnotation, expr.span, text, fix);
+        let rule = Rule::new(&self.units[scope.unit].module.exprs, scope.unit, None, false);
+        self.field(id, name, shown.unwrap_or(Type::Unknown), rule);
+    }
+
+    pub(crate) fn find_method(&self, id: ClassId, name: &str) -> Option<(usize, usize)> {
+        let lineage = self.lineage(self.infos[large(id.0)].decl);
+        lineage.into_iter().find_map(|home| self.class_decls[home].method(name).map(|(at, ..)| (home, at)))
+    }
+
+    pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {
+        if name == SHOWS {
+            return Some(self.derived(Derive::Show, &self.own_type(id)));
+        }
+        let (home, at) = self.find_method(id, name)?;
+        self.method_at(id, (home, at), Vec::new()).ok()
+    }
+
+    pub(crate) fn method_at(
+        &mut self,
+        owner: ClassId,
+        (home, at): (usize, usize),
+        args: Vec<Type>,
+    ) -> Checked<FuncId> {
+        let key = Key::Method { owner, home, at, args: args.clone() };
+        if let Some(id) = self.made.get(&key) {
+            return Ok(*id);
+        }
+        let stmt = &self.class_decls[home].decl.body[at];
+        let StmtKind::Function(decl) = &stmt.kind else {
+            return Err(Failed);
+        };
+        let mut scope = self.scope_of(owner, home);
+        for (name, kind) in self.method_vars(&scope, decl).into_iter().zip(args) {
+            scope.vars.push((name, kind));
+        }
+        let mut func = Func::written(scope, decl, stmt.span);
+        func.home = Some(home);
+        let id = self.push(key, func);
+        signatures::collect(self, id);
+        Ok(id)
+    }
+
+    pub(crate) fn method_vars(&self, scope: &Scope, decl: &ast::Function) -> Vec<Name> {
+        let mut vars = self.vars_of(scope.unit, decl);
+        vars.retain(|name| !scope.vars.iter().any(|(known, _)| known == name));
+        vars
+    }
+
+    pub(crate) fn whole_class(&mut self, decl: usize) {
+        if !self.class_vars(decl).is_empty() {
+            return;
+        }
+        let id = self.class(decl, Vec::new());
+        let methods: HashMap<Name, usize> = self.class_decls[decl]
+            .decl
+            .body
+            .iter()
+            .enumerate()
+            .filter_map(|(at, stmt)| match &stmt.kind {
+                StmtKind::Function(f) => Some((f.name.clone(), at)),
+                _ => None,
+            })
+            .collect();
+        let mut ordered: Vec<usize> = methods.into_values().collect();
+        ordered.sort_unstable();
+        for at in ordered {
+            let is_generic = match &self.class_decls[decl].decl.body[at].kind {
+                StmtKind::Function(f) => !self.method_vars(&self.scope_of(id, decl), f).is_empty(),
+                _ => true,
+            };
+            if !is_generic && let Ok(func) = self.method_at(id, (decl, at), Vec::new()) {
+                self.function(func);
+            }
+        }
+    }
+}

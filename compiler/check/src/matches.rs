@@ -1,0 +1,321 @@
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
+use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, Pattern, PatternKind};
+use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::narrow::{Known, Narrowed, either};
+use crate::{Checked, Failed};
+
+struct Matched {
+    test: Option<ExprId>,
+    yes: Known,
+    no: Option<Known>,
+    binds: Vec<(ast::Name, Span, ExprId)>,
+}
+
+impl Matched {
+    fn always(binds: Vec<(Name, Span, ExprId)>) -> Self {
+        Self { test: None, yes: Known::new(), no: None, binds }
+    }
+}
+
+impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn matched(
+        &mut self,
+        subject: ast::ExprId,
+        cases: &'a [Case],
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        let made = self.expr(subject)?;
+        let mut out = Vec::new();
+        let read = if self.spot(made).is_some() {
+            made
+        } else {
+            let (local, read) = self.lent(made);
+            out.push(self.starts(local, made));
+            read
+        };
+        let (mut ways, mut rows, mut hazy) = (Vec::new(), Vec::new(), Vec::new());
+        for case in cases {
+            if !self.reached {
+                let fix = Fix::safe("remove the case", vec![Edit { span: case.span, text: String::new() }]);
+                let text = "this case can never run: the cases before it match all it matches";
+                self.world.error_with(Code::UnreachablePattern, case.pattern.span, text, fix);
+                break;
+            }
+            rows.push(self.case(case, read, (&mut ways, &mut hazy))?);
+        }
+        if self.reached {
+            self.uncovered(read, span)?;
+        }
+        ways.push((self.reached, std::mem::take(&mut self.narrowed)));
+        self.meet(ways);
+        self.retyped.extend(hazy);
+        let mut rest: Vec<Stmt> = Vec::new();
+        for (test, body) in rows.into_iter().rev() {
+            rest = match test {
+                Some(test) => vec![Stmt { kind: StmtKind::If(test, body, rest), span }],
+                None => body,
+            };
+        }
+        out.extend(rest.into_iter().map(|stmt| stmt.kind));
+        Ok(out)
+    }
+
+    fn uncovered(&mut self, read: ExprId, span: Span) -> Checked<()> {
+        let left = self.read(read);
+        let of = self.of(left);
+        let shown = match of.members() {
+            [Type::None, ..] => "None".to_owned(),
+            [one @ (Type::Int | Type::Float | Type::Str | Type::Bool | Type::Class(..)), ..]
+                if matches!(self.of(read), Type::Union(_)) || of.class().is_some() =>
+            {
+                format!("{one}()")
+            }
+            _ => "_".to_owned(),
+        };
+        let fix = Fix::help(format!("add `case {shown}:` that does nothing"));
+        self.fail_with(Code::NonExhaustiveMatch, span, format!("the cases do not cover `{shown}`"), fix)
+    }
+
+    fn case(
+        &mut self,
+        case: &'a Case,
+        read: ExprId,
+        (ways, hazy): (&mut Vec<(bool, Narrowed)>, &mut Vec<Name>),
+    ) -> Checked<(Option<ExprId>, Vec<Stmt>)> {
+        let before = self.narrowed.clone();
+        let subject = self.read(read);
+        let found = self.pattern(&case.pattern, subject)?;
+        self.narrow(&found.yes);
+        let (mut binds, mut outer) = (Vec::new(), Vec::new());
+        for (name, span, value) in &found.binds {
+            let value = self.read(*value);
+            let earlier = self.names.get(name).copied();
+            let local = self.captured(name, *span, value);
+            outer.extend(earlier.filter(|earlier| *earlier != local).map(|earlier| (name.clone(), earlier)));
+            binds.push((local, value));
+        }
+        binds.sort_by_key(|(local, _)| Some(*local) == self.root_of(read));
+        let mut test = found.test;
+        if let Some(guard) = case.guard {
+            let (guard, (yes, _)) = self.tested(guard)?;
+            self.narrow(&yes);
+            let guard = binds.drain(..).rev().fold(guard, |then, (local, value)| {
+                self.add(ExprKind::Set(local, value, then), Type::Bool, case.span)
+            });
+            test = Some(match test {
+                Some(test) => self.add(ExprKind::And(test, guard), Type::Bool, case.span),
+                None => guard,
+            });
+        }
+        let mut body: Vec<Stmt> = binds
+            .into_iter()
+            .map(|(local, value)| Stmt { kind: self.starts(local, value), span: case.span })
+            .collect();
+        body.extend(self.block(&case.body));
+        for (name, earlier) in outer {
+            if self.reached {
+                hazy.push(name.clone());
+            }
+            self.names.insert(name, earlier);
+        }
+        ways.push((self.reached, std::mem::replace(&mut self.narrowed, before)));
+        self.reached = test.is_some();
+        if let (Some(no), None) = (&found.no, case.guard) {
+            self.reached &= !no.iter().any(|(_, kind)| *kind == Type::Never);
+            self.narrow(no);
+        }
+        Ok((test, body))
+    }
+
+    fn root_of(&self, made: ExprId) -> Option<types::LocalId> {
+        match &self.tree[made].kind {
+            ExprKind::Local(local) => Some(*local),
+            ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Into(of) => self.root_of(*of),
+            _ => None,
+        }
+    }
+
+    fn captured(&mut self, name: &Name, span: Span, value: ExprId) -> types::LocalId {
+        let of = self.of(value);
+        let is_shared = self.world.classes.is_shared(&of);
+        let local = match self.names.get(name).copied() {
+            Some(local) if self.locals[large(local.0)].kind == of => local,
+            _ => self.local(name, of, span),
+        };
+        if !is_shared {
+            self.locals[large(local.0)].hold = types::Hold::Ref;
+        }
+        self.names.insert(name.clone(), local);
+        local
+    }
+
+    fn pattern(&mut self, pattern: &Pattern, subject: ExprId) -> Checked<Matched> {
+        let span = pattern.span;
+        match &pattern.kind {
+            PatternKind::Capture(name, inner) => {
+                let mut found = match inner {
+                    Some(inner) => self.pattern(inner, subject)?,
+                    None => Matched::always(Vec::new()),
+                };
+                found.binds.extend(name.iter().map(|name| (name.clone(), span, subject)));
+                Ok(found)
+            }
+            PatternKind::Value(value) => self.value_pattern(*value, subject, span),
+            PatternKind::Or(all) => self.or_pattern(all, subject, span),
+            PatternKind::Class { class, args, named } => {
+                self.class_pattern(*class, (args, named), subject, span)
+            }
+            PatternKind::Sequence(all) => self.sequence_pattern(all, subject, span),
+            PatternKind::Star(_) => self.unsupported("a `*` pattern", span),
+            PatternKind::Mapping(..) => self.unsupported("a mapping pattern", span),
+        }
+    }
+
+    fn value_pattern(&mut self, value: ast::ExprId, subject: ExprId, span: Span) -> Checked<Matched> {
+        let of = self.of(subject);
+        if self.is_none(value) {
+            if !of.members().contains(&Type::None) {
+                return self.fail(Code::InvalidPattern, span, format!("`None` can never match {of}"));
+            }
+            let test = self.is_member(subject, vec![Type::None], span);
+            return Ok(self.told(test, subject, |one| *one == Type::None));
+        }
+        let made = self.expr(value)?;
+        let got = self.of(made);
+        if !of.members().contains(&got) {
+            let shown = match &self.exprs[value].kind {
+                Ast::Literal(Literal::Bool(yes)) => format!("`{}`", if *yes { "True" } else { "False" }),
+                _ => format!("a pattern of type {got}"),
+            };
+            return self.fail(Code::InvalidPattern, span, format!("{shown} can never match {of}"));
+        }
+        let seen = self.seen_as(subject, got.clone());
+        let mut test = self.compared(Compare::Eq, seen, made, span)?;
+        if matches!(of, Type::Union(_)) {
+            let is = self.is_member(subject, vec![got.clone()], span);
+            test = self.add(ExprKind::And(is, test), Type::Bool, span);
+        }
+        let yes = self.spot(subject).map(|spot| (spot, got)).into_iter().collect();
+        Ok(Matched { test: Some(test), yes, no: None, binds: Vec::new() })
+    }
+
+    fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {
+        let of = self.of(subject);
+        let (yes, no) = match self.spot(subject) {
+            Some(spot) => {
+                (vec![(spot.clone(), of.without(|one| !holds(one)))], Some(vec![(spot, of.without(&holds))]))
+            }
+            None => (Known::new(), None),
+        };
+        Matched { test: Some(test), yes, no, binds: Vec::new() }
+    }
+
+    fn or_pattern(&mut self, all: &[Pattern], subject: ExprId, span: Span) -> Checked<Matched> {
+        let mut whole: Option<Matched> = None;
+        let outer = self.narrowed.clone();
+        for one in all {
+            let subject = self.read(subject);
+            let found = self.pattern(one, subject)?;
+            if !found.binds.is_empty() {
+                let fix = Fix::help("write one case per alternative");
+                let text = "a pattern joined by `|` cannot bind a name yet";
+                return self.fail_with(Code::UnsupportedSyntax, span, text, fix);
+            }
+            if let Some(no) = &found.no {
+                self.narrow(no);
+            }
+            whole = Some(match whole {
+                None => found,
+                Some(before) => {
+                    let test = match (before.test, found.test) {
+                        (Some(a), Some(b)) => Some(self.add(ExprKind::Or(a, b), Type::Bool, span)),
+                        _ => None,
+                    };
+                    let no = found.no.or(before.no);
+                    Matched { test, yes: either(before.yes, &found.yes), no, binds: Vec::new() }
+                }
+            });
+        }
+        self.narrowed = outer;
+        whole.ok_or(Failed)
+    }
+
+    fn both(&mut self, one: Option<ExprId>, other: Option<ExprId>, span: Span) -> Option<ExprId> {
+        match (one, other) {
+            (Some(one), Some(other)) => Some(self.add(ExprKind::And(one, other), Type::Bool, span)),
+            (one, other) => one.or(other),
+        }
+    }
+
+    fn joined_pattern(&mut self, whole: &mut Matched, inner: Matched, span: Span) {
+        if inner.test.is_some() {
+            whole.no = None;
+        }
+        whole.test = self.both(whole.test, inner.test, span);
+        whole.yes.extend(inner.yes);
+        whole.binds.extend(inner.binds);
+    }
+
+    fn sequence_pattern(&mut self, all: &[Pattern], subject: ExprId, span: Span) -> Checked<Matched> {
+        let Type::Tuple(parts) = self.of(subject) else {
+            return self.unsupported(&format!("a sequence pattern of {}", self.of(subject)), span);
+        };
+        if parts.len() != all.len() {
+            let of = self.of(subject);
+            let text = format!("a sequence pattern of {} items can never match {of}", all.len());
+            return self.fail(Code::InvalidPattern, span, text);
+        }
+        let mut whole = Matched::always(Vec::new());
+        for (at, (pattern, kind)) in all.iter().zip(parts.iter()).enumerate() {
+            let part = self.add(ExprKind::Field(subject, at), kind.clone(), span);
+            let inner = self.pattern(pattern, part)?;
+            self.joined_pattern(&mut whole, inner, span);
+        }
+        Ok(whole)
+    }
+
+    fn class_pattern(
+        &mut self,
+        class: ast::ExprId,
+        (args, named): (&[Pattern], &[(Name, Pattern)]),
+        subject: ExprId,
+        span: Span,
+    ) -> Checked<Matched> {
+        let wanted = crate::kinds::annotated(self.world, &self.scope.clone(), class)?;
+        let of = self.of(subject);
+        let mut whole = if of == wanted {
+            Matched::always(Vec::new())
+        } else {
+            let (test, (yes, no)) = self.class_tested(subject, std::slice::from_ref(&wanted), span)?;
+            Matched { test: Some(test), yes, no: Some(no), binds: Vec::new() }
+        };
+        if whole.test.is_none() {
+            let spot = self.spot(subject);
+            whole.no = spot.map(|spot| vec![(spot, Type::Never)]);
+        }
+        let seen = self.seen_as(subject, wanted.clone());
+        let Some(id) = wanted.class() else {
+            if let [only] = args {
+                let inner = self.pattern(only, seen)?;
+                self.joined_pattern(&mut whole, inner, span);
+            }
+            return Ok(whole);
+        };
+        let fields = self.world.classes[id].fields.clone();
+        let by_place = args.iter().enumerate().map(|(at, pattern)| (Some(at), pattern));
+        let by_name =
+            named.iter().map(|(name, pattern)| (fields.iter().position(|f| f.name == *name), pattern));
+        for (at, pattern) in by_place.chain(by_name).collect::<Vec<_>>() {
+            let Some((at, field)) = at.and_then(|at| fields.get(at).map(|field| (at, field))) else {
+                let text = format!("`{wanted}` takes at most {} positional patterns", fields.len());
+                return self.fail(Code::InvalidPattern, pattern.span, text);
+            };
+            let part = self.add(ExprKind::Field(seen, at), field.kind.clone(), span);
+            let inner = self.pattern(pattern, part)?;
+            self.joined_pattern(&mut whole, inner, span);
+        }
+        Ok(whole)
+    }
+}

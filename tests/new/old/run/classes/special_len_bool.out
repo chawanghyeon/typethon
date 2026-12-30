@@ -1,0 +1,4 @@
+3 False True
+empty
+True True
+caught __len__() should return >= 0

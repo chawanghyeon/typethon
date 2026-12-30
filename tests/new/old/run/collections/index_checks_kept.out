@@ -1,0 +1,29 @@
+a 10 20 3 3
+b IndexError list index out of range
+c 9 0 0 9
+shrinking list index out of range
+shrinking list index out of range
+shrinking list index out of range
+0
+jumping list index out of range
+jumping list index out of range
+jumping list index out of range
+0
+11
+10
+12
+12
+twice 3 list index out of range
+2
+4
+pop 2 list index out of range
+5
+pop -3 list index out of range
+pop 3 list index out of range
+5
+7
+-1
+-1
+acccbbbbccca zz
+24
+other list index out of range

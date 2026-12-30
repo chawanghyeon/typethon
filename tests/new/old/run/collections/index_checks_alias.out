@@ -1,0 +1,13 @@
+last IndexError list index out of range True
+0
+last IndexError list index out of range False
+guarded IndexError list index out of range True
+0
+guarded -1
+counted IndexError list index out of range True
+0
+clear IndexError list index out of range
+clear 10
+refill IndexError list index out of range
+refill 15
+refill 1

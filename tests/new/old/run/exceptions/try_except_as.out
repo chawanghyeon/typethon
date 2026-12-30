@@ -1,0 +1,17 @@
+missing 'b' 'b' ['b'] 'b'
+missing "it's" "it's" ["it's"] "it's"
+lookup 7
+flag False
+12
+parse error: empty 5
+parse error:  0
+value error: invalid literal for int() with base 10: 'x'
+logging 
+outer empty
+inner caught
+outer named  True
+zero: integer division or modulo by zero
+outer index list index out of range
+-10
+step 1: integer division or modulo by zero
+10

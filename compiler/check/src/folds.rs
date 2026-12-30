@@ -1,0 +1,230 @@
+use types::syntax::diagnostics::{Code, Span};
+use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
+use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+
+use crate::builtins::builtin;
+use crate::context::FnCx;
+use crate::data::word;
+use crate::sources::wrapped;
+use crate::{Checked, Failed};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fold {
+    Any(bool),
+    Sum,
+    Best,
+    Sorted,
+    Made(Many),
+}
+
+const NAMED: [(&str, Fold); 9] = [
+    ("any", Fold::Any(true)),
+    ("all", Fold::Any(false)),
+    ("sum", Fold::Sum),
+    ("min", Fold::Best),
+    ("max", Fold::Best),
+    ("sorted", Fold::Sorted),
+    ("list", Fold::Made(Many::List)),
+    ("set", Fold::Made(Many::Set)),
+    ("dict", Fold::Made(Many::Dict)),
+];
+
+impl FnCx<'_, '_> {
+    pub(crate) fn folded(
+        &mut self,
+        name: &str,
+        call: &ast::Call,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let Some((_, fold)) = NAMED.iter().find(|(known, _)| *known == name) else {
+            return Ok(None);
+        };
+        let Some(items) = call.args.first().copied() else {
+            return Ok(None);
+        };
+        let has_words = !call.keywords.is_empty();
+        match (fold, call.args.len()) {
+            (Fold::Any(stops), 1) => self.any(items, *stops, span).map(Some),
+            (Fold::Sum, 1 | 2) => self.sum(items, call, span).map(Some),
+            (Fold::Best, count) if count == 1 || has_words => self.best_of(name, call, span).map(Some),
+            (Fold::Sorted, 1) => self.sorted(call, wanted, span).map(Some),
+            (Fold::Made(how), 1) if !has_words => self.collected(*how, items, wanted, span).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn blocked(&mut self, body: Vec<StmtKind>, value: ExprId, span: Span) -> ExprId {
+        let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
+        let of = self.of(value);
+        self.add(ExprKind::Block(body, value), of, span)
+    }
+
+    fn any(&mut self, items: ast::ExprId, stops: bool, span: Span) -> Checked<ExprId> {
+        let step = self.steps_over(items, span)?;
+        let test = self.truth(step.only()?)?;
+        let test = if stops { test } else { self.not(test, span) };
+        let found = self.add(ExprKind::Literal(Literal::Bool(!stops)), Type::Bool, span);
+        let (local, read) = self.kept(found);
+        let then = self.add(ExprKind::Literal(Literal::Bool(stops)), Type::Bool, span);
+        let hit = [StmtKind::Set(local, then), StmtKind::Break];
+        let hit = hit.into_iter().map(|kind| Stmt { kind, span }).collect();
+        let is_deep = step.loops() > 1;
+        if is_deep {
+            return self.unsupported("`any` or `all` over two loops", span);
+        }
+        let mut body = vec![StmtKind::Set(local, found)];
+        body.extend(wrapped(step.around, vec![StmtKind::If(test, hit, Vec::new())], span));
+        Ok(self.blocked(body, read, span))
+    }
+
+    fn sum(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let step = self.steps_over(items, span)?;
+        let item = step.only()?;
+        let of = self.of(item);
+        let start = match call.args.get(1).copied().or(word(call, "start")) {
+            Some(start) => self.expr(start)?,
+            None => self.literal_int(0, span),
+        };
+        let start = self.widened(start, &of);
+        let (total, read) = self.kept(start);
+        let more = self.combined(Binary::Add, read, item, span)?;
+        if self.of(more) != self.of(start) {
+            let text =
+                format!("`sum` starts with {}, but adding {of} gives {}", self.of(start), self.of(more));
+            return self.fail(Code::InvalidArgumentType, span, text);
+        }
+        let mut body = vec![StmtKind::Set(total, start)];
+        body.extend(wrapped(step.around, vec![StmtKind::Set(total, more)], span));
+        Ok(self.blocked(body, read, span))
+    }
+
+    fn sorted(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let list = self.collected(Many::List, call.args[0], wanted, span)?;
+        let (local, read) = self.kept(list);
+        let sorts = self.sorts(read, call, span)?;
+        let mut body = vec![StmtKind::Set(local, list)];
+        body.extend(sorts);
+        Ok(self.blocked(body, read, span))
+    }
+
+    pub(crate) fn sorts(&mut self, list: ExprId, call: &ast::Call, span: Span) -> Checked<Vec<StmtKind>> {
+        let turned = match word(call, "reverse") {
+            Some(turned) => self.condition(turned)?,
+            None => self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span),
+        };
+        let key = word(call, "key").filter(|key| !self.is_none(*key));
+        let Some(key) = key else {
+            return Ok(vec![StmtKind::Expr(self.asked_of(list, "sort", vec![turned], span)?)]);
+        };
+        let (mut body, keys) = self.keys_of(list, key, span)?;
+        let order = self.asked_of(keys, "sorted_order", vec![turned], span)?;
+        body.push(StmtKind::Expr(self.asked_of(list, "arrange", vec![order], span)?));
+        Ok(body)
+    }
+
+    fn asked_of(&mut self, of: ExprId, name: &str, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let Some(func) = self.method_of(of, name) else {
+            let text = format!("cannot put {} in order", self.of(of));
+            return self.fail(Code::UnsupportedOperator, span, text);
+        };
+        self.send(func, of, args, span)
+    }
+
+    fn keys_of(&mut self, list: ExprId, key: ast::ExprId, span: Span) -> Checked<(Vec<StmtKind>, ExprId)> {
+        let source = self.object_source(list, span)?;
+        let item = self.joined_up(source.gives, span);
+        let made = self.applied(key, item, span)?;
+        let step = crate::displays::Step::over(source.before, source.test, made);
+        let keys = self.filled(Many::List, vec![step], Vec::new(), span)?;
+        let (local, read) = self.kept(keys);
+        Ok((vec![StmtKind::Set(local, keys)], read))
+    }
+
+    pub(crate) fn applied(&mut self, func: ast::ExprId, value: ExprId, span: Span) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        if let Ast::Lambda(params, body) = &exprs[func].kind {
+            let [param] = params.as_slice() else {
+                return self.fail(
+                    Code::InvalidArguments,
+                    exprs[func].span,
+                    "this function takes one argument",
+                );
+            };
+            let names = self.names.clone();
+            let (local, _) = self.lent(value);
+            self.names.insert(param.name.clone(), local);
+            let made = self.expr(*body);
+            self.names = names;
+            let made = made?;
+            let of = self.of(made);
+            return Ok(self.add(ExprKind::Set(local, value, made), of, span));
+        }
+        if let Ast::Name(name) = &exprs[func].kind {
+            if self.is_builtin(func, name)
+                && let Some(known) = builtin(name)
+            {
+                return self.of_one(known, name, value, span);
+            }
+            if let Some((unit, resolve::Bound::Function(at))) = self.world.bound(self.scope.unit, name) {
+                let id = self.world.plain(unit, at)?;
+                return self.send(id, value, Vec::new(), span);
+            }
+        }
+        if let Ast::Attribute(_, name) = &exprs[func].kind
+            && let Some(method) = self.method_of(value, name)
+        {
+            return self.send(method, value, Vec::new(), span);
+        }
+        self.unsupported("this function as a value", exprs[func].span)
+    }
+
+    fn best_of(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let (key, other) = (word(call, "key").filter(|key| !self.is_none(*key)), word(call, "default"));
+        let list = match call.args.as_slice() {
+            [only] => match &self.exprs[*only].kind {
+                Ast::Many { .. } | Ast::Call(_) => self.collected(Many::List, *only, None, span)?,
+                _ => {
+                    let made = self.expr(*only)?;
+                    match self.method_of(made, "best_at") {
+                        Some(_) => made,
+                        None => self.collected(Many::List, *only, None, span)?,
+                    }
+                }
+            },
+            all => {
+                let rows: Vec<Vec<ast::ExprId>> = all.iter().map(|one| vec![*one]).collect();
+                self.listed(Many::List, &rows, None, span)?
+            }
+        };
+        let (local, read) = self.lent(list);
+        let mut body = vec![self.starts(local, list)];
+        let keys = match key {
+            Some(key) => {
+                let (more, keys) = self.keys_of(read, key, span)?;
+                body.extend(more);
+                keys
+            }
+            None => read,
+        };
+        let largest = self.add(ExprKind::Literal(Literal::Bool(name == "max")), Type::Bool, span);
+        let at = self.asked_of(keys, "best_at", vec![largest], span)?;
+        let (place, at_read) = self.kept(at);
+        body.push(StmtKind::Set(place, at));
+        let best = self.asked_of(read, "at_spot", vec![at_read], span)?;
+        let Some(other) = other else {
+            let text = self.text_literal(name, span);
+            let fails = self.library("fail_empty", vec![at_read, text], span)?;
+            body.push(StmtKind::Expr(fails));
+            return Ok(self.blocked(body, best, span));
+        };
+        let other = self.expr(other)?;
+        let joined = self.one_type(&self.of(best), &self.of(other), span)?;
+        let zero = self.literal_int(0, span);
+        let test = self.add(ExprKind::Compare(ast::Compare::Less, at_read, zero), Type::Bool, span);
+        let (best, other) =
+            (self.fitted(best, &joined).ok_or(Failed)?, self.fitted(other, &joined).ok_or(Failed)?);
+        let choice = self.add(ExprKind::Choice(test, other, best), joined, span);
+        Ok(self.blocked(body, choice, span))
+    }
+}

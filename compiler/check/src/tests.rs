@@ -1,0 +1,262 @@
+use types::syntax::diagnostics::{Code, Span};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
+use types::{ExprId, ExprKind, Type};
+
+use crate::context::FnCx;
+use crate::narrow::{Known, Sides, either};
+use crate::{Checked, Failed};
+
+pub(crate) type Tested = (ExprId, Sides);
+
+impl FnCx<'_, '_> {
+    pub(crate) fn condition(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        self.tested(id).map(|(test, _)| test)
+    }
+
+    pub(crate) fn tested(&mut self, id: ast::ExprId) -> Checked<Tested> {
+        let exprs = self.exprs;
+        let span = exprs[id].span;
+        match &exprs[id].kind {
+            Ast::And(values) => self.joined_tests(values, true, span),
+            Ast::Or(values) => self.joined_tests(values, false, span),
+            Ast::Unary(Unary::Not, of) => {
+                let (test, (yes, no)) = self.tested(*of)?;
+                Ok((self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span), (no, yes)))
+            }
+            Ast::Compare(left, rest) => match rest.as_slice() {
+                [(op @ (Compare::Is | Compare::IsNot), right)] if self.is_none(*right) => {
+                    self.none_test(*left, *op == Compare::Is, span)
+                }
+                _ => Ok((self.expr(id)?, Sides::default())),
+            },
+            Ast::Call(call) if self.is_builtin(call.callee, "isinstance") => self.class_test(call, span),
+            _ => {
+                let made = self.expr(id)?;
+                let known = self.known(made);
+                Ok((self.truth(made)?, known))
+            }
+        }
+    }
+
+    fn joined_tests(&mut self, values: &[ast::ExprId], and: bool, span: Span) -> Checked<Tested> {
+        let Some((first, rest)) = values.split_first() else {
+            return Err(Failed);
+        };
+        let left = self.tested(*first);
+        if rest.is_empty() {
+            return left;
+        }
+        let outer = self.narrowed.clone();
+        if let Ok((_, (yes, no))) = &left {
+            self.narrow(if and { yes } else { no });
+        }
+        let right = self.joined_tests(rest, and, span);
+        self.narrowed = outer;
+        let ((left, (yes, no)), (right, (then, other))) = (left?, right?);
+        let whole = if and { ExprKind::And(left, right) } else { ExprKind::Or(left, right) };
+        let all = |one: Known, more: Known| one.into_iter().chain(more).collect::<Known>();
+        let known =
+            if and { (all(yes, then), either(no, &other)) } else { (either(yes, &then), all(no, other)) };
+        Ok((self.add(whole, Type::Bool, span), known))
+    }
+
+    pub(crate) fn is_none(&self, id: ast::ExprId) -> bool {
+        matches!(self.exprs[id].kind, Ast::Literal(Literal::None))
+    }
+
+    pub(crate) fn known(&self, made: ExprId) -> Sides {
+        let of = &self.tree[made].of;
+        match self.spot(made) {
+            Some(spot) if of.members().contains(&Type::None) && matches!(of, Type::Union(_)) => {
+                (vec![(spot, of.without(|one| *one == Type::None))], Known::new())
+            }
+            _ => Sides::default(),
+        }
+    }
+
+    fn none_test(&mut self, id: ast::ExprId, is: bool, span: Span) -> Checked<Tested> {
+        let made = self.expr(id)?;
+        let of = self.of(made);
+        if !of.members().contains(&Type::None) {
+            let text = format!("this value is a {of} and never None, so the test has one answer");
+            return self.fail(Code::OptionalValue, span, text);
+        }
+        let test = self.is_member(made, vec![Type::None], span);
+        let known = match self.spot(made) {
+            Some(spot) => {
+                let some = of.without(|one| *one == Type::None);
+                (vec![(spot.clone(), Type::None)], vec![(spot, some)])
+            }
+            None => Sides::default(),
+        };
+        if is {
+            return Ok((test, known));
+        }
+        Ok((self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span), (known.1, known.0)))
+    }
+
+    pub(crate) fn is_member(&mut self, made: ExprId, members: Vec<Type>, span: Span) -> ExprId {
+        if matches!(self.tree[made].of, Type::Union(_)) {
+            return self.add(ExprKind::Is(made, members), Type::Bool, span);
+        }
+        let holds = members.contains(&self.tree[made].of);
+        self.add(ExprKind::Literal(Literal::Bool(holds)), Type::Bool, span)
+    }
+
+    fn class_test(&mut self, call: &ast::Call, span: Span) -> Checked<Tested> {
+        let [value, class] = call.args[..] else {
+            return self.fail(Code::InvalidArguments, span, "`isinstance` takes a value and a class");
+        };
+        let made = self.expr(value)?;
+        let written = match &self.exprs[class].kind {
+            Ast::Tuple(all) => all.clone(),
+            _ => vec![class],
+        };
+        let mut wanted = Vec::new();
+        for id in written {
+            wanted.push(crate::kinds::annotated(self.world, &self.scope.clone(), id)?);
+        }
+        self.class_tested(made, &wanted, span)
+    }
+
+    pub(crate) fn class_tested(&mut self, made: ExprId, wanted: &[Type], span: Span) -> Checked<Tested> {
+        let of = self.of(made);
+        if let Some(second) = wanted.iter().find(|one| self.world.is_mixin(one)) {
+            return self.unsupported(&format!("a test for `{second}`, a second base of a class,"), span);
+        }
+        let matching = |one: &Type| {
+            wanted
+                .iter()
+                .any(|class| self.world.fits(one, class) || (*one == Type::Bool && *class == Type::Int))
+        };
+        if let Some(above) = self.member_above(&of, wanted).filter(|one| !matching(one)) {
+            return self.member_below(made, (&above, wanted), span);
+        }
+        if of.members().iter().any(matching) || matches!(of, Type::Union(_)) {
+            let members: Vec<Type> = of.members().iter().filter(|one| matching(one)).cloned().collect();
+            let known = match self.spot(made) {
+                Some(spot) => {
+                    (vec![(spot.clone(), Type::union(members.clone()))], vec![(spot, of.without(matching))])
+                }
+                None => Sides::default(),
+            };
+            return Ok((self.is_member(made, members, span), known));
+        }
+        self.subclass_test(made, wanted, span)
+    }
+
+    fn member_above(&self, of: &Type, wanted: &[Type]) -> Option<Type> {
+        let is_above = |one: &&Type| wanted.iter().any(|class| self.world.fits(class, one));
+        matches!(of, Type::Union(_)).then(|| of.members().iter().find(is_above).cloned()).flatten()
+    }
+
+    fn member_below(
+        &mut self,
+        made: ExprId,
+        (above, wanted): (&Type, &[Type]),
+        span: Span,
+    ) -> Checked<Tested> {
+        let is = self.is_member(made, vec![above.clone()], span);
+        let seen = self.add(ExprKind::Member(made), above.clone(), span);
+        let (below, _) = self.subclass_test(seen, wanted, span)?;
+        let test = self.add(ExprKind::And(is, below), Type::Bool, span);
+        let known = match (self.spot(made), wanted) {
+            (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
+            _ => Sides::default(),
+        };
+        Ok((test, known))
+    }
+
+    fn subclass_test(&mut self, made: ExprId, wanted: &[Type], span: Span) -> Checked<Tested> {
+        let of = self.of(made);
+        let below: Vec<Type> = wanted.iter().filter(|one| self.world.fits(one, &of)).cloned().collect();
+        let mut test = None;
+        for class in below.iter().filter_map(Type::class) {
+            let one = self.add(ExprKind::IsClass(made, class), Type::Bool, span);
+            test = Some(match test {
+                Some(before) => self.add(ExprKind::Or(before, one), Type::Bool, span),
+                None => one,
+            });
+        }
+        let Some(test) = test else {
+            let text = format!("a {of} is never one of these, so the test has one answer");
+            return self.fail(Code::ImplicitTruthiness, span, text);
+        };
+        let known = match (self.spot(made), below.as_slice()) {
+            (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
+            _ => Sides::default(),
+        };
+        Ok((test, known))
+    }
+
+    pub(crate) fn truth(&mut self, made: ExprId) -> Checked<ExprId> {
+        let (of, span) = (self.of(made), self.tree[made].span);
+        let zero = match &of {
+            Type::Bool => return Ok(made),
+            Type::Int => Literal::Int(0),
+            Type::Float => Literal::Float(0.0),
+            Type::Str => {
+                let long = self.library("raw_text_bytes", vec![made], span)?;
+                let zero = self.literal_int(0, span);
+                return Ok(self.add(ExprKind::Compare(Compare::NotEq, long, zero), Type::Bool, span));
+            }
+            Type::Union(all) => return self.union_truth(made, all, span),
+            Type::None | Type::Never | Type::Unknown => {
+                let text = "this value is always None, so the test has one answer";
+                return self.fail(Code::ImplicitTruthiness, span, text);
+            }
+            _ => return self.object_truth(made, span),
+        };
+        let zero = self.literal(&zero, span)?;
+        Ok(self.add(ExprKind::Compare(Compare::NotEq, made, zero), Type::Bool, span))
+    }
+
+    fn union_truth(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
+        let mut whole = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
+        let (kept, read) = match self.spot(made) {
+            Some(_) => (None, made),
+            None => {
+                let (local, read) = self.lent(made);
+                (Some(local), read)
+            }
+        };
+        for one in all.iter().filter(|one| **one != Type::None) {
+            let is = self.is_member(read, vec![one.clone()], span);
+            let seen = self.seen_as(read, one.clone());
+            let truth = if self.may_be_false(one) { self.truth(seen)? } else { is };
+            let both = self.add(ExprKind::And(is, truth), Type::Bool, span);
+            whole = self.add(ExprKind::Or(whole, both), Type::Bool, span);
+        }
+        Ok(match kept {
+            Some(local) => self.add(ExprKind::Set(local, made, whole), Type::Bool, span),
+            None => whole,
+        })
+    }
+
+    fn may_be_false(&mut self, of: &Type) -> bool {
+        match of.class() {
+            Some(class) => {
+                ["__bool__", "__len__"].iter().any(|name| self.world.method(class, name).is_some())
+            }
+            None => !matches!(of, Type::Tuple(_) | Type::Func(_)),
+        }
+    }
+
+    fn object_truth(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        let of = self.of(made);
+        if let Type::Tuple(all) = &of {
+            return Ok(self.add(ExprKind::Literal(Literal::Bool(!all.is_empty())), Type::Bool, span));
+        }
+        if let Some(class) = of.class() {
+            if let Some(func) = self.world.method(class, "__bool__") {
+                return self.send(func, made, Vec::new(), span);
+            }
+            if let Some(func) = self.world.method(class, "__len__") {
+                let long = self.send(func, made, Vec::new(), span)?;
+                return self.truth(long);
+            }
+        }
+        let text = format!("a {of} is always true, so the test has one answer");
+        self.fail(Code::ImplicitTruthiness, span, text)
+    }
+}

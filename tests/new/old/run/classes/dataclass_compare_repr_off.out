@@ -1,0 +1,5 @@
+Item(name='a', price=1, note='first') Item(name='a', price=1, note='second')
+False False True
+Item(name='a', price=2, note='') hidden []
+[Item(name='a', price=1, note='first'), Item(name='a', price=2, note='')] False
+Handle(name='h', size=3) 3

@@ -1,0 +1,233 @@
+use types::syntax::diagnostics::Span;
+use types::{ExprId, ExprKind, Hold, LocalId, Mode, Type};
+
+use crate::build::Builder;
+use crate::{Inside, Operand, Place, Root, StepKind, Value};
+
+impl<'a> Builder<'a> {
+    fn is_placed(&self, id: ExprId) -> bool {
+        match &self.tree[id].kind {
+            ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Field(..) | ExprKind::Member(_) => true,
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.lending(*func),
+            ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.is_placed(*value),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn lending(&self, func: types::FuncId) -> bool {
+        self.program.signatures[types::syntax::diagnostics::large(func.0)].lends
+    }
+
+    fn is_choice_of_places(&self, id: ExprId) -> bool {
+        match &self.tree[id].kind {
+            ExprKind::Choice(_, then, other) => {
+                let placed = |one: ExprId| self.is_placed(one) || self.is_choice_of_places(one);
+                placed(*then) || placed(*other)
+            }
+            ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.is_choice_of_places(*value),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn place(&mut self, id: ExprId) -> Option<Place> {
+        if !self.is_placed(id) {
+            return None;
+        }
+        let expr = &self.tree[id];
+        match &expr.kind {
+            ExprKind::Local(local) => Some(self.of_local(*local)),
+            ExprKind::Global(at) => Some(Place { root: Root::Global(*at), path: Vec::new() }),
+            ExprKind::Field(of, at) => Some(self.field(*of, *at, expr)),
+            ExprKind::Member(of) => {
+                let base = self.place_or_temp(*of);
+                Some(self.member(base, &expr.of))
+            }
+            ExprKind::Call(..) | ExprKind::Virtual(..) => {
+                let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
+                self.call(id, Some(Place::local(into)));
+                Some(self.of_local(into))
+            }
+            ExprKind::Block(stmts, value) => {
+                self.stmts(stmts);
+                self.place(*value)
+            }
+            ExprKind::Set(local, value, then) => {
+                self.bind(*local, *value, expr.span);
+                self.place(*then)
+            }
+            _ => None,
+        }
+    }
+
+    fn field(&mut self, of: ExprId, at: usize, expr: &types::Expr) -> Place {
+        if self.is_loose(of) {
+            return self.taken(of, at, expr);
+        }
+        let base = self.place_or_temp(of);
+        self.opened(base).inside(Inside::Field(at))
+    }
+
+    fn member(&self, base: Place, wanted: &Type) -> Place {
+        let mut base = base;
+        if let (Type::Union(all), Some(class)) = (self.kind(&base), wanted.class())
+            && !all.contains(wanted)
+            && let Some(above) =
+                all.iter().find(|one| one.class().is_some_and(|above| self.classes().is_below(class, above)))
+        {
+            base = base.inside(Inside::Member(above.clone()));
+        }
+        let is_inline = match wanted {
+            Type::Bare(..) => true,
+            _ => wanted.class().is_some_and(|class| !self.classes()[class].is_open),
+        };
+        let base = if is_inline { self.opened(base) } else { base };
+        base.inside(Inside::Member(wanted.clone()))
+    }
+
+    fn is_loose(&self, of: ExprId) -> bool {
+        !self.is_placed(of) && !self.is_choice_of_places(of)
+    }
+
+    fn taken(&mut self, of: ExprId, at: usize, expr: &types::Expr) -> Place {
+        let owner = self.place_or_temp(of);
+        let class = self.tree[of].of.class().map(|class| &self.classes()[class]);
+        let is_kept = class.is_some_and(|class| class.is_open || class.ends.is_some());
+        let part = self.opened(owner.clone()).inside(Inside::Field(at));
+        let into = self.temp(expr.of.clone(), expr.span);
+        let part = if is_kept { Operand::Copy(part) } else { Operand::Move(part) };
+        self.set(into, Value::Use(part), expr.span);
+        if let Some(owner) = owner.whole_local() {
+            self.drop_local(owner, expr.span);
+        }
+        Place::local(into)
+    }
+
+    pub(crate) fn opened(&self, base: Place) -> Place {
+        match self.kind(&base) {
+            Type::Class(id, _) if self.classes()[id].is_open => base.inside(Inside::Open(id)),
+            _ => base,
+        }
+    }
+
+    fn of_local(&self, local: LocalId) -> Place {
+        let place = Place::local(local);
+        let hold = self.locals[types::syntax::diagnostics::large(local.0)].hold;
+        if hold == Hold::Ref { place.inside(Inside::Deref) } else { place }
+    }
+
+    pub(crate) fn place_or_temp(&mut self, id: ExprId) -> Place {
+        if let Some(place) = self.place(id) {
+            return place;
+        }
+        let expr = &self.tree[id];
+        if self.is_choice_of_places(id) && !self.classes().is_shared(&expr.of) {
+            let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
+            self.refer_into(into, id);
+            return self.of_local(into);
+        }
+        let into = self.temp(expr.of.clone(), expr.span);
+        self.value_into(&Place::local(into), id);
+        Place::local(into)
+    }
+
+    pub(crate) fn bind(&mut self, local: LocalId, value: ExprId, span: Span) {
+        if self.locals[types::syntax::diagnostics::large(local.0)].hold != Hold::Ref {
+            return self.assign(&Place::local(local), value, span);
+        }
+        let place = self.place_or_temp(value);
+        self.set(local, Value::Use(Operand::Refer(place, Mode::Read)), span);
+    }
+
+    pub(crate) fn refer_into(&mut self, into: LocalId, id: ExprId) {
+        let expr = &self.tree[id];
+        match &expr.kind {
+            ExprKind::Choice(test, then, other) => {
+                self.forked(*test, |builder, holds| {
+                    builder.refer_into(into, if holds { *then } else { *other });
+                });
+            }
+            ExprKind::Block(stmts, value) => {
+                self.stmts(stmts);
+                self.refer_into(into, *value);
+            }
+            _ => {
+                let place = self.place(id).unwrap_or_else(|| self.lasting(id));
+                self.set(into, Value::Use(Operand::Refer(place, Mode::Read)), expr.span);
+            }
+        }
+    }
+
+    fn lasting(&mut self, id: ExprId) -> Place {
+        let expr = &self.tree[id];
+        let into = Place::local(self.hidden(expr.of.clone(), expr.span));
+        self.step(StepKind::Drop(into.clone()), expr.span);
+        self.value_into(&into, id);
+        into
+    }
+
+    pub(crate) fn given(&mut self, id: ExprId, mode: Mode) -> Operand {
+        let is_register = self.tree[id].of.is_register();
+        match mode {
+            Mode::Keep => {
+                let made = self.operand(id);
+                self.steady(made, id)
+            }
+            Mode::Read if is_register => self.peeked(id),
+            Mode::Read | Mode::Change => Operand::Refer(self.place_or_temp(id), mode),
+        }
+    }
+
+    fn steady(&mut self, made: Operand, id: ExprId) -> Operand {
+        let expr = &self.tree[id];
+        if matches!(made, Operand::Copy(_)) && !expr.of.is_register() {
+            let into = self.temp(expr.of.clone(), expr.span);
+            self.set(into, Value::Use(made), expr.span);
+            return Operand::Move(Place::local(into));
+        }
+        made
+    }
+
+    pub(crate) fn peeked(&mut self, id: ExprId) -> Operand {
+        if let ExprKind::Literal(value) = &self.tree[id].kind {
+            return Operand::Constant(value.clone());
+        }
+        let expr = &self.tree[id];
+        if matches!(expr.kind, ExprKind::Local(_)) {
+            return Operand::Peek(self.place_or_temp(id));
+        }
+        let into = self.temp(expr.of.clone(), expr.span);
+        self.value_into(&Place::local(into), id);
+        Operand::Peek(Place::local(into))
+    }
+
+    fn unwrapped(&mut self, place: Place, span: Span) -> Place {
+        let member = place.path.iter().position(|step| !matches!(step, Inside::Field(_)));
+        let Some(at) =
+            member.filter(|at| matches!(place.path[*at], Inside::Member(_)) && *at + 1 < place.path.len())
+        else {
+            return place;
+        };
+        let whole = Place { root: place.root, path: place.path[..=at].to_vec() };
+        let into = self.temp(self.kind(&whole), span);
+        self.set(into, Value::Use(Operand::Move(whole)), span);
+        Place { root: Root::Local(into), path: place.path[at + 1..].to_vec() }
+    }
+
+    pub(crate) fn operand(&mut self, id: ExprId) -> Operand {
+        let expr = &self.tree[id];
+        if let ExprKind::Literal(value) = &expr.kind {
+            return Operand::Constant(value.clone());
+        }
+        if let Some(place) = self.place(id) {
+            let shared = self.classes().is_shared(&expr.of);
+            return if shared {
+                Operand::Copy(place)
+            } else {
+                Operand::Move(self.unwrapped(place, expr.span))
+            };
+        }
+        let into = self.temp(expr.of.clone(), expr.span);
+        self.value_into(&Place::local(into), id);
+        Operand::Move(Place::local(into))
+    }
+}

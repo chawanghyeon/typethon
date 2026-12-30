@@ -1,0 +1,296 @@
+use resolve::Bound;
+use types::syntax::diagnostics::{Span, large, small};
+use types::syntax::{self as ast, ExprKind, Name, StmtKind};
+use types::{ClassId, FuncId, Mode, ParamType, Type};
+
+use crate::context::FnCx;
+use crate::world::World;
+use crate::{Checked, Failed, signatures};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum State {
+    Waiting,
+    Running,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Derive {
+    Equal,
+    Hash,
+    Less,
+    LessEq,
+    Show,
+    Text,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Key {
+    Function { unit: usize, at: usize, args: Vec<Type> },
+    Method { owner: ClassId, home: usize, at: usize, args: Vec<Type> },
+    Derived(Derive, Type),
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Scope {
+    pub(crate) unit: usize,
+    pub(crate) vars: Vec<(Name, Type)>,
+    pub(crate) own: Option<Type>,
+}
+
+pub(crate) struct Func<'a> {
+    pub(crate) scope: Scope,
+    pub(crate) name: Name,
+    pub(crate) symbol: Name,
+    pub(crate) span: Span,
+    pub(crate) decl: Option<&'a ast::Function>,
+    pub(crate) body: &'a [ast::Stmt],
+    pub(crate) derived: Option<(Derive, Type)>,
+    pub(crate) home: Option<usize>,
+    pub(crate) params: Option<Vec<ParamType>>,
+    pub(crate) result: Option<Type>,
+    pub(crate) lends: bool,
+    pub(crate) state: State,
+    pub(crate) passed: Vec<Vec<Type>>,
+}
+
+impl<'a> Func<'a> {
+    pub(crate) fn new(scope: Scope, name: Name, span: Span) -> Self {
+        Self {
+            scope,
+            symbol: name.clone(),
+            name,
+            span,
+            decl: None,
+            body: &[],
+            derived: None,
+            home: None,
+            params: Some(Vec::new()),
+            result: Some(Type::None),
+            lends: false,
+            state: State::Waiting,
+            passed: Vec::new(),
+        }
+    }
+
+    pub(crate) fn written(scope: Scope, decl: &'a ast::Function, span: Span) -> Self {
+        let mut func = Self::new(scope, decl.name.clone(), span);
+        func.decl = Some(decl);
+        func.body = &decl.body;
+        func.params = None;
+        func.result = None;
+        func.passed = vec![Vec::new(); decl.params.len()];
+        func
+    }
+
+    pub(crate) fn makes(&self) -> bool {
+        self.home.is_some() && &*self.name == "__init__"
+    }
+
+    pub(crate) fn has(&self, exprs: &ast::Exprs, decorator: &str) -> bool {
+        self.decl.is_some_and(|decl| has(exprs, &decl.decorators, decorator))
+    }
+}
+
+pub(crate) const SHOWS: &str = "$show";
+
+pub(crate) fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> bool {
+    decorators.iter().any(|id| match &exprs[*id].kind {
+        ExprKind::Name(n) => **n == *name,
+        ExprKind::Call(call) => matches!(&exprs[call.callee].kind, ExprKind::Name(n) if **n == *name),
+        ExprKind::Attribute(_, n) => **n == *name,
+        _ => false,
+    })
+}
+
+impl<'a> World<'a> {
+    pub(crate) fn declare_functions(&mut self) -> usize {
+        for at in 0..self.units[0].found.functions.len() {
+            let (decl, span) = self.units[0].found.functions[at];
+            let scope = Scope::default();
+            let id =
+                self.push(Key::Function { unit: 0, at, args: Vec::new() }, Func::written(scope, decl, span));
+            if !self.is_generic(0, decl) {
+                signatures::collect(self, id);
+            } else {
+                self.func_mut(id).state = State::Done;
+            }
+        }
+        self.funcs.len()
+    }
+
+    pub(crate) fn is_generic(&self, unit: usize, decl: &ast::Function) -> bool {
+        !self.vars_of(unit, decl).is_empty()
+    }
+
+    pub(crate) fn vars_of(&self, unit: usize, decl: &ast::Function) -> Vec<Name> {
+        let mut found: Vec<Name> = decl.vars.iter().map(|var| var.name.clone()).collect();
+        let written = decl.params.iter().filter_map(|param| param.annotation).chain(decl.result);
+        for id in written {
+            self.vars_in(unit, id, &mut found);
+        }
+        found
+    }
+
+    pub(crate) fn vars_in(&self, unit: usize, id: ast::ExprId, found: &mut Vec<Name>) {
+        let exprs = &self.units[unit].module.exprs;
+        crate::flow::walk(exprs, id, &mut |id| {
+            if let ExprKind::Name(name) = &exprs[id].kind
+                && matches!(self.units[unit].found.bound(name), Some(Bound::Var(_)))
+                && !found.contains(name)
+            {
+                found.push(name.clone());
+            }
+        });
+    }
+
+    pub(crate) fn push(&mut self, key: Key, mut func: Func<'a>) -> FuncId {
+        let id = FuncId(small(self.funcs.len()));
+        func.symbol = Name::from(format!("{}.{}", func.name, id.0));
+        self.made.insert(key, id);
+        self.funcs.push(func);
+        id
+    }
+
+    pub(crate) fn plain(&mut self, unit: usize, at: usize) -> Checked<FuncId> {
+        self.instance(unit, at, Vec::new())
+    }
+
+    pub(crate) fn instance(&mut self, unit: usize, at: usize, args: Vec<Type>) -> Checked<FuncId> {
+        let key = Key::Function { unit, at, args };
+        if let Some(id) = self.made.get(&key) {
+            return Ok(*id);
+        }
+        let Key::Function { args, .. } = &key else {
+            return Err(Failed);
+        };
+        let (decl, span) = self.units[unit].found.functions[at];
+        let vars = self.vars_of(unit, decl).into_iter().zip(args.iter().cloned()).collect();
+        let id = self.push(key, Func::written(Scope { unit, vars, own: None }, decl, span));
+        signatures::collect(self, id);
+        Ok(id)
+    }
+
+    pub(crate) fn derived(&mut self, how: Derive, of: &Type) -> FuncId {
+        let key = Key::Derived(how, of.clone());
+        if let Some(id) = self.made.get(&key) {
+            return *id;
+        }
+        let name = Name::from(format!("{how:?} {of}"));
+        let mut func = Func::new(Scope { unit: 1, ..Scope::default() }, name, self.library_span());
+        func.derived = Some((how, of.clone()));
+        let param = |name: &str, kind: &Type, mode| ParamType {
+            name: name.into(),
+            kind: kind.clone(),
+            mode,
+            passing: ast::Passing::Position,
+            default: None,
+        };
+        let mut params = vec![param("left", of, Mode::Read)];
+        match how {
+            Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
+            Derive::Hash => {}
+            Derive::Show | Derive::Text => {
+                params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
+            }
+        }
+        func.params = Some(params);
+        func.result = Some(match how {
+            Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
+            Derive::Hash => Type::Int,
+            Derive::Show | Derive::Text => Type::None,
+        });
+        let id = self.push(key, func);
+        self.function(id);
+        id
+    }
+
+    pub(crate) fn maker(&mut self) -> Option<Type> {
+        let decl = self.library_class("TextMaker")?;
+        Some(self.class_type(decl, Vec::new()))
+    }
+
+    fn library_span(&self) -> Span {
+        Span { file: 1, start: 0, end: 0 }
+    }
+
+    pub(crate) fn start(&mut self) -> Option<FuncId> {
+        let computed =
+            |value: &crate::world::Global| self.units[value.unit].found.values[value.at].start.is_none();
+        if !self.values.iter().any(computed) {
+            return None;
+        }
+        let span = self.input.program.span;
+        let func = Func::new(Scope::default(), "<module>".into(), span);
+        let id = FuncId(small(self.funcs.len()));
+        self.funcs.push(func);
+        self.func_mut(id).state = State::Running;
+        self.func_mut(id).symbol = "module.start".into();
+        if let Some(done) = FnCx::new(self, id).run_values() {
+            self.done.push(done);
+        }
+        Some(id)
+    }
+
+    pub(crate) fn entry(&mut self) -> Option<FuncId> {
+        let body = self.units.first().and_then(|unit| unit.found.guard)?;
+        if !self.input.is_program {
+            return None;
+        }
+        let mut func = Func::new(Scope::default(), "<module>".into(), self.input.program.span);
+        func.body = body;
+        func.symbol = "module.guard".into();
+        let id = FuncId(small(self.funcs.len()));
+        self.funcs.push(func);
+        self.function(id);
+        Some(id)
+    }
+
+    pub(crate) fn function(&mut self, id: FuncId) {
+        let func = self.func_mut(id);
+        if func.state != State::Waiting || func.params.is_none() {
+            return;
+        }
+        func.state = State::Running;
+        if !self.is_raw(id)
+            && let Some(done) = FnCx::checked(self, id)
+        {
+            self.done.push(done);
+        }
+        self.func_mut(id).state = State::Done;
+    }
+
+    pub(crate) fn is_raw(&self, id: FuncId) -> bool {
+        let func = self.func(id);
+        let exprs = &self.units[func.scope.unit].module.exprs;
+        matches!(func.body, [ast::Stmt { kind: StmtKind::Expr(only), .. }]
+            if func.scope.unit > 0 && matches!(exprs[*only].kind, ExprKind::Ellipsis))
+    }
+
+    pub(crate) fn reach_virtuals(&mut self) {
+        let mut at = 0;
+        while let Some((base, name)) = self.virtuals.get(at).cloned() {
+            at += 1;
+            for class in 0..self.classes.0.len() {
+                let id = ClassId(small(class));
+                if self.classes.is_below(id, base) {
+                    let method = self.method(id, &name);
+                    self.classes.0[class].slots.resize(at, None);
+                    if let Some(found) = method {
+                        self.function(found);
+                        self.classes.0[class].slots[at - 1] = Some(found);
+                    }
+                }
+            }
+        }
+        let longest = self.virtuals.len();
+        self.classes.0.iter_mut().filter(|class| class.is_open || class.base.is_some()).for_each(|class| {
+            class.slots.resize(longest, None);
+        });
+    }
+
+    pub(crate) fn at_least_checked(&mut self, id: FuncId) -> &Func<'a> {
+        self.function(id);
+        &self.funcs[large(id.0)]
+    }
+}

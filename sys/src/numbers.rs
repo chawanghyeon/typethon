@@ -29,17 +29,25 @@ pub(crate) fn shown(value: f64) -> String {
         return if value > 0.0 { "inf" } else { "-inf" }.to_owned();
     }
     let short = shortest(value);
-    let (digits, power) = short.split_once('e').unwrap_or((&short, "0"));
-    let power: i32 = power.parse().unwrap_or(0);
+    let (digits, power) = halves(&short);
     if (-4..16).contains(&power) {
         return plain(digits, power);
     }
+    raised(digits, power)
+}
+
+pub(crate) fn halves(text: &str) -> (&str, i32) {
+    let (digits, power) = text.split_once('e').unwrap_or((text, "0"));
+    (digits, power.parse().unwrap_or(0))
+}
+
+pub(crate) fn raised(digits: &str, power: i32) -> String {
     let sign = if power < 0 { '-' } else { '+' };
     format!("{digits}e{sign}{:02}", power.unsigned_abs())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_raw_round_digits(_state: &mut State, value: f64, digits: i64) -> f64 {
+unsafe extern "C" fn tt_round_digits(_state: &mut State, value: f64, digits: i64) -> f64 {
     let exact = format!("{value:.17e}");
     let power: i64 = exact.split_once('e').and_then(|(_, p)| p.parse().ok()).unwrap_or(0);
     let kept = power.saturating_add(digits);

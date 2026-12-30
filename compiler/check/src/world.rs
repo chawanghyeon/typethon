@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
-use resolve::{File, Resolved, resolve};
+use resolve::{Bound, File, Resolved, resolve};
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use types::syntax::{self as ast, ExprId as AstId, Name};
-use types::{FuncId, Function, ParamType, Program, Signature, Type, Value};
+use types::{ClassId, Classes, Fails, FuncId, Function, Program, Signature, Type, Value};
 
-use crate::signatures;
-use crate::stmts::FnCx;
+use crate::classes::{ClassDecl, ClassInfo};
+use crate::funcs::{Func, Key};
+use crate::{Checked, Failed, evidence, signatures};
 
 pub struct Input<'a> {
     pub sources: &'a Sources,
@@ -15,38 +16,33 @@ pub struct Input<'a> {
     pub is_program: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum State {
-    Waiting,
-    Running,
-    Done,
-}
-
-pub(crate) struct Func<'a> {
-    pub(crate) unit: usize,
-    pub(crate) name: Name,
-    pub(crate) span: Span,
-    pub(crate) decl: Option<&'a ast::Function>,
-    pub(crate) body: &'a [ast::Stmt],
-    pub(crate) params: Option<Vec<ParamType>>,
-    pub(crate) result: Option<Type>,
-    pub(crate) state: State,
-    pub(crate) passed: Vec<Vec<Type>>,
-}
-
 pub(crate) struct Unit<'a> {
     pub(crate) module: &'a ast::Module,
     pub(crate) found: Resolved<'a>,
-    pub(crate) first: usize,
+    pub(crate) classes: usize,
+    pub(crate) values: usize,
+}
+
+pub(crate) struct Global {
+    pub(crate) unit: usize,
+    pub(crate) at: usize,
+    pub(crate) kind: Option<Type>,
 }
 
 pub(crate) struct World<'a> {
     pub(crate) input: Input<'a>,
     pub(crate) units: Vec<Unit<'a>>,
     pub(crate) funcs: Vec<Func<'a>>,
+    pub(crate) made: HashMap<Key, FuncId>,
+    pub(crate) class_decls: Vec<ClassDecl<'a>>,
+    pub(crate) infos: Vec<ClassInfo>,
+    pub(crate) classes: Classes,
+    pub(crate) values: Vec<Global>,
     pub(crate) errors: Vec<Diagnostic>,
-    library: HashMap<Name, FuncId>,
-    done: Vec<Function>,
+    pub(crate) done: Vec<Function>,
+    pub(crate) virtuals: Vec<(ClassId, Name)>,
+    pub(crate) lost: Option<Span>,
+    library: HashMap<Name, (usize, Bound)>,
 }
 
 pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
@@ -54,29 +50,36 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         input,
         units: Vec::new(),
         funcs: Vec::new(),
+        made: HashMap::new(),
+        class_decls: Vec::new(),
+        infos: Vec::new(),
+        classes: Classes::default(),
+        values: Vec::new(),
         errors: Vec::new(),
-        library: HashMap::new(),
         done: Vec::new(),
+        virtuals: Vec::new(),
+        lost: None,
+        library: HashMap::new(),
     };
     world.unit(world.input.program, world.input.is_program);
-    let own = world.funcs.len();
     let library = world.input.library;
     for module in library {
         world.unit(module, false);
     }
-    for (at, func) in world.funcs.iter().enumerate().skip(own) {
-        world.library.insert(func.name.clone(), FuncId(small(at)));
+    world.open_classes();
+    let own = world.declare_functions();
+    signatures::values(&mut world);
+    for at in 0..world.classes_of(0) {
+        world.whole_class(at);
     }
-    signatures::constants(&mut world);
-    for at in 0..world.funcs.len() {
-        signatures::collect(&mut world, at);
-    }
+    let starts = world.start();
     for at in 0..own {
         world.function(FuncId(small(at)));
     }
     let entry = world.entry();
-    signatures::missing(&mut world, own);
-    world.finished(entry, own)
+    world.reach_virtuals();
+    signatures::missing(&mut world);
+    world.finished((entry, starts), own)
 }
 
 impl<'a> World<'a> {
@@ -85,97 +88,133 @@ impl<'a> World<'a> {
         let found = resolve(&mut file);
         self.errors.append(&mut file.errors);
         let unit = self.units.len();
-        let first = self.funcs.len();
-        for (decl, span) in &found.functions {
-            self.funcs.push(Func {
-                unit,
-                name: decl.name.clone(),
-                span: *span,
-                decl: Some(decl),
-                body: &decl.body,
-                params: None,
-                result: None,
-                state: State::Waiting,
-                passed: vec![Vec::new(); decl.params.len()],
-            });
+        let (classes, values) = (self.class_decls.len(), self.values.len());
+        for (decl, _) in &found.classes {
+            self.class_decls.push(ClassDecl::new(unit, decl));
         }
-        self.units.push(Unit { module, found, first });
+        for at in 0..found.values.len() {
+            self.values.push(Global { unit, at, kind: None });
+        }
+        if unit > 0 {
+            let functions = found.functions.iter().map(|(decl, _)| &decl.name);
+            for name in functions.chain(found.classes.iter().map(|(decl, _)| &decl.name)) {
+                if let Some(bound) = found.bound(name) {
+                    self.library.insert(name.clone(), (unit, bound.clone()));
+                }
+            }
+        }
+        self.units.push(Unit { module, found, classes, values });
     }
 
-    fn entry(&mut self) -> Option<FuncId> {
-        let body = self.units.first().and_then(|unit| unit.found.guard)?;
-        if !self.input.is_program {
-            return None;
-        }
-        let id = FuncId(small(self.funcs.len()));
-        self.funcs.push(Func {
-            unit: 0,
-            name: "<module>".into(),
-            span: self.input.program.span,
-            decl: None,
-            body,
-            params: Some(Vec::new()),
-            result: Some(Type::None),
-            state: State::Waiting,
-            passed: Vec::new(),
-        });
-        self.function(id);
-        Some(id)
+    pub(crate) fn classes_of(&self, unit: usize) -> usize {
+        self.units[unit].found.classes.len()
     }
 
-    fn finished(mut self, entry: Option<FuncId>, own: usize) -> Result<Program, Vec<Diagnostic>> {
-        if !self.errors.is_empty() {
+    pub(crate) fn bound(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {
+        if let Some(bound) = self.units[unit].found.bound(name) {
+            return Some((unit, bound.clone()));
+        }
+        let (home, bound) = self.library.get(name)?;
+        let is_seen = unit > 0 || self.units[*home].found.exported.contains(name);
+        is_seen.then(|| (*home, bound.clone()))
+    }
+
+    pub(crate) fn special(&self, unit: usize, name: &str) -> Option<Name> {
+        match self.units[unit].found.bound(name) {
+            Some(Bound::From(_, what)) => Some(what.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn library(&mut self, name: &str) -> Checked<FuncId> {
+        match self.library.get(name).cloned() {
+            Some((unit, Bound::Function(at))) => self.plain(unit, at),
+            _ => {
+                let span = self.input.program.span.at_start();
+                self.error(Code::UnresolvedReference, span, format!("the library has no `{name}`"));
+                Err(Failed)
+            }
+        }
+    }
+
+    pub(crate) fn has_library(&self, name: &str) -> bool {
+        matches!(self.library.get(name), Some((_, Bound::Function(_))))
+    }
+
+    pub(crate) fn library_class(&self, name: &str) -> Option<usize> {
+        match self.library.get(name) {
+            Some((unit, Bound::Class(at))) => Some(self.units[*unit].classes + at),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn value_name(&self, at: usize) -> Name {
+        let value = &self.values[at];
+        self.units[value.unit].found.values[value.at].name.clone()
+    }
+
+    fn fails(&mut self) -> Checked<Fails> {
+        Ok(Fails {
+            too_big: self.library("fail_too_big")?,
+            int_by_zero: self.library("fail_int_by_zero")?,
+            modulo_by_zero: self.library("fail_modulo_by_zero")?,
+            float_by_zero: self.library("fail_float_by_zero")?,
+            too_deep: self.library("fail_too_deep")?,
+        })
+    }
+
+    fn finished(
+        mut self,
+        (entry, starts): (Option<FuncId>, Option<FuncId>),
+        own: usize,
+    ) -> Result<Program, Vec<Diagnostic>> {
+        let fails = self.fails();
+        if let Ok(fails) = &fails {
+            let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
+            all.into_iter().chain([fails.too_deep]).for_each(|id| self.function(id));
+        }
+        let error = self.library_class("BaseException").map(|decl| self.class_type(decl, Vec::new()));
+        let mut seen = 0;
+        while let Some(class) = self.classes.0.get(seen) {
+            let made = [class.ends, class.copies];
+            let is_known = !self.infos[seen].args.iter().any(Type::is_unknown);
+            made.into_iter().flatten().filter(|_| is_known).for_each(|id| self.function(id));
+            seen += 1;
+        }
+        self.reach_virtuals();
+        if let (Some(span), true) = (self.lost, self.errors.is_empty()) {
+            self.error(Code::UnsupportedSyntax, span, "typethon cannot compile this yet");
+        }
+        let (Ok(fails), Some(error), true) = (fails, error, self.errors.is_empty()) else {
             self.errors.sort_by_key(|e| (e.span.file, e.span.start));
             return Err(self.errors);
-        }
+        };
         let mut signatures = Vec::new();
         for func in &self.funcs {
             signatures.push(Signature {
                 name: func.name.clone(),
+                symbol: func.symbol.clone(),
                 span: func.span,
                 params: func.params.clone().unwrap_or_default(),
                 result: func.result.clone().unwrap_or(Type::None),
+                lends: func.lends,
             });
         }
-        let constants = self.units.first().map_or(&[][..], |unit| &unit.found.constants);
-        let mut values = Vec::new();
-        for constant in constants {
-            let kind = signatures::literal_type(&constant.value);
-            let (name, start) = (constant.name.clone(), constant.value.clone());
-            values.push(Value { name, start, kind, changes: constant.changes });
+        let values = self.values.iter().map(|value| self.value(value)).collect();
+        let (functions, classes) = (self.done, self.classes);
+        Ok(Program { signatures, functions, classes, values, entry, starts, fails, error, own })
+    }
+
+    fn value(&self, global: &Global) -> Value {
+        let unit = &self.units[global.unit];
+        let written = &unit.found.values[global.at];
+        Value {
+            name: written.name.clone(),
+            start: written.start.clone(),
+            kind: global.kind.clone().unwrap_or(Type::Unknown),
+            changes: written.changes,
+            span: unit.module.exprs[written.target].span,
         }
-        Ok(Program { signatures, functions: self.done, values, entry, own })
-    }
-
-    pub(crate) fn function(&mut self, id: FuncId) {
-        let func = &mut self.funcs[large(id.0)];
-        if func.state != State::Waiting || func.params.is_none() {
-            return;
-        }
-        func.state = State::Running;
-        if !self.is_raw(id)
-            && let Some(done) = FnCx::new(self, id).run()
-        {
-            self.done.push(done);
-        }
-        self.funcs[large(id.0)].state = State::Done;
-    }
-
-    fn is_raw(&self, id: FuncId) -> bool {
-        let func = &self.funcs[large(id.0)];
-        let exprs = &self.units[func.unit].module.exprs;
-        matches!(func.body, [ast::Stmt { kind: ast::StmtKind::Expr(only), .. }]
-            if func.unit > 0 && matches!(exprs[*only].kind, ast::ExprKind::Ellipsis))
-    }
-
-    pub(crate) fn library(&self, name: &str) -> Option<FuncId> {
-        self.library.get(name).copied()
-    }
-
-    pub(crate) fn named(&self, unit: usize, name: &str) -> Option<FuncId> {
-        let unit_found = &self.units[unit];
-        let own = unit_found.found.function(name).map(|at| FuncId(small(unit_found.first + at)));
-        own.or_else(|| if unit > 0 { self.library(name) } else { None })
     }
 
     pub(crate) fn text(&self, unit: usize, id: AstId) -> &'a str {
@@ -188,5 +227,25 @@ impl<'a> World<'a> {
 
     pub(crate) fn error_with(&mut self, code: Code, span: Span, text: impl Into<String>, fix: Fix) {
         self.errors.push(Diagnostic::new(code, span, text).with(fix));
+    }
+
+    pub(crate) fn func(&self, id: FuncId) -> &Func<'a> {
+        &self.funcs[large(id.0)]
+    }
+
+    pub(crate) fn func_mut(&mut self, id: FuncId) -> &mut Func<'a> {
+        &mut self.funcs[large(id.0)]
+    }
+
+    pub(crate) fn passed(&mut self, id: FuncId, at: usize, kind: Type) {
+        if let Some(param) = self.func_mut(id).passed.get_mut(at)
+            && !param.contains(&kind)
+        {
+            param.push(kind);
+        }
+    }
+
+    pub(crate) fn shown_result(&self, id: FuncId) -> Option<Type> {
+        evidence::shown_result(self, large(id.0))
     }
 }

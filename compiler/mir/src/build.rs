@@ -1,44 +1,98 @@
 use types::syntax::diagnostics::{Span, large, small};
 use types::syntax::{Literal, Name};
-use types::{ExprId, Function, Local, LocalId, Stmt, StmtKind, Tree, Type};
+use types::{Classes, ExprId, FuncId, Function, Hold, Local, LocalId, Program, Stmt, Tree, Type};
 
-use crate::{Block, BlockId, Body, End, Operand, Step, StepKind, Value};
+use crate::body::kind_of;
+use crate::{Block, BlockId, Body, Callee, End, Operand, Place, Step, StepKind, Value};
 
-pub(crate) struct Around {
-    pub(crate) again: BlockId,
-    pub(crate) out: BlockId,
+pub(crate) const NOWHERE: Span = Span { file: u32::MAX, start: 0, end: 0 };
+
+pub(crate) enum Around<'a> {
+    Loop { again: BlockId, out: BlockId },
+    Finally { last: &'a [Stmt], unwind: BlockId },
 }
 
 pub(crate) struct Builder<'a> {
+    pub(crate) program: &'a Program,
     pub(crate) tree: &'a Tree,
+    pub(crate) lends: bool,
+    pub(crate) is_start: bool,
     pub(crate) locals: Vec<Local>,
-    pub(crate) loops: Vec<Around>,
+    pub(crate) around: Vec<Around<'a>>,
+    pub(crate) temps: Vec<LocalId>,
+    pub(crate) answer: Option<LocalId>,
+    pub(crate) exit: BlockId,
+    pub(crate) unwind: BlockId,
     blocks: Vec<Block>,
     here: BlockId,
 }
 
-pub fn build(function: &Function) -> Body {
+pub fn build(program: &Program, function: &Function) -> Body {
     let mut builder = Builder {
+        program,
         tree: &function.tree,
+        lends: function.lends,
+        is_start: program.starts == Some(function.id),
         locals: function.locals.clone(),
-        loops: Vec::new(),
+        around: Vec::new(),
+        temps: Vec::new(),
+        answer: None,
+        exit: BlockId(1),
+        unwind: BlockId(2),
         blocks: Vec::new(),
         here: BlockId(0),
     };
     let first = builder.block();
+    (builder.exit, builder.unwind) = (builder.block(), builder.block());
+    if !matches!(function.result, Type::None | Type::Never) {
+        let hold = if function.lends { Hold::Ref } else { Hold::Own };
+        builder.answer = Some(builder.made(function.result.clone(), hold, NOWHERE));
+    }
     builder.enter(first);
     builder.stmts(&function.body);
-    if function.result == Type::None {
-        builder.end(End::Return(None), Span { file: 0, start: 0, end: 0 });
+    if matches!(function.result, Type::None) {
+        builder.end(End::Goto(builder.exit), NOWHERE);
     }
-    let Builder { locals, blocks, .. } = builder;
-    Body { id: function.id, locals, params: function.params, result: function.result.clone(), blocks }
+    builder.ended(builder.exit, End::Return);
+    builder.ended(builder.unwind, End::Resume);
+    let Builder { locals, blocks, answer, .. } = builder;
+    Body {
+        id: function.id,
+        locals,
+        params: function.params.clone(),
+        result: function.result.clone(),
+        lends: function.lends,
+        answer,
+        blocks,
+    }
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn ended(&mut self, block: BlockId, end: End) {
+        self.enter(block);
+        let returns = matches!(end, End::Return);
+        for at in (0..self.locals.len()).rev() {
+            let local = LocalId(small(at));
+            if !(returns && self.answer == Some(local)) {
+                self.drop_local(local, NOWHERE);
+            }
+        }
+        self.end(end, NOWHERE);
+    }
+
+    pub(crate) fn classes(&self) -> &'a Classes {
+        &self.program.classes
+    }
+
+    pub(crate) fn drop_local(&mut self, local: LocalId, span: Span) {
+        let of = &self.locals[large(local.0)];
+        if of.hold == Hold::Own && self.classes().needs_drop(&of.kind) {
+            self.step(StepKind::Drop(Place::local(local)), span);
+        }
+    }
+
     pub(crate) fn block(&mut self) -> BlockId {
-        let span = Span { file: 0, start: 0, end: 0 };
-        self.blocks.push(Block { steps: Vec::new(), end: End::Never, span });
+        self.blocks.push(Block { steps: Vec::new(), end: End::Never, span: NOWHERE });
         BlockId(small(self.blocks.len() - 1))
     }
 
@@ -61,66 +115,65 @@ impl Builder<'_> {
         self.enter(next);
     }
 
-    pub(crate) fn hidden(&mut self, kind: Type, span: Span) -> LocalId {
-        self.locals.push(Local { name: Name::from(""), kind, span });
+    pub(crate) fn made(&mut self, kind: Type, hold: Hold, span: Span) -> LocalId {
+        self.locals.push(Local { name: Name::from(""), kind, span, hold });
         LocalId(small(self.locals.len() - 1))
     }
 
-    pub(crate) fn raise(&mut self, name: &str, message: &str, span: Span) {
-        self.end(End::Raise { name: name.into(), message: message.into() }, span);
+    pub(crate) fn hidden(&mut self, kind: Type, span: Span) -> LocalId {
+        self.made(kind, Hold::Own, span)
     }
 
-    pub(crate) fn stmts(&mut self, body: &[Stmt]) {
-        for stmt in body {
-            self.stmt(stmt);
-        }
+    pub(crate) fn temp(&mut self, kind: Type, span: Span) -> LocalId {
+        let local = self.hidden(kind, span);
+        self.drop_local(local, span);
+        self.temps.push(local);
+        local
     }
 
-    fn leave(&mut self, end: End, span: Span) {
+    pub(crate) fn kind(&self, place: &Place) -> Type {
+        kind_of(place, &self.locals, self.classes(), &self.program.values)
+    }
+
+    pub(crate) fn fail(&mut self, func: FuncId, span: Span) {
+        let (after, unwind) = (self.block(), self.unwind);
+        let call =
+            End::Call { callee: Callee::Direct(func), args: Vec::new(), into: None, next: after, unwind };
+        self.end_into(call, span, after);
+        self.end(End::Never, span);
+    }
+
+    pub(crate) fn leave(&mut self, end: End, span: Span) {
         let after = self.block();
         self.end_into(end, span, after);
     }
 
-    fn stmt(&mut self, stmt: &Stmt) {
-        let span = stmt.span;
-        match &stmt.kind {
-            StmtKind::Expr(id) => {
-                self.value(*id);
-            }
-            StmtKind::Set(local, id) => self.value_into(*local, *id),
-            StmtKind::SetGlobal(at, id) => {
-                let value = self.operand(*id);
-                self.step(StepKind::SetGlobal(*at, value), span);
-            }
-            StmtKind::Return(value) => self.returned(*value, span),
-            StmtKind::Raise(error) => {
-                let end = End::Raise { name: error.name.clone(), message: error.message.clone() };
-                self.leave(end, span);
-            }
-            StmtKind::Break | StmtKind::Continue => self.jump(matches!(stmt.kind, StmtKind::Break), span),
-            StmtKind::If(test, then, other) => self.if_stmt(*test, then, other),
-            StmtKind::While(test, body, other) => self.while_stmt(*test, body, other),
-            StmtKind::For(range, body, other) => self.for_stmt(range, (body, other), span),
-        }
+    pub(crate) fn within<R>(&mut self, span: Span, inner: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::take(&mut self.temps);
+        let result = inner(self);
+        self.drop_temps(span);
+        self.temps = outer;
+        result
     }
 
-    fn jump(&mut self, leaves: bool, span: Span) {
-        if let Some(around) = self.loops.last() {
-            let to = if leaves { around.out } else { around.again };
-            self.leave(End::Goto(to), span);
+    pub(crate) fn drop_temps(&mut self, span: Span) {
+        for local in std::mem::take(&mut self.temps).into_iter().rev() {
+            self.drop_local(local, span);
         }
-    }
-
-    fn returned(&mut self, value: Option<ExprId>, span: Span) {
-        let value = value.and_then(|id| self.value(id));
-        self.leave(End::Return(value), span);
     }
 
     pub(crate) fn set(&mut self, local: LocalId, value: Value, span: Span) {
-        self.step(StepKind::Set(local, value), span);
+        self.step(StepKind::Set(Place::local(local), value), span);
     }
 
     pub(crate) fn number(n: i64) -> Operand {
         Operand::Constant(Literal::Int(n))
+    }
+
+    pub(crate) fn test_of(&mut self, test: ExprId) -> Operand {
+        let span = self.tree[test].span;
+        let into = self.hidden(Type::Bool, span);
+        self.within(span, |builder| builder.value_into(&Place::local(into), test));
+        Operand::Peek(Place::local(into))
     }
 }

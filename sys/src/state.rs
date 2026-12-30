@@ -2,6 +2,7 @@ use std::ffi::c_void;
 
 pub(crate) const KEPT: usize = 32;
 pub(crate) const HELD: usize = 8192;
+const HEADER: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -11,11 +12,92 @@ pub(crate) struct Text {
 }
 
 impl Text {
-    pub(crate) fn read(&self) -> &str {
+    pub(crate) fn read<'t>(self) -> &'t str {
         if self.start.is_null() {
             return "";
         }
         unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(self.start, self.long)) }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Str {
+    pub(crate) block: *mut i64,
+    pub(crate) long: usize,
+}
+
+impl Str {
+    pub(crate) fn new(state: &mut State, text: &str) -> Self {
+        unsafe {
+            let block = tt_alloc(state, HEADER + text.len()).cast::<i64>();
+            *block = 1;
+            *block.add(1) = i64::try_from(text.chars().count()).unwrap_or(0);
+            block.byte_add(HEADER).cast::<u8>().copy_from_nonoverlapping(text.as_ptr(), text.len());
+            Self { block, long: text.len() }
+        }
+    }
+
+    pub(crate) fn text(&self) -> Text {
+        Text { start: self.block.wrapping_byte_add(HEADER).cast(), long: self.long }
+    }
+
+    pub(crate) fn drop(self, state: &mut State) {
+        unsafe {
+            if *self.block == 1 {
+                tt_free(state, self.block.cast());
+            } else if *self.block > 1 {
+                *self.block -= 1;
+            }
+        }
+    }
+}
+
+#[repr(C)]
+pub(crate) struct Info {
+    base: *const Self,
+    name: Text,
+    size: usize,
+    shows: *const c_void,
+    drops: unsafe extern "C" fn(*mut c_void),
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Boxed {
+    info: *const Info,
+    data: *mut c_void,
+}
+
+impl Boxed {
+    const NONE: Self = Self { info: std::ptr::null(), data: std::ptr::null_mut() };
+
+    pub(crate) fn name(&self) -> &str {
+        if self.info.is_null() { "" } else { unsafe { (*self.info).name.read() } }
+    }
+
+    pub(crate) fn base(&self) -> Self {
+        if self.info.is_null() { *self } else { Self { info: unsafe { (*self.info).base }, ..*self } }
+    }
+
+    pub(crate) fn is_none(&self) -> bool {
+        self.info.is_null()
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        if self.data.is_null() {
+            return "";
+        }
+        unsafe { (*self.data.cast::<Str>()).text().read() }
+    }
+
+    pub(crate) fn drop(self, state: &mut State) {
+        if !self.info.is_null() {
+            unsafe {
+                ((*self.info).drops)(self.data);
+                tt_free(state, self.data);
+            }
+        }
     }
 }
 
@@ -32,12 +114,12 @@ pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
 #[repr(C)]
 pub(crate) struct State {
     pub(crate) stack_end: *const c_void,
+    pub(crate) error: Boxed,
+    pub(crate) live: i64,
     pub(crate) thread: usize,
     pub(crate) writer: Option<Writer>,
     pub(crate) flusher: Option<Flusher>,
     pub(crate) is_terminal: bool,
-    pub(crate) kind: Text,
-    pub(crate) message: Text,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],
     pub(crate) failed: bool,
@@ -47,17 +129,55 @@ pub(crate) struct State {
 
 const _: () = assert!(size_of::<State>() <= 2048 * 8);
 
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
+    fn free(place: *mut c_void);
+}
+
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_raise(
-    state: &mut State,
-    kind: *const u8,
-    wide: usize,
-    message: *const u8,
-    long: usize,
-) {
-    state.kind = Text { start: kind, long: wide };
-    state.message = Text { start: message, long };
-    state.passed = 0;
+unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {
+    let made = unsafe { malloc(size.max(1)) };
+    if made.is_null() {
+        eprintln!("MemoryError");
+        std::process::abort();
+    }
+    state.live += 1;
+    made
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_alloc_many(state: &mut State, count: usize, size: usize) -> *mut c_void {
+    let most = usize::try_from(isize::MAX).unwrap_or(0);
+    let size = count.checked_mul(size).filter(|size| *size <= most);
+    unsafe { tt_alloc(state, size.unwrap_or(most)) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_free(state: &mut State, place: *mut c_void) {
+    if !place.is_null() {
+        state.live -= 1;
+        unsafe { free(place) };
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_raise(state: &mut State, error: &Boxed, is_new: i64) {
+    let error = *error;
+    forget(state);
+    state.error = error;
+    if is_new != 0 {
+        state.passed = 0;
+    }
+}
+
+pub(crate) fn forget(state: &mut State) {
+    let error = std::mem::replace(&mut state.error, Boxed::NONE);
+    error.drop(state);
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_take(state: &mut State, into: &mut Boxed) {
+    *into = std::mem::replace(&mut state.error, Boxed::NONE);
 }
 
 #[unsafe(no_mangle)]

@@ -55,7 +55,7 @@ pub(crate) fn guard<'a>(file: &mut File<'a>, found: &mut Resolved<'a>) {
     let guards = guards(file);
     let mut error = wrong(file, &guards);
     if file.is_program && error.is_none() {
-        error = absent(file, &guards, found.function("main").is_some());
+        error = absent(file, &guards, matches!(found.bound("main"), Some(crate::Bound::Function(_))));
     }
     match error {
         Some(error) => file.errors.push(error),

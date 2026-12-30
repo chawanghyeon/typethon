@@ -1,14 +1,28 @@
 use std::collections::{HashMap, HashSet};
 
-use mir::types::FuncId;
-use mir::{Body, End};
+use mir::types::{FuncId, Program};
+use mir::{Body, Callee, End};
 
-fn calls(body: &Body) -> Vec<FuncId> {
-    let called = body.blocks.iter().filter_map(|block| match &block.end {
-        End::Call { func, .. } => Some(*func),
-        _ => None,
-    });
-    called.collect()
+use crate::emit::Unit;
+
+fn calls(body: &Body, program: &Program) -> Vec<FuncId> {
+    let mut called = Vec::new();
+    for block in &body.blocks {
+        match &block.end {
+            End::Call { callee: Callee::Direct(func), .. } => called.push(*func),
+            End::Call { callee: Callee::Virtual(func), .. } => {
+                let classes = &program.classes.0;
+                let slot =
+                    classes.iter().find_map(|class| class.slots.iter().position(|one| *one == Some(*func)));
+                called.extend(
+                    slot.iter()
+                        .flat_map(|at| classes.iter().filter_map(|class| class.slots.get(*at)?.as_ref())),
+                );
+            }
+            _ => {}
+        }
+    }
+    called
 }
 
 struct Visit {
@@ -72,16 +86,16 @@ impl Cycles {
     }
 }
 
-pub(crate) fn recursive(bodies: &[Body]) -> HashSet<FuncId> {
+pub(crate) fn recursive(unit: &Unit) -> HashSet<FuncId> {
     let mut cycles = Cycles {
-        called: bodies.iter().map(|body| (body.id, calls(body))).collect(),
+        called: unit.bodies.iter().map(|body| (body.id, calls(body, unit.program))).collect(),
         number: HashMap::new(),
         low: HashMap::new(),
         open: Vec::new(),
         running: Vec::new(),
         found: HashSet::new(),
     };
-    for body in bodies {
+    for body in unit.bodies {
         if !cycles.number.contains_key(&body.id) {
             cycles.from(body.id);
         }

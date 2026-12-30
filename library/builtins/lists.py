@@ -1,0 +1,397 @@
+from typing import Self
+
+from typethon import borrow, inout, own
+
+__all__ = ["list"]
+
+
+class list[T]:
+    def __init__(self) -> None:
+        self.items: Raw[T] = raw_none()
+        self.size: int = 0
+        self.room: int = 0
+
+    def __del__(self: inout[Self]) -> None:
+        self.clear()
+
+    def __copy__(self) -> list[T]:
+        made: list[T] = list()
+        made.reserve(self.size)
+        for at in range(self.size):
+            raw_put(made.items, at, raw_copy(raw_at(self.items, at)))
+            made.size += 1
+        return made
+
+    def __len__(self) -> int:
+        return self.size
+
+    def reserve(self: inout[Self], wanted: int) -> None:
+        if wanted <= self.room:
+            return
+        room = max(wanted, self.room * 2, 4)
+        items: Raw[T] = raw_new(room)
+        raw_send(items, 0, self.items, 0, self.size)
+        raw_free(self.items)
+        self.items = items
+        self.room = room
+
+    def append(self: inout[Self], item: own[T]) -> None:
+        if self.size == self.room:
+            self.reserve(self.size + 1)
+        raw_put(self.items, self.size, item)
+        self.size += 1
+
+    def next_spot(self, at: int) -> int:
+        return at + 1 if at + 1 < self.size else -1
+
+    def at_spot(self, at: int) -> borrow[T]:
+        return raw_at(self.items, at)
+
+    def place_of(self, at: int, text: str) -> int:
+        place = at + self.size if at < 0 else at
+        if place < 0 or place >= self.size:
+            raise IndexError(text)
+        return place
+
+    def __getitem__(self, at: int) -> borrow[T]:
+        return raw_at(self.items, self.place_of(at, "list index out of range"))
+
+    def __setitem__(self: inout[Self], at: int, item: own[T]) -> None:
+        place = self.place_of(at, "list assignment index out of range")
+        before = raw_take(self.items, place)
+        raw_put(self.items, place, item)
+
+    def __delitem__(self: inout[Self], at: int) -> None:
+        place = self.place_of(at, "list assignment index out of range")
+        before = raw_take(self.items, place)
+        self.close(place, 1)
+
+    def close(self: inout[Self], at: int, count: int) -> None:
+        raw_move(self.items, at, at + count, self.size - at - count)
+        self.size -= count
+
+    def pop(self: inout[Self], at: int = -1) -> T:
+        if self.size == 0:
+            raise IndexError("pop from empty list")
+        place = self.place_of(at, "pop index out of range")
+        item = raw_take(self.items, place)
+        self.close(place, 1)
+        return item
+
+    def insert(self: inout[Self], at: int, item: own[T]) -> None:
+        place = max(at + self.size, 0) if at < 0 else min(at, self.size)
+        self.reserve(self.size + 1)
+        raw_move(self.items, place + 1, place, self.size - place)
+        raw_put(self.items, place, item)
+        self.size += 1
+
+    def clear(self: inout[Self]) -> None:
+        size = self.size
+        items = self.items
+        self.size = 0
+        self.room = 0
+        self.items = raw_none()
+        for at in range(size - 1, -1, -1):
+            raw_drop(items, at)
+        raw_free(items)
+
+    def reverse(self: inout[Self]) -> None:
+        low = 0
+        high = self.size - 1
+        while low < high:
+            item = raw_take(self.items, low)
+            raw_move(self.items, low, high, 1)
+            raw_put(self.items, high, item)
+            low += 1
+            high -= 1
+
+    def find(self, item: T, start: int) -> int:
+        for at in range(start, self.size):
+            if raw_at(self.items, at) == item:
+                return at
+        return -1
+
+    def __contains__(self, item: T) -> bool:
+        return self.find(item, 0) >= 0
+
+    def count(self, item: T) -> int:
+        found = 0
+        for at in range(self.size):
+            if raw_at(self.items, at) == item:
+                found += 1
+        return found
+
+    def index(self, item: T, start: int = 0, stop: int = 9223372036854775807) -> int:
+        first = max(start + self.size, 0) if start < 0 else start
+        last = stop + self.size if stop < 0 else stop
+        at = self.find(item, first)
+        if at < 0 or at >= last:
+            raise ValueError(f"{item!r} is not in list")
+        return at
+
+    def remove(self: inout[Self], item: T) -> None:
+        at = self.find(item, 0)
+        if at < 0:
+            raise ValueError("list.remove(x): x not in list")
+        before = raw_take(self.items, at)
+        self.close(at, 1)
+
+    @shares
+    def copy(self) -> list[T]:
+        return self.__copy__()
+
+    @shares
+    def extend(self: inout[Self], other: list[T]) -> None:
+        self.reserve(self.size + other.size)
+        for at in range(other.size):
+            self.append(raw_at(other.items, at))
+
+    @shares
+    def __iadd__(self: inout[Self], other: list[T]) -> None:
+        self.extend(other)
+
+    @shares
+    def __add__(self, other: list[T]) -> list[T]:
+        made: list[T] = list()
+        made.reserve(self.size + other.size)
+        made.extend(self)
+        made.extend(other)
+        return made
+
+    @shares
+    def __mul__(self, count: int) -> list[T]:
+        made: list[T] = list()
+        if count <= 0 or self.size == 0:
+            return made
+        made.reserve(self.size * count)
+        for _ in range(count):
+            made.extend(self)
+        return made
+
+    @shares
+    def __rmul__(self, count: int) -> list[T]:
+        return self * count
+
+    @shares
+    def __slice__(self, start: int | None, stop: int | None, step: int | None) -> list[T]:
+        by = slice_step(step)
+        at = slice_start(start, by, self.size)
+        made: list[T] = list()
+        for _ in range(slice_count(at, slice_stop(stop, by, self.size), by)):
+            made.append(raw_at(self.items, at))
+            at += by
+        return made
+
+    def __delslice__(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
+        by = slice_step(step)
+        at = slice_start(start, by, self.size)
+        count = slice_count(at, slice_stop(stop, by, self.size), by)
+        if by < 0:
+            at = at + (count - 1) * by
+            by = -by
+        for number in range(count):
+            place = at + number * (by - 1)
+            before = raw_take(self.items, place)
+            self.close(place, 1)
+
+    @shares
+    def __setslice__(self: inout[Self], start: int | None, stop: int | None, other: list[T]) -> None:
+        at = slice_start(start, 1, self.size)
+        count = max(slice_stop(stop, 1, self.size) - at, 0)
+        items = other.__copy__()
+        for place in range(at, at + count):
+            raw_drop(self.items, place)
+        self.reserve(self.size - count + items.size)
+        raw_move(self.items, at + items.size, at + count, self.size - at - count)
+        raw_send(self.items, at, items.items, 0, items.size)
+        self.size += items.size - count
+        items.size = 0
+
+    def __eq__(self, other: list[T]) -> bool:
+        if self.size != other.size:
+            return False
+        for at in range(self.size):
+            if raw_at(self.items, at) != raw_at(other.items, at):
+                return False
+        return True
+
+    def __lt__(self, other: list[T]) -> bool:
+        for at in range(min(self.size, other.size)):
+            if raw_at(self.items, at) != raw_at(other.items, at):
+                return raw_at(self.items, at) < raw_at(other.items, at)
+        return self.size < other.size
+
+    def __show__(self, out: inout[TextMaker]) -> None:
+        out.add("[")
+        for at in range(self.size):
+            if at > 0:
+                out.add(", ")
+            raw_show(raw_at(self.items, at), out)
+        out.add("]")
+
+    def sort(self: inout[Self], reverse: bool = False) -> None:
+        if reverse:
+            self.reverse()
+        self.sort_runs()
+        self.merge_runs()
+        if reverse:
+            self.reverse()
+
+    def sorted_order(self, reverse: bool) -> list[int]:
+        order: list[int] = list()
+        order.reserve(self.size)
+        for at in range(self.size):
+            order.append(at)
+        spare: list[int] = list()
+        spare.reserve(self.size)
+        long = 1
+        while long < self.size:
+            spare.size = 0
+            start = 0
+            while start < self.size:
+                self.merge_order(order, spare, start, long, reverse)
+                start += long * 2
+            before = order.items
+            order.items = spare.items
+            spare.items = before
+            long *= 2
+        return order
+
+    def merge_order(self, order: list[int], into: inout[list[int]], start: int, long: int, reverse: bool) -> None:
+        left = start
+        middle = min(start + long, self.size)
+        right = middle
+        end = min(start + long * 2, self.size)
+        while left < middle or right < end:
+            takes_right = left == middle
+            if left < middle and right < end:
+                one = raw_at(self.items, raw_at(order.items, left))
+                other = raw_at(self.items, raw_at(order.items, right))
+                takes_right = one < other if reverse else other < one
+            if takes_right:
+                into.append(raw_at(order.items, right))
+                right += 1
+            else:
+                into.append(raw_at(order.items, left))
+                left += 1
+
+    def arrange(self: inout[Self], order: list[int]) -> None:
+        items: Raw[T] = raw_new(self.room)
+        for at in range(self.size):
+            raw_send(items, at, self.items, raw_at(order.items, at), 1)
+        raw_free(self.items)
+        self.items = items
+
+    def best_at(self, largest: bool) -> int:
+        best = 0
+        for at in range(1, self.size):
+            one = raw_at(self.items, best)
+            other = raw_at(self.items, at)
+            if one < other if largest else other < one:
+                best = at
+        return best if self.size > 0 else -1
+
+    def sort_runs(self: inout[Self]) -> None:
+        start = 0
+        while start < self.size:
+            end = min(start + 8, self.size)
+            for at in range(start + 1, end):
+                self.sink(start, at)
+            start = end
+
+    def sink(self: inout[Self], start: int, at: int) -> None:
+        to = at
+        while to > start and raw_at(self.items, at) < raw_at(self.items, to - 1):
+            to -= 1
+        if to < at:
+            item = raw_take(self.items, at)
+            raw_move(self.items, to + 1, to, at - to)
+            raw_put(self.items, to, item)
+
+    def merge_runs(self: inout[Self]) -> None:
+        if self.size <= 8:
+            return
+        other: Raw[T] = raw_new(self.room)
+        try:
+            long = 8
+            while long < self.size:
+                start = 0
+                while start < self.size:
+                    self.merge(other, start, min(start + long, self.size), min(start + long * 2, self.size))
+                    start += long * 2
+                before = self.items
+                self.items = other
+                other = before
+                long *= 2
+        finally:
+            raw_free(other)
+
+    def merge(self, into: Raw[T], start: int, middle: int, end: int) -> None:
+        left = start
+        right = middle
+        to = start
+        if middle >= end or not raw_at(self.items, middle) < raw_at(self.items, middle - 1):
+            raw_send(into, start, self.items, start, end - start)
+            return
+        while left < middle and right < end:
+            if raw_at(self.items, right) < raw_at(self.items, left):
+                raw_send(into, to, self.items, right, 1)
+                right += 1
+            else:
+                raw_send(into, to, self.items, left, 1)
+                left += 1
+            to += 1
+        raw_send(into, to, self.items, left, middle - left)
+        raw_send(into, to + middle - left, self.items, right, end - right)
+
+
+def slice_step(step: int | None) -> int:
+    if step is None:
+        return 1
+    if step == 0:
+        raise ValueError("slice step cannot be zero")
+    return max(step, -9223372036854775807)
+
+
+def slice_start(start: int | None, step: int, size: int) -> int:
+    if start is None:
+        return 0 if step > 0 else size - 1
+    return slice_place(start, step, size)
+
+
+def slice_stop(stop: int | None, step: int, size: int) -> int:
+    if stop is None:
+        return size if step > 0 else -1
+    return slice_place(stop, step, size)
+
+
+def slice_place(at: int, step: int, size: int) -> int:
+    if at < 0:
+        place = at + size
+        if place >= 0:
+            return place
+        return 0 if step > 0 else -1
+    if at >= size:
+        return size if step > 0 else size - 1
+    return at
+
+
+def slice_count(start: int, stop: int, step: int) -> int:
+    if step > 0:
+        return (stop - start - 1) // step + 1 if start < stop else 0
+    return (start - stop - 1) // -step + 1 if stop < start else 0
+
+
+def range_turned(start: int, stop: int, step: int) -> list[int]:
+    made: list[int] = list()
+    count = range_length(start, stop, step)
+    made.reserve(count)
+    while count > 0:
+        count -= 1
+        made.append(range_at(start, count, step))
+    return made
+
+
+def fail_empty(at: int, name: str) -> None:
+    if at < 0:
+        raise ValueError(name + "() arg is an empty sequence")

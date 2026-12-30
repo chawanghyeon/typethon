@@ -1,13 +1,8 @@
-use std::fmt::Write;
-
-use mir::types::syntax::diagnostics::Span;
 use mir::types::syntax::{Binary, Compare, Unary};
-use mir::types::{FuncId, LocalId, Type};
+use mir::types::{LocalId, Type};
 use mir::{Operand, Value};
 
-use crate::emit::Native;
 use crate::func::FuncOut;
-use crate::kinds::{answer, held};
 
 fn int_op(op: Binary) -> &'static str {
     match op {
@@ -45,24 +40,19 @@ fn compare(op: Compare, is_float: bool) -> &'static str {
 }
 
 impl FuncOut<'_, '_> {
-    fn of(&self, operand: &Operand) -> Type {
-        use mir::types::syntax::Literal;
+    pub(crate) fn of(&self, operand: &Operand) -> Type {
         match operand {
-            Operand::Local(local) => self.kind(*local).clone(),
-            Operand::Constant(Literal::Float(_)) => Type::Float,
-            Operand::Constant(Literal::Bool(_)) => Type::Bool,
-            Operand::Constant(Literal::Str(_)) => Type::Str,
-            Operand::Constant(Literal::None) => Type::None,
-            Operand::Constant(Literal::Int(_) | Literal::HugeInt) => Type::Int,
+            Operand::Constant(value) => crate::kinds::literal_kind(value),
+            Operand::Copy(place) | Operand::Move(place) | Operand::Peek(place) | Operand::Refer(place, _) => {
+                self.kind(place)
+            }
         }
     }
 
-    pub(crate) fn value(&mut self, value: &Value, into: &Type) -> String {
+    pub(crate) fn computed(&mut self, value: &Value, into: &Type) -> String {
         match value {
-            Value::Use(of) => self.operand(of),
-            Value::Global(at) => self.line(&format!("load {}, ptr @value{at}", held(into))),
             Value::Unary(op, of) => {
-                let made = self.operand(of);
+                let made = self.bits(of);
                 match op {
                     Unary::Neg => self.line(&format!("fneg double {made}")),
                     Unary::Not => self.line(&format!("xor i1 {made}, true")),
@@ -70,24 +60,37 @@ impl FuncOut<'_, '_> {
                 }
             }
             Value::Binary(op, left, right) => {
-                let (a, b) = (self.operand(left), self.operand(right));
+                let (a, b) = (self.bits(left), self.bits(right));
                 self.binary(*op, (&a, &b), into)
             }
             Value::Compare(op, left, right) => {
                 let of = self.of(left);
-                let (a, b) = (self.operand(left), self.operand(right));
+                let (a, b) = (self.bits(left), self.bits(right));
                 let is_float = of == Type::Float;
                 let how = if is_float { "fcmp" } else { "icmp" };
-                self.line(&format!("{how} {} {} {a}, {b}", compare(*op, is_float), held(&of)))
+                let held = self.out.kinds.held(&of);
+                self.line(&format!("{how} {} {held} {a}, {b}", compare(*op, is_float)))
             }
             Value::Convert(of) => {
-                let made = self.operand(of);
-                if *into == Type::Float {
-                    self.line(&format!("sitofp i64 {made} to double"))
-                } else {
-                    self.line(&format!("zext i1 {made} to i64"))
-                }
+                let made = self.bits(of);
+                let (from, to) =
+                    if *into == Type::Float { ("sitofp i64", "double") } else { ("zext i1", "i64") };
+                self.line(&format!("{from} {made} to {to}"))
             }
+            _ => self.tested(value),
+        }
+    }
+
+    fn tested(&mut self, value: &Value) -> String {
+        match value {
+            Value::Is(place, members) => self.is_one_of(place, members),
+            Value::IsClass(place, class) => {
+                let at = self.address(place);
+                let info = self.line(&format!("load ptr, ptr {at}"));
+                self.is_class(&info, *class)
+            }
+            Value::Raised(classes) => self.raised_class(classes),
+            _ => "false".to_owned(),
         }
     }
 
@@ -96,7 +99,8 @@ impl FuncOut<'_, '_> {
             return self.line(&format!("{} double {a}, {b}", float_op(op)));
         }
         if !matches!(op, Binary::FloorDiv | Binary::Mod) {
-            return self.line(&format!("{} {} {a}, {b}", int_op(op), held(into)));
+            let held = self.out.kinds.held(into);
+            return self.line(&format!("{} {held} {a}, {b}", int_op(op)));
         }
         let minus = self.line(&format!("icmp eq i64 {b}, -1"));
         let by = if op == Binary::Mod {
@@ -130,7 +134,7 @@ impl FuncOut<'_, '_> {
             _ => "llvm.smul.with.overflow.i64",
         };
         self.out.declare(name, &format!("{{ i64, i1 }} @{name}(i64, i64)"));
-        let (a, b) = (self.operand(left), self.operand(right));
+        let (a, b) = (self.bits(left), self.bits(right));
         let both = self.line(&format!("call {{ i64, i1 }} @{name}(i64 {a}, i64 {b})"));
         let result = self.line(&format!("extractvalue {{ i64, i1 }} {both}, 0"));
         let failed = self.line(&format!("extractvalue {{ i64, i1 }} {both}, 1"));
@@ -138,74 +142,8 @@ impl FuncOut<'_, '_> {
         self.store(into.1, &failed);
     }
 
-    pub(crate) fn call(&mut self, func: FuncId, args: &[Operand], into: Option<LocalId>, span: Span) {
-        if !self.out.has_body(func) {
-            return self.native(func, args, into, span);
-        }
-        let mut given = Vec::new();
-        for arg in args {
-            let of = held(&self.of(arg));
-            let made = self.operand(arg);
-            given.push(format!("{of} {made}"));
-        }
-        let result = &self.out.signature(func).result;
-        let whole = answer(result);
-        let made = self.line(&format!("call {whole} @f{}({})", func.0, given.join(", ")));
-        let Some(into) = into else {
-            return self.guard(&made, span);
-        };
-        let raised = self.line(&format!("extractvalue {whole} {made}, 0"));
-        self.guard(&raised, span);
-        let value = self.line(&format!("extractvalue {whole} {made}, 1"));
-        self.store(into, &value);
-    }
-
-    fn guard(&mut self, raised: &str, span: Span) {
-        let at = raised.trim_start_matches('%');
-        let _ = writeln!(self.code, "  br i1 {raised}, label %x{at}, label %n{at}\nx{at}:");
-        self.unwind(span);
-        let _ = writeln!(self.code, "n{at}:");
-    }
-
-    fn native(&mut self, func: FuncId, args: &[Operand], into: Option<LocalId>, span: Span) {
-        let made = match self.out.native(func) {
-            Native::Inline(line) => {
-                let mut whole = line.to_owned();
-                for (at, arg) in args.iter().enumerate() {
-                    let made = self.operand(arg);
-                    whole = whole.replace(&format!("{{{at}}}"), &made);
-                }
-                self.line(&whole)
-            }
-            Native::Called { name, raises } => {
-                let given = self.passed(args);
-                let of = into.map_or("zeroext i1", |into| held(self.kind(into)));
-                let made = self.line(&format!("call {of} @{name}({given})"));
-                if raises {
-                    return self.guard(&made, span);
-                }
-                made
-            }
-        };
-        if let Some(into) = into {
-            self.store(into, &made);
-        }
-    }
-
-    fn passed(&mut self, args: &[Operand]) -> String {
-        let mut given = vec!["ptr @tt_state".to_owned()];
-        for arg in args {
-            let of = self.of(arg);
-            let made = self.operand(arg);
-            if of == Type::Str {
-                let start = self.line(&format!("extractvalue {{ ptr, i64 }} {made}, 0"));
-                let long = self.line(&format!("extractvalue {{ ptr, i64 }} {made}, 1"));
-                given.extend([format!("ptr {start}"), format!("i64 {long}")]);
-            } else {
-                let wide = if of == Type::Bool { " zeroext" } else { "" };
-                given.push(format!("{}{wide} {made}", held(&of)));
-            }
-        }
-        given.join(", ")
+    fn store(&mut self, local: LocalId, value: &str) {
+        let held = self.out.kinds.held(self.local_kind(local));
+        self.add(&format!("store {held} {value}, ptr %l{}", local.0));
     }
 }

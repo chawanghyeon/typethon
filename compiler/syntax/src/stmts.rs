@@ -5,9 +5,11 @@ use diagnostics::Span;
 
 use crate::Reader;
 use crate::exprs::binary;
-use crate::tree::{Function, Loop, Name, Param, Passing, Stmt, StmtKind};
+use crate::tree::{
+    Class, Function, Handler, Import, ImportName, Loop, Name, Param, Passing, Stmt, StmtKind, Try, TypeVar,
+};
 
-impl Reader {
+impl Reader<'_> {
     pub(crate) fn block(&mut self, body: &[py::Stmt]) -> Vec<Stmt> {
         body.iter().map(|s| self.stmt(s)).collect()
     }
@@ -19,15 +21,114 @@ impl Reader {
             py::Stmt::Assign(_) | py::Stmt::AnnAssign(_) | py::Stmt::AugAssign(_) => self.stored(stmt),
             py::Stmt::For(_) | py::Stmt::While(_) | py::Stmt::If(_) => self.branched(stmt),
             py::Stmt::Assert(s) => StmtKind::Assert(self.expr(&s.test), s.msg.as_ref().map(|m| self.expr(m))),
-            py::Stmt::Global(s) => StmtKind::Global(s.names.iter().map(|n| Name::from(n.as_str())).collect()),
-            py::Stmt::Raise(s) if s.cause.is_none() => StmtKind::Raise(s.exc.as_ref().map(|e| self.expr(e))),
             py::Stmt::Expr(s) => StmtKind::Expr(self.expr(&s.value)),
             py::Stmt::Pass(_) => StmtKind::Pass,
             py::Stmt::Break(_) => StmtKind::Break,
             py::Stmt::Continue(_) => StmtKind::Continue,
-            _ => StmtKind::Other("this statement"),
+            _ => self.larger(stmt),
         };
         Stmt { kind, span: self.span(stmt) }
+    }
+
+    fn larger(&mut self, stmt: &py::Stmt) -> StmtKind {
+        let names = |names: &[py::Identifier]| names.iter().map(|n| Name::from(n.as_str())).collect();
+        match stmt {
+            py::Stmt::ClassDef(s) => self.class(s),
+            py::Stmt::Import(s) => self.imported(None, 0, &s.names),
+            py::Stmt::ImportFrom(s) => self.imported(Some(s.module.as_ref()), s.level, &s.names),
+            py::Stmt::TypeAlias(s) => self.alias(s),
+            py::Stmt::With(s) => self.with(s),
+            py::Stmt::Try(s) => self.attempt(s),
+            py::Stmt::Match(s) => self.matched(s),
+            py::Stmt::Delete(s) => StmtKind::Delete(self.exprs(&s.targets)),
+            py::Stmt::Global(s) => StmtKind::Global(names(&s.names)),
+            py::Stmt::Nonlocal(s) => StmtKind::Nonlocal(names(&s.names)),
+            py::Stmt::Raise(s) => self.raise(s),
+            _ => StmtKind::Other("this statement"),
+        }
+    }
+
+    fn imported(&self, from: Option<Option<&py::Identifier>>, level: u32, names: &[py::Alias]) -> StmtKind {
+        let from = from.map(|from| Name::from(from.map_or("", |from| from.as_str())));
+        StmtKind::Import(Import { from, level, names: self.names(names) })
+    }
+
+    fn matched(&mut self, s: &py::StmtMatch) -> StmtKind {
+        let subject = self.expr(&s.subject);
+        StmtKind::Match(subject, s.cases.iter().map(|case| self.case(case)).collect())
+    }
+
+    fn raise(&mut self, s: &py::StmtRaise) -> StmtKind {
+        let error = s.exc.as_ref().map(|e| self.expr(e));
+        StmtKind::Raise(error, s.cause.as_ref().map(|e| self.expr(e)))
+    }
+
+    fn alias(&mut self, s: &py::StmtTypeAlias) -> StmtKind {
+        let value = self.expr(&s.value);
+        match &*s.name {
+            py::Expr::Name(name) => StmtKind::Alias { name: Name::from(name.id.as_str()), value },
+            _ => StmtKind::Other("this type alias"),
+        }
+    }
+
+    fn names(&self, names: &[py::Alias]) -> Vec<ImportName> {
+        let read = |a: &py::Alias| ImportName {
+            name: Name::from(a.name.as_str()),
+            bound: a.asname.as_ref().map(|n| Name::from(n.as_str())),
+            span: self.span(a),
+        };
+        names.iter().map(read).collect()
+    }
+
+    fn class(&mut self, s: &py::StmtClassDef) -> StmtKind {
+        let (bases, keywords) = match &s.arguments {
+            Some(given) => (self.exprs(&given.args), self.keywords(&given.keywords)),
+            None => (Vec::new(), Vec::new()),
+        };
+        StmtKind::Class(Class {
+            name: Name::from(s.name.as_str()),
+            bases,
+            keywords,
+            decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
+            vars: self.vars(s.type_params.as_deref()),
+            body: self.block(&s.body),
+        })
+    }
+
+    fn vars(&mut self, params: Option<&py::TypeParams>) -> Vec<TypeVar> {
+        let mut found = Vec::new();
+        for param in params.iter().flat_map(|p| p.type_params.iter()) {
+            let bound = match param {
+                py::TypeParam::TypeVar(var) => var.bound.as_ref().map(|b| self.expr(b)),
+                _ => None,
+            };
+            found.push(TypeVar { name: Name::from(param.name().as_str()), bound });
+        }
+        found
+    }
+
+    fn with(&mut self, s: &py::StmtWith) -> StmtKind {
+        let mut items = Vec::new();
+        for item in &s.items {
+            let made = self.expr(&item.context_expr);
+            items.push((made, item.optional_vars.as_ref().map(|v| self.expr(v))));
+        }
+        StmtKind::With { items, body: self.block(&s.body), is_async: s.is_async }
+    }
+
+    fn attempt(&mut self, s: &py::StmtTry) -> StmtKind {
+        let body = self.block(&s.body);
+        let mut handlers = Vec::new();
+        for py::ExceptHandler::ExceptHandler(handler) in &s.handlers {
+            handlers.push(Handler {
+                class: handler.type_.as_ref().map(|t| self.expr(t)),
+                name: handler.name.as_ref().map(|n| Name::from(n.as_str())),
+                body: self.block(&handler.body),
+                span: self.span(handler),
+            });
+        }
+        let (other, last) = (self.block(&s.orelse), self.block(&s.finalbody));
+        StmtKind::Try(Try { body, handlers, other, last, is_group: s.is_star })
     }
 
     fn stored(&mut self, stmt: &py::Stmt) -> StmtKind {
@@ -50,10 +151,11 @@ impl Reader {
 
     fn branched(&mut self, stmt: &py::Stmt) -> StmtKind {
         match stmt {
-            py::Stmt::For(s) if !s.is_async => StmtKind::For {
+            py::Stmt::For(s) => StmtKind::For {
                 target: self.expr(&s.target),
                 items: self.expr(&s.iter),
                 inside: Loop { body: self.block(&s.body), other: self.block(&s.orelse) },
+                is_async: s.is_async,
             },
             py::Stmt::While(s) => {
                 let test = self.expr(&s.test);
@@ -64,7 +166,7 @@ impl Reader {
                 then: self.block(&s.body),
                 other: self.otherwise(&s.elif_else_clauses),
             },
-            _ => StmtKind::Other("`async for`"),
+            _ => StmtKind::Pass,
         }
     }
 
@@ -82,35 +184,42 @@ impl Reader {
     }
 
     fn function(&mut self, s: &py::StmtFunctionDef) -> StmtKind {
-        if s.is_async || !s.decorator_list.is_empty() || s.type_params.is_some() {
-            return StmtKind::Other("this form of `def`");
-        }
-        if s.parameters.vararg.is_some() || s.parameters.kwarg.is_some() {
-            return StmtKind::Other("`*args` and `**kwargs`");
-        }
-        let mut params = self.params(&s.parameters.posonlyargs, Passing::Position);
-        params.extend(self.params(&s.parameters.args, Passing::Either));
-        params.extend(self.params(&s.parameters.kwonlyargs, Passing::Keyword));
         let end = s.returns.as_ref().map_or(s.parameters.range().end(), |r| r.range().end()).to_u32();
         StmtKind::Function(Function {
             name: Name::from(s.name.as_str()),
             signature_end: Span { file: self.file, start: end, end },
-            params,
+            params: self.params(&s.parameters),
             result: s.returns.as_ref().map(|r| self.expr(r)),
             body: self.block(&s.body),
+            decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
+            vars: self.vars(s.type_params.as_deref()),
+            is_async: s.is_async,
         })
     }
 
-    fn params(&mut self, params: &[py::ParameterWithDefault], passing: Passing) -> Vec<Param> {
-        params
-            .iter()
-            .map(|p| Param {
-                name: Name::from(p.parameter.name.as_str()),
-                span: self.span(&p.parameter),
-                passing,
-                annotation: p.parameter.annotation.as_ref().map(|a| self.expr(a)),
-                default: p.default.as_ref().map(|d| self.expr(d)),
-            })
-            .collect()
+    pub(crate) fn params(&mut self, all: &py::Parameters) -> Vec<Param> {
+        let mut found = Vec::new();
+        for (params, passing) in [
+            (&all.posonlyargs, Passing::Position),
+            (&all.args, Passing::Either),
+            (&all.kwonlyargs, Passing::Keyword),
+        ] {
+            if passing == Passing::Keyword {
+                found.extend(all.vararg.as_ref().map(|p| self.param(p, None, Passing::Rest)));
+            }
+            found.extend(params.iter().map(|p| self.param(&p.parameter, p.default.as_deref(), passing)));
+        }
+        found.extend(all.kwarg.as_ref().map(|p| self.param(p, None, Passing::Named)));
+        found
+    }
+
+    fn param(&mut self, p: &py::Parameter, default: Option<&py::Expr>, passing: Passing) -> Param {
+        Param {
+            name: Name::from(p.name.as_str()),
+            span: self.span(p),
+            passing,
+            annotation: p.annotation.as_ref().map(|a| self.expr(a)),
+            default: default.map(|d| self.expr(d)),
+        }
     }
 }

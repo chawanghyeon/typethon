@@ -1,0 +1,5 @@
+Cart(owner='a', items=[Item(name='pen', qty=2)], seen={'pen'}, prices={'pen': 3}, first=Item(name='none', qty=7), limit=8, note='')
+Cart(owner='b', items=[], seen=set(), prices={}, first=Item(name='none', qty=1), limit=8, note='')
+False
+Cart(owner='c', items=[Item(name='cup', qty=1)], seen=set(), prices={}, first=Item(name='none', qty=1), limit=1, note='')
+1 0 1

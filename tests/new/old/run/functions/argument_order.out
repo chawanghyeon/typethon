@@ -1,0 +1,23 @@
+g 1
+g 2
+2 1 7
+g 3
+g 4
+g 5
+3 5 4
+2 1 7
+g 6
+g 7
+Point(x=7, y=6)
+g 8
+g 9
+Point(x=10, y=8)
+side !
+
+side -
+x-y!
+side a
+side b
+g 10
+10 a
+11 b

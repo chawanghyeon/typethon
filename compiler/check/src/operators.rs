@@ -1,9 +1,9 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span};
-use types::syntax::{Binary, Compare, Literal, Unary};
+use types::syntax::{Binary, Compare, Literal};
 use types::{ExprId, ExprKind, Type};
 
-use crate::stmts::FnCx;
-use crate::{Checked, Failed};
+use crate::Checked;
+use crate::context::FnCx;
 
 enum How {
     Plain(Type),
@@ -35,6 +35,9 @@ fn floats(op: Binary) -> Option<How> {
 fn how(op: Binary, left: &Type, right: &Type, negative: bool) -> Option<How> {
     match (left, right) {
         (Type::Int, Type::Int) => ints(op, negative),
+        (Type::Str, Type::Str) if op == Binary::Add => Some(How::Library("str_add", Type::Str)),
+        (Type::Str, Type::Int) if op == Binary::Mul => Some(How::Library("str_times", Type::Str)),
+        (Type::Int, Type::Str) if op == Binary::Mul => Some(How::Library("times_str", Type::Str)),
         (Type::Bool, Type::Bool) if matches!(op, Binary::BitAnd | Binary::BitOr | Binary::BitXor) => {
             Some(How::Plain(Type::Bool))
         }
@@ -52,6 +55,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
+        if let Some(made) = self.by_method(op, left, right, span)? {
+            return Ok(made);
+        }
         let negative = matches!(self.tree[right].kind, ExprKind::Literal(Literal::Int(n)) if n < 0);
         match how(op, &a, &b, negative) {
             Some(How::Plain(of)) => {
@@ -99,7 +105,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn library(&mut self, name: &str, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
-        let id = self.world.library(name).ok_or(Failed)?;
+        let id = self.world.library(name)?;
         let result = self.result_of(id, span)?;
         Ok(self.add(ExprKind::Call(id, args), result, span))
     }
@@ -112,17 +118,18 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
-        if matches!(op, Compare::Is | Compare::IsNot | Compare::In | Compare::NotIn) {
-            return self.unsupported(&format!("this test of {a} and {b}"), span);
+        match op {
+            Compare::Is | Compare::IsNot => {
+                return self.unsupported(&format!("this test of {a} and {b}"), span);
+            }
+            Compare::In | Compare::NotIn => return self.holds(op, left, right, span),
+            _ => {}
         }
         let ordered = |t: &Type| matches!(t, Type::Int | Type::Float | Type::Bool);
         if ordered(&a) && ordered(&b) {
             return self.numbers_compared(op, left, right, span);
         }
-        if (&a, &b) == (&Type::Str, &Type::Str) && matches!(op, Compare::Eq | Compare::NotEq) {
-            return self.same_text(op, (left, right), span);
-        }
-        self.incomparable(&a, &b, span)
+        self.objects_compared(op, left, right, span)
     }
 
     fn numbers_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
@@ -138,15 +145,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn same_text(&mut self, op: Compare, sides: (ExprId, ExprId), span: Span) -> Checked<ExprId> {
-        let same = self.library("same_text", vec![sides.0, sides.1], span)?;
-        if op == Compare::Eq {
-            return Ok(same);
-        }
-        Ok(self.add(ExprKind::Unary(Unary::Not, same), Type::Bool, span))
-    }
-
-    fn incomparable(&mut self, a: &Type, b: &Type, span: Span) -> Checked<ExprId> {
+    pub(crate) fn incomparable(&mut self, a: &Type, b: &Type, span: Span) -> Checked<ExprId> {
         let text = if a == b {
             format!("unsupported comparison for {a}")
         } else {

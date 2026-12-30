@@ -1,0 +1,4 @@
+Point(x=1, y=2.5) [Point(x=1, y=2.5), Point(x=-3, y=0.1)]
+Tag(name="it's", on=True, at=Point(x=1, y=2.5), marks=[1, 2])
+Tag(name='q', on=False, at=None, marks=[]) Empty()
+Tree(label='root', kids=[Tree(label='a', kids=[]), Tree(label='b', kids=[Tree(label='c', kids=[])])]) {'k': Point(x=0, y=1e+20)} (Point(x=1, y=2.5), 'x') Point(x=1, y=2.5)

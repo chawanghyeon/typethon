@@ -1,0 +1,10 @@
+12
+invalid literal for int() with base 10: '12345678901234567890abc'
+invalid literal for int() with base 10: '-99999999999999999999 1'
+invalid literal for int() with base 10: '11111111111111111111__1'
+invalid literal for int() with base 10: '99999999999999999999_'
+9223372036854775807
+-9223372036854775808
+invalid literal for int() with base 0: '0999999999999999999999'
+invalid literal for int() with base 16: '0xffffffffffffffffffffg'
+invalid literal for int() with base 2: '1000000000000000000000000000000000000000000000000000000000000000000002'

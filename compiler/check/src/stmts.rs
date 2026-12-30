@@ -1,123 +1,20 @@
-use std::collections::{HashMap, HashSet};
-
-use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast};
-use types::{Error, ExprId, ExprKind, FuncId, Function, Local, LocalId, Stmt, StmtKind, Tree, Type};
+use types::{ExprId, Stmt, StmtKind, Type};
 
-use crate::evidence::literal_result;
-use crate::flow::{each_expr, each_stmt, passes_end};
-use crate::signatures::result_fix;
-use crate::world::World;
+use crate::context::{FnCx, stored};
+use crate::flow::{each_expr, leaves_loop};
+use crate::narrow::{Known, Narrowed};
 use crate::{Checked, Failed};
 
-const RAISED: [&str; 7] = [
-    "ArithmeticError",
-    "AssertionError",
-    "Exception",
-    "OverflowError",
-    "RuntimeError",
-    "ValueError",
-    "ZeroDivisionError",
-];
-
-pub(crate) struct FnCx<'w, 'a> {
-    pub(crate) world: &'w mut World<'a>,
-    pub(crate) id: FuncId,
-    pub(crate) unit: usize,
-    pub(crate) exprs: &'a ast::Exprs,
-    pub(crate) body: &'a [ast::Stmt],
-    pub(crate) tree: Tree,
-    pub(crate) locals: Vec<Local>,
-    pub(crate) names: HashMap<Name, LocalId>,
-    pub(crate) stored: HashSet<Name>,
-    pub(crate) globals: HashSet<Name>,
-    pub(crate) loops: usize,
-}
-
-impl<'w, 'a> FnCx<'w, 'a> {
-    pub(crate) fn new(world: &'w mut World<'a>, id: FuncId) -> Self {
-        let func = &world.funcs[large(id.0)];
-        let (unit, body) = (func.unit, func.body);
-        let exprs = &world.units[unit].module.exprs;
-        let params = func.params.clone().unwrap_or_default();
-        let span = func.span;
-        let mut cx = Self {
-            world,
-            id,
-            unit,
-            exprs,
-            body,
-            tree: Tree::default(),
-            locals: Vec::new(),
-            names: HashMap::new(),
-            stored: stored(exprs, body),
-            globals: HashSet::new(),
-            loops: 0,
-        };
-        if cx.world.funcs[large(id.0)].decl.is_none() {
-            let constants = &cx.world.units[unit].found;
-            cx.globals = cx.stored.iter().filter(|n| constants.constant(n).is_some()).cloned().collect();
-        }
-        for param in params {
-            let local = cx.local(&param.name, param.kind, span);
-            cx.names.insert(param.name, local);
-        }
-        cx
-    }
-
-    pub(crate) fn run(mut self) -> Option<Function> {
-        let before = self.world.errors.len();
-        let params = self.locals.len();
-        self.declare_globals(self.body);
-        let body = self.block(self.body);
-        let result = self.settled();
-        if self.world.errors.len() > before {
-            return None;
-        }
-        Some(Function { id: self.id, locals: self.locals, params, result, tree: self.tree, body })
-    }
-
-    fn settled(&mut self) -> Type {
-        let ends = passes_end(self.exprs, self.body);
-        let func = &mut self.world.funcs[large(self.id.0)];
-        let result = func.result.get_or_insert(Type::None).clone();
-        if ends && !matches!(result, Type::None | Type::Unknown) {
-            let text = format!("`{}` can reach its end without returning a value", func.name);
-            let span = func.span;
-            self.world.error(Code::InvalidReturnType, span, text);
-        }
-        result
-    }
-
-    pub(crate) fn local(&mut self, name: &Name, kind: Type, span: Span) -> LocalId {
-        self.locals.push(Local { name: name.clone(), kind, span });
-        LocalId(small(self.locals.len() - 1))
-    }
-
-    pub(crate) fn hidden(&mut self, kind: Type, span: Span) -> LocalId {
-        self.local(&Name::from(""), kind, span)
-    }
-
-    pub(crate) fn fail<T>(&mut self, code: Code, span: Span, text: impl Into<String>) -> Checked<T> {
-        self.world.error(code, span, text);
-        Err(Failed)
-    }
-
-    pub(crate) fn fail_with<T>(
-        &mut self,
-        code: Code,
-        span: Span,
-        text: impl Into<String>,
-        fix: Fix,
-    ) -> Checked<T> {
-        self.world.error_with(code, span, text, fix);
-        Err(Failed)
-    }
-
-    fn block(&mut self, body: &'a [ast::Stmt]) -> Vec<Stmt> {
+impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn block(&mut self, body: &'a [ast::Stmt]) -> Vec<Stmt> {
         let mut out = Vec::new();
         for stmt in body {
-            match self.stmt(stmt) {
+            let made = self.stmt(stmt);
+            let leaves = matches!(stmt.kind, Ast::Return(_) | Ast::Raise(..) | Ast::Break | Ast::Continue);
+            self.reached &= !leaves;
+            match made {
                 Ok(made) => out.extend(made.into_iter().map(|kind| Stmt { kind, span: stmt.span })),
                 Err(Failed) => self.lose(stmt),
             }
@@ -126,6 +23,10 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     fn lose(&mut self, stmt: &'a ast::Stmt) {
+        let is_open = self.scope.vars.iter().any(|(_, kind)| kind.is_unknown());
+        if !self.learned && !is_open {
+            self.world.lost.get_or_insert(stmt.span);
+        }
         for name in stored(self.exprs, std::slice::from_ref(stmt)) {
             if !self.globals.contains(&name) && !self.names.contains_key(&name) {
                 let local = self.local(&name, Type::Unknown, stmt.span);
@@ -138,16 +39,26 @@ impl<'w, 'a> FnCx<'w, 'a> {
         match &stmt.kind {
             Ast::Assign(..) | Ast::Annotated { .. } | Ast::Augmented(..) => self.store(stmt),
             Ast::If { .. } | Ast::While(..) | Ast::For { .. } => self.branch(stmt),
-            Ast::Expr(id) => {
-                let is_text = matches!(self.exprs[*id].kind, AstKind::Literal(Literal::Str(_)));
-                if is_text { Ok(Vec::new()) } else { Ok(vec![StmtKind::Expr(self.expr(*id)?)]) }
-            }
-            Ast::Pass => Ok(Vec::new()),
+            Ast::Expr(id) => self.expr_stmt(*id, stmt.span),
             Ast::Return(value) => self.returned(*value, stmt.span).map(|kind| vec![kind]),
-            Ast::Raise(what) => self.raised(*what, stmt.span).map(|kind| vec![kind]),
-            Ast::Assert(test, message) => self.asserted(*test, *message).map(|kind| vec![kind]),
+            Ast::Raise(what, cause) => self.raised(*what, *cause, stmt.span),
+            Ast::Try(tried) => self.tried(tried, stmt.span),
+            Ast::Assert(test, message) => self.asserted(*test, *message),
+            Ast::Match(subject, cases) => self.matched(*subject, cases, stmt.span),
             _ => self.other(stmt),
         }
+    }
+
+    fn expr_stmt(&mut self, id: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
+        if matches!(self.exprs[id].kind, AstKind::Literal(Literal::Str(_))) {
+            return Ok(Vec::new());
+        }
+        if let Some(made) = self.super_init(id, span)? {
+            return Ok(made);
+        }
+        let made = self.expr(id)?;
+        self.reached &= self.of(made) != Type::Never;
+        Ok(vec![StmtKind::Expr(made)])
     }
 
     fn other(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
@@ -156,17 +67,14 @@ impl<'w, 'a> FnCx<'w, 'a> {
             Ast::Continue if self.loops > 0 => Ok(vec![StmtKind::Continue]),
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
             Ast::Continue => self.fail(Code::InvalidSyntax, stmt.span, "'continue' not properly in loop"),
+            Ast::Pass | Ast::Global(_) => Ok(Vec::new()),
             Ast::Function(_) => self.unsupported("a function inside a function", stmt.span),
             Ast::Other(what) => self.unsupported(what, stmt.span),
-            _ => Ok(Vec::new()),
+            _ => self.unsupported("this statement here", stmt.span),
         }
     }
 
-    pub(crate) fn unsupported<T>(&mut self, what: &str, span: Span) -> Checked<T> {
-        self.fail(Code::UnsupportedSyntax, span, format!("typethon does not have {what} yet"))
-    }
-
-    fn declare_globals(&mut self, body: &'a [ast::Stmt]) {
+    pub(crate) fn declare_globals(&mut self, body: &'a [ast::Stmt]) {
         for stmt in body {
             match &stmt.kind {
                 Ast::Global(names) => names.iter().for_each(|name| self.global(name, stmt.span)),
@@ -183,7 +91,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     fn global(&mut self, name: &Name, span: Span) {
-        if self.world.units[self.unit].found.constant(name).is_none() {
+        if self.world.units[self.scope.unit].found.value(name).is_none() {
             let text =
                 format!("`{name}` is not a module value: assign it at the top level, as `{name} = ...`");
             self.world.error(Code::UnsupportedSyntax, span, text);
@@ -207,21 +115,33 @@ impl<'w, 'a> FnCx<'w, 'a> {
     fn branch(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
             Ast::If { test, then, other } => {
-                let test = self.condition(*test);
-                let (then, other) = (self.block(then), self.block(other));
-                Ok(vec![StmtKind::If(test?, then, other)])
+                let test = self.tested(*test);
+                let outer = self.narrowed.clone();
+                let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
+                let reached = self.reached;
+                self.narrow(&yes);
+                let then = self.block(then);
+                let first = (self.reached, std::mem::replace(&mut self.narrowed, outer));
+                self.reached = reached;
+                self.narrow(&no);
+                let other = self.block(other);
+                let second = (self.reached, std::mem::take(&mut self.narrowed));
+                self.meet(vec![first, second]);
+                Ok(vec![StmtKind::If(test?.0, then, other)])
             }
-            Ast::While(test, inside) => {
-                let test = self.condition(*test);
-                let (body, other) = self.looped(inside);
-                Ok(vec![StmtKind::While(test?, body, other)])
+            Ast::While(test, inside) => self.while_loop(*test, inside),
+            Ast::For { is_async: true, .. } => self.unsupported("`async for`", stmt.span),
+            Ast::For { target, items, inside, .. } if !self.is_counted(*target, *items) => {
+                self.for_each(stmt, (*target, *items), inside)
             }
-            Ast::For { target, items, inside } => {
+            Ast::For { target, items, inside, .. } => {
                 let range = self.range(*target, *items);
                 if range.is_err() {
                     self.lose(stmt);
                 }
-                let (mut body, other) = self.looped(inside);
+                self.forget_changed(*items, inside);
+                let outer = self.narrowed.clone();
+                let (mut body, other) = self.looped(inside, outer);
                 let (mut out, range) = range?;
                 if let Some(kind) = self.counts_in_module(*target, range.target) {
                     body.insert(0, Stmt { kind, span: stmt.span });
@@ -233,22 +153,91 @@ impl<'w, 'a> FnCx<'w, 'a> {
         }
     }
 
-    fn looped(&mut self, inside: &'a ast::Loop) -> (Vec<Stmt>, Vec<Stmt>) {
+    fn for_each(
+        &mut self,
+        stmt: &'a ast::Stmt,
+        (target, items): (ast::ExprId, ast::ExprId),
+        inside: &'a ast::Loop,
+    ) -> Checked<Vec<StmtKind>> {
+        let source = self.source(items);
+        let taken = source.and_then(|source| {
+            let binds = self.take(target, source.gives, items)?;
+            Ok((source.before, source.test, binds))
+        });
+        if taken.is_err() {
+            self.lose(stmt);
+        }
+        self.forget_changed(items, inside);
+        let outer = self.narrowed.clone();
+        let (body, other) = self.looped(inside, outer);
+        let (mut out, test, binds) = taken?;
+        let binds = binds.into_iter().map(|kind| Stmt { kind, span: stmt.span });
+        out.push(StmtKind::While(test, binds.chain(body).collect(), other));
+        Ok(out)
+    }
+
+    fn while_loop(&mut self, id: ast::ExprId, inside: &'a ast::Loop) -> Checked<Vec<StmtKind>> {
+        self.forget_changed(id, inside);
+        let test = self.tested(id);
+        let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
+        let outer = self.narrowed.clone();
+        self.narrow(&yes);
+        let forever = matches!(self.exprs[id].kind, AstKind::Literal(Literal::Bool(true)));
+        self.narrow_after = if leaves_loop(&inside.body) { Known::new() } else { no };
+        let (body, other) = self.looped(inside, outer);
+        self.reached &= !forever || leaves_loop(&inside.body);
+        Ok(vec![StmtKind::While(test?.0, body, other)])
+    }
+
+    pub(crate) fn forget_changed(&mut self, test: ast::ExprId, inside: &'a ast::Loop) {
+        let names: Vec<Name> = stored(self.exprs, &inside.body).into_iter().collect();
+        let mut fields = Vec::new();
+        let exprs = self.exprs;
+        let mut keep = |id: ast::ExprId| {
+            if let AstKind::Attribute(_, name) = &exprs[id].kind {
+                fields.push(name.clone());
+            }
+        };
+        crate::flow::each_stmt(&inside.body, &mut |stmt| {
+            if let Ast::Assign(targets, _) = &stmt.kind {
+                targets.iter().for_each(|target| keep(*target));
+            } else if let Ast::Annotated { target, .. } | Ast::Augmented(target, ..) = &stmt.kind {
+                keep(*target);
+            }
+        });
+        let mut calls = false;
+        let mut find = |id: ast::ExprId| calls |= matches!(exprs[id].kind, AstKind::Call(_));
+        each_expr(exprs, &inside.body, &mut find);
+        crate::flow::walk(exprs, test, &mut find);
+        self.enter_loop(&names, &fields, calls);
+    }
+
+    pub(crate) fn looped(&mut self, inside: &'a ast::Loop, outer: Narrowed) -> (Vec<Stmt>, Vec<Stmt>) {
+        let after = std::mem::take(&mut self.narrow_after);
         self.loops += 1;
         let body = self.block(&inside.body);
         self.loops -= 1;
-        (body, self.block(&inside.other))
+        self.reached = true;
+        self.narrowed = outer;
+        self.narrow(&after);
+        let other = self.block(&inside.other);
+        self.reached |= leaves_loop(&inside.body);
+        (body, other)
     }
 
     fn returned(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {
-        let value = value.map(|id| self.expr(id)).transpose()?;
-        let got = value.map_or(Type::None, |id| self.tree[id].of.clone());
-        let func = &mut self.world.funcs[large(self.id.0)];
+        let wanted = self.world.func(self.id).result.clone();
+        let made = value.map(|id| self.expected(id, wanted.as_ref())).transpose()?;
+        let got = made.map_or(Type::None, |id| self.of(id));
+        let func = self.world.func_mut(self.id);
         let wanted = func.result.get_or_insert_with(|| got.clone()).clone();
         if wanted == got || wanted.is_unknown() {
-            return Ok(StmtKind::Return(value));
+            return Ok(StmtKind::Return(made));
         }
         let name = func.name.clone();
+        if let Some(fitted) = self.returns(made, &wanted, span) {
+            return Ok(StmtKind::Return(Some(fitted)));
+        }
         let text = match (value, &wanted) {
             (None, _) => format!("`{name}` must return {wanted}"),
             (_, Type::None) => format!("`{name}` returns None and cannot return a value"),
@@ -257,93 +246,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
         self.fail(Code::InvalidReturnType, span, text)
     }
 
-    fn raised(&mut self, what: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {
-        let Some(what) = what else {
-            return self.unsupported("a `raise` without an exception", span);
+    fn returns(&mut self, made: Option<ExprId>, wanted: &Type, span: Span) -> Option<ExprId> {
+        let made = match made {
+            Some(made) => made,
+            None => self.literal(&Literal::None, span).ok()?,
         };
-        let (callee, args) = match &self.exprs[what].kind {
-            AstKind::Call(call) if call.keywords.is_empty() => (call.callee, call.args.as_slice()),
-            _ => (what, &[][..]),
-        };
-        let AstKind::Name(name) = &self.exprs[callee].kind else {
-            return self.unsupported("this form of `raise`", span);
-        };
-        if !RAISED.contains(&&**name) {
-            return self.unsupported(&format!("the exception `{name}`"), self.exprs[callee].span);
-        }
-        let message = match args {
-            [] => Name::from(""),
-            [only] => match &self.exprs[*only].kind {
-                AstKind::Literal(Literal::Str(text)) => text.clone(),
-                _ => return self.unsupported("an exception whose message is not a literal", span),
-            },
-            _ => return self.unsupported("an exception of several values", span),
-        };
-        Ok(StmtKind::Raise(Error { name: name.clone(), message }))
+        self.fitted(made, wanted)
     }
-
-    fn asserted(&mut self, test: ast::ExprId, message: Option<ast::ExprId>) -> Checked<StmtKind> {
-        let test_made = self.condition(test);
-        let text = match message.map(|id| (&self.exprs[id].kind, id)) {
-            None => Name::from(""),
-            Some((AstKind::Literal(Literal::Str(text)), _)) => text.clone(),
-            Some((_, id)) => {
-                let span = self.exprs[id].span;
-                let made = self.expr(id)?;
-                if self.tree[made].of == Type::Str {
-                    return self.unsupported("an assert message that is not a literal", span);
-                }
-                return self.fail(Code::InvalidArgumentType, span, "an assert message must be a str");
-            }
-        };
-        let raise = StmtKind::Raise(Error { name: "AssertionError".into(), message: text });
-        let span = self.exprs[test].span;
-        Ok(StmtKind::If(test_made?, Vec::new(), vec![Stmt { kind: raise, span }]))
-    }
-
-    pub(crate) fn result_of(&mut self, id: FuncId, at: Span) -> Checked<Type> {
-        self.world.function(id);
-        let func = &self.world.funcs[large(id.0)];
-        if let Some(result) = &func.result {
-            return if result.is_unknown() { Err(Failed) } else { Ok(result.clone()) };
-        }
-        let Some(decl) = func.decl.filter(|_| func.params.is_some()) else {
-            return Err(Failed);
-        };
-        let name = &func.name;
-        let text = format!(
-            "`{name}` is used before a `return` of its own gives its type, so its return type is not known here"
-        );
-        let shown = literal_result(&self.world.units[func.unit].module.exprs, func.body, false);
-        self.world.funcs[large(id.0)].result = Some(Type::Unknown);
-        match shown {
-            Some(result) => {
-                self.fail_with(Code::MissingAnnotation, at, text, result_fix(decl.signature_end, &result))
-            }
-            None => self.fail_with(Code::MissingAnnotation, at, text, Fix::help("write the type it returns")),
-        }
-    }
-
-    pub(crate) fn add(&mut self, kind: ExprKind, of: Type, span: Span) -> ExprId {
-        self.tree.add(kind, of, span)
-    }
-}
-
-fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet<Name> {
-    let mut found = HashSet::new();
-    each_stmt(body, &mut |stmt| {
-        let targets = match &stmt.kind {
-            Ast::Assign(targets, _) => targets.clone(),
-            Ast::Annotated { target, .. } | Ast::Augmented(target, ..) | Ast::For { target, .. } => {
-                vec![*target]
-            }
-            _ => Vec::new(),
-        };
-        for target in targets {
-            if let AstKind::Name(name) = &exprs[target].kind {
-                found.insert(name.clone());
-            }
-        }
-    });
-    found
 }

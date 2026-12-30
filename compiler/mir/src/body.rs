@@ -1,32 +1,81 @@
-use types::syntax::diagnostics::Span;
-use types::syntax::{Binary, Compare, Literal, Name, Unary};
-use types::{FuncId, Local, LocalId, Type};
+use types::syntax::diagnostics::{Span, large};
+use types::syntax::{Binary, Compare, Literal, Unary};
+use types::{ClassId, Classes, FuncId, Hold, Local, LocalId, Mode, Type, Value as Global};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Root {
+    Local(LocalId),
+    Global(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Inside {
+    Deref,
+    Field(usize),
+    Member(Type),
+    Open(ClassId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Place {
+    pub root: Root,
+    pub path: Vec<Inside>,
+}
+
+impl Place {
+    pub fn local(local: LocalId) -> Self {
+        Self { root: Root::Local(local), path: Vec::new() }
+    }
+
+    #[must_use]
+    pub fn inside(mut self, step: Inside) -> Self {
+        self.path.push(step);
+        self
+    }
+
+    pub fn whole_local(&self) -> Option<LocalId> {
+        match self.root {
+            Root::Local(local) if self.path.is_empty() => Some(local),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operand {
-    Local(LocalId),
     Constant(Literal),
+    Copy(Place),
+    Move(Place),
+    Peek(Place),
+    Refer(Place, Mode),
 }
 
 #[derive(Debug, Clone)]
 pub enum Value {
     Use(Operand),
-    Global(usize),
     Unary(Unary, Operand),
     Binary(Binary, Operand, Operand),
     Compare(Compare, Operand, Operand),
     Convert(Operand),
+    Make(Vec<Operand>),
+    Wrap(Type, Operand),
+    Widen(Type, Operand),
+    Box(ClassId, Operand),
+    Is(Place, Vec<Type>),
+    IsClass(Place, ClassId),
+    Raised(Vec<ClassId>),
+    Take,
 }
 
 #[derive(Debug, Clone)]
 pub enum StepKind {
-    Set(LocalId, Value),
-    SetGlobal(usize, Operand),
+    Set(Place, Value),
     Checked { op: Binary, left: Operand, right: Operand, into: LocalId, failed: LocalId },
-    Read(LocalId),
+    Drop(Place),
+    DropIf(Place, LocalId),
 }
 
 #[derive(Debug, Clone)]
@@ -35,13 +84,20 @@ pub struct Step {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Callee {
+    Direct(FuncId),
+    Virtual(FuncId),
+}
+
 #[derive(Debug, Clone)]
 pub enum End {
     Goto(BlockId),
     Branch(Operand, BlockId, BlockId),
-    Call { func: FuncId, args: Vec<Operand>, into: Option<LocalId>, next: BlockId },
-    Return(Option<Operand>),
-    Raise { name: Name, message: Name },
+    Call { callee: Callee, args: Vec<Operand>, into: Option<Place>, next: BlockId, unwind: BlockId },
+    Raise(Operand, BlockId),
+    Return,
+    Resume,
     Never,
 }
 
@@ -54,9 +110,10 @@ pub struct Block {
 impl Block {
     pub fn next(&self) -> Vec<BlockId> {
         match &self.end {
-            End::Goto(next) | End::Call { next, .. } => vec![*next],
+            End::Goto(next) | End::Raise(_, next) => vec![*next],
+            End::Call { next, unwind, .. } => vec![*next, *unwind],
             End::Branch(_, then, other) => vec![*then, *other],
-            End::Return(_) | End::Raise { .. } | End::Never => Vec::new(),
+            End::Return | End::Resume | End::Never => Vec::new(),
         }
     }
 }
@@ -64,7 +121,38 @@ impl Block {
 pub struct Body {
     pub id: FuncId,
     pub locals: Vec<Local>,
-    pub params: usize,
+    pub params: Vec<Mode>,
     pub result: Type,
+    pub lends: bool,
+    pub answer: Option<LocalId>,
     pub blocks: Vec<Block>,
+}
+
+impl Body {
+    pub fn hold(&self, local: LocalId) -> Hold {
+        self.locals[large(local.0)].hold
+    }
+
+    pub fn kind(&self, place: &Place, classes: &Classes, globals: &[Global]) -> Type {
+        kind_of(place, &self.locals, classes, globals)
+    }
+}
+
+pub(crate) fn kind_of(place: &Place, locals: &[Local], classes: &Classes, globals: &[Global]) -> Type {
+    let mut of = match place.root {
+        Root::Local(local) => locals[large(local.0)].kind.clone(),
+        Root::Global(at) => globals[at].kind.clone(),
+    };
+    for step in &place.path {
+        of = match (step, &of) {
+            (Inside::Deref, _) => of,
+            (Inside::Field(at), Type::Tuple(all)) => all[*at].clone(),
+            (Inside::Field(at), _) => {
+                of.class().map_or(Type::Unknown, |id| classes[id].fields[*at].kind.clone())
+            }
+            (Inside::Member(member), _) => member.clone(),
+            (Inside::Open(id), _) => classes.bare(&Type::Class(*id, classes[*id].name.clone())),
+        };
+    }
+    of
 }

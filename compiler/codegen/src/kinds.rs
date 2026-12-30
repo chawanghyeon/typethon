@@ -1,27 +1,116 @@
+use std::collections::HashMap;
 use std::fmt::Write;
 
-use mir::types::Type;
 use mir::types::syntax::Literal;
+use mir::types::{Classes, Type};
 
-pub(crate) fn held(of: &Type) -> &'static str {
-    match of {
-        Type::Int => "i64",
-        Type::Float => "double",
-        Type::Bool | Type::None => "i1",
-        Type::Str => "{ ptr, i64 }",
-        Type::Unknown => "void",
+pub(crate) const TEXT: &str = "{ ptr, i64 }";
+pub(crate) const PAIR: &str = "{ ptr, ptr }";
+
+pub(crate) struct Kinds<'a> {
+    pub(crate) classes: &'a Classes,
+    numbers: HashMap<Type, usize>,
+}
+
+impl<'a> Kinds<'a> {
+    pub(crate) fn new(classes: &'a Classes) -> Self {
+        Self { classes, numbers: HashMap::new() }
+    }
+
+    pub(crate) fn number(&mut self, of: &Type) -> usize {
+        let next = self.numbers.len();
+        *self.numbers.entry(of.clone()).or_insert(next)
+    }
+
+    fn size(&self, of: &Type) -> (usize, usize) {
+        match of {
+            Type::Bool | Type::None | Type::Never | Type::Unknown => (1, 1),
+            Type::Int | Type::Float | Type::Raw(_) => (8, 8),
+            Type::Str | Type::Func(_) => (16, 8),
+            Type::Tuple(all) => self.sizes(all.iter()),
+            Type::Union(_) => (8 + 8 * self.words(of), 8),
+            Type::Class(id, _) if self.classes[*id].is_open => (16, 8),
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                self.sizes(self.classes[*id].fields.iter().map(|field| &field.kind))
+            }
+        }
+    }
+
+    fn sizes<'t>(&self, all: impl Iterator<Item = &'t Type>) -> (usize, usize) {
+        let (mut size, mut most) = (0_usize, 1);
+        for of in all {
+            let (own, align) = self.size(of);
+            size = size.next_multiple_of(align) + own;
+            most = most.max(align);
+        }
+        (size.next_multiple_of(most), most)
+    }
+
+    pub(crate) fn words(&self, union: &Type) -> usize {
+        let sizes = union.members().iter().map(|one| {
+            let size = if self.classes.is_boxed(one) { 8 } else { self.size(one).0 };
+            size.div_ceil(8)
+        });
+        sizes.max().unwrap_or(0)
+    }
+
+    pub(crate) fn held(&self, of: &Type) -> String {
+        let plain = match of {
+            Type::Int => "i64",
+            Type::Float => "double",
+            Type::Str => TEXT,
+            Type::Raw(_) => "ptr",
+            Type::Func(_) => PAIR,
+            Type::Bool | Type::None | Type::Never | Type::Unknown => "i1",
+            _ => return self.held_parts(of),
+        };
+        plain.to_owned()
+    }
+
+    fn held_parts(&self, of: &Type) -> String {
+        match of {
+            Type::Class(id, _) if self.classes[*id].is_open => PAIR.to_owned(),
+            Type::Class(id, _) | Type::Bare(id, _) => format!("%C{}", id.0),
+            Type::Tuple(all) => {
+                let parts: Vec<String> = all.iter().map(|one| self.held(one)).collect();
+                format!("{{ {} }}", parts.join(", "))
+            }
+            _ => format!("{{ i64, [{} x i64] }}", self.words(of)),
+        }
+    }
+
+    pub(crate) fn bytes(&self, of: &Type) -> String {
+        format!("ptrtoint (ptr getelementptr ({}, ptr null, i64 1) to i64)", self.held(of))
+    }
+
+    pub(crate) fn answer(&self, of: &Type, lends: bool) -> String {
+        match of {
+            Type::None | Type::Never => "i1".to_owned(),
+            _ if lends => "{ i1, ptr }".to_owned(),
+            _ if of.is_register() => format!("{{ i1, {} }}", self.held(of)),
+            _ => "i1".to_owned(),
+        }
+    }
+
+    pub(crate) fn through_out(of: &Type, lends: bool) -> bool {
+        !lends && !of.is_register()
+    }
+
+    pub(crate) fn declared(&self) -> String {
+        let mut out = String::new();
+        for (at, class) in self.classes.0.iter().enumerate() {
+            let fields: Vec<String> = class.fields.iter().map(|field| self.held(&field.kind)).collect();
+            let _ = writeln!(out, "%C{at} = type {{ {} }}", fields.join(", "));
+        }
+        out
     }
 }
 
-pub(crate) fn answer(of: &Type) -> String {
-    if *of == Type::None { "i1".to_owned() } else { format!("{{ i1, {} }}", held(of)) }
-}
-
-pub(crate) fn text(value: &str) -> String {
+pub(crate) fn text(value: &[u8]) -> String {
     let mut out = String::from("c\"");
-    for byte in value.bytes() {
-        if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
-            out.push(char::from(byte));
+    for byte in value {
+        if (0x20..0x7f).contains(byte) && *byte != b'"' && *byte != b'\\' {
+            out.push(char::from(*byte));
         } else {
             let _ = write!(out, "\\{byte:02X}");
         }
@@ -30,38 +119,58 @@ pub(crate) fn text(value: &str) -> String {
     out
 }
 
+pub(crate) fn literal_kind(value: &Literal) -> Type {
+    match value {
+        Literal::None | Literal::Bytes(_) => Type::None,
+        Literal::Bool(_) => Type::Bool,
+        Literal::Int(_) | Literal::HugeInt => Type::Int,
+        Literal::Float(_) => Type::Float,
+        Literal::Str(_) => Type::Str,
+    }
+}
+
 pub(crate) struct Texts {
-    known: std::collections::HashMap<String, usize>,
+    known: HashMap<String, usize>,
     pub(crate) out: String,
 }
 
 impl Texts {
     pub(crate) fn new() -> Self {
-        Self { known: std::collections::HashMap::new(), out: String::new() }
+        Self { known: HashMap::new(), out: String::new() }
     }
 
-    pub(crate) fn name(&mut self, value: &str) -> String {
+    fn number(&mut self, value: &str) -> usize {
         if let Some(at) = self.known.get(value) {
-            return format!("@text{at}");
+            return *at;
         }
         let at = self.known.len();
         self.known.insert(value.to_owned(), at);
         let _ = writeln!(
             self.out,
-            "@text{at} = private unnamed_addr constant [{} x i8] {}",
+            "@text{at} = private unnamed_addr constant {{ i64, i64, [{} x i8] }} {{ i64 -1, i64 {}, [{} x i8] {} }}, align 8",
             value.len(),
-            text(value)
+            value.chars().count(),
+            value.len(),
+            text(value.as_bytes())
         );
-        format!("@text{at}")
+        at
+    }
+
+    pub(crate) fn block(&mut self, value: &str) -> String {
+        format!("@text{}", self.number(value))
+    }
+
+    pub(crate) fn name(&mut self, value: &str) -> String {
+        format!("getelementptr (i8, ptr @text{}, i64 16)", self.number(value))
     }
 
     pub(crate) fn literal(&mut self, value: &Literal) -> String {
         match value {
-            Literal::None | Literal::HugeInt => "false".to_owned(),
+            Literal::None | Literal::HugeInt | Literal::Bytes(_) => "false".to_owned(),
             Literal::Bool(b) => b.to_string(),
             Literal::Int(n) => n.to_string(),
             Literal::Float(x) => format!("0x{:016X}", x.to_bits()),
-            Literal::Str(s) => format!("{{ ptr {}, i64 {} }}", self.name(s), s.len()),
+            Literal::Str(s) => format!("{{ ptr @text{}, i64 {} }}", self.number(s), s.len()),
         }
     }
 }

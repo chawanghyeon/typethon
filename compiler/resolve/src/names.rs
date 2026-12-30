@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
-use types::syntax::{ExprId, ExprKind, Exprs, Function, Literal, Name, Stmt, StmtKind};
+use types::syntax::{
+    Binary, Call, Class, ExprId, ExprKind, Exprs, Function, Import, ImportName, Literal, Name, Stmt, StmtKind,
+};
 
 use crate::{File, Folded, entry, fold};
 
@@ -10,34 +12,50 @@ and the `if __name__ == \"__main__\"` guard";
 const CONSTANT: &str =
     "a module constant is built from literals, operators, tuples and earlier module constants";
 
-pub struct Constant {
+pub struct ModuleValue {
     pub name: Name,
-    pub value: Literal,
+    pub start: Option<Literal>,
     pub annotation: Option<ExprId>,
     pub written: ExprId,
+    pub target: ExprId,
     pub changes: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Bound {
+    Function(usize),
+    Class(usize),
+    Value(usize),
+    From(Name, Name),
+    Module(Name),
+    Var(Option<ExprId>),
+    Alias(ExprId),
 }
 
 pub struct Resolved<'a> {
     pub functions: Vec<(&'a Function, Span)>,
-    pub constants: Vec<Constant>,
+    pub classes: Vec<(&'a Class, Span)>,
+    pub values: Vec<ModuleValue>,
     pub guard: Option<&'a [Stmt]>,
-    named: HashMap<Name, usize>,
-    valued: HashMap<Name, usize>,
+    pub exported: HashSet<Name>,
+    named: HashMap<Name, Bound>,
     failed: HashSet<Name>,
 }
 
 impl Resolved<'_> {
-    pub fn function(&self, name: &str) -> Option<usize> {
-        self.named.get(name).copied()
-    }
-
-    pub fn constant(&self, name: &str) -> Option<usize> {
-        self.valued.get(name).copied()
+    pub fn bound(&self, name: &str) -> Option<&Bound> {
+        self.named.get(name)
     }
 
     pub fn is_failed(&self, name: &str) -> bool {
         self.failed.contains(name)
+    }
+
+    pub fn value(&self, name: &str) -> Option<usize> {
+        match self.named.get(name) {
+            Some(Bound::Value(at)) => Some(*at),
+            _ => None,
+        }
     }
 }
 
@@ -60,16 +78,20 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     }
     let found = Resolved {
         functions: Vec::new(),
-        constants: Vec::new(),
+        classes: Vec::new(),
+        values: Vec::new(),
         guard: None,
+        exported: HashSet::new(),
         named: HashMap::new(),
-        valued: HashMap::new(),
         failed: HashSet::new(),
     };
     let mut reader = Reader { file, found, changed };
     for stmt in body {
-        if let StmtKind::Function(function) = &stmt.kind {
-            reader.function(function, stmt.span);
+        match &stmt.kind {
+            StmtKind::Function(function) => reader.function(function, stmt.span),
+            StmtKind::Class(class) => reader.class(class, stmt.span),
+            StmtKind::Import(import) => reader.import(import),
+            _ => {}
         }
     }
     for (at, stmt) in body.iter().enumerate() {
@@ -80,16 +102,27 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     found
 }
 
+fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
+    match &stmt.kind {
+        StmtKind::If { then, other, .. } => vec![then, other],
+        StmtKind::For { inside, .. } | StmtKind::While(_, inside) => vec![&inside.body, &inside.other],
+        StmtKind::With { body, .. } => vec![body],
+        StmtKind::Match(_, cases) => cases.iter().map(|case| case.body.as_slice()).collect(),
+        StmtKind::Try(tried) => {
+            let handlers = tried.handlers.iter().map(|handler| handler.body.as_slice());
+            [tried.body.as_slice(), &tried.other, &tried.last].into_iter().chain(handlers).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn globals_of(body: &[Stmt], found: &mut HashSet<Name>) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Global(names) => found.extend(names.iter().cloned()),
-            StmtKind::Function(f) => globals_of(&f.body, found),
-            StmtKind::If { then, other, .. } => [then, other].into_iter().for_each(|b| globals_of(b, found)),
-            StmtKind::For { inside, .. } | StmtKind::While(_, inside) => {
-                [&inside.body, &inside.other].into_iter().for_each(|b| globals_of(b, found));
-            }
-            _ => {}
+            StmtKind::Function(inner) => globals_of(&inner.body, found),
+            StmtKind::Class(inner) => globals_of(&inner.body, found),
+            _ => blocks(stmt).into_iter().for_each(|block| globals_of(block, found)),
         }
     }
 }
@@ -107,17 +140,18 @@ fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut HashSet<Name>) {
             _ => {}
         }
     }
-    for stmt in body {
-        match &stmt.kind {
-            StmtKind::If { then, other, .. } => {
-                [then, other].into_iter().for_each(|b| stored_in(exprs, b, found));
-            }
-            StmtKind::For { inside, .. } | StmtKind::While(_, inside) => {
-                [&inside.body, &inside.other].into_iter().for_each(|b| stored_in(exprs, b, found));
-            }
-            _ => {}
-        }
+    body.iter().flat_map(blocks).for_each(|block| stored_in(exprs, block, found));
+}
+
+fn called<'a>(exprs: &'a Exprs, id: ExprId, name: &str) -> Option<&'a Call> {
+    match &exprs[id].kind {
+        ExprKind::Call(call) if is_named(exprs, call.callee, name) => Some(call),
+        _ => None,
     }
+}
+
+fn is_named(exprs: &Exprs, id: ExprId, name: &str) -> bool {
+    matches!(&exprs[id].kind, ExprKind::Name(n) if **n == *name)
 }
 
 impl<'a> Reader<'a, '_> {
@@ -125,76 +159,168 @@ impl<'a> Reader<'a, '_> {
         self.file.errors.push(found);
     }
 
-    fn function(&mut self, function: &'a Function, span: Span) {
-        let name = &function.name;
-        if self.found.function(name).is_some() {
-            let fix = Fix::help("give each function its own name");
-            self.error(
-                Diagnostic::new(Code::NameConflict, span, format!("`{name}` is defined twice")).with(fix),
-            );
-            return;
+    fn define(&mut self, name: &Name, bound: Bound, span: Span) -> bool {
+        if matches!(self.found.bound(name), Some(Bound::Function(_) | Bound::Class(_))) {
+            let what = if matches!(bound, Bound::Class(_)) { "class" } else { "function" };
+            let fix = Fix::help(format!("give each {what} its own name"));
+            let text = format!("`{name}` is defined twice");
+            self.error(Diagnostic::new(Code::NameConflict, span, text).with(fix));
+            return false;
         }
-        self.found.named.insert(name.clone(), self.found.functions.len());
-        self.found.functions.push((function, span));
+        self.found.named.insert(name.clone(), bound);
+        true
+    }
+
+    fn function(&mut self, function: &'a Function, span: Span) {
+        if self.define(&function.name, Bound::Function(self.found.functions.len()), span) {
+            self.found.functions.push((function, span));
+        }
+    }
+
+    fn class(&mut self, class: &'a Class, span: Span) {
+        if self.define(&class.name, Bound::Class(self.found.classes.len()), span) {
+            self.found.classes.push((class, span));
+        }
+    }
+
+    fn import(&mut self, import: &Import) {
+        for one in &import.names {
+            let one: &ImportName = one;
+            let bound = match &import.from {
+                Some(from) => Bound::From(from.clone(), one.name.clone()),
+                None => Bound::Module(one.name.clone()),
+            };
+            self.found.named.insert(one.bound.clone().unwrap_or(one.name.clone()), bound);
+        }
+    }
+
+    fn is_known(&self, kind: &StmtKind) -> bool {
+        match kind {
+            StmtKind::Function(_) | StmtKind::Class(_) | StmtKind::Import(_) | StmtKind::Pass => true,
+            StmtKind::If { test, .. } => entry::tests_name(&self.file.module.exprs, *test),
+            _ => false,
+        }
     }
 
     fn top_level(&mut self, at: usize, stmt: &'a Stmt) {
         match &stmt.kind {
-            StmtKind::Function(_) | StmtKind::Pass => {}
-            StmtKind::Expr(id) if at == 0 && self.is_text(*id) => {}
-            StmtKind::Assign(targets, value) => match targets.as_slice() {
-                [target] => self.constant(stmt, *target, None, *value),
-                _ => self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL)),
-            },
-            StmtKind::Annotated { target, annotation, value: Some(value) } => {
-                self.constant(stmt, *target, Some(*annotation), *value);
+            StmtKind::Alias { name, value } => {
+                self.found.named.insert(name.clone(), Bound::Alias(*value));
             }
-            StmtKind::If { test, .. } if entry::tests_name(&self.file.module.exprs, *test) => {}
+            StmtKind::Expr(id) if at == 0 && self.is_text(*id) => {}
+            StmtKind::Assign(targets, value) if targets.len() == 1 => {
+                self.assigned(stmt, targets[0], *value);
+            }
+            StmtKind::Annotated { target, annotation, value: Some(value) } => {
+                self.annotated(stmt, *target, *annotation, *value);
+            }
+            kind if self.is_known(kind) => {}
             _ => self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL)),
         }
+    }
+
+    fn assigned(&mut self, stmt: &'a Stmt, target: ExprId, value: ExprId) {
+        if !self.names_type(target, value) {
+            self.value(stmt, target, None, value);
+        }
+    }
+
+    fn annotated(&mut self, stmt: &'a Stmt, target: ExprId, annotation: ExprId, value: ExprId) {
+        let exprs = &self.file.module.exprs;
+        match &exprs[target].kind {
+            ExprKind::Name(name) if is_named(exprs, annotation, "TypeAlias") => {
+                self.found.named.insert(name.clone(), Bound::Alias(value));
+            }
+            _ => self.value(stmt, target, Some(annotation), value),
+        }
+    }
+
+    fn names_type(&mut self, target: ExprId, value: ExprId) -> bool {
+        let exprs = &self.file.module.exprs;
+        let ExprKind::Name(name) = &exprs[target].kind else {
+            return false;
+        };
+        if &**name == "__all__"
+            && let ExprKind::List(all) | ExprKind::Tuple(all) = &exprs[value].kind
+        {
+            for one in all {
+                if let ExprKind::Literal(Literal::Str(text)) = &exprs[*one].kind {
+                    self.found.exported.insert(text.clone());
+                }
+            }
+            return true;
+        }
+        let bound = if let Some(call) = called(exprs, value, "TypeVar") {
+            Bound::Var(call.keywords.first().map(|bound| bound.value))
+        } else if self.is_type(value) {
+            Bound::Alias(value)
+        } else {
+            return false;
+        };
+        self.found.named.insert(name.clone(), bound);
+        true
+    }
+
+    fn is_type(&self, id: ExprId) -> bool {
+        let exprs = &self.file.module.exprs;
+        match &exprs[id].kind {
+            ExprKind::Subscript(of, _) => self.is_type(*of),
+            ExprKind::Binary(Binary::BitOr, left, right) => self.is_type(*left) || self.is_type(*right),
+            ExprKind::Name(name) => {
+                let is_class = matches!(self.found.bound(name), Some(Bound::Class(_) | Bound::Alias(_)));
+                let is_builtin = matches!(&**name, "list" | "dict" | "set" | "tuple" | "int" | "str");
+                is_class || (is_builtin && self.found.bound(name).is_none()) || self.is_form(name)
+            }
+            _ => false,
+        }
+    }
+
+    fn is_form(&self, name: &str) -> bool {
+        matches!(self.found.bound(name), Some(Bound::From(from, what))
+            if (&**from == "typing" || &**from == "collections.abc")
+                && what.starts_with(|letter: char| letter.is_uppercase()))
     }
 
     fn is_text(&self, id: ExprId) -> bool {
         matches!(self.file.module.exprs[id].kind, ExprKind::Literal(Literal::Str(_)))
     }
 
-    fn constant(&mut self, stmt: &Stmt, target: ExprId, annotation: Option<ExprId>, written: ExprId) {
+    fn value(&mut self, stmt: &Stmt, target: ExprId, annotation: Option<ExprId>, written: ExprId) {
         let exprs = &self.file.module.exprs;
         let ExprKind::Name(name) = &exprs[target].kind else {
             return self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL));
         };
-        if self.found.function(name).is_some() {
+        if matches!(self.found.bound(name), Some(Bound::Function(_) | Bound::Class(_))) {
             let text = format!("`{name}` is already a name");
             let fix = Fix::help("choose another constant name");
             return self.error(Diagnostic::new(Code::NameConflict, exprs[written].span, text).with(fix));
         }
-        let constants = &self.found.constants;
-        let names = &self.found.valued;
-        let known = |name: &str| names.get(name).map(|at| constants[*at].value.clone());
+        let found = &self.found;
+        let known = |name: &str| found.value(name).and_then(|at| found.values[at].start.clone());
         let folded = fold(&Folded { exprs, names: &known, allowed: CONSTANT }, written);
-        if let Some(at) = self.found.constant(name) {
+        if let Some(at) = self.found.value(name) {
             return self.again(at, stmt, folded.ok());
         }
-        match folded {
-            Ok(value) => {
-                self.found.valued.insert(name.clone(), self.found.constants.len());
-                let changes = self.changed.contains(name);
-                let name = name.clone();
-                self.found.constants.push(Constant { name, value, annotation, written, changes });
-            }
+        let start = match folded {
+            Ok(value) => Some(value),
+            Err(error) if error.message == CONSTANT => None,
             Err(error) => {
                 self.found.failed.insert(name.clone());
-                self.error(error);
+                return self.error(error);
             }
-        }
+        };
+        let changes = self.changed.contains(name);
+        self.found.named.insert(name.clone(), Bound::Value(self.found.values.len()));
+        let name = name.clone();
+        self.found.values.push(ModuleValue { name, start, annotation, written, target, changes });
     }
 
     fn again(&mut self, at: usize, stmt: &Stmt, value: Option<Literal>) {
-        let constant = &mut self.found.constants[at];
-        let text = format!("`{}` is already a module constant", constant.name);
-        let same = value.as_ref() == Some(&constant.value);
-        if let Some(value) = value {
-            constant.value = value;
+        let known = &mut self.found.values[at];
+        let text = format!("`{}` is already a module constant", known.name);
+        let same = value.is_some() && value == known.start;
+        if value.is_some() {
+            known.start = value;
         }
         let fix = if same {
             let end = Span { end: stmt.span.end + 1, ..stmt.span };

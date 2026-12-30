@@ -1,0 +1,9 @@
+['one', 'two'] X
+<default> <empty>
+one
+two! nothing
+? a both
+b no tag b
+[8, 8, 4]
+[4, 2, 4]
+last {'MULTI': 'one\ntwo', 'EMPTY': '', 'NONE': None}

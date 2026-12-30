@@ -1,8 +1,8 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name, Unary};
+use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Many, Unary};
 use types::{ExprId, ExprKind, Type};
 
-use crate::stmts::FnCx;
+use crate::context::FnCx;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -10,26 +10,88 @@ impl FnCx<'_, '_> {
         let exprs = self.exprs;
         let expr = &exprs[id];
         let span = expr.span;
+        let wanted = self.wanted.take();
         match &expr.kind {
             Ast::Literal(value) => self.literal(value, span),
             Ast::Name(name) => self.name(name, span),
-            Ast::Binary(op, left, right) => {
-                let (left, right) = (self.expr(*left)?, self.expr(*right)?);
-                self.combined(*op, left, right, span)
-            }
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),
+            Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted.as_ref(), span),
+            Ast::Call(call) => self.call(call, wanted.as_ref(), span),
+            Ast::Attribute(of, name) => self.attribute(*of, name, span),
+            Ast::Subscript(of, at) => self.subscript(*of, *at, span),
+            _ => self.larger(id, wanted.as_ref()),
+        }
+    }
+
+    fn larger(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        let span = exprs[id].span;
+        match &exprs[id].kind {
+            Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), span),
             Ast::Compare(first, rest) => {
                 let first = self.expr(*first)?;
                 self.chain(first, rest, span)
             }
-            Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), span),
-            Ast::Call(call) => self.call(call, span),
-            Ast::Attribute(..) | Ast::Subscript(..) | Ast::Ellipsis => {
-                self.unsupported("this expression", span)
-            }
+            Ast::Tuple(all) => self.tuple(all, wanted, span),
+            Ast::Named(target, value) => self.walrus(*target, *value, span),
+            Ast::Text(pieces) => self.f_string(pieces, span),
+            Ast::List(_) | Ast::Set(_) | Ast::Dict(_) => self.display(id, wanted),
+            Ast::Many { how: Many::Each, .. } => self.unsupported("a generator expression here", span),
+            Ast::Many { .. } => self.comprehended(id, wanted),
             Ast::Other(what) => self.unsupported(what, span),
+            _ => self.unsupported("this expression", span),
         }
+    }
+
+    fn binary(&mut self, op: Binary, sides: (ast::ExprId, ast::ExprId), span: Span) -> Checked<ExprId> {
+        let (left, right) = (self.expr(sides.0)?, self.expr(sides.1)?);
+        self.combined(op, left, right, span)
+    }
+
+    fn walrus(&mut self, target: ast::ExprId, value: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.value(value)?;
+        let name = self.name_of(target)?;
+        let of = self.of(made);
+        let local = match self.names.get(name) {
+            Some(local) => *local,
+            None => self.bind(name, of.clone(), target),
+        };
+        let read = self.add(ExprKind::Local(local), of.clone(), span);
+        Ok(self.add(ExprKind::Set(local, made, read), of, span))
+    }
+
+    fn display(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        let span = exprs[id].span;
+        let ones = |all: &[ast::ExprId]| all.iter().map(|one| vec![*one]).collect::<Vec<_>>();
+        match &exprs[id].kind {
+            Ast::List(all) => self.listed(Many::List, &ones(all), wanted, span),
+            Ast::Set(all) => self.listed(Many::Set, &ones(all), wanted, span),
+            Ast::Dict(all) => {
+                let rows: Option<Vec<Vec<ast::ExprId>>> =
+                    all.iter().map(|(key, value)| key.map(|key| vec![key, *value])).collect();
+                match rows {
+                    Some(rows) => self.listed(Many::Dict, &rows, wanted, span),
+                    None => self.unsupported("`**` in a dict", span),
+                }
+            }
+            _ => Err(Failed),
+        }
+    }
+
+    fn tuple(&mut self, all: &[ast::ExprId], wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let parts: Vec<Type> = match wanted {
+            Some(Type::Tuple(parts)) if parts.len() == all.len() => parts.to_vec(),
+            _ => Vec::new(),
+        };
+        let mut made = Vec::new();
+        for (at, id) in all.iter().enumerate() {
+            let one = self.expected(*id, parts.get(at))?;
+            made.push(parts.get(at).and_then(|part| self.fitted(one, part)).unwrap_or(one));
+        }
+        let of = Type::Tuple(made.iter().map(|one| self.of(*one)).collect());
+        Ok(self.add(ExprKind::Make(made), of, span))
     }
 
     pub(crate) fn all(
@@ -39,49 +101,6 @@ impl FnCx<'_, '_> {
     ) -> Checked<Vec<ExprId>> {
         let made: Vec<Checked<ExprId>> = ids.iter().map(|id| each(self, *id)).collect();
         made.into_iter().collect()
-    }
-
-    pub(crate) fn literal(&mut self, value: &Literal, span: Span) -> Checked<ExprId> {
-        if *value == Literal::HugeInt {
-            return self.fail(Code::IntegerOverflow, span, "this int does not fit in 64 bits");
-        }
-        let of = crate::signatures::literal_type(value);
-        Ok(self.add(ExprKind::Literal(value.clone()), of, span))
-    }
-
-    fn name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
-        if let Some(local) = self.names.get(name).copied() {
-            let kind = self.locals[large(local.0)].kind.clone();
-            return if kind.is_unknown() {
-                Err(Failed)
-            } else {
-                Ok(self.add(ExprKind::Local(local), kind, span))
-            };
-        }
-        if self.stored.contains(name) && !self.globals.contains(name) {
-            return self.fail(Code::UnboundVariable, span, format!("`{name}` is used before it is assigned"));
-        }
-        if let Some((at, kind)) = self.module_value(name) {
-            let constant = &self.world.units[self.unit].found.constants[at];
-            if constant.changes {
-                return Ok(self.add(ExprKind::Global(at), kind, span));
-            }
-            let value = constant.value.clone();
-            return self.literal(&value, span);
-        }
-        if self.world.units[self.unit].found.is_failed(name) {
-            return Err(Failed);
-        }
-        if self.world.named(self.unit, name).is_some() {
-            return self.unsupported("a function used as a value", span);
-        }
-        self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
-    }
-
-    pub(crate) fn kept(&mut self, value: ExprId) -> (types::LocalId, ExprId) {
-        let (of, span) = (self.tree[value].of.clone(), self.tree[value].span);
-        let local = self.hidden(of.clone(), span);
-        (local, self.add(ExprKind::Local(local), of, span))
     }
 
     fn unary(&mut self, op: Unary, of: ast::ExprId, span: Span) -> Checked<ExprId> {
@@ -100,87 +119,89 @@ impl FnCx<'_, '_> {
         }
     }
 
-    pub(crate) fn condition(&mut self, id: ast::ExprId) -> Checked<ExprId> {
-        let exprs = self.exprs;
-        let span = exprs[id].span;
-        match &exprs[id].kind {
-            Ast::And(values) => self.tests(values, ExprKind::And, span),
-            Ast::Or(values) => self.tests(values, ExprKind::Or, span),
-            _ => {
-                let made = self.expr(id)?;
-                self.truth(made)
-            }
-        }
-    }
-
-    fn tests(
-        &mut self,
-        values: &[ast::ExprId],
-        join: fn(ExprId, ExprId) -> ExprKind,
-        span: Span,
-    ) -> Checked<ExprId> {
-        let mut rest = self.all(values, Self::condition)?.into_iter().rev();
-        let last = rest.next().ok_or(Failed)?;
-        Ok(rest.fold(last, |joined, one| self.add(join(one, joined), Type::Bool, span)))
-    }
-
-    pub(crate) fn truth(&mut self, made: ExprId) -> Checked<ExprId> {
-        let (of, span) = (self.tree[made].of.clone(), self.tree[made].span);
-        let zero = match of {
-            Type::Bool => return Ok(made),
-            Type::Int => Literal::Int(0),
-            Type::Float => Literal::Float(0.0),
-            Type::Str => return self.unsupported("the truth of a str", span),
-            Type::None | Type::Unknown => {
-                return self.fail(
-                    Code::ImplicitTruthiness,
-                    span,
-                    "this value is always None, so the test has one answer",
-                );
-            }
-        };
-        let zero = self.literal(&zero, span)?;
-        Ok(self.add(ExprKind::Compare(Compare::NotEq, made, zero), Type::Bool, span))
-    }
-
     fn either(&mut self, values: &[ast::ExprId], and: bool, span: Span) -> Checked<ExprId> {
-        let mut rest = self.all(values, Self::expr)?.into_iter().rev();
-        let last = rest.next().ok_or(Failed)?;
-        let of = self.tree[last].of.clone();
-        let mut joined = last;
-        for value in rest {
-            let got = self.tree[value].of.clone();
-            if got != of {
-                return self.two_types(&got, &of, span);
-            }
-            let (local, read) = self.kept(value);
-            let test = self.truth(read)?;
-            let (then, other) = if and { (joined, read) } else { (read, joined) };
-            let choice = self.add(ExprKind::Choice(test, then, other), of.clone(), span);
-            joined = self.add(ExprKind::Set(local, value, choice), of.clone(), span);
+        let Some((first, rest)) = values.split_first() else {
+            return Err(Failed);
+        };
+        let value = self.expr(*first)?;
+        if rest.is_empty() {
+            return Ok(value);
         }
-        Ok(joined)
+        let outer = self.narrowed.clone();
+        let (yes, no) = self.known(value);
+        self.narrow(if and { &yes } else { &no });
+        let last = self.either(rest, and, span)?;
+        self.narrowed = outer;
+        let (local, read) = self.kept(value);
+        let of = self.of(value);
+        let left = of.without(|one| if and { false } else { *one == Type::None });
+        let kept = self.seen_as(read, left.clone());
+        let joined = self.one_type(&left, &self.of(last), span)?;
+        let test = self.truth(read)?;
+        let sides = (self.fitted(kept, &joined).ok_or(Failed)?, self.fitted(last, &joined).ok_or(Failed)?);
+        let (then, other) = if and { (sides.1, sides.0) } else { sides };
+        let choice = self.add(ExprKind::Choice(test, then, other), joined.clone(), span);
+        Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
     }
 
-    fn two_types(&mut self, one: &Type, other: &Type, span: Span) -> Checked<ExprId> {
-        let text = format!("this value may be {one} or {other}, and typethon does not have unions yet");
+    pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {
+        if self.world.fits(one, other) {
+            return Ok(other.clone());
+        }
+        if self.world.fits(other, one) {
+            return Ok(one.clone());
+        }
+        if let Some(base) = self.common_base(one, other) {
+            return Ok(base);
+        }
+        let shared = |of: &Type| self.world.classes.is_shared(of);
+        if *one == Type::None || *other == Type::None || (shared(one) && shared(other)) {
+            return Ok(Type::union([one.clone(), other.clone()]));
+        }
+        let text = format!("this value may be {one} or {other}, which have no type in common");
         self.fail_with(Code::UnsupportedOperator, span, text, Fix::help("give both sides one type"))
+    }
+
+    fn common_base(&self, one: &Type, other: &Type) -> Option<Type> {
+        let (mut at, other) = (one.class(), other.class()?);
+        while let Some(class) = at {
+            if self.world.classes.is_below(other, class) {
+                return Some(self.world.type_of(class));
+            }
+            at = self.world.classes[class].base;
+        }
+        None
     }
 
     fn choice(
         &mut self,
         test: ast::ExprId,
         sides: (ast::ExprId, ast::ExprId),
+        wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let test = self.condition(test);
-        let (then, other) = (self.expr(sides.0), self.expr(sides.1));
-        let (test, then, other) = (test?, then?, other?);
-        let (one, two) = (self.tree[then].of.clone(), self.tree[other].of.clone());
-        if one != two {
-            return self.two_types(&one, &two, span);
+        let test = self.tested(test);
+        let outer = self.narrowed.clone();
+        if let Ok((_, known)) = &test {
+            self.narrow(&known.0);
         }
-        Ok(self.add(ExprKind::Choice(test, then, other), one, span))
+        let then = self.expected(sides.0, wanted);
+        self.narrowed.clone_from(&outer);
+        if let Ok((_, known)) = &test {
+            self.narrow(&known.1);
+        }
+        let other = self.expected(sides.1, wanted);
+        self.narrowed = outer;
+        let ((test, _), then, other) = (test?, then?, other?);
+        let joined = match wanted {
+            Some(wanted) if [then, other].iter().all(|one| self.world.fits(&self.of(*one), wanted)) => {
+                wanted.clone()
+            }
+            _ => self.one_type(&self.of(then), &self.of(other), span)?,
+        };
+        let then = self.fitted(then, &joined).ok_or(Failed)?;
+        let other = self.fitted(other, &joined).ok_or(Failed)?;
+        Ok(self.add(ExprKind::Choice(test, then, other), joined, span))
     }
 
     fn chain(&mut self, first: ExprId, rest: &[(Compare, ast::ExprId)], span: Span) -> Checked<ExprId> {
@@ -191,8 +212,8 @@ impl FnCx<'_, '_> {
         if more.is_empty() {
             return self.compared(*op, first, right, span);
         }
-        let (left_kept, left) = self.kept(first);
-        let (right_kept, middle) = self.kept(right);
+        let (left_kept, left) = self.lent(first);
+        let (right_kept, middle) = self.lent(right);
         let here = self.compared(*op, left, middle, span)?;
         let after = self.chain(middle, more, span)?;
         let both = self.add(ExprKind::And(here, after), Type::Bool, span);
