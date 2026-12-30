@@ -12,7 +12,7 @@ from typethon.syntax.expressions import int_literal, is_none, is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import ancestor_classes, method_named, of_library
-from typethon.typeck.narrowing import end_made, forget, narrow
+from typethon.typeck.narrowing import end_made, forget, narrow_again
 from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.state import FnCtxt
 
@@ -74,8 +74,7 @@ def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: T
         cx.temporaries.add(f.value)
     known = dict(cx.narrowed)
     receive(cx, f.value, recv, receiver.mode)
-    ended = {key: t for key, t in known.items() if key not in cx.narrowed}
-    narrow(cx, ended)
+    ended = narrow_again(cx, known)
     shown = cx.libraries.named_method(f.attr, written_method(e, f))
     ret = cx.enter.invoke(cx, e, callee, params, shown)
     forget(cx, ended)

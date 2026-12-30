@@ -266,6 +266,12 @@ def narrow(cx: FnCtxt, names: Narrowed) -> None:
     cx.narrowed.update(names)
 
 
+def narrow_again(cx: FnCtxt, known: Narrowed) -> Narrowed:
+    ended = {key: t for key, t in known.items() if key not in cx.narrowed}
+    narrow(cx, ended)
+    return ended
+
+
 def forget(cx: FnCtxt, names: Iterable[str]) -> None:
     for key in names:
         cx.narrowed.pop(key, None)

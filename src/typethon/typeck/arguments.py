@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 
 from typethon.diagnostics.codes import Code
@@ -57,7 +57,7 @@ from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.bare_types import bare_result
-from typethon.typeck.narrowing import held_members
+from typethon.typeck.narrowing import forget, held_members, narrow_again
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.packed_keywords import unmade, unmade_keyword
 from typethon.typeck.state import FnCtxt
@@ -129,10 +129,26 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
     return packed
 
 
+Wanted = tuple[Type | None, Mode]
+
+
+def each_read_first(
+    cx: FnCtxt, given: list[ast.expr], expected: list[Wanted], typed: Callable[[int, Wanted], Type]
+) -> list[Type]:
+    found, ended = list[Type](), dict[str, Type]()
+    for i, wanted in enumerate(expected):
+        known = dict(cx.narrowed)
+        found.append(typed(i, wanted))
+        if wanted[1] is Mode.INOUT and is_place(given[i]) and not impure(given[i]):
+            ended |= narrow_again(cx, known)
+    forget(cx, ended)
+    return found
+
+
 def typed_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
     given = cx.arguments.get(e, e.args)
     arity(e, given, len(expected), what)
-    return [typed_nth(cx, given, i, wanted, what) for i, wanted in enumerate(expected)]
+    return each_read_first(cx, given, expected, lambda i, wanted: typed_nth(cx, given, i, wanted, what))
 
 
 def typed_nth(cx: FnCtxt, given: list[ast.expr], i: int, wanted: tuple[Type | None, Mode], what: str) -> Type:
@@ -153,7 +169,7 @@ def read_argument(cx: FnCtxt, given: list[ast.expr], i: int, wanted: tuple[Type 
 def strict_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
     given = cx.arguments.get(e, e.args)
     arity(e, given, len(expected), what)
-    return [typed_argument(cx, a, wanted, i, what) for i, (a, wanted) in enumerate(zip(given, expected, strict=True))]
+    return each_read_first(cx, given, expected, lambda i, wanted: typed_argument(cx, given[i], wanted, i, what))
 
 
 def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i: int, what: str) -> Type:
