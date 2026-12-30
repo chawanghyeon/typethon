@@ -399,3 +399,60 @@ def test_an_empty_frozenset_is_a_default(tmp_path: Path) -> None:
     calls = "import mod\n\nprint(mod.Member('a'), mod.Member('b', frozenset('x')), mod.both(), mod.both(b={1}))\n"
     got, want = both(tmp_path, EMPTY_FROZEN_SETS, calls)
     assert got == want
+
+
+FROZEN_DEFAULTS = """WORDS: frozenset[str] = frozenset({"a", "b"})
+MORE = frozenset(["a", "b"])
+PAIRS: tuple[tuple[str, int], ...] = (("a", 1),)
+NUMS: tuple[str, ...] = ("x", "y")
+AT = frozenset({(1, "x"), (2, "y")})
+
+
+def one(s: str, words: frozenset[str] = WORDS) -> bool:
+    return s in words
+
+
+def two(s: str, words: frozenset[str] = MORE) -> bool:
+    return s in words
+
+
+def three(pairs: tuple[tuple[str, int], ...] = PAIRS, nums: tuple[str, ...] = NUMS) -> int:
+    return len(pairs) + len(nums)
+
+
+def four(words: frozenset[str] = frozenset({"q"}), other: frozenset[str] | None = None) -> str:
+    return " ".join(sorted(words)) + str(other is None)
+
+
+def five(nums: frozenset[int] = frozenset({9, 1, 17, 25, 33, 3, 4, 100}), at: frozenset[tuple[int, str]] = AT) -> str:
+    return f"{nums} {sorted(at)}"
+
+
+def six(nums: frozenset[int] | None = frozenset([9, 1, 17, 25, 33, 3, 4, 100])) -> str:
+    return f"{nums}"
+
+
+class Box:
+    def __init__(self, names: frozenset[str] = WORDS, *, more: frozenset[str] | int = WORDS) -> None:
+        self.names: frozenset[str] = names
+        self.more: frozenset[str] | int = more
+
+    def has(self, x: str, also: frozenset[str] = MORE) -> bool:
+        return x in self.names and x in also and (isinstance(self.more, int) or x in self.more)
+"""
+FROZEN_CALLS = """import mod
+
+print(mod.one("a"), mod.one("c"), mod.one("c", frozenset("c")), mod.two("b"), mod.three(), mod.four())
+print(mod.four(frozenset("z"), frozenset()))
+print(mod.five(), mod.five(frozenset({1})), mod.six(), mod.six(None))
+for _ in range(1000):
+    mod.four()
+b = mod.Box()
+print(b.has("a"), b.has("c"), mod.Box(frozenset("c"), more=3).has("c", frozenset("c")), sorted(b.names))
+"""
+
+
+def test_a_frozenset_of_constants_is_a_default(tmp_path: Path) -> None:
+    got, want = both(tmp_path, FROZEN_DEFAULTS, FROZEN_CALLS)
+    assert got == want
+    assert sanitized_lines(FROZEN_DEFAULTS, FROZEN_CALLS, tmp_path) == want.splitlines()

@@ -2,7 +2,7 @@ import ast
 from itertools import takewhile
 from typing import TypeGuard
 
-from typethon.syntax.expressions import impure
+from typethon.syntax.expressions import display_items, impure
 from typethon.syntax.walk import Transformer, walk
 
 STREAM_CALL = "$std_stream"
@@ -82,6 +82,12 @@ def empty_display(e: ast.expr) -> bool:
 
 def empty_table(e: ast.expr) -> bool:
     return empty_display(e) or empty_set(e, ("set",))
+
+
+def frozen_items(e: ast.expr) -> list[ast.expr] | None:
+    if not isinstance(e, ast.Call) or called_name(e) != "frozenset" or len(e.args) != 1:
+        return None
+    return display_items(e.args[0]) or None
 
 
 def runs_code(e: ast.expr) -> bool:

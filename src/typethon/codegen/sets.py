@@ -157,6 +157,7 @@ def set_functions(t: SetT, equal: Container[str] = ()) -> list[str]:
         *operation_functions(n, "set"),
         *operation_functions(n, "list"),
         *operation_functions(n, "dict"),
+        *(instantiate("objects/set.h", "listed", values) if isinstance(t, FrozenSetT) else []),
         *instantiate("objects/set.h", "key views", values),
         order,
         *(text if t.elem == STR else []),

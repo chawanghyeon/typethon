@@ -208,6 +208,16 @@ static $ct tt_frozen_$m($ct *o) {
 static $ct tt_looped_$m($ct *o) { return tt_clone_$m(o); }
 static $ct tt_frozen_$m($ct *o) { return tt_merged_$m(o); }
 
+//// listed
+static $ct tt_frozen_listed_$m($e *items, int64_t n, bool displayed) {
+    $ct s = {0};
+    for (int64_t i = 0; i < n; i++) tt_add_$m(&s, items[i]);
+    if (!displayed) return s;
+    $ct r = tt_frozen_$m(&s);
+    tt_drop_$m(&s);
+    return r;
+}
+
 //// key views
 static $ct tt_keys_or_$m($ct s, $ct *o) {
     tt_merge_$m(&s, o);

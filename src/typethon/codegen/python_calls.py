@@ -32,6 +32,7 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     FnT,
+    FrozenSetT,
     IterT,
     ListT,
     Mode,
@@ -48,7 +49,7 @@ from typethon.middle.types import (
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import empty_set
-from typethon.syntax.expressions import blank, is_none
+from typethon.syntax.expressions import blank, display_items, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.statements import python_doc, written_doc
 
@@ -92,13 +93,22 @@ def snapshot(p: Param, k: int) -> str:
     return f"tt_py_items_of(given[{k}])"
 
 
+def listed_values(elem: Type, values: list[ast.expr]) -> str:
+    return f"({ctype(elem)}[]){{{', '.join(default_value(elem, value) for value in values)}}}"
+
+
 def tuple_default(t: Type, value: ast.Tuple) -> str:
     if isinstance(t, TupleT):
         items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))
         return f"({ctype(t)}){{{items}}}"
     assert isinstance(t, VarTupleT)
-    items = ", ".join(default_value(t.elem, v) for v in value.elts)
-    return f"tt_listed_{mangle(t)}(({ctype(t.elem)}[]){{{items}}}, {len(value.elts)})"
+    return f"tt_listed_{mangle(t)}({listed_values(t.elem, value.elts)}, {len(value.elts)})"
+
+
+def frozen_default(t: Type, value: ast.Call) -> str:
+    assert isinstance(t, FrozenSetT)
+    items, displayed = display_items(value.args[0]), str(isinstance(value.args[0], ast.Set)).lower()
+    return f"tt_frozen_listed_{mangle(t)}({listed_values(t.elem, items)}, {len(items)}, {displayed})"
 
 
 def default_value(t: Type, value: ast.expr) -> str:
@@ -113,8 +123,8 @@ def default_value(t: Type, value: ast.expr) -> str:
         return f"({ctype(t)}){JSON_TWIN.literal.format(text=text)}"
     if empty_set(value) or blank(value):
         return zero(t)
-    if isinstance(value, ast.Tuple):
-        return tuple_default(t, value)
+    if isinstance(value, ast.Tuple | ast.Call):
+        return tuple_default(t, value) if isinstance(value, ast.Tuple) else frozen_default(t, value)
     assert isinstance(value, ast.Constant)
     return number_constant(t, value.value)
 

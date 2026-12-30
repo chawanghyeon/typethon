@@ -51,6 +51,7 @@ from typethon.middle.types import (
     EitherT,
     EnumT,
     FnT,
+    FrozenSetT,
     IterT,
     ListT,
     Mode,
@@ -73,7 +74,7 @@ from typethon.middle.types import (
     refinements,
     show,
 )
-from typethon.syntax.calls import called_name, empty_display, empty_set
+from typethon.syntax.calls import called_name, empty_display, empty_set, frozen_items
 from typethon.syntax.expressions import blank, is_none
 from typethon.syntax.made_names import hidden
 from typethon.syntax.walk import Transformer, copied
@@ -349,6 +350,9 @@ def constant_default(t: Type, e: ast.expr) -> bool:
     if not is_none(e) and member_for(written_class(e), t) is None:
         return False
     empty = empty_display(e) or empty_set(e)
+    held, items = member_for("frozenset", t), frozen_items(e)
+    if items is not None:
+        return isinstance(held, FrozenSetT) and all(constant_default(held.elem, item) for item in items)
     return isinstance(e, ast.Constant) or empty or (isinstance(e, ast.Tuple) and constant_items(t, e))
 
 
