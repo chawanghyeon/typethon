@@ -15,6 +15,7 @@ CLASS = "_random_Random"
 NEGATIVE_BITS = "number of bits must be non-negative" if PYTHON < 314 else "Cannot convert negative int"
 MEMBERS = ("Random", "SystemRandom")
 HEADER = """
+from collections.abc import Sequence
 from typing import Self, TypeVar
 from typethon import inout
 
@@ -166,7 +167,7 @@ class _random_Random:
             self.ttw__has_gauss = True
         return mu + z * sigma
 
-    def choice(self: inout[Self], seq: list[_random_T]) -> _random_T:
+    def choice(self: inout[Self], seq: Sequence[_random_T]) -> _random_T:
         if len(seq) == 0:
             raise IndexError("Cannot choose from an empty sequence")
         return seq[self.ttw__below(len(seq))]
@@ -197,10 +198,45 @@ class _random_Random:
             out.append(j)
         return out
 
-    def sample(self: inout[Self], population: list[_random_T], k: int) -> list[_random_T]:
+    def sample(self: inout[Self], population: Sequence[_random_T], k: int) -> list[_random_T]:
         if k < 0 or k > len(population):
             raise ValueError("Sample larger than population or is negative")
         return [population[i] for i in self.ttw__picks(len(population), k)]
+
+    def ttw__weighted(self: inout[Self], n: int, weights: list[float], k: int) -> list[int]:
+        sums: list[float] = []
+        total = 0.0
+        for weight in weights:
+            total += weight
+            sums.append(total)
+        if len(sums) != n:
+            raise ValueError("The number of weights does not match the population")
+        if n == 0:
+            raise IndexError("list index out of range")
+        if total <= 0.0:
+            raise ValueError("Total of weights must be greater than zero")
+        if not math.isfinite(total):
+            raise ValueError("Total of weights must be finite")
+        out: list[int] = []
+        for _ in range(k):
+            x = self.random() * total
+            low, high = 0, n - 1
+            while low < high:
+                middle = (low + high) // 2
+                if x < sums[middle]:
+                    high = middle
+                else:
+                    low = middle + 1
+            out.append(low)
+        return out
+
+    def choices(
+        self: inout[Self], population: Sequence[_random_T], weights: list[float] | None = None, *, k: int = 1
+    ) -> list[_random_T]:
+        if weights is not None:
+            return [population[i] for i in self.ttw__weighted(len(population), weights, k)]
+        n = float(len(population))
+        return [population[int(self.random() * n)] for _ in range(k)]
 """
 EMPTY = 'raise ValueError(f"empty range in randrange({start}, {stop}'
 STEP_ONE = EMPTY + ')")' if ERA > 0 else 'raise ValueError(f"empty range for randrange() ({start}, {stop}, {width})")'

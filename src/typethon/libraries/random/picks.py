@@ -35,7 +35,11 @@ def random_call(name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
 
 def pick_choice(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("seq",), 1)
-    if found is None or "seq" not in found or not pure_path(found["seq"]):
+    if found is None or "seq" not in found:
+        return None
+    if called_name(found["seq"]) == "range":
+        return random_call("choice", [listed(found["seq"], node)], node)
+    if not pure_path(found["seq"]):
         return None
     counted = length_of(found["seq"], node)
     picked = indexed(found["seq"], random_call("$choose", [counted], node), node)
@@ -45,9 +49,13 @@ def pick_choice(node: ast.Call, twins: Twins) -> ast.expr | None:
 
 def pick_sample(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("population", "k"), 2)
-    if found is None or len(found) != 2 or not pure_path(found["population"]):
+    if found is None or len(found) != 2:
         return None
     seq = found["population"]
+    if called_name(seq) == "range":
+        return random_call("sample", [listed(seq, node), found["k"]], node)
+    if not pure_path(seq):
+        return None
     counted, item = length_of(seq, node), indexed(seq, loaded("$pick", node), node)
     span = called("range", [counted], node)
     positions = placed(ast.ListComp(loaded("$position", node), [each_of("$position", span, node)]), node)

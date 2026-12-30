@@ -1,0 +1,45 @@
+error[invalid-argument-type]: this argument is set[int], which is no `Sequence`
+ --> random_object_of_a_set.py:8:22
+  |
+8 |     print(rng.choice(s))
+  |                      ^
+
+error[invalid-argument-type]: this argument is set[int], which is no `Sequence`
+ --> random_object_of_a_set.py:9:22
+  |
+9 |     print(rng.sample(s, 1))
+  |                      ^
+
+error[invalid-argument-type]: this argument is dict[int, int], which is no `Sequence`
+  --> random_object_of_a_set.py:10:23
+   |
+10 |     print(rng.choices(d, k=1))
+   |                       ^
+
+error[invalid-argument-type]: this argument is dict[int, int], which is no `Sequence`
+  --> random_object_of_a_set.py:11:22
+   |
+11 |     print(rng.choice(d))
+   |                      ^
+
+error[invalid-call]: a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join
+  --> random_object_of_a_set.py:12:21
+   |
+12 |     print(rng.choice(x for x in (1, 2)))
+   |                     ^^^^^^^^^^^^^^^^^^^
+   = help: make the items first, `[x for x in (1, 2)]` (unsafe fix)
+
+error[invalid-argument-type]: this argument is frozenset[int], which is no `Sequence`
+  --> random_object_of_a_set.py:13:22
+   |
+13 |     print(rng.choice(frozenset(s)))
+   |                      ^^^^^^^^^^^^
+
+error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
+  --> random_object_of_a_set.py:14:22
+   |
+14 |     print(rng.choice(d.keys()))
+   |                      ^^^^^^^^
+   = help: make a list of it: `list(d.keys())` (unsafe fix)
+
+7 errors

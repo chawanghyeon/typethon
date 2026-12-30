@@ -21,7 +21,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.resolve.resolve import defined_before, inline_class_body, resolve_scopes
-from typethon.syntax.annotation_parts import generic_name, named_base, type_arguments
+from typethon.syntax.annotation_parts import generic_name, last_name, named_base, type_arguments
 from typethon.syntax.astutil import source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
@@ -130,6 +130,9 @@ def descends(cx: FnCtxt, t: Type, limit: str) -> bool:
 
 
 def unfit_argument(pattern: ast.expr | Type, got: Type, at: ast.expr) -> CompileError:
+    if isinstance(pattern, ast.Subscript) and pattern.lineno == 0:
+        message = f"this argument is {show(got)}, which is no `{last_name(pattern.value)}`"
+        return error_at(at, Code.INVALID_ARGUMENT_TYPE, message)
     shown = source_text(pattern) if isinstance(pattern, ast.expr) else show(pattern)
     return error_at(at, Code.INVALID_ARGUMENT_TYPE, f"this argument is {show(got)}, which does not fit `{shown}`")
 

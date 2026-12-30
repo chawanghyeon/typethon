@@ -58,7 +58,7 @@ from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, calls_builtin, is_method
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.contracts import contract_of
-from typethon.syntax.expressions import dotted_name, is_none, named
+from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
@@ -294,6 +294,15 @@ def as_floats(cx: FnCtxt, generic: Func, a: ast.expr, given: ast.expr) -> ast.ex
     return each
 
 
+def sequence_listed(cx: FnCtxt, a: ast.expr, name: str) -> ast.expr:
+    if calls_builtin(a, "range"):
+        return listed_argument(cx, a, name)
+    if string_literal(a) is None and variable_place(cx, a) != STR:
+        return a
+    cx.pinned.add(a)
+    return listed_over(cx, a, cx.enter.expr(cx, a, None, Mode.READ), name)
+
+
 def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     pattern = generic.patterns.get(p.name)
     if pattern is not None and waits(cx, a, pattern):
@@ -301,6 +310,9 @@ def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     if of_library(generic) and walked(cx, a, variable_place(cx, a)) is not None:
         return listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     kind = abstract_name(pattern)
+    listed = kind == "Sequence" or (isinstance(pattern, ast.Subscript) and generic_name(pattern) == "list")
+    if listed and p.mode is Mode.READ and of_library(generic):
+        a = sequence_listed(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     if kind == "Collection":
         given, a = a, collected(cx, generic, a)
         assert isinstance(pattern, ast.Subscript)
