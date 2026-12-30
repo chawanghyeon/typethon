@@ -15,11 +15,11 @@ minutes. Of the time of the suite, 59 % was the compiler, 21 % running programs 
 |---|---|
 | the compiler | Rust, with a parser of Python that exists, such as the one of ruff |
 | lists, dicts, sets, texts, JSON, CSV, HTTP and the rest of the standard library | typethon |
-| calls of the system, values that cross to Python, cryptography | Rust |
+| calls of the system, values that cross to Python, cryptography, the tests' own tools | Rust |
 
 `list[T]` is typethon because its code is made for each `T`, which a compiled Rust library does not know. It needs commands that take, read,
 write and free raw memory. Only the standard library may use them. Rust opens `unsafe` to every program; typethon does not, so a memory error
-can only come from the standard library, the compiler or a called C extension. The output goes through C at first, as today.
+can only come from the standard library, the compiler or a called C extension. No C is written by hand. Stage 2 measures what makes machine code: Cranelift, LLVM, and C as text.
 
 ## Speed is part of the design
 
@@ -35,11 +35,85 @@ Each cause of today's slowness has one answer, and none of them is added later:
 
 A stage is not done while it misses its times. The times are measured at every stage and written here.
 
-## Order
+## Structure
 
-1. Today's compiler is frozen: only wrong results and memory errors are fixed.
-2. The smallest language in Rust: functions, numbers, `if`, loops, and a module that Python imports. Its times decide whether the plan holds.
-3. Classes, ownership, generics, and lists, dicts, sets and texts in typethon.
-4. Calls of installed Python packages.
-5. Libraries as typethon packages. How a library writes code from a class, as pydantic does, gets a design of its own first.
-6. When the new compiler passes the tests of the language, the old one is deleted.
+One Cargo workspace. A crate uses only the crates named beside it; `cargo xtask check` compares each `Cargo.toml` with this table.
+
+| crate | what it does | may use |
+|---|---|---|
+| `compiler/diagnostics` | errors, codes, fixes, places in the source | nothing |
+| `compiler/syntax` | the parser, and trees in arenas named by numbers | diagnostics |
+| `compiler/types` | types, signatures, the tables that later stages share | syntax |
+| `compiler/resolve` | names and the files of a program | types |
+| `compiler/check` | the type of every expression | types, resolve |
+| `compiler/mir` | the control-flow form, its construction and passes | types |
+| `compiler/borrow` | ownership and borrows over that form | mir |
+| `compiler/codegen` | machine code from that form | mir |
+| `compiler/store` | checked libraries and the results of each function, kept on disk | types, mir |
+| `compiler/driver` | runs the stages in order | all above |
+| `compiler/cli` | the command line | driver |
+| `sys` | the system, the border to Python, cryptography; linked into programs | nothing |
+| `xtask` | the checks of this page and the tests | driver |
+
+`library/` holds the standard library in typethon, one folder for each module. `tests/` holds programs and their expected output.
+
+## Limits that hold from the first commit
+
+| limit | value | checked by |
+|---|---|---|
+| paths through a function | 10 | xtask |
+| statements in a function, arguments, nested blocks | 50, 5, 4 | xtask, clippy |
+| lines in a file | 500 | xtask |
+| `unsafe` | only in `sys`, and raw memory only in `library/` | `forbid(unsafe_code)`, the compiler |
+| `unwrap`, `expect`, `panic!`, `todo!`, a cast that may lose digits | none in `compiler/` | clippy, as errors |
+| `#[allow]`, changeable globals | none | clippy, xtask |
+| the name of a library or of a test in `compiler/` | none | xtask |
+| the same piece of code twice, a public item nothing uses | none | xtask |
+| a package from outside | only those of `deny.toml`, with the reason and license | `cargo deny` |
+| the time of each step and of the tests | the tables below | xtask |
+
+The limits stand in `limits.toml`, `clippy.toml`, `deny.toml` and the `[workspace.lints]` of `Cargo.toml`. Once stage 1 is done an agent does
+not change them, nor the crate table: `.claude/settings.json` refuses the edit, and the check on GitHub fails when a limit is looser than at the
+tag `limits`. Code that breaks a limit is split. If that is impossible, the case is written under Questions and left to the user.
+
+`cargo xtask check` is the one command. The commit hook runs it, and GitHub runs the same on macOS and Linux for each push.
+
+## Stages
+
+A stage starts when the one before it meets every point.
+
+1. **The frame.** The workspace, the crates with their borders, every limit with a test that breaks it and is refused, the hook and GitHub. The
+   Python compiler is frozen: only wrong results and memory errors are fixed.
+2. **The smallest language.** Functions, `int`, `float`, `bool`, `if`, loops, `print`, a program and a module that Python imports. The way to
+   machine code is chosen by its measured build and run time.
+3. **The language.** Classes, `T | None`, unions, enums, `match`, ownership, borrows, generics, exceptions, generators, closures, `async`, and
+   lists, dicts, sets and texts in `library/`. Errors and `--fix` as today.
+4. **Python packages.** A module calls installed packages such as numpy, and checks each value that comes back.
+5. **Libraries.** The standard modules that today's compiler has, in `library/`, the ones most programs use first. Writing code from a class, as
+   pydantic and FastAPI need, changes the language: its design with examples goes under Questions, and the user decides before it is built.
+6. **The end of the old one.** The tag `python-compiler` keeps it. Then the Python compiler, `runtime/`, and every test tool, benchmark tool and
+   script in Python or C are deleted. What is left in Python syntax is typethon: `library/`, tests, benchmarks and examples. FastAPI and
+   pydantic do not hold this stage up.
+
+| point | today | stage 2 | stage 3 | stage 6 |
+|---|---|---|---|---|
+| build `print(1)` | 0.57 s | 0.15 s | 0.15 s | 0.15 s |
+| check 1,000 lines | 2.2 to 6.6 s | 0.05 s | 0.1 s | 0.1 s |
+| build after one function changed | 2.5 to 9.2 s | | 0.5 s | 0.5 s |
+| all tests | 11.6 min | 30 s | 60 s | 120 s |
+| programs of `tests/run` and `tests/ui` in the stage's part that pass | | all | 95 % | 95 %, each other one with its reason |
+| reports of the memory checkers | 0 | 0 | 0 | 0 |
+| `bench/` against today's compiler | | | at most 5 % slower | at most 5 % slower |
+
+The times are goals nobody has measured yet. Where the output of a program may differ by rule 6, its expected output is written again and the
+difference is listed; no other expected output changes. The output of CPython is stored beside each program, so the tests do not start CPython.
+
+## State
+
+| stage | state | measured |
+|---|---|---|
+| 1 | not started | |
+
+## Questions
+
+None yet.
