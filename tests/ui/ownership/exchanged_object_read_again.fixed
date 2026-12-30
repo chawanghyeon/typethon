@@ -19,7 +19,7 @@ def exchange(box: inout[Box]) -> None:
     card = Card("new")
     print(card)
     card = made
-    card, box.held = copy.deepcopy(box.held), copy.deepcopy(card)
+    card, box.held = box.held, copy.deepcopy(card)
     print(card, made)
 
 

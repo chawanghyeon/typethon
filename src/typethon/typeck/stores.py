@@ -306,7 +306,14 @@ def takes(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
     if not isinstance(owner, ast.Name) or not (isinstance(into, ast.Name) or is_field_path(into)):
         return False
     apart = same_expression(place, old) and owner.id not in read_names(place) and not impure(place)
-    return apart and (empty_set(new) or not impure(new)) and not immutable(place_type(cx, place))
+    settled = empty_set(new) or not impure(new) or out_of_reach(cx, place, new)
+    return apart and settled and not immutable(place_type(cx, place))
+
+
+def out_of_reach(cx: FnCtxt, place: ast.expr, new: ast.expr) -> bool:
+    owner = access_path(place)[0]
+    var = variable(cx, owner)[1] if isinstance(owner, ast.Name) and is_field_path(place) else None
+    return var is not None and var.kind is not Kind.GLOBAL and not read_names(owner) & read_names(new)
 
 
 def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
