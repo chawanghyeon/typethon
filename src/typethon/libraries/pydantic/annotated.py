@@ -227,10 +227,20 @@ def text_hook(f: FieldDecl, name: str, change: str, hooks: Hooks) -> None:
     hooks.validators.append(Validator(node.name, (f.name,), "after", node))
 
 
+def reject_other_case(f: FieldDecl, later: Later, hooks: Hooks) -> None:
+    if kind_of(core_of(f.annotation)[0]) != "str":
+        message = f"`StringConstraints` changes a `str` field, and `{f.name}` is `{tree_text(f.annotation)}`"
+        raise error_at(later.node, Code.INVALID_ARGUMENT_TYPE, message)
+    if later.change != "strip" and any(v.name == f"{HOOK}case_{f.name}" for v in hooks.validators):
+        message = "`model_config` and `StringConstraints` both change the letters of this field: keep one of them"
+        raise error_at(later.node, Code.INVALID_CLASS_DEFINITION, message)
+
+
 def later_hook(f: FieldDecl, later: Later, index: int, hooks: Hooks) -> None:
     name = f"{HOOK}later_{f.name}_{index}"
-    if later.strip and kind_of(core_of(f.annotation)[0]) == "str":
-        text_hook(f, name, "strip", hooks)
+    if later.change is not None:
+        reject_other_case(f, later, hooks)
+        text_hook(f, name, later.change, hooks)
     elif later.limits or later.pattern is not None:
         node = parsed(f"def {name}(cls) -> None:\n    pass", f.node, ast.FunctionDef)
         hooks.validators.append(Validator(name, (f.name,), "after", node, later=later))

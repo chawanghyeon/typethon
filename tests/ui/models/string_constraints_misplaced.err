@@ -1,0 +1,13 @@
+error[invalid-argument-type]: `StringConstraints` changes a `str` field, and `n` is `int`
+ --> string_constraints_misplaced.py:6:8
+  |
+6 |     n: Annotated[int, StringConstraints(to_lower=True)]
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-class-definition]: `model_config` and `StringConstraints` both change the letters of this field: keep one of them
+  --> string_constraints_misplaced.py:12:8
+   |
+12 |     n: Annotated[str, StringConstraints(to_lower=True)]
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

@@ -35,6 +35,8 @@ LATER_KEYS = (
     ("multiple_of",),
     ("min_length", "max_length"),
     ("strip_whitespace",),
+    ("to_upper",),
+    ("to_lower",),
     ("pattern",),
     DIGIT_KEYS,
 )
@@ -107,7 +109,8 @@ REFUSED_CONFIG = {
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "$set_"
 UNCHANGING = Unchanging((*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label))
-STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
+CASES = {"to_lower": "lower", "to_upper": "upper"}
+STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace", *CASES)
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 
 
@@ -140,7 +143,7 @@ class Later:
     node: ast.expr
     limits: dict[str, int | float]
     pattern: str | None
-    strip: bool
+    change: str | None
     pattern_at: int = 0
 
 
@@ -477,12 +480,15 @@ def limited_item(f: FieldDecl, name: str) -> FieldDecl:
     return item
 
 
+def text_change(values: dict[str, ast.expr]) -> str | None:
+    changes = {"strip_whitespace": "strip", **CASES}
+    return next((change for key, change in changes.items() if flag_setting(values, key)), None)
+
+
 def later_limits(node: ast.expr, values: dict[str, ast.expr]) -> list[Later]:
     found = [{key: values.pop(key) for key in keys if key in values} for keys in LATER_KEYS]
     return [
-        Later(node, limit_settings(held), text_setting(held, "pattern"), flag_setting(held, "strip_whitespace"))
-        for held in found
-        if held
+        Later(node, limit_settings(held), text_setting(held, "pattern"), text_change(held)) for held in found if held
     ]
 
 
@@ -516,8 +522,9 @@ def parse_field(item: ast.AnnAssign) -> FieldDecl:
         values |= field_settings(call)
     elif item.value is not None:
         values["default"] = item.value
+    case = text_change({key: values.pop(key) for key in CASES if key in values})
     decl = build_field(item.target.id, annotation, item, joined(limits, values))
-    decl.hooks = hooks
+    decl.hooks = hooks if case is None else [Later(item.annotation, {}, None, case), *hooks]
     return decl
 
 
