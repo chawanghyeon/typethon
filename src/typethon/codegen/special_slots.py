@@ -294,7 +294,11 @@ class Slots:
     def hashed(self) -> None:
         cls = self.prog.classes[self.type.name]
         generated = cls.by_fields and cls.eq
-        if generated and cls.frozen:
+        rules = self.prog.class_rules.get(self.type.name)
+        if rules is not None and rules.key:
+            found = f"Py_hash_t h = tt_pyhash_{self.name}(&{value_of(self.type, 'self')}); return h == -1 ? -2 : h;"
+            self.slot("tp_hash", "Py_hash_t ", "PyObject *self", found)
+        elif generated and cls.frozen:
             self.hash_of_fields()
         elif generated or "__eq__" in self.funcs:
             self.table["tp_hash"] = "PyObject_HashNotImplemented"

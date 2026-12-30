@@ -4,13 +4,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import Expansion, Libraries, Library
+from typethon.middle.special import CLASS_CONSTANT
+from typethon.middle.types import ClassRules
 from typethon.syntax.astutil import anchor_of, placed, shared_at, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import decorated_by
 from typethon.syntax.expressions import int_literal, is_literal, named
 from typethon.syntax.import_forms import imports_name
-from typethon.syntax.new_nodes import loaded, name_import, written_call
+from typethon.syntax.new_nodes import called, loaded, name_import, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.syntax.statements import after_imports, only_name
 from typethon.validate.class_shape import class_parts
@@ -36,6 +39,7 @@ OPERATORS: dict[type[ast.operator], Callable[[int, int], int]] = {
     ast.BitXor: operator.xor,
 }
 LIMIT = 2**62
+SHARED = ClassRules(handle=True, key="$hash_value")
 HELPERS = """
 def Flag__length(n: int) -> int:
     if n < 0:
@@ -168,7 +172,10 @@ def init_lines(flags: Flags) -> list[str]:
         f'            raise ValueError(f"{invalid_message(flags)}")',
         "        if value < 0:",
         f"            value = {everything + 1} + value",
-        "        self.value: int = value",
+        "        self.$bits: int = value",
+        "    @property",
+        "    def value(self) -> int:",
+        "        return self.$bits",
     ]
 
 
@@ -189,6 +196,8 @@ def operator_lines(flags: Flags) -> list[str]:
         "        return (other.value & self.value) == other.value",
         f'    def __eq__(self, other: "{name}") -> bool:',
         "        return self.value == other.value",
+        "    def $hash_value(self) -> int:",
+        "        return self.value",
         "    def __bool__(self) -> bool:",
         "        return self.value != 0",
     ]
@@ -239,7 +248,17 @@ def kept_members(node: ast.ClassDef) -> tuple[list[ast.Assign], list[ast.Functio
     return members, methods
 
 
-def lower_flag(node: ast.ClassDef) -> tuple[Flags, list[ast.stmt]]:
+def member_getters(flags: Flags, node: ast.ClassDef) -> list[ast.stmt]:
+    made: list[ast.stmt] = []
+    for name, value in flags.values.items():
+        given = called(flags.name, [placed(ast.Constant(value), node)], node)
+        read = source_at(f'@property\ndef {name}(self) -> "{flags.name}":\n    return {flags.name}({value})', node)
+        vars(read[0])[CLASS_CONSTANT] = given, None
+        made += read
+    return made
+
+
+def lower_flag(node: ast.ClassDef, executable: bool) -> tuple[Flags, list[ast.stmt]]:
     if node.keywords or node.decorator_list:
         raise error_at(
             node,
@@ -258,6 +277,7 @@ def lower_flag(node: ast.ClassDef) -> tuple[Flags, list[ast.stmt]]:
     assert isinstance(cls, ast.ClassDef)
     written = {item.name for item in methods}
     cls.body = [s for s in cls.body if not (isinstance(s, ast.FunctionDef) and s.name in written)] + methods
+    cls.body += [] if executable else member_getters(flags, node)
     return flags, made
 
 
@@ -288,7 +308,7 @@ class FlagUses(Shadowing):
             self.generic_visit(node)
             return node
         bits = placed(ast.MatchValue(placed(ast.Constant(found[1]), node)), node)
-        return placed(ast.MatchClass(loaded(found[0], node), [], ["value"], [bits]), node)
+        return placed(ast.MatchClass(loaded(found[0], node), [], ["$bits"], [bits]), node)
 
     def visit_For(self, node: ast.For | ast.comprehension) -> ast.AST:
         self.generic_visit(node)
@@ -309,16 +329,17 @@ class FlagUses(Shadowing):
         return self.members(node.args[0])
 
 
-def lower_flags(tree: ast.Module, errors: Diagnostics) -> None:
+def lower_flags(tree: ast.Module, given: Expansion) -> None:
     if not imports_name(tree, "enum", "Flag"):
         return
-    known, found = len(errors.found), dict[str, Flags]()
+    errors, found = given.errors, dict[str, Flags]()
+    known = len(errors.found)
     lowered: dict[ast.stmt, list[ast.stmt]] = {}
     for node in tree.body:
         with errors.within():
             if is_flag(node):
                 assert isinstance(node, ast.ClassDef)
-                found[node.name], lowered[node] = lower_flag(node)
+                found[node.name], lowered[node] = lower_flag(node, given.executable)
     errors.settle_after(known, tree)
     first = next((node for node in tree.body if node in lowered), None)
     if first is None:
@@ -332,4 +353,6 @@ def lower_flags(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_name(tree, "collections.abc", "Iterator"):
         at = after_imports(tree.body)
         tree.body.insert(at, name_import("collections.abc", "Iterator", anchor))
+    ruled = Library("$program", class_rules=dict.fromkeys(found, SHARED))
+    given.libraries = Libraries((*given.libraries.known, ruled))
     FlagUses(found).visit(tree)

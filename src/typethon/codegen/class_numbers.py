@@ -1,13 +1,12 @@
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.keys import key_functions
 from typethon.codegen.values import drop
-from typethon.middle.library import Libraries
 from typethon.middle.program import Program
-from typethon.middle.types import ClassT, NumberMethods
+from typethon.middle.types import ClassRules, ClassT, NumberMethods
 
 
-def number_functions(prog: Program, libraries: Libraries) -> list[str]:
-    made = [libraries.object_type(name) for name in prog.class_order]
+def number_functions(prog: Program) -> list[str]:
+    made = [ClassT(name, prog.class_rules.get(name.partition("[")[0], ClassRules())) for name in prog.class_order]
     keys = [d for t in made if t.rules.key for d in hash_functions(t, t.rules.key)]
     return keys + [d for t in made if t.rules.number is not None for d in functions_of(t, t.rules.number)]
 

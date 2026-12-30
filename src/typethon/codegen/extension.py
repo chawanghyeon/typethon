@@ -469,7 +469,11 @@ class PythonClass:
     def reduced(self) -> str:
         copied = copied_fields(self.described)
         made = "tt_py_uncopied(self)"
-        if copied is not None:
+        rules = self.slots.prog.class_rules.get(self.type.name)
+        if rules is not None and rules.key and self.init is not None:
+            given = [f'PyObject_GetAttrString(self, "{p.name}")' for p in self.init.params]
+            made = f'tt_py_reduced(self, 0, Py_BuildValue("({"N" * len(given)})", {", ".join(given)}))'
+        elif copied is not None:
             made = f"tt_py_reduced(self, {int(self.init is not None)}, {self.slots.field_items('held', copied)}(self))"
         return f"static PyObject *tt_py_reduce_{self.name}(PyObject *self, PyObject *unused) {{ return {made}; }}"
 

@@ -1,0 +1,7 @@
+error[invalid-assignment]: property `value` has no setter
+  --> flag_value_is_read_only.py:11:5
+   |
+11 |     need.value = 1
+   |     ^^^^^^^^^^
+
+1 error

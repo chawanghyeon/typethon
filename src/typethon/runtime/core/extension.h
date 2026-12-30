@@ -63,6 +63,7 @@ static void tt_py_rested(tt_py_object *o) { tt_mark_end(TT_HOLDS, &o->borrows); 
 static void tt_py_lapse(tt_py_object *o) { tt_py_unclaim(&o->borrows); }
 
 static void tt_py_release(tt_py_object *o) {
+    if (!o) return;
     tt_py_rested(o);
     tt_py_lapse(o);
 }
@@ -828,9 +829,11 @@ static bool tt_py_records(PyObject *m, const tt_py_known *known, const char *sou
 }
 
 static bool tt_py_class_constants(PyObject *type, const char *source) {
-    PyObject *values = PyDict_New(), *globals = PyDict_New();
+    PyObject *values = PyDict_New(), *globals = PyDict_New(), *name = PyObject_GetAttrString(type, "__name__");
     bool ok = values && globals && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0;
+    ok = ok && name && PyDict_SetItem(globals, name, type) == 0;
     PyObject *done = ok ? PyRun_String(source, Py_file_input, globals, values) : NULL;
+    Py_XDECREF(name);
     tt_py_walk w = done ? tt_py_walk_of(values) : (tt_py_walk){.failed = true};
     ok = done != NULL;
     while (ok && tt_py_next_pair(&w)) ok = PyObject_SetAttr(type, w.key, w.item) == 0;

@@ -247,7 +247,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
-    helpers = [exception_functions(prog), class_functions(prog), number_functions(prog, libraries)]
+    helpers = [exception_functions(prog), class_functions(prog), number_functions(prog)]
     helpers += [list_functions(t, equal, lesser) for t in lists]
     helpers += [
         vtable_functions(prog, named),

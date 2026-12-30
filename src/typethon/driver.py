@@ -165,7 +165,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     include_library(tree, errors, LIBRARIES, given.executable)
     LIBRARIES.run(Phase.INCLUDED, tree, given)
     hoist_nested_classes(tree, errors, holds_lifted)
-    lower_flags(tree, errors)
+    lower_flags(tree, given)
     LIBRARIES.run(Phase.FLAGS, tree, given)
     lower_enums(tree, errors)
     lower_records(tree, errors)

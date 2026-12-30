@@ -140,6 +140,14 @@ def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
     if held:
         assert isinstance(p.type, ClassT)
         borrow = lent(p.type, f"&at{k}", f"given[{k}]", p.mode == Mode.INOUT)
+        shared = given_default(p)
+        if isinstance(shared, ast.Name):
+            return [
+                at,
+                f"tt_py_object *b{k} = NULL;",
+                f"if (given[{k}] && !(b{k} = {borrow})) {{ {fail} }}",
+                f"{ctype(p.type)} *{local} = b{k} ? &{value_of(p.type, f'b{k}')} : &{value_name(shared.id)};",
+            ]
         return [
             at,
             f"tt_py_object *b{k} = {borrow};",
