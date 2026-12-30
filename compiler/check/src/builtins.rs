@@ -117,9 +117,17 @@ impl FnCx<'_, '_> {
             Builtin::Repr => self.repr_text(value, span),
             Builtin::Hash => self.hash(value, span),
             Builtin::ClassName => self.class_name(value, span),
-            Builtin::Copy => Ok(self.add(ExprKind::Copy(value), self.of(value), span)),
+            Builtin::Copy => Ok(self.copied(value, span)),
             _ => self.miscounted(name, 1, span),
         }
+    }
+
+    fn copied(&mut self, value: ExprId, span: Span) -> ExprId {
+        let value = match self.tree[value].kind {
+            ExprKind::Member(raw) if matches!(self.of(raw), Type::Lent(_)) => raw,
+            _ => value,
+        };
+        self.add(ExprKind::Copy(value), self.of(value), span)
     }
 
     fn of_library(&mut self, func: &str, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {

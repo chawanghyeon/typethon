@@ -35,6 +35,7 @@ pub enum Type {
     Union(Arc<[Type]>),
     Raw(Arc<Type>),
     Func(Arc<FuncType>),
+    Lent(Arc<Type>),
 }
 
 impl Type {
@@ -153,6 +154,7 @@ impl Type {
             Self::Union(all) => listed(f, all, " | "),
             Self::Raw(of) => write!(f, "Raw[{of}]"),
             Self::Func(of) => write!(f, "{of}"),
+            Self::Lent(of) => write!(f, "{of}"),
             _ => f.write_str("unknown"),
         }
     }
@@ -198,6 +200,7 @@ pub struct Class {
     pub is_shared: bool,
     pub is_iterator: bool,
     pub is_function: bool,
+    pub borrows: bool,
     pub ends: Option<FuncId>,
     pub shows: Option<FuncId>,
     pub copies: Option<FuncId>,
@@ -236,6 +239,44 @@ impl Classes {
             Type::Tuple(all) => all.iter().any(|one| self.needs_drop(one)),
             Type::Union(all) => all.iter().any(|one| self.is_boxed(one) || self.needs_drop(one)),
             _ => false,
+        }
+    }
+
+    pub fn borrows(&self, of: &Type) -> bool {
+        match of {
+            Type::Lent(_) => true,
+            Type::Raw(of) => self.borrows(of),
+            Type::Class(id, _) | Type::Bare(id, _) => self[*id].borrows,
+            Type::Tuple(all) | Type::Union(all) => all.iter().any(|one| self.borrows(one)),
+            _ => false,
+        }
+    }
+
+    pub fn lends_from(&self, from: &Type, to: &Type) -> bool {
+        let mut parts = Vec::new();
+        self.parts(from, &mut parts);
+        let owned: Vec<Type> = parts.iter().flat_map(|one| one.members().to_vec()).collect();
+        parts.clear();
+        self.parts(to, &mut parts);
+        let lent = parts.iter().filter_map(|one| match one {
+            Type::Lent(inner) => Some(inner),
+            _ => None,
+        });
+        lent.flat_map(|inner| inner.members()).any(|one| *one != Type::None && owned.contains(one))
+    }
+
+    fn parts(&self, of: &Type, seen: &mut Vec<Type>) {
+        if seen.contains(of) {
+            return;
+        }
+        seen.push(of.clone());
+        match of {
+            Type::Raw(of) => self.parts(of, seen),
+            Type::Tuple(all) | Type::Union(all) => all.iter().for_each(|one| self.parts(one, seen)),
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                self[*id].fields.iter().for_each(|field| self.parts(&field.kind, seen));
+            }
+            _ => {}
         }
     }
 

@@ -84,20 +84,11 @@ impl FnCx<'_, '_> {
                 steps.push(self.merged(*whole, span)?);
                 continue;
             }
-            let made = row.iter().zip(0..).map(|(id, at)| match self.exprs[*id].kind {
-                Ast::Star(of) => self.steps_over(of, span),
-                _ => {
-                    self.expected(*id, held.get(at)).map(|made| Step { around: Vec::new(), made: vec![made] })
-                }
-            });
-            let made: Vec<Checked<Step>> = made.collect();
-            let mut whole = Step { around: Vec::new(), made: Vec::new() };
-            for one in made {
-                let one = one?;
-                whole.around.extend(one.around);
-                whole.made.extend(one.made);
-            }
-            steps.push(whole);
+            let is_alone = !held.is_empty() || rows.len() < 2;
+            steps.push(self.row(row, &held, is_alone)?);
+        }
+        if held.is_empty() && rows.len() > 1 {
+            self.told_items(rows, &mut steps)?;
         }
         let made = self.filled(how, steps, held, span)?;
         let is_plain =
@@ -107,6 +98,48 @@ impl FnCx<'_, '_> {
         }
         let shown = self.method_of(made, "displayed").ok_or(Failed)?;
         self.send(shown, made, Vec::new(), span)
+    }
+
+    fn row(&mut self, row: &[ast::ExprId], held: &[Type], is_alone: bool) -> Checked<Step> {
+        let mut made = Vec::new();
+        for (id, at) in row.iter().zip(0..) {
+            made.push(match self.exprs[*id].kind {
+                Ast::Star(of) => self.steps_over(of, self.exprs[*id].span),
+                _ if !is_alone && self.is_empty_display(*id) => {
+                    self.literal(&ast::Literal::None, self.exprs[*id].span).map(Step::of)
+                }
+                _ => self.expected(*id, held.get(at)).map(Step::of),
+            });
+        }
+        let mut whole = Step { around: Vec::new(), made: Vec::new() };
+        for one in made {
+            let one = one?;
+            whole.around.extend(one.around);
+            whole.made.extend(one.made);
+        }
+        Ok(whole)
+    }
+
+    fn is_empty_display(&self, id: ast::ExprId) -> bool {
+        match &self.exprs[id].kind {
+            Ast::List(all) => all.is_empty(),
+            Ast::Dict(all) => all.is_empty(),
+            _ => false,
+        }
+    }
+
+    fn told_items(&mut self, rows: &[Vec<ast::ExprId>], steps: &mut [Step]) -> Checked<()> {
+        let each = |row: usize| (0..steps[row].made.len()).map(move |at| (row, at));
+        let spots: Vec<(usize, usize)> = (0..steps.len()).flat_map(each).collect();
+        for (row, at) in spots {
+            if rows[row].len() != steps[row].made.len() || !self.is_empty_display(rows[row][at]) {
+                continue;
+            }
+            let column = steps.iter().filter_map(|step| step.made.get(at));
+            let known = column.map(|made| self.of(*made)).find(|of| of.class().is_some());
+            steps[row].made[at] = self.expected(rows[row][at], known.as_ref())?;
+        }
+        Ok(())
     }
 
     pub(crate) fn steps_over(&mut self, items: ast::ExprId, span: Span) -> Checked<Step> {
@@ -243,6 +276,10 @@ impl FnCx<'_, '_> {
                 }
             }
             args.iter_mut().filter(|arg| **arg == Type::Never).for_each(|arg| *arg = Type::Unknown);
+        }
+        for (at, arg) in args.iter_mut().enumerate() {
+            let column: Vec<ExprId> = steps.iter().filter_map(|step| step.made.get(at)).copied().collect();
+            *arg = self.lent_arg(arg, &column);
         }
         let decl = self.world.library_class(name).ok_or(Failed)?;
         let of = self.world.class_type(decl, args.clone());

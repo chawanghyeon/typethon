@@ -67,13 +67,13 @@ impl Moves<'_> {
             return self.found.push(self.copied(Code::ReadonlyGlobal, span, text));
         };
         let held = &self.body.locals[large(local.0)];
-        let is_through = place.path.contains(&Inside::Deref);
+        let is_through = place.path.iter().any(|step| matches!(step, Inside::Deref | Inside::Lent));
         if !is_through && held.hold == Hold::Own {
             return;
         }
         let name = &held.name;
         let is_param = self.body.params.get(large(local.0)) == Some(&Mode::Read);
-        let is_whole = place.path.iter().all(|step| *step == Inside::Deref);
+        let is_whole = place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent));
         let error = if is_param && is_whole {
             let text = format!("this keeps `{name}`, which the caller only lends");
             let help = Fix::help("declare it `own[...]`, so the caller hands it over");

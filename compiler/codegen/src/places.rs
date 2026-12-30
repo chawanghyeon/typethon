@@ -19,7 +19,7 @@ impl FuncOut<'_, '_> {
                 Inside::Deref => self.line(&format!("load ptr, ptr {at}")),
                 Inside::Field(n) => self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {n}")),
                 Inside::Member(member) if matches!(of, Type::Union(_)) => self.payload(&at, &held, member),
-                Inside::Member(_) => at,
+                Inside::Member(_) | Inside::Lent => at,
                 Inside::Open(_) => {
                     let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
                     self.line(&format!("load ptr, ptr {data}"))

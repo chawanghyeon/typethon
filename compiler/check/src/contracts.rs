@@ -15,6 +15,9 @@ impl FnCx<'_, '_> {
                     self.not_frozen(at, of)?;
                     of
                 }
+                ExprKind::Member(of) if matches!(self.tree[of].of, types::Type::Lent(_)) => {
+                    return self.changes_lent(of, span);
+                }
                 ExprKind::Member(of) => of,
                 ExprKind::Global(value) => return self.changes_value(value, span),
                 ExprKind::Local(local) => match self.origins.get(&local) {

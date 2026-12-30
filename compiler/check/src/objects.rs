@@ -50,7 +50,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let Some(fitted) = params.get(1).and_then(|param| self.fitted(other, &param.kind)) else {
+        let Some(fitted) = params.get(1).and_then(|param| self.passed_as(other, param)) else {
             return Ok(None);
         };
         self.send(func, own, vec![fitted], span).map(Some)

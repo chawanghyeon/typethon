@@ -15,17 +15,47 @@ impl<'a> Builder<'a> {
             let ends: Vec<Around> = ends.collect();
             let kept = self.around.len();
             self.around.extend(ends.into_iter().rev());
+            let lasting = self.lasting.len();
             self.within(stmt.span, |builder| builder.stmt(stmt));
+            if self.is_done_with(stmt) {
+                let ended = self.lasting.split_off(lasting);
+                ended.into_iter().rev().for_each(|local| self.drop_local(local, stmt.span));
+            }
             self.around.truncate(kept);
         }
+    }
+
+    pub(crate) fn inner(&mut self, body: &'a [Stmt]) {
+        self.depth += 1;
+        self.stmts(body);
+        self.depth -= 1;
+    }
+
+    fn is_done_with(&self, stmt: &Stmt) -> bool {
+        let (StmtKind::Set(_, id) | StmtKind::Expr(id)) = &stmt.kind else {
+            return false;
+        };
+        if self.depth > 0 {
+            return false;
+        }
+        let (classes, of) = (self.classes(), &self.tree[*id].of);
+        let is_held =
+            matches!(stmt.kind, StmtKind::Set(local, _) if self.locals[large(local.0)].hold == Hold::Ref);
+        let is_function = of.members().iter().any(|one| match one {
+            types::Type::Func(_) => true,
+            one => one.class().is_some_and(|class| classes[class].is_function),
+        });
+        !is_held && !is_function && !classes.borrows(of) && !classes.is_iterator(of)
     }
 
     fn stmt(&mut self, stmt: &'a Stmt) {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Expr(id) => self.done(*id),
-            StmtKind::Set(local, id) => self.assign(&Place::local(*local), *id, span),
-            StmtKind::Refer(local, id) => {
+            StmtKind::Set(local, id) if self.locals[large(local.0)].hold != Hold::Ref => {
+                self.assign(&Place::local(*local), *id, span);
+            }
+            StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
                 let (kept, ended) = (self.temps.len(), self.ended_here.len());
                 self.refer_into(*local, *id);
                 self.temps.truncate(kept);

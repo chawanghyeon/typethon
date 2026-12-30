@@ -1,0 +1,19 @@
+['ann', 'cy'] 2 ann [User(name='ann', active=True, tags=['x', 'y']), User(name='cy', active=True, tags=['z'])]
+ann
+cy
+ann2
+[] [(0, User(name='ann', active=True, tags=['x', 'y'])), (1, User(name='bob', active=False, tags=[])), (2, User(name='cy', active=True, tags=['z']))]
+cy
+bob
+ann
+ann
+['t', 'u']
+t User(name='t', active=True, tags=['q'])
+None User(name='u', active=False, tags=[])
+User(name='bob', active=False, tags=[])
+User(name='cy', active=True, tags=['z'])
+User(name='ann', active=True, tags=['x', 'y'])
+[User(name='bob', active=False, tags=[]), User(name='cy', active=True, tags=['z']), User(name='new', active=False, tags=[]), User(name='ann', active=True, tags=['x', 'y'])]
+a User(name='t', active=True, tags=['q'])
+b User(name='u', active=False, tags=[])
+4

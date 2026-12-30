@@ -1,0 +1,5 @@
+Point(x=1, y=2) Point(x=11, y=2)
+True False
+Tag(label='a', parts=(1, 2)) True
+21
+[Point(x=0, y=9), Point(x=1, y=2), Point(x=11, y=2)]

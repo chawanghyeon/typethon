@@ -161,12 +161,13 @@ impl FnCx<'_, '_> {
         self.narrow(if and { &yes } else { &no });
         let last = self.either(rest, and, span)?;
         self.narrowed = outer;
-        let (local, read) = self.kept(value);
+        let (local, read) = if self.is_lent_place(value) { self.lent(value) } else { self.kept(value) };
         let of = self.of(value);
         let left = of.without(|one| if and { false } else { *one == Type::None });
         let kept = self.seen_as(read, left.clone());
         let joined = self.one_type(&left, &self.of(last), span)?;
         let test = self.truth(read)?;
+        let joined = self.joined_sides([kept, last], joined);
         let sides = (self.fitted(kept, &joined).ok_or(Failed)?, self.fitted(last, &joined).ok_or(Failed)?);
         let (then, other) = if and { (sides.1, sides.0) } else { sides };
         let choice = self.add(ExprKind::Choice(test, then, other), joined.clone(), span);
@@ -228,6 +229,7 @@ impl FnCx<'_, '_> {
             }
             _ => self.one_type(&self.of(then), &self.of(other), span)?,
         };
+        let joined = self.joined_sides([then, other], joined);
         let then = self.fitted(then, &joined).ok_or(Failed)?;
         let other = self.fitted(other, &joined).ok_or(Failed)?;
         Ok(self.add(ExprKind::Choice(test, then, other), joined, span))

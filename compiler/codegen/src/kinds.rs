@@ -27,6 +27,7 @@ impl<'a> Kinds<'a> {
             Type::Bool | Type::None | Type::Never | Type::Unknown => (1, 1),
             Type::Int | Type::Float | Type::Raw(_) => (8, 8),
             Type::Str | Type::Func(_) => (16, 8),
+            Type::Lent(of) => self.size(of),
             Type::Tuple(all) => self.sizes(all.iter()),
             Type::Union(_) => (8 + 8 * self.words(of), 8),
             Type::Class(id, _) if self.classes[*id].is_open => (16, 8),
@@ -69,6 +70,7 @@ impl<'a> Kinds<'a> {
 
     fn held_parts(&self, of: &Type) -> String {
         match of {
+            Type::Lent(of) => self.held(of),
             Type::Class(id, _) if self.classes[*id].is_open => PAIR.to_owned(),
             Type::Class(id, _) | Type::Bare(id, _) => format!("%C{}", id.0),
             Type::Tuple(all) => {

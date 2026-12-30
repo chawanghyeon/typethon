@@ -81,7 +81,9 @@ impl World<'_> {
         let shown = Name::from(of.to_string());
         let decl = self.library_class("Closure").ok_or(Failed)?;
         let func = self.func_type(of).ok_or(Failed)?;
-        self.classes.0.push(Class { name: shown.clone(), fields, base: of.class(), ..Class::default() });
+        let borrows = fields.iter().any(|field| self.classes.borrows(&field.kind));
+        let (name, base) = (shown.clone(), of.class());
+        self.classes.0.push(Class { name, fields, base, borrows, ..Class::default() });
         let args = vec![Type::Func(func)];
         let info = ClassInfo {
             decl,

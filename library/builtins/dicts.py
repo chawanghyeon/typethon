@@ -169,14 +169,14 @@ class dict[K, V]:
         return raw_at(self.values_at, at)
 
     @shares
-    def get__1(self, key: K) -> V | None:
+    def get__1(self, key: K) -> Lent[V | None]:
         at = self.find(key, raw_hash(key))
         if at < 0:
             return None
         return raw_at(self.values_at, at)
 
     @shares
-    def get__2(self, key: K, other: V) -> V:
+    def get__2(self, key: K, other: V) -> Lent[V]:
         at = self.find(key, raw_hash(key))
         if at < 0:
             return other
@@ -205,7 +205,6 @@ class dict[K, V]:
         self.used = at
         return key, value
 
-    @shares
     def copy(self) -> dict[K, V]:
         return self.__copy__()
 

@@ -1,0 +1,10 @@
+1-9 tz [5]
+told 3
+R(day=3, text='t') 1 R(day=9, text='z')
+told 3
+3 1
+told 2
+1 9
+told 1
+list index out of range
+list index out of range

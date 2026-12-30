@@ -40,6 +40,9 @@ impl<'a> Builder<'a> {
             ExprKind::Field(of, at) => Some(self.field(*of, *at, expr)),
             ExprKind::Member(of) => {
                 let base = self.place_or_temp(*of);
+                if matches!(self.tree[*of].of, Type::Lent(_)) {
+                    return Some(base.inside(Inside::Lent));
+                }
                 Some(self.member(base, &expr.of))
             }
             ExprKind::Call(..) | ExprKind::Virtual(..) => {
@@ -48,7 +51,7 @@ impl<'a> Builder<'a> {
                 Some(self.of_local(into))
             }
             ExprKind::Block(stmts, value) => {
-                self.stmts(stmts);
+                self.inner(stmts);
                 self.place(*value)
             }
             ExprKind::Set(local, value, then) => {
@@ -147,7 +150,7 @@ impl<'a> Builder<'a> {
                 });
             }
             ExprKind::Block(stmts, value) => {
-                self.stmts(stmts);
+                self.inner(stmts);
                 self.refer_into(into, *value);
             }
             _ => {
@@ -159,7 +162,9 @@ impl<'a> Builder<'a> {
 
     fn lasting(&mut self, id: ExprId) -> Place {
         let expr = &self.tree[id];
-        let into = Place::local(self.hidden(expr.of.clone(), expr.span));
+        let local = self.hidden(expr.of.clone(), expr.span);
+        self.lasting.push(local);
+        let into = Place::local(local);
         self.step(StepKind::Drop(into.clone()), expr.span);
         self.value_into(&into, id);
         into
@@ -184,6 +189,18 @@ impl<'a> Builder<'a> {
             }
             Mode::Change => Operand::Refer(self.place_or_temp(id), mode),
         }
+    }
+
+    pub(crate) fn lent_out(&mut self, id: ExprId) -> Operand {
+        let expr = &self.tree[id];
+        let place = if self.is_choice_of_places(id) {
+            let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
+            self.refer_into(into, id);
+            self.of_local(into)
+        } else {
+            self.lent_place(id).unwrap_or_else(|| self.lasting(id))
+        };
+        Operand::Refer(place, Mode::Read)
     }
 
     fn lent_place(&mut self, id: ExprId) -> Option<Place> {

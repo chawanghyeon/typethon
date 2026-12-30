@@ -1,47 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
-use mir::types::{FuncId, Hold, LocalId, Mode, Program};
+use mir::types::{FuncId, Hold, LocalId, Mode, Program, Type};
 use mir::{
     Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end,
     of_step, operands,
 };
 
+use crate::held::{Held, State, joined, overlap, shortened, whole};
 use crate::live::{Live, Lives};
 use crate::names::shown;
 use crate::summary::Summaries;
-
-#[derive(Clone, Default, PartialEq)]
-struct Held {
-    places: Vec<Place>,
-    through: BTreeSet<LocalId>,
-    changed: Vec<Place>,
-    closes: bool,
-}
-
-type State = BTreeMap<LocalId, Held>;
-
-const DEEPEST: usize = 6;
-const MOST: usize = 24;
-
-fn shortened(places: impl Iterator<Item = Place>) -> Vec<Place> {
-    let cut = |places: &mut Vec<Place>, long: usize| {
-        let mut out: Vec<Place> = Vec::new();
-        for mut place in std::mem::take(places) {
-            place.path.truncate(long);
-            if !out.contains(&place) {
-                out.push(place);
-            }
-        }
-        *places = out;
-    };
-    let mut all = places.collect();
-    cut(&mut all, DEEPEST);
-    if all.len() > MOST {
-        cut(&mut all, 1);
-    }
-    all
-}
 
 struct Loans<'a> {
     body: &'a Body,
@@ -52,9 +21,11 @@ struct Loans<'a> {
 
 pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Diagnostic> {
     let points = |local: &mir::types::Local| program.classes.points(&local.kind);
-    let has_loans = body.locals.iter().any(|local| local.hold == Hold::Ref || points(local));
+    let borrows = |local: &mir::types::Local| program.classes.borrows(&local.kind);
+    let has_loans =
+        body.locals.iter().any(|local| local.hold == Hold::Ref || points(local) || borrows(local));
     let mut loans = Loans { body, program, known, found: Vec::new() };
-    let lives = Lives::new(body);
+    let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
     starts[0] = Some(State::new());
     let mut waiting = vec![BlockId(0)];
@@ -79,45 +50,6 @@ pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Di
     loans.found
 }
 
-fn joined(start: &mut Option<State>, now: &State) -> bool {
-    let Some(known) = start else {
-        *start = Some(now.clone());
-        return true;
-    };
-    let mut grew = false;
-    for (local, held) in now {
-        let own = known.entry(*local).or_default();
-        for place in &held.places {
-            if !own.places.contains(place) {
-                own.places.push(place.clone());
-                grew = true;
-            }
-        }
-        for one in &held.through {
-            grew |= own.through.insert(*one);
-        }
-        for place in &held.changed {
-            if !own.changed.contains(place) {
-                own.changed.push(place.clone());
-                grew = true;
-            }
-        }
-        grew |= held.closes && !own.closes;
-        own.closes |= held.closes;
-    }
-    grew
-}
-
-fn overlap(a: &Place, b: &Place) -> bool {
-    let differs =
-        |(a, b): (&Inside, &Inside)| matches!((a, b), (Inside::Field(a), Inside::Field(b)) if a != b);
-    a.root == b.root && !a.path.iter().zip(&b.path).any(differs)
-}
-
-fn whole(place: &Place) -> bool {
-    place.path.is_empty()
-}
-
 impl Loans<'_> {
     fn base(&self, place: &Place, now: &State) -> Held {
         if let Root::Local(local) = place.root
@@ -133,6 +65,80 @@ impl Loans<'_> {
         Held { places: vec![place.clone()], ..Held::default() }
     }
 
+    fn borrows(&self, local: LocalId) -> bool {
+        let local = &self.body.locals[large(local.0)];
+        local.hold == Hold::Lent || self.program.classes.borrows(&local.kind)
+    }
+
+    fn carried(&self, place: &Place, now: &State) -> Held {
+        let mut held = self.base(place, now);
+        if let Root::Local(local) = place.root
+            && self.borrows(local)
+            && let Some(more) = now.get(&local)
+        {
+            held.add(more);
+        }
+        held
+    }
+
+    fn given(&self, arg: &Operand, now: &State) -> Held {
+        match arg {
+            Operand::Refer(place, _) => self.carried(place, now),
+            Operand::Copy(place) | Operand::Move(place) | Operand::Peek(place) => match place.root {
+                Root::Local(local) if self.borrows(local) || place.path.is_empty() => {
+                    now.get(&local).cloned().unwrap_or_default()
+                }
+                _ => Held::default(),
+            },
+            Operand::Constant(_) => Held::default(),
+        }
+    }
+
+    fn given_to(&self, wanted: &Type, arg: &Operand, now: &State) -> Held {
+        let Operand::Refer(place, _) = arg else {
+            return self.given(arg, now);
+        };
+        let classes = &self.program.classes;
+        let kinds = (0..=place.path.len()).map(|long| {
+            let part = Place { root: place.root, path: place.path[..long].to_vec() };
+            self.body.kind(&part, classes, &self.program.values)
+        });
+        let kinds: Vec<Type> = kinds.collect();
+        if kinds.iter().any(|of| classes.lends_from(of, wanted)) {
+            return self.given(arg, now);
+        }
+        match place.root {
+            Root::Local(local) if kinds.iter().any(|of| classes.borrows(of)) => {
+                now.get(&local).cloned().unwrap_or_default()
+            }
+            _ => Held::default(),
+        }
+    }
+
+    fn kept_by(&self, args: &[Operand], now: &mut State) {
+        for (number, arg) in args.iter().enumerate() {
+            let Operand::Refer(Place { root: Root::Local(into), .. }, Mode::Change) = arg else { continue };
+            if !self.borrows(*into) {
+                continue;
+            }
+            let of = &self.body.locals[large(into.0)].kind;
+            let others = args.iter().enumerate().filter(|(other, _)| *other != number);
+            let more: Vec<Held> = others.map(|(_, other)| self.given_to(of, other, now)).collect();
+            let own = now.entry(*into).or_default();
+            more.iter().for_each(|more| own.add(more));
+        }
+    }
+
+    fn stored(&self, into: &Place, value: &Value, now: &mut State) {
+        if let Root::Local(local) = into.root
+            && self.borrows(local)
+        {
+            let more: Vec<Held> = operands(value).into_iter().map(|of| self.given(of, now)).collect();
+            let own = now.entry(local).or_default();
+            more.iter().for_each(|more| own.add(more));
+        }
+    }
+
     fn step(&self, kind: &StepKind, now: &mut State) {
         if let StepKind::Drop(Place { root: Root::Local(local), path }) = kind
             && path.is_empty()
@@ -143,26 +149,18 @@ impl Loans<'_> {
             return;
         };
         let Some(local) = into.whole_local() else {
-            return;
+            return self.stored(into, value, now);
         };
         if let Value::Use(Operand::Refer(place, _)) = value {
-            now.insert(local, self.base(place, now));
+            now.insert(local, self.carried(place, now));
             return;
         }
         let mut held = Held::default();
         for operand in operands(value) {
-            let more = match operand {
-                Operand::Refer(place, _) => Some(self.base(place, now)),
-                Operand::Move(place) => place.whole_local().and_then(|local| now.get(&local).cloned()),
-                _ => None,
-            };
-            held.places.extend(more.iter().flat_map(|more| more.places.iter().cloned()));
-            held.changed.extend(more.iter().flat_map(|more| more.changed.iter().cloned()));
-            held.closes |= more.as_ref().is_some_and(|more| more.closes);
+            held.add(&self.given(operand, now));
             if let (Operand::Move(place), true) = (operand, held.closes) {
                 place.whole_local().and_then(|local| now.remove(&local));
             }
-            held.through.extend(more.iter().flat_map(|more| more.through.iter().copied()));
         }
         if !held.places.is_empty() {
             now.insert(local, held);
@@ -170,9 +168,11 @@ impl Loans<'_> {
     }
 
     fn end(&self, block: &Block, now: &mut State) {
-        let End::Call { callee, args, into: Some(into), .. } = &block.end else {
+        let End::Call { callee, args, into, .. } = &block.end else {
             return;
         };
+        self.kept_by(args, now);
+        let Some(into) = into else { return };
         let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
         let signature = &self.program.signatures[large(func.0)];
         if let (Some(local), true) = (into.whole_local(), signature.yields) {
@@ -180,16 +180,15 @@ impl Loans<'_> {
             now.insert(local, held);
             return;
         }
-        let Some(local) = into.whole_local().filter(|local| self.body.hold(*local) == Hold::Ref) else {
+        let is_kept = |local: &LocalId| self.body.hold(*local) == Hold::Ref || self.borrows(*local);
+        let Some(local) = into.whole_local().filter(is_kept) else {
             return;
         };
         let mut held = Held::default();
+        let of = &self.body.locals[large(local.0)].kind;
+        let is_lent = self.body.hold(local) == Hold::Ref;
         for arg in args {
-            if let Operand::Refer(place, _) = arg {
-                let base = self.base(place, now);
-                held.places.extend(base.places);
-                held.through.extend(base.through);
-            }
+            held.add(&if is_lent { self.given(arg, now) } else { self.given_to(of, arg, now) });
         }
         let lent = self.known.lends(&self.known.called(*callee));
         held.places.extend(lent.into_iter().map(|at| Place { root: Root::Global(at), path: Vec::new() }));
@@ -312,7 +311,16 @@ impl Loans<'_> {
             let text = format!("cannot {how} `{name}` while iterator `{by}` borrows it");
             self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
             return;
-        } else if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
+        } else if self.program.classes.borrows(of) && !by.is_empty() {
+            let help = format!("finish with the list `{by}` first, or fill it with copies");
+            let text =
+                format!("cannot {how} `{name}` while the list `{by}` still holds items borrowed from it");
+            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+            return;
+        } else if self.body.hold(holder) != Hold::Ref
+            && !self.program.classes.is_iterator(of)
+            && (by.is_empty() || !self.borrows(holder))
+        {
             let help = "work out one of the two in a variable first";
             (format!("`{name}` is borrowed by another argument of this call"), help)
         } else if by.is_empty() {

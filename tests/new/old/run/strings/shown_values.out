@@ -1,0 +1,7 @@
+[1, 2, 3] [1, 2, 3] ['ann', "o'neil", 'say "hi"'] "it's" 'a"b' 'é\n' 3 2.5 True
+[1, 2, 3] ['ann', "o'neil", 'say "hi"'] {'a': [1.5, 2.0], 'b': []} Point(x=3, label='tab\there') None (1, 'x')
+[1, 2, 3] ['ann', "o'neil", 'say "hi"'] Point(x=3, label='tab\there') 'quote' 7 None
+[   [1, 2, 3]] [  'ab'  ] [Point(x=3]
+{'a': [1.5, 2.0], 'b': []}|Point(x=3, label='tab\there') 56 {1, 2} None None
+'set' set 'set'
+(1, 2) 3 (1, 2) 3 (1.5, True)

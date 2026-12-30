@@ -189,7 +189,6 @@ class set[T]:
             again.add(item)
         return again.__copy__()
 
-    @shares
     def copy(self) -> set[T]:
         return self.__copy__()
 

@@ -1,0 +1,11 @@
+['ann', 'cy']
+3
+22
+['2', '4']
+4 [2, 3, 4]
+3 1
+22
+ann2 none
+[User(name='ann', active=True, tags=['x', 'y']), User(name='cy', active=True, tags=['z']), User(name='new', active=True, tags=[])]
+['ann', 'cy', 'new']
+5

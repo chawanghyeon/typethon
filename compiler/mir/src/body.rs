@@ -16,6 +16,7 @@ pub enum Root {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Inside {
     Deref,
+    Lent,
     Field(usize),
     Member(Type),
     Open(ClassId),
@@ -150,7 +151,8 @@ pub(crate) fn kind_of(place: &Place, locals: &[Local], classes: &Classes, global
     };
     for step in &place.path {
         of = match (step, &of) {
-            (Inside::Deref, _) => of,
+            (Inside::Lent, Type::Lent(inner)) => (**inner).clone(),
+            (Inside::Deref | Inside::Lent, _) => of,
             (Inside::Field(at), Type::Tuple(all)) => all[*at].clone(),
             (Inside::Field(at), _) => {
                 of.class().map_or(Type::Unknown, |id| classes[id].fields[*at].kind.clone())

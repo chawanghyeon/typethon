@@ -20,7 +20,7 @@ impl<'a> Builder<'a> {
                 self.done(*then);
             }
             ExprKind::Block(stmts, value) => {
-                self.stmts(stmts);
+                self.inner(stmts);
                 self.done(*value);
             }
             ExprKind::Choice(test, then, other) => {
@@ -99,7 +99,7 @@ impl<'a> Builder<'a> {
                 self.value_into(into, *then);
             }
             ExprKind::Block(stmts, value) => {
-                self.stmts(stmts);
+                self.inner(stmts);
                 self.value_into(into, *value);
             }
             ExprKind::Then(_) => self.done(id),
@@ -133,10 +133,7 @@ impl<'a> Builder<'a> {
         let expr = &self.tree[id];
         match &expr.kind {
             ExprKind::Unary(op, of) => Value::Unary(*op, self.peeked(*of)),
-            ExprKind::Compare(op, left, right) => match self.sides(*left, *right).as_slice() {
-                [left, right] => Value::Compare(*op, left.clone(), right.clone()),
-                _ => Value::Use(Operand::Constant(Literal::None)),
-            },
+            ExprKind::Compare(op, left, right) => self.compared(*op, (*left, *right)),
             ExprKind::Convert(of) => Value::Convert(self.peeked(*of)),
             ExprKind::Make(parts) => {
                 Value::Make(self.in_order(parts.iter(), 0, |builder, part| builder.operand(*part)))
@@ -144,8 +141,16 @@ impl<'a> Builder<'a> {
             ExprKind::Into(of) => self.into(*of, &expr.of),
             ExprKind::Is(of, members) => Value::Is(self.place_or_temp(*of), members.clone()),
             ExprKind::IsClass(of, class) => Value::IsClass(self.place_or_temp(*of), *class),
+            ExprKind::Lend(of) => Value::Widen(expr.of.clone(), self.lent_out(*of)),
             ExprKind::Copy(of) => Value::Use(Operand::Copy(self.place_or_temp(*of))),
             _ => Value::Use(self.operand(id)),
+        }
+    }
+
+    fn compared(&mut self, op: Compare, (left, right): (ExprId, ExprId)) -> Value {
+        match self.sides(left, right).as_slice() {
+            [left, right] => Value::Compare(op, left.clone(), right.clone()),
+            _ => Value::Use(Operand::Constant(Literal::None)),
         }
     }
 

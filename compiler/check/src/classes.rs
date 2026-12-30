@@ -169,8 +169,9 @@ impl<'a> World<'a> {
             name = shown.clone();
         }
         let is_open = class.is_open;
+        let borrows = args.iter().any(|of| self.classes.borrows(of));
         let id = ClassId(small(self.infos.len()));
-        self.classes.0.push(Class { name, is_open, is_iterator, is_function, ..Class::default() });
+        self.classes.0.push(Class { name, is_open, is_iterator, is_function, borrows, ..Class::default() });
         self.infos.push(ClassInfo {
             decl,
             args,

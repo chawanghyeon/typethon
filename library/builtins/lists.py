@@ -136,7 +136,6 @@ class list[T]:
         before = raw_take(self.items, at)
         self.close(at, 1)
 
-    @shares
     def copy(self) -> list[T]:
         return self.__copy__()
 

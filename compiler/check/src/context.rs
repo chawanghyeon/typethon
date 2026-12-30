@@ -44,6 +44,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) nested: Vec<Nested<'a>>,
     pub(crate) changed_inside: BTreeSet<Name>,
     pub(crate) lends_value: bool,
+    pub(crate) returning: bool,
     pub(crate) iterates: bool,
     pub(crate) yields: Option<Yields>,
     before: Vec<Stmt>,
@@ -89,6 +90,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             nested,
             changed_inside,
             lends_value: false,
+            returning: false,
             iterates: false,
             yields: None,
             before: Vec::new(),
@@ -330,7 +332,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn add(&mut self, kind: ExprKind, of: Type, span: Span) -> ExprId {
-        self.tree.add(kind, of, span)
+        let made = self.tree.add(kind, of.clone(), span);
+        match of {
+            Type::Lent(inner) => self.tree.add(ExprKind::Member(made), (*inner).clone(), span),
+            _ => made,
+        }
     }
 
     pub(crate) fn of(&self, id: ExprId) -> Type {

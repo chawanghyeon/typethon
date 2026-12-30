@@ -1,0 +1,8 @@
+error[borrowed-mutation]: cannot change this; it belongs to the list it is borrowed from
+  --> borrowed_list_item_changed.py:14:9
+   |
+14 |         m.name = "z"
+   |         ^^^^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+1 error

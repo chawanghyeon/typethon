@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `pick` returns a new list whose items it only borrows
+  --> borrowed_list_returned.py:13:16
+   |
+13 |         return [u for u in users if u.active]
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items
+
+1 error

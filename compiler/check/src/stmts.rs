@@ -277,7 +277,10 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(StmtKind::Return(made));
         }
         let name = func.name.clone();
-        if let Some(fitted) = self.returns(made, &wanted, span) {
+        self.returning = true;
+        let fitted = self.returns(made, &wanted, span);
+        self.returning = false;
+        if let Some(fitted) = fitted {
             return Ok(StmtKind::Return(Some(fitted)));
         }
         if let (Some(_), Some(Type::None)) = (value, &answers) {

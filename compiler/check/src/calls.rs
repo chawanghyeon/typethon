@@ -416,13 +416,14 @@ impl FnCx<'_, '_> {
         args: Vec<ExprId>,
         span: Span,
     ) -> Checked<ExprId> {
+        let (func, own) = self.sharing(func, own);
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let result = self.result_of(func, span)?;
         let given: Vec<ExprId> = std::iter::once(own).chain(args).collect();
         let is_virtual = self.is_virtual(func, own);
         let mut made = Vec::new();
         for (at, (value, param)) in given.into_iter().zip(&params).enumerate() {
-            made.push(match self.fitted(value, &param.kind) {
+            made.push(match self.passed_as(value, param) {
                 _ if at == 0 && is_virtual => value,
                 Some(value) if at > 0 || self.of(own) == param.kind => value,
                 _ => self.add(ExprKind::Member(value), param.kind.clone(), span),

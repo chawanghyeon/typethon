@@ -1,0 +1,9 @@
+5
+['bob', 'ann']
+3
+2 2
+['bob', 'ann']
+1
+['2ann', '2bob']
+[Address(city='seoul', lines=['a', 'b']), Address(city='busan', lines=['c'])]
+3

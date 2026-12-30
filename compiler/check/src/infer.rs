@@ -68,6 +68,7 @@ impl Binding<'_> {
                 let special = world.special(self.unit, name);
                 match special.as_deref() {
                     Some("inout" | "own" | "borrow" | "Optional") => self.bind(world, *inside, got),
+                    _ if &**name == "Lent" => self.bind(world, *inside, got),
                     _ => self.inside(world, name, *inside, got),
                 }
             }
@@ -142,6 +143,7 @@ impl FnCx<'_, '_> {
             let value = self.expr(id)?;
             if let Some(annotation) = decl.params[at + skipped].annotation {
                 let got = self.of(value);
+                let got = if unit == 0 { self.world.unlent(&got) } else { got };
                 binding.bind(self.world, annotation, &got);
                 hoped.leave(self.world, annotation, &got);
             }

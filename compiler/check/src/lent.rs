@@ -1,0 +1,264 @@
+use std::sync::Arc;
+
+use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::{ExprId, ExprKind, FuncId, LocalId, Mode, ParamType, Type};
+
+use crate::Checked;
+use crate::context::FnCx;
+use crate::world::World;
+
+pub(crate) fn inside(of: &Type) -> &Type {
+    match of {
+        Type::Lent(inner) => inner,
+        _ => of,
+    }
+}
+
+impl World<'_> {
+    pub(crate) fn lented(&self, of: &Type) -> Type {
+        if self.classes.is_shared(of) || self.classes.is_iterator(of) {
+            return of.clone();
+        }
+        Type::Lent(Arc::new(of.clone()))
+    }
+
+    pub(crate) fn unlent(&mut self, of: &Type) -> Type {
+        if !self.classes.borrows(of) {
+            return of.clone();
+        }
+        match of {
+            Type::Lent(inner) => self.unlent(inner),
+            Type::Tuple(all) => Type::Tuple(all.iter().map(|one| self.unlent(one)).collect()),
+            Type::Union(all) => Type::union(all.iter().map(|one| self.unlent(one)).collect::<Vec<_>>()),
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                let info = &self.infos[large(id.0)];
+                let (decl, args) = (info.decl, info.args.clone());
+                let args = args.iter().map(|one| self.unlent(one)).collect();
+                self.class_type(decl, args)
+            }
+            _ => of.clone(),
+        }
+    }
+}
+
+impl FnCx<'_, '_> {
+    pub(crate) fn lend(&mut self, made: ExprId) -> ExprId {
+        let (of, span) = (self.of(made), self.tree[made].span);
+        let lent = self.world.lented(&of);
+        if matches!(of, Type::Lent(_)) || lent == of {
+            return made;
+        }
+        match self.tree[made].kind {
+            ExprKind::Member(raw) if self.of(raw) == lent => raw,
+            _ => self.tree.add(ExprKind::Lend(made), lent, span),
+        }
+    }
+
+    pub(crate) fn is_lent_place(&self, made: ExprId) -> bool {
+        let expr = &self.tree[made];
+        !self.world.classes.is_shared(&expr.of) && self.is_from_elsewhere(made)
+    }
+
+    fn is_from_caller(&self, local: LocalId) -> bool {
+        let is_lent = matches!(self.modes.get(large(local.0)), Some(Mode::Read | Mode::Change));
+        is_lent || self.is_borrowed(local)
+    }
+
+    fn is_from_elsewhere(&self, made: ExprId) -> bool {
+        match &self.tree[made].kind {
+            ExprKind::Global(_) => true,
+            ExprKind::Local(local) => self.is_from_caller(*local),
+            ExprKind::Member(of) => matches!(self.tree[*of].of, Type::Lent(_)) || self.is_from_elsewhere(*of),
+            ExprKind::Field(of, _) => self.is_from_elsewhere(*of),
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
+            ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => self.is_from_elsewhere(*value),
+            ExprKind::Choice(_, then, other) => {
+                self.is_from_elsewhere(*then) || self.is_from_elsewhere(*other)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn lent_arg(&self, arg: &Type, column: &[ExprId]) -> Type {
+        if column.iter().any(|made| self.is_lent_place(*made)) {
+            return self.world.lented(arg);
+        }
+        let Type::Tuple(all) = arg else {
+            return arg.clone();
+        };
+        let parts = |made: &ExprId| match &self.tree[*made].kind {
+            ExprKind::Make(parts) if parts.len() == all.len() => Some(parts.clone()),
+            _ => None,
+        };
+        let Some(rows) = column.iter().map(parts).collect::<Option<Vec<_>>>() else {
+            return arg.clone();
+        };
+        let part = |(at, of): (usize, &Type)| {
+            let column: Vec<ExprId> = rows.iter().map(|row| row[at]).collect();
+            self.lent_arg(of, &column)
+        };
+        Type::Tuple(all.iter().enumerate().map(part).collect())
+    }
+
+    pub(crate) fn joined_sides(&self, sides: [ExprId; 2], joined: Type) -> Type {
+        let is_turned = |side: &ExprId| self.is_lent_place(*side) && self.tree[*side].of != joined;
+        if sides.iter().any(is_turned) { self.world.lented(&joined) } else { joined }
+    }
+
+    pub(crate) fn turned_parts(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        let (Type::Tuple(all), ExprKind::Make(parts)) = (wanted, &self.tree[made].kind) else {
+            return None;
+        };
+        if !self.world.classes.borrows(wanted) || parts.len() != all.len() {
+            return None;
+        }
+        let (span, parts) = (self.tree[made].span, parts.clone());
+        let parts: Option<Vec<ExprId>> =
+            parts.into_iter().zip(all.iter()).map(|(part, of)| self.fitted(part, of)).collect();
+        Some(self.add(ExprKind::Make(parts?), wanted.clone(), span))
+    }
+
+    pub(crate) fn kept_items(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        let got = self.of(made);
+        if !self.world.classes.borrows(&got) || self.world.classes.borrows(wanted) {
+            return None;
+        }
+        let owned = self.world.unlent(&got);
+        if !self.world.fits(&owned, wanted) {
+            return None;
+        }
+        let span = self.tree[made].span;
+        let shown = self.world.input.sources.text(span).to_owned();
+        let part = match &self.tree[made].kind {
+            ExprKind::Make(parts) => {
+                parts.iter().find(|part| self.world.classes.borrows(&self.tree[**part].of)).copied()
+            }
+            _ => None,
+        };
+        let span = part.map_or(span, |part| self.tree[part].span);
+        if self.returning {
+            let name = &self.world.func(self.id).name;
+            let text = format!("`{name}` returns a new list whose items it only borrows");
+            let _: Checked<()> =
+                self.fail_with(Code::MoveOutOfBorrow, span, text, Fix::help("return copies of the items"));
+            return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
+        }
+        let text = match self.tree[made].kind {
+            ExprKind::Local(_) => {
+                format!("cannot move out of `{shown}`; its items belong to the lists it borrows from")
+            }
+            _ => "this new list only borrows its items, so it stays in the function that made it".to_owned(),
+        };
+        let help = Fix::help(format!("copy it: `copy.deepcopy({shown})`"));
+        let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, help);
+        Some(self.add(ExprKind::Member(made), wanted.clone(), span))
+    }
+
+    pub(crate) fn kind_held(&mut self, made: ExprId, kind: Type) -> Type {
+        let got = self.of(made);
+        if self.world.classes.borrows(&got) && self.world.unlent(&got) == kind {
+            return got;
+        }
+        self.joined_sides([made, made], kind)
+    }
+
+    pub(crate) fn held_as_lent(&self, made: ExprId) -> Option<(Type, ExprId)> {
+        let ExprKind::Member(raw) = self.tree[made].kind else {
+            return None;
+        };
+        let of = &self.tree[raw].of;
+        (matches!(of, Type::Lent(_)) && !self.lends(raw)).then(|| (of.clone(), raw))
+    }
+
+    pub(crate) fn passed_as(&mut self, made: ExprId, param: &ParamType) -> Option<ExprId> {
+        let (got, wanted) = (self.of(made), &param.kind);
+        let borrows = self.world.classes.borrows(&got) || self.world.classes.borrows(wanted);
+        if param.mode == Mode::Read
+            && borrows
+            && got != *wanted
+            && !matches!(wanted, Type::Lent(_))
+            && self.world.unlent(&got) == self.world.unlent(wanted)
+        {
+            let span = self.tree[made].span;
+            return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
+        }
+        self.fitted(made, wanted)
+    }
+
+    pub(crate) fn sharing(&mut self, func: FuncId, own: ExprId) -> (FuncId, ExprId) {
+        self.shared_by(func, own).unwrap_or((func, own))
+    }
+
+    fn shared_by(&mut self, func: FuncId, own: ExprId) -> Option<(FuncId, ExprId)> {
+        let known = self.world.func(func);
+        let name = known.name.clone();
+        let is_shares = known.scope.unit > 0
+            && known.has(&self.world.units[known.scope.unit].module.exprs, "shares")
+            && known.params.as_ref()?.first()?.mode == Mode::Read;
+        if !is_shares {
+            return None;
+        }
+        let info = &self.world.infos[large(self.of(own).class()?.0)];
+        let (decl, args) = (info.decl, info.args.clone());
+        let lent: Vec<Type> = args.iter().map(|of| self.world.lented(of)).collect();
+        if lent == args {
+            return None;
+        }
+        let kind = self.world.class_type(decl, lent);
+        let func = self.world.method(kind.class()?, &name)?;
+        let span = self.tree[own].span;
+        let own = if self.is_new(own) {
+            let lent = self.lend(own);
+            let of = self.of(own);
+            self.add(ExprKind::Member(lent), of, span)
+        } else {
+            own
+        };
+        Some((func, self.add(ExprKind::Member(own), kind, span)))
+    }
+
+    pub(crate) fn changes_lent(&mut self, made: ExprId, span: Span) -> Checked<()> {
+        let shown = match self.owner_of(made) {
+            Some(local) => self.locals[large(local.0)].name.to_string(),
+            None => String::new(),
+        };
+        let text = if shown.is_empty() {
+            "cannot change this; it belongs to the list it is borrowed from".to_owned()
+        } else {
+            format!("cannot change `{shown}`; its items belong to the lists it borrows from")
+        };
+        let help = Fix::help("collect `copy.deepcopy` of each item into a list of its own");
+        self.fail_with(Code::BorrowedMutation, span, text, help)
+    }
+
+    fn owner_of(&self, made: ExprId) -> Option<LocalId> {
+        match &self.tree[made].kind {
+            ExprKind::Local(local) => match self.origins.get(local) {
+                Some(from) if self.locals[large(local.0)].name.is_empty() => self.owner_of(*from),
+                _ => Some(*local),
+            },
+            ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Lend(of) => self.owner_of(*of),
+            ExprKind::Call(_, args) | ExprKind::Virtual(_, args) => self.owner_of(*args.first()?),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn takes_no_items(&mut self, own: ExprId, (name, mode): (&str, Mode)) -> Checked<()> {
+        let is_program = self.world.func(self.id).scope.unit == 0;
+        let borrows = self.world.classes.borrows(&self.of(own));
+        if mode != Mode::Change || !is_program || !borrows || matches!(name, "sort" | "reverse" | "clear") {
+            return Ok(());
+        }
+        let span = self.tree[own].span;
+        self.changes_lent(own, span)
+    }
+
+    fn is_new(&self, made: ExprId) -> bool {
+        match &self.tree[made].kind {
+            ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Field(..) | ExprKind::Member(_) => false,
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => !self.world.func(*func).lends,
+            ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => self.is_new(*value),
+            _ => true,
+        }
+    }
+}

@@ -1,0 +1,16 @@
+['b', 'c'] User(name='b', tags=[])
+['a', 'c'] User(name='a', tags=[])
+['a', 'b'] User(name='a', tags=[])
+b []
+c ['y', 'z']
+a ['x']
+['c', 'a', 'a', 'b', 'c'] 4
+cut 1
+cut 2
+['b', 'c', 'a', 'b']
+[4]
+[1]
+[2, 3]
+6 3
+[1]
+[4]

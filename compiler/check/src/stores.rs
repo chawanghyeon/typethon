@@ -169,12 +169,16 @@ impl<'a> FnCx<'_, 'a> {
                 let local = *local;
                 let wanted = self.locals[large(local.0)].kind.clone();
                 self.widened_later(local, &wanted, &got)?;
+                self.borrows_later(local, &wanted, given.made)?;
                 (local, self.fits(name, &wanted, given)?)
             }
             None => {
                 let hint = self.hints.get(&self.exprs[target].span.start).cloned();
                 let kind = hint.filter(|hint| self.world.fits(&got, hint)).unwrap_or(got);
-                let made = self.fitted(given.made, &kind).ok_or(Failed)?;
+                let (kind, made) = match self.held_as_lent(given.made) {
+                    Some((lent, raw)) => (lent, raw),
+                    None => (kind.clone(), self.fitted(given.made, &kind).ok_or(Failed)?),
+                };
                 (self.bind(name, kind, target), made)
             }
         };
@@ -203,6 +207,7 @@ impl<'a> FnCx<'_, 'a> {
             return self.fail(Code::UnsupportedOperator, span, text);
         };
         self.changeable(made)?;
+        self.takes_no_items(made, ("__setitem__", types::Mode::Change))?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let [_, key, item] = params.as_slice() else {
             return Err(Failed);
@@ -240,7 +245,7 @@ impl<'a> FnCx<'_, 'a> {
         if self.is_borrowed(local) { StmtKind::Refer(local, made) } else { StmtKind::Set(local, made) }
     }
 
-    fn lends(&self, made: ExprId) -> bool {
+    pub(crate) fn lends(&self, made: ExprId) -> bool {
         match &self.tree[made].kind {
             ExprKind::Field(..) | ExprKind::Global(_) => true,
             ExprKind::Local(local) => {
@@ -252,6 +257,15 @@ impl<'a> FnCx<'_, 'a> {
             ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.lends(*value),
             _ => false,
         }
+    }
+
+    fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {
+        if matches!(wanted, Type::Lent(_)) || !self.world.fits(&self.of(made), wanted) {
+            return Ok(());
+        }
+        let lent = self.joined_sides([made, made], wanted.clone());
+        let at = self.locals[large(local.0)].span;
+        if lent != *wanted && self.learn(at, lent) { Err(Failed) } else { Ok(()) }
     }
 
     fn widened_later(&mut self, local: LocalId, wanted: &Type, got: &Type) -> Checked<()> {
@@ -376,6 +390,14 @@ impl<'a> FnCx<'_, 'a> {
             return self.fail_with(Code::InvalidAssignment, self.exprs[target].span, text, fix);
         }
         let made = value.map(|id| self.expected(id, Some(&kind)).map(|made| (id, made))).transpose();
+        let kind = match &made {
+            Ok(Some((_, made))) => {
+                let hint = self.hints.get(&self.exprs[target].span.start);
+                let kind = hint.filter(|hint| **hint == self.world.lented(&kind)).cloned().unwrap_or(kind);
+                self.kind_held(*made, kind)
+            }
+            _ => kind,
+        };
         let local = self.bind(name, kind.clone(), target);
         self.written.insert(local);
         let Some((written, made)) = made? else {

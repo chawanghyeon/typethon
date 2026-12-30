@@ -3,6 +3,7 @@ use std::fmt::{self, Display};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Code {
     BorrowConflict,
+    BorrowedMutation,
     ImplicitTruthiness,
     IntegerOverflow,
     InvalidArgumentType,

@@ -1,0 +1,5 @@
+[User(name='b', active=True), User(name='c', active=True)]
+[User(name='c', active=True), User(name='b', active=True)]
+['c', 'b', 'a']
+[User(name='c', active=True), User(name='a', active=False)]
+4

@@ -22,9 +22,11 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
         let known = self.told.take();
+        let (id, own) =
+            sent.own.map(|own| self.sharing(id, own)).map_or((id, None), |(id, own)| (id, Some(own)));
         let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
-        let (skipped, first) = self.skipped(id, sent.own.is_some());
+        let (skipped, first) = self.skipped(id, own.is_some());
         let func = self.world.func(id);
         let params = func.params.clone();
         let declared = match (func.decl, &params) {
@@ -36,9 +38,10 @@ impl FnCx<'_, '_> {
         };
         let written = self.placed(&name, &declared, sent.call, span)?;
         let mut made = Vec::new();
-        let own = sent.own.filter(|_| first == 1);
+        let own = own.filter(|_| first == 1);
         let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));
         if let (Some(own), Some(params)) = (own, &params) {
+            self.takes_no_items(own, (&name, params[0].mode))?;
             made.push((0, self.receiver(own, &params[0], is_virtual)?));
         }
         made.extend(front.iter().enumerate().map(|(at, (value, _))| (at, *value)));
@@ -159,7 +162,7 @@ impl FnCx<'_, '_> {
         if param.mode == Mode::Change {
             self.changeable(value)?;
         }
-        if let Some(value) = self.fitted(value, &param.kind) {
+        if let Some(value) = self.passed_as(value, param) {
             return Ok(value);
         }
         let got = self.of(value);

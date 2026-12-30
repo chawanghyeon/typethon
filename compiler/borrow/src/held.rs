@@ -1,0 +1,90 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use mir::types::LocalId;
+use mir::{Inside, Place};
+
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Held {
+    pub(crate) places: Vec<Place>,
+    pub(crate) through: BTreeSet<LocalId>,
+    pub(crate) changed: Vec<Place>,
+    pub(crate) closes: bool,
+}
+
+impl Held {
+    pub(crate) fn add(&mut self, more: &Self) {
+        for place in &more.places {
+            if !self.places.contains(place) {
+                self.places.push(place.clone());
+            }
+        }
+        self.through.extend(more.through.iter().copied());
+        self.changed.extend(
+            more.changed.iter().filter(|one| !self.changed.contains(one)).cloned().collect::<Vec<_>>(),
+        );
+        self.closes |= more.closes;
+    }
+}
+
+pub(crate) type State = BTreeMap<LocalId, Held>;
+
+const DEEPEST: usize = 6;
+const MOST: usize = 24;
+
+pub(crate) fn shortened(places: impl Iterator<Item = Place>) -> Vec<Place> {
+    let cut = |places: &mut Vec<Place>, long: usize| {
+        let mut out: Vec<Place> = Vec::new();
+        for mut place in std::mem::take(places) {
+            place.path.truncate(long);
+            if !out.contains(&place) {
+                out.push(place);
+            }
+        }
+        *places = out;
+    };
+    let mut all = places.collect();
+    cut(&mut all, DEEPEST);
+    if all.len() > MOST {
+        cut(&mut all, 1);
+    }
+    all
+}
+
+pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
+    let Some(known) = start else {
+        *start = Some(now.clone());
+        return true;
+    };
+    let mut grew = false;
+    for (local, held) in now {
+        let own = known.entry(*local).or_default();
+        for place in &held.places {
+            if !own.places.contains(place) {
+                own.places.push(place.clone());
+                grew = true;
+            }
+        }
+        for one in &held.through {
+            grew |= own.through.insert(*one);
+        }
+        for place in &held.changed {
+            if !own.changed.contains(place) {
+                own.changed.push(place.clone());
+                grew = true;
+            }
+        }
+        grew |= held.closes && !own.closes;
+        own.closes |= held.closes;
+    }
+    grew
+}
+
+pub(crate) fn overlap(a: &Place, b: &Place) -> bool {
+    let differs =
+        |(a, b): (&Inside, &Inside)| matches!((a, b), (Inside::Field(a), Inside::Field(b)) if a != b);
+    a.root == b.root && !a.path.iter().zip(&b.path).any(differs)
+}
+
+pub(crate) fn whole(place: &Place) -> bool {
+    place.path.is_empty()
+}

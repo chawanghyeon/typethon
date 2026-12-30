@@ -23,19 +23,23 @@ impl World<'_> {
         if got == wanted || *got == Type::Never {
             return true;
         }
+        if let Type::Lent(wanted) = wanted {
+            return self.fits(crate::lent::inside(got), wanted);
+        }
         if wanted.class().is_none() && self.stands_for(got).is_some_and(|of| self.fits(&of, wanted)) {
             return true;
         }
         match (got, wanted) {
+            (Type::Lent(_), _) => false,
             (Type::Union(all), _) => all.iter().all(|one| self.fits(one, wanted)),
             (_, Type::Union(all)) => all.iter().any(|one| self.fits(got, one)),
-            (Type::Tuple(all), _) if self.many_of(wanted).is_some() => {
+            (Type::Tuple(all), Type::Class(..) | Type::Bare(..)) => {
                 self.many_of(wanted).is_some_and(|of| all.iter().all(|one| self.fits(one, &of)))
             }
-            _ => match (got.class(), wanted.class()) {
-                (Some(class), Some(base)) => self.classes.is_below(class, base),
-                _ => false,
-            },
+            _ => {
+                let base = wanted.class();
+                got.class().zip(base).is_some_and(|(class, base)| self.classes.is_below(class, base))
+            }
         }
     }
 }
@@ -72,7 +76,10 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn expected(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
-        self.wanted = wanted.cloned();
+        self.wanted = wanted.map(|wanted| match wanted {
+            Type::Lent(inner) => (**inner).clone(),
+            other => other.clone(),
+        });
         let made = self.expr(id);
         self.wanted = None;
         made
@@ -83,9 +90,15 @@ impl FnCx<'_, '_> {
         if got == *wanted {
             return Some(made);
         }
+        if let Type::Lent(inner) = wanted {
+            let inner = self.fitted(made, inner)?;
+            return Some(self.lend(inner));
+        }
         if !self.world.fits(&got, wanted) {
-            self.learn_from(made, wanted);
-            return None;
+            return self.turned_parts(made, wanted).or_else(|| {
+                self.learn_from(made, wanted);
+                self.kept_items(made, wanted)
+            });
         }
         if wanted.class().is_none()
             && !wanted.members().contains(&got)

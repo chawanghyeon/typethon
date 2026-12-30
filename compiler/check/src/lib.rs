@@ -23,6 +23,7 @@ mod generators;
 mod infer;
 mod iterators;
 mod kinds;
+mod lent;
 mod loops;
 mod matches;
 mod narrow;

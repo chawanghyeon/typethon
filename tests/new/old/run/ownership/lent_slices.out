@@ -1,0 +1,10 @@
+['bob0', 'cy1'] ['dee1'] []
+8
+['t', 'u']
+3 0
+['bob', 'cy', 'dee', 'ann']
+{'ann': 2, 'bob': 0, 'cy': 1, 'dee': 1}
+{'ann': 1}
+[User(name='bob', tags=[]), User(name='cy', tags=['z'])]
+2
+5

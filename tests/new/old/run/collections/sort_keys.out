@@ -1,0 +1,20 @@
+[('cap', 0.5), ('pen', 1.5), ('pad', 1.5), ('ink', 3.0)] [('ink', 3.0), ('pen', 1.5), ('pad', 1.5), ('cap', 0.5)]
+['INK', 'PEN', 'PAD', 'CAP']
+['pen', 'cap', 'pad', 'ink']
+key pen
+key cap
+key pad
+key ink
+['ink', 'cap', 'pad', 'pen']
+ink ink
+key ink
+key cap
+key pad
+key pen
+pen ink
+['Apple', 'banana', 'cherry', 'date'] ['date', 'Apple', 'banana', 'cherry'] banana
+[-1, 2, 3, -5] banana
+[3, 2, 1] [1.5, -0.0, 0.0]
+[[2], [3, 1], [5, 0, 1]]
+date date
+date date
