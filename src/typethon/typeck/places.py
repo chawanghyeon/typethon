@@ -9,7 +9,7 @@ from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import shown_name
 from typethon.middle.near_names import near_fix
 from typethon.middle.program import Enumeration, FnDef, Func, FunctionValue, Var
-from typethon.middle.special import family, reached_types
+from typethon.middle.special import HAS_NOTES, NOTES, family, reached_types
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -94,7 +94,8 @@ CHANGED_IN_PLACE = {
 }
 ATTRIBUTES: dict[str, Type] = {
     "args": VarTupleT(STR),
-    "__notes__": ListT(STR),
+    NOTES: ListT(STR),
+    HAS_NOTES: BOOL,
     "__cause__": OptT(EXCEPTION),
     "__context__": OptT(EXCEPTION),
     "__suppress_context__": BOOL,

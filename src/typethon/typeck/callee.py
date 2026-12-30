@@ -24,7 +24,7 @@ from typethon.typeck.instances import class_instance, require_concrete
 from typethon.typeck.iteration import ended_value, iterated, next_item, throw_item, unlisted
 from typethon.typeck.lineage import method_named
 from typethon.typeck.methods import frozenset_of, key_set, set_of, tuple_of
-from typethon.typeck.named_attributes import refuse_named
+from typethon.typeck.named_attributes import named_attribute
 from typethon.typeck.named_calls import call_named, named_value
 from typethon.typeck.narrowing import held_members
 from typethon.typeck.native_calls import library_call, native_call
@@ -101,7 +101,9 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
         raise unshown_class(e)
     if called.id in CONTRACTS:
         raise contract_passed(cx.errors, called)
-    refuse_named(cx, e)
+    found = named_attribute(cx, e)
+    if found is not None:
+        return found
     raise undefined_name(cx, called)
 
 

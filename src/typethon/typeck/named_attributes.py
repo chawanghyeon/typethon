@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import FunctionValue
+from typethon.middle.program import FunctionValue, Rewrite
+from typethon.middle.special import HAS_NOTES, NOTES
 from typethon.middle.types import BFILE, EXCEPTION, FILE, JSONV, ClassT, DynT, Mode, Type, present, show
 from typethon.syntax.astutil import operand_text, placed, source_text
 from typethon.syntax.calls import calls_builtin
@@ -13,6 +14,7 @@ from typethon.typeck.constant_tests import quiet, without_test
 from typethon.typeck.exception_values import OWNERS
 from typethon.typeck.late_fields import asked_name
 from typethon.typeck.lineage import ancestor_classes, extending, lineage, method_named, of_library_class
+from typethon.typeck.method_calls import rewrite_as
 from typethon.typeck.missing_members import kind_of
 from typethon.typeck.places import function_attribute
 from typethon.typeck.state import FnCtxt
@@ -112,17 +114,40 @@ def without_name(cx: FnCtxt, e: ast.Call, t: Type, name: str, held: bool) -> Fix
     return Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
 
 
+def thrown(cx: FnCtxt, t: Type) -> bool:
+    return t == EXCEPTION or (isinstance(t, ClassT | DynT) and t.name in cx.module.thrown.bases)
+
+
 def asked_early(e: ast.Call, t: Type, name: str) -> CompileError:
     message = f"whether {show(t)} has a `{name}` depends on when it is asked: `__init__` does not set it"
     advice = f"assign `self.{name}` in `__init__` first, as `None`, and test that in place of `{source_text(e.func)}`"
     return error_at(e, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
 
 
-def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
+def asked_notes(cx: FnCtxt, e: ast.Call) -> Type:
+    held = placed(ast.Attribute(e.args[0], HAS_NOTES, ast.Load()), e)
+    if len(e.args) == 2:
+        cx.enter.expr(cx, held, None, Mode.READ)
+        return rewrite_as(cx, e, Rewrite(held))
+    if isinstance(e.args[2], ast.Tuple) and not e.args[2].elts:
+        empty = Fix("write `[]`, as the notes are a list", Applicability.UNSAFE, (replaced(e.args[2], "[]"),))
+        raise error_at(e.args[2], Code.UNSUPPORTED_SYNTAX, "the notes of an exception are a list, not a tuple", empty)
+    given = placed(ast.Attribute(cx.bindings.copied(e.args[0]), NOTES, ast.Load()), e)
+    either = placed(ast.IfExp(held, given, e.args[2]), e)
+    cx.enter.expr(cx, either, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(either))
+
+
+def named_attribute(cx: FnCtxt, e: ast.Call) -> Type | None:
     name = asked_name(e)
     if name is None or not name.isidentifier():
-        return
+        return None
     t = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    if name == NOTES and thrown(cx, t):
+        if not quiet(e.args[0]):
+            message = f"`{source_text(e.func)}` reads the notes of an exception that has a name"
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, message, help_only("keep the exception in a variable first"))
+        return asked_notes(cx, e)
     if present(t) == JSONV:
         message = "an `Any` holds a JSON value, so what it has is not known when the program compiles"
         asked = help_only(f"test what it holds, as `isinstance({source_text(e.args[0])}, dict)`")
@@ -132,7 +157,7 @@ def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
         raise function_attribute(e, e.args[0], name)
     lower = [] if held else subclasses_with(cx, t, name)
     if len(lower) > 1:
-        return
+        return None
     if not held and not lower and set_later(cx, t, name):
         raise asked_early(e, t, name)
     fix = tested(cx, e, name, lower[0]) if lower else without_name(cx, e, t, name, held)

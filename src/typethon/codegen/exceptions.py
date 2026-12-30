@@ -50,6 +50,7 @@ CODEC_FIELDS = {
 EXCEPTION_RENDERS: dict[Intrinsic, str] = {
     Intrinsic.EXC_ARGS: "tt_exception_args({0}, {line})",
     Intrinsic.EXC_NOTES: "tt_exception_notes({0}, {line})",
+    Intrinsic.EXC_NOTED: "(({0})->notes_len > 0)",
     Intrinsic.EXC_CAUSE: "tt_exception_cause({0})",
     Intrinsic.EXC_CONTEXT: "tt_exception_context({0})",
     Intrinsic.EXC_SUPPRESSED: "(({0})->suppress)",

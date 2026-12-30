@@ -7,7 +7,7 @@ from typethon.middle.exceptions import ancestors
 from typethon.middle.function_names import MATCH_SUBJECT
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.program import DerivedFn
-from typethon.middle.special import runs_user_code
+from typethon.middle.special import HAS_NOTES, NOTES, runs_user_code
 from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind
 from typethon.mir.body import (
     Assign,
@@ -33,7 +33,8 @@ from typethon.mir.build_state import BodyBuilder
 
 EXCEPTION_ATTRIBUTES = {
     "args": Intrinsic.EXC_ARGS,
-    "__notes__": Intrinsic.EXC_NOTES,
+    NOTES: Intrinsic.EXC_NOTES,
+    HAS_NOTES: Intrinsic.EXC_NOTED,
     "__cause__": Intrinsic.EXC_CAUSE,
     "__context__": Intrinsic.EXC_CONTEXT,
     "__suppress_context__": Intrinsic.EXC_SUPPRESSED,

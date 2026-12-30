@@ -261,6 +261,7 @@ class Intrinsic(Enum):
     ACLOSE = "aclose"
     EXC_ARGS = "exc_args"
     EXC_NOTES = "exc_notes"
+    EXC_NOTED = "exc_noted"
     EXC_CAUSE = "exc_cause"
     EXC_CONTEXT = "exc_context"
     EXC_SUPPRESSED = "exc_suppressed"

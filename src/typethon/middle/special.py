@@ -25,6 +25,9 @@ from typethon.middle.types import (
     components,
 )
 
+NOTES = "__notes__"
+HAS_NOTES = "$noted"
+
 
 @dataclass(frozen=True)
 class Special:

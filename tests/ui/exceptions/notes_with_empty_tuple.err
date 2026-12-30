@@ -1,0 +1,15 @@
+error[unsupported-syntax]: the notes of an exception are a list, not a tuple
+  --> notes_with_empty_tuple.py:17:45
+   |
+17 |         for note in getattr(e, "__notes__", ()):
+   |                                             ^^
+   = help: write `[]`, as the notes are a list (unsafe fix)
+
+error[unsupported-syntax]: `hasattr` reads the notes of an exception that has a name
+  --> notes_with_empty_tuple.py:19:11
+   |
+19 |     print(hasattr(last_of([]), "__notes__"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: keep the exception in a variable first
+
+2 errors
