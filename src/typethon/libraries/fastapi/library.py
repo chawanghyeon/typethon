@@ -28,6 +28,7 @@ from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import TREE
 from typethon.libraries.pydantic.attributes import inherited_properties, read_properties
 from typethon.libraries.pydantic.finish import check_schema_names
+from typethon.libraries.pydantic.limits import KINDS, is_bound
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS
 from typethon.middle.library import (
     Derived,
@@ -35,12 +36,12 @@ from typethon.middle.library import (
     Expansion,
     Header,
     Library,
+    LiteralCalls,
     Phase,
     Stage,
     Support,
     Variant,
 )
-from typethon.middle.literal_calls import LiteralCalls
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules
@@ -94,7 +95,8 @@ def without_tests(tree: ast.Module, expansion: Expansion) -> None:
 
 def parameter_markers(tree: ast.Module) -> LiteralCalls:
     imports = unit_of(tree).imports
-    return LiteralCalls(lambda func: imports.web_name(func) in MARKERS, frozenset(("openapi_examples",)))
+    displays = frozenset(("openapi_examples",))
+    return LiteralCalls(lambda func: imports.web_name(func) in MARKERS, displays, KINDS, is_bound)
 
 
 def collect(tree: ast.Module, expansion: Expansion) -> None:

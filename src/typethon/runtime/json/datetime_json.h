@@ -423,3 +423,32 @@ static bool tt_dt_read_timedelta(tt_json *node, tt_N_timedelta *out, tt_errors *
     const char *head = tt_v_from_text(e) ? "Input should be a valid duration, " : "Input should be a valid timedelta, ";
     return !why || tt_fail_why(e, "time_delta_parsing", loc, node, head, why);
 }
+
+typedef struct {
+    const char *type, *words, *key, *text;
+} tt_dt_limit;
+
+static bool tt_dt_past(tt_json *input, tt_errors *e, const tt_loc *loc, tt_dt_limit c) {
+    char ctx[256];
+    snprintf(ctx, sizeof ctx, "{\"%s\":\"%s\"}", c.key, c.text);
+    tt_errors_addf(e, c.type, loc, input, ctx, "Input should be %s %s", c.words, c.text);
+    return false;
+}
+
+static bool tt_dt_past_date(const tt_N_date *v, tt_json *input, tt_errors *e, const tt_loc *loc, tt_dt_limit c) {
+    (void)v;
+    return tt_dt_past(input, e, loc, c);
+}
+
+static bool tt_dt_past_timedelta(const tt_N_timedelta *v, tt_json *input, tt_errors *e, const tt_loc *loc, tt_dt_limit c) {
+    if (tt_json_typed(input)) return tt_dt_past(input, e, loc, c);
+    tt_json seconds = {.kind = TT_JSON_FLOAT, .f = (double)tt_dt_td_us(*v) / 1e6};
+    if (!e->json_mode) return tt_dt_past(&seconds, e, loc, c);
+    char repr[96], text[96], iso[96];
+    tt_json parts[TT_KEPT_PARTS], raw = {.kind = TT_JSON_KEPT, .items = parts, .len = TT_KEPT_PARTS};
+    tt_json shown = tt_json_text_node(repr, tt_dt_repr_timedelta(repr, sizeof repr, *v));
+    tt_json told = tt_json_text_node(text, tt_dt_text_timedelta(text, sizeof text, *v));
+    tt_json json = tt_json_text_node(iso, tt_dt_json_duration(iso, sizeof iso, *v));
+    tt_json_kept_parts(parts, shown, told, json, tt_json_text_node("timedelta", 9));
+    return tt_dt_past(&raw, e, loc, c);
+}

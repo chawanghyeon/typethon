@@ -2,7 +2,8 @@ import ast
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
-from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, PythonTwin, Step, TupleT, Type, ValueT
+from typethon.libraries.datetime.bounds import KEYS, SPANS, bound_check
+from typethon.middle.types import FLOAT, INT, STR, Bound, JsonRules, OpaqueRules, PythonTwin, Step, TupleT, Type, ValueT
 
 WRITTEN = {
     "date": "tt_dt_text_date(b, sizeof b, *v)",
@@ -51,7 +52,7 @@ def declared(name: str, fields: str, rules: OpaqueRules) -> ValueT:
     return ValueT(name, own)
 
 
-def zone_check(limits: Mapping[str, int | float | None]) -> str:
+def zone_check(limits: Mapping[str, Bound | None]) -> str:
     kind = "aware" if limits["zoned"] else "naive"
     told = "have" if limits["zoned"] else "not have"
     fails = f'tt_dt_json_type(e, "timezone_{kind}", loc, node, "Input should {told} timezone info")'
@@ -63,11 +64,13 @@ def compared(name: str) -> OpaqueRules:
     if name == "timedelta":
         write = f"if (tt_json_jsonable()) tt_dt_put_seconds(out, *v); else {{ {write} }}"
     checked = (("zoned",), zone_check) if name == "datetime" else ((), None)
+    if name in SPANS:
+        checked = KEYS, bound_check(name)
     read = f"return tt_dt_read_{name}(node, out, e, loc);"
     return OpaqueRules(
         fallible={op: f"tt_dt_{c}_{name}({{0}}, {{1}}, {{line}})" for op, c in ORDER_OPS.items()},
         conversion=conversions(name),
-        json=JsonRules("json/datetime_json.h", *checked, read, write),
+        json=JsonRules("json/datetime_json.h", *checked, read, write, SPANS.get(name, ())),
     )
 
 

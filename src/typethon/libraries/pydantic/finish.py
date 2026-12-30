@@ -68,7 +68,7 @@ UNCHECKED = (FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "$sql_")
 
 def length_limit(f: FieldDecl, key: str) -> int | None:
     value = f.limits.get(key)
-    if isinstance(value, float):
+    if value is not None and not isinstance(value, int):
         counted = "digits" if key in DIGIT_KEYS else "characters or items"
         raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, f"`{key}` counts {counted}, so it is an `int`")
     return value

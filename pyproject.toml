@@ -734,6 +734,7 @@ layers = [
     "emit",
     "table",
     "type",
+    "bounds",
 ]
 
 [[tool.importlinter.contracts]]
@@ -996,7 +997,6 @@ layers = [
     "smtplib",
     "http_server",
     "email",
-    "datetime",
     "difflib",
     "dotenv",
     "errno",
@@ -1036,6 +1036,7 @@ layers = [
     "socket",
     "filesystem",
     "random",
+    "datetime",
     "re",
     "signal",
     "struct",

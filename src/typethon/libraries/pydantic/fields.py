@@ -3,7 +3,6 @@ import copy
 import re
 from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
@@ -22,6 +21,7 @@ from typethon.libraries.pydantic.limits import (
 )
 from typethon.libraries.pydantic.types import HOOK_NAMES, expand, joined, nullable_member
 from typethon.libraries.uuid.library import LIBRARY as UUID
+from typethon.middle.types import Bound
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, named_base
 from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import keyword_items
@@ -114,10 +114,6 @@ STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace", *CASES
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 
 
-def decimal_text(v: int | float) -> str:
-    return str(Decimal(str(v)))
-
-
 SCALARS = ("int", "float", "bool", "str", "Decimal")
 SIZED = {"list": "List", "set": "Set", "frozenset": "Frozenset", "dict": "Dictionary", "tuple": "Tuple"}
 SECRET = "SecretStr"
@@ -141,7 +137,7 @@ POST_INIT, READY = "model_post_init", "$model_ready"
 @dataclass
 class Later:
     node: ast.expr
-    limits: dict[str, int | float]
+    limits: dict[str, Bound]
     pattern: str | None
     change: str | None
     pattern_at: int = 0
@@ -162,7 +158,7 @@ class FieldDecl:
     deprecated: bool = False
     exclude: bool = False
     frozen: bool = False
-    limits: dict[str, int | float] = field(default_factory=dict)
+    limits: dict[str, Bound] = field(default_factory=dict)
     pattern: str | None = None
     strip: bool = False
     discriminator: str | None = None

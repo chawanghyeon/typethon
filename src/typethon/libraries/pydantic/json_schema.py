@@ -26,6 +26,7 @@ from typethon.middle.program import Enumeration, Program
 from typethon.middle.types import (
     BYTES,
     JSONV,
+    Bound,
     ClassT,
     DictT,
     DynT,
@@ -259,7 +260,7 @@ def anyof_members(schema: Json) -> list[Json]:
     return list(found) if len(schema) == 1 and isinstance(found, list) else [schema]
 
 
-def present_limits(pairs: Iterable[tuple[str, int | float | None]]) -> Json:
+def present_limits(pairs: Iterable[tuple[str, Bound | None]]) -> Json:
     return {key: value for key, value in pairs if value is not None}
 
 

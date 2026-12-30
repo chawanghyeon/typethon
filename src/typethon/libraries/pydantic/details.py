@@ -1,10 +1,14 @@
 import ast
 import json
 from collections.abc import Collection
+from datetime import date, timedelta
 
+from typethon.libraries.datetime.bounds import bound_text
+from typethon.libraries.decimal.type import decimal_text
 from typethon.libraries.json.crossing import FAILURE as ERROR
 from typethon.libraries.json.support import DETAILS
-from typethon.libraries.pydantic.fields import COUNTED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
+from typethon.libraries.pydantic.fields import COUNTED, FieldDecl, ModelDecl, core_of, kind_of
+from typethon.libraries.pydantic.limits import as_float
 from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
 from typethon.syntax.astutil import placed
@@ -182,7 +186,9 @@ def bound_context(f: FieldDecl, key: str, kind: str) -> str:
         text = decimal_text(limit)
         kept = json.dumps([f"Decimal('{text}')", text])
         return f'{{"{key}": @{kept}}}'
-    return json.dumps({key: float(limit) if kind == "float" else limit})
+    if isinstance(limit, date | timedelta):
+        return json.dumps({key: bound_text(limit)})
+    return json.dumps({key: as_float(limit) if kind == "float" else limit})
 
 
 def size_context(f: FieldDecl, key: str, kind: str) -> str:
@@ -193,6 +199,10 @@ def size_context(f: FieldDecl, key: str, kind: str) -> str:
     return f"{head!r} + str(len({f.value})) + '}}'"
 
 
+def whole_digits(f: FieldDecl) -> int:
+    return max(int(as_float(f.limits["max_digits"]) - as_float(f.limits["decimal_places"])), 0)
+
+
 def limit_context(f: FieldDecl, error: str) -> str:
     if error in BARE_ERRORS:
         return repr("")
@@ -200,7 +210,7 @@ def limit_context(f: FieldDecl, error: str) -> str:
     if error in ("too_short", "too_long"):
         return size_context(f, "min_length" if error == "too_short" else "max_length", kind)
     if error == "decimal_whole_digits":
-        return repr(json.dumps({"whole_digits": max(int(f.limits["max_digits"] - f.limits["decimal_places"]), 0)}))
+        return repr(json.dumps({"whole_digits": whole_digits(f)}))
     if error == "string_pattern_mismatch":
         return repr(json.dumps({"pattern": f.pattern}, ensure_ascii=False))
     key = LIMIT_KEYS[error]

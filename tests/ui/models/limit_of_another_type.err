@@ -1,0 +1,31 @@
+error[invalid-argument-type]: `gt` of a `timedelta` is a value of type `timedelta`
+ --> limit_of_another_type.py:8:5
+  |
+8 |     length: timedelta = Field(gt=0)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `ge` of a `date` is a value of type `date`
+  --> limit_of_another_type.py:12:5
+   |
+12 |     day: date = Field(ge=timedelta(days=1))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `gt` of a `int` is a value of type `int` or `float`
+  --> limit_of_another_type.py:16:5
+   |
+16 |     seats: int = Field(gt=Decimal(1))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `multiple_of` does not apply to a `timedelta` field
+  --> limit_of_another_type.py:20:5
+   |
+20 |     pause: timedelta = Field(multiple_of=timedelta(minutes=5))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `ge` is a number literal or a module constant, known at compile time, or a `Decimal`, a `date` or a `timedelta` made of them
+  --> limit_of_another_type.py:24:26
+   |
+24 |     day: date = Field(ge=date.today())
+   |                          ^^^^^^^^^^^^
+
+5 errors

@@ -1,5 +1,9 @@
 typedef struct {
-    const char *gt, *ge, *lt, *le, *multiple;
+    const char *text, *number;
+} tt_dec_bound_text;
+
+typedef struct {
+    tt_dec_bound_text gt, ge, lt, le, multiple;
     int64_t digits, places;
 } tt_dec_cons;
 
@@ -37,12 +41,13 @@ static bool tt_dec_limits(
 }
 
 static bool tt_dec_bound_fail(
-    tt_errors *e, const tt_loc *loc, tt_json *input, const char *type, const char *words, const char *key, const char *b
+    tt_errors *e, const tt_loc *loc, tt_json *input, const char *type, const char *words, const char *key,
+    const tt_dec_bound_text *b
 ) {
     char ctx[1024];
-    if (TT_ERROR_DETAILS && e->json_mode) snprintf(ctx, sizeof ctx, "{\"%s\":@[\"Decimal('%s')\",\"%s\"]}", key, b, b);
-    else snprintf(ctx, sizeof ctx, "{\"%s\":%s}", key, b);
-    tt_errors_addf(e, type, loc, input, ctx, "Input should be %s %s", words, b);
+    if (TT_ERROR_DETAILS && e->json_mode) snprintf(ctx, sizeof ctx, "{\"%s\":@[\"Decimal('%s')\",\"%s\"]}", key, b->text, b->text);
+    else snprintf(ctx, sizeof ctx, "{\"%s\":%s}", key, b->number);
+    tt_errors_addf(e, type, loc, input, ctx, "Input should be %s %s", words, b->text);
     return false;
 }
 
@@ -72,16 +77,16 @@ static bool tt_dec_check(
     const tt_dec_cons *c, const tt_Decimal *v, tt_json *input, tt_errors *e, const tt_loc *loc
 ) {
     if (!tt_dec_limits(v, c->digits, c->places, e, loc, input)) return false;
-    if (c->multiple && !tt_dec_divides(v, c->multiple))
-        return tt_dec_bound_fail(e, loc, input, "multiple_of", "a multiple of", "multiple_of", c->multiple);
-    if (c->le && !tt_dec_holds(v, c->le, TT_LE))
-        return tt_dec_bound_fail(e, loc, input, "less_than_equal", "less than or equal to", "le", c->le);
-    if (c->lt && !tt_dec_holds(v, c->lt, TT_LT))
-        return tt_dec_bound_fail(e, loc, input, "less_than", "less than", "lt", c->lt);
-    if (c->ge && !tt_dec_holds(v, c->ge, TT_GE))
-        return tt_dec_bound_fail(e, loc, input, "greater_than_equal", "greater than or equal to", "ge", c->ge);
-    if (c->gt && !tt_dec_holds(v, c->gt, TT_GT))
-        return tt_dec_bound_fail(e, loc, input, "greater_than", "greater than", "gt", c->gt);
+    if (c->multiple.text && !tt_dec_divides(v, c->multiple.text))
+        return tt_dec_bound_fail(e, loc, input, "multiple_of", "a multiple of", "multiple_of", &c->multiple);
+    if (c->le.text && !tt_dec_holds(v, c->le.text, TT_LE))
+        return tt_dec_bound_fail(e, loc, input, "less_than_equal", "less than or equal to", "le", &c->le);
+    if (c->lt.text && !tt_dec_holds(v, c->lt.text, TT_LT))
+        return tt_dec_bound_fail(e, loc, input, "less_than", "less than", "lt", &c->lt);
+    if (c->ge.text && !tt_dec_holds(v, c->ge.text, TT_GE))
+        return tt_dec_bound_fail(e, loc, input, "greater_than_equal", "greater than or equal to", "ge", &c->ge);
+    if (c->gt.text && !tt_dec_holds(v, c->gt.text, TT_GT))
+        return tt_dec_bound_fail(e, loc, input, "greater_than", "greater than", "gt", &c->gt);
     return true;
 }
 

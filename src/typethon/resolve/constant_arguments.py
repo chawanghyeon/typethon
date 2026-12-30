@@ -58,12 +58,15 @@ class Arguments(Replaced):
         self.calls = calls
         self.scalars: dict[str, ast.expr] = {}
         self.written: dict[str, ast.expr] = {}
+        self.made: dict[str, ast.expr] = {}
 
     def folded(self, e: ast.expr, known: dict[str, ast.expr]) -> ast.expr:
         return Folded(without_names(known, set[str]().union(*self.hidden))).visit(e)
 
     def learn(self, name: str, value: ast.expr, shared: bool) -> None:
         found = self.folded(copied(value), self.written)
+        if self.calls.makes(found):
+            self.made[name] = found
         if holds_only(found, SCALAR):
             self.scalars[name] = found
         if holds_only(found, SCALAR if shared else WRITTEN):
@@ -92,7 +95,8 @@ class Arguments(Replaced):
         if self.calls.picks(node.func):
             node.args = [self.folded(e, self.scalars) for e in node.args]
             for kw in node.keywords:
-                kw.value = self.folded(kw.value, self.written if kw.arg in self.calls.displays else self.scalars)
+                known = {**self.scalars, **self.made} if kw.arg in self.calls.bounds else self.scalars
+                kw.value = self.folded(kw.value, self.written if kw.arg in self.calls.displays else known)
         return node
 
 

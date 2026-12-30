@@ -1429,6 +1429,9 @@ out when the program is compiled, so their options are literals or constants.
   parameter of a route, on the items of a container, as `list[Count]` and `dict[Name, Count]`, and in a `TypeAdapter`. An
   item with a limit is an `int`, a `float` or a `str`, and a key beside one is a `str` or an `int`. On one member of a
   union, as the type argument of a generic model or in a class that is no model it is refused.
+- `gt`, `ge`, `lt` and `le` of a `date` or `timedelta` field take a value of that type, as `Field(gt=timedelta(0))`, and those
+  and `multiple_of` of a `Decimal` field also a `Decimal`. The value is made of literals, there or in a module constant.
+  Fields of type `datetime` and `time` have no limits.
 - `Field(discriminator="kind")` also works on the items of a container and in a `TypeAdapter`, as
   `Event = Annotated[Opened | Closed, Field(discriminator="kind")]` in `list[Event]`.
 - A `TypeAdapter` is made at the top level. A plain class as a field needs `arbitrary_types_allowed=True`.

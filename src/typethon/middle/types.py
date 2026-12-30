@@ -1,6 +1,8 @@
 import ast
 from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+from decimal import Decimal
 from enum import Enum
 from types import UnionType
 from typing import TypeGuard, TypeVar
@@ -60,13 +62,17 @@ class FormatT(RefinedT):
 Step = tuple["Type", str]
 
 
+Bound = int | float | Decimal | date | timedelta
+
+
 @dataclass(frozen=True)
 class JsonRules:
     header: str
     limits: tuple[str, ...] = ()
-    check: Callable[[Mapping[str, int | float | None]], str] | None = None
+    check: Callable[[Mapping[str, Bound | None]], str] | None = None
     read: str = ""
     write: str = ""
+    bounds: tuple[type, ...] = (int, float)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/slots", "json": {"length": "PT1H", "pause": 900, "day": "2025-06-01", "hours": "0.75", "price": 5}},
+  {"method": "POST", "path": "/slots", "json": {"length": 0, "pause": 60, "day": "2024-06-01", "hours": "0.3", "price": 3}},
+  {"method": "POST", "path": "/slots", "json": {"length": "P1DT61S", "pause": "PT1M", "day": "2024-06-01", "hours": 0.5, "price": 100}},
+  {"method": "GET", "path": "/find?length=PT1H&price=2.75&day=2025-02-03"},
+  {"method": "GET", "path": "/find?length=PT5S&price=2.5&day=2020-02-03"}
+]

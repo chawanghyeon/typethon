@@ -11,7 +11,7 @@ from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.crossing import SECRET
 from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.libraries.pydantic.limits import ENDLESS, ZONED, is_limited, limited_type
+from typethon.libraries.pydantic.limits import ENDLESS, ZONED, is_limited, limited_type, made_bound
 from typethon.libraries.pydantic.types import nested
 from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
@@ -23,6 +23,7 @@ from typethon.middle.types import (
     NONE,
     PRIMS,
     STR,
+    Bound,
     ClassT,
     DictT,
     EnumT,
@@ -742,6 +743,11 @@ def number(options: dict[str, ast.expr], name: str, literals: Literals) -> int |
     raise wrong_kind(options, name, "a number")
 
 
+def bound(options: dict[str, ast.expr], name: str, literals: Literals) -> Bound | None:
+    made = made_bound(options[name]) if name in options else None
+    return number(options, name, literals) if made is None else made
+
+
 def text_option(options: dict[str, ast.expr], name: str, literals: Literals) -> str | None:
     value = given_value(options, name, literals)
     if value is None or isinstance(value, str):
@@ -769,11 +775,11 @@ def tag_order(c: Constraints, annotation: ast.expr | None) -> Constraints:
 
 def constraints_of(options: dict[str, ast.expr], literals: Literals) -> Constraints:
     return Constraints(
-        gt=number(options, "gt", literals),
-        ge=number(options, "ge", literals),
-        lt=number(options, "lt", literals),
-        le=number(options, "le", literals),
-        multiple_of=number(options, "multiple_of", literals),
+        gt=bound(options, "gt", literals),
+        ge=bound(options, "ge", literals),
+        lt=bound(options, "lt", literals),
+        le=bound(options, "le", literals),
+        multiple_of=bound(options, "multiple_of", literals),
         min_length=length(options, "min_length", literals),
         max_length=length(options, "max_length", literals),
         pattern=text_option(options, "pattern", literals),

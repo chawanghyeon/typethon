@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 
 from typethon.middle.library import Part
 from typethon.middle.program import Program
-from typethon.middle.types import ClassT, FormatT, LitT, Type, UnionT, show
+from typethon.middle.types import Bound, ClassT, FormatT, LitT, Type, UnionT, show
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
@@ -14,6 +14,15 @@ INFO_FIELD = "model_field_name"
 INFO_HELD = "model_data_"
 INFO_KNOWN = "model_has_"
 FLAG_BITS = 63
+
+
+def wrong_limit(limits: Mapping[str, Bound | None], name: str, values: tuple[type, ...]) -> str | None:
+    strange = [k for k, v in limits.items() if v is not None and not isinstance(v, values)]
+    return f"`{strange[0]}` of a `{name}` is a value of type {either(values)}" if strange else None
+
+
+def either(values: tuple[type, ...]) -> str:
+    return " or ".join(f"`{v.__name__}`" for v in values)
 
 
 def pydantic_version() -> str:
@@ -26,11 +35,11 @@ def pydantic_version() -> str:
 
 @dataclass(frozen=True)
 class Constraints:
-    gt: float | int | None = None
-    ge: float | int | None = None
-    lt: float | int | None = None
-    le: float | int | None = None
-    multiple_of: float | int | None = None
+    gt: Bound | None = None
+    ge: Bound | None = None
+    lt: Bound | None = None
+    le: Bound | None = None
+    multiple_of: Bound | None = None
     min_length: int | None = None
     max_length: int | None = None
     pattern: str | None = None

@@ -2,7 +2,7 @@ import ast
 from collections.abc import Mapping
 from decimal import Decimal
 
-from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, OpaqueT, PythonTwin, Step, Type
+from typethon.middle.types import FLOAT, INT, STR, Bound, JsonRules, OpaqueRules, OpaqueT, PythonTwin, Step, Type
 
 BINARY: dict[type[ast.operator], str] = {
     ast.Add: "tt_add_Decimal",
@@ -52,13 +52,18 @@ def order(op: str, left: Type, right: Type, a: str, b: str) -> str | None:
     return compared(op, f"tt_dec_cmp_{kind}({held}, {other}", f"tt_eq_Decimal_{kind}({held}, {other})", orders)
 
 
-def decimal_text(v: int | float) -> str:
+def decimal_text(v: Bound) -> str:
     return str(Decimal(str(v)))
 
 
-def check(limits: Mapping[str, int | float | None]) -> str:
-    texts = {k: "NULL" if (v := limits[k]) is None else f'"{decimal_text(v)}"' for k in BOUNDS}
-    parts = [f".{k.partition('_')[0]} = {text}" for k, text in texts.items()]
+def plain_number(v: Bound) -> str:
+    number = Decimal(decimal_text(v))
+    return str(int(number)) if int(number.as_tuple().exponent) >= 0 else repr(float(number))
+
+
+def check(limits: Mapping[str, Bound | None]) -> str:
+    held = {k.partition("_")[0]: v for k in BOUNDS if (v := limits[k]) is not None}
+    parts = [f'.{k} = {{"{decimal_text(v)}", "{plain_number(v)}"}}' for k, v in held.items()]
     parts += [f".{name} = {-1 if (v := limits[k]) is None else v}" for k, name in SIZES.items()]
     return f"static const tt_dec_cons k = {{{', '.join(parts)}}}; return tt_dec_check(&k, v, node, e, loc);"
 
@@ -75,7 +80,7 @@ DECIMAL = OpaqueT(
         conversion=lambda name, others: CONVERSIONS.get((name, others)),
         qualified="decimal.Decimal",
         shown="tt_dec_fmt({0}, {type}, {prec}, '{sign}', {alt}, {zeros}, {line})",
-        json=JsonRules("json/decimal_json.h", (*BOUNDS, *SIZES), check),
+        json=JsonRules("json/decimal_json.h", (*BOUNDS, *SIZES), check, bounds=(int, float, Decimal)),
         twin=PythonTwin("decimal", "Decimal", header="numbers/decimal_python.h"),
     ),
 )

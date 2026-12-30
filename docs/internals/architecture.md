@@ -228,6 +228,7 @@ The classes of `collections.abc` as bases.
 | `libraries/datetime/calls.py` | the check of a constructor, class method or method against its signature: the defaults, a zone argument written as its kind and its number, and the directives of a format written out | `rustc_hir_typeck::callee` |
 | `libraries/datetime/emit.py` | the C of the reads that may give `None`: `tzinfo`, `utcoffset`, `dst` and `tzname` | CPython `Modules/_datetimemodule.c` |
 | `libraries/datetime/table.py` | the parameters and the result of each constructor, class method and method, and the ones refused with a reason | CPython `Lib/datetime.py` |
+| `libraries/datetime/bounds.py` | the limits `gt`, `ge`, `lt` and `le` of a `date` or `timedelta` field of a model: their text in a message and the C that checks one | pydantic-core `validators/date.rs`, `timedelta.rs` |
 | `libraries/datetime/type.py` | the types `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo`, `ZoneInfo` and `IsoCalendarDate` as records of ints (a `datetime` holds the zone's number beside its offset, and `ZoneInfo` is that number): what each operator, comparison and conversion gives and its C, its JSON over `json/datetime_json.h`, and its crossing into Python over `time/datetime_python.h` | CPython `Lib/datetime.py`, `Modules/_datetimemodule.c`, speedate |
 
 ### `libraries/decimal/`
@@ -1316,7 +1317,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/exceptions.py` | the classes of exceptions that the language and its libraries have, with the bases of each, and the ancestors of one | CPython `Objects/exceptions.c` |
 | `middle/typed_keys.py` | the keys of a TypedDict and the names of the methods `expand/typed_dicts.py` writes for them | |
 | `middle/shared_copies.py` | the error for an operation that puts the same objects in two containers in CPython, and its edit, `copy.deepcopy` around each stored value the operation takes | |
-| `middle/literal_calls.py` | which calls of a library take constants that are written out before its stages | `rustc_const_eval` |
+| `middle/literal_calls.py` | which calls of a library take constants that are written out before its stages, and which of their keywords take a value that a constructor makes, as `Field(gt=Decimal("0.5"))` | `rustc_const_eval` |
 | `middle/json_keys.py` | which types are a key of a JSON object, and which types an `Any` is made from | CPython `Modules/_json.c` `encoder_encode_key_value` |
 | `middle/types.py` | type model; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type; an `OpaqueT` is a type a library declares, whose `OpaqueRules` give its operators, comparisons, conversions, attributes, format spec, JSON, the base types a value stands for and the class of Python it crosses as (`PythonTwin`) as data; a `ClassT` carries the `ClassRules` its library gave it and a `CoroT` the C future it is, and `Exceptions` joins the exceptions of the language and the libraries with those of the program | TypeScript literal types, mypy `NewType` |
 

@@ -1,25 +1,38 @@
 import ast
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.libraries.pydantic.details import error_context, item_loc, key_loc, reason_context
+from typethon.libraries.datetime.bounds import SPANS, bound_text
+from typethon.libraries.decimal.type import decimal_text
+from typethon.libraries.json.crossing import wrong_limit
+from typethon.libraries.pydantic.details import error_context, item_loc, key_loc, reason_context, whole_digits
 from typethon.libraries.pydantic.fields import (
     COUNTED,
     FieldDecl,
     ModelDecl,
     core_of,
-    decimal_text,
     kind_of,
     later_in,
     type_name,
 )
-from typethon.libraries.pydantic.limits import DIGIT_KEYS, ENDLESS, ZONED, base_and_limits, is_limited, limited_names
+from typethon.libraries.pydantic.limits import (
+    DIGIT_KEYS,
+    ENDLESS,
+    ZONED,
+    as_float,
+    base_and_limits,
+    bound_source,
+    is_limited,
+    limited_names,
+)
 from typethon.libraries.pydantic.types import ITEM_ADVICE
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import indented
+from typethon.middle.types import Bound
 from typethon.syntax.annotation_parts import generic_name, subscripts
 from typethon.syntax.astutil import source_text, tree_text
 from typethon.syntax.walk import walk
@@ -30,6 +43,12 @@ NUMBER_ORDER = (
     ("ge", "not {} >= {}", "greater_than_equal", "Input should be greater than or equal to"),
     ("gt", "not {} > {}", "greater_than", "Input should be greater than"),
 )
+LIMIT_VALUES: dict[str, tuple[type, ...]] = {
+    "int": (int, float),
+    "float": (int, float),
+    "Decimal": (int, float, Decimal),
+    **SPANS,
+}
 CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
 KEY = "$model_key_"
@@ -58,7 +77,7 @@ def error_call(f: FieldDecl, kind: str, message: str, shown: str) -> str:
     return f"_errors.append(_model_error({where_text(f)}, {message}, {kind!r}, {shown}, {given_text(f)}{context}))"
 
 
-def plural(count: int | float) -> str:
+def plural(count: Bound) -> str:
     return "" if count == 1 else "s"
 
 
@@ -83,12 +102,12 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     return checks
 
 
-def uneven(value: str, step: int | float, kind: str) -> str:
+def uneven(value: str, step: Bound, kind: str) -> str:
     if kind == "float":
-        return f"_model_uneven({value}, {float(step)!r})"
+        return f"_model_uneven({value}, {as_float(step)!r})"
     if kind == "Decimal" and isinstance(step, float):
         return f"{value} % Decimal({step!r}) != 0"
-    return f"{value} % {step!r} != 0"
+    return f"{value} % {bound_source(step)} != 0"
 
 
 def float_text(limit: float) -> str:
@@ -96,10 +115,12 @@ def float_text(limit: float) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def limit_text(limit: int | float, kind: str) -> str:
+def limit_text(limit: Bound, kind: str) -> str:
+    if isinstance(limit, date | timedelta):
+        return bound_text(limit)
     if kind == "Decimal":
         return decimal_text(limit)
-    return float_text(float(limit)) if kind == "float" else str(limit)
+    return float_text(as_float(limit)) if kind == "float" else str(limit)
 
 
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
@@ -113,7 +134,7 @@ def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     for key, fails, error, words in NUMBER_ORDER:
         if key in f.limits:
             limit = f.limits[key]
-            test = fails.format(value, repr(float(limit) if kind == "float" else limit))
+            test = fails.format(value, bound_source(as_float(limit) if kind == "float" else limit))
             checks.append((test, error, repr(f"{words} {limit_text(limit, kind)}")))
     return checks
 
@@ -128,7 +149,7 @@ def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
         message = f"Decimal input should have no more than {places} decimal place{plural(places)}"
         checks.append((f"_model_places({value}) > {places}", "decimal_max_places", repr(message)))
     if places is not None and digits is not None:
-        room = max(digits - places, 0)
+        room = whole_digits(f)
         message = f"Decimal input should have no more than {room} digit{plural(room)} before the decimal point"
         test = f"_model_digits({value}) - _model_places({value}) > {room}"
         checks.append((test, "decimal_whole_digits", repr(message)))
@@ -142,6 +163,21 @@ def zone_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
     return [(test, f"timezone_{kind}", repr(f"Input should {words} timezone info"))]
 
 
+def compared_by(f: FieldDecl, numeric: list[str]) -> str:
+    name = type_name(core_of(f.annotation)[0]) or ""
+    values = LIMIT_VALUES.get(name)
+    if values is None:
+        takers = "`Decimal`" if numeric[0] in DIGIT_KEYS else "`int`, `float`, `Decimal`, `date` and `timedelta`"
+        message = f"`{numeric[0]}` applies to {takers} fields"
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, message)
+    if name in SPANS and "multiple_of" in numeric:
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`multiple_of` does not apply to a `{name}` field")
+    wrong = wrong_limit({k: f.limits[k] for k in numeric}, name, values)
+    if wrong is not None:
+        raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, wrong)
+    return name
+
+
 def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     if ZONED in f.limits:
         return zone_checks(f)
@@ -150,8 +186,8 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     if sized and kind not in ("str", *COUNTED):
         message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict`, `tuple` and `SecretStr` fields"
         raise error_at(f.node, Code.INVALID_ARGUMENTS, message, help_only(CHECK_ADVICE))
-    if numeric and kind not in ("int", "float", "Decimal"):
-        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int`, `float` and `Decimal` fields")
+    if numeric and compared_by(f, numeric) in SPANS:
+        return number_checks(f, kind)
     digits = [k for k in numeric if k in DIGIT_KEYS]
     if digits and kind != "Decimal":
         raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{digits[0]}` applies to `Decimal` fields")

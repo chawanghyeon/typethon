@@ -21,6 +21,7 @@ from typethon.libraries.json.crossing import (
     flag_of,
     flag_words,
     form_of,
+    wrong_limit,
 )
 from typethon.libraries.json.names import (
     BOUND,
@@ -64,6 +65,7 @@ from typethon.middle.types import (
     INT,
     JSONV,
     STR,
+    Bound,
     ClassT,
     DictT,
     DynT,
@@ -138,7 +140,7 @@ def prelude_of(t: Type) -> str | None:
     return PRELUDES.get(t) if rules is None else rules.header
 
 
-def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
+def limits(c: Constraints) -> list[tuple[str, Bound | None]]:
     return [("gt", c.gt), ("ge", c.ge), ("lt", c.lt), ("le", c.le), ("multiple", c.multiple_of)]
 
 
@@ -201,8 +203,8 @@ def scalar_literal(t: Type, value: object) -> str | None:
     return number_constant(t, value)
 
 
-def bound(value: float | int | None, real: bool) -> str:
-    if value is None:
+def bound(value: Bound | None, real: bool) -> str:
+    if not isinstance(value, int | float):
         return "{0}"
     return (
         f"{{1, {constant(value)}, 0}}" if isinstance(value, int) and not real else f"{{2, 0, {constant(float(value))}}}"
@@ -969,6 +971,9 @@ class Codec:
         stray = used - set(allowed) - ({FINITE} if "gt" in allowed else set())
         if stray:
             raise self.fail(f"`{min(stray)}` does not apply to {show(t)}")
+        wrong = wrong_limit({n: getattr(c, n) for n in NUMERIC}, show(t), rules.bounds if rules else (int, float))
+        if wrong is not None:
+            raise self.fail(wrong)
         if rules is not None and rules.check is not None:
             return rules.check({name: getattr(c, name) for name in rules.limits})
         decl = self.cons_literal(c, t == FLOAT)

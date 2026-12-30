@@ -220,6 +220,8 @@ an import cycle that CPython refuses is refused, and two models of one name in t
   whose length `Field(min_length=8)` checks.
 - `list[PositiveInt]` and `dict[str, Annotated[float, Field(gt=0)]]` check each item. An item with a limit is an `int`,
   a `float` or a `str`.
+- `Field(gt=timedelta(0))`, `Field(ge=date(2025, 1, 1))` and `Field(multiple_of=Decimal("0.25"))` limit a field of that type; test
+  a `datetime` or a `time` in a `field_validator`.
 - `AwareDatetime` and `NaiveDatetime` work as the type of a whole field, not of the items of a list.
 - A `field_validator` and a `model_validator` run `before` or `after`; a `before` one that takes `Any` gets the raw JSON
   value, so test it with `isinstance` and return `Any` or the type it makes. There is no `strict`, no `use_enum_values`

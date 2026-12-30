@@ -9,7 +9,7 @@ from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_T
 from typethon.libraries.pydantic.fields import DEFAULT, ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
-from typethon.libraries.pydantic.limits import limited_names, limited_type
+from typethon.libraries.pydantic.limits import KINDS, is_bound, limited_names, limited_type
 from typethon.libraries.pydantic.raw import (
     INPUT,
     OUTPUT,
@@ -154,7 +154,7 @@ LIBRARY = Library(
         Stage(Phase.MODELS, lower),
     ),
     finish=finish,
-    literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS),
+    literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS, KINDS, is_bound),
     pure=(f"{NAME}.Field",),
     variants={
         "*.model_validate_json": (Variant("*.$model_validate_bytes", 0, "text", Picked.TYPE, (BYTES,)),),
