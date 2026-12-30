@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.libraries.sqlmodel.tables import Column, Table
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, method_call
-from typethon.syntax.expressions import compared_pair, is_literal, is_none, name_attribute
+from typethon.syntax.expressions import compared_pair, is_literal, is_none, name_attribute, plain_items
 from typethon.syntax.new_nodes import called, called_method, minus_one
 
 COMPARES: dict[type[ast.cmpop], str] = {
@@ -37,6 +37,7 @@ NEGATED: dict[type[ast.cmpop], type[ast.cmpop]] = {
 SAME: dict[type[ast.cmpop], str] = {ast.Eq: "{0} IS {1}", ast.NotEq: "{0} IS NOT {1} AND {0} IS NOT NULL"}
 PATTERNS = {"like": "{0} LIKE ?", "startswith": "{0} LIKE ? || '%'", "endswith": "{0} LIKE '%' || ?"}
 CHAINS = ("where", "filter", "order_by", "limit", "offset")
+LISTED = {"int": "$sql_ints", "str": "$sql_texts"}
 LOGICAL = {"and_": " AND ", "or_": " OR "}
 LOGIC_FIX = help_only("write `(a) & (b)`, `(a) | (b)`, `and_(a, b)` or `or_(a, b)`")
 NONE_FIX = help_only("compare with `None` as `Hero.age == None` or `Hero.age.is_(None)`")
@@ -167,7 +168,7 @@ class Compiler:
             return PATTERNS[attr].format(self.name(c))
         if attr == "contains" and len(args) == 1:
             return f"{self.name(c)} LIKE '%' || {self.param(args[0])} || '%'"
-        if attr in ("in_", "not_in") and len(args) == 1 and isinstance(args[0], ast.List | ast.Tuple):
+        if attr in ("in_", "not_in") and len(args) == 1:
             return self.membership(c, args[0], attr == "not_in")
         if attr in ("is_", "is_not") and len(args) == 1 and is_none(args[0]):
             return self.null_test(c, attr == "is_")
@@ -175,10 +176,14 @@ class Compiler:
             return f"{self.name(c)} BETWEEN {self.param(args[0], c)} AND {self.param(args[1], c)}"
         raise refuse(e, f"`{attr}` is not supported in a query condition")
 
-    def membership(self, c: Column, items: ast.List | ast.Tuple, negate: bool) -> str:
-        if not items.elts or any(isinstance(i, ast.Starred) for i in items.elts):
-            raise refuse(items, "`in_` takes a list written out with at least one value")
-        marks = ", ".join(self.param(i, c) for i in items.elts)
+    def membership(self, c: Column, items: ast.expr, negate: bool) -> str:
+        written = plain_items(items) if isinstance(items, ast.List | ast.Tuple) else None
+        if written:
+            marks = ", ".join(self.param(i, c) for i in written)
+        elif c.kind in LISTED:
+            marks = f"SELECT value FROM json_each({self.param(called(LISTED[c.kind], [items], items))})"
+        else:
+            raise refuse(items, f"`in_` of a column of `{c.kind}` takes its values written out, as `[a, b]`")
         return f"{self.name(c)} {'NOT ' if negate else ''}IN ({marks})"
 
     def ordering(self, e: ast.expr) -> str:

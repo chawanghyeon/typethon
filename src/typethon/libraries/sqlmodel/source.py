@@ -3,7 +3,7 @@ import ast
 from typethon.libraries.sqlmodel.tables import Column, Table, function_name, index_ddl, ordered, table_ddl
 from typethon.middle.natives import built, indented
 
-IMPORTS = "from typing import Self\nfrom typethon import inout\n"
+IMPORTS = "import json\nfrom collections.abc import Iterable\nfrom typing import Self\nfrom typethon import inout\n"
 PRELUDE = """
 
 
@@ -25,6 +25,14 @@ class MultipleResultsFound(InvalidRequestError):
 
 class ArgumentError(SqlError):
     pass
+
+
+def ttw__sql_ints(items: Iterable[int]) -> str:
+    return json.dumps([item for item in items])
+
+
+def ttw__sql_texts(items: Iterable[str]) -> str:
+    return json.dumps([item for item in items])
 
 
 class SqlEngine:
