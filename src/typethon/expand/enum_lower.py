@@ -9,7 +9,7 @@ from typethon.middle.program import ClassTools
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import is_class_in
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import named, signed_literal
 from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import called, loaded, membership, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
@@ -281,6 +281,8 @@ def set_aside(members: list[ast.Assign]) -> tuple[list[ast.Assign], dict[str, st
             aliases[target_name(m)] = m.value.id
             continue
         seen.append(target_name(m))
+        whole = signed_literal(m.value)
+        m.value = m.value if whole is None else placed(ast.Constant(whole), m.value)
         kept.append(m)
     return kept, aliases
 
