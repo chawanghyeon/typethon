@@ -157,6 +157,11 @@ class Defaults(Transformer):
         known = call is not None and call[1].attr == "get" and self.uses.names(call[1].value)
         return node.args[1] if known and len(node.args) == 2 else node
 
+    def visit_IfExp(self, node: ast.IfExp) -> ast.expr:
+        self.generic_visit(node)
+        apart = [part for part in (node.body, node.orelse) if not self.uses.names(part)]
+        return apart[0] if len(apart) == 1 else node
+
 
 def entry_of(place: Place) -> Place:
     return lambda e: isinstance(e, ast.Subscript) and not isinstance(e.slice, ast.Slice) and place(e.value)
