@@ -1404,6 +1404,7 @@ out when the program is compiled, so their options are literals or constants.
 ### pydantic
 
 - A model takes its fields by keyword. A keyword that names no field is refused, unless the model has `extra="allow"`.
+- The error of a bad positional argument of a `pydantic.dataclasses` class names the field, where pydantic gives its number.
 - `model_dump()` of a model with a date, `Decimal`, `UUID`, set, tuple, `bytes` or enum field needs `mode="json"`, unless a `field_serializer` turns that field into another type.
 - `model_copy` needs `deep=True` when the model has a field that both copies would share.
 - `model_validate_json` and the `validate_json` of a `TypeAdapter` take a `str` or `bytes`, as `Order.model_validate_json(body)`.
