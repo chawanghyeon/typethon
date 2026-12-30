@@ -51,10 +51,18 @@ class Start:
     errors: Mark
 
 
+def state_of(func: Func) -> dict[str, object]:
+    return {name: copy(value) for name, value in vars(func).items() if name != "node"}
+
+
+def restore(func: Func, held: dict[str, object]) -> None:
+    for name, value in held.items():
+        setattr(func, name, copy(value))
+
+
 def check_until_settled(facts: Facts, func: Func, check: Callable[[Func], None]) -> None:
     outer, facts.choices = facts.choices, Choices()
-    held = {name: copy(value) for name, value in vars(func).items() if name != "node"}
-    start = Start(held, set(facts.checked), set(facts.funcs), facts.errors.mark())
+    start = Start(state_of(func), set(facts.checked), set(facts.funcs), facts.errors.mark())
     try:
         while not settles(func, check):
             undo(facts, func, start)
@@ -71,8 +79,7 @@ def settles(func: Func, check: Callable[[Func], None]) -> bool:
 
 
 def undo(facts: Facts, func: Func, start: Start) -> None:
-    for name, value in start.held.items():
-        setattr(func, name, copy(value))
+    restore(func, start.held)
     lifted = {name for name in facts.funcs.keys() - start.known if name in facts.lifted}
     broken = {name for name in facts.checked - start.checked if facts.funcs[name].node in facts.errors.broken}
     facts.checked -= lifted | broken

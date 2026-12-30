@@ -136,3 +136,31 @@ def test_what_a_suspended_function_lends_stands_in_its_frame(path: Path) -> None
     assert [
         found for body in STEPS.findall(generated_c(path)) for found in re.findall(r"= &\(tt_\w+\)\{.*", body)
     ] == []
+
+
+LAID_OUT = """
+import argparse
+
+class Point:
+    def __init__(self, x: int) -> None:
+        self.x: int = x
+
+def point(text: str) -> Point:
+    return Point(int(text))
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="tool")
+    parser.add_argument("--at", type=KIND)
+    print(parser.parse_args().at is None)
+
+"""
+
+
+def locals_laying_out(kind: str) -> list[str]:
+    code = driver.to_c(LAID_OUT.replace("KIND", kind) + GUARD).text
+    body = code.split("static tt_str tt_fn__argp_lay_text(")[-1].split("\n}\n")[0]
+    return re.findall(r"^    (\S.* _\d+);$", body, re.MULTILINE)
+
+
+def test_a_function_checked_first_for_a_repr_that_fails_keeps_no_local_of_that_check() -> None:
+    assert locals_laying_out("point") == locals_laying_out("int") != []

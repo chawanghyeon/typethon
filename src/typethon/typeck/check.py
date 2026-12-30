@@ -30,7 +30,7 @@ from typethon.typeck.bare_types import report_bare
 from typethon.typeck.blocks import block
 from typethon.typeck.broken_bodies import report_contracts
 from typethon.typeck.callee import typed_call
-from typethon.typeck.choices import check_until_settled
+from typethon.typeck.choices import check_until_settled, restore, state_of
 from typethon.typeck.collect import (
     check_main,
     class_fields,
@@ -332,11 +332,14 @@ def trial(cx: FnCtxt, func: Func) -> None:
     errors, before, funcs = cx.errors, (set(cx.checked), set(cx.followed)), dict(cx.funcs)
     cx.errors = Diagnostics()
     cx.errors.shown, cx.errors.forms, cx.errors.broken = errors.shown, errors.forms, set(errors.broken)
+    states = {name: state_of(f) for name, f in funcs.items() if name not in cx.checked}
     outer, cx.trying = cx.trying, set()
     check_all(cx, [func])
     cx.trying = outer
     if cx.errors.found or cx.errors.broken - errors.broken:
         cx.unusable |= dict.fromkeys([func.name], *cx.errors.found[:1])
+        for name in states.keys() & cx.checked:
+            restore(funcs[name], states[name])
         (cx.checked, cx.followed), cx.funcs = before, funcs
     cx.errors = errors
 
