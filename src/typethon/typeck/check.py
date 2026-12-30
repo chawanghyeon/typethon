@@ -41,6 +41,7 @@ from typethon.typeck.collect import (
     written_fields,
 )
 from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
+from typethon.typeck.enum_calls import own_texts
 from typethon.typeck.expressions import coerce, condition, expr
 from typethon.typeck.first_uses import learn_captured, learn_outside, report_early
 from typethon.typeck.generics import iterable_uses
@@ -180,6 +181,7 @@ def checked_program(cx: FnCtxt) -> Program:
         boxings={(c, t) for c, t in cx.boxings if c in cx.classes and t in cx.classes},
         records={name: (t, cx.record_defaults[name]) for name, t in cx.records.items()},
         lifted_records={name: node for name, node in cx.record_nodes.items() if lifts_methods(node)},
+        texts=own_texts(cx),
         copies=cx.copies,
         rewrites=cx.rewrites,
         truths=cx.truths,

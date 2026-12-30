@@ -610,6 +610,7 @@ class Program:
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
     lifted_records: dict[str, ast.ClassDef] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)
     copies: dict[ast.FunctionDef, Note] = field(default_factory=dict)
     rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)

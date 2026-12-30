@@ -31,7 +31,7 @@ from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.library import DerivedCall, Libraries
 from typethon.middle.limits import Limit
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Program
-from typethon.middle.special import SHOWN_BY, ancestry, runs_user_code
+from typethon.middle.special import ancestry, runs_user_code, showing
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -744,7 +744,7 @@ class FuncEmitter:
         self.emit("tt_rebuilds_sets = false;")
 
     def shown_by_user(self, t: Type) -> bool:
-        return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
+        return bool(showing(self.prog, t))
 
     def print_value(self, t: Type, v: str) -> str:
         if t == EXCEPTION or not self.shown_by_user(t):

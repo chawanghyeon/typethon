@@ -35,7 +35,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
-from typethon.typeck.enum_calls import held_value, lifted_text
+from typethon.typeck.enum_calls import held_value
 from typethon.typeck.float_starts import all_floats
 from typethon.typeck.iteration import dict_view, listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
@@ -125,10 +125,6 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     e.args = e.args if view is None else [view[1].value]
     cx.pinned |= set(e.args) if name == "len" else set()
     t = byte_items(cx, e) if intrinsic is Intrinsic.BYTES else only_argument(cx, e, name)
-    spoken = lifted_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
-    if spoken is not None:
-        e.args[0] = spoken
-        return typed_builtin(cx, e, name)
     return builtin_result(cx, e, name, t)
 
 
@@ -198,14 +194,9 @@ def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
         arg = e.args[k] = args_shown(cx, text) or text
         cx.mixed.add(arg)
         t = cx.enter.expr(cx, arg, None, Mode.READ)
-        spoken = lifted_text(cx, arg, t)
-        a = arg
-        if spoken is not None:
-            a = e.args[k] = spoken
-            t = cx.enter.expr(cx, a, None, Mode.READ)
         if not printable(t) and t != EXCEPTION:
-            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
-        require_shown(cx, t, a, Code.INVALID_ARGUMENT_TYPE)
+            raise error_at(arg, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
+        require_shown(cx, t, arg, Code.INVALID_ARGUMENT_TYPE)
     print_keywords(cx, e)
     return NONE
 

@@ -1,7 +1,7 @@
 from typethon.codegen.comparisons import compare_head
 from typethon.codegen.intrinsics import c_string, constant
 from typethon.codegen.keys import key_shown
-from typethon.codegen.shown import raise_shown
+from typethon.codegen.shown import raise_shown, user_text
 from typethon.middle.program import Enumeration
 from typethon.middle.special import QUALIFIED
 
@@ -78,12 +78,13 @@ def hash_function(e: Enumeration, m: str) -> str:
 def enum_functions(e: Enumeration, name: str) -> list[str]:
     m = f"E_{e.name}"
     pairs = list(zip(e.members, e.values, strict=True))
-    shown = text_table("t", [str(v) if e.prints_value else f"{name}.{member}" for member, v in pairs])
+    texts = [str(v) if e.prints_value else f"{name}.{member}" for member, v in pairs]
+    shown = f"{text_table('t', texts)} tt_out_put(t[v], (size_t)t_n[v]);"
     names = text_table("t", list(e.members))
     inside = e.tools.shown or [repr(v) for v in e.values]
     reprs = text_table("t", [f"<{name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
     return [
-        f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
+        f"static void tt_print_{m}(int64_t v) {{ {user_text(e.tools.text, 'v') if e.tools.text else shown} }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
         value_function(e, m),

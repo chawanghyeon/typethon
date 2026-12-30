@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from typethon.middle.function_names import WRITTEN_IN
 from typethon.middle.intrinsic import Intrinsic
-from typethon.middle.program import Class, Func
+from typethon.middle.program import Class, Func, Program
 from typethon.middle.types import (
     BFILE,
     BOOL,
@@ -20,6 +20,8 @@ from typethon.middle.types import (
     ClassRules,
     ClassT,
     DynT,
+    EnumT,
+    NamedT,
     TaskT,
     Type,
     components,
@@ -271,6 +273,13 @@ def recurses(classes: dict[str, Class], t: Type) -> bool:
 
 def runs_user_code(funcs: dict[str, Func], classes: dict[str, Class], t: Type, names: tuple[str, ...]) -> bool:
     return any(method_of(funcs, name, n) is not None for name in reached_classes(classes, t) for n in names)
+
+
+def showing(prog: Program, t: Type) -> list[str]:
+    parts = list(reached_types(prog.classes, t))
+    lifted = [prog.texts[part.name] for part in parts if isinstance(part, EnumT | NamedT) and part.name in prog.texts]
+    written = [f"{part.name}.{name}" for part in parts if isinstance(part, ClassT) for name in SHOWN_BY]
+    return [*lifted, *(name for name in dict.fromkeys(written) if name in prog.funcs)]
 
 
 def uncopied(funcs: dict[str, Func], classes: dict[str, Class], rules: Mapping[str, ClassRules], t: Type) -> str:

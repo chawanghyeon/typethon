@@ -24,7 +24,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.new_nodes import called, called_method
-from typethon.typeck.enum_calls import held_value, lifted_text
+from typethon.typeck.enum_calls import held_value
 from typethon.typeck.lineage import method_named
 from typethon.typeck.narrowing import end_picked
 from typethon.typeck.none_asserts import held_help
@@ -135,10 +135,6 @@ def formatted(cx: FnCtxt, v: ast.FormattedValue) -> None:
         t = cx.enter.expr(cx, v.value, None, Mode.READ)
     if v.conversion == -1 and formatted_by_type(cx, v, t):
         return formatted(cx, v)
-    spoken = lifted_text(cx, v.value, t)
-    if spoken is not None:
-        wrap_field(v, spoken)
-        t = cx.enter.expr(cx, spoken, None, Mode.READ)
     if v.conversion == -1 and isinstance(t, EnumT) and cx.enums[t.name].prints_value:
         t = held_value(cx, v.value, t)
     spec, compound = v.format_spec, t not in (*SCALARS, EXCEPTION) and not isinstance(t, OpaqueT)

@@ -213,7 +213,7 @@ def functions_of(prog: Program, t: Type) -> list[str]:
         return opt_functions(t, is_boxed(t, prog.boxed()))
     if isinstance(t, UnionT):
         return union_functions(t, prog.boxed())
-    return tuple_functions(t, prog.class_names) if isinstance(t, TupleT) else []
+    return tuple_functions(t, prog) if isinstance(t, TupleT) else []
 
 
 @dataclass(frozen=True)
@@ -259,7 +259,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: Glue
     helpers += [
         *(opt_functions(t, is_boxed(t, boxed)) for t in opts),
         *map(key_functions, found.records),
-        *(tuple_functions(t, prog.class_names) for t in tuples),
+        *(tuple_functions(t, prog) for t in tuples),
         *(order_functions(t, equal, lesser) for t in [*lists, *tuples]),
         *map(box_functions, found.fns),
     ]

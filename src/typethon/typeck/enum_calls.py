@@ -2,7 +2,7 @@ import ast
 
 from typethon.middle.program import ClassTools
 from typethon.middle.types import EnumT, NamedT, Type
-from typethon.syntax.new_nodes import called, written_call
+from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import called_instead, rewritten_call
 from typethon.typeck.method_calls import require_place
 from typethon.typeck.state import FnCtxt
@@ -32,9 +32,10 @@ def lifted_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: EnumT | Named
     return called_instead(cx, e, cx.funcs[made], e.args, shown)
 
 
-def lifted_text(cx: FnCtxt, a: ast.expr, t: Type) -> ast.Call | None:
-    made = tools_of(cx, t).text
-    return written_call(made, [a], a) if made else None
+def own_texts(cx: FnCtxt) -> dict[str, str]:
+    tools = [(e.name, e.tools) for e in cx.enums.values()]
+    tools += [(name, class_tools(node)) for name, node in cx.record_nodes.items()]
+    return {name: found.text for name, found in tools if found.text}
 
 
 def held_value(cx: FnCtxt, e: ast.expr, t: Type, wanted: Type | None = None) -> Type:

@@ -1,5 +1,5 @@
 from typethon.codegen.c_definitions import defined_name
-from typethon.codegen.c_names import mangle, printed_name
+from typethon.codegen.c_names import c_function, mangle, printed_name
 from typethon.codegen.values import passed
 from typethon.middle.types import (
     BOOL,
@@ -14,6 +14,7 @@ from typethon.middle.types import (
     ClassT,
     DynT,
     EnumT,
+    NamedT,
     NewT,
     OpaqueT,
     OptT,
@@ -33,7 +34,7 @@ def holds_text(t: Type) -> bool:
 def str_item(t: Type, ptr: str) -> str:
     if t == STR:
         return f"tt_print_str({ptr});"
-    if isinstance(t, OptT | UnionT | ClassT | DynT) or is_record(t):
+    if isinstance(t, OptT | UnionT | ClassT | DynT | NamedT) or is_record(t):
         return f"tt_print_{printed_name(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
@@ -57,6 +58,13 @@ def repr_item(t: Type, ptr: str) -> str:
         return f"tt_repr_{mangle(t)}({ptr});"
     assert isinstance(t, Prim)
     return f"tt_print_{t.name}(*{ptr});"
+
+
+def user_text(func: str, given: str = "p") -> str:
+    return (
+        f"if (tt_unwinding) return; tt_text *was = tt_capture(NULL); tt_str s = {c_function(func)}({given}); "
+        "tt_capture(was); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s);"
+    )
 
 
 def captured(shown: str) -> str:

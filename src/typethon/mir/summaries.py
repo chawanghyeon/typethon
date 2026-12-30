@@ -10,12 +10,11 @@ from typethon.middle.program import ONCE, DerivedFn, Extern, FnDef, Func, Inline
 from typethon.middle.special import (
     MOVING,
     SHOWING,
-    SHOWN_BY,
     SPECIAL,
     ended_types,
     family,
-    reached_classes,
     reached_types,
+    showing,
 )
 from typethon.middle.types import (
     CATCH_ALL,
@@ -655,7 +654,7 @@ class Summaries:
     def reached(self, body: Body, node: Call) -> list[str]:
         types = [place_type(body, op.place, self.fields) for op in node.args if isinstance(op, Copy | Move)]
         shown = (
-            self.showing(types)
+            [name for t in types for name in showing(self.prog, t)]
             if node.callee in SHOWING or not isinstance(node.callee, Intrinsic | Extern | DerivedFn)
             else []
         )
@@ -685,10 +684,6 @@ class Summaries:
         found = [t.func for t in types if isinstance(t, IterT | CoroT | ClosureT) and t not in waiting]
         found += [value.func for value in self.values if value.sig.ret in waiting]
         return [*found, *(func for t in types if isinstance(t, FnT) for func in self.called_through(t))]
-
-    def showing(self, types: list[Type]) -> list[str]:
-        shown = [f"{cls}.{name}" for t in types for cls in reached_classes(self.prog.classes, t) for name in SHOWN_BY]
-        return [name for name in shown if name in self.prog.funcs]
 
     def implied(self, types: list[Type], moved: bool) -> list[str]:
         shown = not moved and any(isinstance(part, ClassT | DynT) for t in types for part in spread(t))

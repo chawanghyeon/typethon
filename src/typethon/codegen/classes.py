@@ -1,19 +1,12 @@
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.comparisons import class_order
 from typethon.codegen.error_codes import exception_code
-from typethon.codegen.shown import holds_text, shown_fields
+from typethon.codegen.shown import holds_text, shown_fields, user_text
 from typethon.codegen.values import drop, owner_functions
 from typethon.middle.exceptions import ancestors
 from typethon.middle.program import Func, Program
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, method_of, reaches_itself, runs_user_code
 from typethon.middle.types import BOOL, INT, ClassRules, ClassT, is_copy
-
-
-def user_text(func: str) -> str:
-    return (
-        f"if (tt_unwinding) return; tt_text *was = tt_capture(NULL); tt_str s = {c_function(func)}(p); "
-        "tt_capture(was); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s);"
-    )
 
 
 def exit_code(prog: Program, name: str, raised: str) -> str:
