@@ -75,6 +75,7 @@ from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import stands_for, whole_function
 from typethon.syntax.calls import call_args, called_name, calls_builtin, empty_table, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
+from typethon.syntax.declarations import annotated_fields
 from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.flow import has_yield, may_fall_off
 from typethon.syntax.loose_types import loose_annotation
@@ -647,8 +648,12 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     return field_type_fix(cx, owner, name, first, t)
 
 
+def class_default(owner: Class, name: str) -> ast.expr | None:
+    return next((s.value for s in annotated_fields(owner.node) if named(s.target, (name,))), None)
+
+
 def field_type_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped, t: Type) -> Fix:
-    t = FLOAT if t == INT and (owner.node.name, name) in float_fields(cx) else t
+    t = FLOAT if t == INT and (owner.node.name, name) in float_fields(cx) else any_length(class_default(owner, name), t)
     if first.alone:
         return typed_target(cx.errors, first.at, t, "the type it holds")
     text = cx.errors.show(show(t))

@@ -1,0 +1,57 @@
+error[missing-annotation]: field `self.away` is `tuple`, which does not say what `tuple` holds
+ --> field_of_a_tuple_made_empty.py:7:11
+  |
+7 |     away: tuple = ()
+  |           ^^^^^
+  = help: write the type it holds: `tuple[str, ...]` (safe fix)
+
+error[missing-annotation]: field `self.also` is `tuple`, which does not say what `tuple` holds
+ --> field_of_a_tuple_made_empty.py:8:11
+  |
+8 |     also: tuple = (1, 2)
+  |           ^^^^^
+  = help: write the type it holds: `tuple[int, int]` (safe fix)
+
+error[missing-annotation]: field `self.goods` is `tuple`, which does not say what `tuple` holds
+  --> field_of_a_tuple_made_empty.py:13:12
+   |
+13 |     goods: tuple = ()
+   |            ^^^^^
+   = help: write the type it holds: `tuple[tuple[str, int], ...]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> field_of_a_tuple_made_empty.py:15:19
+   |
+15 |     def add(self, name, price):
+   |                   ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> field_of_a_tuple_made_empty.py:15:25
+   |
+15 |     def add(self, name, price):
+   |                         ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> field_of_a_tuple_made_empty.py:19:1
+   |
+19 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[unsupported-syntax]: the type of `()` is not known here
+  --> field_of_a_tuple_made_empty.py:20:61
+   |
+20 |     us = [Usher("a", ("Tue", "Wed")), Usher("b", ("Tue",)), Usher("c")]
+   |                                                             ^^^^^^^^^^
+   = help: annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`
+
+error[unsupported-syntax]: the type of `()` is not known here
+  --> field_of_a_tuple_made_empty.py:23:11
+   |
+23 |     print(Basket().add("x", 1).add("y", 2))
+   |           ^^^^^^^^
+   = help: annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`
+
+8 errors
