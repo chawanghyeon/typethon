@@ -752,7 +752,9 @@ def operand_pair(cx: FnCtxt, left: ast.expr, right: ast.expr, searched: bool = F
         right_type = cx.enter.expr(cx, right, None, Mode.READ)
         hint = sought(right_type) if searched else right_type
         known = searched or isinstance(hint, VarTupleT)
-        return cx.enter.expr(cx, left, hint if known else None, Mode.READ), right_type
+        left_type = cx.enter.expr(cx, left, hint if known else None, Mode.READ)
+        whole = not searched and wrapped_by(left_type, right_type)
+        return cx.enter.coerce(cx, left, left_type, right_type, Mode.READ) if whole else left_type, right_type
     left_type = cx.enter.expr(cx, left, None, Mode.READ)
     text = plain(required_type(left_type)) if searched else None
     cx.hinted.add(right)
