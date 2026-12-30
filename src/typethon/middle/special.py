@@ -182,6 +182,7 @@ CLASS_CONSTANT = "class_constant"
 CLASS_ANNOTATED = "class_annotated"
 ANSWERS_OTHERS = "answers_others"
 SETTER = "$set_"
+NOTED = "$noted_"
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

@@ -9,7 +9,7 @@ from typethon.lowering.unpacking import one_by_one
 from typethon.middle.function_names import INIT, LOCALS, PART_LOCAL
 from typethon.middle.library import Twins
 from typethon.middle.program import Destructure, Func, Once, Rewrite, Steps, Var
-from typethon.middle.special import BINARY, SETTER, UPDATING
+from typethon.middle.special import BINARY, NOTED, SETTER, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
     FLOAT,
@@ -55,6 +55,7 @@ from typethon.typeck.annotations import mismatch, unassignable, wrong_count
 from typethon.typeck.any_paths import any_parts, item_change_within, path_within
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
+    AS_GIVEN,
     assign_value,
     bind_local,
     changed_owner,
@@ -245,6 +246,9 @@ def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
         assign_tuple(cx, s, s.targets[0])
         return
     learn_store(cx, s.targets[0], s.value)
+    if steps := stored_then_noted(cx, s):
+        run_in_turn(cx, s, steps)
+        return
     if set_property(cx, s.targets[0], s.value):
         return
     assign_value(cx, s.targets[0], s.value, None)
@@ -258,6 +262,19 @@ def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
             f"`{text}` makes every target one {shared} in CPython",
             help_only("assign each its own"),
         )
+
+
+def stored_then_noted(cx: FnCtxt, s: ast.Assign) -> list[ast.stmt]:
+    target = s.targets[0]
+    if not isinstance(target, ast.Attribute) or not is_field_path(target) or AS_GIVEN in vars(target):
+        return []
+    base = owner_type(cx, target)
+    if base is None or method_named(cx, base, NOTED + target.attr) is None or not validated_field(cx, target, base):
+        return []
+    owner = cx.bindings.copied(target.value)
+    vars(target)[AS_GIVEN] = vars(owner)[AS_GIVEN] = True
+    note = called_method(owner, NOTED + target.attr, [], target)
+    return [placed(ast.Assign([target], s.value), s), placed(ast.Expr(note), s)]
 
 
 def handle_owner(cx: FnCtxt, e: ast.expr) -> Type | None:
@@ -291,6 +308,8 @@ def set_property(cx: FnCtxt, target: ast.expr, value: ast.expr) -> bool:
 
 def property_setter(cx: FnCtxt, target: ast.expr, base: Type) -> str | None:
     if not isinstance(target, ast.Attribute) or method_named(cx, base, SETTER + target.attr) is None:
+        return None
+    if AS_GIVEN in vars(target):
         return None
     settable = getter_of(cx, target, base) is not None or validated_field(cx, target, base)
     return SETTER + target.attr if settable else None

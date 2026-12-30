@@ -99,6 +99,7 @@ from typethon.typeck.variables import declare, module_value, named_variable, var
 
 TABLES = (ListT, DictT, SetT)
 STORED = "a field or a list element"
+AS_GIVEN = "as_given"
 
 
 def read_from(value: ast.AST) -> list[ast.Name]:
@@ -714,7 +715,8 @@ def note_contract(cx: FnCtxt, e: ast.expr, root: ast.Name, var: Var | None) -> N
 
 
 def note_change(cx: FnCtxt, e: ast.expr) -> None:
-    kill_paths(cx, set(), {path_key(cx, e)})
+    if AS_GIVEN not in vars(e):
+        kill_paths(cx, set(), {path_key(cx, e)})
     root = access_path(e)[0]
     if not is_variable_place(cx, e) or not isinstance(root, ast.Name):
         return

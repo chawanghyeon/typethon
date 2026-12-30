@@ -50,6 +50,7 @@ from typethon.libraries.pydantic.fields import (
 )
 from typethon.middle.function_names import WRITTEN_AS
 from typethon.middle.natives import Native, indented
+from typethon.middle.special import NOTED
 from typethon.middle.types import BOOL, INT, STR
 from typethon.syntax.annotation_parts import generic_name, immutable, parameter_type, subscripts
 from typethon.syntax.astutil import placed, relocated, tree_text
@@ -487,15 +488,17 @@ def seen_lines(decl: ModelDecl, index: int) -> list[str]:
     return [marking(index)] if decl.tracked else []
 
 
-def marking_setter(decl: ModelDecl, f: FieldDecl, index: int) -> ast.FunctionDef:
-    lines = [setter_head(f), f"    self.{f.name} = value", *indented(seen_lines(decl, index))]
-    return parsed("\n".join(lines), decl.node, ast.FunctionDef)
+def marking_setters(decl: ModelDecl, f: FieldDecl, index: int) -> list[ast.FunctionDef]:
+    seen = indented(seen_lines(decl, index))
+    setter = [setter_head(f), f"    self.{f.name} = value", *seen]
+    note = [f"def {NOTED}{f.name}(self: inout[Self]) -> None:", *seen]
+    return [parsed("\n".join(lines), decl.node, ast.FunctionDef) for lines in (setter, note)]
 
 
 def setter_functions(decl: ModelDecl, assigned: Container[str]) -> list[ast.FunctionDef]:
     if not decl.config.validate_assignment:
         marked = [(i, f) for i, f in enumerate(decl.fields) if decl.tracked and f.name in assigned]
-        return [marking_setter(decl, f, i) for i, f in marked]
+        return [function for i, f in marked for function in marking_setters(decl, f, i)]
     rechecked = [*decl.before_models, *(m for m in decl.model_validators if m.name != READY)]
     if rechecked:
         message = (
