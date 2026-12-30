@@ -23,7 +23,7 @@ no more
 caught bad
 0
 caught generator raised StopIteration
-too deep True
+too deep 0
 x? ['zzz?']
 6 ['1', '2'] [2, 3]
 0 p!

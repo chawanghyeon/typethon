@@ -1,0 +1,40 @@
+0 0 0
+close c
+close b
+close a
+after break
+close e
+close d
+2
+0 0
+close g
+close f
+0 0 0
+close h
+close i
+else
+0 0
+close j
+close k
+else
+0 0
+1 1
+close f
+close g
+else
+0 0 0
+close h
+close i
+else
+0 0
+close j
+close k
+else
+0 0 0
+close l
+close m
+again
+1 0 0
+close l
+close m
+again

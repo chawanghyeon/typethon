@@ -30,7 +30,7 @@ def raw_text_new(room: int) -> str: ...
 def raw_text_put(text: str, at: int, byte: int) -> None: ...
 
 
-def raw_text_copy(into: str, at: int, source: str, start: int, size: int) -> None: ...
+def raw_text_fill(into: str, at: int, source: str, start: int, size: int) -> None: ...
 
 
 def raw_text_end(text: str, size: int, letters: int) -> str: ...
@@ -48,7 +48,7 @@ class TextMaker:
             return
         room = max(self.room * 2, self.size + more, 32)
         fresh = raw_text_new(room)
-        raw_text_copy(fresh, 0, self.text, 0, self.size)
+        raw_text_fill(fresh, 0, self.text, 0, self.size)
         self.text = fresh
         self.room = room
 
@@ -56,7 +56,7 @@ class TextMaker:
         size = raw_text_bytes(text)
         self.reserve(size)
         if size > 0:
-            raw_text_copy(self.text, self.size, text, 0, size)
+            raw_text_fill(self.text, self.size, text, 0, size)
             self.size += size
             self.letters += raw_text_letters(text)
 
@@ -81,8 +81,8 @@ def str_add(a: str, b: str) -> str:
     if size == 0:
         return b
     text = raw_text_new(size + more)
-    raw_text_copy(text, 0, a, 0, size)
-    raw_text_copy(text, size, b, 0, more)
+    raw_text_fill(text, 0, a, 0, size)
+    raw_text_fill(text, size, b, 0, more)
     return raw_text_end(text, size + more, raw_text_letters(a) + raw_text_letters(b))
 
 

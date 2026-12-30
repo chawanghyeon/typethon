@@ -1,0 +1,5 @@
+['book', 'ant', 'lamp', 'vase']
+['vase:3', 'lamp:3', 'book:1', 'ant:3'] 4
+asked
+[3, 2, 1]
+Board(names=['bert', 'carl', 'abel', 'dora'], rank={'carl': 5, 'abel': 1, 'bert': 5}, order=[0, 1, 2, 3])

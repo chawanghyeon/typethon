@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::{FnCx, names_in};
 use crate::infer::Binding;
-use crate::sources::{Around, Source, wrapped};
+use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
 pub(crate) struct Step {
@@ -13,6 +13,10 @@ pub(crate) struct Step {
 }
 
 impl Step {
+    pub(crate) fn of(made: ExprId) -> Self {
+        Self { around: Vec::new(), made: vec![made] }
+    }
+
     pub(crate) fn over(source: Source, made: ExprId) -> Self {
         Self { around: source.around(Vec::new()), made: vec![made] }
     }
@@ -52,6 +56,20 @@ impl FnCx<'_, '_> {
         if args.iter().any(Type::is_unknown) { Vec::new() } else { args }
     }
 
+    fn merged(&mut self, whole: ast::ExprId, span: Span) -> Checked<Step> {
+        let made = self.expr(whole)?;
+        if self.method_of(made, "value_at").is_none() {
+            let text = format!("`**` takes a dict, got {}", self.of(made));
+            return self.fail(Code::InvalidArgumentType, self.exprs[whole].span, text);
+        }
+        let mut source = self.entries(made, "items", span)?;
+        let Gives::Many(pair) = source.taken() else {
+            return Err(Failed);
+        };
+        let pair = pair.into_iter().map(|one| self.joined_up(one, span)).collect();
+        Ok(Step { around: source.around(Vec::new()), made: pair })
+    }
+
     pub(crate) fn listed(
         &mut self,
         how: Many,
@@ -62,6 +80,10 @@ impl FnCx<'_, '_> {
         let held = self.held_by(wanted, library(how).0);
         let mut steps = Vec::new();
         for row in rows {
+            if let (Many::Dict, [whole]) = (how, row.as_slice()) {
+                steps.push(self.merged(*whole, span)?);
+                continue;
+            }
             let made = row.iter().zip(0..).map(|(id, at)| match self.exprs[*id].kind {
                 Ast::Star(of) => self.steps_over(of, span),
                 _ => {

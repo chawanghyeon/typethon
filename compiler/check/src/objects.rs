@@ -39,7 +39,13 @@ impl FnCx<'_, '_> {
         self.world.method(class, name)
     }
 
-    fn sent_one(&mut self, own: ExprId, name: &str, other: ExprId, span: Span) -> Checked<Option<ExprId>> {
+    pub(crate) fn sent_one(
+        &mut self,
+        own: ExprId,
+        name: &str,
+        other: ExprId,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
         let Some(func) = self.method_of(own, name) else {
             return Ok(None);
         };

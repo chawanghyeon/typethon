@@ -7,7 +7,19 @@ use store::{Store, key};
 
 use crate::{Checked, Home, Kind};
 
-const OPTIONS: [&str; 4] = ["-O2", "-fPIC", "-Wno-override-module", "-c"];
+const OPTIONS: [&str; 3] = ["-fPIC", "-Wno-override-module", "-c"];
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Effort {
+    Shipped,
+    Quick,
+}
+
+impl Effort {
+    fn option(self) -> &'static str {
+        if self == Self::Shipped { "-O2" } else { "-O0" }
+    }
+}
 
 fn run(command: &mut Command) -> io::Result<()> {
     let done = command.output()?;
@@ -34,16 +46,16 @@ fn edition(name: &str) -> String {
     format!("{:?} {:?}", found.as_deref().and_then(about), about(Path::new(REAL)))
 }
 
-fn object(store: &Store, code: &str) -> io::Result<PathBuf> {
+fn object(store: &Store, code: &str, effort: Effort) -> io::Result<PathBuf> {
     let clang = compiler();
-    let name = key(&[&edition(&clang), &OPTIONS.join(" "), code]);
+    let name = key(&[&edition(&clang), effort.option(), &OPTIONS.join(" "), code]);
     if let Some(path) = store.find(&name) {
         return Ok(path);
     }
     let made = store.unfinished(&name);
     let text = made.with_extension("ll");
     std::fs::write(&text, code)?;
-    let done = run(Command::new(&clang).args(OPTIONS).arg(&text).arg("-o").arg(&made));
+    let done = run(Command::new(&clang).arg(effort.option()).args(OPTIONS).arg(&text).arg("-o").arg(&made));
     std::fs::remove_file(&text)?;
     done?;
     store.keep(&name)
@@ -78,21 +90,21 @@ pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Resu
     let file = out.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let name = file.split('.').next().unwrap_or_default().to_owned();
     let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
-    let made = object(&store, &emit(&unit(checked), &entry))?;
+    let made = object(&store, &emit(&unit(checked), &entry), Effort::Shipped)?;
     link(home, &[made], out, kind)
 }
 
-pub fn build_together(home: &Home, programs: &[&Checked], out: &Path) -> io::Result<()> {
+pub fn build_together(home: &Home, programs: &[&Checked], out: &Path, effort: Effort) -> io::Result<()> {
     let store = Store::open(&home.cache)?;
     let mut names = Vec::new();
     let mut objects = Vec::new();
     for program in programs {
         let text = program.sources.0.first().map_or("", |source| source.text.as_str());
         let name = format!("main_{}", key(&[text]));
-        objects.push(object(&store, &emit(&unit(program), &Entry::Named(&name)))?);
+        objects.push(object(&store, &emit(&unit(program), &Entry::Named(&name)), effort)?);
         names.push(name);
     }
-    objects.push(object(&store, &chooser(&names))?);
+    objects.push(object(&store, &chooser(&names), effort)?);
     let shown: Vec<String> = objects.iter().map(|path| path.display().to_string()).collect();
     let runtime = std::fs::metadata(&home.runtime)?.modified()?;
     let made_of = format!("{} {runtime:?}", shown.join(" "));

@@ -1,0 +1,18 @@
+AppError('code 500') 500
+code 500
+text code 500 code 500
+AppError('code 500') code 500 code 500 AppError
+Missing('code 404') 404
+missing x
+text missing x missing x
+Missing('code 404') missing x missing x Missing
+<named 7> 7
+code 7
+text code 7 code 7
+<named 7> code 7 code 7 Named
+caught 1
+before
+shown
+text n=2
+broken 3
+no text 'no text'

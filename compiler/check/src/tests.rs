@@ -103,7 +103,7 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Literal(Literal::Bool(holds)), Type::Bool, span)
     }
 
-    fn class_test(&mut self, call: &ast::Call, span: Span) -> Checked<Tested> {
+    pub(crate) fn class_test(&mut self, call: &ast::Call, span: Span) -> Checked<Tested> {
         let [value, class] = call.args[..] else {
             return self.fail(Code::InvalidArguments, span, "`isinstance` takes a value and a class");
         };
@@ -212,7 +212,6 @@ impl FnCx<'_, '_> {
     }
 
     fn union_truth(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
-        let mut whole = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
         let (kept, read) = match self.spot(made) {
             Some(_) => (None, made),
             None => {
@@ -220,17 +219,38 @@ impl FnCx<'_, '_> {
                 (Some(local), read)
             }
         };
-        for one in all.iter().filter(|one| **one != Type::None) {
-            let is = self.is_member(read, vec![one.clone()], span);
-            let seen = self.seen_as(read, one.clone());
-            let truth = if self.may_be_false(one) { self.truth(seen)? } else { is };
-            let both = self.add(ExprKind::And(is, truth), Type::Bool, span);
-            whole = self.add(ExprKind::Or(whole, both), Type::Bool, span);
-        }
+        let all: Vec<&Type> = all.iter().filter(|one| **one != Type::None).collect();
+        let whole =
+            self.any_member(
+                read,
+                &all,
+                span,
+                |cx, one, is, seen| {
+                    if cx.may_be_false(one) { cx.truth(seen) } else { Ok(is) }
+                },
+            )?;
         Ok(match kept {
             Some(local) => self.add(ExprKind::Set(local, made, whole), Type::Bool, span),
             None => whole,
         })
+    }
+
+    pub(crate) fn any_member(
+        &mut self,
+        read: ExprId,
+        all: &[&Type],
+        span: Span,
+        holds: impl Fn(&mut Self, &Type, ExprId, ExprId) -> Checked<ExprId>,
+    ) -> Checked<ExprId> {
+        let mut whole = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
+        for one in all {
+            let is = self.is_member(read, vec![(*one).clone()], span);
+            let seen = self.seen_as(read, (*one).clone());
+            let holds = holds(self, one, is, seen)?;
+            let both = self.add(ExprKind::And(is, holds), Type::Bool, span);
+            whole = self.add(ExprKind::Or(whole, both), Type::Bool, span);
+        }
+        Ok(whole)
     }
 
     fn may_be_false(&mut self, of: &Type) -> bool {

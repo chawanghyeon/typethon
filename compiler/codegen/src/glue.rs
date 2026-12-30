@@ -97,7 +97,7 @@ impl Out<'_> {
             self.waiting.push((how, of.clone()));
             next
         });
-        format!("@{}{at}", if how == Glue::Drop { "drop" } else { "copy" })
+        format!("@{}{at}", if how == Glue::Drop { "drop" } else { "twin" })
     }
 
     pub(crate) fn glues(&mut self) -> String {

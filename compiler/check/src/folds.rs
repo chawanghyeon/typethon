@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::data::word;
-use crate::sources::wrapped;
+use crate::sources::{Around, wrapped};
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,19 +99,55 @@ impl FnCx<'_, '_> {
     }
 
     fn sorted(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
-        let list = self.collected(Many::List, call.args[0], wanted, span)?;
+        let mut step = self.steps_over(call.args[0], span)?;
+        let turned = self.turned_by(call, span)?;
+        let (turner, turns) = self.kept(turned);
+        let set = StmtKind::Set(turner, turned);
+        let first = match step.around.first_mut() {
+            Some(Around::Loop { before, .. }) => {
+                before.push(set);
+                Vec::new()
+            }
+            _ => vec![set],
+        };
+        let list = self.gathered(Many::List, step, wanted, span)?;
         let (local, read) = self.kept(list);
-        let sorts = self.sorts(read, call, span)?;
-        let mut body = vec![StmtKind::Set(local, list)];
+        let sorts = self.put_in_order(read, turns, call, span)?;
+        let mut body = first;
+        body.push(StmtKind::Set(local, list));
         body.extend(sorts);
         Ok(self.blocked(body, read, span))
     }
 
     pub(crate) fn sorts(&mut self, list: ExprId, call: &ast::Call, span: Span) -> Checked<Vec<StmtKind>> {
-        let turned = match word(call, "reverse") {
-            Some(turned) => self.condition(turned)?,
-            None => self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span),
-        };
+        let mut first = Vec::new();
+        let mut list = list;
+        if self.spot(list).is_none() {
+            let (local, read) = self.lent(list);
+            first.push(self.starts(local, list));
+            list = read;
+        }
+        let turned = self.turned_by(call, span)?;
+        let (turner, turns) = self.kept(turned);
+        first.push(StmtKind::Set(turner, turned));
+        first.extend(self.put_in_order(list, turns, call, span)?);
+        Ok(first)
+    }
+
+    fn turned_by(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        match word(call, "reverse") {
+            Some(turned) => self.condition(turned),
+            None => Ok(self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span)),
+        }
+    }
+
+    fn put_in_order(
+        &mut self,
+        list: ExprId,
+        turned: ExprId,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
         let key = word(call, "key").filter(|key| !self.is_none(*key));
         let Some(key) = key else {
             return Ok(vec![StmtKind::Expr(self.asked_of(list, "sort", vec![turned], span)?)]);

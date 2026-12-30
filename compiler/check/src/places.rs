@@ -94,6 +94,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn attribute(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        if let Some(value) = self.asks_type(of)
+            && let Some(made) = self.type_attribute(value, name, span)?
+        {
+            return Ok(made);
+        }
         let made = self.expr(of)?;
         let place = self.field(made, name, span)?;
         match place {

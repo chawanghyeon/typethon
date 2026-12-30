@@ -276,7 +276,7 @@ impl FnCx<'_, '_> {
         Ok(Source::new(before, test, Gives::One(item)))
     }
 
-    fn entries(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Source> {
+    pub(crate) fn entries(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Source> {
         let (mut source, read, at) = self.spots(made, span)?;
         let key = self.asked(read, "at_spot", at, span)?;
         let value = self.asked(read, "value_at", at, span)?;

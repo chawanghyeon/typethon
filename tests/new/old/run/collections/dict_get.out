@@ -1,0 +1,7 @@
+['ann', '?', 'bob']
+BOB
+None ann
+(2, 'y') (0, '') None
+3 None 1
+missing
+none! {1: 'ann', 2: 'bob'}

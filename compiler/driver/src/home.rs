@@ -2,14 +2,17 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use diagnostics::{Source, Sources};
-use syntax::Module;
+use diagnostics::{Diagnostic, Source, Sources};
+use syntax::{Module, Name};
+
+type Imported = Vec<(Name, Module)>;
 
 pub struct Home {
     pub(crate) runtime: PathBuf,
     pub(crate) cache: PathBuf,
     pub(crate) library: Vec<Module>,
     pub(crate) sources: Vec<(String, String)>,
+    folder: PathBuf,
 }
 
 impl Home {
@@ -25,7 +28,8 @@ impl Home {
         let home = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
         let cache =
             std::env::var_os("TYPETHON_CACHE").map_or(home.join(".cache/typethon/rust"), PathBuf::from);
-        let mut found = Self { runtime, cache, library: Vec::new(), sources: Vec::new() };
+        let folder = library.clone();
+        let mut found = Self { runtime, cache, library: Vec::new(), sources: Vec::new(), folder };
         let mut paths = Vec::new();
         for entry in fs::read_dir(library.join("builtins"))? {
             paths.push(entry?.path());
@@ -45,6 +49,25 @@ impl Home {
         self.library.push(module);
         self.sources.push((path.display().to_string(), text));
         Ok(())
+    }
+
+    pub(crate) fn imported(&self, program: &Module, sources: &mut Sources) -> Result<Imported, Diagnostic> {
+        let mut found: Imported = Vec::new();
+        let mut waiting = program.imports();
+        while let Some(name) = waiting.pop() {
+            let path = self.folder.join(name.replace('.', "/")).with_extension("py");
+            let is_known = &*name == "builtins" || found.iter().any(|(known, _)| *known == name);
+            let Some(text) = (!is_known).then(|| fs::read_to_string(&path).ok()).flatten() else {
+                continue;
+            };
+            let file = diagnostics::small(sources.0.len());
+            sources.0.push(Source { path: path.display().to_string(), text });
+            let text = sources.0.last().map_or("", |source| source.text.as_str());
+            let module = syntax::read(file, text)?;
+            waiting.extend(module.imports());
+            found.push((name, module));
+        }
+        Ok(found)
     }
 
     pub(crate) fn sources(&self, path: &str, text: &str) -> Sources {

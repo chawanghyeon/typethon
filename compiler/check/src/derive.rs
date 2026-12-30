@@ -26,8 +26,20 @@ impl FnCx<'_, '_> {
             Derive::Show => self.show_body(&of, span),
             Derive::Text => self.text_body(&of, span),
             Derive::Call => self.never_body(span),
+            Derive::Name | Derive::Number => Ok(self.told_body(&of, how == Derive::Name, span)),
         };
         made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
+    }
+
+    fn told_body(&mut self, of: &Type, is_name: bool, span: Span) -> Vec<StmtKind> {
+        let Some(class) = of.class() else {
+            return Vec::new();
+        };
+        let decl = self.world.infos[large(class.0)].decl;
+        let name = self.world.class_decls[decl].decl.name.clone();
+        let told =
+            if is_name { self.text_literal(&name, span) } else { self.literal_int(i64::from(class.0), span) };
+        vec![StmtKind::Return(Some(told))]
     }
 
     fn given(&mut self, at: u32, span: Span) -> ExprId {

@@ -1,0 +1,224 @@
+use types::syntax::diagnostics::{Code, Span};
+use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
+use types::{ExprId, ExprKind, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::displays::Step;
+use crate::sources::Source;
+use crate::{Checked, Failed};
+
+impl FnCx<'_, '_> {
+    fn star(&mut self, targets: &[ast::ExprId], span: Span) -> Checked<Option<usize>> {
+        let is_star = |id: &ast::ExprId| matches!(self.exprs[*id].kind, Ast::Star(_));
+        let mut stars = targets.iter().enumerate().filter(|(_, id)| is_star(id)).map(|(at, _)| at);
+        match (stars.next(), stars.next()) {
+            (first, None) => Ok(first),
+            _ => self.fail(Code::InvalidSyntax, span, "multiple starred expressions in assignment"),
+        }
+    }
+
+    pub(crate) fn taken_apart(
+        &mut self,
+        targets: &[ast::ExprId],
+        made: ExprId,
+        written: ast::ExprId,
+    ) -> Checked<Vec<StmtKind>> {
+        let span = self.exprs[written].span;
+        let star = self.star(targets, span)?;
+        let mut out = Vec::new();
+        let parts = match self.of(made) {
+            Type::Tuple(all) => self.tuple_parts((targets.len(), star), (made, &all), &mut out, span)?,
+            _ => self.list_parts((targets.len(), star), made, &mut out, span)?,
+        };
+        for (target, part) in targets.iter().zip(parts) {
+            let target = match self.exprs[*target].kind {
+                Ast::Star(inner) => inner,
+                _ => *target,
+            };
+            out.extend(self.set_to(target, part, written)?);
+        }
+        Ok(out)
+    }
+
+    fn tuple_parts(
+        &mut self,
+        (count, star): (usize, Option<usize>),
+        (made, all): (ExprId, &[Type]),
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Vec<ExprId>> {
+        let Some(star) = star.filter(|_| all.len() + 1 >= count) else {
+            let text = format!("cannot take {count} value(s) from a tuple of {}", all.len());
+            return self.fail(Code::InvalidAssignment, span, text);
+        };
+        let (local, read) = self.lent(made);
+        out.push(self.starts(local, made));
+        let mut items = self.fields_of(read, all, span);
+        let end = star + 1 + all.len() - count;
+        let steps = items[star..end].iter().map(|one| Step::of(*one)).collect();
+        let middle = self.filled(Many::List, steps, Vec::new(), span)?;
+        items.splice(star..end, [middle]);
+        Ok(items)
+    }
+
+    fn list_parts(
+        &mut self,
+        (count, star): (usize, Option<usize>),
+        made: ExprId,
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Vec<ExprId>> {
+        let list = match self.method_of(made, "at_spot") {
+            Some(_) => made,
+            None => {
+                let mut source = self.object_source(made, span)?;
+                if star.is_none() {
+                    self.stops_after(&mut source, count, span)?;
+                }
+                let step = self.step_of(source, span);
+                self.gathered(Many::List, step, None, span)?
+            }
+        };
+        let (local, read) = self.lent(list);
+        out.push(self.starts(local, list));
+        let long = self.part_of(read, "__len__", Vec::new(), span)?;
+        let least = i64::try_from(count).map_err(|_| Failed)? - i64::from(star.is_some());
+        let wanted = self.literal_int(least, span);
+        let more = self.add(ExprKind::Literal(Literal::Bool(star.is_some())), Type::Bool, span);
+        out.push(StmtKind::Expr(self.library("fail_unpack", vec![long, wanted, more], span)?));
+        let mut parts = Vec::new();
+        for (at, number) in (0..count).zip(0..) {
+            if star == Some(at) {
+                let start = self.literal_int(number, span);
+                let stop = self.counted_back(long, least - number, span)?;
+                let whole = Type::union([Type::Int, Type::None]);
+                let none = self.literal(&Literal::None, span)?;
+                let ends = [start, stop, none].map(|end| self.fitted(end, &whole));
+                let ends: Vec<ExprId> = ends.into_iter().flatten().collect();
+                parts.push(self.part_of(read, "__slice__", ends, span)?);
+                continue;
+            }
+            let is_after = star.is_some_and(|star| at > star);
+            let at = if is_after {
+                self.counted_back(long, least - number + 1, span)?
+            } else {
+                self.literal_int(number, span)
+            };
+            parts.push(self.part_of(read, "at_spot", vec![at], span)?);
+        }
+        Ok(parts)
+    }
+
+    fn stops_after(&mut self, source: &mut Source, count: usize, span: Span) -> Checked<()> {
+        let (taken, start) = self.counter_from(0, span);
+        source.before.push(start);
+        let most = i64::try_from(count).map_err(|_| Failed)?;
+        let (most, read) = (self.literal_int(most, span), self.add(ExprKind::Local(taken), Type::Int, span));
+        let more = self.add(ExprKind::Compare(Compare::LessEq, read, most), Type::Bool, span);
+        let test = self.stepped(taken, 1, source.test, span);
+        source.test = self.add(ExprKind::And(more, test), Type::Bool, span);
+        Ok(())
+    }
+
+    fn counted_back(&mut self, long: ExprId, back: i64, span: Span) -> Checked<ExprId> {
+        let back = self.literal_int(back, span);
+        self.combined(Binary::Sub, long, back, span)
+    }
+
+    pub(crate) fn fields_of(&mut self, read: ExprId, all: &[Type], span: Span) -> Vec<ExprId> {
+        let fields = all.iter().enumerate();
+        fields.map(|(at, kind)| self.add(ExprKind::Field(read, at), kind.clone(), span)).collect()
+    }
+
+    pub(crate) fn updated(
+        &mut self,
+        op: Binary,
+        (left, by): (ExprId, ast::ExprId),
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let right = self.expr(by)?;
+        if let Some(done) = self.changed_in_place(op, left, right, span)? {
+            out.push(StmtKind::Expr(done));
+            return Ok(None);
+        }
+        self.combined(op, left, right, span).map(Some)
+    }
+
+    pub(crate) fn steady(&mut self, place: ExprId, span: Span) -> (ExprId, Vec<StmtKind>) {
+        let (of, at) = match self.tree[place].kind {
+            ExprKind::Field(of, at) if self.spot(of).is_none() => (of, at),
+            _ => return (place, Vec::new()),
+        };
+        let (local, read) = self.lent(of);
+        let kind = self.of(place);
+        (self.add(ExprKind::Field(read, at), kind, span), vec![self.starts(local, of)])
+    }
+
+    pub(crate) fn part_of(
+        &mut self,
+        of: ExprId,
+        name: &str,
+        args: Vec<ExprId>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let func = self.method_of(of, name).ok_or(Failed)?;
+        self.send(func, of, args, span)
+    }
+
+    pub(crate) fn item_changed(
+        &mut self,
+        (of, at): (ast::ExprId, ast::ExprId),
+        op: Binary,
+        by: ast::ExprId,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        let mut out = Vec::new();
+        let mut held = self.expr(of)?;
+        if self.spot(held).is_none() {
+            let (local, read) = self.lent(held);
+            out.push(self.starts(local, held));
+            held = read;
+        } else {
+            self.changeable(held)?;
+        }
+        let mut index = self.expr(at)?;
+        if !matches!(self.tree[index].kind, ExprKind::Literal(_)) {
+            let (local, read) = self.kept(index);
+            out.push(StmtKind::Set(local, index));
+            index = read;
+        }
+        let Some(mut item) = self.sent_one(held, "__getitem__", index, span)? else {
+            let text = format!("cannot read an item of {} by {}", self.of(held), self.of(index));
+            return self.fail(Code::UnsupportedOperator, span, text);
+        };
+        let of = self.of(item);
+        if self.runs(by) && self.world.classes.is_shared(&of) {
+            let (local, read) = self.kept(item);
+            out.push(StmtKind::Set(local, item));
+            item = read;
+        }
+        let Some(made) = self.updated(op, (item, by), &mut out, span)? else {
+            return Ok(out);
+        };
+        let (local, value) = self.kept(made);
+        out.push(StmtKind::Set(local, made));
+        let func = self.method_of(held, "__setitem__");
+        let params = func.and_then(|func| self.world.func(func).params.clone());
+        let wanted = params.and_then(|params| params.get(2).map(|param| param.kind.clone()));
+        let (Some(func), Some(wanted)) = (func, wanted) else {
+            return self.fail(
+                Code::UnsupportedOperator,
+                span,
+                format!("cannot set an item of {}", self.of(held)),
+            );
+        };
+        let Some(value) = self.fitted(value, &wanted) else {
+            let text = format!("this would change the type from {of} to {}", self.of(made));
+            return self.fail(Code::InvalidAssignment, span, text);
+        };
+        out.push(StmtKind::Expr(self.send(func, held, vec![index, value], span)?));
+        self.changed(held);
+        Ok(out)
+    }
+}

@@ -186,3 +186,11 @@ def fail_float_by_zero() -> NoReturn:
 
 def fail_too_deep() -> NoReturn:
     raise RecursionError("maximum recursion depth exceeded")
+
+
+def fail_unpack(count: int, wanted: int, is_open: bool) -> None:
+    if count < wanted:
+        least = "at least " if is_open else ""
+        raise ValueError(f"not enough values to unpack (expected {least}{wanted}, got {count})")
+    if count > wanted and not is_open:
+        raise ValueError(f"too many values to unpack (expected {wanted})")

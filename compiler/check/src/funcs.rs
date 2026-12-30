@@ -25,6 +25,8 @@ pub(crate) enum Derive {
     Show,
     Text,
     Call,
+    Name,
+    Number,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,6 +108,8 @@ impl<'a> Func<'a> {
 }
 
 pub(crate) const SHOWS: &str = "$show";
+pub(crate) const NAMES: &str = "$name";
+pub(crate) const NUMBERS: &str = "$number";
 
 pub(crate) fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> bool {
     decorators.iter().any(|id| match &exprs[*id].kind {
@@ -202,7 +206,7 @@ impl<'a> World<'a> {
         let mut params = vec![param("left", of, Mode::Read)];
         match how {
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
-            Derive::Hash => {}
+            Derive::Hash | Derive::Name | Derive::Number => {}
             Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
                 params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
@@ -211,7 +215,8 @@ impl<'a> World<'a> {
         func.params = Some(params);
         func.result = Some(match how {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
-            Derive::Hash => Type::Int,
+            Derive::Hash | Derive::Number => Type::Int,
+            Derive::Name => Type::Str,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,
         });

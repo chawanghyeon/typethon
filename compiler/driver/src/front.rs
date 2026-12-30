@@ -18,8 +18,8 @@ pub struct Checked {
 }
 
 pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, String> {
-    let sources = home.sources(path, text);
-    match stages(home, &sources, kind) {
+    let mut sources = home.sources(path, text);
+    match stages(home, &mut sources, kind) {
         Ok((program, bodies)) => Ok(Checked { program, bodies, sources }),
         Err(errors) => Err(diagnostics::shown(&errors, &sources)),
     }
@@ -29,11 +29,12 @@ pub fn check_text(home: &Home, path: &str, text: &str, kind: Kind) -> String {
     checked(home, path, text, kind).err().unwrap_or_default()
 }
 
-fn stages(home: &Home, sources: &Sources, kind: Kind) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
+fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let module = syntax::read(0, text).map_err(|error| vec![error])?;
-    let input =
-        Input { sources, program: &module, library: &home.library, is_program: kind == Kind::Program };
+    let modules = home.imported(&module, sources).map_err(|error| vec![error])?;
+    let is_program = kind == Kind::Program;
+    let input = Input { sources, program: &module, library: &home.library, modules: &modules, is_program };
     let program = check::check(input)?;
     let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
     let (classes, values) = (&program.classes, program.values.as_slice());

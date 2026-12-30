@@ -6,7 +6,7 @@ use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{Class, ClassId, Field, FuncId, Type};
 
 use crate::data::{Data, Rule};
-use crate::funcs::{Derive, Func, Key, SHOWS, Scope, has};
+use crate::funcs::{Derive, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
 use crate::functions::CALLS;
 use crate::world::World;
 use crate::{Checked, Failed, kinds, signatures};
@@ -356,8 +356,9 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn method(&mut self, id: ClassId, name: &str) -> Option<FuncId> {
-        if name == SHOWS {
-            return Some(self.derived(Derive::Show, &self.own_type(id)));
+        let told = [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number)];
+        if let Some((_, how)) = told.into_iter().find(|(known, _)| *known == name) {
+            return Some(self.derived(how, &self.own_type(id)));
         }
         if let (CALLS, Some(calls)) = (name, self.infos[large(id.0)].calls) {
             return Some(calls);

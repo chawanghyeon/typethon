@@ -213,7 +213,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(out)
     }
 
-    fn runs(&self, id: ast::ExprId) -> bool {
+    pub(crate) fn runs(&self, id: ast::ExprId) -> bool {
         let mut runs = false;
         crate::flow::walk(self.exprs, id, &mut |id| {
             runs |= matches!(self.exprs[id].kind, AstKind::Call(_) | AstKind::Named(..));
@@ -259,13 +259,11 @@ impl<'a> FnCx<'_, 'a> {
     fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {
         let of = self.of(given.made);
         let span = self.exprs[given.written].span;
-        let Type::Tuple(all) = &of else {
-            return self.unsupported(&format!("a {of} taken apart"), span);
+        let has_star = targets.iter().any(|id| matches!(self.exprs[*id].kind, AstKind::Star(_)));
+        let all = match &of {
+            Type::Tuple(all) if all.len() == targets.len() && !has_star => all,
+            _ => return self.taken_apart(targets, given.made, given.written),
         };
-        if all.len() != targets.len() {
-            let text = format!("cannot take {} value(s) from a tuple of {}", targets.len(), all.len());
-            return self.fail(Code::InvalidAssignment, span, text);
-        }
         let mut out = Vec::new();
         let mut parts = Vec::new();
         let made = match &self.tree[given.made].kind {
@@ -275,9 +273,7 @@ impl<'a> FnCx<'_, 'a> {
         if made.is_empty() {
             let (local, read) = self.kept(given.made);
             out.push(self.kept_in(local, given.made));
-            for (at, kind) in all.iter().enumerate() {
-                parts.push(self.add(ExprKind::Field(read, at), kind.clone(), span));
-            }
+            parts = self.fields_of(read, all, span);
         }
         for one in made {
             let (local, read) = self.kept(one);
@@ -396,17 +392,19 @@ impl<'a> FnCx<'_, 'a> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        if let AstKind::Subscript(of, at) = self.exprs[to].kind {
+            return self.item_changed((of, at), op, by, span);
+        }
         let place = self.target(to)?;
         self.changeable(place)?;
+        let (place, mut out) = self.steady(place, span);
         let read = self.read(place);
         let of = self.of(read);
         let is_copied = self.runs(by) && of.is_register();
         let left = if is_copied { self.add(ExprKind::Copy(read), of, span) } else { read };
-        let right = self.expr(by)?;
-        if let Some(done) = self.changed_in_place(op, left, right, span)? {
-            return Ok(vec![StmtKind::Expr(done)]);
-        }
-        let made = self.combined(op, left, right, span)?;
+        let Some(made) = self.updated(op, (left, by), &mut out, span)? else {
+            return Ok(out);
+        };
         let (wanted, got) = (self.of(left), self.of(made));
         if wanted != got {
             let text = format!("this would change the type from {wanted} to {got}");
@@ -420,6 +418,7 @@ impl<'a> FnCx<'_, 'a> {
         let held = self.of(place);
         let made = self.fitted(made, &held).ok_or(Failed)?;
         self.now_holds(place, made);
-        Ok(vec![StmtKind::Store(place, made)])
+        out.push(StmtKind::Store(place, made));
+        Ok(out)
     }
 }

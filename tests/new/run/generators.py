@@ -92,8 +92,8 @@ def made() -> Iterator[Noisy]:
 
 
 def deep(n: int) -> Iterator[int]:
-    yield n
     yield from deep(n + 1)
+    yield n
 
 
 def first_of(text: str) -> str:
@@ -145,7 +145,7 @@ def raised() -> None:
         for x in deep(0):
             count += 1
     except RecursionError:
-        print("too deep", count > 100)
+        print("too deep", count)
 
 
 def expressions() -> None:

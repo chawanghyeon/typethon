@@ -29,6 +29,27 @@ impl Binding<'_> {
         true
     }
 
+    fn leave(&mut self, world: &World, annotation: AstId, got: &Type) {
+        let mut held = Binding { unit: self.unit, vars: self.vars, found: vec![None; self.vars.len()] };
+        held.bind(world, annotation, got);
+        let is_plain = held.found.iter().flatten().all(|one| one == got);
+        for (hope, held) in self.found.iter_mut().zip(held.found).filter(|_| !is_plain) {
+            if held.is_some_and(|held| !held.is_unknown()) {
+                *hope = None;
+            }
+        }
+    }
+
+    fn prefer(&mut self, world: &World, hoped: Binding) {
+        for (known, hope) in self.found.iter_mut().zip(hoped.found) {
+            let is_wider =
+                hope.as_ref().is_some_and(|hope| known.as_ref().is_none_or(|one| world.fits(one, hope)));
+            if is_wider {
+                *known = hope;
+            }
+        }
+    }
+
     pub(crate) fn bind(&mut self, world: &World, pattern: AstId, got: &Type) {
         let exprs = &world.units[self.unit].module.exprs;
         match &exprs[pattern].kind {
@@ -106,8 +127,9 @@ impl FnCx<'_, '_> {
         let declared = Self::declared(decl, skipped);
         let written = self.placed(&decl.name, &declared, call, span)?;
         let mut binding = Binding { unit, found: vec![None; vars.len()], vars };
+        let mut hoped = Binding { unit, found: vec![None; vars.len()], vars };
         if let (Some(result), Some(wanted)) = (decl.result, &wanted) {
-            binding.bind(self.world, result, wanted);
+            hoped.bind(self.world, result, wanted);
         }
         let mut made = Vec::new();
         let mut waiting = Vec::new();
@@ -121,9 +143,11 @@ impl FnCx<'_, '_> {
             if let Some(annotation) = decl.params[at + skipped].annotation {
                 let got = self.of(value);
                 binding.bind(self.world, annotation, &got);
+                hoped.leave(self.world, annotation, &got);
             }
             made.push(Some(value));
         }
+        binding.prefer(self.world, hoped);
         for (inside, id) in waiting {
             self.bind_function(&mut binding, inside, id)?;
         }

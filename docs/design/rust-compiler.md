@@ -88,6 +88,8 @@ The time from an edit to its answer is a limit like the others: `cargo xtask che
   check of the compiler is enough. Programs that run are linked into a few executables.
 - A test that passed runs again only when something it read has changed.
 - A test that covers nothing another one leaves out is not added.
+- A commit runs every program. Those of `tests/new` are compiled as they are shipped, with `-O2`, and those of the older compiler with `-O0`,
+  because three quarters of the time went to optimizing them. `cargo xtask tests` compiles all with `-O2` and runs before each push.
 
 ## Stages
 

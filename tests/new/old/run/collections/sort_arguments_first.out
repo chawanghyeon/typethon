@@ -1,0 +1,80 @@
+flag True
+item 2
+item 3
+item 1
+[3, 2, 1]
+flag True
+item 2
+item 3
+item 1
+[3, 2, 1]
+given 3
+flag True
+item 2
+item 3
+item 1
+[3, 2, 1]
+flag True
+item 2
+item 3
+item 1
+item 2
+item 3
+item 1
+[3, 2, 1]
+flag False
+item 2
+item 3
+item 1
+[3, 2, 1]
+item 2
+item 3
+item 1
+flag False
+[3, 2, 1]
+flag False
+item 2
+item 3
+item 1
+[1, 2, 3]
+item 2
+item 3
+item 1
+flag True
+[3, 2, 1]
+flag True
+item 2
+item 3
+item 1
+[3, 2, 1]
+item 2
+item 3
+item 1
+flag True
+[3, 2, 1]
+given 3
+item 2
+item 3
+item 1
+[1, 2, 3]
+flag False
+item 5
+item 4
+[4, 5]
+flag True
+item 2
+item 3
+item 1
+[1, 2, 3]
+flag True
+item 1
+item 2
+item 3
+[3, 2, 1]
+flag False
+item 3
+item 2
+item 1
+[1, 2, 3]
+no order [1, 2, 3]
+no order [1, 2, 3]

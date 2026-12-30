@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 
-use driver::{Checked, Home, Kind, build, build_together, check_text, checked};
+use driver::{Checked, Effort, Home, Kind, build, build_together, check_text, checked};
 
 use crate::workspace::{Problem, entries, relative};
 use crate::{Failure, Part, part};
@@ -120,12 +120,17 @@ fn refused(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>, 
     Ok(found)
 }
 
-fn group(root: &Path, home: &Home, at: usize, paths: &[PathBuf]) -> Result<Vec<Problem>, Failure> {
+fn group(
+    root: &Path,
+    home: &Home,
+    (at, effort): (usize, Effort),
+    paths: &[PathBuf],
+) -> Result<Vec<Problem>, Failure> {
     let folder = root.join("target/xtask/run");
     fs::create_dir_all(&folder)?;
     let made: Vec<Checked> = paths.iter().map(|p| front(home, p, Kind::Program)).collect::<Result<_, _>>()?;
     let out = folder.join(format!("group{at}"));
-    build_together(home, &made.iter().collect::<Vec<_>>(), &out)?;
+    build_together(home, &made.iter().collect::<Vec<_>>(), &out, effort)?;
     let mut found = Vec::new();
     for (number, path) in paths.iter().enumerate() {
         let done = Command::new(&out).arg(number.to_string()).env("TYPETHON_LEAKS", "1").output()?;
@@ -145,9 +150,12 @@ fn ended(done: &std::process::Output) -> String {
     shown
 }
 
-fn ran(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>, Failure> {
-    let groups: Vec<(usize, &[PathBuf])> = paths.chunks(TOGETHER).enumerate().collect();
-    let done = spread(groups, |(at, paths)| group(root, home, at, paths));
+fn ran(root: &Path, home: &Home, paths: &[PathBuf], old: Effort) -> Result<Vec<Problem>, Failure> {
+    let new = root.join("tests/new");
+    let (own, kept): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|p| p.starts_with(&new));
+    let shipped = own.chunks(TOGETHER).map(|paths| (Effort::Shipped, paths));
+    let groups = shipped.chain(kept.chunks(TOGETHER).map(|paths| (old, paths))).enumerate().collect();
+    let done = spread(groups, |(at, (effort, paths))| group(root, home, (at, effort), paths));
     done.into_iter().collect::<Result<Vec<_>, _>>().map(|all| all.into_iter().flatten().collect())
 }
 
@@ -186,7 +194,7 @@ fn imported(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>,
     Ok(found)
 }
 
-pub(crate) fn parts(root: &Path) -> Vec<Part> {
+pub(crate) fn parts(root: &Path, old: Effort) -> Vec<Part> {
     let home = Home::find();
     let tests = Tests::find(root);
     let (Ok(home), Ok(tests)) = (home, tests) else {
@@ -196,7 +204,7 @@ pub(crate) fn parts(root: &Path) -> Vec<Part> {
     };
     vec![
         part("error tests", || refused(root, &home, &tests.ui)),
-        part("program tests", || ran(root, &home, &tests.run)),
+        part("program tests", || ran(root, &home, &tests.run, old)),
         part("module tests", || imported(root, &home, &tests.modules)),
     ]
 }

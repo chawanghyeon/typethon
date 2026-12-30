@@ -35,6 +35,8 @@ mod stores;
 mod supers;
 mod tests;
 mod texts;
+mod type_of;
+mod unpack;
 mod values;
 mod world;
 

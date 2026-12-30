@@ -26,7 +26,7 @@ impl FnCx<'_, '_> {
         let place = exprs[call.callee].span;
         let name = match &exprs[call.callee].kind {
             Ast::Name(name) => name,
-            Ast::Attribute(of, name) => return self.sent(*of, name, call, span),
+            Ast::Attribute(of, name) => return self.sent(*of, name, (call, wanted), span),
             _ => return self.not_called(call, span),
         };
         if let Some(nested) = self.nested_named(name) {
@@ -40,18 +40,38 @@ impl FnCx<'_, '_> {
             return self.not_called(call, span);
         }
         match self.world.bound(self.scope.unit, name) {
-            Some((unit, Bound::Function(at))) => self.function((unit, at), call, wanted, span),
-            Some((unit, Bound::Class(at))) => {
+            None => self.known_builtin(name, call, wanted, (place, span)),
+            Some(bound) => self.call_bound(bound, (name, call), wanted, span),
+        }
+    }
+
+    fn call_bound(
+        &mut self,
+        bound: (usize, Bound),
+        (name, call): (&Name, &ast::Call),
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        match bound {
+            (unit, Bound::Function(at)) => self.function((unit, at), call, wanted, span),
+            (unit, Bound::Class(at)) => {
                 if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
                     return Ok(made);
                 }
                 let decl = self.world.units[unit].classes + at;
                 self.construct_as(decl, call, wanted, span)
             }
-            Some((_, Bound::Value(_))) => self.not_called(call, span),
-            Some(_) => self.unsupported(&format!("`{name}`"), span),
-            None => self.known_builtin(name, call, wanted, (place, span)),
+            (_, Bound::Value(_)) => self.not_called(call, span),
+            _ => self.unsupported(&format!("`{name}`"), span),
         }
+    }
+
+    fn module_named(&self, name: &str) -> Option<usize> {
+        if self.is_variable(name) { None } else { self.world.module_unit(self.scope.unit, name) }
+    }
+
+    fn no_member<T>(&mut self, module: &str, name: &str, span: Span) -> Checked<T> {
+        self.unsupported(&format!("`{module}.{name}`"), span)
     }
 
     fn not_called(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -71,6 +91,9 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         (place, span): (Span, Span),
     ) -> Checked<ExprId> {
+        if &**name == "isinstance" {
+            return self.class_test(call, span).map(|(test, _)| test);
+        }
         if &**name == "next" && call.keywords.is_empty() {
             return self.next_item(call, span);
         }
@@ -158,12 +181,24 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::InvalidCall, span, text, fix)
     }
 
-    fn sent(&mut self, of: ast::ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    fn sent(
+        &mut self,
+        of: ast::ExprId,
+        name: &Name,
+        (call, wanted): (&ast::Call, Option<&Type>),
+        span: Span,
+    ) -> Checked<ExprId> {
         let exprs = self.exprs;
-        if let Ast::Name(class) = &exprs[of].kind
-            && let Some(decl) = self.class_value(class)
-        {
-            return self.class_call(decl, name, call, span);
+        if let Ast::Name(home) = &exprs[of].kind {
+            if let Some(unit) = self.module_named(home) {
+                return match self.world.member(unit, name) {
+                    Some(bound) => self.call_bound(bound, (name, call), wanted, span),
+                    None => self.no_member(home, name, span),
+                };
+            }
+            if let Some(decl) = self.class_value(home) {
+                return self.class_call(decl, name, call, span);
+            }
         }
         if let Ast::Call(inner) = &exprs[of].kind
             && self.is_builtin(inner.callee, "super")
@@ -171,7 +206,20 @@ impl FnCx<'_, '_> {
             return self.above(name, call, span);
         }
         let made = self.iterating(of)?;
+        if &**name == "sort" {
+            return self.sort_sent(made, name, call, span);
+        }
         self.sent_to(made, name, call, span)
+    }
+
+    fn sort_sent(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        if !call.args.is_empty() || self.method_of(made, "sorted_order").is_none() {
+            return self.sent_to(made, name, call, span);
+        }
+        self.changeable(made)?;
+        let body = self.sorts(made, call, span)?;
+        let none = self.literal(&ast::Literal::None, span)?;
+        Ok(self.blocked(body, none, span))
     }
 
     fn sent_to(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -180,7 +228,7 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         }
         if let Some(class) = kind.class()
-            && let Some(at) = self.world.find_method(class, name)
+            && let Some(at) = self.counted_method(class, name, call)
         {
             let (func, made_args) = self.method_for(class, at, call, span)?;
             let sent = Sent { own: Some(made), call, made: made_args };
@@ -196,6 +244,13 @@ impl FnCx<'_, '_> {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
         self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+    }
+
+    fn counted_method(&self, class: ClassId, name: &Name, call: &ast::Call) -> Option<(usize, usize)> {
+        self.world.find_method(class, name).or_else(|| {
+            let count = call.args.len() + call.keywords.len();
+            self.world.find_method(class, &format!("{name}__{count}"))
+        })
     }
 
     fn held_called(

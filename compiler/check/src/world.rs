@@ -13,6 +13,7 @@ pub struct Input<'a> {
     pub sources: &'a Sources,
     pub program: &'a ast::Module,
     pub library: &'a [ast::Module],
+    pub modules: &'a [(Name, ast::Module)],
     pub is_program: bool,
 }
 
@@ -45,6 +46,7 @@ pub(crate) struct World<'a> {
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
     library: BTreeMap<Name, (usize, Bound)>,
+    modules: BTreeMap<Name, usize>,
 }
 
 pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
@@ -64,10 +66,17 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
         library: BTreeMap::new(),
+        modules: BTreeMap::new(),
     };
     world.unit(world.input.program, world.input.is_program);
     let library = world.input.library;
     for module in library {
+        world.unit(module, false);
+        world.offer();
+    }
+    let modules = world.input.modules;
+    for (name, module) in modules {
+        world.modules.insert(name.clone(), world.units.len());
         world.unit(module, false);
     }
     world.open_classes();
@@ -99,15 +108,30 @@ impl<'a> World<'a> {
         for at in 0..found.values.len() {
             self.values.push(Global { unit, at, kind: None });
         }
-        if unit > 0 {
-            let functions = found.functions.iter().map(|(decl, _)| &decl.name);
-            for name in functions.chain(found.classes.iter().map(|(decl, _)| &decl.name)) {
-                if let Some(bound) = found.bound(name) {
-                    self.library.insert(name.clone(), (unit, bound.clone()));
-                }
+        self.units.push(Unit { module, found, classes, values });
+    }
+
+    fn offer(&mut self) {
+        let unit = self.units.len() - 1;
+        let found = &self.units[unit].found;
+        let functions = found.functions.iter().map(|(decl, _)| &decl.name);
+        for name in functions.chain(found.classes.iter().map(|(decl, _)| &decl.name)) {
+            if let Some(bound) = found.bound(name) {
+                self.library.insert(name.clone(), (unit, bound.clone()));
             }
         }
-        self.units.push(Unit { module, found, classes, values });
+    }
+
+    pub(crate) fn module_unit(&self, unit: usize, name: &str) -> Option<usize> {
+        match self.units[unit].found.bound(name) {
+            Some(Bound::Module(module)) => self.modules.get(module).copied(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn member(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {
+        let is_seen = self.units[unit].found.exported.contains(name);
+        is_seen.then(|| self.bound(unit, name)).flatten()
     }
 
     pub(crate) fn classes_of(&self, unit: usize) -> usize {
@@ -116,7 +140,12 @@ impl<'a> World<'a> {
 
     pub(crate) fn bound(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {
         if let Some(bound) = self.units[unit].found.bound(name) {
-            return Some((unit, bound.clone()));
+            let from = match bound {
+                Bound::From(module, what) => self.modules.get(module).map(|home| (*home, what)),
+                _ => None,
+            };
+            let known = from.and_then(|(home, what)| self.member(home, what));
+            return Some(known.unwrap_or_else(|| (unit, bound.clone())));
         }
         let (home, bound) = self.library.get(name)?;
         let is_seen = unit > 0 || self.units[*home].found.exported.contains(name);

@@ -1,0 +1,3 @@
+True False
+209
+Proxy(routes=[Route(upstreams=[Upstream(address='A', drained=False, weights=[0, 99]), Upstream(address='b', drained=True, weights=[1])], named={'x': Upstream(address='x', drained=False, weights=[2, 3])}), Route(upstreams=[Upstream(address='B', drained=False, weights=[10, 99])], named={})])

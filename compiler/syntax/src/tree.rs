@@ -316,3 +316,18 @@ pub struct Module {
     pub body: Vec<Stmt>,
     pub span: Span,
 }
+
+impl Module {
+    pub fn imports(&self) -> Vec<Name> {
+        let mut found = Vec::new();
+        for stmt in &self.body {
+            if let StmtKind::Import(import) = &stmt.kind {
+                match &import.from {
+                    Some(from) => found.push(from.clone()),
+                    None => found.extend(import.names.iter().map(|one| one.name.clone())),
+                }
+            }
+        }
+        found
+    }
+}

@@ -1,0 +1,27 @@
+seen 0
+seen 1
+0 10
+seen 0
+seen 1
+seen 2
+too many values to unpack (expected 2)
+seen 7
+seen 8
+seen 9
+too many values to unpack (expected 2)
+seen 1
+seen 2
+seen 2
+too many values to unpack (expected 2)
+too many values to unpack (expected 2)
+row 0
+row 1
+row 2
+too many values to unpack (expected 2)
+seen 0
+not enough values to unpack (expected 2, got 1)
+seen 0
+seen 1
+seen 2
+seen 3
+0 [10, 20, 30]

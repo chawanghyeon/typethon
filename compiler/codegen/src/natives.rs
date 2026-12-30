@@ -179,7 +179,7 @@ impl FuncOut<'_, '_> {
                 let byte = self.line(&format!("trunc i64 {byte} to i8"));
                 self.add(&format!("store i8 {byte}, ptr {place}"));
             }
-            ("copy", [into, at, from, start, size]) => {
+            ("fill", [into, at, from, start, size]) => {
                 let (to, from) = (self.text_place(into, at), self.text_place(from, start));
                 self.add(&format!(
                     "call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {size}, i1 false)"

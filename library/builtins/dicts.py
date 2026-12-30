@@ -12,6 +12,7 @@ class dict[K, V]:
         self.hashes: Raw[int] = raw_none()
         self.index: Raw[int] = raw_none()
         self.used: int = 0
+        self.left: int = 0
         self.size: int = 0
         self.slots: int = 0
 
@@ -39,6 +40,7 @@ class dict[K, V]:
         self.hashes = raw_none()
         self.index = raw_none()
         self.used = 0
+        self.left = 0
         self.size = 0
         self.slots = 0
         for at in range(used):
@@ -97,6 +99,7 @@ class dict[K, V]:
         self.values_at = values
         self.hashes = hashes
         self.used = to
+        self.left = room - to
         raw_free(self.index)
         self.index = raw_new(slots)
         self.slots = slots
@@ -112,7 +115,7 @@ class dict[K, V]:
         raw_put(self.index, slot, at)
 
     def add(self: inout[Self], key: own[K], hash: int, value: own[V]) -> int:
-        if self.used >= self.slots // 3 * 2:
+        if self.left == 0:
             self.rebuild()
         at = self.used
         raw_put(self.keys_at, at, key)
@@ -120,6 +123,7 @@ class dict[K, V]:
         raw_put(self.hashes, at, hash)
         self.note(hash, at)
         self.used += 1
+        self.left -= 1
         self.size += 1
         return at
 

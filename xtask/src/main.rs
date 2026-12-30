@@ -23,6 +23,7 @@ use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::Instant;
 
+use driver::Effort;
 use kept::Kept;
 use limits::Limits;
 use workspace::{Problem, Workspace};
@@ -92,7 +93,7 @@ fn check(root: &Path, limits: &Limits) -> Vec<Part> {
             part("tool limit tests", || tools::refused(root, &kept)),
         ];
         parts.push(built(root));
-        parts.extend(tests::parts(root));
+        parts.extend(tests::parts(root, Effort::Quick));
         parts.extend([clippy, format, packages].into_iter().filter_map(|p| p.join().ok()));
         parts
     })
@@ -123,7 +124,7 @@ fn main() -> ExitCode {
     let mut words = std::env::args().skip(1);
     let parts = match words.next().as_deref() {
         Some("bless") => vec![built(root), part("bless", || tests::bless(root, words.next().as_deref()))],
-        Some("tests") => std::iter::once(built(root)).chain(tests::parts(root)).collect(),
+        Some("tests") => std::iter::once(built(root)).chain(tests::parts(root, Effort::Shipped)).collect(),
         Some("linux") => vec![part("linux", || linux::problems(root))],
         Some("times") => vec![built(root), part("times", || speed::problems(root, &limits))],
         _ => committed(root, &limits, start),

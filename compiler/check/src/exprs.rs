@@ -46,6 +46,9 @@ impl FnCx<'_, '_> {
         match &exprs[id].kind {
             Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), span),
             Ast::Compare(first, rest) => {
+                if let Some(made) = self.types_compared(*first, rest, span)? {
+                    return Ok(made);
+                }
                 let first = self.expr(*first)?;
                 self.chain(first, rest, span)
             }
@@ -97,12 +100,10 @@ impl FnCx<'_, '_> {
             Ast::List(all) => self.listed(Many::List, &ones(all), wanted, span),
             Ast::Set(all) => self.listed(Many::Set, &ones(all), wanted, span),
             Ast::Dict(all) => {
-                let rows: Option<Vec<Vec<ast::ExprId>>> =
-                    all.iter().map(|(key, value)| key.map(|key| vec![key, *value])).collect();
-                match rows {
-                    Some(rows) => self.listed(Many::Dict, &rows, wanted, span),
-                    None => self.unsupported("`**` in a dict", span),
-                }
+                let row = |(key, value): &(Option<ast::ExprId>, ast::ExprId)| {
+                    key.iter().chain([value]).copied().collect()
+                };
+                self.listed(Many::Dict, &all.iter().map(row).collect::<Vec<_>>(), wanted, span)
             }
             _ => Err(Failed),
         }
