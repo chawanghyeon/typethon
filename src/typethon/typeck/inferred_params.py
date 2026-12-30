@@ -87,6 +87,7 @@ from typethon.syntax.statements import targets_given
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.built_fields import built_field
+from typethon.typeck.called_params import from_given_lambdas
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_from_start, field_of, float_fields, reads_float, type_from_field
@@ -450,6 +451,7 @@ GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
     from_every_caller,
     from_callable,
     from_body,
+    from_given_lambdas,
     from_some_caller,
     from_wide_use,
     from_arithmetic,

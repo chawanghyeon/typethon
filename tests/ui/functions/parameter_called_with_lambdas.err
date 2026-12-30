@@ -1,0 +1,134 @@
+error[missing-annotation]: parameter `f` needs a type annotation
+ --> parameter_called_with_lambdas.py:4:11
+  |
+4 | def solve(f, low, high):
+  |           ^
+  = help: write the type its body reads it as: `: Callable[[float], float]` (unsafe fix)
+
+error[missing-annotation]: parameter `low` needs a type annotation
+ --> parameter_called_with_lambdas.py:4:14
+  |
+4 | def solve(f, low, high):
+  |              ^^^
+  = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `high` needs a type annotation
+ --> parameter_called_with_lambdas.py:4:19
+  |
+4 | def solve(f, low, high):
+  |                   ^^^^
+  = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> parameter_called_with_lambdas.py:14:11
+   |
+14 | def total(f, xs):
+   |           ^
+   = help: write the type its body reads it as: `: Callable[[int], float]` (unsafe fix)
+
+error[missing-annotation]: parameter `xs` needs a type annotation
+  --> parameter_called_with_lambdas.py:14:14
+   |
+14 | def total(f, xs):
+   |              ^^
+   = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> parameter_called_with_lambdas.py:21:11
+   |
+21 | def named(rows, title, keep):
+   |           ^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `title` needs a type annotation
+  --> parameter_called_with_lambdas.py:21:17
+   |
+21 | def named(rows, title, keep):
+   |                 ^^^^^
+   = help: write the type its body reads it as: `: Callable[[str], str]` (unsafe fix)
+
+error[missing-annotation]: parameter `keep` needs a type annotation
+  --> parameter_called_with_lambdas.py:21:24
+   |
+21 | def named(rows, title, keep):
+   |                        ^^^^
+   = help: write the type its body reads it as: `: Callable[[str], bool]` (unsafe fix)
+
+error[missing-annotation]: function `Curve.__init__` needs a return annotation
+  --> parameter_called_with_lambdas.py:26:5
+   |
+26 |     def __init__(self, shape, scale=1):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `shape` needs a type annotation
+  --> parameter_called_with_lambdas.py:26:24
+   |
+26 |     def __init__(self, shape, scale=1):
+   |                        ^^^^^
+   = help: write the type its body reads it as: `: Callable[[float], float]` (unsafe fix)
+
+error[missing-annotation]: parameter `scale` needs a type annotation
+  --> parameter_called_with_lambdas.py:26:31
+   |
+26 |     def __init__(self, shape, scale=1):
+   |                               ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `t` needs a type annotation
+  --> parameter_called_with_lambdas.py:30:18
+   |
+30 |     def at(self, t):
+   |                  ^
+   = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> parameter_called_with_lambdas.py:34:1
+   |
+34 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> parameter_called_with_lambdas.py:36:23
+   |
+36 |     print(round(solve(lambda x: x * x - target, 0.0, 2.0), 6))
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+error[lent-function]: `math.cos` is not a value a name can hold
+  --> parameter_called_with_lambdas.py:37:23
+   |
+37 |     print(round(solve(math.cos, 1.0, 2.0), 6))
+   |                       ^^^^^^^^
+   = help: call it, or pass a lambda that calls it, as `lambda x: math.cos(x)`
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> parameter_called_with_lambdas.py:38:17
+   |
+38 |     print(total(lambda n: n / 2, [1, 2, 3]))
+   |                 ^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> parameter_called_with_lambdas.py:39:34
+   |
+39 |     print(named(["ab", "c", ""], lambda s: s.upper() + "!", lambda s: len(s) > 0))
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> parameter_called_with_lambdas.py:39:61
+   |
+39 |     print(named(["ab", "c", ""], lambda s: s.upper() + "!", lambda s: len(s) > 0))
+   |                                                             ^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+error[lent-function]: a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max
+  --> parameter_called_with_lambdas.py:40:17
+   |
+40 |     print(Curve(lambda t: 1 - t).at(0.25), Curve(lambda t: t**2, 3).at(0.5))
+   |                 ^^^^^^^^^^^^^^^
+   = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+
+19 errors

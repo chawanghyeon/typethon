@@ -130,9 +130,18 @@ class Callers:
         places = {span_of(m.node) for m in methods}
         return methods[0] if len(places) == 1 and f.attr not in BUILTIN_NAMES else None
 
-    def passed(self, func: Func, p: Param) -> list[Type | None]:
+    def arguments(self, func: Func, p: Param) -> Iterator[tuple[Evidence, ast.Call, ast.expr, ParamKind | None]]:
         copies = self.copies.get(span_of(func.node), [func])
         built = {f.owner for f in copies if f.owner is not None and f.node.name == "__init__"}
+        for evidence, call in [pair for name in sorted(built or {func.node.name}) for pair in self.calls.get(name, [])]:
+            callee = func if func.name in self.through.get(call, ()) else self.callee(evidence, call)
+            if callee is None or span_of(callee.node) != span_of(func.node):
+                continue
+            own = p.name if span_of(evidence.func.node) == span_of(func.node) else ""
+            pairs = [(a, spread) for a, to, spread in spread_over(callee, call) if to.name == p.name]
+            yield from ((evidence, call, a, p.kind if spread else None) for a, spread in pairs if not named(a, (own,)))
+
+    def passed(self, func: Func, p: Param) -> list[Type | None]:
         self.of(func).start()
         found = [
             self.argument(evidence, a, None)
@@ -140,18 +149,11 @@ class Callers:
             for a, to in zip(made.captures, func.params, strict=False)
             if to.name == p.name
         ]
-        for evidence, call in [pair for name in sorted(built or {func.node.name}) for pair in self.calls.get(name, [])]:
-            callee = func if func.name in self.through.get(call, ()) else self.callee(evidence, call)
-            if callee is None or span_of(callee.node) != span_of(func.node):
-                continue
-            own = p.name if span_of(evidence.func.node) == span_of(func.node) else ""
-            pairs = [(a, spread) for a, to, spread in spread_over(callee, call) if to.name == p.name]
-            given = [(a, spread) for a, spread in pairs if not named(a, (own,))]
-            found += [
-                None if replaces(evidence, call, a) else self.argument(evidence, a, p.kind if spread else None)
-                for a, spread in given
-            ]
-        return found
+        given = self.arguments(func, p)
+        return [
+            *found,
+            *(None if replaces(o, call, a) else self.argument(o, a, spread) for o, call, a, spread in given),
+        ]
 
     def lent(self, func: Func) -> Iterator[tuple[FnT, int]]:
         for evidence, call in [pair for pairs in self.calls.values() for pair in pairs]:

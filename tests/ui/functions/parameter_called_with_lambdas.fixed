@@ -1,0 +1,46 @@
+from typethon import own
+from collections.abc import Callable
+import math
+
+
+def solve(f: Callable[[float], float], low: float, high: float) -> float:
+    while high - low > 1e-9:
+        mid = (low + high) / 2
+        if f(low) * f(mid) <= 0:
+            high = mid
+        else:
+            low = mid
+    return low
+
+
+def total(f: Callable[[int], float], xs: list[int]) -> float:
+    out = 0.0
+    for x in xs:
+        out += f(x) * 2
+    return out
+
+
+def named(rows: list[str], title: Callable[[str], str], keep: Callable[[str], bool]) -> list[str]:
+    return [title(r) for r in rows if keep(r)]
+
+
+class Curve:
+    def __init__(self, shape: own[Callable[[float], float]], scale: int = 1) -> None:
+        self.shape: Callable[[float], float] = shape
+        self.scale: int = scale
+
+    def at(self, t: float) -> float:
+        return self.shape(t) * self.scale
+
+
+def main() -> None:
+    target = 2.0
+    print(round(solve(lambda x: x * x - target, 0.0, 2.0), 6))
+    print(round(solve(math.cos, 1.0, 2.0), 6))
+    print(total(lambda n: n / 2, [1, 2, 3]))
+    print(named(["ab", "c", ""], lambda s: s.upper() + "!", lambda s: len(s) > 0))
+    print(Curve(lambda t: 1 - t).at(0.25), Curve(lambda t: t**2, 3).at(0.5))
+
+
+if __name__ == "__main__":
+    main()
