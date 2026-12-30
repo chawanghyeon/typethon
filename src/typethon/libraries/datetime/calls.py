@@ -86,7 +86,18 @@ def expanded(site: Site, p: Param, a: ast.expr, op: str) -> list[ast.expr]:
     if is_none(a):
         return [constant(0 if p.kind == "tz" else 1, a), constant(0, a)]
     clock = op == "time" or op.startswith("time.")
-    return zone_read_in_place(site, p, a, clock) or zone_given(site, p, a, clock)
+    return zone_in_branch(site, p, a, op) or zone_read_in_place(site, p, a, clock) or zone_given(site, p, a, clock)
+
+
+def zone_in_branch(site: Site, p: Param, a: ast.expr, op: str) -> list[ast.expr] | None:
+    if not isinstance(a, ast.IfExp) or impure(a.test):
+        return None
+    branches = (a.body, a.orelse)
+    if not any(isinstance(b, ast.Name | ast.Attribute) and not impure(b) for b in branches):
+        return None
+    chosen, others = (expanded(site, p, b, op) for b in branches)
+    tests = (site.read_twice(a.test), a.test)
+    return [placed(ast.IfExp(t, x, y), a) for t, x, y in zip(tests, chosen, others, strict=True)]
 
 
 def zone_given(site: Site, p: Param, a: ast.expr, clock: bool) -> list[ast.expr]:
