@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::{FnCx, names_in};
 use crate::infer::Binding;
-use crate::sources::{Around, wrapped};
+use crate::sources::{Around, Source, wrapped};
 use crate::{Checked, Failed};
 
 pub(crate) struct Step {
@@ -13,8 +13,15 @@ pub(crate) struct Step {
 }
 
 impl Step {
-    pub(crate) fn over(before: Vec<StmtKind>, test: ExprId, made: ExprId) -> Self {
-        Self { around: vec![Around::Loop { before, test, binds: Vec::new() }], made: vec![made] }
+    pub(crate) fn over(source: Source, made: ExprId) -> Self {
+        Self { around: source.around(Vec::new()), made: vec![made] }
+    }
+
+    pub(crate) fn starts(&mut self) -> Vec<StmtKind> {
+        match self.around.first_mut() {
+            Some(Around::Loop { before, .. }) => std::mem::take(before),
+            _ => Vec::new(),
+        }
     }
 
     pub(crate) fn only(&self) -> Checked<ExprId> {
@@ -85,8 +92,7 @@ impl FnCx<'_, '_> {
             return self.inside(over, &[*made], &[]);
         }
         let source = self.source(items)?;
-        let made = self.joined_up(source.gives, span);
-        Ok(Step::over(source.before, source.test, made))
+        Ok(self.step_of(source, span))
     }
 
     fn inside(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
@@ -103,14 +109,8 @@ impl FnCx<'_, '_> {
             if one.is_async {
                 return self.unsupported("`async for`", self.exprs[one.target].span);
             }
-            let source = self.source(one.items)?;
-            let mut hidden = std::collections::HashSet::new();
-            names_in(self.exprs, one.target, &mut hidden);
-            hidden.iter().for_each(|name| {
-                self.names.remove(name);
-            });
-            let binds = self.take(one.target, source.gives, one.items)?;
-            around.push(Around::Loop { before: source.before, test: source.test, binds });
+            let (source, binds) = self.entered(one)?;
+            around.extend(source.around(binds));
             for test in &one.tests {
                 let (test, (yes, _)) = self.tested(*test)?;
                 self.narrow(&yes);
@@ -122,6 +122,18 @@ impl FnCx<'_, '_> {
             values.push(self.expected(*id, held.get(at))?);
         }
         Ok(Step { around, made: values })
+    }
+
+    pub(crate) fn entered(&mut self, one: &ast::Over) -> Checked<(Source, Vec<StmtKind>)> {
+        let mut source = self.source(one.items)?;
+        let mut hidden = std::collections::BTreeSet::new();
+        names_in(self.exprs, one.target, &mut hidden);
+        hidden.iter().for_each(|name| {
+            self.names.remove(name);
+        });
+        let gives = source.taken();
+        let binds = self.take(one.target, gives, one.items)?;
+        Ok((source, binds))
     }
 
     pub(crate) fn comprehended(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
@@ -143,7 +155,17 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let mut step = self.steps_over(items, span)?;
+        let step = self.steps_over(items, span)?;
+        self.gathered(how, step, wanted, span)
+    }
+
+    pub(crate) fn gathered(
+        &mut self,
+        how: Many,
+        mut step: Step,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
         if how == Many::Dict {
             step.made = self.pair(&step.made, span)?;
         }

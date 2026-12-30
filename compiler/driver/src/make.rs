@@ -86,8 +86,9 @@ pub fn build_together(home: &Home, programs: &[&Checked], out: &Path) -> io::Res
     let store = Store::open(&home.cache)?;
     let mut names = Vec::new();
     let mut objects = Vec::new();
-    for (at, program) in programs.iter().enumerate() {
-        let name = format!("main{at}");
+    for program in programs {
+        let text = program.sources.0.first().map_or("", |source| source.text.as_str());
+        let name = format!("main_{}", key(&[text]));
         objects.push(object(&store, &emit(&unit(program), &Entry::Named(&name)))?);
         names.push(name);
     }

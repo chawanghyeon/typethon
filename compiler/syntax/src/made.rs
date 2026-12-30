@@ -1,0 +1,123 @@
+use diagnostics::Span;
+
+use crate::Reader;
+use crate::tree::{Call, ExprId, ExprKind, Function, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind};
+
+const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
+
+impl Reader<'_> {
+    pub(crate) fn generated(&mut self, stmt: &Stmt) -> Option<Stmt> {
+        let value = match &stmt.kind {
+            StmtKind::Assign(targets, value) if targets.len() == 1 => *value,
+            StmtKind::Annotated { value: Some(value), .. } => *value,
+            _ => return None,
+        };
+        let span = self.exprs[value].span;
+        let is_reader = match &self.exprs[value].kind {
+            ExprKind::Many { how: Many::Each, .. } => true,
+            ExprKind::Call(call) => self.is_reader(call),
+            _ => false,
+        };
+        if !is_reader || !self.is_inside {
+            return None;
+        }
+        let name = Name::from(format!("<genexpr>{}", span.start));
+        let callee = self.exprs.add(ExprKind::Name(name.clone()), span);
+        let made = self.exprs.swap(value, ExprKind::Ellipsis);
+        let mut given = Vec::new();
+        let (made, over) = match made {
+            ExprKind::Many { made, mut over, .. } => {
+                if let Some(first) = over.first_mut() {
+                    first.items = self.lent(first.items, &mut given);
+                }
+                (made, over)
+            }
+            other => {
+                let whole = self.exprs.add(other, span);
+                let items = self.lent(whole, &mut given);
+                let item = Name::from("$item");
+                let target = self.exprs.add(ExprKind::Name(item.clone()), span);
+                let read = self.exprs.add(ExprKind::Name(item), span);
+                (read, vec![Over { target, items, tests: Vec::new(), is_async: false }])
+            }
+        };
+        let params = given.iter().enumerate().map(|(at, id)| self.param_for(at, *id)).collect();
+        self.exprs.swap(value, ExprKind::Call(Call { callee, args: given, keywords: Vec::new() }));
+        let decl = Function {
+            name,
+            signature_end: span.at_start(),
+            params,
+            result: None,
+            body: self.looped(made, over, span),
+            decorators: Vec::new(),
+            vars: Vec::new(),
+            is_async: false,
+        };
+        Some(Stmt { kind: StmtKind::Function(decl), span })
+    }
+
+    fn is_reader(&self, call: &Call) -> bool {
+        matches!(&self.exprs[call.callee].kind, ExprKind::Name(name) if READERS.contains(&&**name))
+            && call.keywords.iter().all(|word| word.name.is_some())
+            && !call.args.iter().any(|arg| matches!(self.exprs[*arg].kind, ExprKind::Star(_)))
+    }
+
+    fn param_for(&self, at: usize, id: ExprId) -> Param {
+        Param {
+            name: Name::from(format!("${at}")),
+            span: self.exprs[id].span,
+            passing: Passing::Position,
+            annotation: None,
+            default: None,
+        }
+    }
+
+    fn lent(&mut self, items: ExprId, given: &mut Vec<ExprId>) -> ExprId {
+        let span = self.exprs[items].span;
+        let inner = match &self.exprs[items].kind {
+            ExprKind::Call(call) if self.is_reader(call) => Some(call.clone()),
+            ExprKind::Lambda(_) | ExprKind::Literal(_) | ExprKind::Many { how: Many::Each, .. } => {
+                return items;
+            }
+            ExprKind::Call(call) if matches!(&self.exprs[call.callee].kind, ExprKind::Name(name) if &**name == "range") => {
+                Some(call.clone())
+            }
+            _ => None,
+        };
+        if let Some(call) = inner {
+            let kept = matches!(&self.exprs[call.callee].kind,
+                ExprKind::Name(name) if matches!(&**name, "map" | "filter"));
+            let mut args = Vec::new();
+            for (at, arg) in call.args.iter().enumerate() {
+                args.push(if kept && at == 0 { *arg } else { self.lent(*arg, given) });
+            }
+            let mut keywords = Vec::new();
+            for mut word in call.keywords.iter().cloned() {
+                word.value = self.lent(word.value, given);
+                keywords.push(word);
+            }
+            return self.exprs.add(ExprKind::Call(Call { callee: call.callee, args, keywords }), span);
+        }
+        given.push(items);
+        let name = Name::from(format!("${}", given.len() - 1));
+        self.exprs.add(ExprKind::Name(name), span)
+    }
+
+    fn looped(&mut self, made: ExprId, over: Vec<Over>, span: Span) -> Vec<Stmt> {
+        let gives = self.exprs.add(ExprKind::Yield(Some(made)), span);
+        let mut body = vec![Stmt { kind: StmtKind::Expr(gives), span }];
+        for one in over.into_iter().rev() {
+            for test in one.tests.into_iter().rev() {
+                body = vec![Stmt { kind: StmtKind::If { test, then: body, other: Vec::new() }, span }];
+            }
+            let kind = StmtKind::For {
+                target: one.target,
+                items: one.items,
+                inside: Loop { body, other: Vec::new() },
+                is_async: one.is_async,
+            };
+            body = vec![Stmt { kind, span }];
+        }
+        body
+    }
+}

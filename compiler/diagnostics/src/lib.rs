@@ -4,7 +4,7 @@ mod shown;
 pub use code::Code;
 pub use shown::shown;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Span {
     pub file: u32,
     pub start: u32,

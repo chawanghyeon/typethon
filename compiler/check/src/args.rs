@@ -47,7 +47,7 @@ impl FnCx<'_, '_> {
             self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
             let value = match sent.made.get(number) {
                 Some(Some(value)) => *value,
-                _ => self.expected(*given, param.map(|param| &param.kind))?,
+                _ => self.argument(id, *given, param)?,
             };
             let got = self.of(value);
             self.world.passed(id, at + skipped, got);
@@ -61,6 +61,37 @@ impl FnCx<'_, '_> {
         let result = self.result_of(id, span)?;
         self.after_call(id, &params, &made);
         self.ordered((id, is_virtual), &params, made, (result, span))
+    }
+
+    fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {
+        let wanted = param.map(|param| &param.kind);
+        let of = wanted.filter(|_| self.world.func(id).scope.unit > 0).cloned();
+        let name = of.as_ref().and_then(Type::class).map(|class| self.world.classes[class].name.clone());
+        let how = match name.as_deref() {
+            Some("list") => ast::Many::List,
+            Some("set") => ast::Many::Set,
+            Some("dict") => ast::Many::Dict,
+            _ => return self.expected(given, wanted),
+        };
+        let span = self.exprs[given].span;
+        if self.reads_here(given) {
+            return self.collected(how, given, of.as_ref(), span);
+        }
+        self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
+        let made = self.expected(given, wanted)?;
+        let got = self.of(made);
+        let is_same = got.class().is_some_and(|class| Some(&self.world.classes[class].name) == name.as_ref());
+        if is_same || !self.is_looped(made) {
+            return Ok(made);
+        }
+        let source = self.object_source(made, span)?;
+        let step = self.step_of(source, span);
+        self.gathered(how, step, of.as_ref(), span)
+    }
+
+    fn is_looped(&mut self, made: ExprId) -> bool {
+        let is_named = ["next_spot", "__iter__"].iter().any(|name| self.method_of(made, name).is_some());
+        is_named || matches!(self.of(made), Type::Str | Type::Tuple(_))
     }
 
     fn skipped(&self, id: FuncId, is_sent: bool) -> (usize, usize) {

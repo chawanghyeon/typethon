@@ -29,7 +29,33 @@ pub(crate) fn result(world: &mut World, scope: &Scope, id: ExprId) -> Checked<(b
     {
         return annotated(world, scope, *inside).map(|kind| (true, kind));
     }
+    if let Some(kind) = iterator(world, scope, id) {
+        return kind.map(|kind| (false, kind));
+    }
     annotated(world, scope, id).map(|kind| (false, kind))
+}
+
+pub(crate) fn iterator(world: &mut World, scope: &Scope, id: ExprId) -> Option<Checked<Type>> {
+    let exprs = &world.units[scope.unit].module.exprs;
+    let ExprKind::Subscript(of, inside) = &exprs[id].kind else {
+        return None;
+    };
+    let ExprKind::Name(name) = &exprs[*of].kind else {
+        return None;
+    };
+    let what = world.special(scope.unit, name).filter(|what| matches!(&**what, "Iterator" | "Generator"))?;
+    Some(all(world, scope, *inside).and_then(|args| match (&*what, args.as_slice()) {
+        ("Iterator", [gives]) | ("Generator", [gives] | [gives, Type::None]) => {
+            world.iterator(gives.clone(), Type::None)
+        }
+        ("Generator", [gives, Type::None, result]) => world.iterator(gives.clone(), result.clone()),
+        ("Generator", [_, _, _]) => {
+            let span = world.units[scope.unit].module.exprs[id].span;
+            world.error(Code::InvalidTypeForm, span, "a generator here takes nothing through `send`");
+            Err(Failed)
+        }
+        _ => unknown_form(world, scope, id),
+    }))
 }
 
 pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
@@ -127,15 +153,16 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         return class(world, decl, args, span);
     }
     let what = world.special(scope.unit, name).unwrap_or_else(|| name.clone());
+    if let "Iterator" | "Generator" = &*what {
+        let text = format!("`{what}[...]` is only the return type of a generator function");
+        return world.pinned(span, &text);
+    }
     match &*what {
         "Raw" if scope.unit > 0 => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
         "Optional" => Ok(Type::union([annotated(world, scope, inside)?, Type::None])),
         "Union" => Ok(Type::union(all(world, scope, inside)?)),
         "Final" | "ClassVar" => annotated(world, scope, inside),
-        "Annotated" => {
-            let first = inner(world, scope.unit, inside).first().copied().ok_or(Failed)?;
-            annotated(world, scope, first)
-        }
+        "Annotated" => annotated(world, scope, *inner(world, scope.unit, inside).first().ok_or(Failed)?),
         "Callable" => callable(world, scope, inside),
         _ => unknown_form(world, scope, id),
     }

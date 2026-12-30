@@ -11,7 +11,20 @@ use crate::tree::{
 
 impl Reader<'_> {
     pub(crate) fn block(&mut self, body: &[py::Stmt]) -> Vec<Stmt> {
-        body.iter().map(|s| self.stmt(s)).collect()
+        let mut out = Vec::new();
+        for stmt in body {
+            let made = self.stmt(stmt);
+            out.extend(self.generated(&made));
+            out.push(made);
+        }
+        out
+    }
+
+    fn inside(&mut self, body: &[py::Stmt]) -> Vec<Stmt> {
+        let outer = std::mem::replace(&mut self.is_inside, true);
+        let made = self.block(body);
+        self.is_inside = outer;
+        made
     }
 
     fn stmt(&mut self, stmt: &py::Stmt) -> Stmt {
@@ -190,7 +203,7 @@ impl Reader<'_> {
             signature_end: Span { file: self.file, start: end, end },
             params: self.params(&s.parameters),
             result: s.returns.as_ref().map(|r| self.expr(r)),
-            body: self.block(&s.body),
+            body: self.inside(&s.body),
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
             is_async: s.is_async,

@@ -4,7 +4,6 @@ use types::syntax::{self as ast, ExprKind, Literal, Name};
 use types::{FuncId, Mode, ParamType, Type};
 
 use crate::funcs::Scope;
-use crate::nested::LAMBDA;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
 
@@ -84,12 +83,8 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
             }
             continue;
         }
-        let twice = decl.params[..index].iter().any(|p| p.name == param.name);
-        if twice {
-            let text = format!("duplicate argument '{}' in function definition", param.name);
-            world.error(Code::InvalidSyntax, param.span, text);
-        }
-        params.push(if twice { Err(Failed) } else { parameter(world, &scope, (id, index), param) });
+        let is_new = once(world, &decl.params[..index], param);
+        params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
     }
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
@@ -98,6 +93,18 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     if makes {
         func.result = own;
     }
+    if world.gives_itself(id) {
+        world.func_mut(id).result = Some(Type::None);
+    }
+}
+
+fn once(world: &mut World, earlier: &[ast::Param], param: &ast::Param) -> Checked<()> {
+    if earlier.iter().all(|one| one.name != param.name) {
+        return Ok(());
+    }
+    let text = format!("duplicate argument '{}' in function definition", param.name);
+    world.error(Code::InvalidSyntax, param.span, text);
+    Err(Failed)
 }
 
 fn receiver(world: &mut World, scope: &Scope, param: &ast::Param, own: &Type) -> Checked<ParamType> {
@@ -167,7 +174,7 @@ pub(crate) fn missing(world: &mut World) {
     for at in 0..world.funcs.len() {
         let id = FuncId(small(at));
         let func = world.func(id);
-        let Some(decl) = func.decl.filter(|decl| func.scope.unit == 0 && &*decl.name != LAMBDA) else {
+        let Some(decl) = func.decl.filter(|decl| func.scope.unit == 0 && !decl.name.starts_with('<')) else {
             continue;
         };
         let (makes, skipped) = (func.makes(), usize::from(func.home.is_some()));

@@ -16,7 +16,7 @@ pub(crate) enum State {
     Done,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Derive {
     Equal,
     Hash,
@@ -27,7 +27,7 @@ pub(crate) enum Derive {
     Call,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Key {
     Function { unit: usize, at: usize, args: Vec<Type> },
     Method { owner: ClassId, home: usize, at: usize, args: Vec<Type> },

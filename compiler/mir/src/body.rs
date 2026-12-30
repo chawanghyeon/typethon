@@ -2,16 +2,18 @@ use types::syntax::diagnostics::{Span, large};
 use types::syntax::{Binary, Compare, Literal, Unary};
 use types::{ClassId, Classes, FuncId, Hold, Local, LocalId, Mode, Type, Value as Global};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub const LEFT: BlockId = BlockId(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Root {
     Local(LocalId),
     Global(usize),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Inside {
     Deref,
     Field(usize),
@@ -19,7 +21,7 @@ pub enum Inside {
     Open(ClassId),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Place {
     pub root: Root,
     pub path: Vec<Inside>,
@@ -96,6 +98,7 @@ pub enum End {
     Branch(Operand, BlockId, BlockId),
     Call { callee: Callee, args: Vec<Operand>, into: Option<Place>, next: BlockId, unwind: BlockId },
     Raise(Operand, BlockId),
+    Yield { value: Option<Operand>, next: BlockId, unwind: BlockId },
     Return,
     Resume,
     Never,
@@ -112,6 +115,7 @@ impl Block {
         match &self.end {
             End::Goto(next) | End::Raise(_, next) => vec![*next],
             End::Call { next, unwind, .. } => vec![*next, *unwind],
+            End::Yield { next, unwind, .. } => vec![*next, *unwind, LEFT],
             End::Branch(_, then, other) => vec![*then, *other],
             End::Return | End::Resume | End::Never => Vec::new(),
         }
@@ -123,6 +127,7 @@ pub struct Body {
     pub locals: Vec<Local>,
     pub params: Vec<Mode>,
     pub result: Type,
+    pub gives: Option<Type>,
     pub lends: bool,
     pub answer: Option<LocalId>,
     pub blocks: Vec<Block>,

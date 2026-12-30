@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use types::syntax::diagnostics::large;
 use types::syntax::{Literal, Name};
@@ -11,12 +11,12 @@ struct Drops<'a> {
     classes: &'a Classes,
     globals: &'a [Global],
     assigned: Assigned,
-    flags: HashMap<usize, LocalId>,
+    flags: BTreeMap<usize, LocalId>,
 }
 
 pub fn elaborate(mut body: Body, classes: &Classes, globals: &[Global]) -> Body {
     let assigned = assigned(&body, classes, globals);
-    let mut drops = Drops { classes, globals, assigned, flags: HashMap::new() };
+    let mut drops = Drops { classes, globals, assigned, flags: BTreeMap::new() };
     for at in 0..body.blocks.len() {
         let steps = drops.block(&mut body, at);
         body.blocks[at].steps = steps;
@@ -43,6 +43,7 @@ impl Drops<'_> {
             .zip(found.into_iter().chain(std::iter::repeat_with(Vec::new)))
         {
             match &step.kind {
+                StepKind::Drop(place) if self.is_plain(body, place) => {}
                 StepKind::Drop(place) => {
                     let mut kinds = Vec::new();
                     self.dropped(body, place, &state, &mut kinds);
@@ -52,6 +53,12 @@ impl Drops<'_> {
             }
         }
         out
+    }
+
+    fn is_plain(&self, body: &Body, place: &Place) -> bool {
+        place.whole_local().is_some_and(|local| {
+            body.hold(local) != Hold::Own || !self.classes.needs_drop(&body.locals[large(local.0)].kind)
+        })
     }
 
     fn dropped(&mut self, body: &mut Body, place: &Place, now: &[u8], out: &mut Vec<StepKind>) {
@@ -115,7 +122,7 @@ impl Drops<'_> {
     }
 
     fn flagged(&self, body: &mut Body) {
-        let mut starts: HashMap<BlockId, Vec<StepKind>> = HashMap::new();
+        let mut starts: BTreeMap<BlockId, Vec<StepKind>> = BTreeMap::new();
         for block in &mut body.blocks {
             let mut out = Vec::new();
             for step in std::mem::take(&mut block.steps) {

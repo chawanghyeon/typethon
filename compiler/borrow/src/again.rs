@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, large};
 use mir::types::{ClassId, Classes, Hold, LocalId, Mode, Program, Type};
@@ -6,7 +6,7 @@ use mir::{Body, End, Inside, Operand, Place, Root};
 
 use crate::summary::Summaries;
 
-fn has_members(of: &Type, classes: &Classes, seen: &mut HashSet<ClassId>) -> bool {
+fn has_members(of: &Type, classes: &Classes, seen: &mut BTreeSet<ClassId>) -> bool {
     match of {
         Type::Union(_) => true,
         Type::Tuple(parts) => parts.iter().any(|part| has_members(part, classes, seen)),
@@ -25,7 +25,7 @@ fn is_kept(place: &Place, body: &Body, program: &Program) -> bool {
     let of = body.kind(place, &program.classes, &program.values);
     is_own
         && matches!(place.path.as_slice(), [Inside::Deref, Inside::Field(_)])
-        && has_members(&of, &program.classes, &mut HashSet::new())
+        && has_members(&of, &program.classes, &mut BTreeSet::new())
 }
 
 pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Option<Diagnostic> {

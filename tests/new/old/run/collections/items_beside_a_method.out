@@ -1,0 +1,13 @@
+fig 7
+pear 2
+0 fig 7
+1 pear 2
+0 fig 0.25
+1 kiwi 1.0
+2 pear 0.75
+['1. fig 0.25', '2. kiwi 1.00', '3. pear 0.75']
+['fig/0.25', 'kiwi/1.0', 'pear/0.75']
+['0fig0.25', '1kiwi1.0', '2pear0.75']
+a fig 0.25
+b kiwi 1.0
+c pear 0.75

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::thread;
 
 use driver::{Checked, Home, Kind, build, build_together, check_text, checked};
@@ -9,7 +10,7 @@ use crate::workspace::{Problem, entries, relative};
 use crate::{Failure, Part, part};
 
 const WORKERS: usize = 4;
-const TOGETHER: usize = 32;
+const TOGETHER: usize = 16;
 const LIST: &str = "tests/new/old.txt";
 const CALLERS: &str = "import runpy, sys
 sys.path[0] = sys.argv[1]
@@ -56,18 +57,11 @@ impl Tests {
 }
 
 fn spread<T: Send, R: Send>(items: Vec<T>, each: impl Fn(T) -> R + Sync) -> Vec<R> {
-    let mut lanes: Vec<Vec<(usize, T)>> = (0..WORKERS).map(|_| Vec::new()).collect();
-    for (at, item) in items.into_iter().enumerate() {
-        lanes[at % WORKERS].push((at, item));
-    }
-    let each = &each;
+    let waiting = Mutex::new(items.into_iter().enumerate());
+    let next = || waiting.lock().ok().and_then(|mut waiting| waiting.next());
+    let work = || std::iter::from_fn(next).map(|(at, item)| (at, each(item))).collect::<Vec<_>>();
     let mut done: Vec<(usize, R)> = thread::scope(|scope| {
-        let running: Vec<_> = lanes
-            .into_iter()
-            .map(|lane| {
-                scope.spawn(move || lane.into_iter().map(|(at, item)| (at, each(item))).collect::<Vec<_>>())
-            })
-            .collect();
+        let running: Vec<_> = (0..WORKERS).map(|_| scope.spawn(work)).collect();
         running.into_iter().filter_map(|lane| lane.join().ok()).flatten().collect()
     });
     done.sort_by_key(|(at, _)| *at);

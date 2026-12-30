@@ -53,9 +53,34 @@ impl<'a> Builder<'a> {
     }
 
     fn arguments(&mut self, func: FuncId, args: &[ExprId]) -> Vec<Operand> {
-        let params = &self.program.signatures[large(func.0)].params;
-        let modes: Vec<Mode> = params.iter().map(|param| param.mode).collect();
-        args.iter().zip(modes).map(|(arg, mode)| self.given(*arg, mode)).collect()
+        let signature = &self.program.signatures[large(func.0)];
+        let modes: Vec<Mode> = signature.params.iter().map(|param| param.mode).collect();
+        let (yields, captured) = (signature.yields, signature.captured);
+        let given = |builder: &mut Self, (arg, mode): (&ExprId, Mode)| {
+            let place = if yields { builder.held_long(*arg, mode) } else { None };
+            place.map_or_else(|| builder.given(*arg, mode), |place| Operand::Refer(place, mode))
+        };
+        self.in_order(args.iter().zip(modes), captured, given)
+    }
+
+    pub(crate) fn in_order<T>(
+        &mut self,
+        parts: impl Iterator<Item = T>,
+        late: usize,
+        mut how: impl FnMut(&mut Self, T) -> Operand,
+    ) -> Vec<Operand> {
+        let mut made = Vec::new();
+        for part in parts {
+            let operand = how(self, part);
+            made.push((operand, self.mark()));
+        }
+        let mut out = Vec::new();
+        while let Some((operand, mark)) = made.pop() {
+            let is_late = made.len() < late;
+            out.push(if is_late { operand } else { self.unchanged(operand, mark) });
+        }
+        out.reverse();
+        out
     }
 
     pub(crate) fn value_into(&mut self, into: &Place, id: ExprId) {
@@ -89,8 +114,9 @@ impl<'a> Builder<'a> {
         let expr = &self.tree[id];
         match &expr.kind {
             ExprKind::Binary(op, left, right) => {
-                let sides = (self.peeked(*left), self.peeked(*right));
-                self.binary(*op, sides, into, expr.span);
+                if let [left, right] = self.sides(*left, *right).as_slice() {
+                    self.binary(*op, (left.clone(), right.clone()), into, expr.span);
+                }
             }
             ExprKind::Unary(Unary::Neg, of) if expr.of == Type::Int => {
                 let of = self.peeked(*of);
@@ -107,17 +133,24 @@ impl<'a> Builder<'a> {
         let expr = &self.tree[id];
         match &expr.kind {
             ExprKind::Unary(op, of) => Value::Unary(*op, self.peeked(*of)),
-            ExprKind::Compare(op, left, right) => {
-                Value::Compare(*op, self.peeked(*left), self.peeked(*right))
-            }
+            ExprKind::Compare(op, left, right) => match self.sides(*left, *right).as_slice() {
+                [left, right] => Value::Compare(*op, left.clone(), right.clone()),
+                _ => Value::Use(Operand::Constant(Literal::None)),
+            },
             ExprKind::Convert(of) => Value::Convert(self.peeked(*of)),
-            ExprKind::Make(parts) => Value::Make(parts.iter().map(|part| self.operand(*part)).collect()),
+            ExprKind::Make(parts) => {
+                Value::Make(self.in_order(parts.iter(), 0, |builder, part| builder.operand(*part)))
+            }
             ExprKind::Into(of) => self.into(*of, &expr.of),
             ExprKind::Is(of, members) => Value::Is(self.place_or_temp(*of), members.clone()),
             ExprKind::IsClass(of, class) => Value::IsClass(self.place_or_temp(*of), *class),
             ExprKind::Copy(of) => Value::Use(Operand::Copy(self.place_or_temp(*of))),
             _ => Value::Use(self.operand(id)),
         }
+    }
+
+    fn sides(&mut self, left: ExprId, right: ExprId) -> Vec<Operand> {
+        self.in_order([left, right].into_iter(), 0, Self::peeked)
     }
 
     fn into(&mut self, id: ExprId, wanted: &Type) -> Value {

@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::large;
 use mir::types::{Hold, LocalId};
 use mir::{Block, Body, Effect, End, Place, Root, of_end, of_step};
 
-pub(crate) type Live = HashSet<LocalId>;
+pub(crate) type Live = BTreeSet<LocalId>;
 
 pub(crate) struct Lives<'a> {
     body: &'a Body,

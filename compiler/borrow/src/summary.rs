@@ -1,20 +1,22 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
+use mir::types::syntax::diagnostics::large;
 use mir::types::{ClassId, FuncId, Program, Type};
 use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
 
-type Globals = HashSet<usize>;
+type Globals = BTreeSet<usize>;
 
 #[derive(Default)]
 struct Summary {
     changes: Globals,
     lends: Globals,
-    calls: HashSet<FuncId>,
+    calls: BTreeSet<FuncId>,
+    closes: bool,
 }
 
 pub(crate) struct Summaries<'a> {
     program: &'a Program,
-    known: HashMap<FuncId, Summary>,
+    known: BTreeMap<FuncId, Summary>,
 }
 
 fn is_changed(operand: &Operand) -> Option<&Place> {
@@ -26,7 +28,7 @@ fn is_changed(operand: &Operand) -> Option<&Place> {
 
 impl<'a> Summaries<'a> {
     pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
-        let mut made = Self { program, known: HashMap::new() };
+        let mut made = Self { program, known: BTreeMap::new() };
         for body in bodies {
             let summary = made.of_body(body);
             made.known.insert(body.id, summary);
@@ -43,10 +45,13 @@ impl<'a> Summaries<'a> {
             for id in ids {
                 let Some(mut own) = self.known.remove(&id) else { continue };
                 let before = own.changes.len() + own.lends.len();
+                let closed = own.closes;
                 for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
+                    own.closes |= called.closes;
                     own.changes.extend(&called.changes);
                     own.lends.extend(&called.lends);
                 }
+                changed |= own.closes != closed;
                 changed |= own.changes.len() + own.lends.len() > before;
                 self.known.insert(id, own);
             }
@@ -56,6 +61,11 @@ impl<'a> Summaries<'a> {
     fn of_body(&self, body: &Body) -> Summary {
         let mut found = Summary::default();
         for block in &body.blocks {
+            if let End::Yield { unwind, .. } = &block.end
+                && let End::Call { unwind, .. } = &body.blocks[large(unwind.0)].end
+            {
+                found.closes |= !matches!(body.blocks[large(unwind.0)].end, End::Resume);
+            }
             let mut see = |effect: Effect| match effect {
                 Effect::Fill(Place { root: Root::Global(at), .. }) => {
                     found.changes.insert(*at);
@@ -82,6 +92,10 @@ impl<'a> Summaries<'a> {
         found
     }
 
+    pub(crate) fn closes(&self, called: &[FuncId]) -> bool {
+        called.iter().filter_map(|id| self.known.get(id)).any(|summary| summary.closes)
+    }
+
     pub(crate) fn called(&self, callee: Callee) -> Vec<FuncId> {
         match callee {
             Callee::Direct(func) => vec![func],
@@ -97,7 +111,7 @@ impl<'a> Summaries<'a> {
     }
 
     pub(crate) fn reaches(&self, from: FuncId, wanted: FuncId) -> bool {
-        let mut seen: HashSet<FuncId> = HashSet::new();
+        let mut seen: BTreeSet<FuncId> = BTreeSet::new();
         let mut waiting = vec![from];
         while let Some(at) = waiting.pop() {
             for called in self.known.get(&at).iter().flat_map(|known| &known.calls) {
@@ -114,7 +128,7 @@ impl<'a> Summaries<'a> {
 
     pub(crate) fn enders(&self, of: &Type) -> Vec<FuncId> {
         let mut found = Vec::new();
-        let mut seen: HashSet<ClassId> = HashSet::new();
+        let mut seen: BTreeSet<ClassId> = BTreeSet::new();
         let mut waiting = vec![of.clone()];
         while let Some(of) = waiting.pop() {
             match &of {

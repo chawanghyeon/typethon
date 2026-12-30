@@ -1,6 +1,6 @@
 use std::fmt::{self, Display};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Code {
     BorrowConflict,
     ImplicitTruthiness,
@@ -12,6 +12,7 @@ pub enum Code {
     InvalidConstant,
     InvalidEntryPoint,
     InvalidExcept,
+    InvalidGenerator,
     InvalidLoop,
     InvalidKeyType,
     InvalidPattern,
@@ -27,6 +28,7 @@ pub enum Code {
     NameConflict,
     NonExhaustiveMatch,
     OptionalValue,
+    PinnedIterator,
     ReadonlyGlobal,
     ReadonlyParameter,
     SharedReference,

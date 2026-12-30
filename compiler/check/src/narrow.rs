@@ -1,23 +1,23 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use types::syntax::Name;
 use types::{ExprId, ExprKind, LocalId, Type};
 
 use crate::context::FnCx;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Start {
     Local(LocalId),
     Global(usize),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Spot {
     pub(crate) start: Start,
     pub(crate) fields: Vec<Name>,
 }
 
-pub(crate) type Narrowed = HashMap<Spot, Type>;
+pub(crate) type Narrowed = BTreeMap<Spot, Type>;
 pub(crate) type Known = Vec<(Spot, Type)>;
 pub(crate) type Sides = (Known, Known);
 

@@ -1,0 +1,25 @@
+open a
+open b
+open c
+held 3
+del a
+del b
+del c
+open d
+open e
+open f
+del e
+open e again
+del d
+del f
+del e again
+cleared 0
+open g
+open h
+open i
+open j
+del g
+del h
+end
+del i
+del j

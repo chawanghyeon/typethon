@@ -4,23 +4,23 @@ use std::sync::Arc;
 use syntax::diagnostics::Span;
 use syntax::{Literal, Name, Passing};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClassId(pub u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
     Read,
     Change,
     Keep,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FuncType {
     pub params: Vec<(Mode, Type)>,
     pub result: Type,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Int,
     Float,
@@ -158,7 +158,7 @@ impl Type {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FuncId(pub u32);
 
 #[derive(Debug, Clone)]
@@ -180,6 +180,7 @@ pub struct Signature {
     pub lends: bool,
     pub is_adapter: bool,
     pub captured: usize,
+    pub yields: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -195,6 +196,8 @@ pub struct Class {
     pub base: Option<ClassId>,
     pub is_open: bool,
     pub is_shared: bool,
+    pub is_iterator: bool,
+    pub is_function: bool,
     pub ends: Option<FuncId>,
     pub shows: Option<FuncId>,
     pub copies: Option<FuncId>,
@@ -234,6 +237,10 @@ impl Classes {
             Type::Union(all) => all.iter().any(|one| self.is_boxed(one) || self.needs_drop(one)),
             _ => false,
         }
+    }
+
+    pub fn is_iterator(&self, of: &Type) -> bool {
+        of.class().is_some_and(|id| self[id].is_iterator)
     }
 
     pub fn points(&self, of: &Type) -> bool {

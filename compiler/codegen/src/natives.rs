@@ -24,6 +24,8 @@ const INLINE: [(&str, &str); 16] = [
     ("raw_text_bytes", "extractvalue { ptr, i64 } {0}, 1"),
 ];
 
+const FRAMES: [&str; 5] = ["raw_given", "raw_has_answer", "raw_answer", "raw_finish", "raw_end"];
+
 const HEADER: usize = 16;
 
 pub(crate) enum Native {
@@ -74,6 +76,10 @@ impl FuncOut<'_, '_> {
             Type::Raw(of) => (**of).clone(),
             other => other.clone(),
         });
+        if let Some(how) = signature.name.strip_prefix("raw_").filter(|_| FRAMES.contains(&&*signature.name))
+        {
+            return self.raw_frame((how, &of), &given, &signature.result, answer);
+        }
         self.raw_memory((&signature.name, &of), &given, args.get(2), answer);
     }
 

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use types::syntax::{
@@ -37,9 +37,9 @@ pub struct Resolved<'a> {
     pub classes: Vec<(&'a Class, Span)>,
     pub values: Vec<ModuleValue>,
     pub guard: Option<&'a [Stmt]>,
-    pub exported: HashSet<Name>,
-    named: HashMap<Name, Bound>,
-    failed: HashSet<Name>,
+    pub exported: BTreeSet<Name>,
+    named: BTreeMap<Name, Bound>,
+    failed: BTreeSet<Name>,
 }
 
 impl Resolved<'_> {
@@ -62,12 +62,12 @@ impl Resolved<'_> {
 struct Reader<'a, 'f> {
     file: &'f mut File<'a>,
     found: Resolved<'a>,
-    changed: HashSet<Name>,
+    changed: BTreeSet<Name>,
 }
 
 pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     let body = &file.module.body;
-    let mut changed = HashSet::new();
+    let mut changed = BTreeSet::new();
     globals_of(body, &mut changed);
     for stmt in body {
         if let StmtKind::If { test, then, .. } = &stmt.kind
@@ -81,9 +81,9 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
         classes: Vec::new(),
         values: Vec::new(),
         guard: None,
-        exported: HashSet::new(),
-        named: HashMap::new(),
-        failed: HashSet::new(),
+        exported: BTreeSet::new(),
+        named: BTreeMap::new(),
+        failed: BTreeSet::new(),
     };
     let mut reader = Reader { file, found, changed };
     for stmt in body {
@@ -116,7 +116,7 @@ fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 
-fn globals_of(body: &[Stmt], found: &mut HashSet<Name>) {
+fn globals_of(body: &[Stmt], found: &mut BTreeSet<Name>) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Global(names) => found.extend(names.iter().cloned()),
@@ -127,7 +127,7 @@ fn globals_of(body: &[Stmt], found: &mut HashSet<Name>) {
     }
 }
 
-fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut HashSet<Name>) {
+fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut BTreeSet<Name>) {
     let mut keep = |target: &ExprId| {
         if let ExprKind::Name(name) = &exprs[*target].kind {
             found.insert(name.clone());

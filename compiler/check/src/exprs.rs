@@ -12,22 +12,31 @@ impl FnCx<'_, '_> {
         let span = expr.span;
         let wanted = self.wanted.take();
         let lends = std::mem::take(&mut self.lends_value);
+        let iterates = std::mem::take(&mut self.iterates);
         if let Some(wanted) = &wanted
             && let Some(made) = self.as_value(id, wanted, lends)?
         {
             return Ok(made);
         }
+        let made = self.known_expr(id, wanted.as_ref())?;
+        self.unpinned(made, iterates, span)
+    }
+
+    fn known_expr(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        let expr = &exprs[id];
+        let span = expr.span;
         match &expr.kind {
             Ast::Literal(value) => self.literal(value, span),
             Ast::Lambda(_) => self.untyped_lambda(span),
             Ast::Name(name) => self.name(name, span),
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),
-            Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted.as_ref(), span),
-            Ast::Call(call) => self.call(call, wanted.as_ref(), span),
+            Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted, span),
+            Ast::Call(call) => self.call(call, wanted, span),
             Ast::Attribute(of, name) => self.attribute(*of, name, span),
             Ast::Subscript(of, at) => self.subscript(*of, *at, span),
-            _ => self.larger(id, wanted.as_ref()),
+            _ => self.larger(id, wanted),
         }
     }
 
@@ -44,10 +53,22 @@ impl FnCx<'_, '_> {
             Ast::Named(target, value) => self.walrus(*target, *value, span),
             Ast::Text(pieces) => self.f_string(pieces, span),
             Ast::List(_) | Ast::Set(_) | Ast::Dict(_) => self.display(id, wanted),
-            Ast::Many { how: Many::Each, .. } => self.unsupported("a generator expression here", span),
-            Ast::Many { .. } => self.comprehended(id, wanted),
+            Ast::Many { .. } | Ast::YieldFrom(_) | Ast::Yield(_) => self.repeated(id, wanted),
             Ast::Other(what) => self.unsupported(what, span),
             _ => self.unsupported("this expression", span),
+        }
+    }
+
+    fn repeated(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let span = self.exprs[id].span;
+        match &self.exprs[id].kind {
+            Ast::Many { how: Many::Each, .. } => self.unsupported("a generator expression here", span),
+            Ast::Many { .. } => self.comprehended(id, wanted),
+            Ast::YieldFrom(items) => self.yielded_from(*items, span),
+            _ => {
+                let text = "`yield` is a statement of its own; a generator takes no value sent in";
+                self.fail(Code::InvalidGenerator, span, text)
+            }
         }
     }
 

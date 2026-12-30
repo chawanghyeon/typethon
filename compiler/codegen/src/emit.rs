@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use mir::Body;
@@ -31,9 +31,10 @@ pub(crate) struct Out<'a> {
     pub(crate) constants: String,
     pub(crate) declared: BTreeMap<String, String>,
     pub(crate) places: usize,
-    pub(crate) glued: HashMap<(Glue, Type), usize>,
+    pub(crate) deep_frames: bool,
+    pub(crate) glued: BTreeMap<(Glue, Type), usize>,
     pub(crate) waiting: Vec<(Glue, Type)>,
-    written: HashSet<FuncId>,
+    written: BTreeSet<FuncId>,
 }
 
 const STATE: &str = "@tt_state = internal global [2048 x i64] zeroinitializer, align 16\n";
@@ -54,11 +55,13 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
         constants: String::new(),
         declared: BTreeMap::new(),
         places: 0,
+        deep_frames: false,
         written: unit.bodies.iter().map(|body| body.id).collect(),
-        glued: HashMap::new(),
+        glued: BTreeMap::new(),
         waiting: Vec::new(),
     };
     let recursive = recursive(unit);
+    out.deep_frames = unit.bodies.iter().any(|body| body.gives.is_some() && recursive.contains(&body.id));
     let mut code = String::new();
     for body in unit.bodies {
         code.push_str(&FuncOut::new(&mut out, body).whole(recursive.contains(&body.id)));
@@ -71,7 +74,7 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
     out.values();
     code.push_str(&out.infos());
     code.push_str(&out.glues());
-    let mut whole = format!("{STATE}{TEXTS}{DECLARED}{}", out.kinds.declared());
+    let mut whole = format!("{STATE}{TEXTS}{DECLARED}{}{}", out.frames(), out.kinds.declared());
     whole.push_str(&out.texts.out);
     whole.push_str(&out.constants);
     whole.push_str(&code);

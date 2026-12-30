@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{large, small};
 use types::{Classes, Hold, LocalId, Type, Value as Global};
@@ -66,6 +66,7 @@ pub fn of_end<'a>(end: &'a End, visit: Visit<'a, '_>) {
     match end {
         End::Call { args, .. } => args.iter().for_each(|arg| operand(arg, visit)),
         End::Branch(test, ..) => operand(test, visit),
+        End::Yield { value: Some(value), .. } => operand(value, visit),
         End::Raise(error, _) => operand(error, visit),
         _ => {}
     }
@@ -80,7 +81,7 @@ pub struct Path {
 
 pub struct Paths {
     pub all: Vec<Path>,
-    known: HashMap<(LocalId, Vec<usize>), usize>,
+    known: BTreeMap<(LocalId, Vec<usize>), usize>,
 }
 
 fn fields_of(place: &Place) -> Vec<usize> {
@@ -100,14 +101,14 @@ fn count(of: &Type, classes: &Classes) -> usize {
 
 impl Paths {
     fn find(body: &Body, classes: &Classes, globals: &[Global]) -> Self {
-        let mut paths = Self { all: Vec::new(), known: HashMap::new() };
+        let mut paths = Self { all: Vec::new(), known: BTreeMap::new() };
         for (at, local) in body.locals.iter().enumerate() {
             if !local.name.is_empty() || classes.needs_drop(&local.kind) {
                 let of = if local.hold == Hold::Own { count(&local.kind, classes) } else { usize::MAX };
                 paths.add(LocalId(small(at)), Vec::new(), of);
             }
         }
-        let mut parts: HashSet<(LocalId, Vec<usize>)> = HashSet::new();
+        let mut parts: BTreeSet<(LocalId, Vec<usize>)> = BTreeSet::new();
         for block in &body.blocks {
             let mut keep = |effect: Effect| {
                 if let Effect::Move(place) | Effect::Fill(place) = effect
@@ -215,7 +216,7 @@ pub fn assigned(body: &Body, classes: &Classes, globals: &[Global]) -> Assigned 
         *first = paths.all.iter().map(|path| if given(path) { HELD } else { GONE }).collect();
     }
     let mut waiting = vec![BlockId(0)];
-    let mut reached: HashSet<BlockId> = HashSet::from([BlockId(0)]);
+    let mut reached: BTreeSet<BlockId> = BTreeSet::from([BlockId(0)]);
     while let Some(at) = waiting.pop() {
         let block = &body.blocks[large(at.0)];
         let mut now = starts[large(at.0)].clone();

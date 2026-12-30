@@ -1,10 +1,10 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
 use mir::types::{FuncId, Hold, LocalId, Mode, Program};
 use mir::{
-    Block, BlockId, Body, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end, of_step,
-    operands,
+    Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end,
+    of_step, operands,
 };
 
 use crate::live::{Live, Lives};
@@ -15,9 +15,11 @@ use crate::summary::Summaries;
 struct Held {
     places: Vec<Place>,
     through: BTreeSet<LocalId>,
+    changed: Vec<Place>,
+    closes: bool,
 }
 
-type State = HashMap<LocalId, Held>;
+type State = BTreeMap<LocalId, Held>;
 
 const DEEPEST: usize = 6;
 const MOST: usize = 24;
@@ -94,6 +96,14 @@ fn joined(start: &mut Option<State>, now: &State) -> bool {
         for one in &held.through {
             grew |= own.through.insert(*one);
         }
+        for place in &held.changed {
+            if !own.changed.contains(place) {
+                own.changed.push(place.clone());
+                grew = true;
+            }
+        }
+        grew |= held.closes && !own.closes;
+        own.closes |= held.closes;
     }
     grew
 }
@@ -118,12 +128,17 @@ impl Loans<'_> {
             let inside = |of: &Place| Place { root: of.root, path: [&of.path, rest].concat() };
             let mut through = held.through.clone();
             through.insert(local);
-            return Held { places: shortened(held.places.iter().map(inside)), through };
+            return Held { places: shortened(held.places.iter().map(inside)), through, ..Held::default() };
         }
-        Held { places: vec![place.clone()], through: BTreeSet::new() }
+        Held { places: vec![place.clone()], ..Held::default() }
     }
 
     fn step(&self, kind: &StepKind, now: &mut State) {
+        if let StepKind::Drop(Place { root: Root::Local(local), path }) = kind
+            && path.is_empty()
+        {
+            now.remove(local);
+        }
         let StepKind::Set(into, value) = kind else {
             return;
         };
@@ -142,6 +157,11 @@ impl Loans<'_> {
                 _ => None,
             };
             held.places.extend(more.iter().flat_map(|more| more.places.iter().cloned()));
+            held.changed.extend(more.iter().flat_map(|more| more.changed.iter().cloned()));
+            held.closes |= more.as_ref().is_some_and(|more| more.closes);
+            if let (Operand::Move(place), true) = (operand, held.closes) {
+                place.whole_local().and_then(|local| now.remove(&local));
+            }
             held.through.extend(more.iter().flat_map(|more| more.through.iter().copied()));
         }
         if !held.places.is_empty() {
@@ -153,6 +173,13 @@ impl Loans<'_> {
         let End::Call { callee, args, into: Some(into), .. } = &block.end else {
             return;
         };
+        let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
+        let signature = &self.program.signatures[large(func.0)];
+        if let (Some(local), true) = (into.whole_local(), signature.yields) {
+            let held = self.iterator((*callee, signature.captured), args, now);
+            now.insert(local, held);
+            return;
+        }
         let Some(local) = into.whole_local().filter(|local| self.body.hold(*local) == Hold::Ref) else {
             return;
         };
@@ -167,6 +194,41 @@ impl Loans<'_> {
         let lent = self.known.lends(&self.known.called(*callee));
         held.places.extend(lent.into_iter().map(|at| Place { root: Root::Global(at), path: Vec::new() }));
         now.insert(local, held);
+    }
+
+    fn iterator(&self, (callee, captured): (Callee, usize), args: &[Operand], now: &State) -> Held {
+        let called = self.known.called(callee);
+        let mut held = Held { closes: self.known.closes(&called), ..Held::default() };
+        let whole = |at| Place { root: Root::Global(at), path: Vec::new() };
+        held.changed.extend(self.known.changes(&called).into_iter().map(whole));
+        held.places.extend(self.known.lends(&called).into_iter().map(whole));
+        for (at, arg) in args.iter().enumerate() {
+            let (Operand::Refer(place, _)
+            | Operand::Peek(place)
+            | Operand::Copy(place)
+            | Operand::Move(place)) = arg
+            else {
+                continue;
+            };
+            if let Some(more) = place.whole_local().and_then(|local| now.get(&local)) {
+                held.places.extend(more.places.iter().cloned());
+                held.changed.extend(more.changed.iter().cloned());
+                held.closes |= more.closes;
+            }
+            let of = self.body.kind(place, &self.program.classes, &self.program.values);
+            let is_shared = self.program.classes.is_shared(&of);
+            let is_moved = matches!(arg, Operand::Move(_));
+            if is_moved || (is_shared && at >= captured && !matches!(arg, Operand::Refer(_, Mode::Change))) {
+                continue;
+            }
+            let base = self.base(place, now);
+            if matches!(arg, Operand::Refer(_, Mode::Change)) {
+                held.changed.extend(base.places.iter().cloned());
+            }
+            held.places.extend(base.places);
+            held.through.extend(base.through);
+        }
+        held
     }
 
     fn told_block(&mut self, block: &Block, now: &mut State, lives: &Lives) {
@@ -224,8 +286,9 @@ impl Loans<'_> {
 
     fn write(&mut self, place: &Place, how: &str, now: &State, (live, span): (&Live, Span)) {
         let base = self.base(place, now);
+        let closing = now.iter().filter(|(_, held)| held.closes).map(|(local, _)| *local);
         let mut holders: Vec<LocalId> =
-            live.iter().copied().filter(|one| !base.through.contains(one)).collect();
+            live.iter().copied().chain(closing).filter(|one| !base.through.contains(one)).collect();
         holders.sort();
         for holder in holders {
             let Some(held) = now.get(&holder) else { continue };
@@ -239,11 +302,17 @@ impl Loans<'_> {
     fn conflict(&mut self, place: &Place, how: &str, holder: LocalId, span: Span) {
         let name = shown(self.body, self.program, place);
         let by = &self.body.locals[large(holder.0)].name;
+        let of = &self.body.locals[large(holder.0)].kind;
         let own = &self.program.signatures[large(self.body.id.0)].name;
         let (text, help) = if Some(holder) == self.body.answer {
             let help = "return a new value, or take the value it is a part of as a parameter";
             (format!("`{own}` lends a part of its own `{name}`, which ends with the call"), help)
-        } else if self.body.hold(holder) != Hold::Ref {
+        } else if let (true, false) = (self.program.classes.is_iterator(of), by.is_empty()) {
+            let help = format!("finish with `{by}` first, or give it a copy");
+            let text = format!("cannot {how} `{name}` while iterator `{by}` borrows it");
+            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+            return;
+        } else if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
             let help = "work out one of the two in a variable first";
             (format!("`{name}` is borrowed by another argument of this call"), help)
         } else if by.is_empty() {
@@ -261,6 +330,7 @@ impl Loans<'_> {
         for (number, arg) in args.iter().enumerate() {
             let Operand::Refer(place, Mode::Change) = arg else { continue };
             self.write(place, "change", now, at);
+            self.told_step(place, now, at);
             let base = self.base(place, now);
             let others = args.iter().enumerate().filter(|(other, _)| *other != number);
             for (_, other) in others {
@@ -279,6 +349,20 @@ impl Loans<'_> {
                     return;
                 }
             }
+        }
+    }
+
+    fn told_step(&mut self, place: &Place, now: &State, (live, span): (&Live, Span)) {
+        let Some(held) = place.whole_local().and_then(|local| now.get(&local)) else {
+            return;
+        };
+        let own = place.whole_local();
+        let mut others = live.clone();
+        others.retain(|one| Some(*one) != own);
+        let mut rest = now.clone();
+        own.and_then(|own| rest.remove(&own));
+        for changed in &held.changed {
+            self.write(changed, "change", &rest, (&others, span));
         }
     }
 
@@ -313,7 +397,7 @@ impl Loans<'_> {
         }
     }
 
-    fn told_globals(&mut self, changes: &HashSet<usize>, args: &[Operand], now: &State, at: (&Live, Span)) {
+    fn told_globals(&mut self, changes: &BTreeSet<usize>, args: &[Operand], now: &State, at: (&Live, Span)) {
         let mut changes: Vec<usize> = changes.iter().copied().collect();
         changes.sort_unstable();
         for changed in changes {

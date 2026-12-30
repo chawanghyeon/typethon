@@ -5,7 +5,7 @@ use diagnostics::{Span, large, small};
 
 pub type Name = Arc<str>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExprId(u32);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,7 +19,7 @@ pub enum Literal {
     Bytes(Arc<[u8]>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Binary {
     Add,
     Sub,
@@ -36,7 +36,7 @@ pub enum Binary {
     MatMul,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Unary {
     Neg,
     Pos,
@@ -44,7 +44,7 @@ pub enum Unary {
     Not,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Compare {
     Eq,
     NotEq,
@@ -293,6 +293,10 @@ pub struct Stmt {
 pub struct Exprs(Vec<Expr>);
 
 impl Exprs {
+    pub(crate) fn swap(&mut self, id: ExprId, kind: ExprKind) -> ExprKind {
+        std::mem::replace(&mut self.0[large(id.0)].kind, kind)
+    }
+
     pub(crate) fn add(&mut self, kind: ExprKind, span: Span) -> ExprId {
         self.0.push(Expr { kind, span });
         ExprId(small(self.0.len() - 1))

@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Hold, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::flow::each_expr;
-use crate::kinds::annotated;
+use crate::kinds::{annotated, iterator};
 use crate::signatures::as_float;
 use crate::{Checked, Failed};
 
@@ -24,7 +24,11 @@ impl<'a> FnCx<'_, 'a> {
                     };
                     return self.assign(std::slice::from_ref(target), *value, stmt.span);
                 }
-                let kind = annotated(self.world, &self.scope.clone(), *annotation)?;
+                let scope = self.scope.clone();
+                let kind = match iterator(self.world, &scope, *annotation) {
+                    Some(kind) => kind?,
+                    None => annotated(self.world, &scope, *annotation)?,
+                };
                 self.declare(*target, kind, *value)
             }
             Ast::Augmented(target, op, value) => self.augmented(*target, *op, *value, stmt.span),
@@ -34,6 +38,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_by(*target));
+        self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));
         let made = self.expected(value, wanted.as_ref())?;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });
@@ -196,8 +201,24 @@ impl<'a> FnCx<'_, 'a> {
         let shown = self.world.text(self.scope.unit, of).into();
         let index = self.expected(at, Some(&key.kind))?;
         let index = self.fits(&shown, &key.kind, &Given { made: index, written: at })?;
-        let value = self.fits(&shown, &item.kind, given)?;
-        Ok(vec![StmtKind::Expr(self.send(func, made, vec![index, value], span)?)])
+        let mut value = self.fits(&shown, &item.kind, given)?;
+        let mut out = Vec::new();
+        if self.runs(at) || self.runs(given.written) && !matches!(self.tree[index].kind, ExprKind::Literal(_))
+        {
+            let (local, read) = self.kept(value);
+            out.push(StmtKind::Set(local, value));
+            value = read;
+        }
+        out.push(StmtKind::Expr(self.send(func, made, vec![index, value], span)?));
+        Ok(out)
+    }
+
+    fn runs(&self, id: ast::ExprId) -> bool {
+        let mut runs = false;
+        crate::flow::walk(self.exprs, id, &mut |id| {
+            runs |= matches!(self.exprs[id].kind, AstKind::Call(_) | AstKind::Named(..));
+        });
+        runs
     }
 
     pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> StmtKind {
@@ -378,11 +399,8 @@ impl<'a> FnCx<'_, 'a> {
         let place = self.target(to)?;
         self.changeable(place)?;
         let read = self.read(place);
-        let (of, mut calls) = (self.of(read), false);
-        crate::flow::walk(self.exprs, by, &mut |id| {
-            calls |= matches!(self.exprs[id].kind, AstKind::Call(_));
-        });
-        let is_copied = calls && of.is_register();
+        let of = self.of(read);
+        let is_copied = self.runs(by) && of.is_register();
         let left = if is_copied { self.add(ExprKind::Copy(read), of, span) } else { read };
         let right = self.expr(by)?;
         if let Some(done) = self.changed_in_place(op, left, right, span)? {

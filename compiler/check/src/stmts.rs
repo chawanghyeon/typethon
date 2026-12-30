@@ -40,6 +40,10 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Assign(..) | Ast::Annotated { .. } | Ast::Augmented(..) => self.store(stmt),
             Ast::If { .. } | Ast::While(..) | Ast::For { .. } => self.branch(stmt),
             Ast::Expr(id) => self.expr_stmt(*id, stmt.span),
+            Ast::Return(Some(value)) if self.yields.as_ref().is_some_and(|yields| yields.delegates) => {
+                Ok(vec![StmtKind::Expr(self.yielded_from(*value, stmt.span)?)])
+            }
+            Ast::Return(_) if self.world.gives_itself(self.id) => Ok(vec![StmtKind::Return(None)]),
             Ast::Return(value) => self.returned(*value, stmt.span).map(|kind| vec![kind]),
             Ast::Raise(what, cause) => self.raised(*what, *cause, stmt.span),
             Ast::Try(tried) => self.tried(tried, stmt.span),
@@ -53,10 +57,13 @@ impl<'a> FnCx<'_, 'a> {
         if matches!(self.exprs[id].kind, AstKind::Literal(Literal::Str(_))) {
             return Ok(Vec::new());
         }
+        if let AstKind::Yield(value) = self.exprs[id].kind {
+            return self.yielded(value, span);
+        }
         if let Some(made) = self.super_init(id, span)? {
             return Ok(made);
         }
-        let made = self.expr(id)?;
+        let made = self.iterating(id)?;
         self.reached &= self.of(made) != Type::Never;
         Ok(vec![StmtKind::Expr(made)])
     }
@@ -70,6 +77,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Pass | Ast::Global(_) => Ok(Vec::new()),
             Ast::Function(_) | Ast::Nonlocal(_) => Ok(Vec::new()),
             Ast::Other(what) => self.unsupported(what, stmt.span),
+            Ast::Delete(targets) => self.deleted(targets, stmt.span),
             _ => self.unsupported("this statement here", stmt.span),
         }
     }
@@ -162,7 +170,7 @@ impl<'a> FnCx<'_, 'a> {
         let source = self.source(items);
         let taken = source.and_then(|source| {
             let binds = self.take(target, source.gives, items)?;
-            Ok((source.before, source.test, binds))
+            Ok((source.before, source.test, binds, (source.keeps, source.after)))
         });
         if taken.is_err() {
             self.lose(stmt);
@@ -170,9 +178,16 @@ impl<'a> FnCx<'_, 'a> {
         self.forget_changed(items, inside);
         let outer = self.narrowed.clone();
         let (body, other) = self.looped(inside, outer);
-        let (mut out, test, binds) = taken?;
-        let binds = binds.into_iter().map(|kind| Stmt { kind, span: stmt.span });
-        out.push(StmtKind::While(test, binds.chain(body).collect(), other));
+        let (mut out, test, binds, (keeps, after)) = taken?;
+        let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span: stmt.span });
+        let mut inner: Vec<Stmt> = all(binds).chain(body).collect();
+        if let Some((first, test)) = keeps {
+            inner = all(first).chain(all(vec![StmtKind::If(test, inner, Vec::new())])).collect();
+        }
+        let first = if other.is_empty() { Vec::new() } else { all(after.clone()).collect::<Vec<_>>() };
+        let other = first.into_iter().chain(other).collect();
+        out.push(StmtKind::While(test, inner, other));
+        out.extend(after);
         Ok(out)
     }
 
@@ -226,17 +241,28 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn returned(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {
-        let wanted = self.world.func(self.id).result.clone();
+        let answers = self.yields.as_ref().map(|yields| yields.result.clone());
+        let wanted = answers.clone().or_else(|| self.world.func(self.id).result.clone());
         let made = value.map(|id| self.expected(id, wanted.as_ref())).transpose()?;
         let got = made.map_or(Type::None, |id| self.of(id));
         let func = self.world.func_mut(self.id);
-        let wanted = func.result.get_or_insert_with(|| got.clone()).clone();
+        let wanted =
+            answers.clone().unwrap_or_else(|| func.result.get_or_insert_with(|| got.clone()).clone());
         if wanted == got || wanted.is_unknown() {
             return Ok(StmtKind::Return(made));
         }
         let name = func.name.clone();
         if let Some(fitted) = self.returns(made, &wanted, span) {
             return Ok(StmtKind::Return(Some(fitted)));
+        }
+        if let (Some(_), Some(Type::None)) = (value, &answers) {
+            let text = format!(
+                "generator `{name}` returns a value, and its annotation names none, as `Generator[T, None, R]` does"
+            );
+            let fix =
+                Fix::help("annotate the generator `Generator[T, None, R]` and end it with `return value`");
+            let span = value.map_or(span, |id| self.exprs[id].span);
+            return self.fail_with(Code::InvalidGenerator, span, text, fix);
         }
         let text = match (value, &wanted) {
             (None, _) => format!("`{name}` must return {wanted}"),

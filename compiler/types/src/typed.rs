@@ -5,10 +5,10 @@ use syntax::{Binary, Compare, Literal, Name, Unary};
 
 use crate::{ClassId, Classes, FuncId, Mode, Signature, Type};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LocalId(pub u32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Hold {
     Own,
     Lent,
@@ -23,7 +23,7 @@ pub struct Local {
     pub hold: Hold,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExprId(u32);
 
 #[derive(Debug, Clone)]
@@ -96,6 +96,7 @@ pub enum StmtKind {
     Raise(ExprId),
     RaiseAgain(LocalId),
     Delete(LocalId),
+    Yield(Option<ExprId>, Option<LocalId>),
     Break,
     Continue,
 }
@@ -129,6 +130,7 @@ pub struct Function {
     pub locals: Vec<Local>,
     pub params: Vec<Mode>,
     pub result: Type,
+    pub gives: Option<Type>,
     pub lends: bool,
     pub tree: Tree,
     pub body: Vec<Stmt>,
@@ -149,6 +151,9 @@ pub struct Fails {
     pub modulo_by_zero: FuncId,
     pub float_by_zero: FuncId,
     pub too_deep: FuncId,
+    pub closed: FuncId,
+    pub stopped: FuncId,
+    pub stop: ClassId,
 }
 
 pub struct Program {

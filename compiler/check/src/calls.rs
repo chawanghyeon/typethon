@@ -8,6 +8,7 @@ use crate::builtins::{Builtin, builtin};
 use crate::context::FnCx;
 use crate::funcs::Derive;
 use crate::functions::CALLS;
+use crate::generators::GENEXPR;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -29,6 +30,9 @@ impl FnCx<'_, '_> {
             _ => return self.not_called(call, span),
         };
         if let Some(nested) = self.nested_named(name) {
+            if name.starts_with(GENEXPR) {
+                return self.made_by_expression(&nested, call, span);
+            }
             let id = self.nested_function(&nested, None)?;
             return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
         }
@@ -38,6 +42,9 @@ impl FnCx<'_, '_> {
         match self.world.bound(self.scope.unit, name) {
             Some((unit, Bound::Function(at))) => self.function((unit, at), call, wanted, span),
             Some((unit, Bound::Class(at))) => {
+                if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
+                    return Ok(made);
+                }
                 let decl = self.world.units[unit].classes + at;
                 self.construct_as(decl, call, wanted, span)
             }
@@ -64,6 +71,9 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         (place, span): (Span, Span),
     ) -> Checked<ExprId> {
+        if &**name == "next" && call.keywords.is_empty() {
+            return self.next_item(call, span);
+        }
         if let Some(made) = self.folded(name, call, wanted, span)? {
             return Ok(made);
         }
@@ -160,7 +170,7 @@ impl FnCx<'_, '_> {
         {
             return self.above(name, call, span);
         }
-        let made = self.expr(of)?;
+        let made = self.iterating(of)?;
         self.sent_to(made, name, call, span)
     }
 

@@ -1,4 +1,5 @@
 mod exprs;
+mod made;
 mod patterns;
 mod stmts;
 mod tree;
@@ -17,6 +18,7 @@ pub(crate) struct Reader<'t> {
     file: u32,
     text: &'t str,
     exprs: Exprs,
+    is_inside: bool,
 }
 
 impl Reader<'_> {
@@ -32,7 +34,7 @@ fn span(file: u32, range: TextRange) -> Span {
 pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text)
         .map_err(|e| Diagnostic::new(Code::InvalidSyntax, span(file, e.location), e.error.to_string()))?;
-    let mut reader = Reader { file, text, exprs: Exprs::default() };
+    let mut reader = Reader { file, text, exprs: Exprs::default(), is_inside: false };
     let whole = parsed.syntax();
     let body = reader.block(&whole.body);
     let span = reader.span(whole);

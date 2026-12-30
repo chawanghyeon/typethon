@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
@@ -145,10 +145,14 @@ impl<'a> World<'a> {
         }
         let class = &self.class_decls[decl];
         let mut name = class.decl.name.clone();
+        let is_iterator = class.unit > 0 && &*name == "Generator";
+        let is_function = class.unit > 0 && &*name == "Callable";
         let written: Vec<String> = args.iter().map(ToString::to_string).collect();
         let shown = match args.as_slice() {
             [] => name.clone(),
             [Type::Func(func)] => func.to_string().into(),
+            [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
+            [gives, result] if is_iterator => format!("Generator[{gives}, None, {result}]").into(),
             _ => format!("{name}[{}]", written.join(", ")).into(),
         };
         if matches!(args.as_slice(), [Type::Func(_)]) {
@@ -156,7 +160,7 @@ impl<'a> World<'a> {
         }
         let is_open = class.is_open;
         let id = ClassId(small(self.infos.len()));
-        self.classes.0.push(Class { name, is_open, ..Class::default() });
+        self.classes.0.push(Class { name, is_open, is_iterator, is_function, ..Class::default() });
         self.infos.push(ClassInfo { decl, args, shown, data: None, rules: Vec::new(), calls: None });
         self.shape(id);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
@@ -398,7 +402,7 @@ impl<'a> World<'a> {
             return;
         }
         let id = self.class(decl, Vec::new());
-        let methods: HashMap<Name, usize> = self.class_decls[decl]
+        let methods: BTreeMap<Name, usize> = self.class_decls[decl]
             .decl
             .body
             .iter()

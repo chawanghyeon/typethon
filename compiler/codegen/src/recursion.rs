@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::{FuncId, Program};
 use mir::{Body, Callee, End};
@@ -31,12 +31,12 @@ struct Visit {
 }
 
 struct Cycles {
-    called: HashMap<FuncId, Vec<FuncId>>,
-    number: HashMap<FuncId, usize>,
-    low: HashMap<FuncId, usize>,
+    called: BTreeMap<FuncId, Vec<FuncId>>,
+    number: BTreeMap<FuncId, usize>,
+    low: BTreeMap<FuncId, usize>,
     open: Vec<FuncId>,
     running: Vec<Visit>,
-    found: HashSet<FuncId>,
+    found: BTreeSet<FuncId>,
 }
 
 impl Cycles {
@@ -86,14 +86,14 @@ impl Cycles {
     }
 }
 
-pub(crate) fn recursive(unit: &Unit) -> HashSet<FuncId> {
+pub(crate) fn recursive(unit: &Unit) -> BTreeSet<FuncId> {
     let mut cycles = Cycles {
         called: unit.bodies.iter().map(|body| (body.id, calls(body, unit.program))).collect(),
-        number: HashMap::new(),
-        low: HashMap::new(),
+        number: BTreeMap::new(),
+        low: BTreeMap::new(),
         open: Vec::new(),
         running: Vec::new(),
-        found: HashSet::new(),
+        found: BTreeSet::new(),
     };
     for body in unit.bodies {
         if !cycles.number.contains_key(&body.id) {

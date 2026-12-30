@@ -1,8 +1,8 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{Hold, LocalId, Mode, Program};
-use mir::{Assigned, Body, Effect, HELD, Inside, MOVED, Paths, Place, Root, after, assigned};
+use mir::{Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, assigned};
 
 struct Use {
     local: LocalId,
@@ -91,20 +91,35 @@ impl Moves<'_> {
         self.found.push(error);
     }
 
+    fn is_deleted(&self, local: LocalId) -> bool {
+        let is_it = |place: &Place| place.whole_local() == Some(local);
+        self.body.blocks.iter().filter(|block| !matches!(block.end, End::Return | End::Resume)).any(|block| {
+            let next = block.steps.iter().skip(1).map(Some).chain([None]);
+            block.steps.iter().zip(next).any(|(step, next)| {
+                let is_set =
+                    next.is_some_and(|next| matches!(&next.kind, StepKind::Set(into, _) if is_it(into)));
+                matches!(&step.kind, StepKind::Drop(place) if is_it(place)) && !is_set
+            })
+        })
+    }
+
     fn copied(&self, code: Code, span: Span, text: String) -> Diagnostic {
         Diagnostic::new(code, span, text).with(Fix::help("copy it: `copy.deepcopy(...)`"))
     }
 
     fn told(mut self) -> Vec<Diagnostic> {
         self.uses.sort_by_key(|one| one.span);
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         for one in std::mem::take(&mut self.uses) {
-            if !seen.insert(one.local) {
+            let name = &self.body.locals[large(one.local.0)].name;
+            let is_guarded = name.is_empty() && one.state & MOVED == 0;
+            if is_guarded || !seen.insert(one.local) {
                 continue;
             }
-            let name = &self.body.locals[large(one.local.0)].name;
             let (code, text) = if one.state & MOVED != 0 {
                 (Code::MovedValue, format!("`{name}` is used after it was moved"))
+            } else if self.is_deleted(one.local) {
+                (Code::UnboundVariable, format!("`{name}` is used after `del` removed it"))
             } else {
                 (Code::UnboundVariable, format!("`{name}` is used before it is assigned"))
             };

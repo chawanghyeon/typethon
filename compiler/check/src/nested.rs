@@ -1,9 +1,10 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Function, Name, StmtKind};
 use types::{ExprId, ExprKind, FuncId, FuncType, Mode, ParamType, Type};
 
+use crate::args::Sent;
 use crate::context::{FnCx, stored};
 use crate::flow::{each_expr, each_stmt};
 use crate::funcs::{Func, Key, State};
@@ -29,8 +30,8 @@ pub(crate) fn nested_in<'a>(body: &'a [ast::Stmt], owner: FuncId) -> Vec<Nested<
     found
 }
 
-fn declared(body: &[ast::Stmt], is_wanted: fn(&StmtKind) -> Option<&Vec<Name>>) -> HashSet<Name> {
-    let mut found = HashSet::new();
+fn declared(body: &[ast::Stmt], is_wanted: fn(&StmtKind) -> Option<&Vec<Name>>) -> BTreeSet<Name> {
+    let mut found = BTreeSet::new();
     each_stmt(body, &mut |stmt| found.extend(is_wanted(&stmt.kind).into_iter().flatten().cloned()));
     found
 }
@@ -43,7 +44,7 @@ fn module_names(kind: &StmtKind) -> Option<&Vec<Name>> {
     if let StmtKind::Global(names) = kind { Some(names) } else { None }
 }
 
-fn own_names(exprs: &ast::Exprs, decl: &Function) -> HashSet<Name> {
+fn own_names(exprs: &ast::Exprs, decl: &Function) -> BTreeSet<Name> {
     let outer = declared(&decl.body, outer_names);
     let mut own = stored(exprs, &decl.body);
     own.retain(|name| !outer.contains(name));
@@ -79,8 +80,8 @@ pub(crate) fn free_names(exprs: &ast::Exprs, decl: &Function) -> Vec<Name> {
     used
 }
 
-pub(crate) fn changed_outside(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet<Name> {
-    let mut found = HashSet::new();
+pub(crate) fn changed_outside(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
+    let mut found = BTreeSet::new();
     each_stmt(body, &mut |stmt| {
         if let StmtKind::Function(inner) = &stmt.kind {
             found.extend(changed_by(exprs, inner));
@@ -89,7 +90,7 @@ pub(crate) fn changed_outside(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet
     found
 }
 
-fn changed_by(exprs: &ast::Exprs, decl: &Function) -> HashSet<Name> {
+fn changed_by(exprs: &ast::Exprs, decl: &Function) -> BTreeSet<Name> {
     let mut found = declared(&decl.body, outer_names);
     let own = own_names(exprs, decl);
     found.extend(changed_outside(exprs, &decl.body).into_iter().filter(|name| !own.contains(name)));
@@ -194,7 +195,7 @@ impl<'a> FnCx<'_, 'a> {
         for (name, kind, mode) in captures {
             params.push(ParamType { name, kind, mode, passing: ast::Passing::Position, default: None });
         }
-        if &*nested.decl.name == LAMBDA {
+        if nested.decl.name.starts_with('<') {
             params.extend(self.lambda_params(nested, &given)?);
         } else {
             signatures::collect(self.world, id);
@@ -205,6 +206,33 @@ impl<'a> FnCx<'_, 'a> {
         }
         self.world.func_mut(id).params = Some(params);
         Ok(id)
+    }
+
+    pub(crate) fn made_by_expression(
+        &mut self,
+        nested: &Nested<'a>,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let made: Vec<Checked<ExprId>> = call.args.iter().map(|arg| self.read_later(*arg, span)).collect();
+        let args = made.into_iter().collect::<Checked<Vec<ExprId>>>()?;
+        let mode = |of: &Type| if self.world.classes.is_iterator(of) { Mode::Keep } else { Mode::Read };
+        let params = args.iter().map(|arg| self.of(*arg)).map(|of| (mode(&of), of)).collect();
+        let id = self.nested_function(nested, Some(&FuncType { params, result: Type::None }))?;
+        let made = args.into_iter().map(Some).collect();
+        self.invoke(id, Sent { own: None, call, made }, span)
+    }
+
+    fn read_later(&mut self, arg: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.iterating(arg)?;
+        if self.world.classes.is_iterator(&self.of(made)) && !matches!(self.exprs[arg].kind, Ast::Call(_)) {
+            let shown = self.world.input.sources.text(span);
+            let name = self.world.text(self.scope.unit, arg);
+            let text = format!("`{shown}` cannot use the iterator `{name}`");
+            let help = format!("loop over `{name}` itself, or make a list of its items first");
+            return self.fail_with(Code::PinnedIterator, span, text, Fix::help(help));
+        }
+        Ok(made)
     }
 
     fn lambda_params(&mut self, nested: &Nested<'a>, given: &[(Mode, Type)]) -> Checked<Vec<ParamType>> {

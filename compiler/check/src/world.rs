@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use resolve::{Bound, File, Resolved, resolve};
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
@@ -33,7 +33,7 @@ pub(crate) struct World<'a> {
     pub(crate) input: Input<'a>,
     pub(crate) units: Vec<Unit<'a>>,
     pub(crate) funcs: Vec<Func<'a>>,
-    pub(crate) made: HashMap<Key, FuncId>,
+    pub(crate) made: BTreeMap<Key, FuncId>,
     pub(crate) class_decls: Vec<ClassDecl<'a>>,
     pub(crate) infos: Vec<ClassInfo>,
     pub(crate) classes: Classes,
@@ -42,9 +42,9 @@ pub(crate) struct World<'a> {
     pub(crate) done: Vec<Function>,
     pub(crate) virtuals: Vec<(ClassId, Name)>,
     pub(crate) lost: Option<Span>,
-    pub(crate) changing: HashSet<(Span, Name)>,
-    pub(crate) again: HashSet<FuncId>,
-    library: HashMap<Name, (usize, Bound)>,
+    pub(crate) changing: BTreeSet<(Span, Name)>,
+    pub(crate) again: BTreeSet<FuncId>,
+    library: BTreeMap<Name, (usize, Bound)>,
 }
 
 pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
@@ -52,7 +52,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         input,
         units: Vec::new(),
         funcs: Vec::new(),
-        made: HashMap::new(),
+        made: BTreeMap::new(),
         class_decls: Vec::new(),
         infos: Vec::new(),
         classes: Classes::default(),
@@ -61,9 +61,9 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         done: Vec::new(),
         virtuals: Vec::new(),
         lost: None,
-        changing: HashSet::new(),
-        again: HashSet::new(),
-        library: HashMap::new(),
+        changing: BTreeSet::new(),
+        again: BTreeSet::new(),
+        library: BTreeMap::new(),
     };
     world.unit(world.input.program, world.input.is_program);
     let library = world.input.library;
@@ -161,6 +161,11 @@ impl<'a> World<'a> {
         self.units[value.unit].found.values[value.at].name.clone()
     }
 
+    fn stop_iteration(&mut self) -> Option<ClassId> {
+        let decl = self.library_class("StopIteration")?;
+        self.class_type(decl, Vec::new()).class()
+    }
+
     fn fails(&mut self) -> Checked<Fails> {
         Ok(Fails {
             too_big: self.library("fail_too_big")?,
@@ -168,6 +173,9 @@ impl<'a> World<'a> {
             modulo_by_zero: self.library("fail_modulo_by_zero")?,
             float_by_zero: self.library("fail_float_by_zero")?,
             too_deep: self.library("fail_too_deep")?,
+            closed: self.library("fail_closed")?,
+            stopped: self.library("fail_stopped")?,
+            stop: self.stop_iteration().ok_or(Failed)?,
         })
     }
 
@@ -179,7 +187,9 @@ impl<'a> World<'a> {
         let fails = self.fails();
         if let Ok(fails) = &fails {
             let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
-            all.into_iter().chain([fails.too_deep]).for_each(|id| self.function(id));
+            all.into_iter()
+                .chain([fails.too_deep, fails.closed, fails.stopped])
+                .for_each(|id| self.function(id));
         }
         let error = self.library_class("BaseException").map(|decl| self.class_type(decl, Vec::new()));
         let mut seen = 0;
@@ -209,6 +219,7 @@ impl<'a> World<'a> {
                 lends: func.lends,
                 is_adapter: func.adapts.is_some(),
                 captured: func.captured,
+                yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
             });
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();

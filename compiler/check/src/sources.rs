@@ -14,23 +14,59 @@ pub(crate) struct Source {
     pub(crate) before: Vec<StmtKind>,
     pub(crate) test: ExprId,
     pub(crate) gives: Gives,
+    pub(crate) keeps: Option<(Vec<StmtKind>, ExprId)>,
+    pub(crate) after: Vec<StmtKind>,
+    pub(crate) iterator: Option<ExprId>,
+}
+
+impl Source {
+    pub(crate) fn taken(&mut self) -> Gives {
+        std::mem::replace(&mut self.gives, Gives::Many(Vec::new()))
+    }
+
+    pub(crate) fn new(before: Vec<StmtKind>, test: ExprId, gives: Gives) -> Self {
+        Self { before, test, gives, keeps: None, after: Vec::new(), iterator: None }
+    }
 }
 
 pub(crate) enum Around {
-    Loop { before: Vec<StmtKind>, test: ExprId, binds: Vec<StmtKind> },
+    Loop { before: Vec<StmtKind>, test: ExprId, binds: Vec<StmtKind>, after: Vec<StmtKind> },
     If(ExprId),
+    Do(Vec<StmtKind>),
 }
 
 pub(crate) fn wrapped(around: Vec<Around>, inner: Vec<StmtKind>, span: Span) -> Vec<StmtKind> {
     let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span }).collect::<Vec<_>>();
     around.into_iter().rev().fold(inner, |inner, one| match one {
+        Around::Do(mut first) => {
+            first.extend(inner);
+            first
+        }
         Around::If(test) => vec![StmtKind::If(test, all(inner), Vec::new())],
-        Around::Loop { mut before, test, mut binds } => {
+        Around::Loop { mut before, test, mut binds, after } => {
             binds.extend(inner);
             before.push(StmtKind::While(test, all(binds), Vec::new()));
+            before.extend(after);
             before
         }
     })
+}
+
+impl Source {
+    pub(crate) fn around(self, more: Vec<StmtKind>) -> Vec<Around> {
+        let (mut binds, test) = self.keeps.map_or((Vec::new(), None), |(first, test)| (first, Some(test)));
+        let mut inner = more;
+        if test.is_none() {
+            binds.append(&mut inner);
+        }
+        let first = Around::Loop { before: self.before, test: self.test, binds, after: self.after };
+        let mut around = vec![first];
+        around.extend(test.map(Around::If));
+        if !inner.is_empty() {
+            around.push(Around::Do(inner));
+        }
+        around
+    }
 }
 
 impl FnCx<'_, '_> {
@@ -46,7 +82,7 @@ impl FnCx<'_, '_> {
         let Ast::Call(call) = &self.exprs[id].kind else {
             return None;
         };
-        let names = ["range", "enumerate", "zip", "reversed"];
+        let names = ["range", "enumerate", "zip", "reversed", "map", "filter", "iter"];
         names.into_iter().find(|name| self.is_builtin(call.callee, name)).map(|name| (name, call))
     }
 
@@ -58,6 +94,10 @@ impl FnCx<'_, '_> {
                 "range" => self.range_source(&call.args, span),
                 "enumerate" => self.numbered(&call, span),
                 "zip" => self.side_by_side(&call, span),
+                "map" => self.mapped(&call, span),
+                "filter" => self.sifted(&call, span),
+                "iter" if call.args.len() == 1 => self.source(call.args[0]),
+                "iter" => self.asked_until(&call, span),
                 _ => self.turned(&call, span),
             };
         }
@@ -72,8 +112,30 @@ impl FnCx<'_, '_> {
                 return self.entries(made, &name, span);
             }
         }
-        let made = self.expr(id)?;
+        if let Ast::Many { how: ast::Many::Each, made, over, .. } = &self.exprs[id].kind {
+            return self.expressed(*made, over, span);
+        }
+        let made = self.iterating(id)?;
         self.object_source(made, span)
+    }
+
+    fn unsifted(&mut self, items: ast::ExprId) -> Checked<Source> {
+        let source = self.source(items)?;
+        if source.keeps.is_some() {
+            return self.unsupported("a `filter` beside other values", self.exprs[items].span);
+        }
+        Ok(source)
+    }
+
+    pub(crate) fn reads_here(&self, id: ast::ExprId) -> bool {
+        let is_view = match &self.exprs[id].kind {
+            Ast::Call(call) => matches!(&self.exprs[call.callee].kind,
+                Ast::Attribute(_, name) if matches!(&**name, "items" | "keys" | "values")),
+            _ => false,
+        };
+        is_view
+            || self.known_call(id).is_some()
+            || matches!(self.exprs[id].kind, Ast::Many { how: ast::Many::Each, .. })
     }
 
     fn range_source(&mut self, args: &[ast::ExprId], span: Span) -> Checked<Source> {
@@ -93,7 +155,7 @@ impl FnCx<'_, '_> {
         let test = self.add(ExprKind::Compare(Compare::Less, read_at, count_read), Type::Bool, span);
         let test = self.stepped(at, 1, test, span);
         let value = self.library("range_at", vec![read[0], read_at, read[2]], span)?;
-        Ok(Source { before, test, gives: Gives::One(value) })
+        Ok(Source::new(before, test, Gives::One(value)))
     }
 
     pub(crate) fn counter_from(&mut self, start: i64, span: Span) -> (LocalId, StmtKind) {
@@ -124,7 +186,8 @@ impl FnCx<'_, '_> {
                 );
             }
         };
-        let mut source = self.source(items)?;
+        let mut source = self.unsifted(items)?;
+        source.iterator = None;
         let start = match start {
             Some(start) => self.numbers("enumerate", &[start])?.first().copied().ok_or(Failed)?,
             None => self.literal_int(0, span),
@@ -141,24 +204,50 @@ impl FnCx<'_, '_> {
     }
 
     fn side_by_side(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
-        if !call.keywords.is_empty() {
-            return self.unsupported("a keyword of `zip`", span);
-        }
+        let is_strict = match call.keywords.as_slice() {
+            [] => false,
+            [word] if word.name.as_deref() == Some("strict") => match self.exprs[word.value].kind {
+                Ast::Literal(Literal::Bool(strict)) => strict,
+                _ => return self.unsupported("a `strict` that is worked out", span),
+            },
+            _ => return self.fail(Code::InvalidArguments, span, "`zip` takes no keyword but `strict`"),
+        };
         let (mut before, mut gives) = (Vec::new(), Vec::new());
-        let mut test = None;
-        for id in &call.args {
-            let one = self.source(*id)?;
+        let (mut test, mut after) = (None, Vec::new());
+        for (at, id) in (0..).zip(&call.args) {
+            let one = self.unsifted(*id)?;
+            after.splice(0..0, one.after);
             before.extend(one.before);
             gives.push(one.gives);
             test = Some(match test {
+                Some(earlier) if is_strict => self.both_or_neither(earlier, one.test, at, span)?,
                 Some(earlier) => self.add(ExprKind::And(earlier, one.test), Type::Bool, span),
                 None => one.test,
             });
         }
         match test {
-            Some(test) => Ok(Source { before, test, gives: Gives::Many(gives) }),
+            Some(test) => {
+                let mut source = Source::new(before, test, Gives::Many(gives));
+                source.after = after;
+                Ok(source)
+            }
             None => self.fail(Code::InvalidArguments, span, "`zip` takes at least one argument"),
         }
+    }
+
+    fn both_or_neither(&mut self, first: ExprId, then: ExprId, at: i64, span: Span) -> Checked<ExprId> {
+        let mut other = [first; 2];
+        for (is_longer, side) in [false, true].into_iter().zip(&mut other) {
+            let is_longer = self.add(ExprKind::Literal(Literal::Bool(is_longer)), Type::Bool, span);
+            let at = self.literal_int(at, span);
+            *side = self.library("fail_uneven", vec![at, is_longer], span)?;
+        }
+        let [shorter, longer] = other;
+        let [yes, no] =
+            [true, false].map(|b| self.add(ExprKind::Literal(Literal::Bool(b)), Type::Bool, span));
+        let both = self.add(ExprKind::Choice(then, yes, shorter), Type::Bool, span);
+        let neither = self.add(ExprKind::Choice(then, longer, no), Type::Bool, span);
+        Ok(self.add(ExprKind::Choice(first, both, neither), Type::Bool, span))
     }
 
     fn turned(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
@@ -184,7 +273,7 @@ impl FnCx<'_, '_> {
         let test = self.is_spot(at_read, span);
         let test = self.stepped(at, -1, test, span);
         let item = self.send(item, read, vec![at_read], span)?;
-        Ok(Source { before, test, gives: Gives::One(item) })
+        Ok(Source::new(before, test, Gives::One(item)))
     }
 
     fn entries(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Source> {
@@ -222,7 +311,7 @@ impl FnCx<'_, '_> {
         let found = self.send(next, read, vec![at_read], span)?;
         let test = self.is_spot(at_read, span);
         let test = self.add(ExprKind::Set(at, found, test), Type::Bool, span);
-        Ok((Source { before: vec![start, first], test, gives: Gives::Many(Vec::new()) }, read, at_read))
+        Ok((Source::new(vec![start, first], test, Gives::Many(Vec::new())), read, at_read))
     }
 
     pub(crate) fn object_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
@@ -244,6 +333,12 @@ impl FnCx<'_, '_> {
                 return Err(Failed);
             }
             source.gives = Gives::One(item);
+            return Ok(source);
+        }
+        if self.world.classes.is_iterator(&of) {
+            return self.iterator_source(made, span);
+        }
+        if let Some(source) = self.own_iterator(made, span)? {
             return Ok(source);
         }
         if of.members().contains(&Type::None) && of != Type::None {

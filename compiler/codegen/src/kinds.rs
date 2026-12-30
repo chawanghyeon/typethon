@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use mir::types::syntax::Literal;
@@ -9,12 +9,12 @@ pub(crate) const PAIR: &str = "{ ptr, ptr }";
 
 pub(crate) struct Kinds<'a> {
     pub(crate) classes: &'a Classes,
-    numbers: HashMap<Type, usize>,
+    numbers: BTreeMap<Type, usize>,
 }
 
 impl<'a> Kinds<'a> {
     pub(crate) fn new(classes: &'a Classes) -> Self {
-        Self { classes, numbers: HashMap::new() }
+        Self { classes, numbers: BTreeMap::new() }
     }
 
     pub(crate) fn number(&mut self, of: &Type) -> usize {
@@ -130,13 +130,13 @@ pub(crate) fn literal_kind(value: &Literal) -> Type {
 }
 
 pub(crate) struct Texts {
-    known: HashMap<String, usize>,
+    known: BTreeMap<String, usize>,
     pub(crate) out: String,
 }
 
 impl Texts {
     pub(crate) fn new() -> Self {
-        Self { known: HashMap::new(), out: String::new() }
+        Self { known: BTreeMap::new(), out: String::new() }
     }
 
     fn number(&mut self, value: &str) -> usize {

@@ -180,6 +180,30 @@ unsafe extern "C" fn tt_take(state: &mut State, into: &mut Boxed) {
     *into = std::mem::replace(&mut state.error, Boxed::NONE);
 }
 
+#[repr(C)]
+pub(crate) struct Aside {
+    error: Boxed,
+    passed: usize,
+    places: [*const Place; KEPT],
+}
+
+const _: () = assert!(size_of::<Aside>() <= 40 * 8);
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_set_aside(state: &mut State, into: &mut Aside) {
+    into.error = std::mem::replace(&mut state.error, Boxed::NONE);
+    into.passed = state.passed;
+    into.places = state.places;
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_put_back(state: &mut State, from: &Aside) {
+    forget(state);
+    state.error = from.error;
+    state.passed = from.passed;
+    state.places = from.places;
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_passed(state: &mut State, place: *const Place) {
     if let Some(slot) = state.places.get_mut(state.passed) {

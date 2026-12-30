@@ -1,0 +1,41 @@
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> iterator_rules.py:10:13
+   |
+10 |     held = [each(["a"])]
+   |             ^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+  --> iterator_rules.py:11:11
+   |
+11 |     print(each(["a"]), held)
+   |           ^^^^^^^^^^^
+   = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
+
+error[invalid-generator]: `bare` yields int, and a bare `yield` gives None
+  --> iterator_rules.py:15:5
+   |
+15 |     yield
+   |     ^^^^^
+
+error[invalid-return-type]: `wrong` yields int, got str
+  --> iterator_rules.py:19:11
+   |
+19 |     yield "a"
+   |           ^^^
+
+error[invalid-generator]: generator `answers` returns a value, and its annotation names none, as `Generator[T, None, R]` does
+  --> iterator_rules.py:24:12
+   |
+24 |     return 2
+   |            ^
+   = help: annotate the generator `Generator[T, None, R]` and end it with `return value`
+
+error[invalid-generator]: `plain` has `yield`, so calling it gives an iterator
+  --> iterator_rules.py:27:16
+   |
+27 | def plain() -> int:
+   |                ^^^
+   = help: annotate it `Iterator[...]` of the type it yields
+
+6 errors

@@ -6,8 +6,17 @@ use crate::{BlockId, End, Operand, Place, Root, StepKind, Value};
 
 impl<'a> Builder<'a> {
     pub(crate) fn stmts(&mut self, body: &'a [Stmt]) {
-        for stmt in body {
+        for (at, stmt) in body.iter().enumerate() {
+            let is_loop = matches!(stmt.kind, StmtKind::While(..));
+            let ends = body[at + 1..].iter().map_while(|next| match next.kind {
+                StmtKind::Delete(local) if is_loop => Some(Around::Iterator(local)),
+                _ => None,
+            });
+            let ends: Vec<Around> = ends.collect();
+            let kept = self.around.len();
+            self.around.extend(ends.into_iter().rev());
             self.within(stmt.span, |builder| builder.stmt(stmt));
+            self.around.truncate(kept);
         }
     }
 
@@ -17,25 +26,18 @@ impl<'a> Builder<'a> {
             StmtKind::Expr(id) => self.done(*id),
             StmtKind::Set(local, id) => self.assign(&Place::local(*local), *id, span),
             StmtKind::Refer(local, id) => {
-                let kept = self.temps.len();
+                let (kept, ended) = (self.temps.len(), self.ended_here.len());
                 self.refer_into(*local, *id);
                 self.temps.truncate(kept);
+                self.ended_here.truncate(ended);
             }
             StmtKind::Store(into, id) => self.store(*into, *id, span),
             StmtKind::Delete(local) => {
-                let of = self.locals[types::syntax::diagnostics::large(local.0)].kind.clone();
-                let into = self.temp(of, span);
-                self.set(into, Value::Use(Operand::Move(Place::local(*local))), span);
+                self.ended_here.push(*local);
+                self.step(StepKind::Drop(Place::local(*local)), span);
             }
             StmtKind::Return(value) => self.returned(*value, span),
-            StmtKind::Raise(id) => {
-                let error = self.operand(*id);
-                self.leave(End::Raise(error, self.unwind), span);
-            }
-            StmtKind::RaiseAgain(local) => {
-                let error = Operand::Move(Place::local(*local));
-                self.leave(End::Raise(error, self.unwind), crate::build::NOWHERE);
-            }
+            StmtKind::Yield(value, from) => self.yielded(*value, *from, span),
             StmtKind::Break | StmtKind::Continue => self.jump(matches!(stmt.kind, StmtKind::Break), span),
             _ => self.nested(stmt),
         }
@@ -47,6 +49,14 @@ impl<'a> Builder<'a> {
             StmtKind::While(test, body, other) => self.while_stmt(*test, body, other),
             StmtKind::For(range, body, other) => self.for_stmt(range, (body, other), stmt.span),
             StmtKind::Try(body, handlers, other) => self.try_stmt(body, handlers, other, stmt.span),
+            StmtKind::Raise(id) => {
+                let error = self.operand(*id);
+                self.leave(End::Raise(error, self.unwind), stmt.span);
+            }
+            StmtKind::RaiseAgain(local) => {
+                let error = Operand::Move(Place::local(*local));
+                self.leave(End::Raise(error, self.unwind), crate::build::NOWHERE);
+            }
             StmtKind::Finally(body, last) => self.finally(body, last, stmt.span),
             _ => {}
         }
@@ -101,6 +111,20 @@ impl<'a> Builder<'a> {
         self.leave(End::Goto(self.exit), span);
     }
 
+    fn yielded(&mut self, value: Option<ExprId>, from: Option<LocalId>, span: Span) {
+        let value = value.map(|id| {
+            let made = self.operand(id);
+            self.settled(made, id)
+        });
+        let (next, closing) = (self.block(), self.block());
+        self.end_into(End::Yield { value, next, unwind: closing }, span, closing);
+        if let Some(from) = from {
+            self.drop_local(from, crate::build::NOWHERE);
+        }
+        self.fail(self.program.fails.closed, crate::build::NOWHERE);
+        self.enter(next);
+    }
+
     fn leave_to(&mut self, kept: usize, span: Span) {
         let outer = self.unwind;
         let mut left = Vec::new();
@@ -109,6 +133,9 @@ impl<'a> Builder<'a> {
             if let Around::Finally { last, unwind } = &around {
                 self.unwind = *unwind;
                 self.stmts(last);
+            }
+            if let Around::Iterator(local) = &around {
+                self.drop_local(*local, span);
             }
             left.push(around);
         }
@@ -121,7 +148,7 @@ impl<'a> Builder<'a> {
     fn jump(&mut self, leaves: bool, span: Span) {
         let found = self.around.iter().enumerate().rev().find_map(|(at, around)| match around {
             Around::Loop { again, out } => Some((at, if leaves { *out } else { *again })),
-            Around::Finally { .. } => None,
+            _ => None,
         });
         if let Some((at, to)) = found {
             self.leave_to(at + 1, span);
@@ -141,11 +168,15 @@ impl<'a> Builder<'a> {
     ) -> (BlockId, BlockId) {
         let (landing, after) = (self.block(), self.block());
         let outer = std::mem::replace(&mut self.unwind, landing);
+        let known = self.ended_here.len();
         self.stmts(body);
+        let ended = self.ended_here.split_off(known);
         self.around.truncate(kept - 1);
         self.unwind = outer;
         self.stmts(then);
         self.end_into(End::Goto(after), span, landing);
+        ended.iter().rev().for_each(|local| self.drop_local(*local, span));
+        self.ended_here.extend(ended);
         (outer, after)
     }
 

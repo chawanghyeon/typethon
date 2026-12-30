@@ -1,0 +1,23 @@
+0
+1
+2
+0
+1
+2
+3
+0
+1
+text 4 6
+5
+6
+at 1
+5
+at None
+none 0
+['a', 'b', 'A', 'B', 'end', 'dropped']
+caught list index out of range
+[1, -1]
+left
+to
+the
+end

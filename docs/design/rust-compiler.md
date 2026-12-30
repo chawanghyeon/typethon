@@ -170,6 +170,10 @@ time of its own build past the limit.
   reads as parameters, so it costs no object. A kept function that a call can enter again is refused where a borrow of its variables is alive.
 - **A function of more than 1000 blocks is optimized for size**, because the time `clang -O2` takes grows with the square of its length: a program
   with one function of 1200 lines took 8.9 s to build and takes 3.3 s.
+- **A generator is a coroutine of LLVM**, as in Swift and C++: LLVM works out which locals live across a `yield`, so a loop over a generator
+  that is inlined costs no allocation and the compiler writes no state machine of its own. Closing one resumes it with a mark, and its cleanup runs.
+- **Maps and sets are ordered**, so one program gives one text at every run. rustc bans the order of a hash map for the same reason. Before this,
+  the kept objects never fitted and every check compiled all programs again: 10.9 s, now 4 s.
 - **The object of a program is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does.
 - **A module of Python is a table that `sys` reads**: each function with its parameters, defaults and types. One function of `sys` converts the
   arguments of all, where the old compiler wrote C for each. It asks CPython's stable functions only, declared by hand, so no package is needed.

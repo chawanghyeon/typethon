@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as AstKind, Name, PatternKind, StmtKind as Ast};
@@ -7,13 +7,14 @@ use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt
 use crate::evidence::literal_result;
 use crate::flow::each_stmt;
 use crate::funcs::Scope;
+use crate::generators::Yields;
 use crate::narrow::{Known, Narrowed};
 use crate::nested::{Nested, changed_outside, nested_in};
 use crate::signatures::result_fix;
 use crate::world::World;
 use crate::{Checked, Failed};
 
-pub(crate) type Hints = HashMap<u32, Type>;
+pub(crate) type Hints = BTreeMap<u32, Type>;
 
 pub(crate) struct FnCx<'w, 'a> {
     pub(crate) world: &'w mut World<'a>,
@@ -23,9 +24,9 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) body: &'a [ast::Stmt],
     pub(crate) tree: Tree,
     pub(crate) locals: Vec<Local>,
-    pub(crate) names: HashMap<Name, LocalId>,
-    pub(crate) stored: HashSet<Name>,
-    pub(crate) globals: HashSet<Name>,
+    pub(crate) names: BTreeMap<Name, LocalId>,
+    pub(crate) stored: BTreeSet<Name>,
+    pub(crate) globals: BTreeSet<Name>,
     pub(crate) loops: usize,
     pub(crate) caught: Vec<LocalId>,
     pub(crate) narrowed: Narrowed,
@@ -33,15 +34,17 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) reached: bool,
     pub(crate) wanted: Option<Type>,
     pub(crate) hints: Hints,
-    pub(crate) origins: HashMap<LocalId, ExprId>,
+    pub(crate) origins: BTreeMap<LocalId, ExprId>,
     pub(crate) until: usize,
-    pub(crate) written: HashSet<LocalId>,
+    pub(crate) written: BTreeSet<LocalId>,
     pub(crate) learned: bool,
     pub(crate) modes: Vec<Mode>,
-    pub(crate) retyped: HashSet<Name>,
+    pub(crate) retyped: BTreeSet<Name>,
     pub(crate) nested: Vec<Nested<'a>>,
-    pub(crate) changed_inside: HashSet<Name>,
+    pub(crate) changed_inside: BTreeSet<Name>,
     pub(crate) lends_value: bool,
+    pub(crate) iterates: bool,
+    pub(crate) yields: Option<Yields>,
     before: Vec<Stmt>,
     made: Option<LocalId>,
 }
@@ -64,9 +67,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             body,
             tree: Tree::default(),
             locals: Vec::new(),
-            names: HashMap::new(),
+            names: BTreeMap::new(),
             stored,
-            globals: HashSet::new(),
+            globals: BTreeSet::new(),
             loops: 0,
             caught: Vec::new(),
             narrowed: Narrowed::new(),
@@ -74,15 +77,17 @@ impl<'w, 'a> FnCx<'w, 'a> {
             reached: true,
             wanted: None,
             hints: Hints::new(),
-            origins: HashMap::new(),
+            origins: BTreeMap::new(),
             until: usize::MAX,
-            written: HashSet::new(),
+            written: BTreeSet::new(),
             learned: false,
             modes: Vec::new(),
-            retyped: HashSet::new(),
+            retyped: BTreeSet::new(),
             nested,
             changed_inside,
             lends_value: false,
+            iterates: false,
+            yields: None,
             before: Vec::new(),
             made: None,
         }
@@ -94,6 +99,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         loop {
             let mut cx = FnCx::new(world, id);
             cx.hints = std::mem::take(&mut hints);
+            cx.yields = cx.generator();
             cx.params();
             let body = cx.whole();
             let is_again = cx.world.again.remove(&id);
@@ -144,6 +150,10 @@ impl<'w, 'a> FnCx<'w, 'a> {
             return None;
         }
         let mut whole = std::mem::take(&mut self.before);
+        let gives = self.yields.take().map(|yields| yields.gives.unwrap_or(Type::None));
+        if gives.is_some() {
+            whole.push(Stmt { kind: StmtKind::Yield(None, None), span: self.world.func(self.id).span });
+        }
         whole.extend(body);
         if let Some(made) = self.made {
             let span = self.world.func(self.id).span;
@@ -156,6 +166,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             locals: self.locals,
             params: self.modes,
             result,
+            gives,
             lends: self.world.func(self.id).lends,
             tree: self.tree,
             body: whole,
@@ -172,7 +183,6 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let func = self.world.func(self.id);
         let (params, span) = (func.params.clone().unwrap_or_default(), func.span);
         let makes = func.makes();
-        let own_name = func.decl.and_then(|decl| decl.params.first()).map(|param| param.name.clone());
         let mut copied = Vec::new();
         for param in params {
             let is_register = param.kind.is_register();
@@ -181,7 +191,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 Mode::Read if is_register => Hold::Lent,
                 _ => Hold::Ref,
             };
-            let copies = hold == Hold::Lent && self.stored.contains(&param.name);
+            let copies = self.outlives(&param.kind, param.mode)
+                || (hold == Hold::Lent && self.stored.contains(&param.name));
             let local = self.held(&param.name, param.kind.clone(), span, hold);
             self.modes.push(param.mode);
             if copies {
@@ -196,11 +207,24 @@ impl<'w, 'a> FnCx<'w, 'a> {
             self.names.insert(name, into);
             self.before.push(Stmt { kind: StmtKind::Set(into, value), span });
         }
-        if let (true, Some(own), Some(name)) = (makes, self.scope.own.clone(), own_name) {
+        if makes {
+            self.own_object(span);
+        }
+    }
+
+    fn own_object(&mut self, span: Span) {
+        let decl = self.world.func(self.id).decl;
+        let name = decl.and_then(|decl| decl.params.first()).map(|param| param.name.clone());
+        if let (Some(own), Some(name)) = (self.scope.own.clone(), name) {
             let local = self.local(&name, own, span);
             self.names.insert(name, local);
             self.made = Some(local);
         }
+    }
+
+    fn outlives(&self, of: &Type, mode: Mode) -> bool {
+        let classes = &self.world.classes;
+        self.yields.is_some() && mode == Mode::Read && classes.is_shared(of) && classes.needs_drop(of)
     }
 
     fn settled(&mut self) -> Type {
@@ -208,9 +232,17 @@ impl<'w, 'a> FnCx<'w, 'a> {
         if self.made.is_some() {
             return self.world.func(self.id).result.clone().unwrap_or(Type::Unknown);
         }
+        if let Some(yields) = &self.yields {
+            let gives = yields.gives.clone().unwrap_or(Type::None);
+            let made = self.world.iterator(gives, yields.result.clone()).unwrap_or(Type::Unknown);
+            self.world.func_mut(self.id).result.get_or_insert(made);
+        }
+        let answers = self.yields.as_ref().map(|yields| yields.result.clone());
+        let is_done = self.yields.as_ref().is_some_and(|yields| yields.delegates);
         let func = self.world.func_mut(self.id);
-        let result = func.result.get_or_insert(Type::None).clone();
-        if ends && !matches!(result, Type::None | Type::Unknown) {
+        let known = func.result.get_or_insert(Type::None).clone();
+        let result = answers.unwrap_or(known);
+        if ends && !is_done && !matches!(result, Type::None | Type::Unknown) {
             let text = format!("`{}` can reach its end without returning a value", func.name);
             let span = func.span;
             self.world.error(Code::InvalidReturnType, span, text);
@@ -298,8 +330,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 }
 
-pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet<Name> {
-    let mut found = HashSet::new();
+pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
+    let mut found = BTreeSet::new();
     each_stmt(body, &mut |stmt| {
         let targets = match &stmt.kind {
             Ast::Assign(targets, _) => targets.clone(),
@@ -326,7 +358,7 @@ pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> HashSet<Name> {
     found
 }
 
-fn captures(pattern: &ast::Pattern, found: &mut HashSet<Name>) {
+fn captures(pattern: &ast::Pattern, found: &mut BTreeSet<Name>) {
     let inner: Vec<&ast::Pattern> = match &pattern.kind {
         PatternKind::Capture(name, inner) => {
             found.extend(name.clone());
@@ -349,7 +381,7 @@ fn captures(pattern: &ast::Pattern, found: &mut HashSet<Name>) {
     inner.into_iter().for_each(|inner| captures(inner, found));
 }
 
-pub(crate) fn names_in(exprs: &ast::Exprs, target: ast::ExprId, found: &mut HashSet<Name>) {
+pub(crate) fn names_in(exprs: &ast::Exprs, target: ast::ExprId, found: &mut BTreeSet<Name>) {
     match &exprs[target].kind {
         AstKind::Name(name) => {
             found.insert(name.clone());

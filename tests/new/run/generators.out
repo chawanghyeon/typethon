@@ -1,0 +1,33 @@
+499500 [0, 1, 2, 3] [1, 2, 1, 3, 1, 2, 1]
+['x', 'yy', 'n=3']
+[3, 4] [8]
+3 ['a', '', 'x', 'xx']
+a!
+bb!
+closed a bb ccc
+closed p q
+left
+p!
+kept kept again
+told to end
+end of kept
+one
+end of one
+1 one
+closed once
+started once!
+end of one
+0 None -1
+no more
+1
+caught bad
+0
+caught generator raised StopIteration
+too deep True
+x? ['zzz?']
+6 ['1', '2'] [2, 3]
+0 p!
+1 q!
+closed p q
+yy none
+('x', 0) [('yy', 1), ('zzz', 2)]

@@ -1,0 +1,310 @@
+use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
+use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::displays::Step;
+use crate::flow::each_expr;
+use crate::sources::{Gives, Source, wrapped};
+use crate::world::World;
+use crate::{Checked, Failed};
+
+pub(crate) const GENEXPR: &str = "<genexpr>";
+const PINNED: &str =
+    "an iterator can only be stored in a variable, looped over with `for` or passed to `next`";
+const PIN: &str = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started";
+
+pub(crate) struct Yields {
+    pub(crate) gives: Option<Type>,
+    pub(crate) result: Type,
+    pub(crate) delegates: bool,
+}
+
+impl World<'_> {
+    pub(crate) fn iterated(&self, of: &Type) -> Option<(Type, Type)> {
+        let class = of.class().filter(|_| self.classes.is_iterator(of))?;
+        match self.infos[large(class.0)].args.as_slice() {
+            [gives, result] => Some((gives.clone(), result.clone())),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn iterator(&mut self, gives: Type, result: Type) -> Checked<Type> {
+        let decl = self.library_class("Generator").ok_or(Failed)?;
+        Ok(self.class_type(decl, vec![gives, result]))
+    }
+
+    pub(crate) fn pinned<T>(&mut self, span: Span, text: &str) -> Checked<T> {
+        self.error_with(Code::PinnedIterator, span, text, Fix::help(PIN));
+        Err(Failed)
+    }
+}
+
+impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn generator(&mut self) -> Option<Yields> {
+        let func = self.world.func(self.id);
+        let decl = func.decl.filter(|decl| !decl.is_async)?;
+        let (exprs, name, result) = (self.exprs, func.name.clone(), func.result.clone());
+        let mut has_yield = false;
+        each_expr(exprs, self.body, &mut |id| {
+            has_yield |= matches!(exprs[id].kind, Ast::Yield(_) | Ast::YieldFrom(_));
+        });
+        let parts = result.as_ref().and_then(|result| self.world.iterated(result));
+        let span = decl.result.map_or(func.span, |id| exprs[id].span);
+        match (has_yield, parts, result) {
+            (true, Some((gives, result)), _) => Some(Yields { gives: Some(gives), result, delegates: false }),
+            (true, None, None) => Some(Yields { gives: None, result: Type::None, delegates: false }),
+            (true, None, Some(result)) => {
+                if !result.is_unknown() {
+                    let text = format!("`{name}` has `yield`, so calling it gives an iterator");
+                    let help = Fix::help("annotate it `Iterator[...]` of the type it yields");
+                    self.world.error_with(Code::InvalidGenerator, span, text, help);
+                }
+                Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
+            }
+            (false, Some((gives, result)), _) => {
+                let is_text = |stmt: &ast::Stmt| matches!(stmt.kind, AstStmt::Expr(id) if matches!(exprs[id].kind, Ast::Literal(_)));
+                let mut body = self.body.iter().skip_while(|stmt| is_text(stmt));
+                let first = body.next().map(|stmt| &stmt.kind);
+                if !matches!(
+                    (first, body.next()),
+                    (Some(AstStmt::Return(Some(_)) | AstStmt::Raise(..)), None)
+                ) {
+                    let text = format!("`{name}` returns an iterator but has no `yield`");
+                    self.world.error(Code::InvalidGenerator, span, text);
+                }
+                Some(Yields { gives: Some(gives), result, delegates: true })
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn iterating(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        self.iterates = true;
+        self.expr(id)
+    }
+
+    pub(crate) fn unpinned(&mut self, made: ExprId, iterates: bool, span: Span) -> Checked<ExprId> {
+        if !iterates && self.scope.unit == 0 && self.world.classes.is_iterator(&self.tree[made].of) {
+            return self.world.pinned(span, PINNED);
+        }
+        Ok(made)
+    }
+
+    fn gives(&mut self, made: ExprId, span: Span) -> Checked<StmtKind> {
+        let got = self.of(made);
+        let name = self.world.func(self.id).name.clone();
+        let Some(yields) = self.yields.as_mut() else {
+            return self.fail(Code::InvalidSyntax, span, "'yield' outside function");
+        };
+        let wanted = yields.gives.get_or_insert(got.clone()).clone();
+        if wanted.is_unknown() {
+            return Err(Failed);
+        }
+        let Some(value) = self.fitted(made, &wanted) else {
+            return self.fail(Code::InvalidReturnType, span, format!("`{name}` yields {wanted}, got {got}"));
+        };
+        self.may_change();
+        Ok(StmtKind::Yield(Some(value), None))
+    }
+
+    pub(crate) fn yielded(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<Vec<StmtKind>> {
+        let wanted = self.yields.as_ref().and_then(|yields| yields.gives.clone());
+        let Some(value) = value else {
+            if let Some(wanted) = wanted.filter(|wanted| *wanted != Type::None && !wanted.is_unknown()) {
+                let name = self.world.func(self.id).name.clone();
+                let text = format!("`{name}` yields {wanted}, and a bare `yield` gives None");
+                return self.fail(Code::InvalidGenerator, span, text);
+            }
+            let none = self.literal(&Literal::None, span)?;
+            return Ok(vec![self.gives(none, span)?]);
+        };
+        let made = self.expected(value, wanted.as_ref())?;
+        Ok(vec![self.gives(made, self.exprs[value].span)?])
+    }
+
+    pub(crate) fn yielded_from(&mut self, items: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let none = self.literal(&Literal::None, span)?;
+        if matches!(self.exprs[items].kind, Ast::Many { how: ast::Many::Each, .. }) {
+            let step = self.steps_over(items, span)?;
+            let gives = self.gives(step.only()?, span)?;
+            let body = wrapped(step.around, vec![gives], span);
+            return Ok(self.blocked(body, none, span));
+        }
+        let mut source = self.source(items)?;
+        let (iterator, is_new) = (source.iterator, !source.after.is_empty());
+        let from = iterator.and_then(|it| match self.tree[it].kind {
+            ExprKind::Local(local) if source.after.is_empty() => Some(local),
+            _ => None,
+        });
+        let result = iterator.and_then(|it| self.world.iterated(&self.of(it))).map(|(_, result)| result);
+        if result.as_ref().is_some_and(|result| *result != Type::None) {
+            source.after.clear();
+        }
+        let step = self.step_of(source, span);
+        let mut gives = self.gives(step.only()?, span)?;
+        if let StmtKind::Yield(_, into) = &mut gives {
+            *into = from;
+        }
+        let body = wrapped(step.around, vec![gives], span);
+        let (Some(iterator), Some(_)) = (iterator, result.filter(|result| *result != Type::None)) else {
+            return Ok(self.blocked(body, none, span));
+        };
+        let answer = self.method_of(iterator, "answer").ok_or(Failed)?;
+        let value = self.send(answer, iterator, Vec::new(), span)?;
+        if is_new {
+            return Ok(self.blocked(body, value, span));
+        }
+        let has = self.method_of(iterator, "has_answer").ok_or(Failed)?;
+        let test = self.send(has, iterator, Vec::new(), span)?;
+        let joined = Type::union([self.of(value), Type::None]);
+        let value = self.fitted(value, &joined).ok_or(Failed)?;
+        let none = self.fitted(none, &joined).ok_or(Failed)?;
+        let choice = self.add(ExprKind::Choice(test, value, none), joined, span);
+        Ok(self.blocked(body, choice, span))
+    }
+
+    pub(crate) fn step_of(&mut self, mut source: Source, span: Span) -> Step {
+        let gives = source.taken();
+        let made = self.joined_up(gives, span);
+        Step::over(source, made)
+    }
+
+    pub(crate) fn iterator_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+        let (mut before, mut after, mut read) = (Vec::new(), Vec::new(), made);
+        if !matches!(self.tree[made].kind, ExprKind::Local(_)) {
+            let (local, kept) = self.kept(made);
+            before.push(StmtKind::Set(local, made));
+            after.push(StmtKind::Delete(local));
+            read = kept;
+        }
+        let (step, given) = (self.method_of(read, "step"), self.method_of(read, "given"));
+        let test = self.send(step.ok_or(Failed)?, read, Vec::new(), span)?;
+        let value = self.send(given.ok_or(Failed)?, read, Vec::new(), span)?;
+        let mut source = Source::new(before, test, Gives::One(value));
+        (source.after, source.iterator) = (after, Some(read));
+        Ok(source)
+    }
+
+    pub(crate) fn next_item(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let (items, other) = match call.args[..] {
+            [items] => (items, None),
+            [items, other] => (items, Some(other)),
+            _ => return self.miscounted("next", call.args.len(), span),
+        };
+        let mut first = Vec::new();
+        let other = other.map(|id| self.expr(id)).transpose()?;
+        let other = other.map(|made| {
+            if matches!(self.tree[made].kind, ExprKind::Literal(_) | ExprKind::Local(_)) {
+                return made;
+            }
+            let (local, read) = self.kept(made);
+            first.push(StmtKind::Set(local, made));
+            read
+        });
+        let is_read_here = match &self.exprs[items].kind {
+            Ast::Many { .. } => true,
+            Ast::Call(_) => self.reads_here(items),
+            _ => false,
+        };
+        let made = if is_read_here {
+            let mut step = self.steps_over(items, span)?;
+            let default = std::mem::replace(&mut first, step.starts());
+            first.extend(default);
+            self.first_of(step, other, span)?
+        } else {
+            let made = self.iterating(items)?;
+            self.asked_next(made, other, span)?
+        };
+        Ok(if first.is_empty() { made } else { self.blocked(first, made, span) })
+    }
+
+    fn asked_next(&mut self, made: ExprId, other: Option<ExprId>, span: Span) -> Checked<ExprId> {
+        let of = self.of(made);
+        if let (Some(next), None) = (self.method_of(made, "__next__"), other) {
+            return self.send(next, made, Vec::new(), span);
+        }
+        if self.world.iterated(&of).is_none() && self.method_of(made, "__next__").is_none() {
+            return self.fail(Code::InvalidCall, span, format!("`next` takes an iterator, got {of}"));
+        }
+        if let (ExprKind::Local(_), None) = (&self.tree[made].kind, other) {
+            let taken = self.method_of(made, "taken").ok_or(Failed)?;
+            return self.send(taken, made, Vec::new(), span);
+        }
+        let source = match self.world.iterated(&of) {
+            Some(_) => self.iterator_source(made, span)?,
+            None => self.asked_each(made, span)?,
+        };
+        let step = self.step_of(source, span);
+        self.first_of(step, other, span)
+    }
+
+    fn first_of(&mut self, step: Step, other: Option<ExprId>, span: Span) -> Checked<ExprId> {
+        if step.loops() != 1 {
+            return self.unsupported("`next` over two loops", span);
+        }
+        let item = step.only()?;
+        let joined = match other {
+            Some(other) => self.one_type(&self.of(item), &self.of(other), span)?,
+            None => self.of(item),
+        };
+        let item = self.fitted(item, &joined).ok_or(Failed)?;
+        let local = self.hidden(joined.clone(), span);
+        let otherwise = match other {
+            Some(other) => StmtKind::Set(local, self.fitted(other, &joined).ok_or(Failed)?),
+            None => StmtKind::Expr(self.library("no_more", Vec::new(), span)?),
+        };
+        let mut body = wrapped(step.around, vec![StmtKind::Set(local, item), StmtKind::Break], span);
+        for kind in body.iter_mut().rev() {
+            if let StmtKind::While(_, _, last) = kind {
+                last.push(Stmt { kind: otherwise, span });
+                break;
+            }
+        }
+        let read = self.add(ExprKind::Local(local), joined, span);
+        Ok(self.blocked(body, read, span))
+    }
+
+    pub(crate) fn mapped(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+        let [func, items] = call.args[..] else {
+            return self.unsupported("`map` over several values", span);
+        };
+        let mut source = self.source(items)?;
+        let item = self.joined_up(source.gives, span);
+        source.gives = Gives::One(self.applied(func, item, span)?);
+        source.iterator = None;
+        Ok(source)
+    }
+
+    pub(crate) fn sifted(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+        let [func, items] = call.args[..] else {
+            return self.miscounted("filter", call.args.len(), span);
+        };
+        let mut source = self.source(items)?;
+        if source.keeps.is_some() {
+            return self.unsupported("`filter` of a `filter`", span);
+        }
+        let item = self.joined_up(source.gives, span);
+        let (local, read) = self.lent(item);
+        let test = if self.is_none(func) { read } else { self.applied(func, read, span)? };
+        let test = self.truth(test)?;
+        source.keeps = Some((vec![self.starts(local, item)], test));
+        source.gives = Gives::One(read);
+        source.iterator = None;
+        Ok(source)
+    }
+
+    pub(crate) fn asked_until(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+        let [func, last] = call.args[..] else {
+            return self.miscounted("iter", call.args.len(), span);
+        };
+        let last = self.expr(last)?;
+        let (kept, last_read) = self.kept(last);
+        let empty = ast::Call { callee: func, args: Vec::new(), keywords: Vec::new() };
+        let made = self.call(&empty, None, span)?;
+        let (local, read) = self.kept(made);
+        let test = self.compared(Compare::NotEq, read, last_read, span)?;
+        let test = self.add(ExprKind::Set(local, made, test), Type::Bool, span);
+        Ok(Source::new(vec![StmtKind::Set(kept, last)], test, Gives::One(read)))
+    }
+}

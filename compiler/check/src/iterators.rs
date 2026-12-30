@@ -1,0 +1,114 @@
+use types::syntax::diagnostics::Span;
+use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
+use types::{ExprId, ExprKind, FuncId, Handler, Stmt, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::sources::{Gives, Source};
+use crate::world::World;
+use crate::{Checked, Failed};
+
+const NEXT: &str = "__next__";
+
+impl World<'_> {
+    pub(crate) fn gives_itself(&self, id: FuncId) -> bool {
+        let func = self.func(id);
+        let exprs = &self.units[func.scope.unit].module.exprs;
+        let own = func.decl.and_then(|decl| decl.params.first()).map(|param| &param.name);
+        let is_own = |id: ast::ExprId| matches!(&exprs[id].kind, Ast::Name(name) if Some(name) == own);
+        let returns = matches!(func.body.last().map(|stmt| &stmt.kind),
+            Some(AstStmt::Return(Some(value))) if is_own(*value));
+        &*func.name == "__iter__"
+            && returns
+            && func.home.is_some_and(|home| {
+                let lineage = self.lineage(home);
+                lineage.into_iter().any(|decl| self.class_decls[decl].method(NEXT).is_some())
+            })
+    }
+}
+
+impl FnCx<'_, '_> {
+    pub(crate) fn own_iterator(&mut self, made: ExprId, span: Span) -> Checked<Option<Source>> {
+        let Some(func) = self.method_of(made, "__iter__") else {
+            return Ok(None);
+        };
+        if !self.world.gives_itself(func) {
+            let made = self.send(func, made, Vec::new(), span)?;
+            let is_iterator = self.world.classes.is_iterator(&self.of(made));
+            return if is_iterator { self.iterator_source(made, span).map(Some) } else { Ok(None) };
+        }
+        let mut before = Vec::new();
+        let mut read = made;
+        if self.spot(made).is_none() {
+            let (local, kept) = self.kept(made);
+            before.push(StmtKind::Set(local, made));
+            read = kept;
+        }
+        before.push(StmtKind::Expr(self.send(func, read, Vec::new(), span)?));
+        let mut source = self.asked_each(read, span)?;
+        before.append(&mut source.before);
+        source.before = before;
+        Ok(Some(source))
+    }
+
+    pub(crate) fn asked_each(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+        let mut before = Vec::new();
+        let mut read = made;
+        if self.spot(made).is_none() && !matches!(self.tree[made].kind, ExprKind::Local(_)) {
+            let (local, kept) = self.kept(made);
+            before.push(StmtKind::Set(local, made));
+            read = kept;
+        }
+        let next = self.method_of(read, NEXT).ok_or(Failed)?;
+        let given = self.send(next, read, Vec::new(), span)?;
+        let (item, item_read) = self.kept(given);
+        let yes = self.add(ExprKind::Literal(Literal::Bool(true)), Type::Bool, span);
+        let (more, more_read) = self.kept(yes);
+        let no = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
+        let ended = self.world.library_class("StopIteration").ok_or(Failed)?;
+        let class = self.world.class(ended, Vec::new());
+        let caught = self.hidden(self.world.type_of(class), span);
+        let one = |kind| vec![Stmt { kind, span }];
+        let handler = Handler { classes: vec![class], caught, body: one(StmtKind::Set(more, no)) };
+        let tried = StmtKind::Try(one(StmtKind::Set(item, given)), vec![handler], Vec::new());
+        let test = self.blocked(vec![StmtKind::Set(more, yes), tried], more_read, span);
+        Ok(Source::new(before, test, Gives::One(item_read)))
+    }
+
+    pub(crate) fn expressed(&mut self, made: ast::ExprId, over: &[ast::Over], span: Span) -> Checked<Source> {
+        let [one] = over else {
+            return self.unsupported("a generator expression of two loops here", span);
+        };
+        let (names, narrowed) = (self.names.clone(), self.narrowed.clone());
+        let source = self.expressed_in(made, one, span);
+        self.names = names;
+        self.narrowed = narrowed;
+        source
+    }
+
+    fn expressed_in(&mut self, made: ast::ExprId, one: &ast::Over, span: Span) -> Checked<Source> {
+        if one.is_async {
+            return self.unsupported("`async for`", span);
+        }
+        let (mut source, binds) = self.entered(one)?;
+        if source.keeps.is_some() {
+            return self.unsupported("a `filter` inside a generator expression", span);
+        }
+        let mut all: Option<ExprId> = None;
+        for test in &one.tests {
+            let (test, (yes, _)) = self.tested(*test)?;
+            self.narrow(&yes);
+            all = Some(match all {
+                Some(first) => self.add(ExprKind::And(first, test), Type::Bool, span),
+                None => test,
+            });
+        }
+        let test = match all {
+            Some(test) => test,
+            None => self.add(ExprKind::Literal(Literal::Bool(true)), Type::Bool, span),
+        };
+        source.keeps = Some((binds, test));
+        source.iterator = None;
+        source.gives = Gives::One(self.expr(made)?);
+        Ok(source)
+    }
+}

@@ -165,6 +165,11 @@ impl<'a> Builder<'a> {
         into
     }
 
+    pub(crate) fn held_long(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
+        let is_kept = mode == Mode::Keep || self.tree[id].of.is_register() && mode == Mode::Read;
+        (!is_kept).then(|| self.place(id).unwrap_or_else(|| self.lasting(id)))
+    }
+
     pub(crate) fn given(&mut self, id: ExprId, mode: Mode) -> Operand {
         let is_register = self.tree[id].of.is_register();
         match mode {

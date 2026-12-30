@@ -28,8 +28,34 @@ impl<'o, 'a> FuncOut<'o, 'a> {
 
     pub(crate) fn whole(mut self, is_recursive: bool) -> String {
         let body = self.body;
+        let gives = body.gives.is_some();
+        let params = self.params();
+        let result = if gives { "i1".to_owned() } else { self.out.kinds.answer(&body.result, body.lends) };
+        let how = if gives { " presplitcoroutine" } else { effort(body) };
+        let symbol = self.out.symbol(body.id);
+        let _ = writeln!(self.code, "define internal {result} {symbol}({}){} {{", params.join(", "), how);
+        if gives {
+            self.frame();
+        }
+        self.locals();
+        if is_recursive && !gives {
+            self.stack_check();
+        }
+        self.code.push_str("  br label %b0\n");
+        for (at, block) in body.blocks.iter().enumerate() {
+            self.block(at, block);
+        }
+        if gives {
+            self.frame_ends();
+        }
+        self.code.push_str("}\n");
+        self.code
+    }
+
+    fn params(&self) -> Vec<String> {
+        let body = self.body;
         let mut params = Vec::new();
-        if Kinds::through_out(&body.result, body.lends) {
+        if body.gives.is_some() || Kinds::through_out(&body.result, body.lends) {
             params.push("ptr %out".to_owned());
         }
         for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
@@ -37,24 +63,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             let of = if by_value { self.out.kinds.held(&local.kind) } else { "ptr".to_owned() };
             params.push(format!("{of} %p{at}"));
         }
-        let result = self.out.kinds.answer(&body.result, body.lends);
-        let symbol = self.out.symbol(body.id);
-        let _ = writeln!(
-            self.code,
-            "define internal {result} {symbol}({}){} {{",
-            params.join(", "),
-            effort(body)
-        );
-        self.locals();
-        if is_recursive {
-            self.stack_check();
-        }
-        self.code.push_str("  br label %b0\n");
-        for (at, block) in body.blocks.iter().enumerate() {
-            self.block(at, block);
-        }
-        self.code.push_str("}\n");
-        self.code
+        params
     }
 
     fn locals(&mut self) {
@@ -81,11 +90,15 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         self.add(&format!("call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"));
     }
 
-    fn stack_check(&mut self) {
+    pub(crate) fn is_full(&mut self) -> String {
         self.out.declare("llvm.frameaddress.p0", "ptr @llvm.frameaddress.p0(i32)");
         let frame = self.line("call ptr @llvm.frameaddress.p0(i32 0)");
         let limit = self.line("load ptr, ptr @tt_state");
-        let full = self.line(&format!("icmp ult ptr {frame}, {limit}"));
+        self.line(&format!("icmp ult ptr {frame}, {limit}"))
+    }
+
+    fn stack_check(&mut self) {
+        let full = self.is_full();
         self.add(&format!("br i1 {full}, label %full, label %fits\nfull:"));
         let fails = self.out.symbol(self.out.unit.program.fails.too_deep);
         self.line(&format!("call i1 {fails}()"));
@@ -171,11 +184,15 @@ impl<'o, 'a> FuncOut<'o, 'a> {
                 self.add(&format!("br label %b{}", unwind.0));
             }
             End::Call { .. } => self.call(block),
+            End::Yield { value, next, unwind } => self.yielded(value.as_ref(), (*next, *unwind)),
             End::Never => self.code.push_str("  unreachable\n"),
         }
     }
 
     fn returned(&mut self, raised: bool) {
+        if self.body.gives.is_some() {
+            return self.frame_answers(raised);
+        }
         let (result, lends) = (&self.body.result, self.body.lends);
         let whole = self.out.kinds.answer(result, lends);
         if whole == "i1" {

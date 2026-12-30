@@ -131,10 +131,11 @@ impl FnCx<'_, '_> {
     }
 
     fn keys_of(&mut self, list: ExprId, key: ast::ExprId, span: Span) -> Checked<(Vec<StmtKind>, ExprId)> {
-        let source = self.object_source(list, span)?;
-        let item = self.joined_up(source.gives, span);
+        let mut source = self.object_source(list, span)?;
+        let gives = source.taken();
+        let item = self.joined_up(gives, span);
         let made = self.applied(key, item, span)?;
-        let step = crate::displays::Step::over(source.before, source.test, made);
+        let step = crate::displays::Step::over(source, made);
         let keys = self.filled(Many::List, vec![step], Vec::new(), span)?;
         let (local, read) = self.kept(keys);
         Ok((vec![StmtKind::Set(local, keys)], read))

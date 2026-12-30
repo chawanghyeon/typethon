@@ -9,6 +9,7 @@ pub(crate) const NOWHERE: Span = Span { file: u32::MAX, start: 0, end: 0 };
 
 pub(crate) enum Around<'a> {
     Loop { again: BlockId, out: BlockId },
+    Iterator(LocalId),
     Finally { last: &'a [Stmt], unwind: BlockId },
 }
 
@@ -16,15 +17,17 @@ pub(crate) struct Builder<'a> {
     pub(crate) program: &'a Program,
     pub(crate) tree: &'a Tree,
     pub(crate) lends: bool,
+    pub(crate) gives: bool,
     pub(crate) is_start: bool,
     pub(crate) locals: Vec<Local>,
     pub(crate) around: Vec<Around<'a>>,
     pub(crate) temps: Vec<LocalId>,
+    pub(crate) ended_here: Vec<LocalId>,
     pub(crate) answer: Option<LocalId>,
     pub(crate) exit: BlockId,
     pub(crate) unwind: BlockId,
-    blocks: Vec<Block>,
-    here: BlockId,
+    pub(crate) blocks: Vec<Block>,
+    pub(crate) here: BlockId,
 }
 
 pub fn build(program: &Program, function: &Function) -> Body {
@@ -32,10 +35,12 @@ pub fn build(program: &Program, function: &Function) -> Body {
         program,
         tree: &function.tree,
         lends: function.lends,
+        gives: function.gives.is_some(),
         is_start: program.starts == Some(function.id),
         locals: function.locals.clone(),
         around: Vec::new(),
         temps: Vec::new(),
+        ended_here: Vec::new(),
         answer: None,
         exit: BlockId(1),
         unwind: BlockId(2),
@@ -61,6 +66,7 @@ pub fn build(program: &Program, function: &Function) -> Body {
         locals,
         params: function.params.clone(),
         result: function.result.clone(),
+        gives: function.gives.clone(),
         lends: function.lends,
         answer,
         blocks,
@@ -71,13 +77,31 @@ impl<'a> Builder<'a> {
     fn ended(&mut self, block: BlockId, end: End) {
         self.enter(block);
         let returns = matches!(end, End::Return);
-        for at in (0..self.locals.len()).rev() {
+        let (first, rest): (Vec<usize>, Vec<usize>) =
+            (0..self.locals.len()).rev().partition(|at| self.classes().is_iterator(&self.locals[*at].kind));
+        for at in first.into_iter().chain(rest) {
             let local = LocalId(small(at));
             if !(returns && self.answer == Some(local)) {
                 self.drop_local(local, NOWHERE);
             }
         }
+        if self.gives && !returns {
+            self.raised_stop();
+        }
         self.end(end, NOWHERE);
+    }
+
+    fn raised_stop(&mut self) {
+        let test = self.hidden(Type::Bool, NOWHERE);
+        self.set(test, Value::Raised(vec![self.program.fails.stop]), NOWHERE);
+        let (stopped, last) = (self.block(), self.block());
+        self.end_into(End::Branch(Operand::Peek(Place::local(test)), stopped, last), NOWHERE, stopped);
+        let error = self.hidden(self.program.error.clone(), NOWHERE);
+        self.set(error, Value::Take, NOWHERE);
+        self.drop_local(error, NOWHERE);
+        self.unwind = last;
+        self.fail(self.program.fails.stopped, NOWHERE);
+        self.enter(last);
     }
 
     pub(crate) fn classes(&self) -> &'a Classes {
@@ -128,6 +152,7 @@ impl<'a> Builder<'a> {
         let local = self.hidden(kind, span);
         self.drop_local(local, span);
         self.temps.push(local);
+        self.ended_here.push(local);
         local
     }
 

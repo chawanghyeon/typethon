@@ -5,7 +5,7 @@ use mir::types::{ClassId, Type};
 use crate::emit::Out;
 use crate::kinds::PAIR;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Glue {
     Drop,
     Copy,

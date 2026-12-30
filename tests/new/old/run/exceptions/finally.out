@@ -1,0 +1,25 @@
+done 7 2
+zero
+done 1 0
+3 -1
+saw 1
+saw 0
+saw 2
+saw 9
+3
+inner 0
+outer 0
+start fine else inner
+inner 1
+outer 1
+start caught one inner
+inner 2
+outer 2
+outside 'two'
+closed at 3
+[0, 1, 2]
+0
+closed at 1
+[1, 2, 3, 4, 5]
+index list index out of range
+['a', 'b']
