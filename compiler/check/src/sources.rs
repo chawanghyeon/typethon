@@ -214,15 +214,24 @@ impl FnCx<'_, '_> {
         Ok(source)
     }
 
-    fn side_by_side(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
-        let is_strict = match call.keywords.as_slice() {
+    fn is_strict(&mut self, call: &ast::Call, span: Span) -> Checked<bool> {
+        Ok(match call.keywords.as_slice() {
             [] => false,
             [word] if word.name.as_deref() == Some("strict") => match self.exprs[word.value].kind {
                 Ast::Literal(Literal::Bool(strict)) => strict,
                 _ => return self.unsupported("a `strict` that is worked out", span),
             },
             _ => return self.fail(Code::InvalidArguments, span, "`zip` takes no keyword but `strict`"),
-        };
+        })
+    }
+
+    fn side_by_side(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+        let is_strict = self.is_strict(call, span)?;
+        if let [only] = call.args.as_slice()
+            && let Ast::Star(rows) = self.exprs[*only].kind
+        {
+            return self.turned_rows(rows, is_strict, span);
+        }
         let (mut before, mut gives) = (Vec::new(), Vec::new());
         let (mut test, mut after) = (None, Vec::new());
         for (at, id) in (0..).zip(&call.args) {

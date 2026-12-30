@@ -1,0 +1,142 @@
+use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::{self as ast, ExprKind as Ast, Many};
+use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::sources::Source;
+use crate::{Checked, Failed};
+
+impl FnCx<'_, '_> {
+    pub(crate) fn set_slice(
+        &mut self,
+        made: ExprId,
+        ends: &[Option<ast::ExprId>],
+        (value, written): (ExprId, ast::ExprId),
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        let Some(func) = self.method_of(made, "__setslice__") else {
+            let text = format!("cannot set a slice of {}", self.of(made));
+            return self.fail(Code::UnsupportedOperator, span, text);
+        };
+        self.changeable(made)?;
+        let kind = self.of(made);
+        let of = self.world.unlent(&kind);
+        let value = match self.fitted(value, &of) {
+            Some(value) => value,
+            None => {
+                let text = format!("a slice of {kind} takes {kind}, got {}", self.of(value));
+                return self.fail(Code::InvalidAssignment, self.exprs[written].span, text);
+            }
+        };
+        self.handed(func, Some(made), &[value])?;
+        let value = if self.is_new(value) { value } else { self.add(ExprKind::Copy(value), of, span) };
+        let func = self.method_of(made, "own___setslice__").ok_or(Failed)?;
+        let (local, read) = self.kept(value);
+        let mut args = self.slice_ends(ends, span)?;
+        args.push(read);
+        let sent = self.send(func, made, args, span)?;
+        Ok(vec![StmtKind::Set(local, value), StmtKind::Expr(sent)])
+    }
+
+    pub(crate) fn spread_tuple(
+        &mut self,
+        all: &[ast::ExprId],
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let mut parts = Vec::new();
+        let mut kept = Vec::new();
+        for id in all {
+            let Ast::Star(of) = self.exprs[*id].kind else {
+                parts.push(self.expr(*id)?);
+                continue;
+            };
+            let is_whole = matches!(self.exprs[of].kind, Ast::Name(_) | Ast::Tuple(_) | Ast::Attribute(..));
+            let made = if is_whole { Some(self.expr(of)?) } else { None };
+            let Some((made, Type::Tuple(items))) = made.map(|made| (made, self.of(made))) else {
+                return self.spread_items(all, wanted, span);
+            };
+            let (local, read) = self.lent(made);
+            kept.push((local, made));
+            for (at, kind) in items.iter().enumerate() {
+                parts.push(self.add(ExprKind::Field(read, at), kind.clone(), span));
+            }
+        }
+        let of = Type::Tuple(parts.iter().map(|one| self.of(*one)).collect());
+        let whole = self.add(ExprKind::Make(parts), of, span);
+        Ok(self.after_all(kept, whole, span))
+    }
+
+    pub(crate) fn after_all(&mut self, kept: Vec<(LocalId, ExprId)>, whole: ExprId, span: Span) -> ExprId {
+        let of = self.of(whole);
+        kept.into_iter().rev().fold(whole, |inner, (local, value)| {
+            self.add(ExprKind::Set(local, value, inner), of.clone(), span)
+        })
+    }
+
+    fn spread_items(&mut self, all: &[ast::ExprId], wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let rows: Vec<Vec<ast::ExprId>> = all.iter().map(|id| vec![*id]).collect();
+        let list = self.list_for(wanted)?;
+        let list = self.listed(Many::List, &rows, list.as_ref(), span)?;
+        self.many_from(list, span)
+    }
+
+    pub(crate) fn list_for(&mut self, many: Option<&Type>) -> Checked<Option<Type>> {
+        let of = many.and_then(|many| self.world.many_of(many));
+        let decl = self.world.library_class("list").ok_or(Failed)?;
+        Ok(of.map(|of| self.world.class_type(decl, vec![of])))
+    }
+
+    pub(crate) fn turned_rows(&mut self, rows: ast::ExprId, is_strict: bool, span: Span) -> Checked<Source> {
+        let made = self.expr(rows)?;
+        let made = match self.item_of(made).as_ref().and_then(|of| self.item_in(of)) {
+            Some(of) if self.world.classes.is_shared(&of) => {
+                let (local, read) = self.lent(made);
+                let first = self.starts(local, made);
+                let mut before = vec![first];
+                if is_strict {
+                    let check = self.world.library_for("check_rows", vec![of.clone()])?;
+                    self.result_of(check, span)?;
+                    before.push(StmtKind::Expr(self.add(
+                        ExprKind::Call(check, vec![read]),
+                        Type::None,
+                        span,
+                    )));
+                }
+                let turn = self.world.library_for("turned_rows", vec![of])?;
+                let result = self.result_of(turn, span)?;
+                let turned = self.add(ExprKind::Call(turn, vec![read]), result, span);
+                self.blocked(before, turned, span)
+            }
+            _ => {
+                let text = format!(
+                    "`zip(*...)` takes a list of lists of values that never change, got {}",
+                    self.of(made)
+                );
+                return self.fail(Code::InvalidArgumentType, self.exprs[rows].span, text);
+            }
+        };
+        self.object_source(made, span)
+    }
+
+    fn item_of(&self, made: ExprId) -> Option<Type> {
+        self.item_in(&self.of(made))
+    }
+
+    fn item_in(&self, of: &Type) -> Option<Type> {
+        let info = &self.world.infos[large(of.class()?.0)];
+        let is_list = self.world.library_class("list") == Some(info.decl);
+        info.args.first().filter(|_| is_list).cloned()
+    }
+
+    pub(crate) fn range_length(&mut self, args: &[ast::ExprId], span: Span) -> Checked<ExprId> {
+        let mut ends = self.numbers("range", args)?;
+        if ends.len() == 1 {
+            ends.insert(0, self.literal_int(0, span));
+        }
+        if ends.len() == 2 {
+            ends.push(self.literal_int(1, span));
+        }
+        self.library("range_length", ends, span)
+    }
+}

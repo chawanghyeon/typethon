@@ -237,6 +237,7 @@ impl<'a> World<'a> {
             self.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
             return Err(self.errors);
         };
+        self.drop_unused(&fails);
         let mut signatures = Vec::new();
         for func in &self.funcs {
             signatures.push(Signature {

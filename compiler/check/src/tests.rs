@@ -76,10 +76,23 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn held_none(&self, made: ExprId) -> bool {
+        match &self.tree[made].kind {
+            ExprKind::Member(of) | ExprKind::Copy(of) => {
+                self.of(*of).members().contains(&Type::None) || self.held_none(*of)
+            }
+            _ => false,
+        }
+    }
+
     fn none_test(&mut self, id: ast::ExprId, is: bool, span: Span) -> Checked<Tested> {
         let made = self.expr(id)?;
         let of = self.of(made);
         if !of.members().contains(&Type::None) {
+            if self.held_none(made) {
+                let answer = self.add(ExprKind::Literal(Literal::Bool(!is)), Type::Bool, span);
+                return Ok((answer, Sides::default()));
+            }
             let text = format!("this value is a {of} and never None, so the test has one answer");
             return self.fail(Code::OptionalValue, span, text);
         }

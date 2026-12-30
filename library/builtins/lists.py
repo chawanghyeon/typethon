@@ -145,9 +145,18 @@ class list[T]:
         for at in range(other.size):
             self.append(raw_at(other.items, at))
 
+    def own_extend(self: inout[Self], other: own[list[T]]) -> None:
+        self.reserve(self.size + other.size)
+        raw_send(self.items, self.size, other.items, 0, other.size)
+        self.size += other.size
+        other.size = 0
+
     @shares
     def __iadd__(self: inout[Self], other: list[T]) -> None:
         self.extend(other)
+
+    def own___iadd__(self: inout[Self], other: own[list[T]]) -> None:
+        self.own_extend(other)
 
     @shares
     def __add__(self, other: list[T]) -> list[T]:
@@ -187,24 +196,49 @@ class list[T]:
         count = slice_count(at, slice_stop(stop, by, self.size), by)
         if by < 0:
             at = at + (count - 1) * by
-            by = -by
+        size = abs(by)
+        gone: list[T] = list()
+        gone.reserve(count)
         for number in range(count):
-            place = at + number * (by - 1)
-            before = raw_take(self.items, place)
+            place = at + number * (size - 1)
+            raw_send(gone.items, number, self.items, place, 1)
+            gone.size += 1
             self.close(place, 1)
+        if by != 1:
+            gone.reverse()
 
     @shares
-    def __setslice__(self: inout[Self], start: int | None, stop: int | None, other: list[T]) -> None:
-        at = slice_start(start, 1, self.size)
-        count = max(slice_stop(stop, 1, self.size) - at, 0)
-        items = other.__copy__()
-        for place in range(at, at + count):
-            raw_drop(self.items, place)
+    def __setslice__(self: inout[Self], other: list[T]) -> None: ...
+
+    def own___setslice__(
+        self: inout[Self], start: int | None, stop: int | None, step: int | None, items: own[list[T]]
+    ) -> None:
+        by = slice_step(step)
+        at = slice_start(start, by, self.size)
+        end = slice_stop(stop, by, self.size)
+        if by != 1:
+            self.set_steps(at, by, slice_count(at, end, by), items)
+            return
+        count = max(end - at, 0)
+        gone: list[T] = list()
+        gone.reserve(count)
+        raw_send(gone.items, 0, self.items, at, count)
+        gone.size = count
         self.reserve(self.size - count + items.size)
         raw_move(self.items, at + items.size, at + count, self.size - at - count)
         raw_send(self.items, at, items.items, 0, items.size)
         self.size += items.size - count
         items.size = 0
+
+    def set_steps(self: inout[Self], start: int, by: int, count: int, items: inout[list[T]]) -> None:
+        if items.size != count:
+            raise ValueError(f"attempt to assign sequence of size {items.size} to extended slice of size {count}")
+        for number in range(count):
+            place = start + number * by
+            before = raw_take(self.items, place)
+            raw_send(self.items, place, items.items, number, 1)
+            raw_put(items.items, number, before)
+        items.reverse()
 
     def __eq__(self, other: list[T]) -> bool:
         if self.size != other.size:
@@ -389,6 +423,31 @@ def range_turned(start: int, stop: int, step: int) -> list[int]:
         count -= 1
         made.append(range_at(start, count, step))
     return made
+
+
+def turned_rows[T](rows: list[list[T]]) -> list[tuple[T, ...]]:
+    made: list[tuple[T, ...]] = list()
+    if rows.size == 0:
+        return made
+    count = raw_at(rows.items, 0).size
+    for at in range(rows.size):
+        count = min(count, raw_at(rows.items, at).size)
+    for place in range(count):
+        column: list[T] = list()
+        column.reserve(rows.size)
+        for at in range(rows.size):
+            column.append(raw_at(raw_at(rows.items, at).items, place))
+        made.append(tuple_of(column))
+    return made
+
+
+def check_rows[T](rows: list[list[T]]) -> None:
+    for at in range(1, rows.size):
+        size = raw_at(rows.items, at).size
+        first = raw_at(rows.items, 0).size
+        if size != first:
+            some = "argument 1" if at == 1 else f"arguments 1-{at}"
+            raise ValueError(f"zip() argument {at + 1} is {'shorter' if size < first else 'longer'} than {some}")
 
 
 def fail_empty(at: int, name: str) -> None:

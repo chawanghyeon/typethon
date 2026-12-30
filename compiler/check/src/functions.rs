@@ -215,7 +215,9 @@ impl<'a> FnCx<'_, 'a> {
                 Ok(self.called((*func, false), args, result, span))
             }
             Target::Class(decl) => self.made_from(*decl, args, span),
-            Target::Builtin(Builtin::Print, _) => self.printed(args, Vec::new(), span),
+            Target::Builtin(Builtin::Print, _) => {
+                self.printed(args.into_iter().map(|arg| (arg, false)).collect(), Vec::new(), span)
+            }
             Target::Builtin(known, name) => match args.as_slice() {
                 [value] => self.of_one(*known, name, *value, span),
                 _ => self.miscounted(name, args.len(), span),

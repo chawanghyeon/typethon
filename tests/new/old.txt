@@ -30,6 +30,7 @@ run/classes/factory_with_comprehension.py
 run/classes/generator_method_that_takes_a_list.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
+run/classes/generic_quoted_inside.py
 run/classes/init_uses_self_whole.py
 run/classes/item_augmented.py
 run/classes/item_augmented_key_is_computed.py
@@ -45,6 +46,7 @@ run/classes/method_decorators.py
 run/classes/method_named_setdefault.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
+run/classes/named_tuple_patterns.py
 run/classes/object_base.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
@@ -75,15 +77,19 @@ run/classes/with_method_result.py
 run/classes/without_fields.py
 run/collections/clear_nested.py
 run/collections/comprehensions.py
+run/collections/deleted_slice_ends_from_last.py
 run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
 run/collections/dict_get.py
+run/collections/dict_pops.py
 run/collections/dict_setdefault.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
 run/collections/enum_keys.py
 run/collections/exchange_with_two_missing_places.py
+run/collections/extend_with_new_items.py
 run/collections/fold_generators.py
+run/collections/generator_spread_into_a_display.py
 run/collections/index_checks_alias.py
 run/collections/index_checks_kept.py
 run/collections/index_checks_shared.py
@@ -92,8 +98,10 @@ run/collections/items_beside_a_method.py
 run/collections/items_of_a_made_list.py
 run/collections/items_with_one_name.py
 run/collections/key_default.py
+run/collections/list_as_queue.py
 run/collections/list_methods.py
 run/collections/list_of.py
+run/collections/list_of_fresh_copy.py
 run/collections/list_of_generator_objects.py
 run/collections/list_slices.py
 run/collections/list_tools.py
@@ -113,6 +121,8 @@ run/collections/repeat_in_place.py
 run/collections/set_building.py
 run/collections/set_without_str.py
 run/collections/slice_step.py
+run/collections/slice_target_places.py
+run/collections/slice_targets.py
 run/collections/sort_arguments_first.py
 run/collections/sort_compound.py
 run/collections/sort_floats.py
@@ -280,8 +290,10 @@ run/functions/nonlocal_variables.py
 run/functions/params_from_calls.py
 run/functions/params_from_calls_body_uses.py
 run/functions/params_from_calls_chain.py
+run/functions/passed_closures_change_captures.py
 run/functions/positional_only.py
 run/functions/print_keywords.py
+run/functions/print_sep_worked_out_last.py
 run/functions/recursive_generators.py
 run/functions/return_inferred.py
 run/functions/return_inferred_falls_off_end.py
@@ -307,6 +319,7 @@ run/modules/changed_globals.py
 run/modules/library_copy.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
+run/modules/quoted_annotations.py
 run/modules/value_before_same_named_method.py
 run/numbers/bit_ops.py
 run/numbers/bool_builtin.py
@@ -317,6 +330,7 @@ run/numbers/float_fixed_sweep.py
 run/numbers/float_of_a_bool.py
 run/numbers/float_repr_sweep.py
 run/numbers/int_rounding.py
+run/numbers/length_of_a_range.py
 run/numbers/mixed_numbers.py
 run/numbers/numeric_boundaries.py
 run/numbers/proved_checks_kept.py
@@ -326,15 +340,21 @@ run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
 run/optionals/given_in_finally.py
 run/optionals/isinstance_of_optional.py
+run/optionals/known_none.py
 run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
 run/optionals/narrowed_field_augmented.py
 run/optionals/next_default_that_may_be_none.py
 run/optionals/none_filled_by_inner_function.py
 run/optionals/none_in_tuple_branch.py
+run/optionals/none_test_repeated.py
+run/optionals/none_then_tuple_target.py
 run/optionals/none_together.py
 run/optionals/optional_bool_truth.py
+run/optionals/optional_empty_literal.py
+run/optionals/optional_read_borrows.py
 run/optionals/optional_read_temporary.py
+run/optionals/optionals.py
 run/optionals/or_of_an_item.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
@@ -343,6 +363,7 @@ run/optionals/union_after_a_default_for_none.py
 run/optionals/union_from_variable.py
 run/optionals/union_truth.py
 run/optionals/unpack_into_optional.py
+run/optionals/use_optional_after_move.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
 run/ownership/borrow_from_loop_variable.py
@@ -362,6 +383,7 @@ run/ownership/field_kept_when_its_new_value_raises.py
 run/ownership/field_taken_as_a_made_value_goes_in.py
 run/ownership/generic_written_contracts.py
 run/ownership/immutable_borrowed_in_call.py
+run/ownership/immutable_copies.py
 run/ownership/inout_changes_caller.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/lending_members.py
@@ -382,6 +404,7 @@ run/ownership/moves.py
 run/ownership/mutable_loop.py
 run/ownership/nested_loops_change_items.py
 run/ownership/pair_of_borrowed_parts.py
+run/ownership/place_or_new.py
 run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py
 run/ownership/temporary_ends_before_store.py
@@ -395,6 +418,8 @@ run/ownership/views_reordered.py
 run/programs/condition_wait_for.py
 run/programs/graph_bfs.py
 run/programs/habits_bank.py
+run/programs/habits_dijkstra.py
+run/programs/habits_inventory.py
 run/programs/habits_life.py
 run/programs/stack_vm.py
 run/programs/token_tree.py

@@ -27,6 +27,13 @@ impl FnCx<'_, '_> {
             }
             Ast::Subscript(of, at) => {
                 let made = self.expr(*of)?;
+                if let (Ast::Slice(ends), Some(func)) =
+                    (&exprs[*at].kind, self.method_of(made, "__delslice__"))
+                {
+                    self.changeable(made)?;
+                    let ends = self.slice_ends(ends, span)?;
+                    return Ok(StmtKind::Expr(self.send(func, made, ends, span)?));
+                }
                 let Some(func) = self.method_of(made, "__delitem__") else {
                     let text = format!("cannot delete an item of {}", self.of(made));
                     return self.fail(Code::UnsupportedOperator, span, text);

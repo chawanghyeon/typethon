@@ -1,9 +1,8 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::{FnCx, names_in};
-use crate::infer::Binding;
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -77,7 +76,10 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let held = self.held_by(wanted, library(how).0);
+        let mut held = self.held_by(wanted, library(how).0);
+        if held.is_empty() {
+            held = self.held_by(self.hints.get(&span.start), library(how).0);
+        }
         let mut steps = Vec::new();
         for row in rows {
             if let (Many::Dict, [whole]) = (how, row.as_slice()) {
@@ -284,6 +286,11 @@ impl FnCx<'_, '_> {
         let count = if how == Many::Dict { 2 } else { 1 };
         let mut args = held;
         if args.is_empty() {
+            for at in 0..count {
+                let column: Vec<ExprId> =
+                    steps.iter().filter_map(|step| step.made.get(at)).copied().collect();
+                self.agree(&column)?;
+            }
             args = vec![Type::Never; count];
             for step in &steps {
                 for (arg, made) in args.iter_mut().zip(&step.made) {
@@ -321,75 +328,5 @@ impl FnCx<'_, '_> {
         }
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(self.add(ExprKind::Block(body, out), of, span))
-    }
-
-    pub(crate) fn is_open_type(&self, of: &Type) -> bool {
-        of.class().is_some_and(|id| self.world.infos[large(id.0)].args.iter().any(Type::is_unknown))
-    }
-
-    pub(crate) fn learn_from(&mut self, made: ExprId, wanted: &Type) -> bool {
-        let of = self.of(made);
-        let (ExprKind::Local(local), true) = (&self.tree[made].kind, self.is_open_type(&of)) else {
-            return false;
-        };
-        let decl = |of: &Type| of.class().map(|id| self.world.infos[large(id.0)].decl);
-        let kind = wanted.members().iter().find(|one| decl(one) == decl(&of)).cloned();
-        let at = self.locals[large(local.0)].span;
-        kind.filter(|kind| !self.is_open_type(kind)).is_some_and(|kind| self.learn(at, kind))
-    }
-
-    pub(crate) fn learn_by_method(&mut self, made: ExprId, name: &str, given: &[ast::ExprId]) -> bool {
-        let Some(class) = self.of(made).class() else {
-            return false;
-        };
-        let decl = self.world.infos[large(class.0)].decl;
-        let home = &self.world.class_decls[decl];
-        let (Some((_, method, _)), unit) = (home.method(name), home.unit) else {
-            return false;
-        };
-        let vars = self.world.class_vars(decl);
-        let mut binding = Binding { unit, found: vec![None; vars.len()], vars: &vars };
-        for (param, id) in method.params.iter().skip(1).zip(given) {
-            let Ok(value) = self.expr(*id) else {
-                return false;
-            };
-            if let Some(annotation) = param.annotation {
-                let got = self.of(value);
-                binding.bind(self.world, annotation, &got);
-            }
-        }
-        let found: Option<Vec<Type>> = binding.found.into_iter().collect();
-        let Some(args) =
-            found.filter(|args| !args.iter().any(|arg| arg.is_unknown() || self.is_open_type(arg)))
-        else {
-            return false;
-        };
-        let kind = self.world.class_type(decl, args);
-        self.learn_from(made, &kind)
-    }
-
-    pub(crate) fn still_open(&mut self) {
-        let open: Vec<usize> =
-            (0..self.locals.len()).filter(|at| self.is_open_type(&self.locals[*at].kind)).collect();
-        for at in open {
-            let local = &self.locals[at];
-            if local.name.is_empty() {
-                continue;
-            }
-            let (name, span) = (local.name.clone(), local.span);
-            let class = local.kind.class().map(|id| self.world.classes[id].name.clone());
-            let class = class.unwrap_or_else(|| "list".into());
-            let is_dict = &*class == "dict";
-            let held = if is_dict { "str, int" } else { "int" };
-            let first = match &*class {
-                "dict" => "set a key",
-                "set" => "add to it",
-                _ => "append to it",
-            };
-            let text =
-                format!("cannot infer the type of `{name}`; {first} or annotate it like `{class}[{held}]`");
-            let fix = Fix::help(format!("write `{name}: {class}[...] = ...`"));
-            self.world.error_with(Code::MissingAnnotation, span, text, fix);
-        }
     }
 }

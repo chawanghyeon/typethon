@@ -24,13 +24,13 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
         let known = self.told.take();
-        let (id, own) =
+        let (mut id, own) =
             sent.own.map(|own| self.sharing(id, own)).map_or((id, None), |(id, own)| (id, Some(own)));
         let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
         let (skipped, first) = self.skipped(id, own.is_some());
         let func = self.world.func(id);
-        let params = func.params.clone();
+        let mut params = func.params.clone();
         let undeclared = |params: &Vec<ParamType>| {
             params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
         };
@@ -57,6 +57,9 @@ impl FnCx<'_, '_> {
             let value = ready.map_or_else(|| self.argument(id, *given, param), Ok)?;
             let got = self.of(value);
             self.world.passed(id, at + skipped, got);
+            id = self.handed(id, own, &[value])?;
+            params = params.and(self.world.func(id).params.clone());
+            let param = params.as_ref().and_then(|params| params.get(at + first));
             if let (Some(param), false) = (param, self.runs_whole(id)) {
                 self.told_task(sent.call, &param.kind, value)?;
             }
@@ -305,9 +308,6 @@ impl FnCx<'_, '_> {
             });
         }
         let call = self.called((id, is_virtual), args, result, span);
-        let result = self.of(call);
-        Ok(kept.into_iter().rev().fold(call, |inner, (local, value)| {
-            self.add(ExprKind::Set(local, value, inner), result.clone(), span)
-        }))
+        Ok(self.after_all(kept, call, span))
     }
 }

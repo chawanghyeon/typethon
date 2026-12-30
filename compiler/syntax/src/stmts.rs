@@ -168,7 +168,7 @@ impl Reader<'_> {
             }
             py::Stmt::AnnAssign(s) => StmtKind::Annotated {
                 target: self.expr(&s.target),
-                annotation: self.expr(&s.annotation),
+                annotation: self.annotation(&s.annotation),
                 value: s.value.as_ref().map(|v| self.expr(v)),
             },
             py::Stmt::AugAssign(s) => {
@@ -218,7 +218,7 @@ impl Reader<'_> {
             name: self.name(s.name.as_str()),
             signature_end: Span { file: self.file, start: end, end },
             params: self.params(&s.parameters),
-            result: s.returns.as_ref().map(|r| self.expr(r)),
+            result: s.returns.as_ref().map(|r| self.annotation(r)),
             body: self.inside(&s.body),
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
@@ -247,7 +247,7 @@ impl Reader<'_> {
             name: self.name(p.name.as_str()),
             span: self.span(p),
             passing,
-            annotation: p.annotation.as_ref().map(|a| self.expr(a)),
+            annotation: p.annotation.as_ref().map(|a| self.annotation(a)),
             default: default.map(|d| self.expr(d)),
         }
     }

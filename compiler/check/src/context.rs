@@ -114,7 +114,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.params();
             let body = cx.whole();
             let is_again = cx.world.again.remove(&id);
-            if !cx.learned && !is_again {
+            let is_whole = !cx.learned && !is_again && cx.world.errors.len() == before;
+            if !cx.learned && !is_again && !(is_whole && cx.settles_empty()) {
                 if cx.world.errors.len() == before {
                     cx.still_open();
                 }

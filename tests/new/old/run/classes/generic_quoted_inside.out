@@ -1,0 +1,3 @@
+5 6
+IntTree(value=1, kids=[Tree(value=2, kids=[], named={}), Tree(value=3, kids=[Tree(value=4, kids=[], named={})], named={})], named={'left': Tree(value=5, kids=[], named={})})
+4 [1, 1]

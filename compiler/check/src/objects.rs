@@ -49,6 +49,7 @@ impl FnCx<'_, '_> {
         let Some(func) = self.method_of(own, name) else {
             return Ok(None);
         };
+        let func = self.handed(func, Some(own), &[other])?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let Some(fitted) = params.get(1).and_then(|param| self.passed_as(other, param)) else {
             return Ok(None);

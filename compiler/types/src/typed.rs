@@ -116,6 +116,10 @@ impl Tree {
         self.0.push(Expr { kind, of, span });
         ExprId(small(self.0.len() - 1))
     }
+
+    pub fn exprs(&self) -> &[Expr] {
+        &self.0
+    }
 }
 
 impl Index<ExprId> for Tree {

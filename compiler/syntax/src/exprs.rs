@@ -9,7 +9,36 @@ use crate::tree::{
 };
 
 impl Reader<'_> {
+    pub(crate) fn annotation(&mut self, expr: &py::Expr) -> ExprId {
+        self.is_quoted = true;
+        let made = self.expr(expr);
+        self.is_quoted = false;
+        made
+    }
+
+    fn quoted(&mut self, e: &py::ExprStringLiteral) -> Option<ExprId> {
+        let [part] = e.value.as_slice() else {
+            return None;
+        };
+        let parsed = ruff_python_parser::parse_string_annotation(self.text, part).ok()?;
+        Some(self.expr(parsed.expr()))
+    }
+
+    fn subscript(&mut self, e: &py::ExprSubscript) -> ExprKind {
+        let of = self.expr(&e.value);
+        let before = self.is_quoted;
+        self.is_quoted &= !matches!(&*e.value, py::Expr::Name(name) if name.id.as_str() == "Literal");
+        let at = self.expr(&e.slice);
+        self.is_quoted = before;
+        ExprKind::Subscript(of, at)
+    }
+
     pub(crate) fn expr(&mut self, expr: &py::Expr) -> ExprId {
+        if let (true, py::Expr::StringLiteral(text)) = (self.is_quoted, expr)
+            && let Some(made) = self.quoted(text)
+        {
+            return made;
+        }
         let kind = match expr {
             py::Expr::Name(e) => ExprKind::Name(self.name(e.id.as_str())),
             py::Expr::BinOp(e) => ExprKind::Binary(binary(e.op), self.expr(&e.left), self.expr(&e.right)),
@@ -23,7 +52,7 @@ impl Reader<'_> {
             },
             py::Expr::Call(e) => ExprKind::Call(self.call(e)),
             py::Expr::Attribute(e) => ExprKind::Attribute(self.expr(&e.value), self.name(e.attr.as_str())),
-            py::Expr::Subscript(e) => ExprKind::Subscript(self.expr(&e.value), self.expr(&e.slice)),
+            py::Expr::Subscript(e) => self.subscript(e),
             py::Expr::StringLiteral(e) if self.is_half(e) => {
                 ExprKind::Other("half of a surrogate pair in a str")
             }

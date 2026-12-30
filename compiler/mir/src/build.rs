@@ -83,7 +83,12 @@ impl<'a> Builder<'a> {
         let returns = matches!(end, End::Return);
         let (first, rest): (Vec<usize>, Vec<usize>) =
             (0..self.locals.len()).rev().partition(|at| self.classes().is_iterator(&self.locals[*at].kind));
-        for at in first.into_iter().chain(rest) {
+        let (mut named, hidden): (Vec<usize>, Vec<usize>) =
+            rest.into_iter().partition(|at| !self.locals[*at].name.is_empty());
+        if returns {
+            named.reverse();
+        }
+        for at in first.into_iter().chain(hidden).chain(named) {
             let local = LocalId(small(at));
             if !(returns && self.answer == Some(local)) {
                 self.drop_local(local, NOWHERE);

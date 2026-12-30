@@ -1,0 +1,5 @@
+None None Box(items=[1], inner=None)
+None Box(items=[7, 8], inner=None)
+None ('abc', 3) nothing 4 long
+[None, 1] [0, 1] None 2 None 1
+None 4 Node(name='root', parent=None, size=None) Node(name='leaf', parent='root', size=5)

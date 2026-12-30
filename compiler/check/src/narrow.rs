@@ -42,6 +42,12 @@ pub(crate) fn either(one: Known, other: &Known) -> Known {
     found
 }
 
+impl Spot {
+    pub(crate) fn is_of(&self, locals: &[LocalId]) -> bool {
+        matches!(self.start, Start::Local(local) if locals.contains(&local))
+    }
+}
+
 impl FnCx<'_, '_> {
     pub(crate) fn meet(&mut self, ways: Vec<(bool, Narrowed)>) {
         let mut left = ways.into_iter().filter(|(reached, _)| *reached).map(|(_, narrowed)| narrowed);
@@ -119,7 +125,7 @@ impl FnCx<'_, '_> {
         let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
         self.may_change();
         self.narrowed.retain(|known, _| {
-            let is_local = matches!(known.start, Start::Local(local) if locals.contains(&local));
+            let is_local = known.is_of(&locals);
             let is_field = !known.fields.is_empty() && calls;
             !is_local && !is_field && !known.fields.iter().any(|field| fields.contains(field))
         });

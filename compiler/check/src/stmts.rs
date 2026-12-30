@@ -1,8 +1,8 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast, Unary};
-use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, stored};
+use crate::context::{FnCx, names_in, stored};
 use crate::flow::{each_expr, leaves_loop};
 use crate::narrow::{Known, Narrowed};
 use crate::sources::Source;
@@ -211,7 +211,7 @@ impl<'a> FnCx<'_, 'a> {
             self.lose(stmt);
         }
         self.forget_changed(items, inside);
-        let outer = self.narrowed.clone();
+        let outer = self.without_target(target);
         let (body, other) = self.looped(inside, outer);
         let (mut out, test, binds, (keeps, after)) = taken?;
         let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span: stmt.span });
@@ -224,6 +224,15 @@ impl<'a> FnCx<'_, 'a> {
         out.push(StmtKind::While(test, inner, other));
         out.extend(after);
         Ok(out)
+    }
+
+    fn without_target(&self, target: ast::ExprId) -> Narrowed {
+        let mut names = std::collections::BTreeSet::new();
+        names_in(self.exprs, target, &mut names);
+        let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
+        let mut outer = self.narrowed.clone();
+        outer.retain(|spot, _| !spot.is_of(&locals));
+        outer
     }
 
     fn while_loop(&mut self, id: ast::ExprId, inside: &'a ast::Loop) -> Checked<Vec<StmtKind>> {

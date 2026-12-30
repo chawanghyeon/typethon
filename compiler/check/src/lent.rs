@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
+use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::{ExprId, ExprKind, FuncId, LocalId, Mode, ParamType, Type};
+use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
 use crate::world::World;
+use crate::{Checked, Failed};
 
 pub(crate) fn inside(of: &Type) -> &Type {
     match of {
@@ -253,11 +254,54 @@ impl FnCx<'_, '_> {
         self.changes_lent(own, span)
     }
 
-    fn is_new(&self, made: ExprId) -> bool {
+    pub(crate) fn handed(&mut self, func: FuncId, own: Option<ExprId>, args: &[ExprId]) -> Checked<FuncId> {
+        let known = self.world.func(func);
+        let is_shares = known.scope.unit > 0
+            && self.world.func(self.id).scope.unit == 0
+            && known.has(&self.world.units[known.scope.unit].module.exprs, "shares")
+            && known
+                .params
+                .as_ref()
+                .and_then(|params| params.first())
+                .is_some_and(|p| p.mode == Mode::Change);
+        let (Some(own), Some(other), true) = (own, args.last().copied(), is_shares) else {
+            return Ok(func);
+        };
+        let name = known.name.clone();
+        if self.of(own) != self.of(other) {
+            return Ok(func);
+        }
+        let class = self.of(own).class().ok_or(Failed)?;
+        let args = self.world.infos[large(class.0)].args.clone();
+        let Some(item) = args.iter().find(|of| !self.world.classes.is_shared(of)) else {
+            return Ok(func);
+        };
+        if self.is_new(other) || self.is_kept_value(other) {
+            return Ok(self.world.method(class, &Name::from(format!("own_{name}"))).unwrap_or(func));
+        }
+        let span = self.tree[other].span;
+        let shown = self.world.input.sources.text(span).to_owned();
+        let both = if args.len() > 1 { "dicts" } else { "lists" };
+        let text = format!("`{shown}` puts the same {item} objects in both {both} in CPython");
+        let fix = Fix::help(format!("use `copy.deepcopy({shown})`"));
+        self.fail_with(Code::SharedReference, span, text, fix)
+    }
+
+    fn is_kept_value(&self, made: ExprId) -> bool {
+        let ExprKind::Local(local) = self.tree[made].kind else {
+            return false;
+        };
+        let local = &self.locals[large(local.0)];
+        local.name.is_empty() && local.hold == Hold::Own
+    }
+
+    pub(crate) fn is_new(&self, made: ExprId) -> bool {
         match &self.tree[made].kind {
             ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Field(..) | ExprKind::Member(_) => false,
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => !self.world.func(*func).lends,
-            ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => self.is_new(*value),
+            ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => {
+                self.is_new(*value) || self.is_kept_value(*value)
+            }
             _ => true,
         }
     }

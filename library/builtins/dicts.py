@@ -214,6 +214,13 @@ class dict[K, V]:
             if raw_at(other.hashes, at) != -1:
                 self[raw_at(other.keys_at, at)] = raw_at(other.values_at, at)
 
+    def own_update(self: inout[Self], other: own[dict[K, V]]) -> None:
+        for at in range(other.used):
+            if raw_at(other.hashes, at) != -1:
+                raw_put(other.hashes, at, -1)
+                key = raw_take(other.keys_at, at)
+                self[key] = raw_take(other.values_at, at)
+
     @shares
     def __or__(self, other: dict[K, V]) -> dict[K, V]:
         made = self.__copy__()
@@ -223,6 +230,9 @@ class dict[K, V]:
     @shares
     def __ior__(self: inout[Self], other: dict[K, V]) -> None:
         self.update(other)
+
+    def own___ior__(self: inout[Self], other: own[dict[K, V]]) -> None:
+        self.own_update(other)
 
     def __eq__(self, other: dict[K, V]) -> bool:
         if self.size != other.size:

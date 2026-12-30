@@ -111,6 +111,9 @@ impl FnCx<'_, '_> {
     }
 
     fn tuple(&mut self, all: &[ast::ExprId], wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        if all.iter().any(|id| matches!(self.exprs[*id].kind, Ast::Star(_))) {
+            return self.spread_tuple(all, wanted, span);
+        }
         let parts: Vec<Type> = match wanted {
             Some(Type::Tuple(parts)) if parts.len() == all.len() => parts.to_vec(),
             _ => Vec::new(),
@@ -163,6 +166,7 @@ impl FnCx<'_, '_> {
         self.narrow(if and { &yes } else { &no });
         let last = self.either(rest, and, span)?;
         self.narrowed = outer;
+        self.agree(&[value, last])?;
         let (local, read) = if self.is_lent_place(value) { self.lent(value) } else { self.kept(value) };
         let of = self.of(value);
         let left = of.without(|one| if and { false } else { *one == Type::None });
@@ -225,6 +229,7 @@ impl FnCx<'_, '_> {
         let other = self.expected(sides.1, wanted);
         self.narrowed = outer;
         let ((test, _), then, other) = (test?, then?, other?);
+        self.agree(&[then, other])?;
         let joined = match wanted {
             Some(wanted) if [then, other].iter().all(|one| self.world.fits(&self.of(*one), wanted)) => {
                 wanted.clone()

@@ -65,9 +65,7 @@ impl FnCx<'_, '_> {
                 return Ok(made);
             }
         }
-        let of = wanted.and_then(|wanted| self.world.many_of(wanted));
-        let decl = self.world.library_class("list").ok_or(Failed)?;
-        let list = of.map(|of| self.world.class_type(decl, vec![of]));
+        let list = self.list_for(wanted)?;
         let list = self.collected(Many::List, items, list.as_ref(), span)?;
         self.many_from(list, span)
     }

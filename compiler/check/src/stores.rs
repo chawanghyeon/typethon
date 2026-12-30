@@ -210,6 +210,9 @@ impl<'a> FnCx<'_, 'a> {
     fn set_item(&mut self, of: ast::ExprId, at: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
         let made = self.expr(of)?;
         let span = self.exprs[of].span;
+        if let AstKind::Slice(ends) = &self.exprs[at].kind {
+            return self.set_slice(made, ends, (given.made, given.written), span);
+        }
         let kind = self.of(made);
         if self.is_open_type(&kind) && self.learn_by_method(made, "__setitem__", &[at, given.written]) {
             return Err(Failed);

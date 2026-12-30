@@ -467,6 +467,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let (func, own) = self.sharing(func, own);
+        let func = self.handed(func, Some(own), &args)?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let result = self.result_of(func, span)?;
         let given: Vec<ExprId> = std::iter::once(own).chain(args).collect();

@@ -1,0 +1,8 @@
+['banana', 'Apple', 'fig'] [(6, 'banana')]
+['pen', 'ink'] [('a', 1), ('b', 2)] [None, 'dry']
+['fig', 'Apple', 'banana'] pen
+kept kept ['kept'] ['kept'] kept
+['kept', 'banana', 'kept', 'Apple', 'kept', 'fig'] pen
+['banana', 'ink', 'x', 'x', 'y', 'y']
+n
+n ['banana', 'Apple', 'fig'] [Item(name='pen', tag=('a', 1), note=None), Item(name='ink', tag=('b', 2), note='dry')]

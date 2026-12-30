@@ -54,6 +54,7 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
+        self.agree(&[left, right])?;
         let (left, right) = (self.plain(left)?, self.plain(right)?);
         let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
         if let Some(made) = self.by_method(op, left, right, span)? {
@@ -123,6 +124,7 @@ impl FnCx<'_, '_> {
             Compare::In | Compare::NotIn => return self.holds(op, left, right, span),
             _ => {}
         }
+        self.agree(&[left, right])?;
         let (left, right) = self.like_sides(op, left, right)?;
         let is_number = |one: ExprId| matches!(self.tree[one].of, Type::Int | Type::Float | Type::Bool);
         if is_number(left) && is_number(right) {
