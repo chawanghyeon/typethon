@@ -196,7 +196,9 @@ error[moved-value]: `xs` is used after it was moved
   in `self.head, old.after = old.after, None`. After a call that needs `box`, read the name
   again: `old = box.items`. The fix writes either one.
 - A field or a list element cannot be handed over, because its owner still holds it (`move-out-of-borrow`). Copy it, or
-  take it out with `pop`.
+  take it out with `pop`. A field of a variable that owns its object goes with the last use of that variable, as in
+  `return old.item`, also where `old` was tested not to be None. An object whose class has `__del__` keeps its fields, because
+  `__del__` may read them, so its field is copied.
 - One value cannot be an `inout` argument and a second argument of the same call (`borrow-conflict`).
 
 ### Copies that Python shares

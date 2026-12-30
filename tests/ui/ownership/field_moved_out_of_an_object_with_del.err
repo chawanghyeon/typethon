@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> field_moved_out_of_an_object_with_del.py:15:12
+   |
+15 |     return r.names
+   |            ^^^^^^^
+   = help: copy it: `r.names.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> field_moved_out_of_an_object_with_del.py:21:12
+   |
+21 |     return r.names
+   |            ^^^^^^^
+   = help: copy it: `r.names.copy()` (unsafe fix)
+
+2 errors

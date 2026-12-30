@@ -137,7 +137,8 @@ def build_body(prog: Program, func: Func) -> Body:
     if b.unwind is not None:
         left = kept if prog.bundle.several and starts(func.name) else drops
         b.blocks[b.unwind] = BasicBlock(list(left), Resume())
-    return Body(func.name, b.locals, len(func.params), b.blocks, span_of(node), b.asides)
+    finalized = frozenset(name for name in prog.classes if b.finalizing and f"{name}.__del__" in prog.funcs)
+    return Body(func.name, b.locals, len(func.params), b.blocks, span_of(node), b.asides, finalized)
 
 
 def stay_open(b: BodyBuilder, where: Span) -> None:

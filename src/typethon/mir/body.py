@@ -372,6 +372,7 @@ class Body:
     blocks: list[BasicBlock]
     span: Span
     asides: set[Local] = field(default_factory=set)
+    finalized: frozenset[str] = frozenset()
 
     @property
     def ret(self) -> Type:
@@ -620,7 +621,7 @@ def moves_part(body: Body, place: Place, fields: Fields) -> bool:
     if decl.ref is not None or decl.kind not in (Kind.LOCAL, Kind.OWN) or not place.projection:
         return False
     holders = [place_type(body, Place(place.local, place.projection[:k]), fields) for k in range(len(place.projection))]
-    held = all(isinstance(t, ClassT) or parted(t) for t in holders)
+    held = all(parted(t) or (isinstance(t, ClassT) and t.name not in body.finalized) for t in holders)
     return held and all(isinstance(p, Field) for p in place.projection)
 
 
