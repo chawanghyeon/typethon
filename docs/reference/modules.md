@@ -251,7 +251,7 @@ whose name starts with `_`. Threads that share a session send side by side, but 
 A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
 `b[k] = v`, `del b[k]`, `for x in b`, `reversed(b)`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
 operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so
-`b + 1` raises CPython's `TypeError` and `b == 1` is `False`. An `__eq__` that does more for an object of another class than return
+`b + 1` raises CPython's `TypeError` and `b == 1` is `False`, and `b.__add__(1)` or `b.__iadd__(1)` called by name gives `NotImplemented`. An `__eq__` that does more for an object of another class than return
 `NotImplemented` or `False`, such as raise an exception, is rejected, because that part would not run. A class with `__eq__` is unhashable. The iterator `__iter__`
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
 rejected, because it would run for every copy. A property with a setter takes `obj.name = value` from Python and runs
