@@ -280,7 +280,7 @@ def reduced_item(cx: FnCtxt, node: ast.expr, name: str, t: Type) -> None:
     if name in ("min", "max"):
         if not extreme_item(t):
             text = f"`{name}` without `key=` takes items that are {CANNOT_CHANGE}; got {show(t)}"
-            fix = converted_help(cx, node, "item") if t == JSONV else help_only(PICKED)
+            fix = converted_help(cx, node, "item") if t == JSONV else itself_as_key(cx, node, t)
             raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
         return
     allowed = REDUCIBLE[name]
@@ -288,6 +288,14 @@ def reduced_item(cx: FnCtxt, node: ast.expr, name: str, t: Type) -> None:
         text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
         fix = converted_help(cx, node, "number") if t == JSONV else None
         raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
+
+
+def itself_as_key(cx: FnCtxt, node: ast.expr, t: Type) -> Fix:
+    objects = orders_by_user(cx, t) or orders_with_objects(cx, t, node)
+    if not objects or not isinstance(node, ast.Call) or not is_place(node.args[0]):
+        return help_only(PICKED)
+    advice = "compare the objects by a key that is the item itself: `key=lambda item: item`"
+    return Fix(advice, Applicability.SAFE, (argument_added(node, "key=lambda item: item"),))
 
 
 def converted_help(cx: FnCtxt, node: ast.expr, what: str) -> Fix:
