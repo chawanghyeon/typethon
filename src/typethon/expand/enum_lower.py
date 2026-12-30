@@ -9,10 +9,11 @@ from typethon.middle.program import ClassTools
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import is_class_in
+from typethon.syntax.expressions import named
 from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import called, loaded, membership, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
-from typethon.syntax.statements import is_docstring, only_name
+from typethon.syntax.statements import assigned_target, assigned_value, is_docstring, only_name
 from typethon.validate.class_shape import class_parts, distinct_members, plain_enum_kind
 
 KEPT_DUNDERS = ("__str__", "__init__")
@@ -163,12 +164,11 @@ class Init:
 
 
 def field_assign(s: ast.stmt, receiver: str, params: list[str]) -> tuple[str, str] | None:
-    if not (isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.value, ast.Name)):
+    if not isinstance(s, ast.Assign | ast.AnnAssign):
         return None
-    target = s.targets[0]
-    if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == receiver:
-        return (target.attr, s.value.id) if s.value.id in params else None
-    return None
+    target, value = assigned_target(s), assigned_value(s)
+    kept = isinstance(target, ast.Attribute) and named(target.value, (receiver,))
+    return (target.attr, value.id) if kept and isinstance(value, ast.Name) and value.id in params else None
 
 
 def init_of(item: ast.FunctionDef) -> Init:
