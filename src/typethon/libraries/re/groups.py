@@ -1,8 +1,10 @@
+import ast
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import cast
 
 from typethon.libraries.re.regex_compile import Item, Regex, subpattern
+from typethon.syntax.expressions import int_literal
 
 REPEATS = ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT")
 NEVER: frozenset[int] = frozenset()
@@ -14,6 +16,9 @@ class Groups:
     certain: frozenset[int]
     places: dict[str, int]
     named: bool
+
+    def place(self, text: str | bytes | None, key: ast.expr) -> int | None:
+        return int_literal(key) if text is None else self.places.get(text) if isinstance(text, str) else None
 
     @property
     def all_certain(self) -> bool:

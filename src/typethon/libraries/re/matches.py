@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable
+from dataclasses import replace
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.re.flow import MatchFlow, in_turn, loose_names
@@ -7,7 +8,7 @@ from typethon.libraries.re.groups import Groups
 from typethon.libraries.re.patterns import Patterns, Registry, written_text
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.calls import call_args, method_call, starred
-from typethon.syntax.expressions import int_literal, is_none, named, visited
+from typethon.syntax.expressions import is_none, named, visited
 from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import called, called_method, tuple_of
 from typethon.syntax.statements import assigned_target
@@ -61,7 +62,10 @@ class MatchCalls(Patterns, Transformer):
 
     def groups_known(self, e: ast.expr) -> Groups | None:
         shape = self.shapes.get(e)
-        return None if shape is None else self.registry.groups(shape.pids)
+        if shape is None:
+            return None
+        groups = self.registry.groups(shape.pids)
+        return replace(groups, certain=groups.certain | shape.taken)
 
     def match_call(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
         groups = self.groups_known(func.value) if func.attr in READS else None
@@ -78,7 +82,7 @@ class MatchCalls(Patterns, Transformer):
 
     def group_item(self, match: ast.expr, key: ast.expr, groups: Groups, node: ast.expr) -> ast.expr:
         text = self.text_of(key)
-        place = int_literal(key) if text is None else groups.places.get(text) if isinstance(text, str) else None
+        place = groups.place(text, key)
         if place is None:
             return self.reading(match, "group" if text is None else "$group_named", [self.expression(key)], node)
         if place == 0:

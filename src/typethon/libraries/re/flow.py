@@ -1,14 +1,15 @@
 import ast
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.re.groups import NEVER
 from typethon.libraries.re.patterns import Operation, Patterns, Registry
 from typethon.middle.types import without_none
-from typethon.syntax.calls import starred
+from typethon.syntax.calls import called_on, sole_argument, starred
 from typethon.syntax.declarations import defines
-from typethon.syntax.expressions import is_none, is_not, named, tests_membership
+from typethon.syntax.expressions import compares_identity, is_none, is_not, named, tests_membership
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.names import read_names, read_outside, without_names
 from typethon.syntax.scopes import Comprehension, binder_name, comprehension_items, global_names, own_parameters
@@ -26,6 +27,7 @@ FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 class Shape:
     pids: frozenset[int]
     many: bool = False
+    taken: frozenset[int] = NEVER
 
 
 NOTHING = Shape(frozenset())
@@ -36,7 +38,12 @@ Record = dict[str, Shape | None]
 def joined(a: Shape | None, b: Shape | None) -> Shape | None:
     if a is None or b is None or (a.pids and b.pids and a.many != b.many):
         return None
-    return Shape(a.pids | b.pids, a.many or b.many)
+    taken = a.taken & b.taken if a.pids and b.pids else a.taken | b.taken
+    return Shape(a.pids | b.pids, a.many or b.many, taken)
+
+
+def lasting(env: Env) -> Env:
+    return {name: replace(shape, taken=NEVER) for name, shape in env.items()}
 
 
 def merged(a: Env, b: Env) -> Env:
@@ -68,6 +75,25 @@ def tested_values(n: ast.AST) -> list[ast.expr]:
     if isinstance(n, ast.Call) and named(n.func, MEASURING):
         return n.args
     return n.values if isinstance(n, ast.BoolOp) else []
+
+
+def goes_on(body: list[ast.stmt]) -> bool:
+    return may_fall_off(body) and not any(isinstance(s, ast.Continue | ast.Break) for s in body)
+
+
+def none_asked(test: ast.Compare) -> bool:
+    return len(test.ops) == 1 and compares_identity(test) and is_none(test.comparators[0])
+
+
+def absent(test: ast.expr) -> bool:
+    return isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Is)
+
+
+def group_read(e: ast.expr) -> tuple[ast.Name, ast.expr] | None:
+    call = called_on(e, "group")
+    match = call if call is not None else e.value if isinstance(e, ast.Subscript) else None
+    key = sole_argument(e) if isinstance(e, ast.Call) else e.slice if isinstance(e, ast.Subscript) else None
+    return (match, key) if isinstance(match, ast.Name) and key is not None else None
 
 
 def loose_names(tree: ast.AST, attributes: bool) -> set[str]:
@@ -186,7 +212,7 @@ class MatchFlow(Patterns, Visitor):
         frame = self.enter(own_nodes(node), params)
         self.env = {
             name: shape
-            for name, shape in self.env.items()
+            for name, shape in lasting(self.env).items()
             if name not in frame.names and (name in outer.single or name not in outer.names)
         }
         self.seen, self.records = set(), []
@@ -236,7 +262,7 @@ class MatchFlow(Patterns, Visitor):
         self.env = dict(env)
         for s in stmts:
             self.visit(s)
-        return self.env if may_fall_off(stmts) else None
+        return self.env if goes_on(stmts) else None
 
     def join(self, outs: Iterable[Env | None]) -> None:
         live = [out for out in outs if out is not None]
@@ -248,7 +274,8 @@ class MatchFlow(Patterns, Visitor):
             return no, yes
         if not isinstance(test, ast.BoolOp):
             self.visit(test)
-            return dict(self.env), dict(self.env)
+            given = self.env | self.group_taken(test)
+            return (dict(self.env), given) if absent(test) else (given, dict(self.env))
         every = isinstance(test.op, ast.And)
         ended: list[Env] = []
         for value in test.values:
@@ -257,6 +284,18 @@ class MatchFlow(Patterns, Visitor):
             ended.append(no if every else yes)
         through, stopped = dict(self.env), reduce(merged, ended)
         return (through, stopped) if every else (stopped, through)
+
+    def group_taken(self, test: ast.expr) -> Env:
+        read = test.left if isinstance(test, ast.Compare) and none_asked(test) else test
+        found = group_read(read)
+        shape = None if found is None else self.shape(found[0])
+        if found is None or shape is None or not shape.pids or shape.many:
+            return {}
+        place = self.registry.groups(shape.pids).place(self.text_of(found[1]), found[1])
+        return {} if place is None else {found[0].id: replace(shape, taken=shape.taken | {place})}
+
+    def visit_Assert(self, node: ast.Assert) -> None:
+        self.env = self.tested(node.test)[0]
 
     def visit_BoolOp(self, node: ast.BoolOp) -> None:
         self.join(self.tested(node))
@@ -378,6 +417,8 @@ class MatchFlow(Patterns, Visitor):
         for g in node.generators:
             found = self.looped_items(g)
             self.env = without_names(self.env, read_names(g.target)) | found
+            if isinstance(node, ast.GeneratorExp):
+                self.env = lasting(self.env)
             for test in g.ifs:
                 self.env = self.tested(test)[0]
         for part in comprehension_items(node):

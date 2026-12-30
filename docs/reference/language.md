@@ -1201,8 +1201,9 @@ destination, and a field without a default that is not required is `T | None`.
 
 - A pattern that is a literal or a constant is compiled with the program, and a bad one is a compile error. Any other
   text is compiled at each call, so write `p = re.compile(text)` once before a loop.
-- `m.group(1)` is a `str` when the group is part of every match, and `str | None` otherwise. Where the compiler cannot
-  see the pattern, every group but 0 is `str | None`.
+- `m.group(1)` is a `str` when the group is part of every match, and `str | None` otherwise. After
+  `if m[1]:` or `if m[1] is not None:` of a match kept in a variable, `m[1]` is a `str` too. Where the compiler cannot see the
+  pattern, every group but 0 is `str | None`, also after a test: keep the group in a variable and test that.
 - For a pattern built at run time, `findall` raises `re.error` when there is more than one group, and `split` when a group
   took no part in a match, as `split` of a parameter `Pattern[bytes]` does. Loop over `finditer`.
 - A `bytes` pattern works over `bytes` and is a literal or a constant. Its replacement is a `bytes` literal or a function.
