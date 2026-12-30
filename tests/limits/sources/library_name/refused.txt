@@ -1,0 +1,2 @@
+compiler/check/src/lib.rs:2: library-name: the compiler names the library `json`
+compiler/check/src/lib.rs:2: library-name: the compiler names the library `json`

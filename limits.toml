@@ -1,0 +1,34 @@
+[function]
+paths = 10
+statements = 50
+arguments = 5
+nesting = 4
+
+[file]
+lines = 500
+
+[same]
+tokens = 40
+
+[stage2]
+build_small = 0.15
+check_1000_lines = 0.05
+compiler_again = 3.0
+commit = 10.0
+all_tests = 30.0
+
+[stage3]
+build_small = 0.15
+check_1000_lines = 0.1
+build_again = 0.5
+compiler_again = 5.0
+commit = 15.0
+all_tests = 60.0
+
+[stage6]
+build_small = 0.15
+check_1000_lines = 0.1
+build_again = 0.5
+compiler_again = 5.0
+commit = 20.0
+all_tests = 120.0

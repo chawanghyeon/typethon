@@ -1,0 +1,35 @@
+[package]
+name = "sys"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+doctest = false
+test = false
+
+[lints.rust]
+unreachable_pub = "deny"
+unused = { level = "deny", priority = -1 }
+warnings = { level = "deny", priority = -2 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_precision_loss = "deny"
+cast_sign_loss = "deny"
+dbg_macro = "deny"
+exit = "deny"
+expect_used = "deny"
+mem_forget = "deny"
+panic = "deny"
+too_many_arguments = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "allow"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+wildcard_imports = "deny"

@@ -1,0 +1,3 @@
+compiler/mir/src/arms.rs:19: function-size: `arms` has 12 paths, at most 10
+compiler/mir/src/arms.rs:69: function-size: `tests` has 11 paths, at most 10
+compiler/mir/src/lib.rs:1: function-size: `many` has 11 paths, at most 10

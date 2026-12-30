@@ -1,13 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/typethon/staged"
-staged="$cache/$(git rev-parse --absolute-git-dir | shasum | cut -c1-12)"
-find "$cache" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
+cd "$(git rev-parse --show-toplevel)"
 changed=()
-while IFS= read -r -d '' path; do changed+=("$path"); done < <(git diff --cached --name-only --no-renames -z)
+python=0
+while IFS= read -r -d '' path; do
+    changed+=("$path")
+    case "$path" in
+        tests/limits/* | tests/new/*) ;;
+        src/* | scripts/* | tests/* | bench/* | pyproject.toml | uv.lock) python=1 ;;
+    esac
+done < <(git diff --cached --name-only --no-renames -z)
 [[ ${#changed[@]} -gt 0 ]] || exit 0
-"$(git rev-parse --show-toplevel)/scripts/export-index" "$staged"
+if ! git diff --quiet || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
+    echo "the check reads the work tree: stage or stash every change first" >&2
+    exit 1
+fi
+index="${GIT_INDEX_FILE:-}"
 for name in $(compgen -e | grep '^GIT_' || true); do
     unset "$name"
 done
+nice -n 10 cargo xtask check
+[[ $python == 1 ]] || exit 0
+if [[ -n "$index" ]]; then export GIT_INDEX_FILE="$index"; fi
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/typethon/staged"
+staged="$cache/$(git rev-parse --absolute-git-dir | shasum | cut -c1-12)"
+find "$cache" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
+scripts/export-index "$staged"
+unset GIT_INDEX_FILE
 exec "$staged/scripts/check" --quick "${changed[@]}"

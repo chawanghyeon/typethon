@@ -1,0 +1,16 @@
+usage of an `unsafe` block
+unreachable `pub` item
+used `unwrap()` on an `Option` value
+used `expect()` on an `Option` value
+`panic` should not be present in production code
+`todo` should not be present in production code
+usage of the `unreachable!` macro
+`unimplemented` should not be present in production code
+usage of `process::exit`
+casting `u64` to `u32` may truncate the value
+casting `i64` to `u64` may lose the sign of the value
+casting `u64` to `i64` may wrap around the value
+casting `u64` to `f64` 
+#[allow] attribute found
+this function has too many arguments (6/5)
+function `unused` is never used

@@ -1,0 +1,7 @@
+[workspace.dependencies]
+mir = { path = "compiler/mir" }
+types = { path = "compiler/types" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused = "deny"

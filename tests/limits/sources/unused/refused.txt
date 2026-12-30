@@ -1,0 +1,3 @@
+compiler/mir/src/lib.rs:3: unused: no other crate uses `spare`
+compiler/mir/src/lib.rs:10: unused: no other crate uses `nobody`
+compiler/mir/src/lib.rs:16: unused: nothing uses the variant `Never`

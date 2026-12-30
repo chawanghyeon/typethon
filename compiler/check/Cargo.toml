@@ -1,0 +1,16 @@
+[package]
+name = "check"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+resolve.workspace = true
+types.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "syntax"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+diagnostics.workspace = true
+
+[lints]
+workspace = true

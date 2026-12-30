@@ -8,3 +8,5 @@ build/
 bench/out/
 CLAUDE.local.md
 bench/rust/target/
+
+/target/

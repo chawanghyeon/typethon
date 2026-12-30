@@ -1,0 +1,12 @@
+[package]
+name = "diagnostics"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[lints]
+workspace = true

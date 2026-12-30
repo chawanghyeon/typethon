@@ -1,0 +1,2 @@
+crate 'refused = 0.0.0' is not explicitly allowed
+failed to satisfy license requirements

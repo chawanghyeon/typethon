@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/limits.toml)",
+      "Write(/limits.toml)",
+      "Edit(/clippy.toml)",
+      "Write(/clippy.toml)",
+      "Edit(/deny.toml)",
+      "Write(/deny.toml)",
+      "Edit(/Cargo.toml)",
+      "Write(/Cargo.toml)",
+      "Edit(/tests/limits/**)",
+      "Write(/tests/limits/**)"
+    ]
+  }
+}

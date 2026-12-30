@@ -1,0 +1,23 @@
+[package]
+name = "driver"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+borrow.workspace = true
+check.workspace = true
+codegen.workspace = true
+diagnostics.workspace = true
+mir.workspace = true
+resolve.workspace = true
+store.workspace = true
+syntax.workspace = true
+types.workspace = true
+
+[lints]
+workspace = true

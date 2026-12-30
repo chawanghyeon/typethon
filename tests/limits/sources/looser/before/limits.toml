@@ -1,0 +1,7 @@
+[function]
+paths = 10
+arguments = 2.0
+nesting = 4
+
+[stage2]
+commit = 10.0

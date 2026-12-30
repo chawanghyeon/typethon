@@ -1,0 +1,5 @@
+[dependencies]
+mir.workspace = true
+
+[lints]
+workspace = true

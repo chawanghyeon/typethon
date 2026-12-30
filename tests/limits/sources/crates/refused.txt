@@ -1,0 +1,7 @@
+compiler/extra/Cargo.toml:1: crate-border: `compiler/extra` is not in the crate table of docs/design/rust-compiler.md
+compiler/mir/Cargo.toml:1: crate-border: [build-dependencies] uses `sys`, which its row of the crate table does not name
+compiler/mir/Cargo.toml:1: lints: its [lints] are not those of the workspace
+compiler/types/Cargo.toml:1: crate-border: [dependencies] uses `mir`, which its row of the crate table does not name
+compiler/types/Cargo.toml:1: package-version: the version of `serde` is not fixed with `=`
+docs/design/rust-compiler.md:1: crate-border: the crate table names `compiler/gone`, which does not exist
+sys/Cargo.toml:1: lints: its [lints] are not those of the workspace

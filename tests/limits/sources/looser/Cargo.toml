@@ -1,0 +1,6 @@
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+panic = "warn"
+todo = "deny"

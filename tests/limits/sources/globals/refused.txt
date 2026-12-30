@@ -1,0 +1,4 @@
+sys/src/lib.rs:4: changeable-global: `COUNT` can change while the program runs
+sys/src/lib.rs:5: changeable-global: `NEXT` can change while the program runs
+sys/src/lib.rs:8: changeable-global: `thread_local!` holds a value that can change
+sys/src/lib.rs:13: changeable-global: `ONCE` can change while the program runs

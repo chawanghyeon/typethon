@@ -1,0 +1,5 @@
+[dependencies]
+types.workspace = true
+
+[target.'cfg(unix)'.build-dependencies]
+sys = { path = "../../sys" }

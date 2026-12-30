@@ -1,0 +1,2 @@
+compiler/mir/src/lib.rs:1: function-size: `long` has 51 statements, at most 50
+compiler/mir/src/lib.rs:12: same-code: the same code stands at compiler/mir/src/lib.rs:56

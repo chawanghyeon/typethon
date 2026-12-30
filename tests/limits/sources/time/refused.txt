@@ -1,0 +1,2 @@
+limits.toml:1: time: `build_small` took 0.20 s, at most 0.15 s
+limits.toml:1: time: `commit` took 15.10 s, at most 15 s

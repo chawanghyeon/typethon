@@ -1,0 +1,1 @@
+compiler/mir/src/lib.rs:1: function-size: `six` has 6 arguments, at most 5

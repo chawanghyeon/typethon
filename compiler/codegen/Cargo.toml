@@ -1,0 +1,15 @@
+[package]
+name = "codegen"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+mir.workspace = true
+
+[lints]
+workspace = true

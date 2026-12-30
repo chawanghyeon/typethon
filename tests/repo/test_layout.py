@@ -26,7 +26,7 @@ C_SOURCES = [
 ]
 MAX_LINES = 1000
 TEST_FOLDERS = {"compiler", "output", "server", "suites", "repo"}
-HELPER_FOLDERS = {"support", "fuzz"}
+HELPER_FOLDERS = {"limits", "support", "fuzz"}
 CASE_FOLDERS = {"run", "ui", "web", "packages"}
 DEFINITIONS = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 REPO_PATH = re.compile(r"`((?:tests|bench|docs|scripts|examples|src/typethon)/[\w./-]*[\w/])`")

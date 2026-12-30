@@ -1,0 +1,2 @@
+compiler/check/src/lib.rs:2: test-name: the compiler names the test `int_overflow`
+compiler/check/src/lib.rs:2: test-name: the compiler names the test `tests`

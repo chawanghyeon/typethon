@@ -1,0 +1,20 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+driver.workspace = true
+proc-macro2 = { version = "=1.0.113", features = ["span-locations"] }
+syn = { version = "=3.0.12", features = ["full", "visit"] }
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+xxhash-rust = { version = "=0.8.21", features = ["xxh3"] }
+
+[lints]
+workspace = true

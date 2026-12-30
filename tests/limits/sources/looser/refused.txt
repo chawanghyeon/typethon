@@ -1,0 +1,11 @@
+Cargo.toml:1: looser-limit: `clippy.panic` is looser than at the tag limits
+Cargo.toml:1: looser-limit: `rust.unsafe_code` is looser than at the tag limits
+clippy.toml:1: looser-limit: `too-many-arguments-threshold` is looser than at the tag limits
+deny.toml:1: looser-limit: `licenses.allow` is looser than at the tag limits
+docs/design/rust-compiler.md:1: looser-limit: the row of `compiler/mir` allows more than at the tag
+limits.toml:1: looser-limit: `function.arguments` is looser than at the tag limits
+limits.toml:1: looser-limit: `function.nesting` is looser than at the tag limits
+limits.toml:1: looser-limit: `function.paths` is looser than at the tag limits
+limits.toml:1: looser-limit: `stage2.commit` is looser than at the tag limits
+sys/Cargo.toml:1: crate-border: `sys` is not in the crate table of docs/design/rust-compiler.md
+xtask/Cargo.toml:1: crate-border: `xtask` is not in the crate table of docs/design/rust-compiler.md
