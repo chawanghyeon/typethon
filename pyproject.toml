@@ -326,6 +326,7 @@ layers = [
     "module_names",
     "type_aliases",
     "unreached",
+    "body_defaults",
     "unused",
 ]
 

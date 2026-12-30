@@ -483,7 +483,8 @@ if __name__ == "__main__":
 - `@dataclass class E(Exception)` is an exception made from its fields, as `E(code=1, text="a")`.
 - A class defined in a function is read as one of the file. It is refused where it reads a local of that function, where
   it is a dataclass, whose printed name would change, and where its body makes a list, dict or object.
-- `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
+- `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it,
+  also where the module has a value of the same name. A default that the class body works out, as a call, is written as the value itself.
 - A default is worked out once, where the `def` stands: `def step(n: int = level)` keeps the `level` of that moment.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
   `NUMBERS = (int, float)` names several, for `isinstance(x, NUMBERS)` and `except`; a tuple inside a tuple is for `isinstance` only.

@@ -1,0 +1,15 @@
+error[invalid-constant]: the default reads `TAX`, which the class body works out above it
+ --> field_default_of_a_worked_out_value.py:9:20
+  |
+9 |     tax: Decimal = TAX
+  |                    ^^^
+  = help: give `TAX` its value in the module, above the class
+
+error[invalid-constant]: the default reads `held`, which the class body works out above it
+  --> field_default_of_a_worked_out_value.py:11:23
+   |
+11 |     kept: list[int] = held
+   |                       ^^^^
+   = help: give `held` its value in the module, above the class
+
+2 errors

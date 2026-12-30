@@ -38,6 +38,7 @@ from typethon.diagnostics.errors import (
     restore,
     written_names_only,
 )
+from typethon.expand.body_defaults import write_body_defaults
 from typethon.expand.chosen_callees import write_chosen_calls
 from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
@@ -155,6 +156,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     expand_module_names(tree, errors, LIBRARIES)
     expand_type_aliases(tree, errors, LIBRARIES)
     check_unreached(tree, errors)
+    write_body_defaults(tree, errors)
     literal_calls = LIBRARIES.literal_calls(tree)
     if literal_calls is not None:
         fold_constant_arguments(tree, literal_calls)
