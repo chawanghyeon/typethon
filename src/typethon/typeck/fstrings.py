@@ -18,8 +18,8 @@ from typethon.middle.types import (
     OpaqueT,
     Type,
     UnionT,
-    parted,
     printable,
+    sequenced,
     show,
 )
 from typethon.syntax.astutil import placed, source_text
@@ -153,7 +153,7 @@ def formatted(cx: FnCtxt, v: ast.FormattedValue) -> None:
 
 
 def require_formatted(cx: FnCtxt, v: ast.FormattedValue, t: Type, compound: bool) -> None:
-    if v.value in cx.lone and parted(t):
+    if v.value in cx.lone and sequenced(t):
         raise error_at(
             v.value,
             Code.INVALID_FORMAT,

@@ -44,11 +44,11 @@ from typethon.middle.types import (
     member_for,
     member_help,
     members_of,
-    parted,
     parts_of,
     present,
     refined_slot,
     required_type,
+    sequenced,
     show,
     sized,
     stored,
@@ -516,7 +516,7 @@ def spread(cx: FnCtxt, e: ast.IfExp, narrowed: tuple[Narrowed, Narrowed]) -> Typ
     if not isinstance(other, ast.Tuple) or not other.elts:
         return None
     t = branch_type(cx, other, None, Mode.READ, narrowed[0] if other is e.body else narrowed[1])
-    items = set(parts_of(t)) if parted(t) else set()
+    items = set(parts_of(t)) if sequenced(t) else set()
     return VarTupleT(items.pop()) if len(items) == 1 else None
 
 

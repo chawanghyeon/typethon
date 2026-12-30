@@ -89,7 +89,7 @@ TZINFO = declared("tzinfo", "$kind $value", OpaqueRules(ordered=False))
 TIMEZONE = declared(
     "timezone", "$offset", OpaqueRules(ordered=False, bases={TZINFO: "(tt_N_tzinfo){{1, {0}.f0}}"}, above=("tzinfo",))
 )
-ISOCALENDAR = declared("IsoCalendarDate", "year week weekday", OpaqueRules(outside=OUTSIDE))
+ISOCALENDAR = declared("IsoCalendarDate", "year week weekday", OpaqueRules(outside=OUTSIDE, sequence=True))
 ZONEINFO = declared(
     ZONE_CLASS,
     "$zone",

@@ -1,0 +1,31 @@
+error[invalid-assignment]: cannot unpack timedelta into 3 targets
+ --> date_is_no_tuple.py:5:5
+  |
+5 |     a, b, c = timedelta(1)
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-index]: date has no items to read by an index or a key
+ --> date_is_no_tuple.py:8:11
+  |
+8 |     print(day[:2])
+  |           ^^^^^^^
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got int in date
+ --> date_is_no_tuple.py:9:11
+  |
+9 |     print(3 in day)
+  |           ^^^^^^^^
+
+error[invalid-loop]: can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got list[date]
+  --> date_is_no_tuple.py:10:20
+   |
+10 |     for y, m, d in [day]:
+   |                    ^^^^^
+
+error[invalid-pattern]: a sequence pattern of 3 items can never match date
+  --> date_is_no_tuple.py:13:14
+   |
+13 |         case (y, m, d):
+   |              ^^^^^^^^^
+
+5 errors

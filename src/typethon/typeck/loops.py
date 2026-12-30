@@ -25,8 +25,8 @@ from typethon.middle.types import (
     fits,
     immutable,
     of_any_length,
-    parted,
     parts_of,
+    sequenced,
     shares,
     show,
 )
@@ -208,7 +208,7 @@ def rest_of(cx: FnCtxt, target: ast.Tuple) -> Taken | None:
 
 
 def unpacked_keys(it: ast.expr, t: Type, names: int) -> Fix | None:
-    if not isinstance(t, DictT) or parted(t.key) or names != 2:
+    if not isinstance(t, DictT) or sequenced(t.key) or names != 2:
         return None
     fix = narrowed_fix(it, "{}.items()")
     return replace(fix, message=f"loop over its keys and values: `{fix.edits[0].content}`")
@@ -240,10 +240,10 @@ def row_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> Un
         vars(it)["iterated_by"] = listed
         cx.pinned.add(listed)
     t = iterated_object(cx, it) if listed is None else expr(cx, listed, None, Mode.READ)
-    if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and (parted(t.item) or of_any_length(t.item)):
+    if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and (sequenced(t.item) or of_any_length(t.item)):
         parts = (t.item.elem,) * names if of_any_length(t.item) else parts_of(t.item)
         return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(parts), list(parts))
-    if isinstance(t, DictT) and parted(t.key):
+    if isinstance(t, DictT) and sequenced(t.key):
         return rows_of(t.key, names, DictView.KEYS)
     if not isinstance(t, ListT | SetT) or not unpacks(t.elem, isinstance(t, ListT)):
         raise not_rows(it, t, unpacked_keys(it, t, names) if rest is None else None)
@@ -251,7 +251,7 @@ def row_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> Un
 
 
 def unpacks(row: Type, listed: bool) -> bool:
-    return parted(row) or (listed and of_any_length(row))
+    return sequenced(row) or (listed and of_any_length(row))
 
 
 def not_rows(it: ast.expr, t: Type, fix: Fix | None) -> CompileError:

@@ -103,6 +103,7 @@ class OpaqueRules:
     above: tuple[str, ...] = ()
     narrowed: Mapping["Type", str] = field(default_factory=dict)
     open: str = ""
+    sequence: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -492,6 +493,10 @@ def of_any_length(t: Type | None) -> TypeGuard[ListT | VarTupleT]:
 
 def parted(t: Type) -> bool:
     return isinstance(t, TupleT) or is_record(t)
+
+
+def sequenced(t: Type) -> bool:
+    return isinstance(t, TupleT) or (isinstance(t, OpaqueT) and t.rules.sequence)
 
 
 def is_record(t: Type) -> TypeGuard[OpaqueT]:

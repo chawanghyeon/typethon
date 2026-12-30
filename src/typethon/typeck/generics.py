@@ -46,10 +46,10 @@ from typethon.middle.types import (
     immutable,
     item_type,
     may_return,
-    parted,
     parts_of,
     refined_slot,
     required_type,
+    sequenced,
     show,
 )
 from typethon.resolve.resolve import defined_before, inline_defaults
@@ -534,7 +534,7 @@ def unify_tuple(cx: FnCtxt, ann: ast.Subscript, got: Type, bound: dict[str, Type
         if not isinstance(got, VarTupleT):
             raise unfit_argument(ann, got, at)
         unify(cx, parts[0], got.elem, bound, at)
-    elif parted(got) and len(parts_of(got)) == len(parts):
+    elif sequenced(got) and len(parts_of(got)) == len(parts):
         for part, t in zip(parts, parts_of(got), strict=True):
             unify(cx, part, t, bound, at)
     else:

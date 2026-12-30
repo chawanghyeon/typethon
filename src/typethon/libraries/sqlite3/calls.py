@@ -21,9 +21,9 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
-    parted,
     parts_of,
     present,
+    sequenced,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -63,7 +63,7 @@ def bindable(t: Type) -> bool:
 
 
 def parameter_row(t: Type) -> bool:
-    if parted(t):
+    if sequenced(t):
         return all(map(bindable, parts_of(t)))
     if isinstance(t, ListT):
         return bindable(t.elem)

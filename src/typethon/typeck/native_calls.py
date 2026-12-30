@@ -23,8 +23,8 @@ from typethon.middle.types import (
     PythonTwin,
     Type,
     of_any_length,
-    parted,
     parts_of,
+    sequenced,
     show,
 )
 from typethon.syntax.calls import calls_hidden
@@ -265,9 +265,9 @@ def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:
 def counted_parts(cx: FnCtxt, e: ast.Call) -> Type:
     t, _ = typed_arguments(cx, e, [(None, Mode.READ), (INT, Mode.READ)], "counted")
     wanted = int_literal(e.args[1])
-    if parted(t) and len(parts_of(t)) != wanted:
+    if sequenced(t) and len(parts_of(t)) != wanted:
         raise wrong_count(e, t, wanted or 0)
-    if not parted(t) and not of_any_length(t):
+    if not sequenced(t) and not of_any_length(t):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)}")
     cx.calls[e] = Intrinsic.COUNTED
     return BOOL
@@ -276,7 +276,7 @@ def counted_parts(cx: FnCtxt, e: ast.Call) -> Type:
 def by_position(cx: FnCtxt, t: Type) -> bool:
     if isinstance(t, ClassT):
         return t == JSONV or (t.name in cx.classes and of_library_class(cx, t.name))
-    return of_any_length(t) or parted(t) or t in TEXTS
+    return of_any_length(t) or sequenced(t) or t in TEXTS
 
 
 def counted_items(cx: FnCtxt, e: ast.Call) -> Type:

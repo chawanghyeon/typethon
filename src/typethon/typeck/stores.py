@@ -34,11 +34,11 @@ from typethon.middle.types import (
     lendable_type,
     misfit,
     of_any_length,
-    parted,
     parts_of,
     plain,
     present,
     required_type,
+    sequenced,
     show,
     wrapped_by,
 )
@@ -416,7 +416,7 @@ def is_part(cx: FnCtxt, e: ast.expr, first: ast.expr) -> bool:
     beside = isinstance(first, ast.Subscript) and same_expression(e.value, first.value) and is_place(e.value)
     if not beside and not isinstance(e.value, ast.Name):
         return False
-    return not impure(e.value) and is_variable_place(cx, e.value) and parted(place_type(cx, e.value))
+    return not impure(e.value) and is_variable_place(cx, e.value) and sequenced(place_type(cx, e.value))
 
 
 def only_read(cx: FnCtxt, value: ast.expr) -> bool:
@@ -490,7 +490,7 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
 def unpacked_after(cx: FnCtxt, s: ast.Assign, t: Type) -> Fix | None:
     if isinstance(t, OptT):
         return held_help(cx, s.value, t)
-    return in_a_list(s.value, t) if loopable(cx, t) and not parted(t) else None
+    return in_a_list(s.value, t) if loopable(cx, t) and not sequenced(t) else None
 
 
 def bind_parts(cx: FnCtxt, target: ast.Tuple, values: list[ast.expr], elems: tuple[Type, ...]) -> None:
@@ -532,7 +532,7 @@ def unpack_over(cx: FnCtxt, part: ast.Name, value: ast.expr, var: Var, elem: Typ
 def unpacked_fields(cx: FnCtxt, s: ast.Assign, t: Type) -> tuple[Type, ...]:
     if isinstance(t, ClassT) and s in cx.unpacked:
         return tuple(cx.classes[t.name].fields.values())
-    return parts_of(t)
+    return parts_of(t) if sequenced(t) else ()
 
 
 def target_type(cx: FnCtxt, target: ast.expr) -> Type | None:

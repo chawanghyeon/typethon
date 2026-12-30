@@ -24,14 +24,15 @@ from typethon.middle.types import (
     Type,
     item_type,
     lendable_type,
-    parted,
+    named_fields,
     parts_of,
     repeated_item,
+    sequenced,
     shared_items,
     show,
 )
 from typethon.syntax.expressions import int_literal, takes_slice
-from typethon.syntax.new_nodes import called, called_method
+from typethon.syntax.new_nodes import called, called_method, part_of
 from typethon.typeck.any_lending import LENT, holds_any
 from typethon.typeck.any_paths import any_entry
 from typethon.typeck.arguments import rewritten_call
@@ -155,7 +156,7 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
         return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
     if takes_slice(e) and isinstance(base, ListT):
         return list_slice(cx, e, base)
-    if takes_slice(e) and parted(base):
+    if takes_slice(e) and sequenced(base):
         return tuple_slice(cx, e, base)
     found = member_type(cx, e, base)
     return typed_read(cx, e, base, found) if isinstance(e, ast.Attribute) else found
@@ -210,10 +211,19 @@ def made_attribute(cx: FnCtxt, e: ast.expr, base: Type) -> Type | None:
     if isinstance(e, ast.Subscript) and method_named(cx, base, "__getitem__") is not None:
         return item_call(cx, e, base)
     if not isinstance(e, ast.Attribute):
-        return None
+        return numbered_field(cx, e, base) if isinstance(e, ast.Subscript) else None
     if getter is not None:
         return tested_property(cx, e, getter) or rewrite_lent(cx, e, operator_call(cx, e, e.attr, [e.value], base)[0])
     return value_attribute(cx, e, base)
+
+
+def numbered_field(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type | None:
+    fields, at = list(named_fields(base)) if sequenced(base) else [], int_literal(e.slice)
+    if isinstance(base, TupleT) or at is None or not -len(fields) <= at < len(fields):
+        return None
+    read = part_of(e.value, fields[at], e)
+    cx.enter.expr(cx, read, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(read))
 
 
 def tested_property(cx: FnCtxt, e: ast.Attribute, getter: Func) -> Type | None:

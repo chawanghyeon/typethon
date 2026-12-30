@@ -40,8 +40,8 @@ from typethon.middle.types import (
     lendable_type,
     lent_empty,
     misfit,
-    parted,
     present,
+    sequenced,
     show,
 )
 from typethon.syntax.annotation_parts import subscripted_name
@@ -436,7 +436,7 @@ def assign_slice(cx: FnCtxt, target: ast.Subscript, value: ast.expr) -> None:
 
 def check_writable(cx: FnCtxt, target: ast.expr) -> None:
     base = cx.types.get(target.value) if isinstance(target, ast.Subscript) else None
-    if base is not None and (isinstance(base, VarTupleT) or parted(base)):
+    if base is not None and (isinstance(base, VarTupleT) or sequenced(base)):
         raise error_at(
             target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
         )

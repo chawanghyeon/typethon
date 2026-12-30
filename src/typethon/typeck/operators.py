@@ -42,12 +42,12 @@ from typethon.middle.types import (
     immutable,
     opaque_rules,
     ordered,
-    parted,
     parts_of,
     plain,
     present,
     refinements,
     required_type,
+    sequenced,
     shared_items,
     show,
     wrapped_by,
@@ -156,7 +156,7 @@ def contains(container: Type, item: Type) -> bool:
         return item == container or (container == BYTES and item == INT)
     if isinstance(container, ListT):
         return found_by_equality(container.elem, item)
-    return parted(container) and all(found_by_equality(e, item) for e in parts_of(container))
+    return sequenced(container) and all(found_by_equality(e, item) for e in parts_of(container))
 
 
 JSON_KEYS: dict[Type, str] = {STR: "$key_text", INT: "$key_int"}
@@ -629,7 +629,7 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     within = isinstance(left, OptT) and (contains(right, left.inner) or holds_values(cx, right, left.inner))
     if within and right not in TEXTS:
         return tested_first(cx, e, e.left, negate)
-    elif parted(right):
+    elif sequenced(right):
         left = among_parts(cx, e, left, parts_of(right))
     if not contains(right, left):
         of_left = isinstance(left, OptT) and not isinstance(e.left, ast.Constant)

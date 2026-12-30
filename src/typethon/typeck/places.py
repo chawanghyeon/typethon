@@ -46,9 +46,9 @@ from typethon.middle.types import (
     member_help,
     named_fields,
     of_any_length,
-    parted,
     parts_of,
     present,
+    sequenced,
     shared_items,
     show,
     stored,
@@ -537,7 +537,7 @@ def learn_from(cx: FnCtxt, given: LaterValue, name: str) -> None:
 def part_at(t: Type, at: int) -> Type | None:
     if of_any_length(t):
         return t.elem
-    return parts_of(t)[at] if parted(t) and at < len(parts_of(t)) else None
+    return parts_of(t)[at] if sequenced(t) and at < len(parts_of(t)) else None
 
 
 def gathers_lent(cx: FnCtxt, value: ast.expr) -> bool:
