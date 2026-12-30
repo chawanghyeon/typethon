@@ -2,9 +2,10 @@
 
 ## Concept
 
-typethon is Python whose types and ownership are checked before it runs, as TypeScript is to JavaScript, with Rust's
-speed and memory safety. Existing Python runs after small edits, and the compiler names each edit. Compiling every
-Python program unchanged is not a goal.
+typethon is a language with Python's syntax whose types and ownership are checked before it runs. It has no garbage collector, is
+memory safe and aims at Rust's speed. A Python project replaces one file at a time: Python imports the compiled module, and the
+module may call installed Python packages. Compiling existing programs as they are is not a goal; the compiler names each edit a
+file needs. The compiler moves from Python to Rust, as `docs/design/rust-compiler.md` plans.
 
 **The first line of a function is its contract. Inside a function the compiler works things out; between functions it
 trusts only what is written.** Rust draws the line at the same place. Every rule below follows from it.
@@ -21,12 +22,14 @@ trusts only what is written.** Rust draws the line at the same place. Every rule
    a model, which checks it, before the program computes with it.
 5. **A rejection comes with its edit.** Every error says what to write and where, and `check --fix` writes it wherever
    there is one answer.
-6. **A typethon file is a normal `.py` file.** CPython runs the same source with the same output, and Python code imports
-   the compiled module under the same name, one file at a time.
+6. **Python's syntax keeps Python's meaning.** A typethon file is a normal `.py` file, and an operator gives Python's answer or
+   stops, never another answer silently. Messages, the order of a set and details of libraries may differ.
+7. **The compiler knows the language only.** Libraries are packages written in typethon. Only the standard library may use raw
+   memory; a program cannot.
 
 When a program is rejected, do not add a rule, an inference or a special case so that it passes. Ask in this order:
 
-1. Do the six rules already allow it? Then the compiler has a bug: fix the cause.
+1. Do the rules already allow it? Then the compiler has a bug: fix the cause.
 2. Do they forbid it? Then keep rejecting it, and make the error and its fix exact.
 3. Would a rule have to change? Then stop and ask the user, with the number of places it affects in real programs.
 

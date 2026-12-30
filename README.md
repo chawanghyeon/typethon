@@ -30,6 +30,7 @@ uv run typethon build --module examples/hello.py
   led to.
 - [Target structure](docs/design/structure.md): the plan that brings the compiler in line with the concept, with the state
   of each step
+- [The compiler in Rust](docs/design/rust-compiler.md): why the compiler moves to Rust and libraries out of it, and in which order.
 - [Next features](docs/design/next-features.md): what the six rules leave out, as threads, with the programs each stops and a
   recommendation
 - [Module state](docs/design/module-state.md): module-level values, which are read-only today, and the ways a store
