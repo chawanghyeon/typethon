@@ -82,6 +82,7 @@ file of each error; one whose folder starts with `extension_` is checked as an e
 
 ```bash
 scripts/check
+scripts/check --all
 scripts/check --quick
 scripts/check-linux
 uv run python tests/support/compare.py origin/main
@@ -154,11 +155,19 @@ shows its own error.
 The fixed programs of `tests/ui` are built in the same groups, and `tests/compiler/test_emit.py` looks for a local read
 before it is assigned in the joined C of a group first; where the compiler warns, each program of it is compiled alone, so
 the warning names the program.
-The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks, the programs
+The sanitized programs and the extension modules are compiled with `-O0`, which takes a quarter of the time of `-O3` or less. The
+programs of `tests/support/representatives.txt` are also built as they are shipped, as programs and as modules with `-O3`; with
+`scripts/check --all` every program is. The benchmarks, the programs
 that hash passwords and the random patterns of `tests/compiler/test_regex.py` run long loops, so they are compiled with
 `SANITIZED_BUSY` of `tests/support/native.py`, which has `-O1`.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. It uses four workers at a
-lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. `scripts/check --quick`
+lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. It leaves out
+the programs of `tests/support/covered.txt`, which are most of `tests/run` and a third of `tests/ui`: each line and branch of the
+compiler and each function of `runtime/` that one of them reaches, a program that stays reaches too. A program that is not in the
+list runs, so a new one needs no entry. `tests/support/coverage.py` writes the list again: it compiles every program as a program and
+as a module, or checks it, with `sys.monitoring` of CPython 3.14, and picks the fewest seconds that reach all.
+`scripts/check --all` runs every program. `TYPETHON_TEST_SCOPE` holds that choice; `pytest` alone runs every program too, so `-k NAME`
+finds each. `scripts/check --quick`
 takes about a minute and is what a commit must pass: `tests/support/chosen.py` names the test modules, and pytest keeps the
 programs that `--changed=FILE` asks for: a program that changed, up to 24 programs that import a library whose folder changed,
 and, when the compiler changed, the 52 of `tests/support/representatives.txt` and the errors of all of `tests/ui`. Two of them are about `yield from`, whose values the compiler hands on without a call of its own. The other 50 were picked

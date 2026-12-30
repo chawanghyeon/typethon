@@ -1,4 +1,5 @@
 import ast
+import functools
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -27,8 +28,7 @@ ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "typethon"
 FOLDERS = ("codegen", "libraries")
 WRITERS = [SOURCE / "driver.py", *(path for name in FOLDERS for path in sorted((SOURCE / name).rglob("*.py")))]
-MODULES = {path: ast.parse(path.read_text()) for path in WRITERS if path.name != "definitions.py"}
-PLACES = defining_files()
+MODULES = [path for path in WRITERS if path.name != "definitions.py"]
 C_NAME = re.compile(r"\b(?:tt|TT)_|#include")
 TEXT_SEARCHES = ("startswith", "endswith", "find", "rfind", "index", "rindex", "count", "partition", "split")
 PATTERN_SEARCHES = ("search", "match", "fullmatch", "findall", "finditer")
@@ -39,6 +39,16 @@ PATTERNS_IN_CODEGEN = {
     ("codegen/unicode.py", "re.findall"): 1,
     ("codegen/unicode.py", "re.finditer"): 1,
 }
+
+
+@functools.cache
+def tree_of(path: Path) -> ast.Module:
+    return ast.parse(path.read_text())
+
+
+@functools.cache
+def places() -> dict[str, set[str]]:
+    return defining_files()
 
 
 def holds_c_name(node: ast.AST) -> bool:
@@ -62,18 +72,17 @@ def named_values(tree: ast.AST) -> Iterator[tuple[str, ast.expr]]:
                 yield from ((name, value) for name in names_in(target, ast.Store))
 
 
+@functools.cache
 def constants(path: Path) -> dict[str, ast.expr]:
-    return {name: value for node in MODULES[path].body for name, value in named_values(node) if name.isupper()}
-
-
-OWN = {path: constants(path) for path in MODULES}
+    return {name: value for node in tree_of(path).body for name, value in named_values(node) if name.isupper()}
 
 
 def seen_constants(path: Path) -> dict[str, ast.expr]:
-    seen = dict(OWN[path])
-    for node in MODULES[path].body:
+    seen = dict(constants(path))
+    for node in tree_of(path).body:
         if isinstance(node, ast.ImportFrom) and node.module is not None:
-            given = OWN.get(SOURCE.parent / f"{node.module.replace('.', '/')}.py", {})
+            file = SOURCE.parent / f"{node.module.replace('.', '/')}.py"
+            given = constants(file) if file in MODULES else {}
             seen |= {alias.asname or alias.name: given[alias.name] for alias in node.names if alias.name in given}
     return seen
 
@@ -101,7 +110,7 @@ def parts(tree: ast.Module) -> list[ast.stmt]:
 
 def c_searches(path: Path) -> Iterator[str]:
     known = seen_constants(path)
-    for part in parts(MODULES[path]):
+    for part in parts(tree_of(path)):
         values = known | dict(named_values(part))
         for node in ast.walk(part):
             if any(looks_for_c(needle, values) for needle in sought(node)):
@@ -115,9 +124,9 @@ def test_nothing_is_decided_by_a_c_name_in_a_text() -> None:
 def test_the_only_pattern_run_over_generated_c_drops_helpers_nothing_calls() -> None:
     calls = [
         (str(path.relative_to(SOURCE)), ast.unparse(node.func))
-        for path, tree in MODULES.items()
+        for path in MODULES
         if path.relative_to(SOURCE).parts[0] in CODEGEN
-        for node in ast.walk(tree)
+        for node in ast.walk(tree_of(path))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in PATTERN_SEARCHES
     ]
     assert Counter(calls) == PATTERNS_IN_CODEGEN
@@ -155,7 +164,7 @@ def lacking(words: Iterable[str], files: Iterable[str]) -> list[str]:
     placed = LIBRARIES.with_needs(files)
     waits = any(LIBRARIES.headers[file].on_loop for file in placed)
     held = {*RUNTIME, *EXTENSION, UNICODE, *TEMPLATES, *((*ASYNC, OWN_LOOP) if waits else ()), *placed}
-    return sorted(word for word in set(words) if held.isdisjoint(PLACES.get(word, held)))
+    return sorted(word for word in set(words) if held.isdisjoint(places().get(word, held)))
 
 
 def test_every_header_lists_the_headers_whose_names_it_uses() -> None:

@@ -42,8 +42,10 @@ of every program of `tests/ui` when the compiler changed, the programs and test 
 changed, and the programs of `tests/support/representatives.txt`, which `tests/support/chosen.py` picks. The pre-commit hook runs it on
 the staged files alone, which `scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit of part of the work tree is
 checked as committed, as the pre-commit framework stashes what is unstaged. Run `git config core.hooksPath .githooks` once per clone.
-`scripts/check` runs everything. It runs in the background once at the end of each larger piece of work, and a failure is fixed
-before anything else is done. No hook and no server runs it. `scripts/check-linux` runs it in an Ubuntu container with CPython
+`scripts/check` runs everything but the programs of `tests/support/covered.txt`, whose every line of the compiler and function of
+the runtime another program reaches too. It runs in the background once at the end of each larger piece of work, and a failure is
+fixed before anything else is done. `scripts/check --all` also runs those, and each program with `-O3`, once when all the work is
+done. No hook and no server runs them. `scripts/check-linux` runs `scripts/check` in an Ubuntu container with CPython
 3.14, where macOS runs the 3.11 of `.python-version`, so both ends of `requires-python` are checked, once when all the work is
 done. colima provides `docker` on this machine; the script starts colima when docker is down and stops it afterward, so the
 4 GiB VM does not stay running. Results are kept by content, so a check that already passed is not run again.

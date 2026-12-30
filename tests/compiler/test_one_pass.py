@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from support.chosen import distinct
 from support.native import expected_file, origin_of
 
 from typethon import driver
@@ -18,7 +19,7 @@ from typethon.typeck import check
 from typethon.typeck.state import FnCtxt
 
 UI = Path(__file__).parents[1] / "ui"
-CASES = sorted([*UI.glob("*/*.py"), *UI.glob("projects/*/main.py")])
+CASES = distinct("ui", sorted([*UI.glob("*/*.py"), *UI.glob("projects/*/main.py")]))
 
 
 @dataclass

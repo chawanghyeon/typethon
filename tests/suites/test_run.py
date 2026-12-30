@@ -13,6 +13,7 @@ from support.native import (
     CALLABLE,
     GNU_GCC,
     GUARD,
+    OPTIMIZED,
     PROGRAMS,
     TIMEOUT,
     blamed,
@@ -29,13 +30,21 @@ from support.native import (
 )
 
 
-@pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
-@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
-def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
-    build_beside(path, PROGRAMS, sanitize)
-    got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
+def prints_as_cpython(path: Path, others: list[Path], sanitize: bool, folder: Path) -> None:
+    build_beside(path, others, sanitize)
+    got = run_native(path.read_text(), folder, path.stem, sanitize)
     assert got.returncode == 0, got.stderr
     assert got.stdout == expected_output(path)
+
+
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_output(path: Path, tmp_path: Path) -> None:
+    prints_as_cpython(path, PROGRAMS, True, tmp_path)
+
+
+@pytest.mark.parametrize("path", OPTIMIZED, ids=lambda p: p.stem)
+def test_output_of_an_optimized_program(path: Path, tmp_path: Path) -> None:
+    prints_as_cpython(path, OPTIMIZED, False, tmp_path)
 
 
 @pytest.mark.skipif(not GNU_GCC, reason="gcc is not GNU gcc here; on macOS it is clang")

@@ -3,13 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export UV_LOCKED=1
 export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}"
+unset PYTHONDONTWRITEBYTECODE
 renice -n 10 $$ >/dev/null
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check
 uv run lint-imports
-if [[ $# == 0 ]]; then
-    exec uv run pytest -q -n auto
+if [[ $# == 0 || $1 == --all ]]; then
+    scope=distinct
+    if [[ $# != 0 ]]; then scope=all; fi
+    exec env TYPETHON_TEST_SCOPE="$scope" uv run pytest -q -n auto
 fi
 shift
 if [[ $# == 0 ]]; then

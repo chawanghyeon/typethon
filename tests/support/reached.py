@@ -1,4 +1,5 @@
 import re
+import sys
 from functools import lru_cache
 
 FUNCTION = re.compile(
@@ -9,9 +10,9 @@ WORD = re.compile(r"[A-Za-z_$][\w$]*")
 RUNS_UNCALLED = "constructor"
 
 
-@lru_cache(maxsize=1 << 15)
+@lru_cache(maxsize=1 << 13)
 def words(text: str) -> frozenset[str]:
-    return frozenset(WORD.findall(text))
+    return frozenset(map(sys.intern, WORD.findall(text)))
 
 
 def parted(code: str) -> list[tuple[str, str]]:
@@ -22,7 +23,7 @@ def parted(code: str) -> list[tuple[str, str]]:
     return [*parts, ("", code[at:])]
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=8)
 def reached(code: str) -> str:
     parts = parted(code)
     texts: dict[str, list[str]] = {}

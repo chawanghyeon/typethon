@@ -1,4 +1,5 @@
 import re
+import sys
 from collections import Counter
 from collections.abc import Iterable
 from functools import lru_cache
@@ -62,9 +63,9 @@ def filled(params: list[str], body: str, call: re.Match[str]) -> str:
     return "\n".join([lines[0], *(line[margin:].rstrip() for line in lines[1:])]) + call[3]
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 13)
 def named_in(item: str) -> frozenset[str]:
-    return frozenset(word for word in TOKEN.findall(item) if word[0] not in "\"'<")
+    return frozenset(sys.intern(word) for word in TOKEN.findall(item) if word[0] not in "\"'<")
 
 
 def opened(line: str) -> int:
@@ -104,7 +105,7 @@ def items_of(code: str) -> list[str]:
     return [*found, *items, *([rest] if rest else [])]
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 13)
 def parted(code: str) -> tuple[tuple[str, ...], str]:
     found: list[str] = []
     held: list[str] = []
@@ -154,7 +155,7 @@ def declared(text: str) -> set[str]:
     return {found[1] for part in head.split(",") if (found := LAST.search(part.strip())) is not None}
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 13)
 def defined_by(item: str) -> frozenset[str]:
     if DIRECTIVE.match(item) is not None:
         return frozenset(named_by_directive(item))

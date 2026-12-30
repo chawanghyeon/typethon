@@ -5,9 +5,10 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from dataclasses import replace
 from pathlib import Path
 
-from support import cache, grouped
+from support import cache, chosen, grouped
 from support.reached import reached
 
 from typethon import driver
@@ -36,7 +37,8 @@ BUSY = frozenset(p.stem for p in BENCHES)
 SLOW_HASHES = ("tt_argon2_hash(", "tt_bcrypt_hash(")
 SYSTEM_NAMES = "#define _GNU_SOURCE\n#define _XOPEN_SOURCE 700\n#define _DEFAULT_SOURCE\n#define _DARWIN_C_SOURCE\n"
 MODULE = f"mod{sysconfig.get_config_var('EXT_SUFFIX')}"
-UNBUILT: dict[Path, tuple[CProgram, str]] = {}
+UNBUILT: dict[Path, grouped.Member] = {}
+SOURCES: dict[Path, str] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -79,7 +81,7 @@ def gnu_gcc() -> bool:
 
 GNU_GCC = gnu_gcc()
 HAS_SQLMODEL = importlib.util.find_spec("sqlmodel") is not None
-PROGRAMS = [
+WRITTEN = [
     p
     for p in [*sorted((ROOT / "tests" / "run").glob("*/*.py")), ROOT / "examples" / "hello.py", *BENCHES]
     if HAS_SQLMODEL or not p.stem.startswith("sqlmodel_")
@@ -159,7 +161,9 @@ PROGRAM_ONLY = (
     "task_group_in_a_generator",
     "tempdir_asked_twice",
 )
-CALLABLE = [p for p in PROGRAMS if not p.stem.startswith(PROGRAM_ONLY)]
+PROGRAMS = chosen.distinct("program", WRITTEN)
+CALLABLE = chosen.distinct("module", (p for p in WRITTEN if not p.stem.startswith(PROGRAM_ONLY)))
+OPTIMIZED = [p for p in WRITTEN if os.environ.get(chosen.SCOPE) == "all" or p in chosen.representatives()]
 
 
 def long_function(steps: int) -> str:
@@ -181,15 +185,18 @@ def exported(path: Path) -> str:
     return source.replace(guard, f'{runs}\n__all__ = ["{name}"]\n{guard}')
 
 
-def build_modules_beside(path: Path, others: list[Path]) -> None:
+def build_modules_beside(path: Path, others: list[Path], optimized: bool) -> None:
     def member(other: Path) -> grouped.Member:
-        return module_member(extension_c(exported(other), "mod", None)[0], MODULE)
+        return grouped.Member(MODULE, extension_c(exported(other), "mod", None)[0], module_flags(optimized))
 
     grouped.build_together(path, others, member)
 
 
-def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
-    build_extension(exported(path), workdir, origin=origin)
+def run_as_module(
+    path: Path, workdir: Path, origin: Origin | None = None, optimized: bool = False
+) -> subprocess.CompletedProcess[str]:
+    out = build_extension(exported(path), workdir, origin=origin)
+    UNBUILT[out] = replace(UNBUILT[out], flags=module_flags(optimized))
     return run_importing(f"import mod\n\nmod.{starter(path.read_text())}()\n", workdir)
 
 
@@ -339,8 +346,8 @@ def extension_c(source: str, name: str, origin: Origin | None) -> tuple[CProgram
     return cache.computed("module", parts, lambda: driver.extension_code(source, name, origin))
 
 
-def module_member(code: CProgram, name: str) -> grouped.Member:
-    return grouped.Member(name, code, driver.extension_flags())
+def module_flags(optimized: bool = False) -> list[str]:
+    return driver.extension_flags() if optimized else [*driver.extension_flags(), "-O0"]
 
 
 def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
@@ -349,12 +356,12 @@ def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origi
     c_path, stub_path, _ = driver.extension_paths(out)
     c_path.write_text(code.text)
     stub_path.write_text(stub)
-    UNBUILT[out] = code, source
+    UNBUILT[out], SOURCES[out] = grouped.Member(out.name, code, module_flags()), source
     return out
 
 
 def build_waiting(folder: Path) -> dict[str, str]:
-    members = {out: module_member(UNBUILT.pop(out)[0], out.name) for out in list(UNBUILT) if out.is_relative_to(folder)}
+    members = {out: UNBUILT.pop(out) for out in list(UNBUILT) if out.is_relative_to(folder)}
     for out, member in members.items():
         grouped.put(member, out)
     return dict.fromkeys([grouped.PICK], next((m.picked for m in members.values() if m.name == MODULE), ""))
@@ -369,11 +376,11 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
             [sys.executable, "-"], input=caller, env=given, check=False, capture_output=True, text=True, timeout=TIMEOUT
         )
 
-    waiting = sorted((out.name, *built_from(code)) for out, (code, _) in UNBUILT.items() if out.is_relative_to(path))
+    waiting = sorted((m.name, *built_from(m.code), m.flags) for out, m in UNBUILT.items() if out.is_relative_to(path))
     held = cache.digest(waiting, cache.digest_files((p for p in path.rglob("*") if p.suffix != ".c"), path))
-    texts = [caller, *(p.read_text() for p in path.rglob("*.py")), *(source for _, source in UNBUILT.values())]
+    texts = [caller, *(p.read_text() for p in path.rglob("*.py")), *(SOURCES[out] for out in UNBUILT)]
     around = cache.surroundings("".join(texts))
-    parts = (cache.host(), cache.toolchain(), driver.extension_flags(), caller, held, settings(), around)
+    parts = (cache.host(), cache.toolchain(), caller, held, settings(), around)
     return cache.observed("module_run", parts, run)
 
 

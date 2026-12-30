@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from support import cache
+from support.chosen import distinct
 from support.native import build_beside, expected_file, run_cpython, runs_as_cpython
 
 from typethon import driver
@@ -12,7 +13,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to
 from typethon.diagnostics.printed import render_text
 from typethon.fixing import FIX_ROUNDS, Rounds
 
-CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
+CASES = distinct("ui", sorted((Path(__file__).parents[1] / "ui").glob("*/*.py")))
 FIXED = [path for path in CASES if path.with_suffix(".fixed").exists()]
 RUNNABLE = [path for path in FIXED if not path.stem.startswith("module_") and path.parent.name != "web"]
 

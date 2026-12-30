@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 from collections.abc import Iterable
@@ -6,6 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).parents[2]
 TESTS = ROOT / "tests"
 LISTED = TESTS / "support" / "representatives.txt"
+COVERED = TESTS / "support" / "covered.txt"
+SCOPE = "TYPETHON_TEST_SCOPE"
 RELATED = 24
 ALWAYS = (
     "tests/repo/test_core_names.py",
@@ -52,6 +55,16 @@ IMPORTS = {
 
 def representatives() -> list[Path]:
     return [ROOT / line for line in LISTED.read_text().split()]
+
+
+def covered(kind: str) -> set[Path]:
+    lines = COVERED.read_text().splitlines()
+    return {ROOT / name for held, name in (line.split(" ", 1) for line in lines) if held == kind}
+
+
+def distinct(kind: str, cases: Iterable[Path]) -> list[Path]:
+    left_out = covered(kind) if os.environ.get(SCOPE) == "distinct" else set[Path]()
+    return [path for path in cases if path not in left_out]
 
 
 def case_of(name: str) -> Path:
