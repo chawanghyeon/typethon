@@ -16,9 +16,10 @@ STATIC = re.compile(r"static (?:inline )?")
 ATTRIBUTE = re.compile(r"__attribute__\(\([^\n]*?\)\) (?=static )")
 MACRO_CALL = re.compile(r"[A-Z][A-Z0-9_]*\(.*\)$")
 STRUCT = re.compile(r"(?:typedef )?struct ([\w$]+)(?: [\w$]+;| \{)")
-FUNCTION = re.compile(r"(?:static|int|PyMODINIT_FUNC) [^=;]*?(?<![\w$])([\w$]+)\([^{};=]*\)(?: \w+)*$")
 RECORD = re.compile(r"static (?:[\w$]+ )*(?:struct|union) \{.*?(?:\n\}|\}(?=[^\n]*$))", re.DOTALL)
 GIVEN = r"\((?:[^(){}]|\([^(){}]*\))*\)"
+TYPED = r"(?:static|int|PyMODINIT_FUNC) (?:__attribute__\(\(\w+\)\) )?[^=;(]*?(?<![\w$])"
+FUNCTION = re.compile(rf"{TYPED}([\w$]+){GIVEN}(?: \w+)*$")
 VALUE = re.compile(rf"[^,()]*?([\w$]+)(?:\[[^\]]*\])*$|[^,()]*\(\*(?:const )?([\w$]+)(?:\[[^\]]*\])*\){GIVEN}$")
 NESTED = re.compile(r"\{[^{}]*\}")
 ONE_AFTER_ANOTHER = re.compile(r"[;}] static ")

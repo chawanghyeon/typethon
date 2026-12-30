@@ -163,8 +163,6 @@ static PyObject *tt_package_reached(PyObject *o, const char *path) {
     return o;
 }
 
-static PyObject *tt_py_chained(tt_exception *e), *tt_py_error_type(tt_error code, bool load);
-
 static tt_package tt_package_raised(tt_exception *e) {
     tt_call kept = tt_call_aside();
     PyObject *o = tt_py_chained(e);

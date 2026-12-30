@@ -166,6 +166,8 @@ static void tt_outside_left(void *o) {
 }
 static bool tt_py_is_also(const tt_exception *e, tt_error error);
 static bool tt_py_repr_outside(PyObject *o);
+static PyObject *tt_py_error_type(tt_error code, bool load);
+static PyObject *tt_py_chained(tt_exception *e);
 static const char *tt_py_strerror(PyObject *o, int number);
 static tt_str tt_py_error_name(PyObject *o);
 #define TT_ERROR_NAME(e) \

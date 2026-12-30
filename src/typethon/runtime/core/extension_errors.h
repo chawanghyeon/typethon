@@ -775,8 +775,6 @@ static PyObject *tt_py_add_derived(PyObject *m, const char *qualified, const cha
     return type;
 }
 
-static PyObject *tt_py_chained(tt_exception *e);
-
 static void tt_py_forget_raised(PyObject *capsule) {
     tt_exception *e = PyCapsule_GetPointer(capsule, NULL);
     tt_release_link(&e);

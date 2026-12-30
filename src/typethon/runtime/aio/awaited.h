@@ -4,7 +4,6 @@ typedef struct {
 
 static PyObject *tt_py_fetched(void);
 static void tt_py_again(PyObject *value);
-static PyObject *tt_py_error_type(tt_error code, bool load);
 
 static bool tt_package_marked(PyObject *o) {
     PyObject *code = PyGen_CheckExact(o) ? PyObject_GetAttrString(o, "gi_code") : NULL;

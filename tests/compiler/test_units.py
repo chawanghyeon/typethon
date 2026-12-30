@@ -57,6 +57,7 @@ def test_each_definition_of_the_c_is_found(name: str) -> None:
     [
         "static int64_t tt_a, tt_b;",
         "static void (*tt_a)(void), (*tt_b)(void);",
+        "static void tt_a(void), tt_b(void);",
         "static int64_t tt_a; static int64_t tt_b(void) { return tt_a; }",
         "static const char *const tt_a[] = {NULL}; static bool tt_b(void) { return true; }",
     ],
