@@ -4,12 +4,13 @@ from collections.abc import Callable
 from fuzz.aio import ASYNC
 from fuzz.core import ASYNC_GUARD, ASYNC_HEADER, HEADER, MODEL_HEADER, Ctx, Scenario
 from fuzz.flow import FLOW
+from fuzz.owners import OWNERS, WAITING
 from fuzz.types import MODELS, TYPES
 from fuzz.values import VALUES
 from support.native import GUARD
 
 Maker = Callable[[Ctx], Scenario]
-SYNC: list[Maker] = [*VALUES, *FLOW, *TYPES]
+SYNC: list[Maker] = [*VALUES, *FLOW, *TYPES, *OWNERS]
 AIMED: list[Maker] = [*VALUES, *TYPES[:2]]
 ASYNC_SHARE = 0.2
 MODEL_SHARE = 0.1
@@ -24,7 +25,7 @@ class Modern:
     def program(self) -> str:
         roll = self.rng.random()
         if roll < ASYNC_SHARE:
-            return self.assemble(ASYNC_HEADER, [*ASYNC, *self.sync(1)], True)
+            return self.assemble(ASYNC_HEADER, [*ASYNC, *WAITING, *self.sync(1)], True)
         if roll < ASYNC_SHARE + MODEL_SHARE:
             return self.assemble(MODEL_HEADER, MODELS, False)
         return self.assemble(HEADER, self.sync(SCENARIOS), False)

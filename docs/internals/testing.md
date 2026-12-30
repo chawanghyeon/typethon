@@ -123,7 +123,8 @@ an exception or a panic. `tests/suites/test_bombs.py` reads small archives and d
 `tests/server/test_damaged.py` sends damaged requests to a server and damaged answers to the HTTP clients, which must end without
 a report of the sanitizers. `tests/fuzz` also generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
  generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`
-blocks that catch an exception raised at a random point: by default they follow the ownership rules
+blocks that catch an exception raised at a random point, and functions that take apart an object they own, which may be None or of
+two classes, change it, hand its parts on and leave in the middle: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random,
 every one the compiler accepts must stay memory clean, and every one it rejects must name only variables of the
 program and have fixes that leave code Python parses. `bench/run.py` times the same programs in typethon, Rust and
