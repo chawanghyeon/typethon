@@ -141,7 +141,8 @@ impl<'a> World<'a> {
         let mut values = Vec::new();
         for constant in constants {
             let kind = signatures::literal_type(&constant.value);
-            values.push(Value { name: constant.name.clone(), start: constant.value.clone(), kind });
+            let (name, start) = (constant.name.clone(), constant.value.clone());
+            values.push(Value { name, start, kind, changes: constant.changes });
         }
         Ok(Program { signatures, functions: self.done, values, entry, own })
     }

@@ -7,9 +7,9 @@ pub(crate) fn held(of: &Type) -> &'static str {
     match of {
         Type::Int => "i64",
         Type::Float => "double",
-        Type::Bool => "i1",
+        Type::Bool | Type::None => "i1",
         Type::Str => "{ ptr, i64 }",
-        Type::None | Type::Unknown => "void",
+        Type::Unknown => "void",
     }
 }
 
@@ -57,7 +57,7 @@ impl Texts {
 
     pub(crate) fn literal(&mut self, value: &Literal) -> String {
         match value {
-            Literal::None | Literal::HugeInt => "undef".to_owned(),
+            Literal::None | Literal::HugeInt => "false".to_owned(),
             Literal::Bool(b) => b.to_string(),
             Literal::Int(n) => n.to_string(),
             Literal::Float(x) => format!("0x{:016X}", x.to_bits()),

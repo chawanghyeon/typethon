@@ -73,7 +73,7 @@ fn shim(out: &Out, id: FuncId) -> String {
     for (at, param) in signature.params.iter().enumerate() {
         let offset = if param.kind == Type::Str { at * 2 } else { at * 2 + 1 };
         let _ = writeln!(code, "  %a{at} = getelementptr i64, ptr %args, i64 {offset}");
-        if param.kind == Type::Bool {
+        if matches!(param.kind, Type::Bool | Type::None) {
             let _ = writeln!(code, "  %w{at} = load i64, ptr %a{at}\n  %v{at} = trunc i64 %w{at} to i1");
         } else {
             let _ = writeln!(code, "  %v{at} = load {}, ptr %a{at}", held(&param.kind));
@@ -132,7 +132,7 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     table(out, "functions", FUNCTION, &functions);
     let mut values = Vec::new();
     let program = out.unit.program;
-    for value in program.values.iter().filter(|v| !v.name.starts_with('_')) {
+    for value in program.values.iter().filter(|v| !v.changes && !v.name.starts_with('_')) {
         let start = slot(out, &value.start);
         let text = out.texts.name(&value.name);
         let (long, of) = (value.name.len(), number(&value.kind));

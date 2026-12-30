@@ -47,7 +47,11 @@ fn done(asked: &Asked) -> Result<ExitCode, String> {
     let made = |out: &Path| build(&home, &program, out, asked.kind).map_err(|e| format!("{e}\n"));
     if asked.command == "build" {
         let suffix = if asked.kind == Kind::Module { "so" } else { "" };
-        made(&asked.out.clone().unwrap_or_else(|| asked.file.with_extension(suffix)))?;
+        let out = asked.out.clone().unwrap_or_else(|| asked.file.with_extension(suffix));
+        if out == asked.file {
+            return Err(format!("the output would replace {shown}; name another with -o\n"));
+        }
+        made(&out)?;
         return Ok(ExitCode::SUCCESS);
     }
     let out = std::env::temp_dir().join(format!("typethon-{}", std::process::id()));

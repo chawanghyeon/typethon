@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
-use types::syntax::{ExprId, ExprKind, Function, Literal, Name, Stmt, StmtKind};
+use types::syntax::{ExprId, ExprKind, Exprs, Function, Literal, Name, Stmt, StmtKind};
 
 use crate::{File, Folded, entry, fold};
 
@@ -51,6 +51,13 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     let body = &file.module.body;
     let mut changed = HashSet::new();
     globals_of(body, &mut changed);
+    for stmt in body {
+        if let StmtKind::If { test, then, .. } = &stmt.kind
+            && entry::tests_name(&file.module.exprs, *test)
+        {
+            stored_in(&file.module.exprs, then, &mut changed);
+        }
+    }
     let found = Resolved {
         functions: Vec::new(),
         constants: Vec::new(),
@@ -81,6 +88,32 @@ fn globals_of(body: &[Stmt], found: &mut HashSet<Name>) {
             StmtKind::If { then, other, .. } => [then, other].into_iter().for_each(|b| globals_of(b, found)),
             StmtKind::For { inside, .. } | StmtKind::While(_, inside) => {
                 [&inside.body, &inside.other].into_iter().for_each(|b| globals_of(b, found));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut HashSet<Name>) {
+    let mut keep = |target: &ExprId| {
+        if let ExprKind::Name(name) = &exprs[*target].kind {
+            found.insert(name.clone());
+        }
+    };
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::Assign(targets, _) => targets.iter().for_each(&mut keep),
+            StmtKind::Augmented(target, ..) | StmtKind::For { target, .. } => keep(target),
+            _ => {}
+        }
+    }
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::If { then, other, .. } => {
+                [then, other].into_iter().for_each(|b| stored_in(exprs, b, found));
+            }
+            StmtKind::For { inside, .. } | StmtKind::While(_, inside) => {
+                [&inside.body, &inside.other].into_iter().for_each(|b| stored_in(exprs, b, found));
             }
             _ => {}
         }

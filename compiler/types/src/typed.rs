@@ -113,6 +113,7 @@ pub struct Value {
     pub name: Name,
     pub start: Literal,
     pub kind: Type,
+    pub changes: bool,
 }
 
 pub struct Program {

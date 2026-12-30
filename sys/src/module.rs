@@ -60,10 +60,10 @@ const CAPSULE: &CStr = c"typethon.function";
 type Read<T> = Result<T, ()>;
 
 fn raise<T>(kind: &CStr, text: &str) -> Read<T> {
-    let shown = CString::new(text.replace('\0', "\\0")).unwrap_or_default();
     unsafe {
         let class = class_named(kind);
-        py::PyErr_SetString(class.0, shown.as_ptr());
+        let shown = Owned(made(4, Slot { start: text.as_ptr(), bits: text.len() as u64 }));
+        py::PyErr_SetObject(class.0, shown.0);
     }
     Err(())
 }
@@ -88,8 +88,13 @@ unsafe fn text_of(of: Object) -> Read<Text> {
     if start.is_null() { Err(()) } else { Ok(Text { start: start.cast(), long: long.unsigned_abs() }) }
 }
 
+fn nothing() -> Owned {
+    unsafe { Owned(py::Py_BuildValue(c"".as_ptr())) }
+}
+
 fn class_for(kind: u64) -> (Object, &'static str) {
     match kind {
+        0 => (py::class_of(nothing().0), "None"),
         1 => (&raw mut py::PyLong_Type, "int"),
         2 => (&raw mut py::PyFloat_Type, "float"),
         3 => (&raw mut py::PyBool_Type, "bool"),
@@ -111,6 +116,7 @@ fn read(function: &Function, param: &Param, of: Object) -> Read<Slot> {
     let bits = |bits| Slot { start: std::ptr::null(), bits };
     unsafe {
         match param.kind {
+            0 => Ok(bits(0)),
             1 | 3 => whole_number(of).map(bits),
             2 => {
                 let value = if widens { py::PyLong_AsDouble(of) } else { py::PyFloat_AsDouble(of) };
@@ -253,20 +259,30 @@ unsafe fn left(state: &State) {
     }
 }
 
-unsafe extern "C" fn write(text: Text) -> bool {
+unsafe fn on_stdout(method: &CStr, given: Object) -> bool {
     unsafe {
         let out = py::PySys_GetObject(c"stdout".as_ptr());
-        if out.is_null() || out == Owned(py::Py_BuildValue(c"".as_ptr())).0 {
+        if out.is_null() || out == nothing().0 {
             return false;
         }
         py::Py_IncRef(out);
         let out = Owned(out);
-        let shown = Owned(made(4, Slot { start: text.start, bits: text.long as u64 }));
-        let name = Owned(py::PyUnicode_InternFromString(c"write".as_ptr()));
+        let name = Owned(py::PyUnicode_InternFromString(method.as_ptr()));
         let done =
-            Owned(py::PyObject_CallMethodObjArgs(out.0, name.0, shown.0, std::ptr::null_mut::<c_void>()));
+            Owned(py::PyObject_CallMethodObjArgs(out.0, name.0, given, std::ptr::null_mut::<c_void>()));
         done.0.is_null()
     }
+}
+
+unsafe extern "C" fn write(text: Text) -> bool {
+    unsafe {
+        let shown = Owned(made(4, Slot { start: text.start, bits: text.long as u64 }));
+        on_stdout(c"write", shown.0)
+    }
+}
+
+unsafe extern "C" fn flushed() -> bool {
+    unsafe { on_stdout(c"flush", std::ptr::null_mut()) }
 }
 
 fn kept_text(text: Text) -> *const c_char {
@@ -294,6 +310,7 @@ unsafe fn export(module: Object, state: *mut State, function: &'static Function)
 unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Object {
     unsafe {
         (*state).writer = Some(write);
+        (*state).flusher = Some(flushed);
         let nothing = std::ptr::null_mut();
         let def = Box::into_raw(Box::new(py::ModuleDef {
             head: py::ObjectHead { counted: 1, kind: nothing },

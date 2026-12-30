@@ -1,5 +1,5 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 use crate::output::flush;
 use crate::state::{KEPT, State};
@@ -10,12 +10,11 @@ const FAILED_WRITE: c_int = 120;
 #[cfg(target_os = "macos")]
 fn stack() -> (*const c_void, usize) {
     unsafe extern "C" {
-        fn pthread_self() -> *mut c_void;
-        fn pthread_get_stackaddr_np(thread: *mut c_void) -> *const c_void;
-        fn pthread_get_stacksize_np(thread: *mut c_void) -> usize;
+        fn pthread_get_stackaddr_np(thread: usize) -> *const c_void;
+        fn pthread_get_stacksize_np(thread: usize) -> usize;
     }
     unsafe {
-        let thread = pthread_self();
+        let thread = thread();
         let size = pthread_get_stacksize_np(thread);
         (pthread_get_stackaddr_np(thread).wrapping_byte_sub(size), size)
     }
@@ -24,7 +23,6 @@ fn stack() -> (*const c_void, usize) {
 #[cfg(target_os = "linux")]
 fn stack() -> (*const c_void, usize) {
     unsafe extern "C" {
-        fn pthread_self() -> usize;
         fn pthread_getattr_np(thread: usize, attr: *mut u64) -> c_int;
         fn pthread_attr_getstack(attr: *const u64, start: *mut *const c_void, size: *mut usize) -> c_int;
         fn pthread_attr_destroy(attr: *mut u64) -> c_int;
@@ -32,7 +30,7 @@ fn stack() -> (*const c_void, usize) {
     let mut attr = [0_u64; 16];
     let (mut start, mut size) = (std::ptr::null(), 0);
     unsafe {
-        if pthread_getattr_np(pthread_self(), attr.as_mut_ptr()) == 0 {
+        if pthread_getattr_np(thread(), attr.as_mut_ptr()) == 0 {
             pthread_attr_getstack(attr.as_ptr(), &raw mut start, &raw mut size);
             pthread_attr_destroy(attr.as_mut_ptr());
         }
@@ -40,14 +38,27 @@ fn stack() -> (*const c_void, usize) {
     (start, size)
 }
 
+fn thread() -> usize {
+    unsafe extern "C" {
+        fn pthread_self() -> usize;
+    }
+    unsafe { pthread_self() }
+}
+
 pub(crate) fn measure(state: &mut State) {
+    let running = thread();
+    if state.thread == running {
+        return;
+    }
     let (end, size) = stack();
+    state.thread = running;
     state.stack_end = if end.is_null() { end } else { end.wrapping_byte_add(ROOM.min(size / 2)) };
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_start(state: &mut State) {
     measure(state);
+    state.is_terminal = std::io::stdout().is_terminal();
 }
 
 fn traceback(state: &State) -> String {

@@ -34,7 +34,8 @@ impl Store {
     }
 
     pub fn unfinished(&self, key: &str) -> PathBuf {
-        self.folder.join(format!("{key}.{}", std::process::id()))
+        let worker = std::thread::current().id();
+        self.folder.join(format!("{key}.{}.{worker:?}", std::process::id()))
     }
 
     pub fn keep(&self, key: &str) -> io::Result<PathBuf> {

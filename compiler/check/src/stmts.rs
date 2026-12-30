@@ -54,6 +54,10 @@ impl<'w, 'a> FnCx<'w, 'a> {
             globals: HashSet::new(),
             loops: 0,
         };
+        if cx.world.funcs[large(id.0)].decl.is_none() {
+            let constants = &cx.world.units[unit].found;
+            cx.globals = cx.stored.iter().filter(|n| constants.constant(n).is_some()).cloned().collect();
+        }
         for param in params {
             let local = cx.local(&param.name, param.kind, span);
             cx.names.insert(param.name, local);
@@ -217,8 +221,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 if range.is_err() {
                     self.lose(stmt);
                 }
-                let (body, other) = self.looped(inside);
+                let (mut body, other) = self.looped(inside);
                 let (mut out, range) = range?;
+                if let Some(kind) = self.counts_in_module(*target, range.target) {
+                    body.insert(0, Stmt { kind, span: stmt.span });
+                }
                 out.push(StmtKind::For(range, body, other));
                 Ok(out)
             }

@@ -174,14 +174,22 @@ fn floats(op: Binary, a: f64, b: f64) -> Result<Literal, Wrong> {
         Binary::Sub => a - b,
         Binary::Mul => a * b,
         Binary::Div => a / b,
-        Binary::Pow if a == 0.0 && b < 0.0 => {
-            return Err(Wrong::Raises(
-                "ZeroDivisionError in CPython: 0.0 cannot be raised to a negative power",
-            ));
-        }
-        Binary::Pow if a < 0.0 && b.fract() != 0.0 => return Err(Wrong::Complex),
-        Binary::Pow => a.powf(b),
+        Binary::Pow => return float_power(a, b),
         _ => return Err(Wrong::Shape),
     };
+    Ok(Literal::Float(found))
+}
+
+fn float_power(a: f64, b: f64) -> Result<Literal, Wrong> {
+    if a == 0.0 && b < 0.0 {
+        return Err(Wrong::Raises("ZeroDivisionError in CPython: 0.0 cannot be raised to a negative power"));
+    }
+    if a < 0.0 && b.fract() != 0.0 {
+        return Err(Wrong::Complex);
+    }
+    let found = a.powf(b);
+    if a.is_finite() && b.is_finite() && !found.is_finite() {
+        return Err(Wrong::Raises("OverflowError in CPython: (34, 'Result too large')"));
+    }
     Ok(Literal::Float(found))
 }

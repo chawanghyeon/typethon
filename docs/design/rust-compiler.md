@@ -126,7 +126,8 @@ difference is listed; no other expected output changes. The output of CPython is
 | stage | state | measured |
 |---|---|---|
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
-| 2 | in progress | |
+| 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
+| 3 | in progress | |
 
 ## How the frame measures
 
@@ -172,6 +173,13 @@ time of its own build past the limit.
 `tests/new/` holds the tests written for this compiler: `ui` with the errors in `.err`, `run` with CPython's output in `.out`, or in `.own` where
 rule 6 lets the two differ, and `module` with the Python code that imports it in `.caller`. `tests/new/old.txt` lists the programs of `tests/ui` and
 `tests/run` that the finished stages cover, and `tests/new/old/` holds the output of those, because beside them `.out` means a difference from CPython. `cargo xtask bless [NAME]` writes the expected outputs and `cargo xtask times` measures the times.
+
+## Known gaps
+
+- A `str` of a module that a function gives another value is refused in an extension module until texts have owners, because Python
+  owns the text of an argument only during the call.
+- `range` with a step of the smallest 64-bit int, `range` over more than half of all ints, and `pow` with the smallest int as modulus stop
+  with `OverflowError` where CPython goes on.
 
 ## Questions
 

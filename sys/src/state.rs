@@ -27,11 +27,15 @@ pub(crate) struct Place {
 }
 
 pub(crate) type Writer = unsafe extern "C" fn(Text) -> bool;
+pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
 
 #[repr(C)]
 pub(crate) struct State {
     pub(crate) stack_end: *const c_void,
+    pub(crate) thread: usize,
     pub(crate) writer: Option<Writer>,
+    pub(crate) flusher: Option<Flusher>,
+    pub(crate) is_terminal: bool,
     pub(crate) kind: Text,
     pub(crate) message: Text,
     pub(crate) passed: usize,

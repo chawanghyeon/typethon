@@ -23,9 +23,20 @@ fn compiler() -> String {
     std::env::var("CC").unwrap_or_else(|_| "clang".to_owned())
 }
 
+fn edition(name: &str) -> String {
+    const REAL: &str = "/Library/Developer/CommandLineTools/usr/bin/clang";
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&folders).map(|folder| folder.join(name)).find(|path| path.is_file());
+    let about = |path: &Path| {
+        let about = std::fs::metadata(path).ok()?;
+        Some(format!("{} {} {:?}", path.display(), about.len(), about.modified().ok()?))
+    };
+    format!("{:?} {:?}", found.as_deref().and_then(about), about(Path::new(REAL)))
+}
+
 fn object(store: &Store, code: &str) -> io::Result<PathBuf> {
     let clang = compiler();
-    let name = key(&[&clang, &OPTIONS.join(" "), code]);
+    let name = key(&[&edition(&clang), &OPTIONS.join(" "), code]);
     if let Some(path) = store.find(&name) {
         return Ok(path);
     }
@@ -64,7 +75,8 @@ fn unit(checked: &Checked) -> Unit<'_> {
 
 pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Result<()> {
     let store = Store::open(&home.cache)?;
-    let name = out.file_stem().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let file = out.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let name = file.split('.').next().unwrap_or_default().to_owned();
     let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
     let made = object(&store, &emit(&unit(checked), &entry))?;
     link(home, &[made], out, kind)

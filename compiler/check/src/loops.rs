@@ -53,8 +53,26 @@ impl FnCx<'_, '_> {
         Ok((before, range))
     }
 
+    pub(crate) fn counts_in_module(&mut self, target: ast::ExprId, from: LocalId) -> Option<StmtKind> {
+        let span = self.exprs[target].span;
+        let AstKind::Name(name) = &self.exprs[target].kind else {
+            return None;
+        };
+        let (at, kind) = self.module_value(name).filter(|_| self.globals.contains(name))?;
+        let read = self.add(ExprKind::Local(from), kind, span);
+        Some(StmtKind::SetGlobal(at, read))
+    }
+
     fn counter(&mut self, target: ast::ExprId) -> Checked<LocalId> {
         let name = self.name_of(target)?;
+        if self.globals.contains(name) {
+            let (_, kind) = self.module_value(name).ok_or(Failed)?;
+            if kind == Type::Int {
+                return Ok(self.hidden(kind, self.exprs[target].span));
+            }
+            let text = format!("cannot assign int to `{name}` of type {kind}");
+            return self.fail(Code::InvalidAssignment, self.exprs[target].span, text);
+        }
         let Some(local) = self.names.get(name).copied() else {
             return Ok(self.bind(name, Type::Int, target));
         };

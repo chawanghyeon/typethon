@@ -144,36 +144,45 @@ impl FnCx<'_, '_> {
 
     fn print(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let made = self.all(&call.args, Self::expr);
-        let between = self.option(call, "sep", " ", span);
-        let end = self.option(call, "end", "\n", span);
-        let flush = self.flushed(call, span);
-        let values = made?;
-        let (between, end, flush) = (between?, end?, flush?);
+        let options = self.options(call, span);
+        let (values, options) = (made?, options?);
         let mut kept = Vec::new();
-        let mut steps = Vec::new();
-        for (at, value) in values.into_iter().chain([between, end]).enumerate() {
+        let mut reads = Vec::new();
+        for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
             let (local, read) = self.kept(value);
             kept.push((local, value));
-            steps.push((at, read));
+            reads.push(read);
         }
-        let (Some((_, end)), Some((_, between))) = (steps.pop(), steps.pop()) else {
-            return Err(Failed);
-        };
+        let named = reads.split_off(call.args.len());
+        let read =
+            |name: &str| options.iter().zip(&named).find(|((n, _), _)| **n == *name).map(|(_, read)| *read);
+        let (between, end, flush) = (read("sep"), read("end"), read("flush"));
         let mut writes = Vec::new();
-        for (at, value) in steps {
+        for (at, value) in reads.into_iter().enumerate() {
             if at > 0 {
-                writes.push(self.written(between, span)?);
+                writes.push(self.separator(between, " ", span)?);
             }
             writes.push(self.written(value, span)?);
         }
-        writes.push(self.written(end, span)?);
-        if flush {
-            writes.push(self.library("flush_output", Vec::new(), span)?);
+        writes.push(self.separator(end, "\n", span)?);
+        if let Some(flush) = flush {
+            let test = self.truth(flush)?;
+            let done = self.library("flush_output", Vec::new(), span)?;
+            let nothing = self.literal(&Literal::None, span)?;
+            writes.push(self.add(ExprKind::Choice(test, done, nothing), Type::None, span));
         }
         let all = self.add(ExprKind::Then(writes), Type::None, span);
         Ok(kept.into_iter().rev().fold(all, |inner, (local, value)| {
             self.add(ExprKind::Set(local, value, inner), Type::None, span)
         }))
+    }
+
+    fn separator(&mut self, given: Option<ExprId>, other: &str, span: Span) -> Checked<ExprId> {
+        let value = match given {
+            Some(value) => value,
+            None => self.literal(&Literal::Str(Name::from(other)), span)?,
+        };
+        self.written(value, span)
     }
 
     fn written(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
@@ -184,35 +193,26 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn option(&mut self, call: &ast::Call, name: &str, other: &str, span: Span) -> Checked<ExprId> {
-        let Some(given) = call.keywords.iter().find(|k| k.name.as_deref() == Some(name)) else {
-            return self.literal(&Literal::Str(Name::from(other)), span);
-        };
-        let made = self.expr(given.value)?;
-        if self.tree[made].of == Type::Str {
-            return Ok(made);
-        }
-        let text = format!("`{name}` of `print` must be str, got {}", self.tree[made].of);
-        self.fail(Code::InvalidArgumentType, self.exprs[given.value].span, text)
-    }
-
-    fn flushed(&mut self, call: &ast::Call, span: Span) -> Checked<bool> {
-        let mut flush = false;
-        for (at, keyword) in call.keywords.iter().enumerate() {
-            let twice = call.keywords[..at].iter().any(|k| k.name == keyword.name);
-            match keyword.name.as_deref() {
-                Some("sep" | "end") if !twice => {}
-                Some("flush") if !twice => {
-                    flush =
-                        matches!(self.exprs[keyword.value].kind, ast::ExprKind::Literal(Literal::Bool(true)));
-                }
-                Some("file") if !twice => return self.unsupported("the `file` of `print`", span),
-                _ => {
-                    let text = "`print` takes the keywords `sep`, `end`, `file`, `flush`, once each";
-                    return self.fail(Code::InvalidArguments, span, text);
-                }
+    fn options(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<(Name, ExprId)>> {
+        let mut found: Vec<(Name, ExprId)> = Vec::new();
+        for keyword in &call.keywords {
+            let name = keyword.name.clone().unwrap_or(Name::from(""));
+            let known = matches!(&*name, "sep" | "end" | "flush" | "file");
+            if !known || found.iter().any(|(other, _)| *other == name) {
+                let text = "`print` takes the keywords `sep`, `end`, `file`, `flush`, once each";
+                return self.fail(Code::InvalidArguments, span, text);
             }
+            if &*name == "file" {
+                return self.unsupported("the `file` of `print`", span);
+            }
+            let made = self.expr(keyword.value)?;
+            let of = self.tree[made].of.clone();
+            if &*name != "flush" && of != Type::Str {
+                let text = format!("`{name}` of `print` must be str, got {of}");
+                return self.fail(Code::InvalidArgumentType, self.exprs[keyword.value].span, text);
+            }
+            found.push((name, made));
         }
-        Ok(flush)
+        Ok(found)
     }
 }

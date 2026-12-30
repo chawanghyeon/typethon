@@ -1,11 +1,19 @@
 use std::io::Write;
 
+use crate::start::measure;
 use crate::state::{State, Text};
 
-fn put(state: &mut State, text: &[u8]) -> bool {
-    if let Some(writer) = state.writer {
-        return unsafe { writer(Text { start: text.as_ptr(), long: text.len() }) };
+fn put(state: *mut State, text: &[u8]) -> bool {
+    if let Some(writer) = unsafe { (*state).writer } {
+        let raised = unsafe { writer(Text { start: text.as_ptr(), long: text.len() }) };
+        measure(unsafe { &mut *state });
+        return raised;
     }
+    held(unsafe { &mut *state }, text);
+    false
+}
+
+fn held(state: &mut State, text: &[u8]) {
     if state.used + text.len() > state.held.len() {
         flush(state);
     }
@@ -16,7 +24,9 @@ fn put(state: &mut State, text: &[u8]) -> bool {
         }
         None => sent(state, text),
     }
-    false
+    if state.is_terminal && text.contains(&b'\n') {
+        flush(state);
+    }
 }
 
 fn sent(state: &mut State, text: &[u8]) {
@@ -33,7 +43,7 @@ pub(crate) fn flush(state: &mut State) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_write_int(state: &mut State, value: i64) -> bool {
+unsafe extern "C" fn tt_write_int(state: *mut State, value: i64) -> bool {
     let mut room = [0_u8; 20];
     let mut at = room.len();
     let mut left = value.unsigned_abs();
@@ -53,25 +63,28 @@ unsafe extern "C" fn tt_write_int(state: &mut State, value: i64) -> bool {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_write_float(state: &mut State, value: f64) -> bool {
+unsafe extern "C" fn tt_write_float(state: *mut State, value: f64) -> bool {
     put(state, crate::numbers::shown(value).as_bytes())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_write_bool(state: &mut State, value: bool) -> bool {
+unsafe extern "C" fn tt_write_bool(state: *mut State, value: bool) -> bool {
     put(state, if value { b"True" } else { b"False" })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_write_str(state: &mut State, start: *const u8, long: usize) -> bool {
+unsafe extern "C" fn tt_write_str(state: *mut State, start: *const u8, long: usize) -> bool {
     let text = Text { start, long };
     put(state, text.read().as_bytes())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_flush_output(state: &mut State) -> bool {
-    if state.writer.is_none() {
-        flush(state);
+unsafe extern "C" fn tt_flush_output(state: *mut State) -> bool {
+    if let Some(flusher) = unsafe { (*state).flusher } {
+        let raised = unsafe { flusher() };
+        measure(unsafe { &mut *state });
+        return raised;
     }
+    flush(unsafe { &mut *state });
     false
 }

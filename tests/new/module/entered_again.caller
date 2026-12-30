@@ -1,0 +1,29 @@
+import contextlib
+import threading
+
+import entered_again as again
+
+
+class Out:
+    def __init__(self) -> None:
+        self.flushes = 0
+
+    def write(self, text: str) -> int:
+        worker = threading.Thread(target=again.tiny)
+        worker.start()
+        worker.join()
+        return len(text)
+
+    def flush(self) -> None:
+        self.flushes += 1
+
+
+out = Out()
+with contextlib.redirect_stdout(out):
+    depth = again.deep(500, True)
+print(depth, out.flushes)
+print(again.bump(), again.bump(), again.LIMIT)
+try:
+    again.refuse()
+except ValueError as error:
+    print(repr(str(error)))

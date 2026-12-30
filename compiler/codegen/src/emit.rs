@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
 use mir::Body;
@@ -28,6 +28,7 @@ pub(crate) struct Out<'a> {
     pub(crate) constants: String,
     pub(crate) declared: BTreeMap<String, String>,
     pub(crate) places: usize,
+    written: HashSet<FuncId>,
 }
 
 const STATE: &str = "@tt_state = internal global [2048 x i64] zeroinitializer, align 16\n";
@@ -59,8 +60,14 @@ pub(crate) enum Native {
 }
 
 pub fn emit(unit: &Unit, entry: &Entry) -> String {
-    let mut out =
-        Out { unit, texts: Texts::new(), constants: String::new(), declared: BTreeMap::new(), places: 0 };
+    let mut out = Out {
+        unit,
+        texts: Texts::new(),
+        constants: String::new(),
+        declared: BTreeMap::new(),
+        places: 0,
+        written: unit.bodies.iter().map(|body| body.id).collect(),
+    };
     let recursive = recursive(unit.bodies);
     let mut code = String::new();
     for body in unit.bodies {
@@ -108,7 +115,7 @@ impl<'a> Out<'a> {
     }
 
     pub(crate) fn has_body(&self, id: FuncId) -> bool {
-        self.unit.bodies.iter().any(|body| body.id == id)
+        self.written.contains(&id)
     }
 
     pub(crate) fn native(&mut self, id: FuncId) -> Native {

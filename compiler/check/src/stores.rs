@@ -62,6 +62,10 @@ impl<'a> FnCx<'_, 'a> {
         if self.globals.contains(name) {
             let (at, wanted) = self.module_value(name).ok_or(Failed)?;
             self.fits(name, &wanted, given)?;
+            if wanted == Type::Str && !self.world.input.is_program {
+                let what = "a str of the module that a function gives another value, in a module of Python,";
+                return self.unsupported(what, self.exprs[target].span);
+            }
             return Ok(StmtKind::SetGlobal(at, given.made));
         }
         let local = match self.names.get(name) {

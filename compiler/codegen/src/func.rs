@@ -29,9 +29,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         let result = answer(&self.body.result);
         let _ = writeln!(self.code, "define internal {result} @f{id}({}) {{", params.join(", "));
         for (at, local) in self.body.locals.iter().enumerate() {
-            if local.kind != Type::None {
-                let _ = writeln!(self.code, "  %l{at} = alloca {}", held(&local.kind));
-            }
+            let _ = writeln!(self.code, "  %l{at} = alloca {}", held(&local.kind));
             if at < self.body.params {
                 let _ = writeln!(self.code, "  store {} %p{at}, ptr %l{at}", held(&local.kind));
             }
