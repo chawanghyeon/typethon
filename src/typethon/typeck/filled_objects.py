@@ -4,10 +4,11 @@ from collections.abc import Callable, Iterator
 from typethon.diagnostics.errors import CompileError, Fix
 from typethon.middle.contracts import nameable, typed_target
 from typethon.middle.types import JSONV, NONE, DictT, ListT, OptT, SetT, Type, components, or_none, present
-from typethon.syntax.calls import called_on
+from typethon.syntax.calls import call_args, called_on
 from typethon.syntax.expressions import is_none
 from typethon.syntax.rebinding import start
 from typethon.syntax.walk import walk
+from typethon.typeck.caller_evidence import Callers, spread_over
 from typethon.typeck.filled_fields import held_as
 from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.lineage import generic_in
@@ -88,6 +89,25 @@ def told_by(cx: FnCtxt, template: str, given: list[Given]) -> Type | None:
     return instance_of(cx, template, (OptT(item) if nones and not isinstance(item, OptT) else item,), known[0][1])
 
 
+def handed_to(callers: Callers, evidence: Evidence, held: Held) -> Iterator[tuple[Evidence, str]]:
+    for call in evidence.calls:
+        callee = callers.callee(evidence, call) if any(map(held, call_args(call))) else None
+        if callee is not None and callee.node.lineno > 0:
+            yield from (
+                (callers.of(callee), p.name) for a, p, spread in spread_over(callee, call) if held(a) and not spread
+            )
+
+
+def followed(cx: FnCtxt, holders: list[tuple[Evidence, Held]]) -> list[tuple[Evidence, Held]]:
+    callers, found, seen = Callers(cx), [*holders], set[tuple[str, str]]()
+    for evidence, held in found:
+        for other, name in handed_to(callers, evidence, held):
+            if (other.func.name, name) not in seen:
+                seen.add((other.func.name, name))
+                found.append((other, named_place(cx, name)))
+    return found
+
+
 def filled_fix(cx: FnCtxt, made: ast.Call, template: str) -> Fix | None:
     func = cx.current()
     evidence = Evidence(cx, func)
@@ -103,6 +123,7 @@ def filled_fix(cx: FnCtxt, made: ast.Call, template: str) -> Fix | None:
         holders = [(evidence, named_place(cx, cx.bindings.key(target)))]
     else:
         return None
+    holders = followed(cx, holders)
     given = [g for m, held in holders for g in filled_with(m, template, held)]
     try:
         t = told_by_stores(cx, holders, made, template) or told_by(cx, template, given)

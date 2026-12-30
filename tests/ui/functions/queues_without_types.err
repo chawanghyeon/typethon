@@ -1,0 +1,106 @@
+error[missing-annotation]: function `Desk.__init__` needs a return annotation
+ --> queues_without_types.py:5:5
+  |
+5 |     def __init__(self, size):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+ --> queues_without_types.py:5:24
+  |
+5 |     def __init__(self, size):
+  |                        ^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: field `self.done` needs a type annotation
+ --> queues_without_types.py:7:9
+  |
+7 |         self.done = 0
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: function `Desk.take` needs a return annotation
+ --> queues_without_types.py:9:5
+  |
+9 |     async def take(self):
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `feed` needs a return annotation
+  --> queues_without_types.py:14:1
+   |
+14 | async def feed(names, queue):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> queues_without_types.py:14:16
+   |
+14 | async def feed(names, queue):
+   |                ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `queue` needs a type annotation
+  --> queues_without_types.py:14:23
+   |
+14 | async def feed(names, queue):
+   |                       ^^^^^
+   = help: write its type after the name, as `queue: TYPE`; the body uses it in `queue.put((name, len(name)))`
+
+error[missing-annotation]: parameter `queue` needs a type annotation
+  --> queues_without_types.py:20:17
+   |
+20 | async def drain(queue):
+   |                 ^^^^^
+   = help: write its type after the name, as `queue: TYPE`; the body uses it in `queue.get()`
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> queues_without_types.py:30:18
+   |
+30 | async def worker(name, numbers, done):
+   |                  ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `numbers` needs a type annotation
+  --> queues_without_types.py:30:24
+   |
+30 | async def worker(name, numbers, done):
+   |                        ^^^^^^^
+   = help: write its type after the name, as `numbers: TYPE`; the body uses it in `numbers.get()`
+
+error[missing-annotation]: parameter `done` needs a type annotation
+  --> queues_without_types.py:30:33
+   |
+30 | async def worker(name, numbers, done):
+   |                                 ^^^^
+   = help: write its type after the name, as `done: TYPE`; the body uses it in `done.put_nowait(f"{name}{n}")`
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> queues_without_types.py:37:1
+   |
+37 | async def main():
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[invalid-generic]: no argument says what `AsyncioT` of `asyncio.Queue` is
+  --> queues_without_types.py:38:13
+   |
+38 |     queue = asyncio.Queue(maxsize=2)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name the types, as `asyncio.Queue[AsyncioT](...)`
+
+error[invalid-generic]: no argument says what `AsyncioT` of `asyncio.Queue` is
+  --> queues_without_types.py:41:15
+   |
+41 |     numbers = asyncio.Queue()
+   |               ^^^^^^^^^^^^^^^
+   = help: write the type of what it is given: `: asyncio.Queue[int]` (safe fix)
+
+error[invalid-generic]: no argument says what `AsyncioT` of `asyncio.Queue` is
+  --> queues_without_types.py:42:12
+   |
+42 |     done = asyncio.Queue()
+   |            ^^^^^^^^^^^^^^^
+   = help: write the type of what it is given: `: asyncio.Queue[str]` (safe fix)
+
+15 errors

@@ -1,0 +1,60 @@
+from typethon import inout, own
+from typing import Self, NoReturn
+import asyncio
+
+
+class Desk:
+    def __init__(self, size: int) -> None:
+        self.waiting: asyncio.Queue[str | None] = asyncio.Queue(maxsize=size)
+        self.done: int = 0
+
+    async def take(self: inout[Self]) -> None:
+        while (letter := await self.waiting.get()) is not None:
+            self.done += len(letter)
+
+
+async def feed(names: own[list[str]], queue: asyncio.Queue[tuple[str, int] | None]) -> None:
+    for name in names:
+        await queue.put((name, len(name)))
+    await queue.put(None)
+
+
+async def drain(queue: asyncio.Queue[tuple[str, int] | None]) -> list[str]:
+    seen = []
+    while True:
+        item = await queue.get()
+        if item is None:
+            return seen
+        name, size = item
+        seen.append(name * size)
+
+
+async def worker(name: str, numbers: asyncio.Queue[int], done: asyncio.Queue[str]) -> NoReturn:
+    while True:
+        n = await numbers.get()
+        done.put_nowait(f"{name}{n}")
+        numbers.task_done()
+
+
+async def main() -> None:
+    queue: asyncio.Queue[tuple[str, int] | None] = asyncio.Queue(maxsize=2)
+    _, seen = await asyncio.gather(feed(["a", "bb"], queue), drain(queue))
+    print(seen)
+    numbers: asyncio.Queue[int] = asyncio.Queue()
+    done: asyncio.Queue[str] = asyncio.Queue()
+    for n in range(4):
+        numbers.put_nowait(n)
+    tasks = [asyncio.create_task(worker(f"w{i}", numbers, done)) for i in range(2)]
+    await numbers.join()
+    for t in tasks:
+        t.cancel()
+    print(len([done.get_nowait() for _ in range(done.qsize())]))
+    desk = Desk(4)
+    for letter in ["one", "three", None]:
+        await desk.waiting.put(letter)
+    await desk.take()
+    print(desk.done)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

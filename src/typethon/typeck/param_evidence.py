@@ -623,6 +623,7 @@ class Evidence:
         held = self.item_of(value) if looped else self.type_of(value)
         if at is None or held == JSONV:
             return held
+        held = present(held)
         if isinstance(held, ListT) and not looped:
             return held.elem
         return held.elems[at] if isinstance(held, TupleT) and at < len(held.elems) else None
