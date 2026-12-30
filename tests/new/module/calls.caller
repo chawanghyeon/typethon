@@ -1,0 +1,39 @@
+import contextlib
+import io
+
+import calls
+
+
+def tried(call, *args, **kwargs):
+    try:
+        print(repr(call(*args, **kwargs)))
+    except Exception as error:
+        print(type(error).__name__, error)
+
+
+print(calls.RATE, calls.NAME, calls.COUNT, calls.ON)
+tried(calls.add, 1)
+tried(calls.add, 1, b=5)
+tried(calls.add, b=5, a=2)
+tried(calls.scale, 2.0)
+tried(calls.scale, 2.0, by=0.25)
+tried(calls.is_big, 101)
+tried(calls.flip, True)
+tried(calls.echo, "한글 text")
+tried(calls.echo, "")
+tried(calls.refuse, 2)
+tried(calls.refuse, 5)
+tried(calls.add)
+tried(calls.add, 1, 2, 3)
+tried(calls.add, 1, c=2)
+tried(calls.add, 1, a=2)
+tried(calls.greet, "Ann", 2)
+kept = io.StringIO()
+with contextlib.redirect_stdout(kept):
+    calls.greet("Bob")
+print(repr(kept.getvalue()))
+tried(calls.add, 1)
+try:
+    calls.deep(0)
+except RecursionError as error:
+    print(str(error)[:32])

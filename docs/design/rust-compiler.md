@@ -141,6 +141,38 @@ A review of the frame found these gaps, which stand until they are closed: `macr
 checks; a global whose own type holds a `Mutex` in a field is not seen; copied methods shorter than 40 tokens each are not seen; a second
 `clippy.toml` in a crate is not refused; a public type that another crate uses only through a result has to be named there.
 
+## How the parts are built
+
+**Machine code is LLVM's, handed over as text to `clang`.** Measured in stage 2 on an Apple M3 Pro, for one function of 40 lines and its run:
+
+| way | compile | link | `fib(40)` | Collatz | Mandelbrot |
+|---|---|---|---|---|---|
+| Cranelift 0.138 | 0.001 s | 0.02 s | 0.37 s | 0.53 s | 0.069 s |
+| LLVM text, `clang -O2` | 0.02 s | 0.02 s | 0.35 s | 0.67 s, without the attributes C gives | 0.055 s |
+| C text, `clang -O2` | 0.02 s | 0.02 s | 0.33 s | 0.34 s | 0.054 s |
+
+Cranelift builds soonest but its loops run up to 1.6 times as long, and Rust's speed is the aim. LLVM and C give the same machine code. LLVM text
+is chosen over C because an overflow check, a wrapping addition and the order of evaluation have one meaning in it, where C leaves them to
+rules that the old compiler had to work around. Text, and not the library of LLVM, because linking LLVM into the compiler would take the
+time of its own build past the limit.
+
+- **An exception is a flag beside the result**, `{ i1, T }`, which each call tests, as Swift returns an error in a register. Tables of unwinding,
+  as Rust and C++ use them, make a raise far slower than a return, and Python programs raise in ordinary work.
+- **Everything a running program keeps stands in one block, `@tt_state`, which the program owns and hands to `sys`**: the text not yet written, the
+  raised exception and the end of the stack. So `sys` has no changeable global, and two modules in one Python share nothing.
+- **A function of `library/` whose body is `...` is one of `sys` or one instruction**, as Rust's `core::intrinsics` are declared without a body. Every
+  other operation of a number that has a rule of its own, as `//` of two floats or `round`, is typethon in `library/builtins`.
+- **The recursion check reads the address of the frame** and stands only in functions that can reach themselves, as Go checks the stack at the
+  start of a function that may need more.
+- **The object of a program is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does.
+- **A module of Python is a table that `sys` reads**: each function with its parameters, defaults and types. One function of `sys` converts the
+  arguments of all, where the old compiler wrote C for each. It asks CPython's stable functions only, declared by hand, so no package is needed.
+- **The tree of a stage is an arena with numbers for names**, as rustc's MIR and Zig's AIR are, so a tree is freed at once and copied never.
+
+`tests/new/` holds the tests written for this compiler: `ui` with the errors in `.err`, `run` with CPython's output in `.out`, or in `.own` where
+rule 6 lets the two differ, and `module` with the Python code that imports it in `.caller`. `tests/new/old.txt` lists the programs of `tests/ui` and
+`tests/run` that the finished stages cover, and `tests/new/old/` holds the output of those, because beside them `.out` means a difference from CPython. `cargo xtask bless [NAME]` writes the expected outputs and `cargo xtask times` measures the times.
+
 ## Questions
 
 None yet.

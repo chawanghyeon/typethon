@@ -1,0 +1,86 @@
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::io::Write;
+
+use crate::output::flush;
+use crate::state::{KEPT, State};
+
+const ROOM: usize = 256 * 1024;
+const FAILED_WRITE: c_int = 120;
+
+#[cfg(target_os = "macos")]
+fn stack() -> (*const c_void, usize) {
+    unsafe extern "C" {
+        fn pthread_self() -> *mut c_void;
+        fn pthread_get_stackaddr_np(thread: *mut c_void) -> *const c_void;
+        fn pthread_get_stacksize_np(thread: *mut c_void) -> usize;
+    }
+    unsafe {
+        let thread = pthread_self();
+        let size = pthread_get_stacksize_np(thread);
+        (pthread_get_stackaddr_np(thread).wrapping_byte_sub(size), size)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stack() -> (*const c_void, usize) {
+    unsafe extern "C" {
+        fn pthread_self() -> usize;
+        fn pthread_getattr_np(thread: usize, attr: *mut u64) -> c_int;
+        fn pthread_attr_getstack(attr: *const u64, start: *mut *const c_void, size: *mut usize) -> c_int;
+        fn pthread_attr_destroy(attr: *mut u64) -> c_int;
+    }
+    let mut attr = [0_u64; 16];
+    let (mut start, mut size) = (std::ptr::null(), 0);
+    unsafe {
+        if pthread_getattr_np(pthread_self(), attr.as_mut_ptr()) == 0 {
+            pthread_attr_getstack(attr.as_ptr(), &raw mut start, &raw mut size);
+            pthread_attr_destroy(attr.as_mut_ptr());
+        }
+    }
+    (start, size)
+}
+
+pub(crate) fn measure(state: &mut State) {
+    let (end, size) = stack();
+    state.stack_end = if end.is_null() { end } else { end.wrapping_byte_add(ROOM.min(size / 2)) };
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_start(state: &mut State) {
+    measure(state);
+}
+
+fn traceback(state: &State) -> String {
+    let mut out = String::from("Traceback (most recent call last):\n");
+    let kept = state.passed.min(KEPT);
+    if state.passed > kept {
+        out.push_str(&format!("  [{} calls before these are left out]\n", state.passed - kept));
+    }
+    for place in state.places[..kept].iter().rev() {
+        let place = unsafe { &**place };
+        let (file, func) = (place.file.read(), place.func.read());
+        out.push_str(&format!("  File \"{file}\", line {}, in {func}\n", place.line));
+    }
+    let (kind, message) = (state.kind.read(), state.message.read());
+    let between = if message.is_empty() { "" } else { ": " };
+    out.push_str(&format!("{kind}{between}{message}\n"));
+    out
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_finish(state: &mut State, raised: bool) -> c_int {
+    flush(state);
+    if raised {
+        let _ = std::io::stderr().write_all(traceback(state).as_bytes());
+    }
+    if state.failed && !raised { FAILED_WRITE } else { c_int::from(raised) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_chosen(count: c_int, args: *const *const c_char) -> i64 {
+    if count < 2 {
+        return -1;
+    }
+    let text = unsafe { CStr::from_ptr(*args.add(1)) };
+    text.to_str().ok().and_then(|t| t.parse().ok()).unwrap_or(-1)
+}

@@ -1,0 +1,265 @@
+def raw_floor(x: float) -> float: ...
+
+
+def raw_rint(x: float) -> float: ...
+
+
+def raw_trunc(x: float) -> float: ...
+
+
+def raw_pow(x: float, y: float) -> float: ...
+
+
+def raw_abs(x: float) -> float: ...
+
+
+def raw_copysign(x: float, sign: float) -> float: ...
+
+
+def raw_remainder(x: float, y: float) -> float: ...
+
+
+def raw_whole(x: float) -> int: ...
+
+
+def raw_round_digits(x: float, digits: int) -> float: ...
+
+
+def raw_shift_left(n: int, by: int) -> int: ...
+
+
+def raw_shift_right(n: int, by: int) -> int: ...
+
+
+def int_div(a: int, b: int) -> float:
+    if b == 0:
+        raise ZeroDivisionError("division by zero")
+    if -9007199254740992 <= a <= 9007199254740992 and -9007199254740992 <= b <= 9007199254740992:
+        return float(a) / float(b)
+    if a == -9223372036854775808:
+        return int_div(a // 2, b) * 2.0
+    if b == -9223372036854775808:
+        return int_div(a, b // 2) / 2.0
+    x = -a if a < 0 else a
+    y = -b if b < 0 else b
+    whole = x // y
+    rest = x % y
+    scale = 1.0
+    while whole < 18014398509481984 and rest != 0:
+        scale *= 0.5
+        whole += whole
+        if rest >= y - rest:
+            rest -= y - rest
+            whole += 1
+        else:
+            rest += rest
+    if rest != 0:
+        whole |= 1
+    result = float(whole) * scale
+    return -result if (a < 0) != (b < 0) else result
+
+
+def int_pow(base: int, power: int) -> int:
+    if power < 0:
+        raise ValueError("an int to a negative power is a float; convert the base with float()")
+    result = 1
+    if base == 1 or power == 0:
+        return 1
+    if base == 0 or base == -1:
+        return base if power % 2 == 1 else base * base
+    while True:
+        if power & 1 == 1:
+            result *= base
+        power_left = power >> 1
+        if power_left == 0:
+            return result
+        base = base * base
+        power = power_left
+
+
+def int_pow_mod(base: int, power: int, modulus: int) -> int:
+    if modulus == 0:
+        raise ValueError("pow() 3rd argument cannot be 0")
+    if power < 0:
+        raise ValueError("pow() with a negative power and a modulus is not supported")
+    size = modulus if modulus > 0 else -modulus
+    result = 1 % size
+    factor = base % size
+    left = power
+    while left > 0:
+        if left & 1 == 1:
+            result = times_mod(result, factor, size)
+        factor = times_mod(factor, factor, size)
+        left >>= 1
+    return result + modulus if modulus < 0 and result != 0 else result
+
+
+def times_mod(a: int, b: int, size: int) -> int:
+    if a < 3037000499 and b < 3037000499:
+        return a * b % size
+    total = 0
+    part = a
+    left = b
+    while left > 0:
+        if left & 1 == 1:
+            total = total - (size - part) if total >= size - part else total + part
+        part = part - (size - part) if part >= size - part else part + part
+        left >>= 1
+    return total
+
+
+def int_left(n: int, by: int) -> int:
+    if by < 0:
+        raise ValueError("negative shift count")
+    if n == 0:
+        return 0
+    if by > 63:
+        raise OverflowError("integer result does not fit in 64 bits")
+    moved = raw_shift_left(n, by)
+    if raw_shift_right(moved, by) != n:
+        raise OverflowError("integer result does not fit in 64 bits")
+    return moved
+
+
+def int_right(n: int, by: int) -> int:
+    if by < 0:
+        raise ValueError("negative shift count")
+    return raw_shift_right(n, 63 if by > 63 else by)
+
+
+def float_mod(a: float, b: float) -> float:
+    if b == 0.0:
+        raise ZeroDivisionError("float modulo")
+    rest = raw_remainder(a, b)
+    if rest == 0.0:
+        return raw_copysign(0.0, b)
+    return rest + b if (rest < 0.0) != (b < 0.0) else rest
+
+
+def float_floordiv(a: float, b: float) -> float:
+    if b == 0.0:
+        raise ZeroDivisionError("float floor division by zero")
+    rest = raw_remainder(a, b)
+    whole = (a - rest) / b
+    if rest != 0.0 and (rest < 0.0) != (b < 0.0):
+        whole -= 1.0
+    if whole == 0.0:
+        return raw_copysign(0.0, a / b)
+    low = raw_floor(whole)
+    return low + 1.0 if whole - low > 0.5 else low
+
+
+def is_finite(x: float) -> bool:
+    return x - x == 0.0
+
+
+def float_pow(a: float, b: float) -> float:
+    if a == 0.0 and b < 0.0 and is_finite(b):
+        raise ZeroDivisionError("0.0 cannot be raised to a negative power")
+    if a < 0.0 and is_finite(a) and is_finite(b) and raw_floor(b) != b:
+        raise ValueError("a negative number raised to a fractional power is a complex number")
+    result = raw_pow(a, b)
+    if is_finite(a) and is_finite(b) and not is_finite(result):
+        raise OverflowError("(34, 'Result too large')")
+    return result
+
+
+def float_to_int(x: float) -> int:
+    if x != x:
+        raise ValueError("cannot convert float NaN to integer")
+    if not is_finite(x):
+        raise OverflowError("cannot convert float infinity to integer")
+    if x < -9223372036854775808.0 or x >= 9223372036854775808.0:
+        raise OverflowError("integer result does not fit in 64 bits")
+    return raw_whole(x)
+
+
+def int_abs(n: int) -> int:
+    return -n if n < 0 else n
+
+
+def float_abs(x: float) -> float:
+    return raw_abs(x)
+
+
+def int_min(a: int, b: int) -> int:
+    return b if b < a else a
+
+
+def int_max(a: int, b: int) -> int:
+    return b if b > a else a
+
+
+def float_min(a: float, b: float) -> float:
+    return b if b < a else a
+
+
+def float_max(a: float, b: float) -> float:
+    return b if b > a else a
+
+
+def int_round(n: int) -> int:
+    return n
+
+
+def float_round(x: float) -> int:
+    return float_to_int(raw_rint(x))
+
+
+def int_round_to(n: int, digits: int) -> int:
+    if digits >= 0:
+        return n
+    if digits < -18:
+        if digits == -19 and (n > 5000000000000000000 or n < -5000000000000000000):
+            raise OverflowError("integer result does not fit in 64 bits")
+        return 0
+    unit = int_pow(10, -digits)
+    rest = n % unit
+    half = unit // 2
+    if rest > half or (rest == half and n // unit % 2 == 1):
+        return n + (unit - rest)
+    return n - rest
+
+
+def float_round_to(x: float, digits: int) -> float:
+    if not is_finite(x) or x == 0.0:
+        return x
+    result = raw_round_digits(x, digits)
+    if not is_finite(result):
+        raise OverflowError("rounded value too large to represent")
+    return result
+
+
+def int_float(n: int, x: float) -> int:
+    if x != x:
+        return 2
+    near = float(n)
+    if near < x:
+        return -1
+    if near > x:
+        return 1
+    if x >= 9223372036854775808.0:
+        return -1
+    whole = raw_whole(x)
+    return -1 if n < whole else 1 if n > whole else 0
+
+
+def int_float_turned(n: int, x: float) -> int:
+    order = int_float(n, x)
+    return 2 if order == 2 else -order
+
+
+def float_int(x: float, n: int) -> int:
+    return int_float_turned(n, x)
+
+
+def float_int_turned(x: float, n: int) -> int:
+    return int_float(n, x)
+
+
+def range_length(start: int, stop: int, step: int) -> int:
+    if step == 0:
+        raise ValueError("range() arg 3 must not be zero")
+    if step > 0:
+        return (stop - start - 1) // step + 1 if start < stop else 0
+    return (start - stop - 1) // -step + 1 if start > stop else 0

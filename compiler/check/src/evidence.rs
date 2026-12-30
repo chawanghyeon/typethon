@@ -1,0 +1,81 @@
+use types::Type;
+use types::syntax::diagnostics::{Edit, Fix};
+use types::syntax::{ExprId, ExprKind, Exprs, Literal, Stmt, StmtKind};
+
+use crate::flow::{each_expr, each_stmt};
+use crate::signatures::literal_type;
+use crate::world::World;
+
+pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
+    let func = &world.funcs[at];
+    let Some(param) = func.decl.and_then(|decl| decl.params.get(index)) else {
+        return Fix::help("write its type after the name");
+    };
+    let mut names: Vec<String> = Vec::new();
+    for kind in &func.passed[index] {
+        let name = kind.to_string();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let gives_none = names.iter().any(|n| n == "None");
+    names.retain(|n| n != "None");
+    let none = if gives_none { " | None" } else { "" };
+    if names.is_empty() {
+        let used = first_use(world, at, &param.name)
+            .map_or(String::new(), |u| format!("; the body uses it in `{u}`"));
+        return Fix::help(format!("write its type after the name, as `{}: TYPE{none}`{used}", param.name));
+    }
+    let text = format!(": {}{none}", names.join(" | "));
+    let edit = Edit { span: param.span.at_end(), text: text.clone() };
+    Fix::safe(format!("write the type its calls pass: `{text}`"), vec![edit])
+}
+
+fn first_use(world: &World, at: usize, name: &str) -> Option<String> {
+    let func = &world.funcs[at];
+    let exprs = &world.units[func.unit].module.exprs;
+    let mut found: Option<ExprId> = None;
+    each_expr(exprs, func.body, &mut |id| {
+        if found.is_none() && uses(exprs, id, name) {
+            found = Some(id);
+        }
+    });
+    found.map(|id| world.text(func.unit, id).to_owned())
+}
+
+fn uses(exprs: &Exprs, id: ExprId, name: &str) -> bool {
+    let is_it = |id: &ExprId| matches!(&exprs[*id].kind, ExprKind::Name(n) if &**n == name);
+    match &exprs[id].kind {
+        ExprKind::Binary(_, a, b) | ExprKind::Subscript(a, b) => is_it(a) || is_it(b),
+        ExprKind::Unary(_, a) | ExprKind::Attribute(a, _) => is_it(a),
+        ExprKind::Compare(a, rest) => is_it(a) || rest.iter().any(|(_, b)| is_it(b)),
+        ExprKind::Call(call) => call.args.iter().any(is_it) || call.keywords.iter().any(|k| is_it(&k.value)),
+        _ => false,
+    }
+}
+
+pub(crate) fn shown_result(world: &World, at: usize) -> Option<Type> {
+    let func = &world.funcs[at];
+    literal_result(&world.units[func.unit].module.exprs, func.body, true)
+}
+
+pub(crate) fn literal_result(exprs: &Exprs, body: &[Stmt], whole: bool) -> Option<Type> {
+    let mut kinds: Vec<Option<Type>> = Vec::new();
+    each_stmt(body, &mut |stmt| {
+        if let StmtKind::Return(value) = &stmt.kind {
+            kinds.push(value.map_or(Some(Type::None), |id| match &exprs[id].kind {
+                ExprKind::Literal(Literal::HugeInt) => None,
+                ExprKind::Literal(value) => Some(literal_type(value)),
+                _ => None,
+            }));
+        }
+    });
+    if whole && kinds.contains(&None) {
+        return None;
+    }
+    let mut known = kinds.into_iter().flatten();
+    let Some(first) = known.next() else {
+        return whole.then_some(Type::None);
+    };
+    known.all(|k| k == first).then_some(first)
+}

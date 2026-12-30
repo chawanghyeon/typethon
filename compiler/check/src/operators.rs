@@ -1,0 +1,179 @@
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::{Binary, Compare, Literal, Unary};
+use types::{ExprId, ExprKind, Type};
+
+use crate::stmts::FnCx;
+use crate::{Checked, Failed};
+
+enum How {
+    Plain(Type),
+    Library(&'static str, Type),
+}
+
+fn ints(op: Binary, negative: bool) -> Option<How> {
+    Some(match op {
+        Binary::MatMul => return None,
+        Binary::Div => How::Library("int_div", Type::Float),
+        Binary::Pow if negative => How::Library("float_pow", Type::Float),
+        Binary::Pow => How::Library("int_pow", Type::Int),
+        Binary::LeftShift => How::Library("int_left", Type::Int),
+        Binary::RightShift => How::Library("int_right", Type::Int),
+        _ => How::Plain(Type::Int),
+    })
+}
+
+fn floats(op: Binary) -> Option<How> {
+    Some(match op {
+        Binary::Add | Binary::Sub | Binary::Mul | Binary::Div => How::Plain(Type::Float),
+        Binary::FloorDiv => How::Library("float_floordiv", Type::Float),
+        Binary::Mod => How::Library("float_mod", Type::Float),
+        Binary::Pow => How::Library("float_pow", Type::Float),
+        _ => return None,
+    })
+}
+
+fn how(op: Binary, left: &Type, right: &Type, negative: bool) -> Option<How> {
+    match (left, right) {
+        (Type::Int, Type::Int) => ints(op, negative),
+        (Type::Bool, Type::Bool) if matches!(op, Binary::BitAnd | Binary::BitOr | Binary::BitXor) => {
+            Some(How::Plain(Type::Bool))
+        }
+        _ if left.is_number() && right.is_number() => floats(op),
+        _ => None,
+    }
+}
+
+impl FnCx<'_, '_> {
+    pub(crate) fn combined(
+        &mut self,
+        op: Binary,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
+        let negative = matches!(self.tree[right].kind, ExprKind::Literal(Literal::Int(n)) if n < 0);
+        match how(op, &a, &b, negative) {
+            Some(How::Plain(of)) => {
+                let (left, right) = (self.widened(left, &of), self.widened(right, &of));
+                Ok(self.add(ExprKind::Binary(op, left, right), of, span))
+            }
+            Some(How::Library(name, of)) => {
+                let wanted = if name.starts_with("int") { Type::Int } else { of };
+                let (left, right) = (self.widened(left, &wanted), self.widened(right, &wanted));
+                self.library(name, vec![left, right], span)
+            }
+            None if a == b => {
+                self.fail(Code::UnsupportedOperator, span, format!("unsupported operator for {a}"))
+            }
+            None => {
+                let text = format!("unsupported operand types {a} and {b}");
+                match self.counted(left, right) {
+                    Some(fix) => self.fail_with(Code::UnsupportedOperator, span, text, fix),
+                    None => self.fail(Code::UnsupportedOperator, span, text),
+                }
+            }
+        }
+    }
+
+    fn counted(&self, left: ExprId, right: ExprId) -> Option<Fix> {
+        let is = |id: ExprId, of: &Type| self.tree[id].of == *of;
+        let number = |id: ExprId| self.tree[id].of.is_number();
+        let flag = match (is(left, &Type::Bool), is(right, &Type::Bool)) {
+            (true, false) if number(right) => left,
+            (false, true) if number(left) => right,
+            _ => return None,
+        };
+        let span = self.tree[flag].span;
+        let edits = vec![
+            Edit { span: span.at_start(), text: "int(".to_owned() },
+            Edit { span: span.at_end(), text: ")".to_owned() },
+        ];
+        Some(Fix::safe("count the bool as an int: `int(...)`", edits))
+    }
+
+    pub(crate) fn widened(&mut self, id: ExprId, wanted: &Type) -> ExprId {
+        let expr = &self.tree[id];
+        let (span, is_int) = (expr.span, expr.of == Type::Int);
+        if is_int && *wanted == Type::Float { self.add(ExprKind::Convert(id), Type::Float, span) } else { id }
+    }
+
+    pub(crate) fn library(&mut self, name: &str, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let id = self.world.library(name).ok_or(Failed)?;
+        let result = self.result_of(id, span)?;
+        Ok(self.add(ExprKind::Call(id, args), result, span))
+    }
+
+    pub(crate) fn compared(
+        &mut self,
+        op: Compare,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
+        if matches!(op, Compare::Is | Compare::IsNot | Compare::In | Compare::NotIn) {
+            return self.unsupported(&format!("this test of {a} and {b}"), span);
+        }
+        let ordered = |t: &Type| matches!(t, Type::Int | Type::Float | Type::Bool);
+        if ordered(&a) && ordered(&b) {
+            return self.numbers_compared(op, left, right, span);
+        }
+        if (&a, &b) == (&Type::Str, &Type::Str) && matches!(op, Compare::Eq | Compare::NotEq) {
+            return self.same_text(op, (left, right), span);
+        }
+        self.incomparable(&a, &b, span)
+    }
+
+    fn numbers_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        let (left, right) = (self.counts(left), self.counts(right));
+        match (self.tree[left].of == Type::Int, self.tree[right].of == Type::Int) {
+            (true, false) if !self.is_exact(left) => self.mixed(op, "int_float", (left, right), span),
+            (false, true) if !self.is_exact(right) => self.mixed(op, "float_int", (left, right), span),
+            (one, other) => {
+                let of = if one && other { Type::Int } else { Type::Float };
+                let (left, right) = (self.widened(left, &of), self.widened(right, &of));
+                Ok(self.add(ExprKind::Compare(op, left, right), Type::Bool, span))
+            }
+        }
+    }
+
+    fn same_text(&mut self, op: Compare, sides: (ExprId, ExprId), span: Span) -> Checked<ExprId> {
+        let same = self.library("same_text", vec![sides.0, sides.1], span)?;
+        if op == Compare::Eq {
+            return Ok(same);
+        }
+        Ok(self.add(ExprKind::Unary(Unary::Not, same), Type::Bool, span))
+    }
+
+    fn incomparable(&mut self, a: &Type, b: &Type, span: Span) -> Checked<ExprId> {
+        let text = if a == b {
+            format!("unsupported comparison for {a}")
+        } else {
+            format!("unsupported operand types {a} and {b}")
+        };
+        self.fail(Code::UnsupportedOperator, span, text)
+    }
+
+    fn counts(&mut self, id: ExprId) -> ExprId {
+        let span = self.tree[id].span;
+        if self.tree[id].of == Type::Bool { self.add(ExprKind::Convert(id), Type::Int, span) } else { id }
+    }
+
+    fn is_exact(&self, id: ExprId) -> bool {
+        matches!(self.tree[id].kind, ExprKind::Literal(Literal::Int(n)) if n.unsigned_abs() <= 1 << 53)
+    }
+
+    fn mixed(&mut self, op: Compare, name: &str, sides: (ExprId, ExprId), span: Span) -> Checked<ExprId> {
+        let turned = matches!(op, Compare::More | Compare::MoreEq);
+        let name = if turned { format!("{name}_turned") } else { name.to_owned() };
+        let op = match op {
+            Compare::More => Compare::Less,
+            Compare::MoreEq => Compare::LessEq,
+            other => other,
+        };
+        let order = self.library(&name, vec![sides.0, sides.1], span)?;
+        let zero = self.literal(&Literal::Int(0), span)?;
+        Ok(self.add(ExprKind::Compare(op, order, zero), Type::Bool, span))
+    }
+}

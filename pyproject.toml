@@ -48,7 +48,7 @@ dev = [
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["tests/ui"]
+extend-exclude = ["library", "tests/new", "tests/ui"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
@@ -132,7 +132,7 @@ testpaths = ["tests"]
 addopts = "--dist worksteal"
 
 [tool.ty.src]
-exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py", "src/typethon/libraries/*/*/definitions.py"]
+exclude = ["library", "tests/new", "tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py", "src/typethon/libraries/*/*/definitions.py"]
 
 [[tool.ty.overrides]]
 include = ["tests/run/models/v1_*.py", "tests/run/modules/urllib_openers.py"]

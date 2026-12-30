@@ -1,0 +1,92 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use codegen::{Entry, Unit, chooser, emit};
+use store::{Store, key};
+
+use crate::{Checked, Home, Kind};
+
+const OPTIONS: [&str; 4] = ["-O2", "-fPIC", "-Wno-override-module", "-c"];
+
+fn run(command: &mut Command) -> io::Result<()> {
+    let done = command.output()?;
+    if done.status.success() {
+        return Ok(());
+    }
+    let told = String::from_utf8_lossy(&done.stderr);
+    let name = command.get_program().to_string_lossy();
+    Err(io::Error::other(format!("{name} failed:\n{told}")))
+}
+
+fn compiler() -> String {
+    std::env::var("CC").unwrap_or_else(|_| "clang".to_owned())
+}
+
+fn object(store: &Store, code: &str) -> io::Result<PathBuf> {
+    let clang = compiler();
+    let name = key(&[&clang, &OPTIONS.join(" "), code]);
+    if let Some(path) = store.find(&name) {
+        return Ok(path);
+    }
+    let made = store.unfinished(&name);
+    let text = made.with_extension("ll");
+    std::fs::write(&text, code)?;
+    let done = run(Command::new(&clang).args(OPTIONS).arg(&text).arg("-o").arg(&made));
+    std::fs::remove_file(&text)?;
+    done?;
+    store.keep(&name)
+}
+
+fn link(home: &Home, objects: &[PathBuf], out: &Path, kind: Kind) -> io::Result<()> {
+    let mut command = Command::new(compiler());
+    command.args(objects).arg(&home.runtime).arg("-o").arg(out);
+    let is_mac = cfg!(target_os = "macos");
+    command.arg(if is_mac { "-Wl,-dead_strip" } else { "-Wl,--gc-sections" });
+    match (kind, is_mac) {
+        (Kind::Module, true) => {
+            command.args(["-bundle", "-undefined", "dynamic_lookup"]);
+        }
+        (Kind::Module, false) => {
+            command.arg("-shared");
+        }
+        (Kind::Program, _) => {}
+    }
+    if !is_mac {
+        command.args(["-lm", "-lpthread", "-ldl"]);
+    }
+    run(&mut command)
+}
+
+fn unit(checked: &Checked) -> Unit<'_> {
+    Unit { program: &checked.program, bodies: &checked.bodies, sources: &checked.sources }
+}
+
+pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Result<()> {
+    let store = Store::open(&home.cache)?;
+    let name = out.file_stem().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
+    let made = object(&store, &emit(&unit(checked), &entry))?;
+    link(home, &[made], out, kind)
+}
+
+pub fn build_together(home: &Home, programs: &[&Checked], out: &Path) -> io::Result<()> {
+    let store = Store::open(&home.cache)?;
+    let mut names = Vec::new();
+    let mut objects = Vec::new();
+    for (at, program) in programs.iter().enumerate() {
+        let name = format!("main{at}");
+        objects.push(object(&store, &emit(&unit(program), &Entry::Named(&name)))?);
+        names.push(name);
+    }
+    objects.push(object(&store, &chooser(&names))?);
+    let shown: Vec<String> = objects.iter().map(|path| path.display().to_string()).collect();
+    let runtime = std::fs::metadata(&home.runtime)?.modified()?;
+    let made_of = format!("{} {runtime:?}", shown.join(" "));
+    let note = out.with_extension("made");
+    if out.exists() && std::fs::read_to_string(&note).is_ok_and(|text| text == made_of) {
+        return Ok(());
+    }
+    link(home, &objects, out, Kind::Program)?;
+    std::fs::write(note, made_of)
+}

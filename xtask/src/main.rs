@@ -6,7 +6,9 @@ mod kept;
 mod limits;
 mod names;
 mod same;
+mod speed;
 mod state;
+mod tests;
 mod times;
 mod tokens;
 mod tools;
@@ -69,6 +71,12 @@ pub(crate) fn sources(space: &Workspace, limits: &Limits) -> Result<Vec<Problem>
     Ok(found)
 }
 
+fn built(root: &Path) -> Part {
+    part("compiler", || {
+        tools::run(root, "cargo", &["build", "--quiet", "--package", "cli", "--package", "sys"])
+    })
+}
+
 fn check(root: &Path, limits: &Limits) -> Vec<Part> {
     let kept = Kept { folder: root.join("target/xtask/passed") };
     thread::scope(|scope| {
@@ -82,6 +90,8 @@ fn check(root: &Path, limits: &Limits) -> Vec<Part> {
             part("limit tests", || examples::problems(root, limits)),
             part("tool limit tests", || tools::refused(root, &kept)),
         ];
+        parts.push(built(root));
+        parts.extend(tests::parts(root));
         parts.extend([clippy, format, packages].into_iter().filter_map(|p| p.join().ok()));
         parts
     })
@@ -109,9 +119,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut parts = check(root, &limits);
+    let mut words = std::env::args().skip(1);
+    let parts = match words.next().as_deref() {
+        Some("bless") => vec![built(root), part("bless", || tests::bless(root, words.next().as_deref()))],
+        Some("times") => vec![built(root), part("times", || speed::problems(root, &limits))],
+        _ => committed(root, &limits, start),
+    };
+    if told(&parts) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn committed(root: &Path, limits: &Limits, start: Instant) -> Vec<Part> {
+    let mut parts = check(root, limits);
     let seconds = start.elapsed().as_secs_f64();
-    parts.push(Part { seconds, ..part("commit", || times::over(root, &limits, "commit", seconds)) });
-    let good = told(&parts);
-    if good { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    parts.push(Part { seconds, ..part("commit", || times::over(root, limits, "commit", seconds)) });
+    parts
 }

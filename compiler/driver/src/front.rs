@@ -1,0 +1,45 @@
+use check::Input;
+use diagnostics::{Diagnostic, Sources};
+use mir::Body;
+use types::Program;
+
+use crate::Home;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Program,
+    Module,
+}
+
+pub struct Checked {
+    pub(crate) program: Program,
+    pub(crate) bodies: Vec<Body>,
+    pub(crate) sources: Sources,
+}
+
+pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, String> {
+    let sources = home.sources(path, text);
+    match stages(home, &sources, kind) {
+        Ok((program, bodies)) => Ok(Checked { program, bodies, sources }),
+        Err(errors) => Err(diagnostics::shown(&errors, &sources)),
+    }
+}
+
+pub fn check_text(home: &Home, path: &str, text: &str, kind: Kind) -> String {
+    checked(home, path, text, kind).err().unwrap_or_default()
+}
+
+fn stages(home: &Home, sources: &Sources, kind: Kind) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
+    let text = sources.0.first().map_or("", |source| source.text.as_str());
+    let module = syntax::read(0, text).map_err(|error| vec![error])?;
+    let input =
+        Input { sources, program: &module, library: &home.library, is_program: kind == Kind::Program };
+    let program = check::check(input)?;
+    let bodies: Vec<Body> = program.functions.iter().map(mir::build).collect();
+    let mut errors: Vec<Diagnostic> = bodies.iter().flat_map(borrow::check).collect();
+    if errors.is_empty() {
+        return Ok((program, bodies));
+    }
+    errors.sort_by_key(|error| error.span);
+    Err(errors)
+}

@@ -10,6 +10,9 @@ test = false
 
 [dependencies]
 diagnostics.workspace = true
+ruff_python_ast = "=0.0.22"
+ruff_python_parser = "=0.0.22"
+ruff_text_size = "=0.0.22"
 
 [lints]
 workspace = true
