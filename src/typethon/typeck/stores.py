@@ -37,6 +37,7 @@ from typethon.middle.types import (
     parted,
     parts_of,
     plain,
+    present,
     required_type,
     show,
     wrapped_by,
@@ -59,6 +60,7 @@ from typethon.typeck.assignments import (
     changed_owner,
     check_writable,
     gives_another,
+    immovable,
     is_among,
     learned_type,
     lendable_part,
@@ -297,53 +299,76 @@ def may_overlap(places: list[ast.expr]) -> bool:
 def takes(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
     if not isinstance(s.value, ast.Tuple) or len(target.elts) != 2 or len(s.value.elts) != 2:
         return False
-    (name, place), (old, new) = target.elts, s.value.elts
-    if not isinstance(name, ast.Name) or isinstance(place, ast.Name) or not is_variable_place(cx, place):
+    (into, place), (old, new) = target.elts, s.value.elts
+    if not is_variable_place(cx, into) or isinstance(place, ast.Name) or not is_variable_place(cx, place):
         return False
-    apart = same_expression(place, old) and name.id not in read_names(place) and not impure(place)
+    owner = access_path(into)[0]
+    if not isinstance(owner, ast.Name) or not (isinstance(into, ast.Name) or is_field_path(into)):
+        return False
+    apart = same_expression(place, old) and owner.id not in read_names(place) and not impure(place)
     return apart and (empty_set(new) or not impure(new)) and not immutable(place_type(cx, place))
 
 
 def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     assert isinstance(s.value, ast.Tuple)
     (name, place), new = target.elts, s.value.elts[1]
-    assert isinstance(name, ast.Name)
     note_change(cx, place)
     t = place_type(cx, place)
     check_writable(cx, place)
     require_assignable(new, expr(cx, new, t, Mode.OWN), t)
+    cx.destructures[s] = Destructure.TAKE
+    if not isinstance(name, ast.Name):
+        note_change(cx, name)
+        return store_part(cx, name, place, t)
     note_change(cx, name)
     var = variable(cx, name)[1]
     require_replaceable(name, var)
     kinds = (Kind.LOCAL, Kind.OWN, Kind.INOUT)
     if var is not None and (var.type != t or not fits(t, var.type) or var.kind not in kinds):
         raise mismatch(name, t, name.id, var.type)
-    bind_local(cx, name, var, t)
-    cx.destructures[s] = Destructure.TAKE
+    return bind_local(cx, name, var, t)
 
 
 def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
     value = s.value
     if not isinstance(value, ast.Tuple) or s in cx.unpacked or len(value.elts) != len(target.elts):
         return False
-    names, read = plain_names(target.elts), read_names(value)
-    if len(names) != len(target.elts) or len(set(names)) != len(names) or read & set(names):
+    names = plain_names(target.elts)
+    if len(names) != len(target.elts) or len(set(names)) != len(names):
+        return False
+    if any(read_names(part) & {*names[:i]} for i, part in enumerate(value.elts)):
         return False
     calm = all(
-        isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0]) or stays(cx, e)
+        isinstance(e, ast.Constant | ast.Name)
+        or counts(cx, e)
+        or is_field_path(e)
+        or is_part(cx, e, value.elts[0])
+        or stays(cx, e)
         for e in value.elts[1:]
     )
     lent = any(any(each_leaf(cx, item, partial(lent_whole, cx))) for item in value.elts)
     return lent and (calm or bound_only_here(cx, names))
 
 
+def counts(cx: FnCtxt, e: ast.expr) -> bool:
+    if isinstance(e, ast.BinOp):
+        return isinstance(e.op, ast.Add | ast.Sub | ast.Mult) and counts(cx, e.left) and counts(cx, e.right)
+    var = variable(cx, e)[1] if isinstance(e, ast.Name) else None
+    return type(getattr(e, "value", None)) is int if var is None else var.type == INT
+
+
 def bound_only_here(cx: FnCtxt, names: list[str]) -> bool:
     node = cx.current().node
+    if not any(isinstance(n, ast.Try) for n in own_nodes(node)):
+        return True
     found = Counter(n.id for n in own_nodes(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
     return all(found[name] == 1 and name not in parameter_names(node.args) for name in names)
 
 
 def lent_whole(cx: FnCtxt, item: ast.expr) -> bool:
+    if isinstance(item, ast.Attribute) and is_variable_place(cx, item):
+        t = place_type(cx, item)
+        return immovable(cx, item) and lendable_type(present(t) or t)
     return lendable_part(cx, item) or (isinstance(item, ast.Call) and lends(cx, item))
 
 
