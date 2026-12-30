@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `now` needs a type annotation
+ --> key_popped_from_json.py:4:11
+  |
+4 | def issue(now, ttl):
+  |           ^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `ttl` needs a type annotation
+ --> key_popped_from_json.py:4:16
+  |
+4 | def issue(now, ttl):
+  |                ^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> key_popped_from_json.py:8:12
+  |
+8 | def verify(text, now):
+  |            ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `now` needs a type annotation
+ --> key_popped_from_json.py:8:18
+  |
+8 | def verify(text, now):
+  |                  ^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> key_popped_from_json.py:16:1
+   |
+16 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+5 errors

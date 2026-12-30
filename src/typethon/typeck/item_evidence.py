@@ -6,7 +6,7 @@ from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.expressions import literal_type_name, same_expression
 from typethon.syntax.walk import own_nodes
-from typethon.typeck.key_evidence import NAMED, assigned_pairs, joined, key_read, type_under_key
+from typethon.typeck.key_evidence import NAMED, READS_A_KEY, assigned_pairs, joined, key_read, type_under_key
 from typethon.typeck.state import FnCtxt
 
 MADE: dict[str, Type] = {**NAMED, "len": INT}
@@ -36,7 +36,7 @@ def with_default(e: ast.expr) -> tuple[ast.expr, ast.expr | None]:
     if isinstance(e, ast.BoolOp):
         return (e.values[0], e.values[1]) if isinstance(e.op, ast.Or) and len(e.values) == 2 else (e, None)
     call = method_call(e)
-    given = call[0].args if call is not None and call[1].attr == "get" else []
+    given = call[0].args if call is not None and call[1].attr in READS_A_KEY else []
     return e, given[1] if len(given) == 2 else None
 
 

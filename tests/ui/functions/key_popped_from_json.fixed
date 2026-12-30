@@ -1,0 +1,21 @@
+import json
+
+
+def issue(now: int, ttl: int) -> str:
+    return json.dumps({"exp": now + ttl, "user": "kim"})
+
+
+def verify(text: str, now: int) -> int:
+    claims = json.loads(text)
+    expires: int = claims.pop("exp")
+    if expires <= now:
+        return now - expires
+    return 0
+
+
+def main() -> None:
+    print(verify(issue(10, 5), 12), verify(issue(10, 5), 20))
+
+
+if __name__ == "__main__":
+    main()

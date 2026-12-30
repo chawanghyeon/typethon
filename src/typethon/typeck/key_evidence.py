@@ -19,11 +19,16 @@ def joined(found: set[Type]) -> Type | None:
     return next(iter(found)) if len(found) == 1 and found <= {INT, FLOAT, STR, BOOL} else None
 
 
+READS_A_KEY = ("get", "pop")
+
+
 def key_read(e: ast.expr) -> str | None:
     if isinstance(e, ast.Subscript):
         return string_literal(e.slice)
     call = method_call(e)
-    return string_literal(call[0].args[0]) if call is not None and call[1].attr == "get" and call[0].args else None
+    return (
+        string_literal(call[0].args[0]) if call is not None and call[1].attr in READS_A_KEY and call[0].args else None
+    )
 
 
 def assigned_pairs(n: ast.AST) -> list[tuple[ast.expr, ast.expr]]:
