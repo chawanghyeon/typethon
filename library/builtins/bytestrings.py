@@ -441,11 +441,14 @@ class bytes:
 
     @staticmethod
     def fromhex(text: str) -> bytes:
+        for place, letter in enumerate(text):
+            if not letter.isascii():
+                raise ValueError(f"non-hexadecimal number found in fromhex() arg at position {place}")
         maker = TextMaker()
         size = len(text)
         at = 0
         while at < size:
-            if text[at].isspace() and text[at].isascii():
+            if text[at] in " \t\n\r\v\f":
                 at += 1
                 continue
             for place in (at, at + 1):

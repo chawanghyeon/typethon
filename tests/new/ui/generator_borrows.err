@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> generator_borrows.py:15:9
+   |
+15 |         xs.append(x)
+   |         ^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
+  --> generator_borrows.py:26:5
+   |
+26 |     xs.clear()
+   |     ^^^^^^^^^^
+   = help: finish with `it` first, or give it a copy
+
+error[borrow-conflict]: cannot use `stack` while a loop changes its elements
+  --> generator_borrows.py:38:18
+   |
+38 |         print(x, len(stack))
+   |                  ^^^^^^^^^^
+   = help: loop over a list of the keys or positions, and read each item where it changes
+
+3 errors

@@ -118,6 +118,10 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let made = self.expr(of)?;
+        self.attribute_of(made, name, span)
+    }
+
+    pub(crate) fn attribute_of(&mut self, made: ExprId, name: &Name, span: Span) -> Checked<ExprId> {
         if let Some(made) = self.member_attribute(made, name, span)? {
             return Ok(made);
         }

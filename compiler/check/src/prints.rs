@@ -15,13 +15,12 @@ struct Printing {
 
 impl FnCx<'_, '_> {
     pub(crate) fn print(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let mut values = Vec::new();
-        for id in &call.args {
-            values.push(match self.exprs[*id].kind {
-                Ast::Star(of) => (self.collected(Many::List, of, None, span)?, true),
-                _ => (self.expr(*id)?, false),
-            });
-        }
+        let made = self.all(&call.args, |cx, id| match cx.exprs[id].kind {
+            Ast::Star(of) => cx.collected(Many::List, of, None, span),
+            _ => cx.expr(id),
+        });
+        let spreads = call.args.iter().map(|id| matches!(self.exprs[*id].kind, Ast::Star(_)));
+        let values = made?.into_iter().zip(spreads).collect();
         let options = self.options(call, span)?;
         self.printed(values, options, span)
     }

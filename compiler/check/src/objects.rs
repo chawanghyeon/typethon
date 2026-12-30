@@ -175,6 +175,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn hash(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        let is_number = self.world.stands_for(&self.of(value)) == Some(Type::Int);
+        let value = if is_number { self.plain(value)? } else { value };
         let of = self.of(value);
         if let Type::Int | Type::Float | Type::Bool | Type::Str = of {
             return self.library(&format!("hash_{of}"), vec![value], span);
@@ -253,11 +255,15 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn item(&mut self, of: ExprId, at: ast::ExprId, span: Span) -> Checked<ExprId> {
-        let kind = self.of(of);
         if let ast::ExprKind::Slice(ends) = &self.exprs[at].kind {
             return self.sliced(of, ends, span);
         }
         let index = self.expr(at)?;
+        self.item_at(of, index, span)
+    }
+
+    pub(crate) fn item_at(&mut self, of: ExprId, index: ExprId, span: Span) -> Checked<ExprId> {
+        let kind = self.of(of);
         if (&kind, self.of(index)) == (&Type::Str, Type::Int) {
             return self.library("str_item", vec![of, index], span);
         }

@@ -1,0 +1,6 @@
+<fast> <slow> high
+<fast>   <fast>   <fast> <Mode.FAST: 'fast'> fast
+<slow>   <slow>   <slow> <Mode.SLOW: 'slow'> slow
+[ high] [low]   <fast>|low
+<fast> high
+True [<Mode.SLOW: 'slow'>, <Mode.FAST: 'fast'>]

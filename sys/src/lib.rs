@@ -7,6 +7,7 @@ mod numbers;
 mod output;
 mod parse;
 mod python;
+mod specs;
 mod start;
 mod state;
 mod strings;

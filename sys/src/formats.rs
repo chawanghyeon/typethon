@@ -1,94 +1,5 @@
+use crate::specs::{Spec, parsed, problem};
 use crate::state::{State, Str, Text};
-
-struct Spec {
-    fill: char,
-    align: Option<char>,
-    sign: char,
-    is_alternate: bool,
-    width: usize,
-    group: Option<char>,
-    precision: Option<usize>,
-    how: Option<char>,
-}
-
-fn number(rest: &mut &str) -> Option<usize> {
-    let long = rest.bytes().take_while(u8::is_ascii_digit).count();
-    let (digits, after) = rest.split_at(long);
-    *rest = after;
-    digits.parse().ok()
-}
-
-fn taken(rest: &mut &str, wanted: &str) -> Option<char> {
-    let first = rest.chars().next().filter(|letter| wanted.contains(*letter))?;
-    *rest = &rest[first.len_utf8()..];
-    Some(first)
-}
-
-fn parsed(text: &str) -> Option<Spec> {
-    let mut rest = text;
-    let mut spec = Spec {
-        fill: ' ',
-        align: None,
-        sign: '-',
-        is_alternate: false,
-        width: 0,
-        group: None,
-        precision: None,
-        how: None,
-    };
-    let mut letters = text.chars();
-    if let (Some(fill), Some(align @ ('<' | '>' | '=' | '^'))) = (letters.next(), letters.next()) {
-        (spec.fill, spec.align) = (fill, Some(align));
-        rest = letters.as_str();
-    } else {
-        spec.align = taken(&mut rest, "<>=^");
-    }
-    spec.sign = taken(&mut rest, "+- ").unwrap_or('-');
-    spec.is_alternate = taken(&mut rest, "#").is_some();
-    if taken(&mut rest, "0").is_some() && spec.align.is_none() {
-        (spec.fill, spec.align) = ('0', Some('='));
-    }
-    spec.width = number(&mut rest).unwrap_or(0);
-    spec.group = taken(&mut rest, ",_");
-    if taken(&mut rest, ".").is_some() {
-        spec.precision = Some(number(&mut rest)?);
-    }
-    spec.how = rest.chars().next();
-    rest = spec.how.map_or(rest, |how| &rest[how.len_utf8()..]);
-    rest.is_empty().then_some(spec)
-}
-
-fn problem(text: &str, of: &str) -> String {
-    let Some(spec) = parsed(text) else {
-        return format!("Invalid format specifier '{text}' for object of type '{of}'");
-    };
-    if of == "str" { text_problem(&spec) } else { number_problem(&spec, of) }
-}
-
-fn unknown(how: char, of: &str) -> String {
-    format!("Unknown format code '{how}' for object of type '{of}'")
-}
-
-fn text_problem(spec: &Spec) -> String {
-    match spec.how {
-        Some(how) if how != 's' => unknown(how, "str"),
-        _ if spec.align == Some('=') => "'=' alignment not allowed in string format specifier".to_owned(),
-        _ if spec.sign != '-' => "Sign not allowed in string format specifier".to_owned(),
-        _ => String::new(),
-    }
-}
-
-fn number_problem(spec: &Spec, of: &str) -> String {
-    let known = if of == "float" { "eEfFgGn%" } else { "bcdoxXneEfFgG%" };
-    let is_whole = of != "float" && spec.how.is_none_or(|how| "bcdoxXn".contains(how));
-    match spec.how {
-        Some(how) if !known.contains(how) => unknown(how, of),
-        _ if is_whole && spec.precision.is_some() => {
-            "Precision not allowed in integer format specifier".to_owned()
-        }
-        _ => String::new(),
-    }
-}
 
 fn grouped(digits: &str, by: char, every: usize) -> String {
     let mut out = String::new();
@@ -114,7 +25,7 @@ fn padded(spec: &Spec, sign: &str, body: &str, usual: char) -> String {
 }
 
 fn zeros(spec: &Spec, sign: &str, whole: &str, rest: &str, every: usize) -> String {
-    let Some(by) = spec.group else {
+    let Some(by) = spec.group.filter(|_| !whole.is_empty()) else {
         return whole.to_owned();
     };
     let mut digits = whole.to_owned();
@@ -129,8 +40,8 @@ fn zeros(spec: &Spec, sign: &str, whole: &str, rest: &str, every: usize) -> Stri
 fn sign_of(spec: &Spec, is_negative: bool) -> &'static str {
     match spec.sign {
         _ if is_negative => "-",
-        '+' => "+",
-        ' ' => " ",
+        Some('+') => "+",
+        Some(' ') => " ",
         _ => "",
     }
 }
@@ -144,7 +55,7 @@ fn whole_number(value: i64, spec: &Spec) -> String {
         Some('X') => (format!("{size:X}"), "0X", 4),
         Some('c') => {
             let letter = u32::try_from(value).ok().and_then(char::from_u32).unwrap_or('\0');
-            return padded(spec, "", &letter.to_string(), '<');
+            return padded(spec, "", &letter.to_string(), '>');
         }
         _ => (size.to_string(), "", 3),
     };
@@ -153,15 +64,22 @@ fn whole_number(value: i64, spec: &Spec) -> String {
     padded(spec, &sign, &body, '>')
 }
 
+const EXACT: usize = 1100;
+
+fn fixed(size: f64, digits: usize) -> String {
+    format!("{size:.0$}{1}", digits.min(EXACT), "0".repeat(digits.saturating_sub(EXACT)))
+}
+
 fn scientific(size: f64, digits: usize) -> String {
-    let text = format!("{size:.digits$e}");
+    let text = format!("{size:.0$e}", digits.min(EXACT));
     let (mantissa, power) = crate::numbers::halves(&text);
-    crate::numbers::raised(mantissa, power)
+    let mantissa = format!("{mantissa}{}", "0".repeat(digits.saturating_sub(EXACT)));
+    crate::numbers::raised(&mantissa, power)
 }
 
 fn general(size: f64, digits: usize, is_alternate: bool, shortest: bool) -> String {
     let digits = digits.max(1);
-    let text = format!("{size:.0$e}", digits - 1);
+    let text = format!("{size:.0$e}", (digits - 1).min(EXACT));
     let power: i32 = text.split_once('e').and_then(|(_, power)| power.parse().ok()).unwrap_or(0);
     let last = i32::try_from(digits).unwrap_or(i32::MAX) - i32::from(shortest);
     let short = |text: String| {
@@ -176,7 +94,7 @@ fn general(size: f64, digits: usize, is_alternate: bool, shortest: bool) -> Stri
         return format!("{}e{power}", short(mantissa.to_owned()));
     }
     let after = usize::try_from(i64::try_from(digits).unwrap_or(0) - 1 - i64::from(power)).unwrap_or(0);
-    let text = short(format!("{size:.after$}"));
+    let text = short(fixed(size, after));
     if shortest && !text.contains('.') { format!("{text}.0") } else { text }
 }
 
@@ -185,9 +103,9 @@ fn digits_of(size: f64, spec: &Spec) -> String {
     match spec.how.unwrap_or(' ') {
         _ if size.is_nan() => "nan".to_owned(),
         _ if size.is_infinite() => "inf".to_owned(),
-        'f' | 'F' => format!("{size:.digits$}"),
+        'f' | 'F' => fixed(size, digits),
         'e' | 'E' => scientific(size, digits),
-        '%' => format!("{:.digits$}", size * 100.0),
+        '%' => fixed(size * 100.0, digits),
         'g' | 'G' | 'n' => general(size, digits, spec.is_alternate, false),
         _ if spec.precision.is_some() => general(size, digits, spec.is_alternate, true),
         _ => crate::numbers::shown(size),
@@ -195,9 +113,11 @@ fn digits_of(size: f64, spec: &Spec) -> String {
 }
 
 fn real(value: f64, spec: &Spec) -> String {
-    let sign = sign_of(spec, value.is_sign_negative() && !value.is_nan());
     let how = spec.how.unwrap_or(' ');
     let mut text = digits_of(value.abs(), spec);
+    let is_zero = value.is_finite() && !text.contains(|one: char| ('1'..='9').contains(&one));
+    let is_negative = value.is_sign_negative() && !value.is_nan() && !(is_zero && spec.keeps_zero_plain);
+    let sign = sign_of(spec, is_negative);
     if how.is_ascii_uppercase() {
         text = text.to_uppercase();
     }
@@ -225,10 +145,11 @@ unsafe extern "C" fn tt_format_problem(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_int_formatted(state: &mut State, value: i64, spec: *const u8, long: usize) -> Str {
-    let shown = parsed(Text { start: spec, long }.read()).map_or(String::new(), |spec| match spec.how {
-        Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => real(as_real(value), &spec),
-        _ => whole_number(value, &spec),
-    });
+    let shown =
+        parsed(Text { start: spec, long }.read(), "int").map_or(String::new(), |spec| match spec.how {
+            Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => real(as_real(value), &spec),
+            _ => whole_number(value, &spec),
+        });
     Str::new(state, &shown)
 }
 
@@ -238,7 +159,8 @@ fn as_real(value: i64) -> f64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_float_formatted(state: &mut State, value: f64, spec: *const u8, long: usize) -> Str {
-    let shown = parsed(Text { start: spec, long }.read()).map_or(String::new(), |spec| real(value, &spec));
+    let shown =
+        parsed(Text { start: spec, long }.read(), "float").map_or(String::new(), |spec| real(value, &spec));
     Str::new(state, &shown)
 }
 
@@ -251,7 +173,7 @@ unsafe extern "C" fn tt_str_formatted(
     wide: usize,
 ) -> Str {
     let value = Text { start: value, long };
-    let shown = parsed(Text { start: spec, long: wide }.read()).map_or(String::new(), |spec| {
+    let shown = parsed(Text { start: spec, long: wide }.read(), "str").map_or(String::new(), |spec| {
         let cut: String = value.read().chars().take(spec.precision.unwrap_or(usize::MAX)).collect();
         padded(&spec, "", &cut, '<')
     });

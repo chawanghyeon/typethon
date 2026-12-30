@@ -15,30 +15,46 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let exprs = self.exprs;
-        if let Ast::Name(home) = &exprs[of].kind {
-            if let Some(unit) = self.module_named(home) {
-                return match self.world.member(unit, name) {
-                    Some(bound) => self.call_bound(bound, (name, call), wanted, span),
-                    None => self.no_member(home, name, span),
-                };
-            }
-            if let Some(class) = self.class_called(home) {
-                return self.class_call(class, name, call, span);
-            }
-            if self.class_value(home).is_some() {
-                return self.unsupported("a method called on a generic class", span);
-            }
+        if let Ast::Name(home) = &exprs[of].kind
+            && let Some(made) = self.sent_to_name(home, name, (call, wanted), span)?
+        {
+            return Ok(made);
         }
         if let Ast::Call(inner) = &exprs[of].kind
             && self.is_builtin(inner.callee, "super")
         {
             return self.above(name, call, span);
         }
+        if let Some(made) = self.by_template(of, name, call, span)? {
+            return Ok(made);
+        }
         let made = self.iterating(of)?;
         if &**name == "sort" {
             return self.sort_sent(made, name, call, span);
         }
         self.sent_to(made, name, call, span)
+    }
+
+    fn sent_to_name(
+        &mut self,
+        home: &Name,
+        name: &Name,
+        (call, wanted): (&ast::Call, Option<&Type>),
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if let Some(unit) = self.module_named(home) {
+            return match self.world.member(unit, name) {
+                Some(bound) => self.call_bound(bound, (name, call), wanted, span).map(Some),
+                None => self.no_member(home, name, span),
+            };
+        }
+        if let Some(class) = self.class_called(home) {
+            return self.class_call(class, name, call, span).map(Some);
+        }
+        if self.class_value(home).is_some() {
+            return self.unsupported("a method called on a generic class", span);
+        }
+        Ok(None)
     }
 
     fn sort_sent(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {

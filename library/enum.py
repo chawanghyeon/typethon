@@ -13,6 +13,9 @@ class Enum:
     def __str__(self) -> str:
         return f"{type(self).__name__}.{self.name}"
 
+    def __format__(self, spec: str) -> str:
+        return format(str(self), spec)
+
     def __hash__(self) -> int:
         return hash_int(self.number_of_member)
 
@@ -21,8 +24,8 @@ class Enum:
 
 
 class IntEnum(int, Enum):
-    def __hash__(self) -> int:
-        return hash_int(self.value)
+    def __format__(self, spec: str) -> str:
+        return format(self.value, spec)
 
     def __str__(self) -> str:
         return str(self.value)
@@ -32,6 +35,9 @@ class IntEnum(int, Enum):
 
 
 class StrEnum(str, Enum):
+    def __format__(self, spec: str) -> str:
+        return format(self.value, spec)
+
     def __str__(self) -> str:
         return self.value
 

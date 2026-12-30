@@ -90,16 +90,67 @@ def checked_spec(spec: str, of: str) -> None:
         raise ValueError(problem)
 
 
+def percent_letter(code: int) -> str:
+    if code < 0 or code > 1114111:
+        raise OverflowError("%c arg not in range(0x110000)")
+    return chr(code)
+
+
+def percent_spec(flags: str, wide: int, is_star: bool, exact: int, is_exact: bool, kind: str) -> str:
+    is_left = "-" in flags or (is_star and wide < 0)
+    spec = "<" if is_left else ">"
+    if kind != "s":
+        spec += "+" if "+" in flags else " " if " " in flags else ""
+        spec += "#" if "#" in flags else ""
+    size = -wide if is_star and wide < 0 else wide
+    if size > 0:
+        if "0" in flags and not is_left and kind != "s":
+            spec = spec[1:] + "0"
+        spec += str(size)
+    if exact >= 0 or is_exact:
+        spec += f".{exact if exact > 0 else 0}"
+    return spec + kind
+
+
+def ascii_text(text: str) -> str:
+    if text.isascii():
+        return text
+    out = TextMaker()
+    for letter in text:
+        code = ord(letter)
+        if code < 128:
+            out.add(letter)
+        elif code < 256:
+            out.add(f"\\x{code:02x}")
+        elif code < 65536:
+            out.add(f"\\u{code:04x}")
+        else:
+            out.add(f"\\U{code:08x}")
+    return out.done()
+
+
 def format_int(out: inout[TextMaker], value: int, spec: str) -> None:
+    if spec == "":
+        out.add(str(value))
+        return
     checked_spec(spec, "int")
+    if spec[-1] == "c" and (value < 0 or value > 1114111):
+        raise OverflowError("%c arg not in range(0x110000)")
     out.add(int_formatted(value, spec))
 
 
 def format_bool(out: inout[TextMaker], value: bool, spec: str) -> None:
-    format_int(out, int(value), spec)
+    if spec == "":
+        out.add(str(value))
+        return
+    checked_spec(spec, "bool")
+    out.add(int_formatted(int(value), spec))
 
 
 def format_float(out: inout[TextMaker], value: float, spec: str) -> None:
+    if spec == "":
+        out.add(str(value))
+        return
     checked_spec(spec, "float")
     out.add(float_formatted(value, spec))
 

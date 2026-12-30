@@ -26,9 +26,11 @@ pub(crate) enum Builtin {
     Show,
     Same,
     ClassName,
+    Ascii,
+    Format,
 }
 
-const NAMED: [(&str, Builtin); 24] = [
+const NAMED: [(&str, Builtin); 26] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -47,6 +49,8 @@ const NAMED: [(&str, Builtin); 24] = [
     ("hex", Builtin::Named("hex_int")),
     ("bin", Builtin::Named("bin_int")),
     ("oct", Builtin::Named("oct_int")),
+    ("ascii", Builtin::Ascii),
+    ("format", Builtin::Format),
     ("raw_hash", Builtin::Hash),
     ("hash", Builtin::Hash),
     ("raw_copy", Builtin::Copy),
@@ -67,8 +71,10 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<ExprId> {
-        if known == Builtin::Print {
-            return self.print(call, span);
+        match known {
+            Builtin::Print => return self.print(call, span),
+            Builtin::Format => return self.format_call(call, span),
+            _ => {}
         }
         if known == Builtin::Range {
             return self.fail(Code::InvalidCall, span, "range(...) can only be used in a for loop");
@@ -128,6 +134,7 @@ impl FnCx<'_, '_> {
             Builtin::Len => self.length(value, span),
             Builtin::Str => self.shown_text(value, span),
             Builtin::Repr => self.repr_text(value, span),
+            Builtin::Ascii => self.ascii(value, span),
             Builtin::Hash => self.hash(value, span),
             Builtin::ClassName => self.class_name(value, span),
             Builtin::Copy => Ok(self.copied(value, span)),

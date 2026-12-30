@@ -19,6 +19,7 @@ run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
 run/classes/described_attributes.py
 run/classes/enum_docstring.py
+run/classes/enum_text_beside_a_type.py
 run/classes/enum_unique.py
 run/classes/enum_value_in_union.py
 run/classes/enum_with_negative_numbers.py
@@ -63,6 +64,7 @@ run/classes/special_bytes.py
 run/classes/special_contains_getitem_call.py
 run/classes/special_del.py
 run/classes/special_eq.py
+run/classes/special_format.py
 run/classes/special_len_bool.py
 run/classes/special_lt.py
 run/classes/special_not_equal.py
@@ -98,6 +100,7 @@ run/collections/index_checks_alias.py
 run/collections/index_checks_kept.py
 run/collections/index_checks_shared.py
 run/collections/index_given_inside_its_subscript.py
+run/collections/int_enum_set_order.py
 run/collections/items_beside_a_method.py
 run/collections/items_of_a_made_list.py
 run/collections/items_with_one_name.py
@@ -269,6 +272,7 @@ run/functions/async_wait_for_tasks.py
 run/functions/async_with.py
 run/functions/async_worker_pool.py
 run/functions/builtin_names_as_variables.py
+run/functions/builtins_called_by_the_compiler.py
 run/functions/call_parts_in_order.py
 run/functions/callables_with_contracts.py
 run/functions/closures_read_numbers.py
@@ -427,6 +431,7 @@ run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py
 run/ownership/temporary_ends_before_store.py
 run/ownership/temporary_owner_ends_first.py
+run/ownership/text_beside_its_next_value.py
 run/ownership/text_replaced_by_a_number.py
 run/ownership/tuple_of_lent_items.py
 run/ownership/tuple_parameter_unpacked.py
@@ -452,11 +457,20 @@ run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
 run/strings/encode_with_surrogate_handlers.py
 run/strings/float_of_str.py
+run/strings/format_map_templates.py
+run/strings/format_of_a_sign_character.py
+run/strings/format_spec_nested_fields.py
+run/strings/format_templates.py
+run/strings/fromhex_positions.py
 run/strings/fstrings.py
 run/strings/int_base.py
 run/strings/int_digit_limit.py
 run/strings/int_long_invalid.py
 run/strings/join_generator.py
+run/strings/percent_character.py
+run/strings/percent_keys_and_no_fields.py
+run/strings/percent_mapping.py
+run/strings/percent_values_before_text.py
 run/strings/replace_edges.py
 run/strings/replace_first.py
 run/strings/search_and_case_random.py

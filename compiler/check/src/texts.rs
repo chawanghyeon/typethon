@@ -52,16 +52,40 @@ impl FnCx<'_, '_> {
         }
         let at = self.exprs[value].span;
         let made = self.expr(value)?;
-        if !spec.is_empty() {
-            out.push(StmtKind::Expr(self.specified(made, shown, spec, maker)?));
-            return Ok(out);
-        }
-        out.push(StmtKind::Expr(match shown {
-            Shown::Plain | Shown::Str => self.says_value(made, maker, at)?,
-            Shown::Repr => self.shows(made, maker, at)?,
-            Shown::Ascii => return self.unsupported("`!a`", at),
-        }));
+        let put = if spec.is_empty() {
+            self.put_value(made, shown, maker, at)?
+        } else {
+            let text = self.f_string(spec, at)?;
+            self.specified((made, shown), text, maker, at)?
+        };
+        out.push(StmtKind::Expr(put));
         Ok(out)
+    }
+
+    pub(crate) fn put_value(
+        &mut self,
+        made: ExprId,
+        shown: Shown,
+        maker: ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
+        if shown == Shown::Plain && self.method_of(made, "__format__").is_some() {
+            let empty = self.text_literal("", span);
+            return self.specified((made, shown), empty, maker, span);
+        }
+        match shown {
+            Shown::Plain | Shown::Str => self.says_value(made, maker, span),
+            Shown::Repr => self.shows(made, maker, span),
+            Shown::Ascii => {
+                let text = self.ascii(made, span)?;
+                self.puts(maker, text, span)
+            }
+        }
+    }
+
+    pub(crate) fn ascii(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        let text = self.repr_text(made, span)?;
+        self.library("ascii_text", vec![text], span)
     }
 
     fn says_value(&mut self, made: ExprId, maker: ExprId, span: Span) -> Checked<ExprId> {
@@ -75,24 +99,28 @@ impl FnCx<'_, '_> {
         self.shows(made, maker, span)
     }
 
-    fn specified(&mut self, made: ExprId, shown: Shown, spec: &[Piece], maker: ExprId) -> Checked<ExprId> {
-        let span = self.tree[made].span;
-        let text = self.f_string(spec, span)?;
-        let is_member = self.of(made).class().is_some_and(|class| self.world.members_of(class).is_some());
-        let made = self.plain(made)?;
+    pub(crate) fn specified(
+        &mut self,
+        (made, shown): (ExprId, Shown),
+        text: ExprId,
+        maker: ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
         let value = match shown {
-            Shown::Plain if is_member && self.of(made).class().is_some() => self.shown_text(made, span)?,
-            Shown::Plain => made,
+            Shown::Plain => match self.method_of(made, "__format__") {
+                Some(func) => {
+                    let text = self.send(func, made, vec![text], span)?;
+                    return self.puts(maker, text, span);
+                }
+                None => made,
+            },
             Shown::Repr => self.repr_text(made, span)?,
-            _ => self.shown_text(made, span)?,
+            Shown::Ascii => self.ascii(made, span)?,
+            Shown::Str => self.shown_text(made, span)?,
         };
         let of = self.of(value);
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
             return self.library(&format!("format_{of}"), vec![maker, value, text], span);
-        }
-        if let Some(func) = self.method_of(value, "__format__") {
-            let text = self.send(func, value, vec![text], span)?;
-            return self.puts(maker, text, span);
         }
         self.fail(Code::UnsupportedOperator, span, format!("{of} takes no format spec"))
     }

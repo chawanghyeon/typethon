@@ -251,7 +251,7 @@ impl Loans<'_> {
         let mut effects = Vec::new();
         of_end(&block.end, &mut |effect| effects.push(effect));
         for effect in effects {
-            if matches!(effect, Effect::Move(_)) {
+            if matches!(effect, Effect::Move(_) | Effect::Read(_)) {
                 self.effect(&effect, now, (&after, block.span));
             }
         }
@@ -275,8 +275,31 @@ impl Loans<'_> {
                 let changes = self.known.changes(&self.known.enders(&of));
                 self.told_globals(&changes, &[], now, at);
             }
-            _ => {}
+            Effect::Read(place) => self.read(place, now, at),
+            Effect::Fill(_) => {}
         }
+    }
+
+    fn read(&mut self, place: &Place, now: &State, (live, span): (&Live, Span)) {
+        let base = self.base(place, now);
+        let is_it = |one: &Place| {
+            matches!(one.root, Root::Local(_)) && base.places.iter().any(|place| overlap(place, one))
+        };
+        let changer = live.iter().filter(|one| !base.through.contains(one)).find(|one| {
+            let of = &self.body.locals[large(one.0)].kind;
+            self.program.classes.is_iterator(of)
+                && now.get(one).is_some_and(|held| held.changed.iter().any(is_it))
+        });
+        let Some(changer) = changer else { return };
+        let name = shown(self.body, self.program, place);
+        let by = &self.body.locals[large(changer.0)].name;
+        let text = if by.is_empty() {
+            format!("cannot use `{name}` while a loop changes its elements")
+        } else {
+            format!("cannot use `{name}` while iterator `{by}` changes its elements")
+        };
+        let help = "loop over a list of the keys or positions, and read each item where it changes";
+        self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
 
     fn is_holder(&self, place: &Place) -> bool {

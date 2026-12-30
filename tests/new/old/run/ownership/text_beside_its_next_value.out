@@ -1,0 +1,14 @@
+aaaaaabaaab
+aaab|AAAB|AAAB
+['AAAB', 'AAAB-', 'AAAB-']
+AAAB- AAB- AAB-
+AAB- AAB-+
+('AAB-+', 5, 'zAAB-+', 6)
+False zAAB-+!
+True zAAB-+!~
+zAAB-+!~1zAAB-+!~12
+True xck
+True 22
+False xxxck 32
+False xxxxck
+xxxxck pxxxxxck xxxxxck

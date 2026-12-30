@@ -1,0 +1,62 @@
+error[invalid-format]: Replacement index 1 out of range for positional args tuple
+ --> templates_wrong.py:3:11
+  |
+3 |     print("{} {}".format(1), "{a}".format(b=1), "%s and %s" % ("a", "b", "c"), "%d" % "x")
+  |           ^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: the template reads `a`, which `format` is not given
+ --> templates_wrong.py:3:30
+  |
+3 |     print("{} {}".format(1), "{a}".format(b=1), "%s and %s" % ("a", "b", "c"), "%d" % "x")
+  |                              ^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: not all arguments converted during string formatting
+ --> templates_wrong.py:3:49
+  |
+3 |     print("{} {}".format(1), "{a}".format(b=1), "%s and %s" % ("a", "b", "c"), "%d" % "x")
+  |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: %d format: a real number is required, not str
+ --> templates_wrong.py:3:80
+  |
+3 |     print("{} {}".format(1), "{a}".format(b=1), "%s and %s" % ("a", "b", "c"), "%d" % "x")
+  |                                                                                ^^^^^^^^^^
+
+error[invalid-format]: Unknown format code 'x' for object of type 'float'
+ --> templates_wrong.py:4:11
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |           ^^^^^^^^^^
+
+error[invalid-format]: unsupported format character 'y' (0x79) at index 1
+ --> templates_wrong.py:4:23
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |                       ^^^^^^^^
+
+error[invalid-format]: `%` formats the items of a tuple, not the tuple
+ --> templates_wrong.py:4:33
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |                                 ^^^^^^^^^^^
+  = help: pass one value per field, as `% (a, b)`, or `% (pair,)` to show the tuple
+
+error[invalid-format]: the template reads `a`, which the dict does not hold
+ --> templates_wrong.py:4:46
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |                                              ^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: cannot switch from automatic field numbering to manual field specification
+ --> templates_wrong.py:4:66
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |                                                                  ^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: Single '}' encountered in format string
+ --> templates_wrong.py:4:89
+  |
+4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
+  |                                                                                         ^^^^^^^^^^^^^
+
+10 errors

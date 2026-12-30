@@ -77,6 +77,9 @@ impl FnCx<'_, '_> {
     }
 
     fn binary(&mut self, op: Binary, sides: (ast::ExprId, ast::ExprId), span: Span) -> Checked<ExprId> {
+        if let (Binary::Mod, Some(text)) = (op, self.literal_text(sides.0)) {
+            return self.percent(&text, sides.1, span);
+        }
         let (left, right) = (self.expr(sides.0)?, self.expr(sides.1)?);
         self.combined(op, left, right, span)
     }
@@ -131,7 +134,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn all(
         &mut self,
         ids: &[ast::ExprId],
-        each: fn(&mut Self, ast::ExprId) -> Checked<ExprId>,
+        mut each: impl FnMut(&mut Self, ast::ExprId) -> Checked<ExprId>,
     ) -> Checked<Vec<ExprId>> {
         let made: Vec<Checked<ExprId>> = ids.iter().map(|id| each(self, *id)).collect();
         made.into_iter().collect()

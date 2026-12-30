@@ -1,0 +1,26 @@
+3.14 m 3.14159 m 3.14159 m Quantity(value=3.14159, unit='m') 3.14159 m 3.14159 m
+3.142 m 3.14159 m 3.14159 m 3.1 m 3.14159 m     3.14 m|   3.14159 m
+3.14159 m 3.14159 m and Quantity(value=3.14159, unit='m')    3.14159 m|
+       3.1 m       3.14 m   3.14159 m
++3.1 m 3.141590e+00 m [Quantity(value=1.0, unit='kg')]
+format ''
+format '8c'
+format ',.1f'
+format 'c'
+$123.45    12345c $123.5 12345c
+made 1
+made 2
+made 3
+format ''
+format 'c'
+format ''
+$0.01 2c $0.03
+format ''
+made 6
+format '04c'
+$0.05 0006c
+area 4.0 area 4.0 shape area    4.0
+circle area 3.0 circle area 3.0 shape circle area    3.0
+Plain(n=3)   Plain(n=3) Plain(n=4)
+Unknown format code 's' for object of type 'float'
+['9 m', '2 s']   0.5 h

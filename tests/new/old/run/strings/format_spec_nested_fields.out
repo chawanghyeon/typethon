@@ -1,0 +1,25 @@
+apple    |     1.50|      +1.50|
+banana   |  1234.25|  +1,234.25|
+***42*** 3.14 ***ab    1 42
+[1, 2]    |    'a'|   None| 42   |
+   20|   red|   Shade.DARK|
+made value
+made width
+made next
+   7 8
+   42|  ab     42| 42 3.142
+made a
+made b
+word c
+word >5
+made d
+   1|    c|5
+   'q'|0005
+     12|12     |
+made one
+made two
+Invalid format specifier 'bad' for object of type 'int'
+word q
+Format specifier missing precision
+made last
+    ab   1.50      3 3

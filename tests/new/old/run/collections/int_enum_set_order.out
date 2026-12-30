@@ -1,0 +1,5 @@
+1
+10
+{<Level.MIDDLE: 17>, <Level.HIGH: 10>, <Level.LOW: 1>} {<Size.SMALL: 2>, <Size.BIG: 6>}
+{(<Level.LOW: 1>, 2), (<Level.HIGH: 10>, 1)} frozenset({<Level.LOW: 1>, <Level.HIGH: 10>})
+{<Level.MIDDLE: 17>, <Level.HIGH: 10>, <Level.LOW: 1>} True {<Level.HIGH: 10>: 1, <Level.LOW: 1>: 2}
