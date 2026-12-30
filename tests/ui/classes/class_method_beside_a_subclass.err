@@ -1,0 +1,22 @@
+error[invalid-call]: `Shape.area` is not a value where it may take a `Big`, whose own `area` CPython would not run
+  --> class_method_beside_a_subclass.py:20:12
+   |
+20 |     return Shape.area(s)
+   |            ^^^^^^^^^^
+   = help: write a lambda that calls `area` on the object, to run the method of its own class
+
+error[invalid-call]: `Shape.area` is not a value where it may take a `Big`, whose own `area` CPython would not run
+  --> class_method_beside_a_subclass.py:24:17
+   |
+24 |     print(apply(Shape.area, Big(3)), apply(Shape.area, Shape(3)))
+   |                 ^^^^^^^^^^
+   = help: write a lambda that calls `area` on the object, to run the method of its own class
+
+error[invalid-call]: `Shape.area` is not a value where it may take a `Big`, whose own `area` CPython would not run
+  --> class_method_beside_a_subclass.py:24:44
+   |
+24 |     print(apply(Shape.area, Big(3)), apply(Shape.area, Shape(3)))
+   |                                            ^^^^^^^^^^
+   = help: write a lambda that calls `area` on the object, to run the method of its own class
+
+3 errors

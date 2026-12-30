@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, span_of
 from typethon.middle.intrinsic import Intrinsic
 from typethon.middle.near_names import near_fix
-from typethon.middle.program import Func
+from typethon.middle.program import Func, Var
 from typethon.middle.types import (
     BYTES,
     JSONV,
@@ -15,6 +15,7 @@ from typethon.middle.types import (
     BoxFnT,
     ClassT,
     DictT,
+    DynT,
     EnumT,
     IterT,
     ListT,
@@ -48,7 +49,7 @@ from typethon.typeck.exception_values import native_method, reads_tested
 from typethon.typeck.files import bfile_method, file_method
 from typethon.typeck.function_values import call_field
 from typethon.typeck.generic_constructors import static_copy
-from typethon.typeck.lineage import method_named, stored_function
+from typethon.typeck.lineage import lineage, method_named, stored_function
 from typethon.typeck.method_calls import base_type, invoke_static, receive, user_method
 from typethon.typeck.methods import (
     KEYWORD_METHODS,
@@ -110,10 +111,11 @@ def call_attribute(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         return MODULE_CALLS[f.value.id](cx, e, f)
     if e in cx.keyed:
         return keyed_call(cx, e, "sort")
-    found = class_call(cx, e, f)
+    given = given_first(cx, e, f)
+    found = class_call(cx, e, f) if given is None else None
     if found is not None:
         return found
-    t = bound_call(cx, e, f)
+    t = bound_call(cx, e, given or f)
     if cx.calls.get(e) is not Intrinsic.CALL:
         cx.receivers.add(e)
     return t
@@ -293,9 +295,28 @@ def takes_keywords(e: ast.Call, name: str, recv: Type) -> None:
         no_keywords(e)
 
 
-def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
+def member_named(cx: FnCtxt, f: ast.Attribute) -> tuple[str | None, Var | None, Func | None]:
     owner, var = static_owner(cx, f.value)
-    callee = cx.funcs.get(f"{owner}.{f.attr}")
+    return owner, var, cx.funcs.get(f"{owner}.{f.attr}")
+
+
+def given_first(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> ast.Attribute | None:
+    owner, var, callee = member_named(cx, f)
+    if owner is None or var is not None or callee is None or not callee.receiver or not e.args:
+        return None
+    if isinstance(e.args[0], ast.Starred) or callee.decorator in ("property", "setter"):
+        return None
+    taken = base_type(cx, e.args[0])
+    if not isinstance(taken, ClassT | DynT) or owner not in lineage(cx, taken.name):
+        return None
+    cx.named_methods[f] = (owner, f.attr, taken.name)
+    first, *e.args = e.args
+    e.func = part_of(first, f.attr, f)
+    return e.func
+
+
+def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
+    owner, var, callee = member_named(cx, f)
     if callee is None and var is None and owner is not None:
         advice = near_member(cx, f, owner)
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{owner}` has no method `{f.attr}`", advice)
