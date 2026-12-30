@@ -34,6 +34,7 @@ from typethon.libraries.fastapi.web_model import (
 )
 from typethon.libraries.json.codec import dropped, none_test, read_into
 from typethon.libraries.json.crossing import JsonUse, crossing
+from typethon.libraries.json.dump_specs import DumpEntry, DumpNode, DumpSpec
 from typethon.libraries.json.names import writer
 from typethon.libraries.json.trees import TREE, writing
 from typethon.libraries.pydantic.attributes import AttributeTrees
@@ -60,7 +61,6 @@ HTML = "text/html; charset=utf-8"
 NAMES = 1
 PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
 JSON_TYPE = "application/json"
-Subset = tuple[str, ClassT, frozenset[str]]
 TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
 STATUS = "v->f_$given_status"
 SENT = (
@@ -108,20 +108,18 @@ def sent_response(name: str, settled: str, skipped: str = "") -> str:
     )
 
 
-def fields_of(flags: ModelFlags) -> ModelFlags | None:
-    return flags if flags.include is not None or flags.exclude else None
+def named_fields(names: tuple[str, ...] | None) -> DumpNode | None:
+    return None if names is None else DumpNode(tuple(map(DumpEntry, names)))
 
 
-def subset_name(name: str) -> str:
-    return f"tt_web_subset_{name}"
+def fields_of(flags: ModelFlags) -> DumpSpec | None:
+    picked = DumpSpec(named_fields(flags.include), named_fields(flags.exclude or None))
+    return None if picked == DumpSpec() else picked
 
 
-def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, ClassT, frozenset[str]]:
-    assert isinstance(t, ClassT)
-    model = crossing(prog).models[t.name]
-    names = {*(f.name for f in model.fields), *(c.name for c in model.computed)}
-    kept = names if flags.include is None else names & set(flags.include)
-    return subset_name(name), t, frozenset(kept - set(flags.exclude))
+def note_fields(prog: Program, server: WebServer) -> None:
+    held = crossing(prog).specs
+    held += dict.fromkeys(s for s in map(fields_of, (spec.flags for spec in server.specs)) if s is not None)
 
 
 def reshaped(model: Type, made: str, final: str) -> str:
@@ -159,14 +157,14 @@ class Answer:
         return writing(write)
 
 
-def answer_function(answer: Answer, spec: RouteSpec) -> str:
+def answer_function(answer: Answer, spec: RouteSpec, specs: list[DumpSpec]) -> str:
     name, t = answer.name, answer.type
     status, kind = spec.route.status_code, spec.response_class
     if kind == "RedirectResponse" and t == STR:
         return put(name, "tt_str *v, ", f"(void)out; tt_web_moved(tt_web_of(request), {status}, v);")
     if kind in TEXT_CLASSES and t == STR:
         return text_answer(name, spec, TEXT_CLASSES[kind])
-    made = f"{written_value(answer, spec)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
+    made = f"{written_value(answer, spec, specs)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
     return put(name, f"{passed(t, 'v')[0]}, ", f"{made} {replied(status, JSON_TYPE)}")
 
 
@@ -181,9 +179,10 @@ def answer_mode(spec: RouteSpec) -> str:
     return JSONABLE if spec.python else FIELDED if spec.explicit else PYDANTIC
 
 
-def written_value(answer: Answer, spec: RouteSpec) -> str:
-    final = writer(answer.shown) if fields_of(spec.flags) is None else subset_name(answer.name)
-    write = styled(spec.style, f"{final}(&out, {answer.held});")
+def written_value(answer: Answer, spec: RouteSpec, specs: list[DumpSpec]) -> str:
+    fields = fields_of(spec.flags)
+    picked = "" if fields is None else f"tt_dump_select({specs.index(fields) + 1}); "
+    write = styled(spec.style, f"{picked}{writer(answer.shown)}(&out, {answer.held});")
     return answer.written(moded_write(answer_mode(spec), spec.flags.bits, write))
 
 
@@ -273,18 +272,18 @@ def reshaping(call: DerivedCall, t: Type) -> Type | None:
     return None if t == RESPONSE or model in (None, t, NONE) else model
 
 
-def crossed(answer: Answer, subsets: tuple[Subset, ...] = ()) -> JsonUse:
+def crossed(answer: Answer) -> JsonUse:
     if answer.type in (NONE, RESPONSE):
         return JsonUse()
     if answer.model is None or answer.trees is None:
-        return JsonUse(written=(answer.type,), subsets=subsets)
+        return JsonUse(written=(answer.type,))
     model, written, lent = (answer.model,), tuple(answer.trees.written), tuple(answer.trees.lent)
-    return JsonUse(written=(*written, *model), read=model, subsets=subsets, lent=lent)
+    return JsonUse(written=(*written, *model), read=model, lent=lent)
 
 
-def answered(answer: Answer, call: DerivedCall, text: str, subsets: tuple[Subset, ...] = ()) -> CText:
+def answered(answer: Answer, call: DerivedCall, text: str) -> CText:
     made = () if answer.trees is None else answer.trees.texts
-    return written_as(answer.name, call, text, crossed(answer, subsets), made)
+    return written_as(answer.name, call, text, crossed(answer), made)
 
 
 def answer_of(name: str, call: DerivedCall, t: Type, model: Type | None) -> Answer:
@@ -303,9 +302,8 @@ def respond(call: DerivedCall) -> CText:
         return written_as(name, call, sent_response(name, SENT))
     if t == NONE:
         return empty(call)
-    picked = () if fields_of(spec.flags) is None else (subset(call.prog, name, spec.flags, model or t),)
     answer = answer_of(name, call, t, model)
-    return answered(answer, call, answer_function(answer, spec), picked)
+    return answered(answer, call, answer_function(answer, spec, crossing(call.prog).specs))
 
 
 def text(call: DerivedCall) -> CText:

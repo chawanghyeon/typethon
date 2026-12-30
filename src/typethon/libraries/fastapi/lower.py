@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.classify import embeds_body, flat_body
+from typethon.libraries.fastapi.file_prelude import FILE_PRELUDE
 from typethon.libraries.fastapi.generators import GEN, streamed_route, take_lead
 from typethon.libraries.fastapi.gzip import GZIP_PRELUDE
 from typethon.libraries.fastapi.handlers import HANDLER, Handling, handler_of, socket_handler_of
@@ -32,7 +33,6 @@ from typethon.libraries.fastapi.params import (
 from typethon.libraries.fastapi.prelude import (
     BASE_PATH,
     EVENTS_PRELUDE,
-    FILE_PRELUDE,
     MAKE_REQUEST,
     MIDDLEWARE_PRELUDE,
     PRELUDE,

@@ -3,6 +3,7 @@ import importlib.metadata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 
+from typethon.libraries.json.dump_specs import DumpSpec
 from typethon.middle.library import Part
 from typethon.middle.program import Program
 from typethon.middle.types import Bound, ClassT, FormatT, LitT, Type, UnionT, show
@@ -227,7 +228,6 @@ class JsonUse:
     dumped: tuple[Type, ...] = ()
     loaded: tuple[Type, ...] = ()
     constrained: tuple[tuple[Type, Constraints], ...] = ()
-    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
     lent: tuple[str, ...] = ()
 
 
@@ -252,7 +252,7 @@ class Crossing:
     parts: Callable[[], list[Part]] = list
     needed: bool = False
     drops_defaults: bool = False
-    picks: bool = False
+    specs: list[DumpSpec] = field(default_factory=list)
     detailed: bool = False
 
 

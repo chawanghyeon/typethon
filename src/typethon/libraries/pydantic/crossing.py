@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from typethon.codegen.c_names import ctype
 from typethon.codegen.intrinsics import c_string
 from typethon.libraries.json.crossing import FAILURE, FAILURE_DETAILS, Crossing, Form, Model
-from typethon.libraries.pydantic.dump_specs import definitions
 from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, NAME_EMAIL
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.url_types import WEB_URL, is_url, rule_of
@@ -63,11 +62,11 @@ def crossing_of(prog: Program, found: Models, models: dict[str, Model], emails: 
 
     def parts() -> list[Part]:
         address = [Header(WEB_URL)] if urls or emails else []
-        return [*address, *(map(Header, (EMAIL_TEXT, EMAIL_CHECK)) if emails else ()), *definitions(found.specs)]
+        return [*address, *(map(Header, (EMAIL_TEXT, EMAIL_CHECK)) if emails else ())]
 
-    detailed, picks = keeps_details(prog), bool(found.specs)
+    detailed = keeps_details(prog)
     needed = bool(urls) or emails or detailed
-    return Crossing(models, forms(urls), parts, needed, found.drops_defaults, picks, detailed)
+    return Crossing(models, forms(urls), parts, needed, found.drops_defaults, found.specs, detailed)
 
 
 def keeps_details(prog: Program) -> bool:

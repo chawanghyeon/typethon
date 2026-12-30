@@ -22,6 +22,7 @@ from typethon.libraries.json.crossing import (
     crossing,
     pydantic_version,
 )
+from typethon.libraries.json.dump_specs import definitions
 from typethon.libraries.json.names import Labels, model_loader, writer
 from typethon.libraries.json.stages import Stages
 from typethon.libraries.re.matcher import REGEX
@@ -225,7 +226,6 @@ def gathered(uses: list[JsonUse]) -> JsonUse:
         dumped=tuple(dict.fromkeys(t for use in uses for t in use.dumped)),
         loaded=tuple({model_loader(t): t for use in uses for t in use.loaded}.values()),
         constrained=tuple(found for use in uses for found in use.constrained),
-        subsets=tuple(found for use in uses for found in use.subsets),
         lent=tuple(found for use in uses for found in use.lent),
     )
 
@@ -236,17 +236,24 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
     options = replace(
         options,
         constrained=use.constrained,
-        subsets=use.subsets,
         drops_defaults=held.drops_defaults,
-        picks=held.picks,
+        picks=bool(held.specs),
         forms=held.forms,
         lent=use.lent,
     )
-    glue = [dumps(t, held.picks) for t in use.dumped] + [
+    glue = [dumps(t, bool(held.specs)) for t in use.dumped] + [
         loads(t, titled(t, prog, models, held.forms)) for t in use.loaded
     ]
     details = [Header(DETAILS)] if held.detailed else []
-    helpers = [Header(MODELS), Header(TREE), *details, *held.parts(), rejected(prog, held.detailed), *defs]
+    helpers = [
+        Header(MODELS),
+        Header(TREE),
+        *details,
+        *held.parts(),
+        *definitions(held.specs),
+        rejected(prog, held.detailed),
+        *defs,
+    ]
     return [*json_prelude(held.detailed), *helpers, *json_functions([*use.written, *use.read], models, options), *glue]
 
 

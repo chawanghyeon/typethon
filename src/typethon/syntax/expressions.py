@@ -83,6 +83,19 @@ def int_literal(e: ast.expr) -> int | None:
     return e.value if isinstance(e, ast.Constant) and type(e.value) is int else None
 
 
+def signed_literal(e: ast.expr) -> int | None:
+    if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):
+        whole = int_literal(e.operand)
+        return None if whole is None else -whole
+    return int_literal(e)
+
+
+def negative_exponent(node: ast.AST) -> bool:
+    power = node.right if isinstance(node, ast.BinOp) else node.value if isinstance(node, ast.AugAssign) else None
+    whole = None if power is None else signed_literal(power)
+    return whole is not None and whole < 0
+
+
 def plain_utf8(option: str, value: ast.expr) -> bool:
     text = string_literal(value)
     if option == "encoding":

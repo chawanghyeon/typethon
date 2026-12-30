@@ -54,10 +54,17 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, method_call, starred
-from typethon.syntax.expressions import bool_literal, compares_identity, impure, is_none, named, string_literal
+from typethon.syntax.expressions import (
+    bool_literal,
+    compares_identity,
+    impure,
+    is_none,
+    named,
+    negative_exponent,
+    string_literal,
+)
 from typethon.syntax.new_nodes import called, constants_at, loaded, store_name
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
@@ -202,17 +209,8 @@ def operation(node: ast.AST, symbol: str) -> str:
     return f"`{symbol}`" if isinstance(written, ast.BinOp | ast.AugAssign) else f"`{source_text(node)}`"
 
 
-def exponent(node: ast.AST) -> ast.expr | None:
-    return node.right if isinstance(node, ast.BinOp) else node.value if isinstance(node, ast.AugAssign) else None
-
-
-def negative_literal(e: ast.expr | None) -> bool:
-    whole = None if e is None else signed_literal(e)
-    return whole is not None and whole < 0
-
-
 def gives_float(op: ast.operator, node: ast.AST) -> bool:
-    return isinstance(op, ast.Div) or (isinstance(op, ast.Pow) and negative_literal(exponent(node)))
+    return isinstance(op, ast.Div) or (isinstance(op, ast.Pow) and negative_exponent(node))
 
 
 def combined_opaque(rules: OpaqueRules, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:

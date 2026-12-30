@@ -234,7 +234,6 @@ class Options:
     stages: Mapping[tuple[str, str], Stages] = field(default_factory=dict)
     model_stages: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     constrained: tuple[tuple[Type, Constraints], ...] = ()
-    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
     drops_defaults: bool = False
     picks: bool = False
     forms: Mapping[str, Form] = field(default_factory=dict)
@@ -741,7 +740,7 @@ class Codec:
             return codec(t, read, f"{shown} {writer(base)}(out, &held);")
         own = [(c, f"o->vt->m_{c.name}", self.computed[model.name, c.name]) for c in model.computed]
         computed = [replace(c, call=f"({slot} ? {slot}(o->data) : {of_base}(v))") for c, slot, of_base in own]
-        name, text = f"tt_json_open_{mangle(base)}", self.model_text(replace(model, computed=computed), None)
+        name, text = f"tt_json_open_{mangle(base)}", self.model_text(replace(model, computed=computed))
         whole = f"static void {name}(tt_text *out, {ct} *v, {ctype(t)} *o) {{ {text} }}"
         return [whole, *codec(t, read, f"{shown} {name}(out, &held, v);")]
 
@@ -815,14 +814,13 @@ class Codec:
         return name
 
     def model_write(self, t: ClassT, model: Model) -> str:
-        plain = self.model_text(model, None)
+        plain = self.model_text(model)
         return write_def(t, self.written(model.serializer, plain))
 
-    def model_text(self, model: Model, names: Collection[str] | None) -> str:
+    def model_text(self, model: Model) -> str:
         fields = [f for f in model.fields if not f.exclude]
-        kept = model.extra == "allow" and names is None
-        items: list[ModelField | ComputedField | None] = [*fields, *([None] if kept else []), *model.computed]
-        shown = [f for f in items if f is None or names is None or f.name in names]
+        kept = model.extra == "allow"
+        shown: list[ModelField | ComputedField | None] = [*fields, *([None] if kept else []), *model.computed]
         if not self.picks and not kept and not any(self.may_skip(model, f) for f in shown if f is not None):
             parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(f for f in shown if f)]
             return f"tt_json_in_model++; {OPEN} {' '.join(parts)} {CLOSE} tt_json_in_model--;"
@@ -853,12 +851,6 @@ class Codec:
             f"for (int64_t i = 0; i < {held}.keys.len; i++) if ({live_entry(f'&{held}.gone', 'i')} && "
             f"!((tt_dump_flags & TT_DUMP_PRESENT) && {none})) {{ {entry} }}"
         )
-
-    def subset(self, name: str, t: ClassT, names: Collection[str]) -> str:
-        if self.model(t).serializer is not None:
-            message = f"`{t.name}` has a `model_serializer`, which writes the whole model, so no fields can be picked"
-            raise self.fail(message)
-        return f"static void {name}(tt_text *out, {ctype(t)} *v) {{ {self.model_text(self.model(t), names)} }}"
 
     def require(self, t: Type, c: Constraints) -> None:
         if c == Constraints():
@@ -994,7 +986,6 @@ def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: 
         codec.add(t)
     for t, c in options.constrained:
         codec.require(t, c)
-    codec.defs += [codec.subset(name, t, names) for name, t, names in options.subsets]
     defs = list(dict.fromkeys(codec.defs))
     categories = [unicode_definition()] if codec.uses_unicode else []
     return [*categories, *map(Header, codec.preludes), *map(prototype, defs), *defs]

@@ -4,7 +4,7 @@ from itertools import pairwise
 
 from typethon.diagnostics.errors import Diagnostics, Fix, help_only
 from typethon.libraries.auth.hashing import DIGEST
-from typethon.libraries.fastapi.answers import EMITTERS, check_answers
+from typethon.libraries.fastapi.answers import EMITTERS, check_answers, note_fields
 from typethon.libraries.fastapi.callables import name_made_callables
 from typethon.libraries.fastapi.calls import check_of, encode, plain
 from typethon.libraries.fastapi.collect import collect_web
@@ -115,6 +115,7 @@ def finish(prog: Program, expansion: Expansion) -> None:
     if isinstance(server, WebServer):
         prog.hooks += read_properties(prog)
         crossing(prog).drops_defaults |= any(s.flags.exclude_defaults for s in server.specs)
+        note_fields(prog, server)
         check_schema_names(prog, expansion.errors)
         check_answers(prog, server, expansion.errors)
 

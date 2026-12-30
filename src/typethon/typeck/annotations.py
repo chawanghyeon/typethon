@@ -72,7 +72,14 @@ from typethon.syntax.annotation_parts import (
 from typethon.syntax.astutil import parsed_at, source_text, tree_text
 from typethon.syntax.contracts import BORROW, CONTRACTS, contract_of
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import display_items, dotted_name, int_literal, is_ellipsis, is_none, named
+from typethon.syntax.expressions import (
+    display_items,
+    dotted_name,
+    is_ellipsis,
+    is_none,
+    named,
+    signed_literal,
+)
 from typethon.syntax.loose_types import CONTAINERS, loose_annotation
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.scopes import NameMap
@@ -96,13 +103,6 @@ CONCRETE = {"Mapping": "dict", "Sequence": "list", "Iterable": "list"}
 
 def written_type(cx: FnCtxt, text: str, at: ast.expr) -> Type:
     return resolve(cx, vars(at).get(WRITTEN_TYPE) or parsed_at(text, at), allow_none=True)
-
-
-def signed_literal(e: ast.expr) -> int | None:
-    if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):
-        whole = int_literal(e.operand)
-        return None if whole is None else -whole
-    return int_literal(e)
 
 
 def narrowed_fix(node: ast.expr, how: str) -> Fix:

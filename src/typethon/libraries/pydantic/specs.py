@@ -3,7 +3,7 @@ from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.libraries.pydantic.dump_specs import DumpEntry, DumpNode, DumpSpec
+from typethon.libraries.json.dump_specs import DumpEntry, DumpNode, DumpSpec
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, string_literal
 

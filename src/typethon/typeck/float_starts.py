@@ -7,12 +7,12 @@ from typethon.diagnostics.private_names import written_tree
 from typethon.middle.types import FLOAT, INT
 from typethon.syntax.astutil import placed, source_text, tree_text
 from typethon.syntax.calls import calls_builtin
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import named, signed_literal
 from typethon.syntax.rebinding import function_path, path_to, start
 from typethon.syntax.shown import column_stays_inside, items_stay_inside, may_stay_whole, prints_result
 from typethon.syntax.statements import assigned_targets, paired
 from typethon.syntax.walk import own_nodes, walk
-from typethon.typeck.annotations import converted_fix, signed_literal
+from typethon.typeck.annotations import converted_fix
 from typethon.typeck.state import FnCtxt
 
 PRINTS_FLOAT = "a whole number then prints as `3.0`, so `round` it or give it a format where that matters"
