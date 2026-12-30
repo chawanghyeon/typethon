@@ -40,15 +40,19 @@ def tested_in_turn(cx: FnCtxt, e: ast.expr, value: ast.expr, union: UnionT) -> a
 def by_member(cx: FnCtxt, e: ast.expr, value: ast.expr, base: Type, use: Mode) -> Type | None:
     if not isinstance(base, UnionT):
         return None
-    made = tested_in_turn(cx, e, value, base)
-    try:
-        t = cx.enter.expr(cx, made, None, use)
-    except CompileError as error:
-        if error.diagnostics and error.diagnostics[0].code not in APART:
-            raise
-        return None
-    cx.rewrites[e] = Rewrite(made)
-    return t
+    known = dict(cx.narrowed)
+    for expected in (None, base):
+        made = tested_in_turn(cx, e, value, base)
+        try:
+            t = cx.enter.expr(cx, made, expected, use)
+        except CompileError as error:
+            if error.diagnostics and error.diagnostics[0].code not in APART:
+                raise
+            cx.narrowed = dict(known)
+            continue
+        cx.rewrites[e] = Rewrite(made)
+        return t
+    return None
 
 
 def results(cx: FnCtxt, e: ast.expr) -> set[Type]:
