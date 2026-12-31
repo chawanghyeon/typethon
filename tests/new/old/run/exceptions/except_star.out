@@ -1,0 +1,17 @@
+value: several (1 sub-exception) ValueError(bad value)
+done 1
+value: several (2 sub-exceptions) ValueError(bad value), ValueError(bad value)
+type or key: several (2 sub-exceptions) TypeError(bad type), KeyError('k')
+done 4
+nothing failed
+done 0
+value: several (1 sub-exception) ValueError(bad value)
+done 2
+left: several (1 sub-exception) RuntimeError(other)
+done 2
+left: several (2 sub-exceptions) RuntimeError(other), RuntimeError(more)
+wrapped ExceptionGroup ''  (1 sub-exception) ValueError(alone)
+not wrapped KeyError 'missing'
+12 -1
+none
+a

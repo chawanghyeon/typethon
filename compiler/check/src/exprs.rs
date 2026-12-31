@@ -37,7 +37,7 @@ impl FnCx<'_, '_> {
         match &expr.kind {
             Ast::Literal(value) => self.literal(value, span),
             Ast::Lambda(_) => self.lambda_alone(id, span),
-            Ast::Name(name) => self.name(name, span),
+            Ast::Name(name) => self.name_read(id, name, span),
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),
             Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted, span),
@@ -72,6 +72,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         if let Some(made) = self.searched(first, rest, span)? {
+            return Ok(made);
+        }
+        if let Some((made, _)) = self.key_tested(first, rest, span)? {
             return Ok(made);
         }
         if let Some(made) = self.types_compared(first, rest, span)? {
@@ -133,6 +136,9 @@ impl FnCx<'_, '_> {
             Ast::List(all) => self.listed(Many::List, &ones(all), wanted, span),
             Ast::Set(all) => self.listed(Many::Set, &ones(all), wanted, span),
             Ast::Dict(all) => {
+                if let Some(keyed) = self.wanted_keys(wanted) {
+                    return self.made_with_keys(&keyed, all, span);
+                }
                 let row = |(key, value): &(Option<ast::ExprId>, ast::ExprId)| {
                     key.iter().chain([value]).copied().collect()
                 };
@@ -323,6 +329,8 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         };
         let watched = self.watch(first);
+        let is_display = matches!(self.exprs[*right].kind, Ast::Dict(_));
+        self.wanted = Some(self.of(first)).filter(|of| is_display && self.world.keyed(of).is_some());
         let right = self.keyed(*right);
         let is_kept = self.is_kept_since(watched);
         let right = right?;

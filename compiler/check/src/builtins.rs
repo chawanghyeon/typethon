@@ -197,6 +197,9 @@ impl FnCx<'_, '_> {
         if of == Type::Str {
             return self.library("raw_text_letters", vec![value], span);
         }
+        if let Some(count) = self.key_told(value, "key_count", span)? {
+            return Ok(count);
+        }
         match self.method_of(value, "__len__") {
             Some(func) => {
                 let long = self.send(func, value, Vec::new(), span)?;

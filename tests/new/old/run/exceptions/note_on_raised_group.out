@@ -1,0 +1,6 @@
+ExceptionGroup('all', [ValueError('a'), TypeError('b')]) ['seen whole']
+ExceptionGroup('some', [ValueError('a'), TypeError('b')])
+ValueError('a')
+TypeError('b')
+ExceptionGroup('', [KeyError('new'), ExceptionGroup('two', [ValueError('a'), KeyError('c')])])
+ExceptionGroup('outer', [ValueError('a'), TypeError('b')]) ['before']

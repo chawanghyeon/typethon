@@ -7,7 +7,7 @@ use crate::context::FnCx;
 use crate::narrow::Spot;
 
 impl FnCx<'_, '_> {
-    fn view(&self, id: ast::ExprId) -> Option<(ast::ExprId, &str)> {
+    pub(crate) fn view(&self, id: ast::ExprId) -> Option<(ast::ExprId, &str)> {
         let Ast::Call(call) = &self.exprs[id].kind else {
             return None;
         };

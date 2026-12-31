@@ -6,6 +6,7 @@ use crate::Checked;
 use crate::context::FnCx;
 use crate::data::Rule;
 use crate::funcs::Derive;
+use crate::keyed::Keyed;
 
 type Parts = Vec<(usize, Option<Name>, Type)>;
 
@@ -204,6 +205,9 @@ impl FnCx<'_, '_> {
             let text = self.send(func, value, Vec::new(), span)?;
             return Ok(vec![StmtKind::Expr(self.puts(maker, text, span)?)]);
         }
+        if let Some(keyed) = self.world.keyed(of) {
+            return self.show_keys(&keyed, (value, maker), span);
+        }
         let parts = self.parts(of, |rule| rule.shows);
         let name = of.class().map(|class| self.world.classes[class].name.clone()).unwrap_or(Name::from(""));
         let mut out = vec![self.says(&format!("{name}("), maker, span)?];
@@ -219,6 +223,26 @@ impl FnCx<'_, '_> {
         }
         let ends = if count == 1 && matches!(of, Type::Tuple(_)) { ",)" } else { ")" };
         out.push(self.says(ends, maker, span)?);
+        Ok(out)
+    }
+
+    fn show_keys(
+        &mut self,
+        keyed: &Keyed,
+        (value, maker): (ExprId, ExprId),
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        let mut out = vec![self.says("{", maker, span)?];
+        out.extend(self.each_key(value, keyed, span, |cx, at| {
+            let order = cx.key_place(value, keyed, 0, span);
+            let key = cx.text_literal(&keyed.fields[at].name, span);
+            let label = cx.library("key_shown", vec![order, key], span)?;
+            let label = StmtKind::Expr(cx.puts(maker, label, span)?);
+            let part = cx.key_place(value, keyed, at, span);
+            let part = cx.seen_as(part, keyed.known(at));
+            Ok(vec![label, StmtKind::Expr(cx.shows(part, maker, span)?)])
+        })?);
+        out.push(self.says("}", maker, span)?);
         Ok(out)
     }
 

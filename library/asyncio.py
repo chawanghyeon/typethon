@@ -1157,4 +1157,4 @@ class TaskGroup:
             last.errors.append(raw_copy(error))
         if last.errors:
             errors, last.errors = last.errors, []
-            raise ExceptionGroup("unhandled errors in a TaskGroup", errors)
+            raise ExceptionGroup("unhandled errors in a TaskGroup", only_errors(errors))

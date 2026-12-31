@@ -205,6 +205,9 @@ impl FnCx<'_, '_> {
         if let Some(all) = self.world.sides_of(&self.of(made)) {
             return self.tuple_item(made, &all, at, span);
         }
+        if let Some(read) = self.key_read(made, at, span)? {
+            return Ok(read);
+        }
         self.item(made, at, span)
     }
 

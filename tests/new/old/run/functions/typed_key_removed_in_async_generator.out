@@ -1,0 +1,33 @@
+most 1
+a first note that lives on the heap
+closed {'n': 0, 'note': 'a first note that lives on the heap'} a first note that lives on the heap
+most 2
+a first note that lives on the heap
+a first note that lives on the heap!
+closed {'n': 0, 'note': 'a first note that lives on the heap'} a first note that lives on the heap
+most 3
+a first note that lives on the heap
+a first note that lives on the heap!
+none {'n': 1}
+closed {'n': 1} None
+most 4
+a first note that lives on the heap
+a first note that lives on the heap!
+none {'n': 1}
+made in round 1
+closed {'n': 2, 'note': 'made in round 1'} made in round 1
+most 5
+a first note that lives on the heap
+a first note that lives on the heap!
+none {'n': 1}
+made in round 1
+made in round 1!
+closed {'n': 2, 'note': 'made in round 1'} made in round 1
+most 6
+a first note that lives on the heap
+a first note that lives on the heap!
+none {'n': 1}
+made in round 1
+made in round 1!
+none {'n': 3}
+closed {'n': 3} None

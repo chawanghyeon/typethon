@@ -55,7 +55,7 @@ impl FnCx<'_, '_> {
             [(op @ (Compare::Is | Compare::IsNot), right)] if self.is_none(*right) => {
                 self.none_test(left, *op == Compare::Is, span)
             }
-            _ if let Some(tested) = self.type_test(left, rest, span)? => Ok(tested),
+            _ if let Some(tested) = self.tested_apart(left, rest, span)? => Ok(tested),
             [(op @ (Compare::In | Compare::NotIn), _)] => {
                 let told = self.values_told(left, rest);
                 let (made, known) = self.search_test(id, *op == Compare::In)?;
@@ -72,6 +72,18 @@ impl FnCx<'_, '_> {
                     _ => Ok((made, known)),
                 }
             }
+        }
+    }
+
+    fn tested_apart(
+        &mut self,
+        left: ast::ExprId,
+        rest: &[(Compare, ast::ExprId)],
+        span: Span,
+    ) -> Checked<Option<Tested>> {
+        match self.type_test(left, rest, span)? {
+            Some(tested) => Ok(Some(tested)),
+            None => self.key_tested(left, rest, span),
         }
     }
 
@@ -201,16 +213,20 @@ impl FnCx<'_, '_> {
         self.after_made(made, told, span)
     }
 
+    pub(crate) fn each_class(&self, id: ast::ExprId) -> Vec<ast::ExprId> {
+        match &self.exprs[id].kind {
+            Ast::Tuple(all) => all.clone(),
+            _ => vec![id],
+        }
+    }
+
     pub(crate) fn class_test(&mut self, call: &ast::Call, span: Span) -> Checked<Tested> {
         let [value, class] = call.args[..] else {
             return self.fail(Code::InvalidArguments, span, "`isinstance` takes a value and a class");
         };
         let made = self.expr(value)?;
         let made = self.any_behind(made);
-        let written = match &self.exprs[class].kind {
-            Ast::Tuple(all) => all.clone(),
-            _ => vec![class],
-        };
+        let written = self.each_class(class);
         let mut wanted = Vec::new();
         let of = self.of(made);
         for id in written {
@@ -404,6 +420,9 @@ impl FnCx<'_, '_> {
         let of = self.of(made);
         if let Type::Tuple(all) = &of {
             return Ok(self.add(ExprKind::Literal(Literal::Bool(!all.is_empty())), Type::Bool, span));
+        }
+        if let Some(count) = self.key_told(made, "key_count", span)? {
+            return self.truth(count);
         }
         if let Some(class) = of.class() {
             if let Some(func) = self.world.method(class, "__bool__") {

@@ -129,6 +129,17 @@ impl FnCx<'_, '_> {
         });
     }
 
+    pub(crate) fn changed_inside_of(&mut self, id: ExprId) {
+        let seen = match self.tree[id].kind {
+            ExprKind::Member(_) => {
+                self.spot(id).and_then(|spot| self.narrowed.get(&spot).cloned().map(|kind| (spot, kind)))
+            }
+            _ => None,
+        };
+        self.changed(id);
+        self.narrowed.extend(seen);
+    }
+
     pub(crate) fn runs_program(&self, func: FuncId, args: &[ExprId]) -> bool {
         if self.scope.unit > 0 || self.narrowed.is_empty() {
             return false;

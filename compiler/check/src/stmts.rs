@@ -42,6 +42,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Assign(..) | Ast::Annotated { .. } | Ast::Augmented(..) => self.store(stmt),
             Ast::If { .. } | Ast::While(..) | Ast::For { .. } => self.branch(stmt),
             Ast::Expr(id) => self.expr_stmt(*id, stmt.span),
+            Ast::Return(_) if self.clause.is_some() => self.leaves_clause("return", stmt.span),
             Ast::Return(Some(value)) if self.yields.as_ref().is_some_and(|yields| yields.delegates) => {
                 Ok(vec![StmtKind::Expr(self.yielded_from(*value, stmt.span)?)])
             }
@@ -88,6 +89,8 @@ impl<'a> FnCx<'_, 'a> {
         match &stmt.kind {
             Ast::Break if self.loops > 0 => Ok(self.left_loops()),
             Ast::Continue if self.loops > 0 => Ok(vec![StmtKind::Continue]),
+            Ast::Break if self.clause.is_some() => self.leaves_clause("break", stmt.span),
+            Ast::Continue if self.clause.is_some() => self.leaves_clause("continue", stmt.span),
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
             Ast::Continue => self.fail(Code::InvalidSyntax, stmt.span, "'continue' not properly in loop"),
             Ast::Pass | Ast::Global(_) => Ok(Vec::new()),
@@ -279,6 +282,10 @@ impl<'a> FnCx<'_, 'a> {
         let exprs = self.exprs;
         let mut keep = |id: ast::ExprId| {
             if let AstKind::Attribute(_, name) = &exprs[id].kind {
+                fields.push(name.clone());
+            } else if let AstKind::Subscript(_, key) = &exprs[id].kind
+                && let AstKind::Literal(Literal::Str(name)) = &exprs[*key].kind
+            {
                 fields.push(name.clone());
             }
         };

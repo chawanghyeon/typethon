@@ -1,0 +1,17 @@
+day:1 d
+day:1 d
+day:1 d
+day:1 d
+week:2 w
+week:2 w
+week:2 w
+week:2 w
+month:3 MONTH
+month:3 MONTH
+month:3 MONTH
+month:3 MONTH
+no unit year
+no unit year
+no unit year
+no unit year
+['day', 'week'] {'day': 'day', 'week': 'week'}

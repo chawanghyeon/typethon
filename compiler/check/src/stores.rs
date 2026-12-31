@@ -96,6 +96,7 @@ impl<'a> FnCx<'_, 'a> {
                 None => self.hints.get(&self.exprs[target].span.start).cloned(),
             },
             AstKind::Attribute(..) => self.target(target).ok().map(|place| self.slot(place)),
+            AstKind::Subscript(of, key) => self.key_wanted(*of, *key),
             _ => None,
         };
         self.world.errors.truncate(before);
@@ -231,6 +232,9 @@ impl<'a> FnCx<'_, 'a> {
         let span = self.exprs[of].span;
         if let AstKind::Slice(ends) = &self.exprs[at].kind {
             return self.set_slice(made, ends, (given.made, given.written), span);
+        }
+        if let Some(out) = self.key_set(made, (target, at), given)? {
+            return Ok(out);
         }
         let kind = self.of(made);
         if self.is_open_type(&kind) && self.learn_by_method(made, "__setitem__", &[at, given.written]) {

@@ -1,0 +1,10 @@
+{'scores': [1, 2], 'studio': Studio(name='Acme', budget=10)}
+Acme 15 6
+2
+{'scores': [1, 2, 3], 'studio': Studio(name='Acme', budget=15), 'notes': ['first', 'second']}
+{'studio': Studio(name='Acme!', budget=30), 'scores': [1, 2, 3, 0]} 6
+{'scores': [1, 2, 3], 'studio': Studio(name='Acme', budget=15), 'notes': ['first', 'second'], 'label': 'kept'} True False
+{'scores': [1, 2, 3], 'studio': Studio(name='Acme', budget=15), 'label': 'kept'} 3
+kept 2
+Acme 2
+Acme! 2

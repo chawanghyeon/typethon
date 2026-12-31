@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
-use types::{ClassId, ExprId, ExprKind, FuncId, Handler, Mode, Stmt, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::world::World;
@@ -38,7 +38,7 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         let Some(what) = what else {
             return match self.caught.last() {
-                Some(caught) => Ok(vec![StmtKind::RaiseAgain(*caught)]),
+                Some(caught) => self.raised_again(*caught, span),
                 None => {
                     let text =
                         "a bare `raise` re-raises the exception being handled, so it belongs inside `except`";
@@ -91,9 +91,6 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn tried(&mut self, tried: &'a ast::Try, span: Span) -> Checked<Vec<StmtKind>> {
-        if tried.is_group {
-            return self.unsupported("`except*`", span);
-        }
         let start = self.narrowed.clone();
         let body = self.block(&tried.body);
         let mut before = self.narrowed.clone();
@@ -101,7 +98,12 @@ impl<'a> FnCx<'_, 'a> {
         let other = self.block(&tried.other);
         let mut ways = vec![(self.reached, self.narrowed.clone())];
         let mut handlers = Vec::new();
-        for handler in &tried.handlers {
+        if tried.is_group {
+            self.narrowed.clone_from(&before);
+            handlers.push(self.grouped(&tried.handlers, span));
+            ways.push((self.reached, self.narrowed.clone()));
+        }
+        for handler in tried.handlers.iter().filter(|_| !tried.is_group) {
             self.reached = true;
             self.narrowed.clone_from(&before);
             handlers.push(self.handler(handler));
@@ -120,27 +122,36 @@ impl<'a> FnCx<'_, 'a> {
         Ok(vec![StmtKind::Finally(whole, last)])
     }
 
-    fn handler(&mut self, handler: &'a ast::Handler) -> Checked<Handler> {
+    pub(crate) fn classes_caught(&mut self, handler: &ast::Handler) -> Checked<Vec<ClassId>> {
         let Some(class) = handler.class else {
             let text = "a bare `except:` also catches Ctrl-C; name what it catches";
             let fix = Fix::help("write `except BaseException:`, which means the same");
             return self.fail_with(Code::UnsupportedSyntax, handler.span, text, fix);
         };
-        let written = match &self.exprs[class].kind {
-            AstKind::Tuple(all) => all.clone(),
-            _ => vec![class],
-        };
         let mut classes = Vec::new();
-        for id in written {
+        for id in self.each_class(class) {
             classes.push(self.named_error(id)?);
         }
+        Ok(classes)
+    }
+
+    fn handler(&mut self, handler: &'a ast::Handler) -> Checked<Handler> {
+        let classes = self.classes_caught(handler)?;
         let of = match classes.as_slice() {
             [only] => *only,
             _ => self.error_class()?,
         };
-        let kind = self.world.type_of(of);
+        let caught = self.caught_as(handler, self.world.type_of(of));
+        let body = self.handles(handler, caught)?;
+        Ok(Handler { classes, caught, body })
+    }
+
+    pub(crate) fn caught_as(&mut self, handler: &ast::Handler, of: Type) -> LocalId {
         let name = handler.name.clone().unwrap_or(Name::from(""));
-        let caught = self.local(&name, kind, handler.span);
+        self.local(&name, of, handler.span)
+    }
+
+    pub(crate) fn handles(&mut self, handler: &'a ast::Handler, caught: LocalId) -> Checked<Vec<Stmt>> {
         let outer = handler.name.as_ref().and_then(|name| self.names.insert(name.clone(), caught));
         self.caught.push(caught);
         let body = self.block(&handler.body);
@@ -150,7 +161,7 @@ impl<'a> FnCx<'_, 'a> {
             self.names.remove(name);
             self.names.extend(outer.map(|outer| (name.clone(), outer)));
         }
-        Ok(Handler { classes, caught, body })
+        Ok(body)
     }
 
     fn named_error(&mut self, id: ast::ExprId) -> Checked<ClassId> {

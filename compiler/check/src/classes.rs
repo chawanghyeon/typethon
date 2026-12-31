@@ -51,8 +51,9 @@ fn same_args(known: &[Type], args: &[Type]) -> bool {
 impl<'a> World<'a> {
     pub(crate) fn open_classes(&mut self) {
         let mut open = Vec::new();
-        for class in &self.class_decls {
-            for base in &class.decl.bases {
+        for (at, class) in self.class_decls.iter().enumerate() {
+            let bases = if self.is_keyed(at) { &[][..] } else { &class.decl.bases };
+            for base in bases {
                 open.extend(self.class_decl(class.unit, *base));
             }
         }
@@ -208,6 +209,9 @@ impl<'a> World<'a> {
         let decl_at = self.infos[large(id.0)].decl;
         let scope = self.scope_of(id, decl_at);
         let decl = self.class_decls[decl_at].decl;
+        if self.is_keyed(decl_at) {
+            return self.shape_keys(id, &scope, decl);
+        }
         self.shape_base(id, &scope, &decl.bases);
         let exprs = &self.units[scope.unit].module.exprs;
         let data = Data::of(exprs, decl);
@@ -247,11 +251,14 @@ impl<'a> World<'a> {
         }
     }
 
+    pub(crate) fn class_above(&mut self, scope: &Scope, base: ast::ExprId) -> Option<ClassId> {
+        self.class_decl(scope.unit, base)?;
+        kinds::annotated(self, scope, base).ok()?.class()
+    }
+
     fn shape_base(&mut self, id: ClassId, scope: &Scope, bases: &[ast::ExprId]) {
         for base in bases {
-            if self.class_decl(scope.unit, *base).is_some()
-                && let Ok(Type::Class(above, _)) = kinds::annotated(self, scope, *base)
-            {
+            if let Some(above) = self.class_above(scope, *base) {
                 if self.classes[id].base.is_some() {
                     self.mixed_in(id, above);
                     continue;
@@ -266,7 +273,7 @@ impl<'a> World<'a> {
         }
     }
 
-    fn mixed_in(&mut self, id: ClassId, above: ClassId) {
+    pub(crate) fn mixed_in(&mut self, id: ClassId, above: ClassId) {
         let rules = self.infos[large(above.0)].rules.clone();
         for (field, rule) in self.classes[above].fields.clone().into_iter().zip(rules) {
             if !self.classes[id].fields.iter().any(|known| known.name == field.name) {
@@ -285,7 +292,7 @@ impl<'a> World<'a> {
             if self.special(scope.unit, name).as_deref() == Some("ClassVar"))
     }
 
-    fn field(&mut self, id: ClassId, name: &Name, kind: Type, rule: Rule) {
+    pub(crate) fn field(&mut self, id: ClassId, name: &Name, kind: Type, rule: Rule) {
         let at = large(id.0);
         match self.classes.0[at].fields.iter().position(|field| field.name == *name) {
             Some(known) => {

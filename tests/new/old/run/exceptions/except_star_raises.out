@@ -1,0 +1,21 @@
+ExceptionGroup  (2 sub-exceptions)
+  KeyError 'new'
+  ExceptionGroup both (1 sub-exception)
+    TypeError t
+ExceptionGroup  (2 sub-exceptions)
+  KeyError 'first'
+  RuntimeError second
+Retry again
+seen
+ExceptionGroup both (2 sub-exceptions)
+  ValueError v
+  TypeError t
+ExceptionGroup  (2 sub-exceptions)
+  ExceptionGroup both (1 sub-exception)
+    ValueError v
+  ExceptionGroup both (1 sub-exception)
+    TypeError t
+Retry from
+cause ExceptionGroup one (1 sub-exception)
+context ExceptionGroup one (1 sub-exception)
+context ExceptionGroup both (2 sub-exceptions)

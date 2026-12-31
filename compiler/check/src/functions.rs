@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{
@@ -367,6 +368,28 @@ impl<'a> FnCx<'_, 'a> {
         let text = format!("`{name}` is kept as a value only where its type is written");
         let fix = Fix::help("write `Callable[[...], ...]` as the type of the place that takes it");
         self.fail_with(Code::LentFunction, span, text, fix)
+    }
+
+    pub(crate) fn name_read(&mut self, id: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        match self.function_alone(id, name, span)? {
+            Some(made) => Ok(made),
+            None => self.name(name, span),
+        }
+    }
+
+    fn function_alone(&mut self, id: ast::ExprId, name: &Name, span: Span) -> Checked<Option<ExprId>> {
+        let is_written = matches!(self.world.bound(self.scope.unit, name), Some((_, Bound::Function(_))));
+        if self.nested_named(name).is_none() && (self.is_variable(name) || !is_written) {
+            return Ok(None);
+        }
+        let Some(aim) = self.aimed_at(id, None)? else {
+            return Ok(None);
+        };
+        let Some(shown) = self.shown_type(&aim, span)? else {
+            return Ok(None);
+        };
+        let of = self.world.callable(shown)?;
+        self.expected(id, Some(&of)).map(Some)
     }
 
     pub(crate) fn lambda_alone(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {

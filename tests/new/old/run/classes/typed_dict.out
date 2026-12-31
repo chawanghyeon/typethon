@@ -1,0 +1,29 @@
+{'name': 'Alien', 'year': 1979}
+Alien 1979 2 True False
+{'name': 'Aliens', 'year': 1980} 1980
+{'year': 1, 'name': 'x'} {'year': 2, 'name': 'y'}
+True False True
+{'name': 'Aliens', 'year': 1980} {'name': 'Aliens', 'year': 0}
+name
+year
+['name', 'year']
+{'name': 'Heat', 'year': 1995, 'tags': ['crime']} 3
+Heat None none
+{'name': 'Heat', 'year': 1996, 'tags': ['crime', 'la'], 'note': 'good'}
+GOOD
+good gone
+{'name': 'Heat', 'year': 1996} 2
+{'name': 'Heat', 'year': 1996, 'tags': ['new']}
+{'level': 4, 'limit': 10} - 10
+{'y': 2, 'x': 1} {'x': 5, 'y': 6, 'z': 7} False
+x 5
+y 6
+z 7
+21
+{'y': 6, 'x': 5, 'z': 7}
+{'y': 6, 'x': 0, 'z': 7}
+{'lead': {'name': 'A', 'year': 11}, 'extras': [{'name': 'Bee', 'year': 2}, {'name': 'C', 'year': 3}, {'name': 'D', 'year': 4}]}
+Bee 2
+C 3
+D 4
+[{'name': 'a', 'year': 1}, {'name': 'b', 'year': 2}, {'year': 3, 'name': 'c'}] 3

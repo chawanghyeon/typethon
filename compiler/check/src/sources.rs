@@ -111,6 +111,9 @@ impl FnCx<'_, '_> {
         {
             let (of, name) = (*of, name.clone());
             let made = self.expr(of)?;
+            if let Some(list) = self.key_entries(made, &name, span)? {
+                return self.object_source(list, span);
+            }
             if self.method_of(made, "value_at").is_some() {
                 return self.entries(made, &name, span);
             }
@@ -384,6 +387,9 @@ impl FnCx<'_, '_> {
         if let Some(all) = self.world.sides_of(&of) {
             let list = self.tuple_listed(made, &all, span)?;
             return self.object_source(list, span);
+        }
+        if let Some(keys) = self.key_told(made, "key_list", span)? {
+            return self.object_source(keys, span);
         }
         if self.method_of(made, "next_spot").is_some() {
             let (mut source, read, at) = self.spots(made, span)?;

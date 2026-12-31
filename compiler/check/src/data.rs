@@ -17,6 +17,7 @@ pub(crate) struct Rule {
     pub(crate) shows: bool,
     pub(crate) compares: bool,
     pub(crate) is_inner: bool,
+    pub(crate) may_lack: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -27,6 +28,7 @@ pub(crate) struct Data {
     pub(crate) is_frozen: bool,
     pub(crate) by_name: bool,
     pub(crate) is_record: bool,
+    pub(crate) is_keyed: bool,
 }
 
 pub(crate) fn word(call: &ast::Call, name: &str) -> Option<ast::ExprId> {
@@ -54,6 +56,7 @@ impl Data {
                 is_frozen: true,
                 by_name: false,
                 is_record: true,
+                is_keyed: false,
             });
         }
         if !has(exprs, &decl.decorators, "dataclass") {
@@ -71,6 +74,7 @@ impl Data {
             is_frozen: says(exprs, call, "frozen", false),
             by_name: says(exprs, call, "kw_only", false),
             is_record: false,
+            is_keyed: false,
         }))
     }
 }
@@ -86,6 +90,7 @@ impl Rule {
             shows: true,
             compares: true,
             is_inner: false,
+            may_lack: false,
         };
         if let Some(id) = value
             && let Ast::Call(call) = &exprs[id].kind

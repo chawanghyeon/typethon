@@ -1,0 +1,6 @@
+6 Node(value=3, next=Node(value=2, next=Node(value=1, next=Node(value=0, next=None))))
+16
+False True
+['a', 'b', 'c', 'd'] 3
+bob Person(name='ann', team=Team(title='core', lead=Person(name='bob', team=None)))
+Node(value=1, next=Node(value=2, next=None)) 3 -1

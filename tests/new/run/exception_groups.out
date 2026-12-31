@@ -1,0 +1,9 @@
+nothing
+ 0
+values ExceptionGroup('several', [ValueError('value')])
+v 1
+values ExceptionGroup('several', [ValueError('value'), ValueError('value')])
+left ExceptionGroup('several', [KeyError('key')])
+values ExceptionGroup('several', [ExceptionGroup('inner', [ValueError('deep')]), ValueError('value')])
+left ExceptionGroup('several', [ExceptionGroup('inner', [TypeError('x')])])
+left ExceptionGroup('several', [KeyError('key')])

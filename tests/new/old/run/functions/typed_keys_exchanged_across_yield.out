@@ -1,0 +1,7 @@
+end 1 a second value that lives on the heap
+0 1 a second value that lives on the heap
+end a second value that lives on the heap 1
+0 1 a second value that lives on the heap
+1 a second value that lives on the heap 1
+end 1 a second value that lives on the heap
+stop 3 a second value that lives on the heap 1

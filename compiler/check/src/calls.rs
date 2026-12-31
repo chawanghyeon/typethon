@@ -246,6 +246,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         self.no_missing(class, span)?;
+        if let Some(keyed) = self.world.keyed(&self.world.own_type(class)) {
+            return self.made_by_words(&keyed, call, span);
+        }
         if self.takes_anything(class) {
             let given = self.all(&call.args, Self::expr)?;
             return self.made_error(class, given, span);

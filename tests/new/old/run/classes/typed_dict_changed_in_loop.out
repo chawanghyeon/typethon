@@ -1,0 +1,37 @@
+0 5
+1 text0
+2 text1
+after text2
+{'value': 'text2', 'row': 1}
+0 5
+1 updated0
+2 updated1
+after updated2
+{'value': 'updated2', 'row': 1}
+0 5
+1 pair0
+2 pair1
+after pair2
+{'value': 'pair2', 'row': 2}
+0 5 a note that is long enough for the heap
+1 held0 None
+2 held1 None
+after held2 None
+Holder(cell={'value': 'held2', 'row': 1}, slot={'note': None})
+3 a note that is long enough for the heap
+2 None
+1 None
+after None
+0 a text that is long enough for the heap
+1 None
+2 again1
+after {'note': None}
+0 0 new 3
+0 1 new 3
+1 0 run now a text
+1 1 run now a text
+after run now a text
+{'state': 'run', 'raw': 'now a text'}
+0 7
+1 awaited0
+2 awaited1

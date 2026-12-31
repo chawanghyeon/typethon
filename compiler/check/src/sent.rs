@@ -114,6 +114,9 @@ impl FnCx<'_, '_> {
     }
 
     fn sent_specially(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        if let Some(done) = self.key_sent(made, name, call, span)? {
+            return Ok(done);
+        }
         if let Some(done) = self.record_sent(made, name, call, span)? {
             return Ok(done);
         }

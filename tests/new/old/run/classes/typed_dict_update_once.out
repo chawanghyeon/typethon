@@ -1,0 +1,14 @@
+{'a': 2, 'b': 1}
+worked 7
+{'a': 3, 'b': 7, 'note': 'xx'}
+{'a': 5, 'b': 3, 'note': 'xx'}
+at 1
+worked 8
+worked 9
+at 0
+worked 10
+seen
+worked 11
+{'a': 1, 'b': 11, 'note': 'y'}
+{'a': 10, 'b': 2} {'a': 8, 'b': 9}
+{'a': 5, 'b': 3, 'note': 'xx'}

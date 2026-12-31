@@ -1,0 +1,6 @@
+{'self': '/a'} /a none
+{'self': '/b/a', 'next': '/b'}
+{'count': 2, 'value': 3, 'digit': 7} 4 7
+True False
+7 {'count': 2, 'value': 3}
+Node(self='n', tags=[]) n0 Node(self='m', tags=['t'])

@@ -108,6 +108,7 @@ run/classes/protocol_value_handed_on.py
 run/classes/protocols.py
 run/classes/receiver_names_its_class.py
 run/classes/record_replace_of_call.py
+run/classes/recursive_optional.py
 run/classes/replace_method.py
 run/classes/replace_of_an_item.py
 run/classes/replace_of_call.py
@@ -140,6 +141,13 @@ run/classes/temporary_fields.py
 run/classes/text_methods_of_a_member.py
 run/classes/type_name.py
 run/classes/type_names.py
+run/classes/typed_dict.py
+run/classes/typed_dict_changed_in_loop.py
+run/classes/typed_dict_key_self.py
+run/classes/typed_dict_objects.py
+run/classes/typed_dict_update_once.py
+run/classes/typed_dict_update_order.py
+run/classes/typed_key_removed_in_loop.py
 run/classes/union_subclasses.py
 run/classes/union_that_holds_itself.py
 run/classes/update_inherited.py
@@ -370,6 +378,9 @@ run/exceptions/dataclass_exception_levels.py
 run/exceptions/dataclass_exception_local_names.py
 run/exceptions/dataclass_exceptions.py
 run/exceptions/empty_list_argument.py
+run/exceptions/except_star.py
+run/exceptions/except_star_flow.py
+run/exceptions/except_star_raises.py
 run/exceptions/exception_chain.py
 run/exceptions/exception_class_copied.py
 run/exceptions/exception_context_left.py
@@ -392,6 +403,7 @@ run/exceptions/message_chosen_in_init.py
 run/exceptions/no_object_to_end.py
 run/exceptions/note_before_raise.py
 run/exceptions/note_on_own_class.py
+run/exceptions/note_on_raised_group.py
 run/exceptions/note_seen_through_context.py
 run/exceptions/notes_asked_for.py
 run/exceptions/notes_in_a_loop_before_raise.py
@@ -399,6 +411,7 @@ run/exceptions/own_exception_in_optional.py
 run/exceptions/raise_assigned_name.py
 run/exceptions/raise_from.py
 run/exceptions/raise_skips_other_handlers.py
+run/exceptions/raised_as_base.py
 run/exceptions/raised_as_two_bases.py
 run/exceptions/raised_while_closing.py
 run/exceptions/recursion_is_caught.py
@@ -494,6 +507,7 @@ run/functions/iterables_passed_on.py
 run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
 run/functions/lambdas_without_parameters.py
+run/functions/literal_from_a_tested_text.py
 run/functions/literal_values.py
 run/functions/local_named_like_a_function.py
 run/functions/max_of_values_by_key.py
@@ -538,6 +552,8 @@ run/functions/task_results.py
 run/functions/text_read_in_place_ended.py
 run/functions/timeout_kept_in_a_name.py
 run/functions/tuple_into_outer_variables.py
+run/functions/typed_key_removed_in_async_generator.py
+run/functions/typed_keys_exchanged_across_yield.py
 run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/modules/all_in_program.py
@@ -574,6 +590,7 @@ run/optionals/any_or_none.py
 run/optionals/any_walrus_truth.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
+run/optionals/default_assigned.py
 run/optionals/field_narrowing.py
 run/optionals/frozenset_of_literals.py
 run/optionals/get_with_other_type.py

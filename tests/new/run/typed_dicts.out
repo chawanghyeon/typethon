@@ -1,0 +1,6 @@
+{'plays': 6, 'name': 'blue', 'note': 'after 2!'} 3 False
+after 2! False none
+{'plays': 4, 'name': 'red', 'note': 'new'} [('plays', 4), ('name', 'red'), ('note', 'new')]
+{'plays': 5, 'name': 'RED'}
+{'plays': 12, 'name': 'RED', 'note': 'after 7'}
+KeyError('note')

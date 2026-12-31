@@ -1,0 +1,10 @@
+['Status: status 401']
+['Status: status 403']
+212
+inner ['ValueError: v']
+deeper ["KeyError: 'inside'"]
+outer ['TypeError: t']
+left in (1 sub-exception) ['Status: status 500']
+1
+failed 7 ['ValueError: n 2']
+3

@@ -228,7 +228,7 @@ impl FnCx<'_, '_> {
     fn after_call(&mut self, id: FuncId, params: &[ParamType], made: &[(usize, ExprId)]) {
         for (at, value) in made {
             if params.get(*at).is_some_and(|param| param.mode == Mode::Change) {
-                self.changed(*value);
+                self.changed_inside_of(*value);
             }
         }
         if self.world.func(id).scope.unit == 0 || self.scope.unit > 0 || self.runs_whole(id) {

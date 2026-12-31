@@ -214,8 +214,22 @@ impl FnCx<'_, '_> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        let held = self.expr(of)?;
+        match self.key_changed((held, at), (op, by), span)? {
+            Some(out) => Ok(out),
+            None => self.item_of_changed((held, at), op, by, span),
+        }
+    }
+
+    fn item_of_changed(
+        &mut self,
+        (held, at): (ExprId, ast::ExprId),
+        op: Binary,
+        by: ast::ExprId,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
         let mut out = Vec::new();
-        let mut held = self.expr(of)?;
+        let mut held = held;
         if self.spot(held).is_none() {
             let (local, read) = self.lent(held);
             out.push(self.starts(local, held));

@@ -17,6 +17,7 @@ pub enum Code {
     InvalidExcept,
     InvalidFormat,
     InvalidGenerator,
+    InvalidIndex,
     InvalidLoop,
     InvalidKeyType,
     InvalidPattern,
