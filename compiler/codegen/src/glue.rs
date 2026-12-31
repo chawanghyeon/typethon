@@ -12,7 +12,46 @@ pub(crate) enum Glue {
     Copy,
 }
 
-pub(crate) const TEXTS: &str = "define internal void @keep_text(ptr %b) alwaysinline {
+pub(crate) const TEXTS: &str =
+    "define internal i1 @same_text({ ptr, i64 } %a, { ptr, i64 } %b) alwaysinline {
+  %la = extractvalue { ptr, i64 } %a, 1
+  %lb = extractvalue { ptr, i64 } %b, 1
+  %long = icmp eq i64 %la, %lb
+  br i1 %long, label %inside, label %done
+inside:
+  %ba = extractvalue { ptr, i64 } %a, 0
+  %bb = extractvalue { ptr, i64 } %b, 0
+  %one = icmp eq ptr %ba, %bb
+  br i1 %one, label %done, label %read
+read:
+  %pa = getelementptr i8, ptr %ba, i64 16
+  %pb = getelementptr i8, ptr %bb, i64 16
+  %order = call i32 @bcmp(ptr %pa, ptr %pb, i64 %la)
+  %same = icmp eq i32 %order, 0
+  br label %done
+done:
+  %answer = phi i1 [ false, %0 ], [ true, %inside ], [ %same, %read ]
+  ret i1 %answer
+}
+define internal i64 @text_order({ ptr, i64 } %a, { ptr, i64 } %b) alwaysinline {
+  %la = extractvalue { ptr, i64 } %a, 1
+  %lb = extractvalue { ptr, i64 } %b, 1
+  %ba = extractvalue { ptr, i64 } %a, 0
+  %bb = extractvalue { ptr, i64 } %b, 0
+  %pa = getelementptr i8, ptr %ba, i64 16
+  %pb = getelementptr i8, ptr %bb, i64 16
+  %less = icmp ult i64 %la, %lb
+  %least = select i1 %less, i64 %la, i64 %lb
+  %order = call i32 @memcmp(ptr %pa, ptr %pb, i64 %least)
+  %same = icmp eq i32 %order, 0
+  %inside = sext i32 %order to i64
+  %long = sub i64 %la, %lb
+  %answer = select i1 %same, i64 %long, i64 %inside
+  ret i64 %answer
+}
+declare i32 @bcmp(ptr, ptr, i64)
+declare i32 @memcmp(ptr, ptr, i64)
+define internal void @keep_text(ptr %b) alwaysinline {
   %n = load i64, ptr %b
   %fixed = icmp slt i64 %n, 0
   br i1 %fixed, label %done, label %counted

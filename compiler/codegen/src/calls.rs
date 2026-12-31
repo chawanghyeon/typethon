@@ -111,7 +111,7 @@ impl FuncOut<'_, '_> {
             }
             Native::Raw => self.raw(signature, args, answer.as_deref()),
             Native::Called { name, raises } => {
-                let given = self.sent(args);
+                let given = self.sent(args, signature);
                 let of = self.out.kinds.held(&signature.result);
                 let wide = if of == "i1" { "zeroext i1" } else { &of };
                 let made = self.line(&format!("call {wide} @{name}({given})"));
@@ -131,12 +131,14 @@ impl FuncOut<'_, '_> {
         }
     }
 
-    fn sent(&mut self, args: &[Operand]) -> String {
+    fn sent(&mut self, args: &[Operand], to: &Signature) -> String {
         let mut given = vec!["ptr @tt_state".to_owned()];
-        for arg in args {
+        for (arg, param) in args.iter().zip(&to.params) {
             let of = self.of(arg);
             let made = self.bits(arg);
-            if of == Type::Str {
+            if param.mode == Mode::Change {
+                given.push(format!("ptr {made}"));
+            } else if of == Type::Str {
                 let (start, long) = self.text_parts(&made);
                 given.extend([format!("ptr {start}"), format!("i64 {long}")]);
             } else {

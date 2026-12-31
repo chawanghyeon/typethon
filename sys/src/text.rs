@@ -1,32 +1,9 @@
+use crate::seek::sought;
 use crate::state::{State, Str, Text};
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_same_text(
-    _state: &mut State,
-    left: *const u8,
-    long: usize,
-    right: *const u8,
-    wide: usize,
-) -> bool {
-    let (left, right) = (Text { start: left, long }, Text { start: right, long: wide });
-    left.bytes() == right.bytes()
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_float_text(state: &mut State, value: f64) -> Str {
-    Str::new(state, &crate::numbers::shown(value))
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_text_order(
-    _state: &mut State,
-    left: *const u8,
-    long: usize,
-    right: *const u8,
-    wide: usize,
-) -> i64 {
-    let (left, right) = (Text { start: left, long }, Text { start: right, long: wide });
-    left.bytes().cmp(right.bytes()) as i64
+    Str::held(state, crate::numbers::shown(value).bytes())
 }
 
 #[unsafe(no_mangle)]
@@ -38,7 +15,7 @@ unsafe extern "C" fn tt_str_holds(
     wide: usize,
 ) -> bool {
     let (whole, part) = (Text { start: whole, long }, Text { start: part, long: wide });
-    whole.read().contains(part.read())
+    sought(whole.bytes(), part.bytes()).is_some()
 }
 
 const NAMED: [(char, &str); 4] = [('\n', "\\n"), ('\r', "\\r"), ('\t', "\\t"), ('\\', "\\\\")];

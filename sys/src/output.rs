@@ -64,7 +64,7 @@ unsafe extern "C" fn tt_write_int(state: *mut State, value: i64) -> bool {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_write_float(state: *mut State, value: f64) -> bool {
-    put(state, crate::numbers::shown(value).as_bytes())
+    put(state, crate::numbers::shown(value).bytes())
 }
 
 #[unsafe(no_mangle)]

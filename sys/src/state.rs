@@ -1,9 +1,10 @@
 use crate::deep::Waiting;
+use crate::heap::Heap;
 use std::ffi::{c_int, c_void};
 
 pub(crate) const KEPT: usize = 32;
 pub(crate) const HELD: usize = 8192;
-const HEADER: usize = 16;
+pub(crate) const HEADER: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -20,10 +21,40 @@ impl Text {
         unsafe { std::slice::from_raw_parts(self.start, self.long) }
     }
 
+    pub(crate) fn letters(self) -> usize {
+        if self.start.is_null() {
+            return 0;
+        }
+        unsafe { *self.start.wrapping_byte_sub(8).cast::<usize>() }
+    }
+
+    pub(crate) fn is_ascii(self) -> bool {
+        self.letters() == self.long
+    }
+
     pub(crate) fn read<'t>(self) -> &'t str {
         unsafe { std::str::from_utf8_unchecked(self.bytes()) }
     }
 }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct One {
+    count: i64,
+    letters: i64,
+    bytes: [u8; 8],
+}
+
+#[unsafe(no_mangle)]
+pub(crate) static tt_letters: [One; 128] = {
+    let mut all = [One { count: -1, letters: 1, bytes: [0; 8] }; 128];
+    let mut at = 0_u8;
+    while at < 128 {
+        all[at as usize].bytes[0] = at;
+        at += 1;
+    }
+    all
+};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -41,7 +72,12 @@ impl Str {
         Self::made(state, bytes, bytes.len())
     }
 
-    fn made(state: &mut State, text: &[u8], letters: usize) -> Self {
+    pub(crate) fn made(state: &mut State, text: &[u8], letters: usize) -> Self {
+        if let ([only], 1) = (text, letters)
+            && let Some(one) = tt_letters.get(usize::from(*only))
+        {
+            return Self { block: std::ptr::from_ref(one).cast_mut().cast(), long: 1 };
+        }
         unsafe {
             let block = tt_alloc(state, HEADER + text.len()).cast::<i64>();
             *block = 1;
@@ -163,24 +199,24 @@ pub(crate) struct State {
     pub(crate) used: usize,
     pub(crate) held: [u8; HELD],
     pub(crate) waiting: Waiting,
+    pub(crate) heap: Heap,
 }
 
 const _: () = assert!(size_of::<State>() <= 2048 * 8);
 
-unsafe extern "C" {
-    fn malloc(size: usize) -> *mut c_void;
-    fn free(place: *mut c_void);
-}
-
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {
-    let made = unsafe { malloc(size.max(1)) };
+    let made = state.heap.take(size);
     if made.is_null() {
-        eprintln!("MemoryError");
-        std::process::abort();
+        out_of_memory();
     }
     state.live += 1;
     made
+}
+
+pub(crate) fn out_of_memory() -> ! {
+    eprintln!("MemoryError");
+    std::process::abort();
 }
 
 #[unsafe(no_mangle)]
@@ -194,7 +230,7 @@ unsafe extern "C" fn tt_alloc_many(state: &mut State, count: usize, size: usize)
 pub(crate) unsafe extern "C" fn tt_free(state: &mut State, place: *mut c_void) {
     if !place.is_null() {
         state.live -= 1;
-        unsafe { free(place) };
+        state.heap.give(place);
     }
 }
 

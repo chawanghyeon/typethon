@@ -5,6 +5,15 @@ from typethon import borrow, inout, own
 __all__ = ["list"]
 
 
+class Keyed[K]:
+    def __init__(self, key: own[K], at: int) -> None:
+        self.key: K = key
+        self.at: int = at
+
+    def __lt__(self, other: Keyed[K]) -> bool:
+        return self.key < other.key
+
+
 class list[T]:
     def __init__(self) -> None:
         self.items: Raw[T] = raw_none()
@@ -45,6 +54,10 @@ class list[T]:
         self.size += 1
 
     @inner
+    def spots(self) -> int:
+        return self.size
+
+    @inner
     def next_spot(self, at: int) -> int:
         return at + 1 if at + 1 < self.size else -1
 
@@ -56,7 +69,7 @@ class list[T]:
     def place_of(self, at: int, text: str) -> int:
         place = at + self.size if at < 0 else at
         if place < 0 or place >= self.size:
-            raise IndexError(text)
+            fail_index(text)
         return place
 
     def __getitem__(self, at: int) -> borrow[T]:
@@ -287,44 +300,19 @@ class list[T]:
             self.reverse()
 
     @inner
-    def sorted_order(self, reverse: bool) -> list[int]:
+    def sorted_order(self: inout[Self], reverse: bool) -> list[int]:
+        pairs: list[Keyed[T]] = list()
+        pairs.reserve(self.size)
+        size = self.size
+        self.size = 0
+        for at in range(size):
+            pairs.append(Keyed(raw_take(self.items, at), at))
+        pairs.sort(reverse)
         order: list[int] = list()
-        order.reserve(self.size)
-        for at in range(self.size):
-            order.append(at)
-        spare: list[int] = list()
-        spare.reserve(self.size)
-        long = 1
-        while long < self.size:
-            spare.size = 0
-            start = 0
-            while start < self.size:
-                self.merge_order(order, spare, start, long, reverse)
-                start += long * 2
-            before = order.items
-            order.items = spare.items
-            spare.items = before
-            long *= 2
+        order.reserve(size)
+        for at in range(size):
+            order.append(raw_at(pairs.items, at).at)
         return order
-
-    @inner
-    def merge_order(self, order: list[int], into: inout[list[int]], start: int, long: int, reverse: bool) -> None:
-        left = start
-        middle = min(start + long, self.size)
-        right = middle
-        end = min(start + long * 2, self.size)
-        while left < middle or right < end:
-            takes_right = left == middle
-            if left < middle and right < end:
-                one = raw_at(self.items, raw_at(order.items, left))
-                other = raw_at(self.items, raw_at(order.items, right))
-                takes_right = one < other if reverse else other < one
-            if takes_right:
-                into.append(raw_at(order.items, right))
-                right += 1
-            else:
-                into.append(raw_at(order.items, left))
-                left += 1
 
     @inner
     def arrange(self: inout[Self], order: own[list[int]]) -> None:

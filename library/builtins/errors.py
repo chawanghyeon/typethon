@@ -264,6 +264,10 @@ def fail_too_big() -> NoReturn:
     raise OverflowError("integer result does not fit in 64 bits")
 
 
+def fail_index(text: str) -> NoReturn:
+    raise IndexError(text)
+
+
 def fail_int_by_zero() -> NoReturn:
     raise ZeroDivisionError("integer division or modulo by zero")
 

@@ -7,6 +7,9 @@ def next_letter(text: str, at: int) -> int: ...
 def letter_at(text: str, at: int) -> str: ...
 
 
+def raw_text_letter(byte: int) -> str: ...
+
+
 @inner
 def str_cut(text: str, start: int, count: int, step: int) -> str: ...
 
@@ -169,6 +172,9 @@ def str_next_spot(text: str, at: int) -> int:
 
 @inner
 def str_at_spot(text: str, at: int) -> str:
+    byte = raw_text_byte(text, at)
+    if byte < 128:
+        return raw_text_letter(byte)
     return letter_at(text, at)
 
 
@@ -177,9 +183,9 @@ def str_item(text: str, at: int) -> str:
     size = raw_text_letters(text)
     place = at + size if at < 0 else at
     if place < 0 or place >= size:
-        raise IndexError("string index out of range")
+        fail_index("string index out of range")
     if size == raw_text_bytes(text):
-        return letter_at(text, place)
+        return raw_text_letter(raw_text_byte(text, place))
     return str_cut(text, place, 1, 1)
 
 
@@ -267,6 +273,9 @@ def str_swapcase(text: str) -> str:
 
 
 def str_isdigit(text: str) -> bool:
+    if raw_text_bytes(text) == 1:
+        byte = raw_text_byte(text, 0)
+        return 48 <= byte <= 57
     return str_is(text, 0)
 
 
@@ -279,14 +288,23 @@ def str_isnumeric(text: str) -> bool:
 
 
 def str_isalpha(text: str) -> bool:
+    if raw_text_bytes(text) == 1:
+        byte = raw_text_byte(text, 0)
+        return 65 <= byte <= 90 or 97 <= byte <= 122
     return str_is(text, 1)
 
 
 def str_isalnum(text: str) -> bool:
+    if raw_text_bytes(text) == 1:
+        byte = raw_text_byte(text, 0)
+        return 48 <= byte <= 57 or 65 <= byte <= 90 or 97 <= byte <= 122
     return str_is(text, 2)
 
 
 def str_isspace(text: str) -> bool:
+    if raw_text_bytes(text) == 1:
+        byte = raw_text_byte(text, 0)
+        return 9 <= byte <= 13 or 28 <= byte <= 32
     return str_is(text, 3)
 
 
@@ -362,28 +380,21 @@ def str_split__0(text: str) -> list[str]:
     return words(text, -1)
 
 
+def space_from(text: str, start: int, wanted: bool) -> int: ...
+
+
 def words(text: str, most: int) -> list[str]:
     made: list[str] = []
-    rest = str_stripped(text, "", 5)
-    while rest != "":
+    size = raw_text_bytes(text)
+    at = space_from(text, 0, False)
+    while at < size:
         if len(made) == most:
-            made.append(rest)
+            made.append(byte_cut(text, at, size))
             return made
-        end = space_in(rest)
-        made.append(byte_cut(rest, 0, end))
-        rest = str_stripped(byte_cut(rest, end, raw_text_bytes(rest)), "", 5)
+        end = space_from(text, at, True)
+        made.append(byte_cut(text, at, end))
+        at = space_from(text, end, False)
     return made
-
-
-def space_in(text: str) -> int:
-    at = next_letter(text, -1)
-    while at >= 0:
-        byte = raw_text_byte(text, at)
-        if byte <= 32 or byte > 127:
-            if str_is(letter_at(text, at), 3):
-                return at
-        at = next_letter(text, at)
-    return raw_text_bytes(text)
 
 
 def str_split(text: str, sep: str | None = None, maxsplit: int = -1) -> list[str]:

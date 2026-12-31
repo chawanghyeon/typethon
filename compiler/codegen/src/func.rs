@@ -18,6 +18,9 @@ pub(crate) struct FuncOut<'o, 'a> {
 const LONG: usize = 1000;
 
 fn effort(body: &Body) -> &'static str {
+    if body.result == Type::Never {
+        return " cold noinline";
+    }
     if body.blocks.len() > LONG { " minsize optsize" } else { "" }
 }
 

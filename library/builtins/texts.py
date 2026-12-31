@@ -89,6 +89,9 @@ def str_add(a: str, b: str) -> str:
     return raw_text_end(text, size + more, raw_text_letters(a) + raw_text_letters(b))
 
 
+def str_extend(text: inout[str], more: str) -> None: ...
+
+
 @inner
 def str_times(text: str, count: int) -> str:
     maker = TextMaker()
@@ -104,20 +107,14 @@ def times_str(count: int, text: str) -> str:
     return str_times(text, count)
 
 
+def put_digits(into: str, at: int, n: int) -> int: ...
+
+
 def show_int(out: inout[TextMaker], n: int) -> None:
-    if n == -9223372036854775808:
-        out.add("-9223372036854775808")
-        return
-    left = n
-    if left < 0:
-        out.add_byte(45)
-        left = -left
-    size = 1
-    while size < 1000000000000000000 and left // size >= 10:
-        size *= 10
-    while size > 0:
-        out.add_byte(48 + left // size % 10)
-        size //= 10
+    out.reserve(20)
+    size = put_digits(out.text, out.size, n)
+    out.size += size
+    out.letters += size
 
 
 def show_float(out: inout[TextMaker], x: float) -> None:

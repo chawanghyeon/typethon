@@ -50,6 +50,10 @@ class bytes:
         return self
 
     @inner
+    def spots(self) -> int:
+        return raw_text_bytes(self.held)
+
+    @inner
     def next_spot(self, at: int) -> int:
         return at + 1 if at + 1 < raw_text_bytes(self.held) else -1
 

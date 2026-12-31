@@ -1,39 +1,72 @@
+use std::fmt::{Error, Write};
+
+use crate::small::Small;
 use crate::state::State;
 
-fn shortest(value: f64) -> String {
-    let short = format!("{value:e}");
-    let mantissa = short.split('e').next().unwrap_or("");
-    let after = mantissa.split_once('.').map_or(0, |(_, after)| after.len());
-    let even = format!("{value:.after$e}");
-    if even.parse::<f64>().is_ok_and(|again| again.to_bits() == value.to_bits()) { even } else { short }
+const MOST_OF_A_TIE: u32 = 26;
+
+fn may_tie(value: f64) -> bool {
+    let bits = value.to_bits();
+    let power = (bits >> 52) & 0x7ff;
+    let after = 1075_u64.saturating_sub(power.max(1));
+    after <= u64::from(MOST_OF_A_TIE + (bits | (1 << 52)).trailing_zeros())
 }
 
-fn plain(digits: &str, power: i32) -> String {
-    let (sign, digits) = digits.strip_prefix('-').map_or(("", digits), |rest| ("-", rest));
-    let all: String = digits.chars().filter(|c| *c != '.').collect();
-    let before = usize::try_from(power + 1).unwrap_or(0);
-    if before == 0 {
-        let zeros = "0".repeat(usize::try_from(-power - 1).unwrap_or(0));
-        return format!("{sign}0.{zeros}{all}");
+fn shortest(value: f64, short: &mut Small) -> Result<(), Error> {
+    write!(short, "{value:e}")?;
+    if !may_tie(value) {
+        return Ok(());
     }
-    let padded = format!("{all:0<before$}");
-    let (whole, rest) = padded.split_at(before);
-    format!("{sign}{whole}.{}", if rest.is_empty() { "0" } else { rest })
+    let mantissa = short.text().split('e').next().unwrap_or("");
+    let after = mantissa.split_once('.').map_or(0, |(_, after)| after.len());
+    let mut even = Small::new();
+    write!(even, "{value:.after$e}")?;
+    let is_same = even.text().parse::<f64>().is_ok_and(|again| again.to_bits() == value.to_bits());
+    if is_same {
+        *short = even;
+    }
+    Ok(())
 }
 
-pub(crate) fn shown(value: f64) -> String {
+fn plain(digits: &str, power: i32, out: &mut Small) -> Result<(), Error> {
+    let (sign, digits) = digits.strip_prefix('-').map_or(("", digits), |rest| ("-", rest));
+    let (first, rest) = digits.split_once('.').unwrap_or((digits, ""));
+    out.write_str(sign)?;
+    let Ok(after) = usize::try_from(power) else {
+        out.write_str("0.")?;
+        out.fill(b'0', usize::try_from(-power - 1).unwrap_or(0))?;
+        out.write_str(first)?;
+        return out.write_str(rest);
+    };
+    let (whole, part) = rest.split_at(after.min(rest.len()));
+    out.write_str(first)?;
+    out.write_str(whole)?;
+    out.fill(b'0', after - whole.len())?;
+    out.write_str(".")?;
+    out.write_str(if part.is_empty() { "0" } else { part })
+}
+
+pub(crate) fn put(value: f64, out: &mut Small) -> Result<(), Error> {
     if value.is_nan() {
-        return "nan".to_owned();
+        return out.write_str("nan");
     }
     if value.is_infinite() {
-        return if value > 0.0 { "inf" } else { "-inf" }.to_owned();
+        return out.write_str(if value > 0.0 { "inf" } else { "-inf" });
     }
-    let short = shortest(value);
-    let (digits, power) = halves(&short);
+    let mut short = Small::new();
+    shortest(value, &mut short)?;
+    let (digits, power) = halves(short.text());
     if (-4..16).contains(&power) {
-        return plain(digits, power);
+        return plain(digits, power, out);
     }
-    raised(digits, power)
+    out.write_str(&raised(digits, power))
+}
+
+pub(crate) fn shown(value: f64) -> Small {
+    let mut out = Small::new();
+    let done = put(value, &mut out);
+    debug_assert!(done.is_ok());
+    out
 }
 
 pub(crate) fn halves(text: &str) -> (&str, i32) {

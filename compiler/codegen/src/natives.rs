@@ -1,11 +1,13 @@
 use mir::Operand;
-use mir::types::{FuncId, Signature, Type};
+use mir::types::{FuncId, Mode, Signature, Type};
 
 use crate::emit::Out;
 use crate::func::FuncOut;
 use crate::glue::Glue;
 
-const INLINE: [(&str, &str); 17] = [
+const INLINE: [(&str, &str); 19] = [
+    ("same_text", "call i1 @same_text({ ptr, i64 } {0}, { ptr, i64 } {1})"),
+    ("text_order", "call i64 @text_order({ ptr, i64 } {0}, { ptr, i64 } {1})"),
     ("raw_floor", "call double @llvm.floor.f64(double {0})"),
     ("raw_rint", "call double @llvm.rint.f64(double {0})"),
     ("raw_trunc", "call double @llvm.trunc.f64(double {0})"),
@@ -49,6 +51,7 @@ impl Out<'_> {
         let mut wanted = vec!["ptr".to_owned()];
         for param in &signature.params {
             match param.kind {
+                _ if param.mode == Mode::Change => wanted.push("ptr".to_owned()),
                 Type::Str => wanted.extend(["ptr", "i64"].map(str::to_owned)),
                 Type::Bool => wanted.push("i1 zeroext".to_owned()),
                 _ => wanted.push(self.kinds.held(&param.kind)),
@@ -194,6 +197,16 @@ impl FuncOut<'_, '_> {
                 let byte = self.line(&format!("load i8, ptr {place}"));
                 let made = self.line(&format!("zext i8 {byte} to i64"));
                 self.answered(&Type::Int, answer, &made);
+            }
+            ("letter", [byte]) => {
+                self.out.declared.insert(
+                    "tt_letters".into(),
+                    "@tt_letters = external constant [128 x [3 x i64]]\n".into(),
+                );
+                let at = self.line(&format!("getelementptr [3 x i64], ptr @tt_letters, i64 {byte}"));
+                let made =
+                    self.line(&format!("insertvalue {{ ptr, i64 }} {{ ptr undef, i64 1 }}, ptr {at}, 0"));
+                self.answered(&Type::Str, answer, &made);
             }
             ("new", [room]) => {
                 let size = self.line(&format!("add i64 {room}, {HEADER}"));

@@ -1,3 +1,6 @@
+use std::fmt::{Error, Write};
+
+use crate::small::Small;
 use crate::specs::{Spec, parsed, problem};
 use crate::state::{State, Str, Text};
 
@@ -108,8 +111,57 @@ fn digits_of(size: f64, spec: &Spec) -> String {
         '%' => fixed(size * 100.0, digits),
         'g' | 'G' | 'n' => general(size, digits, spec.is_alternate, false),
         _ if spec.precision.is_some() => general(size, digits, spec.is_alternate, true),
-        _ => crate::numbers::shown(size),
+        _ => crate::numbers::shown(size).text().to_owned(),
     }
+}
+
+fn quick(
+    spec: &Spec,
+    is_negative: bool,
+    write: impl Fn(&mut Small) -> Result<(), Error>,
+    out: &mut Small,
+) -> Option<()> {
+    if spec.group.is_some() || spec.is_alternate || spec.keeps_zero_plain {
+        return None;
+    }
+    let fill = u8::try_from(spec.fill).ok().filter(u8::is_ascii)?;
+    let mut body = Small::new();
+    write(&mut body).ok()?;
+    let sign = sign_of(spec, is_negative).as_bytes();
+    let left = spec.width.saturating_sub(sign.len() + body.bytes().len());
+    let (before, inside) = match spec.align.unwrap_or('>') {
+        '<' => (0, 0),
+        '^' => (left / 2, 0),
+        '=' => (0, left),
+        _ => (left, 0),
+    };
+    out.fill(fill, before).ok()?;
+    out.add(sign).ok()?;
+    out.fill(fill, inside).ok()?;
+    out.add(body.bytes()).ok()?;
+    out.fill(fill, left - before - inside).ok()
+}
+
+fn quick_real(value: f64, spec: &Spec, out: &mut Small) -> Option<()> {
+    let digits = spec.precision.unwrap_or(6);
+    if spec.how != Some('f') || !value.is_finite() || digits > 60 {
+        return None;
+    }
+    quick(spec, value.is_sign_negative(), |out| write!(out, "{:.digits$}", value.abs()), out)
+}
+
+fn quick_whole(value: i64, spec: &Spec, out: &mut Small) -> Option<()> {
+    let size = value.unsigned_abs();
+    quick(
+        spec,
+        value < 0,
+        |out| match spec.how {
+            None | Some('d') => write!(out, "{size}"),
+            Some('x') => write!(out, "{size:x}"),
+            _ => Err(Error),
+        },
+        out,
+    )
 }
 
 fn real(value: f64, spec: &Spec) -> String {
@@ -145,11 +197,17 @@ unsafe extern "C" fn tt_format_problem(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_int_formatted(state: &mut State, value: i64, spec: *const u8, long: usize) -> Str {
-    let shown =
-        parsed(Text { start: spec, long }.read(), "int").map_or(String::new(), |spec| match spec.how {
-            Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => real(as_real(value), &spec),
-            _ => whole_number(value, &spec),
-        });
+    let Ok(spec) = parsed(Text { start: spec, long }.read(), "int") else {
+        return Str::new(state, "");
+    };
+    let mut shown = Small::new();
+    if quick_whole(value, &spec, &mut shown).is_some() {
+        return Str::held(state, shown.bytes());
+    }
+    let shown = match spec.how {
+        Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => real(as_real(value), &spec),
+        _ => whole_number(value, &spec),
+    };
     Str::new(state, &shown)
 }
 
@@ -159,9 +217,14 @@ fn as_real(value: i64) -> f64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_float_formatted(state: &mut State, value: f64, spec: *const u8, long: usize) -> Str {
-    let shown =
-        parsed(Text { start: spec, long }.read(), "float").map_or(String::new(), |spec| real(value, &spec));
-    Str::new(state, &shown)
+    let Ok(spec) = parsed(Text { start: spec, long }.read(), "float") else {
+        return Str::new(state, "");
+    };
+    let mut shown = Small::new();
+    match quick_real(value, &spec, &mut shown) {
+        Some(()) => Str::held(state, shown.bytes()),
+        None => Str::new(state, &real(value, &spec)),
+    }
 }
 
 #[unsafe(no_mangle)]

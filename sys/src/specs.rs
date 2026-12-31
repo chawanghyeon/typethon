@@ -23,9 +23,12 @@ fn number(rest: &mut &str) -> Result<Option<usize>, String> {
 }
 
 fn taken(rest: &mut &str, wanted: &str) -> Option<char> {
-    let first = rest.chars().next().filter(|letter| wanted.contains(*letter))?;
-    *rest = &rest[first.len_utf8()..];
-    Some(first)
+    let first = *rest.as_bytes().first()?;
+    if !wanted.as_bytes().contains(&first) {
+        return None;
+    }
+    *rest = &rest[1..];
+    Some(char::from(first))
 }
 
 fn grouping(rest: &mut &str) -> Result<Option<char>, String> {

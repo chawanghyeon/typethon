@@ -339,17 +339,37 @@ impl FnCx<'_, '_> {
     }
 
     fn spots(&mut self, made: ExprId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
-        let next = self.method_of(made, "next_spot").ok_or(Failed)?;
-        self.spots_by(made, next, span)
+        match self.method_of(made, "spots") {
+            Some(count) => self.stepping(made, span, |cx, read, at| {
+                let one = cx.literal_int(1, span);
+                let next = cx.library("raw_wrap_add", vec![at, one], span)?;
+                let count = cx.send(count, read, Vec::new(), span)?;
+                Ok((next, cx.add(ExprKind::Compare(Compare::Less, at, count), Type::Bool, span)))
+            }),
+            None => {
+                let next = self.method_of(made, "next_spot").ok_or(Failed)?;
+                self.spots_by(made, next, span)
+            }
+        }
     }
 
     fn spots_by(&mut self, made: ExprId, next: FuncId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
+        self.stepping(made, span, |cx, read, at| {
+            Ok((cx.send(next, read, vec![at], span)?, cx.is_spot(at, span)))
+        })
+    }
+
+    fn stepping(
+        &mut self,
+        made: ExprId,
+        span: Span,
+        step: impl FnOnce(&mut Self, ExprId, ExprId) -> Checked<(ExprId, ExprId)>,
+    ) -> Checked<(Source, ExprId, ExprId)> {
         let (local, read) = self.lent(made);
         let start = self.starts(local, made);
         let (at, first, at_read) = self.places(span);
-        let found = self.send(next, read, vec![at_read], span)?;
-        let test = self.is_spot(at_read, span);
-        let test = self.add(ExprKind::Set(at, found, test), Type::Bool, span);
+        let (next, test) = step(self, read, at_read)?;
+        let test = self.add(ExprKind::Set(at, next, test), Type::Bool, span);
         Ok((Source::new(vec![start, first], test, Gives::Many(Vec::new())), read, at_read))
     }
 

@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
@@ -129,6 +129,46 @@ impl FnCx<'_, '_> {
     pub(crate) fn fields_of(&mut self, read: ExprId, all: &[Type], span: Span) -> Vec<ExprId> {
         let fields = all.iter().enumerate();
         fields.map(|(at, kind)| self.add(ExprKind::Field(read, at), kind.clone(), span)).collect()
+    }
+
+    fn stays_while(&self, text: ExprId, by: ast::ExprId) -> bool {
+        if let ExprKind::Local(local) = self.tree[text].kind {
+            return !self.changed_inside.contains(&self.locals[large(local.0)].name);
+        }
+        let mut stays = true;
+        crate::flow::walk(self.exprs, by, &mut |id| {
+            stays &= match &self.exprs[id].kind {
+                Ast::Name(name) => self.names.get(name).is_some_and(|local| {
+                    self.locals[large(local.0)].kind.is_register()
+                        || self.locals[large(local.0)].kind == Type::Str
+                }),
+                Ast::Literal(_) | Ast::Text(_) | Ast::Binary(..) => true,
+                _ => false,
+            };
+        });
+        stays
+    }
+
+    pub(crate) fn changed_by(
+        &mut self,
+        op: Binary,
+        (read, by): (ExprId, ast::ExprId),
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let of = self.of(read);
+        if op != Binary::Add || of != Type::Str || !self.stays_while(read, by) {
+            let is_copied = self.runs(by) && of.is_register();
+            let left = if is_copied { self.add(ExprKind::Copy(read), of, span) } else { read };
+            return self.updated(op, (left, by), out, span);
+        }
+        let more = self.expr(by)?;
+        if self.of(more) != Type::Str {
+            return self.combined(op, read, more, span).map(Some);
+        }
+        let more = if self.is_new(more) { more } else { self.add(ExprKind::Copy(more), Type::Str, span) };
+        out.push(StmtKind::Expr(self.library("str_extend", vec![read, more], span)?));
+        Ok(None)
     }
 
     pub(crate) fn updated(

@@ -58,7 +58,26 @@ fn digits_of(rest: &str, of: u32) -> Result<String, Bad> {
     if more.is_empty() { Ok(digits) } else { Err(Bad::Form) }
 }
 
+fn quick(text: &str) -> Option<i64> {
+    let (is_below, digits) = signed(text);
+    if digits.is_empty() || digits.len() > 18 {
+        return None;
+    }
+    let mut made = 0;
+    for byte in digits.bytes() {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 {
+            return None;
+        }
+        made = made * 10 + i64::from(digit);
+    }
+    Some(if is_below { -made } else { made })
+}
+
 fn whole(text: &str, base: i64) -> Result<i64, Bad> {
+    if let Some(made) = (base == 10).then(|| quick(text)).flatten() {
+        return Ok(made);
+    }
     let base = u32::try_from(base).ok().filter(|base| *base == 0 || (2..=36).contains(base));
     let base = base.ok_or(Bad::Base)?;
     let text = plain(text);
@@ -89,6 +108,11 @@ unsafe extern "C" fn tt_int_read(_state: &mut State, text: Text, base: i64) -> i
 }
 
 fn real(text: &str) -> Option<f64> {
+    if signed(text).1.starts_with(|one: char| one.is_ascii_digit())
+        && let Ok(made) = text.parse()
+    {
+        return Some(made);
+    }
     let text = plain(text);
     let inside = |at: usize| {
         let is_digit =

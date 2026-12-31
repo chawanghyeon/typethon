@@ -467,12 +467,10 @@ impl<'a> FnCx<'_, 'a> {
         let (place, mut out) = self.steady(place, span);
         let read = self.read(place);
         let of = self.of(read);
-        let is_copied = self.runs(by) && of.is_register();
-        let left = if is_copied { self.add(ExprKind::Copy(read), of, span) } else { read };
-        let Some(made) = self.updated(op, (left, by), &mut out, span)? else {
+        let Some(made) = self.changed_by(op, (read, by), &mut out, span)? else {
             return Ok(out);
         };
-        let (wanted, got) = (self.of(left), self.of(made));
+        let (wanted, got) = (of, self.of(made));
         if wanted != got {
             let text = format!("this would change the type from {wanted} to {got}");
             let started = match &self.exprs[to].kind {

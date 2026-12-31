@@ -51,6 +51,10 @@ class tuple[T]:
         return self.size
 
     @inner
+    def spots(self) -> int:
+        return self.size
+
+    @inner
     def next_spot(self, at: int) -> int:
         return at + 1 if at + 1 < self.size else -1
 
