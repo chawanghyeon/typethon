@@ -158,6 +158,9 @@ impl FnCx<'_, '_> {
         {
             return self.may_be_none(&format!("read `.{name}`"), of, span);
         }
+        if self.is_open_union(&kind) {
+            return self.by_member(of, span, |cx, one| cx.attribute_of(one, name, span));
+        }
         if let Some(class) = kind.class() {
             if let Some(value) = self.class_constant(class, name) {
                 return Ok(value);

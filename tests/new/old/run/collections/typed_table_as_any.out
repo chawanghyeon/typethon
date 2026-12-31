@@ -1,0 +1,10 @@
+p {'a': 'x', 'b': 'y'} None q None None r {'n': 1} None
+f {'on': True} None g None ['a', 'b']
+m None ['a', 'b'] ['a', 'b'] {'a': 'x', 'b': 'y'}
+j {'data': 1.0} None
+{'k': (1, 't'), 'more': [1, None]}
+{'names': ['A']}
+1 2
+2 [{'a': 1}, {'b': 2}]
+{'h': 'v'}
+{'a': 'x', 'b': 'y'}

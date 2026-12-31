@@ -1,0 +1,17 @@
+1
+text
+[1, 2, 3]
+{'a': 1, 'b': [True, None], 'c': 2.5, 'd': 'é'}
+2 5 0
+pen 1.5 y y
+True False True False
+pen ['x', 'y'] 1.5
+True False none
+['name', 'tags', 'price'] 3
+cup:a,b,c
+True False True
+empty list is false
+text is true
+KeyError 'missing'
+IndexError list index out of range
+TypeError object of type 'int' has no len()

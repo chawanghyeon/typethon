@@ -1,7 +1,7 @@
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
-use types::{ClassId, ExprId, FuncId, Type};
+use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
@@ -82,6 +82,9 @@ impl FnCx<'_, '_> {
         if self.is_open_type(&kind) && self.learn_by_method(made, name, &call.args) {
             return Err(Failed);
         }
+        if &**name == "update" && !call.keywords.is_empty() && self.method_of(made, "__setitem__").is_some() {
+            return self.updated_by_name(made, name, call, span);
+        }
         if let Some(class) = kind.class()
             && let Some(at) = self.counted_method(class, name, call)
         {
@@ -93,8 +96,15 @@ impl FnCx<'_, '_> {
         if let Some(done) = self.record_sent(made, name, call, span)? {
             return Ok(done);
         }
-        if let Some(done) = self.held_called(made, name, call, span)? {
-            return Ok(done);
+        match self.held_called(made, name, call, span)? {
+            Some(done) => Ok(done),
+            None => self.sent_plain(made, name, call, span),
+        }
+    }
+
+    fn sent_plain(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        if self.is_open_union(&self.of(made)) {
+            return self.by_member(made, span, |cx, one| cx.sent_to(one, name, call, span));
         }
         let made = self.plain(made)?;
         let kind = self.of(made);
@@ -105,6 +115,44 @@ impl FnCx<'_, '_> {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
         self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+    }
+
+    fn updated_by_name(
+        &mut self,
+        made: ExprId,
+        name: &Name,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let set = self.method_of(made, "__setitem__").ok_or(Failed)?;
+        let item = self.world.func(set).params.as_ref().and_then(|params| params.last()).ok_or(Failed)?;
+        let item = item.kind.clone();
+        let (mut body, mut sets) = (Vec::new(), Vec::new());
+        for keyword in &call.keywords {
+            let Some(word) = &keyword.name else {
+                return self.unsupported("`**` in a call", span);
+            };
+            let value = self.expected(keyword.value, Some(&item))?;
+            let Some(value) = self.fitted(value, &item) else {
+                let text = format!("this item is {}, but the dict holds {item}", self.of(value));
+                return self.fail(Code::InvalidAssignment, self.exprs[keyword.value].span, text);
+            };
+            let (local, read) = self.kept(value);
+            body.push(StmtKind::Set(local, value));
+            let key = self.text_literal(word, span);
+            let key = match self.world.is_any(&self.of(made)) {
+                true => self.fitted(key, &Type::union([Type::Int, Type::Str])).ok_or(Failed)?,
+                false => key,
+            };
+            sets.push(StmtKind::Expr(self.send(set, made, vec![key, read], span)?));
+        }
+        if !call.args.is_empty() {
+            let first = ast::Call { callee: call.callee, args: call.args.clone(), keywords: Vec::new() };
+            body.push(StmtKind::Expr(self.sent_to(made, name, &first, span)?));
+        }
+        body.extend(sets);
+        let none = self.literal(&ast::Literal::None, span)?;
+        Ok(self.blocked(body, none, span))
     }
 
     fn known_class(

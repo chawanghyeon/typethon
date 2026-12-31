@@ -222,16 +222,20 @@ impl<'a> FnCx<'_, 'a> {
         let gives = self.world.own_type(class);
         let takes = if by_name { Type::Str } else { self.value_type(&members, span)? };
         let made = self.expr(by)?;
-        if self.of(made) == gives {
-            return Ok(made);
-        }
-        let Some(given) = self.fitted(made, &takes) else {
-            let text = format!("`{}` takes {takes}, got {}", self.world.classes[class].name, self.of(made));
-            return self.fail(Code::InvalidArgumentType, self.exprs[by].span, text);
-        };
         let how = if by_name { Derive::Named } else { Derive::Find };
-        let func = self.world.derived_as(how, &gives, (Some(takes), gives.clone()));
-        Ok(self.add(ExprKind::Call(func, vec![given]), gives, span))
+        let is_either = self.of(made).members().contains(&gives);
+        let found = |cx: &mut Self, made: ExprId| {
+            if cx.of(made) == gives {
+                return Ok(made);
+            }
+            let Some(given) = cx.fitted(made, &takes) else {
+                let text = format!("`{}` takes {takes}, got {}", cx.world.classes[class].name, cx.of(made));
+                return cx.fail(Code::InvalidArgumentType, cx.exprs[by].span, text);
+            };
+            let func = cx.world.derived_as(how, &gives, (Some(takes.clone()), gives.clone()));
+            Ok(cx.add(ExprKind::Call(func, vec![given]), gives.clone(), span))
+        };
+        if is_either { self.by_member(made, span, found) } else { found(self, made) }
     }
 
     pub(crate) fn enum_body(&mut self, how: Derive, of: &Type, span: Span) -> Checked<Vec<StmtKind>> {

@@ -51,7 +51,8 @@ impl FnCx<'_, '_> {
             out.push(StmtKind::Expr(self.puts(maker, text, span)?));
         }
         let at = self.exprs[value].span;
-        let made = self.expr(value)?;
+        let made = self.expr_shown(value)?;
+        let shown = if self.asks_type(value).is_some() { Shown::Plain } else { shown };
         let put = if spec.is_empty() {
             self.put_value(made, shown, maker, at)?
         } else {

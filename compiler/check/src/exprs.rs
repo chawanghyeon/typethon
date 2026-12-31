@@ -11,6 +11,7 @@ impl FnCx<'_, '_> {
         let expr = &exprs[id];
         let span = expr.span;
         let wanted = self.wanted.take();
+        let wanted = self.any_shape(id, wanted);
         let lends = std::mem::take(&mut self.lends_value);
         let iterates = std::mem::take(&mut self.iterates);
         if let Some(wanted) = &wanted
@@ -178,12 +179,13 @@ impl FnCx<'_, '_> {
         let Some((first, rest)) = values.split_first() else {
             return Err(Failed);
         };
+        let wanted = self.wanted.take();
         let is_test = matches!(self.exprs[*first].kind, Ast::Compare(..) | Ast::Unary(Unary::Not, _))
-            || matches!(&self.exprs[*first].kind, Ast::Call(call) if self.is_builtin(call.callee, "isinstance"));
+            || matches!(&self.exprs[*first].kind, Ast::Call(call) if ["isinstance", "bool"].iter().any(|one| self.is_builtin(call.callee, one)));
         let (value, (yes, no)) = if is_test {
             self.tested(*first)?
         } else {
-            let value = self.expr(*first)?;
+            let value = self.expected(*first, wanted.as_ref())?;
             (value, self.known(value))
         };
         if rest.is_empty() {
@@ -191,6 +193,7 @@ impl FnCx<'_, '_> {
         }
         let outer = self.narrowed.clone();
         self.narrow(if and { &yes } else { &no });
+        self.wanted = Some(self.of(value)).filter(|of| self.world.is_any(of));
         let last = self.either(rest, and, span)?;
         self.back_to(outer);
         self.agree(&[value, last])?;
@@ -208,14 +211,16 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {
-        if self.world.fits(one, other) {
-            return Ok(other.clone());
-        }
-        if self.world.fits(other, one) {
-            return Ok(one.clone());
+        for (narrow, wide) in [(one, other), (other, one)] {
+            if self.world.fits(narrow, wide) || self.world.loosens(narrow, wide) {
+                return Ok(wide.clone());
+            }
         }
         if let Some(base) = self.common_base(one, other) {
             return Ok(base);
+        }
+        if let Some(of) = self.loosest(one, other) {
+            return Ok(of);
         }
         let shared = |of: &Type| self.world.classes.is_shared(of);
         if *one == Type::None || *other == Type::None || (shared(one) && shared(other)) {
@@ -260,6 +265,7 @@ impl FnCx<'_, '_> {
         let ((test, _), then, other) = (test?, then?, other?);
         self.agree(&[then, other])?;
         let joined = match wanted {
+            _ if self.of(then) == self.of(other) => self.of(then),
             Some(wanted) if [then, other].iter().all(|one| self.world.fits(&self.of(*one), wanted)) => {
                 wanted.clone()
             }

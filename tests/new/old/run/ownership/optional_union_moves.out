@@ -1,0 +1,11 @@
+{'n': 1}
+{'n': 2}
+stopped too long 3
+stopped too long 4
+None
+None
+stopped too long 3
+stopped too long 4
+{'a': 1, 'more': 1} None
+[[''], ['', 'x'], ['', 'x', 'xx'], ['', 'x', 'xx', 'xxx'], [''], ['', 'x'], ['', 'x', 'xx'], ['', 'x', 'xx', 'xxx']] ['a', 'b'] ['4'] []
+['a', 'more'] 2 5 None

@@ -203,6 +203,10 @@ impl FnCx<'_, '_> {
             None => self.literal_int(0, span),
         };
         let start = self.widened(start, &of);
+        let start = match &of {
+            Type::Union(all) if all.iter().all(Type::is_number) => self.fitted(start, &of).ok_or(Failed)?,
+            _ => start,
+        };
         let (total, read) = self.kept(start);
         let more = self.combined(Binary::Add, read, item, span)?;
         if self.of(more) != self.of(start) {

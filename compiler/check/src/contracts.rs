@@ -8,8 +8,12 @@ use crate::{Checked, Failed};
 impl FnCx<'_, '_> {
     pub(crate) fn changeable(&mut self, place: ExprId) -> Checked<()> {
         let span = self.tree[place].span;
-        let (mut at, mut seen) = (place, Vec::new());
+        let (mut at, mut seen) = (place, std::collections::BTreeSet::new());
         loop {
+            if let Some(own) = self.any_changes(at) {
+                at = own;
+                continue;
+            }
             at = match self.tree[at].kind {
                 ExprKind::Field(of, _) => {
                     self.not_frozen(at, of)?;
@@ -21,14 +25,15 @@ impl FnCx<'_, '_> {
                 }
                 ExprKind::Member(of) => of,
                 ExprKind::Global(value) => return self.changes_value(value, span),
-                ExprKind::Local(local) => match self.origins.get(&local) {
-                    Some(_) if seen.contains(&local) => return Ok(()),
-                    Some(from) => {
-                        seen.push(local);
-                        *from
+                ExprKind::Local(local) => {
+                    let Some(from) = self.origins.get(&local).copied() else {
+                        return self.changes_local(local, span);
+                    };
+                    if !seen.insert(local) {
+                        return Ok(());
                     }
-                    None => return self.changes_local(local, span),
-                },
+                    from
+                }
                 _ => return Ok(()),
             };
         }
@@ -101,7 +106,7 @@ impl FnCx<'_, '_> {
             return Ok(());
         }
         let name = self.locals[large(local.0)].name.clone();
-        if self.world.classes.is_shared(&self.locals[large(local.0)].kind) {
+        if self.world.classes.is_shared(&self.locals[large(local.0)].kind) && !self.is_any_read(local) {
             return Ok(());
         }
         if self.changes_captured(large(local.0)) {

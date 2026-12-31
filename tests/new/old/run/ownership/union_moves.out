@@ -1,0 +1,8 @@
+[1, 2, 3]
+[]
+[8]
+18 Cell(value='abc', note='n')
+12 [Cell(value=[7], note=None), Cell(value='abc', note='n'), Cell(value='xy', note=None)]
+hello 42
+b ['a', 1]
+KeyError 'gone'

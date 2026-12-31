@@ -1,0 +1,8 @@
+Binary(op='*', left=Binary(op='+', left=Num(value=1), right=Name(text='x')), right=Negated(inner=Call(name='top', args=(Num(value=4), Name(text='y'))))) -36
+((1 + x) * -top(4, y)) True
+Branch(weight=9, left=Branch(weight=4, left=Leaf(weight=2, symbol='b'), right=Branch(weight=2, left=Leaf(weight=1, symbol='c'), right=Leaf(weight=1, symbol='d'))), right=Leaf(weight=5, symbol='a'))
+{'b': '00', 'c': '010', 'd': '011', 'a': '1'}
+1226
+Branch(weight=9, left=Leaf(weight=9, symbol='q'), right=Leaf(weight=3, symbol='r')) Branch(weight=9, left=Leaf(weight=9, symbol='q'), right=Leaf(weight=3, symbol='r')) Leaf(weight=0, symbol='z')
+[Num(value=1), Negated(inner=Num(value=3)), Binary(op='-', left=Num(value=1), right=Negated(inner=Num(value=3)))]
+missing 'no'

@@ -146,6 +146,11 @@ impl FnCx<'_, '_> {
         let mut found = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
         for (at, kind) in all.iter().enumerate().rev() {
             let part = self.add(ExprKind::Field(of, at), kind.clone(), span);
+            if *kind == Type::None && self.world.is_any(&self.of(item)) {
+                let is = self.is_member(item, vec![Type::None], span);
+                found = self.add(ExprKind::Or(is, found), Type::Bool, span);
+                continue;
+            }
             let holds_none = |of: &Type| of.members().contains(&Type::None);
             let seen = self.of(item);
             if *kind == Type::None && !holds_none(&seen) || seen == Type::None && !holds_none(kind) {

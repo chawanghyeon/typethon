@@ -26,7 +26,7 @@ pub(crate) fn contract(world: &mut World, scope: &Scope, id: ExprId) -> Checked<
                 let args = all(world, scope, *inside)?;
                 let decl = world.library_class(name).ok_or(Failed)?;
                 let span = world.units[scope.unit].module.exprs[id].span;
-                return class(world, decl, args, span).map(|kind| (Mode::Read, kind));
+                return class(world, scope.unit, (decl, args), span).map(|kind| (Mode::Read, kind));
             }
             _ => return annotated(world, scope, id).map(|kind| (Mode::Read, kind)),
         };
@@ -100,7 +100,7 @@ pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked
         ExprKind::Name(name) | ExprKind::Literal(Literal::Str(name)) => named(world, scope, name, expr.span),
         ExprKind::Binary(Binary::BitOr, left, right) => {
             let (left, right) = (annotated(world, scope, *left)?, annotated(world, scope, *right)?);
-            Ok(Type::union([left, right]))
+            Ok(world.one_of([left, right]))
         }
         ExprKind::Subscript(of, inside) => match &world.units[scope.unit].module.exprs[*of].kind {
             ExprKind::Name(name) => form(world, scope, (name, id), *inside),
@@ -125,7 +125,7 @@ fn member_type(
 ) -> Checked<Type> {
     let span = world.units[scope.unit].module.exprs[id].span;
     match found {
-        Some((decl, args)) => class(world, decl, args, span),
+        Some((decl, args)) => class(world, scope.unit, (decl, args), span),
         None => unknown_form(world, scope, id),
     }
 }
@@ -156,7 +156,9 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
         return Ok(kind.clone());
     }
     match world.bound(scope.unit, name) {
-        Some((unit, Bound::Class(at))) => class(world, world.units[unit].classes + at, Vec::new(), span),
+        Some((unit, Bound::Class(at))) => {
+            class(world, scope.unit, (world.units[unit].classes + at, Vec::new()), span)
+        }
         Some((unit, Bound::Alias(id))) => annotated(world, &Scope { unit, ..Scope::default() }, id),
         Some((_, Bound::From(_, what))) => special(world, scope, &what, span),
         _ => Type::named(name).ok_or_else(|| {
@@ -170,6 +172,7 @@ fn special(world: &mut World, scope: &Scope, what: &str, span: Span) -> Checked<
     match (what, &scope.own) {
         ("Self", Some(own)) => Ok(boxed(own)),
         ("NoReturn" | "Never", _) => Ok(Type::Never),
+        ("Any", _) => world.any_type(),
         _ => {
             world.error(Code::InvalidTypeForm, span, format!("typethon does not have the type `{what}` yet"));
             Err(Failed)
@@ -184,12 +187,17 @@ pub(crate) fn boxed(own: &Type) -> Type {
     }
 }
 
-fn class(world: &mut World, decl: usize, args: Vec<Type>, span: Span) -> Checked<Type> {
+fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span: Span) -> Checked<Type> {
     let wanted = world.class_vars(decl).len();
     if args.len() == wanted {
         return Ok(world.class_type(decl, args));
     }
     let name = &world.class_decls[decl].decl.name;
+    let is_loose = ["list", "dict"].contains(&&**name) && world.class_decls[decl].unit > 0;
+    if args.is_empty() && is_loose && world.special(unit, "Any").is_some() {
+        let name = name.clone();
+        return world.holds_any(&name);
+    }
     let text = if args.is_empty() {
         format!("`{name}` needs the types it holds: write `{name}[...]`")
     } else {
@@ -218,7 +226,7 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
     }
     if let Some(decl) = world.class_named(scope.unit, name) {
         let args = all(world, scope, inside)?;
-        return class(world, decl, args, span);
+        return class(world, scope.unit, (decl, args), span);
     }
     let what = world.special(scope.unit, name).unwrap_or_else(|| name.clone());
     if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" = &*what {

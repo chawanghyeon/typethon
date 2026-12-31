@@ -117,6 +117,10 @@ impl Tree {
         ExprId(small(self.0.len() - 1))
     }
 
+    pub fn turn(&mut self, id: ExprId, kind: ExprKind) {
+        self.0[large(id.0)].kind = kind;
+    }
+
     pub fn exprs(&self) -> &[Expr] {
         &self.0
     }

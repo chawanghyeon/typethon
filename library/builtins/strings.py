@@ -483,3 +483,7 @@ def bin_int(n: int) -> str:
 
 def oct_int(n: int) -> str:
     return int_formatted(n, "#o")
+
+
+def str_letters(text: str) -> list[str]:
+    return [letter for letter in text]

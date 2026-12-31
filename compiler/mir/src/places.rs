@@ -1,3 +1,4 @@
+use types::syntax::Literal;
 use types::syntax::diagnostics::Span;
 use types::{ExprId, ExprKind, Hold, LocalId, Mode, Type};
 
@@ -45,11 +46,7 @@ impl<'a> Builder<'a> {
                 }
                 Some(self.member(base, &expr.of))
             }
-            ExprKind::Call(..) | ExprKind::Virtual(..) => {
-                let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
-                self.call(id, Some(Place::local(into)));
-                Some(self.of_local(into))
-            }
+            ExprKind::Call(..) | ExprKind::Virtual(..) => Some(self.lent_result(id)),
             ExprKind::Block(stmts, value) => {
                 self.inner(stmts);
                 self.place(*value)
@@ -60,6 +57,19 @@ impl<'a> Builder<'a> {
             }
             _ => None,
         }
+    }
+
+    fn lent_result(&mut self, id: ExprId) -> Place {
+        let expr = &self.tree[id];
+        if expr.of == Type::None {
+            self.call(id, None);
+            let into = self.temp(Type::None, expr.span);
+            self.set(into, Value::Use(Operand::Constant(Literal::None)), expr.span);
+            return Place::local(into);
+        }
+        let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
+        self.call(id, Some(Place::local(into)));
+        self.of_local(into)
     }
 
     fn field(&mut self, of: ExprId, at: usize, expr: &types::Expr) -> Place {
@@ -125,15 +135,23 @@ impl<'a> Builder<'a> {
         if let Some(place) = self.place(id) {
             return place;
         }
-        let expr = &self.tree[id];
-        if self.is_choice_of_places(id) && !self.classes().is_shared(&expr.of) {
-            let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
-            self.refer_into(into, id);
-            return self.of_local(into);
+        if let Some(place) = self.chosen(id) {
+            return place;
         }
+        let expr = &self.tree[id];
         let into = self.temp(expr.of.clone(), expr.span);
         self.value_into(&Place::local(into), id);
         Place::local(into)
+    }
+
+    fn chosen(&mut self, id: ExprId) -> Option<Place> {
+        let expr = &self.tree[id];
+        if !self.is_choice_of_places(id) || self.classes().is_shared(&expr.of) {
+            return None;
+        }
+        let into = self.made(expr.of.clone(), Hold::Ref, expr.span);
+        self.refer_into(into, id);
+        Some(self.of_local(into))
     }
 
     pub(crate) fn bind(&mut self, local: LocalId, value: ExprId, span: Span) {
@@ -155,6 +173,10 @@ impl<'a> Builder<'a> {
             ExprKind::Block(stmts, value) => {
                 self.inner(stmts);
                 self.refer_into(into, *value);
+            }
+            ExprKind::Set(local, value, then) => {
+                self.bind(*local, *value, expr.span);
+                self.refer_into(into, *then);
             }
             _ => {
                 let place = self.place(id).unwrap_or_else(|| self.lasting(id));
@@ -212,7 +234,7 @@ impl<'a> Builder<'a> {
     fn lent_place(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
         let expr = &self.tree[id];
         let ExprKind::Into(inner) = expr.kind else {
-            return self.place(id);
+            return self.place(id).or_else(|| self.chosen(id));
         };
         let inner = self.as_written(inner);
         let of = &self.tree[inner].of;

@@ -5,6 +5,8 @@ use types::{ClassId, ExprId, ExprKind, Type};
 use crate::Checked;
 use crate::context::FnCx;
 use crate::funcs::{Derive, NAMES, NUMBERS};
+use crate::narrow::Sides;
+use crate::tests::Tested;
 
 impl FnCx<'_, '_> {
     pub(crate) fn asks_type(&self, id: ast::ExprId) -> Option<ast::ExprId> {
@@ -44,8 +46,33 @@ impl FnCx<'_, '_> {
         (!is_open).then_some(class)
     }
 
+    pub(crate) fn expr_shown(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        let Some(value) = self.asks_type(id) else {
+            return self.expr(id);
+        };
+        let span = self.exprs[id].span;
+        let made = self.expr(value)?;
+        let made = self.any_behind(made);
+        self.by_member(made, span, |cx, one| {
+            let class = cx.of(one).class();
+            let is_own = class.is_some_and(|class| {
+                let decl = cx.world.infos[large(class.0)].decl;
+                cx.world.class_decls[decl].unit == 0
+            });
+            let front = cx.text_literal(if is_own { "<class '__main__." } else { "<class '" }, span);
+            let name = cx.type_name(one, span)?;
+            let end = cx.text_literal("'>", span);
+            let shown = cx.library("str_add", vec![front, name], span)?;
+            cx.library("str_add", vec![shown, end], span)
+        })
+    }
+
     fn type_name(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.any_behind(made);
         let of = self.of(made);
+        if self.world.is_any(&of) {
+            return self.library("any_kind", vec![made], span);
+        }
         if let Type::Union(all) = &of {
             let mut whole = self.text_literal("NoneType", span);
             for one in all.iter().filter(|one| **one != Type::None) {
@@ -75,6 +102,20 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span))
     }
 
+    fn type_among(&mut self, first: ast::ExprId, second: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let (Some(value), Ast::Tuple(all) | Ast::List(all) | Ast::Set(all)) =
+            (self.asks_type(first), &self.exprs[second].kind)
+        else {
+            return Ok(None);
+        };
+        let mut whole = self.truth_of(false, span);
+        for class in all {
+            let one = self.is_exactly(value, *class, span)?;
+            whole = self.add(ExprKind::Or(whole, one), Type::Bool, span);
+        }
+        Ok(Some(whole))
+    }
+
     pub(crate) fn types_compared(
         &mut self,
         first: ast::ExprId,
@@ -84,6 +125,10 @@ impl FnCx<'_, '_> {
         let [(op, second)] = rest else {
             return Ok(None);
         };
+        if let Compare::In | Compare::NotIn = op {
+            let found = self.type_among(first, *second, span)?;
+            return Ok(found.map(|one| if *op == Compare::NotIn { self.not(one, span) } else { one }));
+        }
         let is_not = match op {
             Compare::Is | Compare::Eq => false,
             Compare::IsNot | Compare::NotEq => true,
@@ -102,10 +147,46 @@ impl FnCx<'_, '_> {
         Ok(Some(if is_not { self.not(test, span) } else { test }))
     }
 
+    pub(crate) fn type_test(
+        &mut self,
+        first: ast::ExprId,
+        rest: &[(Compare, ast::ExprId)],
+        span: Span,
+    ) -> Checked<Option<Tested>> {
+        let ([(op, class)], Some(value)) = (rest, self.asks_type(first)) else {
+            return Ok(None);
+        };
+        let is_it = matches!(op, Compare::Is | Compare::Eq);
+        if !is_it && !matches!(op, Compare::IsNot | Compare::NotEq) || self.asks_type(*class).is_some() {
+            return Ok(None);
+        }
+        let Some(test) = self.types_compared(first, rest, span)? else {
+            return Ok(None);
+        };
+        let made = self.expr(value)?;
+        let made = self.any_behind(made);
+        let of = self.of(made);
+        let wanted = self.classes_tested(*class, &of)?;
+        let (Some(spot), [wanted]) = (self.tested_spot(made), wanted.as_slice()) else {
+            return Ok(Some((test, Sides::default())));
+        };
+        let yes = vec![(spot.clone(), wanted.clone())];
+        let is_plain = wanted.class().is_none() && matches!(of, Type::Union(_));
+        let no = if is_plain { vec![(spot, of.without(|one| one == wanted))] } else { Vec::new() };
+        Ok(Some((test, if is_it { (yes, no) } else { (no, yes) })))
+    }
+
     fn is_exactly(&mut self, value: ast::ExprId, class: ast::ExprId, span: Span) -> Checked<ExprId> {
         let made = self.expr(value)?;
-        let wanted = crate::kinds::annotated(self.world, &self.scope.clone(), class)?;
+        let made = self.any_behind(made);
         let of = self.of(made);
+        let Some(wanted) = self.classes_tested(class, &of)?.pop() else {
+            return Ok(self.truth_of(false, span));
+        };
+        if self.world.is_any(&of) {
+            let name = self.text_literal(wanted.to_string().split('[').next().unwrap_or_default(), span);
+            return self.library("any_is_kind", vec![made, name], span);
+        }
         if !matches!(of, Type::Union(_)) {
             return self.has_type(made, &wanted, span);
         }

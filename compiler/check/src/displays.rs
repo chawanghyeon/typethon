@@ -246,6 +246,11 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
+        if how == Many::Dict
+            && let Some(table) = self.table_of_any(items, span)
+        {
+            return Ok(table);
+        }
         let step = self.steps_over(items, span)?;
         self.gathered(how, step, wanted, span)
     }

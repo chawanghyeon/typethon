@@ -29,6 +29,13 @@ impl World<'_> {
         if wanted.class().is_none() && self.stands_for(got).is_some_and(|of| self.fits(&of, wanted)) {
             return true;
         }
+        if self.is_any(wanted) && self.goes_into_any(got) {
+            return true;
+        }
+        self.fits_by_kind(got, wanted)
+    }
+
+    fn fits_by_kind(&self, got: &Type, wanted: &Type) -> bool {
         match (got, wanted) {
             (Type::Lent(_), _) => false,
             (Type::Union(all), _) => all.iter().all(|one| self.fits(one, wanted)),
@@ -94,20 +101,36 @@ impl FnCx<'_, '_> {
         if got == *wanted || got == Type::Never {
             return Some(made);
         }
+        if self.world.is_any(wanted) {
+            return self.any_from(made);
+        }
         if let Type::Lent(inner) = wanted {
             let inner = self.fitted(made, inner)?;
             return Some(self.lend(inner));
         }
-        if !self.world.fits(&got, wanted) {
-            if self.world.record_fields(&got).is_some() {
-                let made = self.as_tuple(made);
-                return self.fitted(made, wanted);
-            }
-            return self.turned_parts(made, wanted).or_else(|| {
-                self.learn_from(made, wanted);
-                self.kept_items(made, wanted)
-            });
+        let fits = self.world.fits(&got, wanted);
+        if self.world.is_any(&got) && !fits {
+            return self.read_as(made, wanted);
         }
+        if let Some(made) = self.loosened(made, wanted) {
+            return Some(made);
+        }
+        if fits { self.turned_into(made, wanted) } else { self.turned_whole(made, wanted) }
+    }
+
+    fn turned_whole(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        if self.world.record_fields(&self.of(made)).is_some() {
+            let made = self.as_tuple(made);
+            return self.fitted(made, wanted);
+        }
+        self.turned_parts(made, wanted).or_else(|| {
+            self.learn_from(made, wanted);
+            self.kept_items(made, wanted)
+        })
+    }
+
+    fn turned_into(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        let got = self.of(made);
         if self.is_plain_in(&got, wanted) {
             let value = self.plain(made).ok()?;
             return self.fitted(value, wanted);
@@ -116,6 +139,12 @@ impl FnCx<'_, '_> {
             return self.made_many(made, wanted);
         }
         let span = self.tree[made].span;
+        if let Type::Union(all) = &got
+            && !matches!(wanted, Type::Union(_))
+            && all.iter().any(|one| matches!(one, Type::Tuple(_)) || self.world.stands_for(one).is_some())
+        {
+            return self.by_member(made, span, |cx, one| cx.fitted(one, wanted).ok_or(Failed)).ok();
+        }
         if let (Type::Union(all), false) = (wanted, matches!(got, Type::Union(_))) {
             let member = all
                 .iter()

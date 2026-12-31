@@ -171,15 +171,20 @@ impl FnCx<'_, '_> {
         (matches!(of, Type::Lent(_)) && !self.lends(raw)).then(|| (of.clone(), raw))
     }
 
+    fn lends_as(&mut self, got: &Type, wanted: &Type) -> bool {
+        let borrows = self.world.classes.borrows(got) || self.world.classes.borrows(wanted);
+        borrows
+            && got != wanted
+            && !matches!(wanted, Type::Lent(_))
+            && self.world.unlent(got) == self.world.unlent(wanted)
+    }
+
     pub(crate) fn passed_as(&mut self, mut made: ExprId, param: &ParamType) -> Option<ExprId> {
         let (got, wanted) = (self.of(made), &param.kind);
-        let borrows = self.world.classes.borrows(&got) || self.world.classes.borrows(wanted);
-        if param.mode == Mode::Read
-            && borrows
-            && got != *wanted
-            && !matches!(wanted, Type::Lent(_))
-            && self.world.unlent(&got) == self.world.unlent(wanted)
-        {
+        if self.changes_loosened(made, param) {
+            return None;
+        }
+        if param.mode == Mode::Read && self.lends_as(&got, wanted) {
             let span = self.tree[made].span;
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
         }

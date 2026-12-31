@@ -1,0 +1,4 @@
+[None, Event(name='start'), Event(name='end')]
+[] [None]
+[[1], None]
+[1, '%tea%', '%tea%', '%tea%', 'tea', None, 1.5, 'tea', None, 1.5]

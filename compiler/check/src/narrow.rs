@@ -109,6 +109,9 @@ impl FnCx<'_, '_> {
             return id;
         }
         let span = expr.span;
+        if self.world.is_any(&self.of(id)) {
+            return self.any_seen(id, &kind).unwrap_or(id);
+        }
         self.add(ExprKind::Member(id), kind, span)
     }
 

@@ -281,6 +281,11 @@ impl FnCx<'_, '_> {
             return self.object_source(list, span);
         }
         let made = self.expr(of)?;
+        let made = match self.of(made) {
+            Type::Str => self.library("str_letters", vec![made], span)?,
+            of if self.world.is_any(&of) => self.library("any_rows", vec![made], span)?,
+            _ => made,
+        };
         let (local, read) = self.lent(made);
         let (Some(long), Some(item)) = (self.method_of(read, "__len__"), self.method_of(read, "at_spot"))
         else {
@@ -363,10 +368,38 @@ impl FnCx<'_, '_> {
         if let Some(source) = self.own_iterator(made, span)? {
             return Ok(source);
         }
-        if of.members().contains(&Type::None) && of != Type::None {
+        self.union_source(made, &of, span)
+    }
+
+    fn union_source(&mut self, made: ExprId, of: &Type, span: Span) -> Checked<Source> {
+        if let Type::Union(all) = of
+            && let Some(item) = self.item_of_tuples(all, span)
+        {
+            let decl = self.world.library_class("tuple").ok_or(Failed)?;
+            let many = self.world.class_type(decl, vec![item]);
+            let made = self.fitted(made, &many).ok_or(Failed)?;
+            return self.object_source(made, span);
+        }
+        if of.members().contains(&Type::None) && *of != Type::None {
             return self.may_be_none("loop over it", made, span);
         }
         self.fail(Code::InvalidLoop, span, format!("cannot loop over {of}"))
+    }
+
+    fn item_of_tuples(&mut self, all: &[Type], span: Span) -> Option<Type> {
+        let mut item = None;
+        for one in all {
+            let Type::Tuple(parts) = one else {
+                return None;
+            };
+            for part in parts.iter() {
+                item = Some(match item {
+                    Some(known) => self.one_type(&known, part, span).ok()?,
+                    None => part.clone(),
+                });
+            }
+        }
+        item
     }
 
     pub(crate) fn joined_up(&mut self, gives: Gives, span: Span) -> ExprId {

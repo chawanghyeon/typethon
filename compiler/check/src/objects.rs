@@ -69,6 +69,11 @@ impl FnCx<'_, '_> {
         {
             return Ok(Some(made));
         }
+        if op == Binary::Add
+            && let Some(made) = self.new_added(left, right, span)?
+        {
+            return Ok(Some(made));
+        }
         let name = special(op);
         if let Some(made) = self.sent_one(left, &format!("__{name}__"), right, span)? {
             return Ok(Some(made));
@@ -82,6 +87,18 @@ impl FnCx<'_, '_> {
             let of = self.of(made);
             self.add(ExprKind::Set(kept, left, made), of, span)
         }))
+    }
+
+    fn new_added(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let of = self.of(left);
+        let is_list = self.world.args_as(&of, "list").is_some();
+        let is_moved = is_list && of == self.of(right) && self.is_new(left) && self.is_new(right);
+        if !is_moved || self.world.is_shared_item(&of) {
+            return Ok(None);
+        }
+        let (local, read) = self.kept(left);
+        let more = self.changed_in_place(Binary::Add, read, right, span)?.ok_or(Failed)?;
+        Ok(Some(self.blocked(vec![StmtKind::Set(local, left), StmtKind::Expr(more)], read, span)))
     }
 
     pub(crate) fn changed_in_place(

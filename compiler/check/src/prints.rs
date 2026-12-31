@@ -18,7 +18,7 @@ impl FnCx<'_, '_> {
         let made = self.all(&call.args, |cx, id| match cx.exprs[id].kind {
             Ast::Star(of) => cx.collected(Many::List, of, None, span),
             _ => {
-                let value = cx.expr(id)?;
+                let value = cx.expr_shown(id)?;
                 Ok(cx.args_shown(value, span)?.unwrap_or(value))
             }
         });

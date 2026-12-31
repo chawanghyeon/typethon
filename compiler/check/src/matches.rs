@@ -303,6 +303,17 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn sequence_pattern(&mut self, all: &[Pattern], subject: ExprId, span: Span) -> Checked<Matched> {
+        if let Type::Union(members) = self.of(subject)
+            && let Some(one) =
+                members.iter().find(|one| matches!(one, Type::Tuple(of) if of.len() == all.len()))
+        {
+            let test = self.is_member(subject, vec![one.clone()], span);
+            let mut whole = self.told(test, subject, |of| of == one);
+            let seen = self.seen_as(subject, one.clone());
+            let inner = self.sequence_pattern(all, seen, span)?;
+            self.joined_pattern(&mut whole, inner, span);
+            return Ok(whole);
+        }
         let Some(parts) = self.world.sides_of(&self.of(subject)) else {
             return self.unsupported(&format!("a sequence pattern of {}", self.of(subject)), span);
         };

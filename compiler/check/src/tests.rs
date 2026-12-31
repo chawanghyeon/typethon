@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
 use types::{ExprId, ExprKind, Type};
 
@@ -23,19 +23,32 @@ impl FnCx<'_, '_> {
                 let (test, (yes, no)) = self.tested(*of)?;
                 Ok((self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span), (no, yes)))
             }
-            Ast::Compare(left, rest) => match rest.as_slice() {
-                [(op @ (Compare::Is | Compare::IsNot), right)] if self.is_none(*right) => {
-                    self.none_test(*left, *op == Compare::Is, span)
-                }
-                [(op @ (Compare::In | Compare::NotIn), _)] => self.search_test(id, *op == Compare::In),
-                _ => Ok((self.expr(id)?, Sides::default())),
-            },
+            Ast::Compare(left, rest) => self.compare_tested(id, (*left, rest), span),
             Ast::Call(call) if self.is_builtin(call.callee, "isinstance") => self.class_test(call, span),
+            Ast::Call(call) if self.is_builtin(call.callee, "bool") && call.args.len() == 1 => {
+                self.tested(call.args[0])
+            }
             _ => {
                 let made = self.expr(id)?;
                 let known = self.known(made);
                 Ok((self.truth(made)?, known))
             }
+        }
+    }
+
+    fn compare_tested(
+        &mut self,
+        id: ast::ExprId,
+        (left, rest): (ast::ExprId, &[(Compare, ast::ExprId)]),
+        span: Span,
+    ) -> Checked<Tested> {
+        match rest {
+            [(op @ (Compare::Is | Compare::IsNot), right)] if self.is_none(*right) => {
+                self.none_test(left, *op == Compare::Is, span)
+            }
+            _ if let Some(tested) = self.type_test(left, rest, span)? => Ok(tested),
+            [(op @ (Compare::In | Compare::NotIn), _)] => self.search_test(id, *op == Compare::In),
+            _ => Ok((self.expr(id)?, Sides::default())),
         }
     }
 
@@ -95,6 +108,8 @@ impl FnCx<'_, '_> {
 
     fn none_test(&mut self, id: ast::ExprId, is: bool, span: Span) -> Checked<Tested> {
         let made = self.expr(id)?;
+        let made = self.any_behind(made);
+        let made = self.opened_any(made);
         let of = self.of(made);
         if !of.members().contains(&Type::None) {
             if self.held_none(made) {
@@ -119,6 +134,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn is_member(&mut self, made: ExprId, members: Vec<Type>, span: Span) -> ExprId {
+        let made = self.opened_any(made);
         if matches!(self.tree[made].of, Type::Union(_)) {
             return self.add(ExprKind::Is(made, members), Type::Bool, span);
         }
@@ -131,19 +147,45 @@ impl FnCx<'_, '_> {
             return self.fail(Code::InvalidArguments, span, "`isinstance` takes a value and a class");
         };
         let made = self.expr(value)?;
+        let made = self.any_behind(made);
         let written = match &self.exprs[class].kind {
             Ast::Tuple(all) => all.clone(),
             _ => vec![class],
         };
         let mut wanted = Vec::new();
+        let of = self.of(made);
         for id in written {
-            wanted.push(crate::kinds::annotated(self.world, &self.scope.clone(), id)?);
+            wanted.extend(self.classes_tested(id, &of)?);
         }
         self.class_tested(made, &wanted, span)
     }
 
+    pub(crate) fn classes_tested(&mut self, id: ast::ExprId, of: &Type) -> Checked<Vec<Type>> {
+        if let Some(name) = self.abstract_named(id) {
+            return self.abstract_tested(&name, of);
+        }
+        let decl = self.class_at(id).filter(|decl| !self.world.class_vars(*decl).is_empty());
+        let Some(decl) = decl else {
+            return crate::kinds::annotated(self.world, &self.scope.clone(), id).map(|one| vec![one]);
+        };
+        let name = self.world.class_decls[decl].decl.name.clone();
+        let is_it = |one: &&Type| {
+            let class = crate::lent::inside(one).class();
+            class.is_some_and(|class| self.world.infos[large(class.0)].decl == decl)
+                || (&*name == "tuple" && matches!(one, Type::Tuple(_)))
+        };
+        let members: Vec<Type> = of.members().iter().filter(is_it).cloned().collect();
+        if members.is_empty() && ["list", "dict", "tuple"].contains(&&*name) {
+            return self.world.holds_any(&name).map(|one| vec![one]);
+        }
+        Ok(members)
+    }
+
     pub(crate) fn class_tested(&mut self, made: ExprId, wanted: &[Type], span: Span) -> Checked<Tested> {
         let of = self.of(made);
+        if self.world.is_any(&of) {
+            return self.any_tested(made, wanted, span);
+        }
         if let Some(second) = wanted.iter().find(|one| self.world.is_mixin(one)) {
             return self.unsupported(&format!("a test for `{second}`, a second base of a class,"), span);
         }
@@ -200,6 +242,9 @@ impl FnCx<'_, '_> {
                 Some(before) => self.add(ExprKind::Or(before, one), Type::Bool, span),
                 None => one,
             });
+        }
+        if test.is_none() && self.told_by_store(made, wanted) {
+            return Ok((self.truth_of(false, span), Sides::default()));
         }
         let Some(test) = test else {
             let text = format!("a {of} is never one of these, so the test has one answer");

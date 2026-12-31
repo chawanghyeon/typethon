@@ -1,0 +1,9 @@
+CancelledError('a') ('a',) True
+CancelledError() () True
+gather CancelledError('b')
+wait_for CancelledError('w')
+True True
+group done
+body CancelledError('body')
+cancel CancelledError()
+run CancelledError('last')

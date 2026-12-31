@@ -26,11 +26,12 @@ pub(crate) enum Builtin {
     Show,
     Same,
     ClassName,
+    Read,
     Ascii,
     Format,
 }
 
-const NAMED: [(&str, Builtin); 26] = [
+const NAMED: [(&str, Builtin); 27] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -57,6 +58,7 @@ const NAMED: [(&str, Builtin); 26] = [
     ("raw_show", Builtin::Show),
     ("raw_same", Builtin::Same),
     ("raw_name", Builtin::ClassName),
+    ("raw_read", Builtin::Read),
 ];
 
 pub(crate) fn builtin(name: &str) -> Option<Builtin> {
@@ -89,7 +91,10 @@ impl FnCx<'_, '_> {
             let args = self.numbers("pow", &call.args)?;
             return self.library("int_pow_mod", args, span);
         }
-        let made = self.all(&call.args, Self::expr)?;
+        let made = match (known, call.args.as_slice()) {
+            (Builtin::Str, [only]) => vec![self.expr_shown(*only)?],
+            _ => self.all(&call.args, Self::expr)?,
+        };
         match (known, made.as_slice()) {
             (Builtin::Pow, [base, power]) => self.combined(ast::Binary::Pow, *base, *power, span),
             (Builtin::Best, [_, _, ..]) => self.best(name, &made, span),
@@ -98,6 +103,7 @@ impl FnCx<'_, '_> {
             (Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool, []) => self.emptied(known, span),
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
+            (Builtin::Read, _) => self.raw_read(&made),
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),
         }
@@ -125,6 +131,9 @@ impl FnCx<'_, '_> {
         let is_number = matches!(known, Builtin::Int | Builtin::Float | Builtin::Bool | Builtin::Len);
         let is_named = matches!(known, Builtin::Named(_) | Builtin::Abs | Builtin::Round);
         let value = if is_number || is_named { self.plain(value)? } else { value };
+        if is_number && known != Builtin::Bool && self.is_open_union(&self.of(value)) {
+            return self.by_member(value, span, |cx, one| cx.of_one(known, name, one, span));
+        }
         match known {
             Builtin::Int => self.made_int(value, span),
             Builtin::Float => self.made_float(value, span),

@@ -373,7 +373,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let (local, read) = self.kept(value);
         let of = self.of(value);
         let is_counted = of.class().is_some_and(|class| self.world.classes[class].counts.is_some());
-        if is_counted || !self.world.classes.is_shared(&of) {
+        if is_counted || self.world.is_any(&of) || !self.world.classes.is_shared(&of) {
             self.locals[large(local.0)].hold = Hold::Ref;
         }
         (local, read)

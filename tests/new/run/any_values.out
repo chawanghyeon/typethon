@@ -1,0 +1,9 @@
+['nothing', 'flag', 'number 2', 'number 3.5', 'text A', 'rows 2', "table ['k']"]
+[None, True, 1, 2.5, 'a', [1, 'b'], {'k': [1]}] 7 b 1
+['NoneType', 'bool', 'int', 'float', 'str', 'list', 'dict'] True <class 'str'>
+{'count': 3, 'deep': {'list': [1, 2, 3], 'more': {'x': None}}, 'name': 'n', 'last': 2} 3 0 True False
+list [1, 2, 3]
+more {'x': None}
+[{'role': 'system'}, {'n': 1}] {'list': [1, 2, 3], 'more': {'x': None}} [3, 2, 1]
+3 1 2 False True
+[{'t': 1}, {'t': 'b'}] [1, 'b']

@@ -1,0 +1,10 @@
+<class 'dict'> <class 'int'> <class 'NoneType'> <class '__main__.Msg'>
+<class 'dict'> <class 'int'> <class '__main__.Msg'>
+bad <class 'dict'> and <class '__main__.Msg'>
+<class 'list'> <class 'str'> <class '__main__.Msg'> <class '__main__.Sub'>
+<class 'list'> <class 'str'> <class '__main__.Sub'>
+bad <class 'list'> and <class '__main__.Sub'>
+<class 'NoneType'> <class 'int'> <class '__main__.Msg'> <class '__main__.Sub'>
+<class 'NoneType'> <class 'int'> <class '__main__.Sub'>
+bad <class 'NoneType'> and <class '__main__.Sub'>
+ValueError
