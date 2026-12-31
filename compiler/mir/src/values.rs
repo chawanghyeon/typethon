@@ -49,7 +49,7 @@ impl<'a> Builder<'a> {
             ExprKind::Virtual(func, args) => (Callee::Virtual(*func), *func, args),
             _ => return,
         };
-        let kept = self.temps.len();
+        let (kept, made) = (self.temps.len(), self.used.len());
         let args = self.arguments(func, args);
         let next = self.block();
         let never = expr.of == Type::Never;
@@ -57,7 +57,8 @@ impl<'a> Builder<'a> {
         if never {
             self.leave(End::Never, expr.span);
         } else if !self.lending(func) {
-            let used = self.temps.split_off(kept);
+            let mut used = if self.may_borrow(&expr.of) { Vec::new() } else { self.used.split_off(made) };
+            used.append(&mut self.temps.split_off(kept));
             used.into_iter().rev().for_each(|local| self.drop_local(local, expr.span));
         }
     }

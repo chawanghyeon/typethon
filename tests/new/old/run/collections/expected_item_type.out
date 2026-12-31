@@ -1,0 +1,10 @@
+('abc', 1, 'twelve') ('A', 2) None
+1,2,a,b
+9,z
+1,a 1,2
+3,4
+frozenset({7}) False
+[None, 4] [None, 2] [None, 4]
+{'3': 'small', '4': 4}
+(None, 4)
+0

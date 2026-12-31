@@ -2,7 +2,7 @@ use mir::types::{ClassId, Type};
 use mir::{Inside, Operand, Place, Root, Value};
 
 use crate::func::FuncOut;
-use crate::glue::Glue;
+use crate::glue::{Glue, SLOTS};
 use crate::kinds::PAIR;
 
 impl FuncOut<'_, '_> {
@@ -11,23 +11,51 @@ impl FuncOut<'_, '_> {
             Root::Local(local) => format!("%l{}", local.0),
             Root::Global(at) => format!("@value{at}"),
         };
+        let mut info = String::new();
         let mut so_far = Place { root: place.root, path: Vec::new() };
         for step in &place.path {
             let of = self.kind(&so_far);
             let held = self.out.kinds.held(&of);
             at = match step {
-                Inside::Deref => self.line(&format!("load ptr, ptr {at}")),
-                Inside::Field(n) => self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {n}")),
+                Inside::Deref => self.loaded(&at),
+                Inside::Field(n) => self.field((&at, &info), (&of, &held), *n),
                 Inside::Member(member) if matches!(of, Type::Union(_)) => self.payload(&at, &held, member),
                 Inside::Member(_) | Inside::Lent => at,
                 Inside::Open(_) => {
+                    info = if self.is_protocol(&of) { self.loaded(&at) } else { info };
                     let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
-                    self.line(&format!("load ptr, ptr {data}"))
+                    self.loaded(&data)
                 }
             };
             so_far.path.push(step.clone());
         }
         at
+    }
+
+    fn loaded(&mut self, at: &str) -> String {
+        self.line(&format!("load ptr, ptr {at}"))
+    }
+
+    fn field(&mut self, (at, info): (&str, &str), (of, held): (&Type, &str), field: usize) -> String {
+        if self.is_protocol(of) {
+            return self.offset_of((at, info), of, field);
+        }
+        self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {field}"))
+    }
+
+    fn is_protocol(&self, of: &Type) -> bool {
+        of.class().is_some_and(|class| self.out.kinds.classes[class].is_protocol)
+    }
+
+    fn offset_of(&mut self, (data, info): (&str, &str), of: &Type, field: usize) -> String {
+        let classes = self.out.kinds.classes;
+        let fields = classes.protocol_fields();
+        let at = fields.iter().position(|(id, at)| Some(*id) == of.class() && *at == field);
+        let slots = of.class().map_or(0, |class| classes[class].slots.len());
+        let at = SLOTS + slots + at.unwrap_or(0);
+        let place = self.line(&format!("getelementptr i64, ptr {info}, i64 {at}"));
+        let offset = self.line(&format!("load i64, ptr {place}"));
+        self.line(&format!("getelementptr i8, ptr {data}, i64 {offset}"))
     }
 
     fn payload(&mut self, at: &str, held: &str, member: &Type) -> String {

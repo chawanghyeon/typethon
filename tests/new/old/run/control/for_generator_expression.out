@@ -1,0 +1,11 @@
+make 1
+make 3
+got 6 7
+1 a
+2 b
+end
+(0, 'x')
+(0, 'y')
+[5, 10]
+{'a': 1, 'bb': 2, 'c': 1}
+bob nobody

@@ -20,7 +20,7 @@ impl FnCx<'_, '_> {
         self.reached = matches!(how, Derive::Show | Derive::Text);
         let made = match how {
             Derive::Equal => self.equal_body(&of, span),
-            Derive::Same => self.same_body(&of, span),
+            Derive::Same | Derive::SameWithin(_) => self.same_body(&of, span),
             Derive::Hash => self.hash_body(&of, span),
             Derive::Less => self.less_body(&of, false, span),
             Derive::LessEq => self.less_body(&of, true, span),
@@ -187,6 +187,9 @@ impl FnCx<'_, '_> {
                 out.push(StmtKind::If(is, vec![Stmt { kind, span }], Vec::new()));
             }
             return Ok(out);
+        }
+        if of.class().is_some_and(|class| !self.world.is_shown(class)) {
+            return self.never_body(span);
         }
         self.show_parts(of, (value, maker), span)
     }

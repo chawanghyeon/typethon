@@ -1,0 +1,7 @@
+['2', 'ValueError divides by zero: 4 by 0', '40']
+['2', 'ValueError divides by zero: 5 by 0', 'KeyError 5']
+[['4 by 2', '5 by 2'], ['made', '4 by 0', '5 by 0'], ['look up 4', 'look up 5']]
+True
+False 3 2
+Lookup(log=['look up 4', 'look up 5'], table={4: 40}) ['look up 4', 'look up 5']
+['50', 'ValueError divides by zero: 5 by 0'] [Lookup(log=['new', 'look up 5'], table={5: 50}), Divide(by=0, log=['made', '4 by 0', '5 by 0', '5 by 0'])]

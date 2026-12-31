@@ -61,7 +61,9 @@ impl FnCx<'_, '_> {
     }
 
     fn not_frozen(&mut self, place: ExprId, of: ExprId) -> Checked<()> {
-        match self.data_of(&self.of(of)) {
+        let seen = self.of(of);
+        let frozen = seen.class().and_then(|class| self.world.frozen_below(class));
+        match self.data_of(frozen.as_ref().unwrap_or(&seen)) {
             Some((data, class)) if data.is_frozen && !data.is_record => {
                 let span = self.tree[place].span;
                 let shown = self.world.input.sources.text(span);

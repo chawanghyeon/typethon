@@ -1,0 +1,5 @@
+a square of area 4.0 ['flat', 'red'] SQUARE! 2.0
+blob of area 0.0 ['soft'] BLOB
+a square of area 13.5 3 square ['flat']
+Point3(x=1, y=-2, z=3) 6 True False
+Pixel(x=1, y=1) 2 dark True

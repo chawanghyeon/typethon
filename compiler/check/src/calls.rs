@@ -257,6 +257,9 @@ impl FnCx<'_, '_> {
     }
 
     fn no_missing(&mut self, class: ClassId, span: Span) -> Checked<()> {
+        if self.world.classes[class].is_protocol {
+            return self.fail(Code::InvalidCall, span, "Protocols cannot be instantiated");
+        }
         let Some(name) = self.world.abstract_method(class) else {
             return Ok(());
         };

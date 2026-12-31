@@ -117,6 +117,12 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.class_attribute(of, name, span)? {
             return Ok(made);
         }
+        if let ast::ExprKind::Call(inner) = &self.exprs[of].kind
+            && self.is_builtin(inner.callee, "super")
+        {
+            let empty = ast::Call { callee: of, args: Vec::new(), keywords: Vec::new() };
+            return self.above(name, &empty, span);
+        }
         let made = self.expr(of)?;
         self.attribute_of(made, name, span)
     }
@@ -181,7 +187,7 @@ impl FnCx<'_, '_> {
         {
             return Ok(self.after_made(of, names, span));
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no attribute `{name}`"))
+        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no field `{name}`"))
     }
 
     pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {

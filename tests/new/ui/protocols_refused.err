@@ -1,0 +1,59 @@
+error[invalid-class-definition]: `Dog` does not fit `Mark`: `Dog` has no method `area`
+  --> protocols_refused.py:62:11
+   |
+62 | class Dog(Mark):
+   |           ^^^^
+
+error[invalid-assignment]: cannot change `mark.size`: `Dot` is a frozen dataclass
+  --> protocols_refused.py:67:5
+   |
+67 |     mark.size = 2
+   |     ^^^^^^^^^
+   = help: build a new `Dot` with the changed value
+
+error[invalid-type-form]: a union cannot hold both Mark and Mute: an object of a class that fits `Mark` could be held as either
+  --> protocols_refused.py:70:18
+   |
+70 | def either(mark: Mark | Mute) -> int:
+   |                  ^^^^^^^^^^^
+   = help: annotate `Mark`, or list the classes without the protocol
+
+error[invalid-argument-type]: `Mute` does not fit the protocol `Mark`: `Mute` has no method `area`
+  --> protocols_refused.py:75:26
+   |
+75 |     marks: list[Mark] = [Mute(), Wide(), Tall()]
+   |                          ^^^^^^
+
+error[subclass-as-base]: `Parrot` cannot stand in for `Mark`: `Parrot.area` returns str, not int
+  --> protocols_refused.py:76:18
+   |
+76 |     marks.append(Animal())
+   |                  ^^^^^^^^
+   = help: give `Parrot` each method and field that `Mark` lists, with the same types
+
+error[unsupported-operator]: unsupported comparison for Animal
+  --> protocols_refused.py:76:18
+   |
+76 |     marks.append(Animal())
+   |                  ^^^^^^^^
+
+error[invalid-argument-type]: `Dot` does not fit the protocol `Shape`: `Dot` has no method `grow`
+  --> protocols_refused.py:77:20
+   |
+77 |     shape: Shape = Dot(1)
+   |                    ^^^^^^
+
+error[invalid-call]: Protocols cannot be instantiated
+  --> protocols_refused.py:78:11
+   |
+78 |     print(Mark(), isinstance(marks[0], Mark), shape.size)
+   |           ^^^^^^
+
+error[invalid-type-form]: `Mark` is a protocol, which has no objects of its own: `isinstance` and `match` test a class
+  --> protocols_refused.py:78:40
+   |
+78 |     print(Mark(), isinstance(marks[0], Mark), shape.size)
+   |                                        ^^^^
+   = help: test the classes that fit it, or give the protocol a method that tells them apart
+
+9 errors

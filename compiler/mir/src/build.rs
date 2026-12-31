@@ -22,6 +22,7 @@ pub(crate) struct Builder<'a> {
     pub(crate) locals: Vec<Local>,
     pub(crate) around: Vec<Around<'a>>,
     pub(crate) temps: Vec<LocalId>,
+    pub(crate) used: Vec<LocalId>,
     pub(crate) ended_here: Vec<LocalId>,
     pub(crate) lasting: Vec<LocalId>,
     pub(crate) referred: Vec<(LocalId, ExprId)>,
@@ -56,6 +57,7 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
         locals,
         around: Vec::new(),
         temps: Vec::new(),
+        used: Vec::new(),
         ended_here: Vec::new(),
         lasting: Vec::new(),
         referred: Vec::new(),
@@ -201,7 +203,9 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn within<R>(&mut self, span: Span, inner: impl FnOnce(&mut Self) -> R) -> R {
         let outer = std::mem::take(&mut self.temps);
+        let used = std::mem::take(&mut self.used);
         let result = inner(self);
+        self.used = used;
         self.drop_temps(span);
         self.temps = outer;
         result

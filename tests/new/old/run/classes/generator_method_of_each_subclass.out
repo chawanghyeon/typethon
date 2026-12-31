@@ -1,0 +1,16 @@
+1 m4 ['m42']
+m4:1
+closed m4
+3 m5 ['m52', 'washer4']
+m5:1
+washer:2
+closed m5
+3 m6 ['m62', 'washer4']
+longest
+10 m8 ['m84', 'washer8', 'm28']
+m8:2
+closed kit
+[(3, 'm4'), (3, 'm5'), (3, 'm6'), (6, 'm8'), (6, 'washer'), (6, 'washer'), (12, 'm2'), (12, 'washer')]
+m5 Part(name='washer', count=14) None
+4
+too many

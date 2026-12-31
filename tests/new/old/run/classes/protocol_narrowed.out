@@ -1,0 +1,7 @@
+['rex woofs', 'tom meows', 'beep 7']
+['animal rex', 'cat tom with 9', 'robot 7']
+['kennel of rex', 'sofa', 'dock 7'] dock 1 kennel of fido
+True
+TypeError not a robot: rex woofs
+TypeError not a robot: tom meows
+7

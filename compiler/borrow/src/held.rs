@@ -86,7 +86,9 @@ pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
 pub(crate) fn overlap(a: &Place, b: &Place) -> bool {
     let differs =
         |(a, b): (&Inside, &Inside)| matches!((a, b), (Inside::Field(a), Inside::Field(b)) if a != b);
-    a.root == b.root && !a.path.iter().zip(&b.path).any(differs)
+    let turns = |(a, b): (&Inside, &Inside)| matches!((a, b), (Inside::Open(a), Inside::Open(b)) if a != b);
+    let mut pairs = a.path.iter().zip(&b.path);
+    a.root == b.root && !pairs.by_ref().take_while(|pair| !turns(*pair)).any(differs)
 }
 
 pub(crate) fn whole(place: &Place) -> bool {

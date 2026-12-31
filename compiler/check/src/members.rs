@@ -106,6 +106,18 @@ impl FnCx<'_, '_> {
         [one, other].iter().all(|one| self.world.loosens(one, &of)).then_some(of)
     }
 
+    pub(crate) fn wider_items(&self, one: &Type, other: &Type) -> Option<Type> {
+        let item = |of: &Type| self.world.args_as(of, "list").and_then(|args| args.first().cloned());
+        let (first, second) = (item(one)?, item(other)?);
+        let is_wider = |narrow: &Type, wide: &Type| {
+            narrow != wide && self.world.classes.is_shared(narrow) && self.world.fits(narrow, wide)
+        };
+        if is_wider(&first, &second) {
+            return Some(other.clone());
+        }
+        is_wider(&second, &first).then(|| one.clone())
+    }
+
     fn widens_items(&self, made: ExprId, wanted: &Type) -> bool {
         let got = self.of(made);
         let items = |of: &Type| self.world.args_as(of, "list").and_then(|args| args.first().cloned());

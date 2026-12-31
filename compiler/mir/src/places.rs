@@ -1,6 +1,6 @@
 use types::syntax::Literal;
 use types::syntax::diagnostics::Span;
-use types::{ExprId, ExprKind, Hold, LocalId, Mode, Type};
+use types::{ExprId, ExprKind, Hold, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::build::Builder;
 use crate::{Inside, Operand, Place, Root, StepKind, Value};
@@ -49,7 +49,9 @@ impl<'a> Builder<'a> {
             ExprKind::Call(..) | ExprKind::Virtual(..) => Some(self.lent_result(id)),
             ExprKind::Block(stmts, value) => {
                 self.inner(stmts);
-                self.place(*value)
+                let place = self.place(*value);
+                self.ends_with_use(stmts, place.as_ref());
+                place
             }
             ExprKind::Set(local, value, then) => {
                 self.bind(*local, *value, expr.span);
@@ -57,6 +59,15 @@ impl<'a> Builder<'a> {
             }
             _ => None,
         }
+    }
+
+    fn ends_with_use(&mut self, stmts: &[Stmt], place: Option<&Place>) {
+        let made = place.and_then(Place::whole_local).filter(|local| {
+            let is_set = |stmt: &Stmt| matches!(stmt.kind, StmtKind::Set(one, _) if one == *local);
+            self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty()
+                && stmts.iter().any(is_set)
+        });
+        self.used.extend(made);
     }
 
     fn lent_result(&mut self, id: ExprId) -> Place {

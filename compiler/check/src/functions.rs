@@ -369,6 +369,19 @@ impl<'a> FnCx<'_, 'a> {
         self.fail_with(Code::LentFunction, span, text, fix)
     }
 
+    pub(crate) fn lambda_alone(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
+        if let Ast::Lambda(func) = &self.exprs[id].kind
+            && func.params.is_empty()
+        {
+            let given = FuncType { params: Vec::new(), result: Type::Unknown };
+            let aim = self.aimed_at(id, Some(&given))?.ok_or(Failed)?;
+            let shown = self.shown_type(&aim, span)?.ok_or(Failed)?;
+            let of = self.world.callable(shown)?;
+            return self.expected(id, Some(&of));
+        }
+        self.untyped_lambda(span)
+    }
+
     pub(crate) fn untyped_lambda<T>(&mut self, span: Span) -> Checked<T> {
         let text = "a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from the `key` of sorted, list.sort, min and max";
         let help = "annotate the variable or field `Callable[...]`, or define the function with `def`";

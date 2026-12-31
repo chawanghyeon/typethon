@@ -1,0 +1,5 @@
+[None, 'a', 'b', 'c'] True
+ +- {None: ' ', True: '+', False: '-'}
+{1: None, 2: 3} [None, 1.5] {'a': None, 'b': [1]}
+2
+[None, (1, 'x')] [[None, 1], [2, 3]]

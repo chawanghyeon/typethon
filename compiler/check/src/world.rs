@@ -48,6 +48,7 @@ pub(crate) struct World<'a> {
     pub(crate) again: BTreeSet<FuncId>,
     pub(crate) plain: BTreeMap<ClassId, ClassId>,
     pub(crate) has_parts: bool,
+    pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
     library: BTreeMap<Name, (usize, Bound)>,
     modules: BTreeMap<Name, usize>,
 }
@@ -70,6 +71,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         again: BTreeSet::new(),
         plain: BTreeMap::new(),
         has_parts: false,
+        stored: BTreeMap::new(),
         library: BTreeMap::new(),
         modules: BTreeMap::new(),
     };
@@ -244,6 +246,8 @@ impl<'a> World<'a> {
             seen += 1;
         }
         self.reach_virtuals();
+        self.check_bases();
+        self.check_stored();
         if let (Some(span), true) = (self.lost, self.errors.is_empty()) {
             self.error(Code::UnsupportedSyntax, span, "typethon cannot compile this yet");
         }

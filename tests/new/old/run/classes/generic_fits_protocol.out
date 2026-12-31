@@ -1,0 +1,5 @@
+only slot 2.5
+f flag
+list slot [1, 2]
+str slot text
+pair deep 5

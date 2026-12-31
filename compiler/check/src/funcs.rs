@@ -20,6 +20,7 @@ pub(crate) enum State {
 pub(crate) enum Derive {
     Equal,
     Same,
+    SameWithin(ClassId),
     Hash,
     Less,
     LessEq,
@@ -226,6 +227,7 @@ impl<'a> World<'a> {
                 let wanted = of.class().map(|class| self.compares_with(class));
                 params.push(param("right", &wanted.unwrap_or(Type::Unknown), Mode::Read));
             }
+            Derive::SameWithin(class) => params.push(param("right", &self.type_of(class), Mode::Read)),
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash | Derive::Name | Derive::Number => {}
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
@@ -236,7 +238,8 @@ impl<'a> World<'a> {
         }
         func.params = Some(params);
         func.result = Some(match how {
-            Derive::Equal | Derive::Same | Derive::Less | Derive::LessEq => Type::Bool,
+            Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
+            Derive::Same | Derive::SameWithin(_) => Type::Bool,
             Derive::Hash | Derive::Number => Type::Int,
             Derive::Name => Type::Str,
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,
@@ -327,9 +330,13 @@ impl<'a> World<'a> {
             }
         }
         let longest = self.virtuals.len();
-        self.classes.0.iter_mut().filter(|class| class.is_open || class.base.is_some()).for_each(|class| {
-            class.slots.resize(longest, None);
-        });
+        self.classes
+            .0
+            .iter_mut()
+            .filter(|class| class.is_open || class.base.is_some() || !class.fits.is_empty())
+            .for_each(|class| {
+                class.slots.resize(longest, None);
+            });
     }
 
     pub(crate) fn at_least_checked(&mut self, id: FuncId) -> &Func<'a> {

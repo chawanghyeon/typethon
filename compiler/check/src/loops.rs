@@ -3,9 +3,53 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal};
 use types::{ExprId, ExprKind, Limit, LocalId, Range, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::sources::{Gives, wrapped_until};
 use crate::{Checked, Failed};
 
-impl FnCx<'_, '_> {
+impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn is_deep(&self, items: ast::ExprId) -> bool {
+        matches!(&self.exprs[items].kind,
+            AstKind::Many { how: ast::Many::Each, over, .. } if over.len() > 1)
+    }
+
+    pub(crate) fn left_loops(&self) -> Vec<StmtKind> {
+        let mut out: Vec<StmtKind> =
+            self.leaves.iter().map(|(local, yes)| StmtKind::Set(*local, *yes)).collect();
+        out.push(StmtKind::Break);
+        out
+    }
+
+    pub(crate) fn for_deep(
+        &mut self,
+        stmt: &'a ast::Stmt,
+        (target, items): (ast::ExprId, ast::ExprId),
+        inside: &'a ast::Loop,
+    ) -> Checked<Vec<StmtKind>> {
+        let span = stmt.span;
+        let step = self.steps_over(items, span);
+        let taken = step.and_then(|step| {
+            let gives = Gives::One(step.only()?);
+            Ok((self.take(target, gives, items)?, step.around))
+        });
+        if taken.is_err() {
+            self.lose(stmt);
+        }
+        self.forget_changed(items, inside);
+        let ((left, is_left), no, yes) = self.flag(span);
+        let outer = self.without_target(target);
+        let (body, other) = self.looped_until(inside, outer, Some((left, yes)));
+        let (mut inner, around) = taken?;
+        inner.push(StmtKind::If(yes, body, Vec::new()));
+        let mut out = vec![StmtKind::Set(left, no)];
+        out.extend(wrapped_until(around, inner, Some(is_left), span));
+        if let Some(StmtKind::While(_, _, last)) =
+            out.iter_mut().rev().find(|kind| matches!(kind, StmtKind::While(..)))
+        {
+            last.extend(other);
+        }
+        Ok(out)
+    }
+
     pub(crate) fn range(
         &mut self,
         target: ast::ExprId,

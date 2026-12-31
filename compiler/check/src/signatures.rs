@@ -5,7 +5,7 @@ use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 
-use crate::funcs::Scope;
+use crate::funcs::{Func, Scope};
 use crate::withs::is_exit;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
@@ -78,6 +78,10 @@ pub(crate) fn values(world: &mut World) {
 pub(crate) const TOLD: &str = "$told";
 pub(crate) const QUOTED: &str = "$quoted";
 
+fn changes_own(func: &Func, exprs: &ast::Exprs, decl: &ast::Function) -> bool {
+    &*decl.name == "__post_init__" || func.has(exprs, "setter")
+}
+
 pub(crate) fn collect(world: &mut World, id: FuncId) {
     let func = world.func(id);
     let scope = func.scope.clone();
@@ -89,14 +93,13 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let makes = func.makes();
     let own = scope.own.clone().filter(|_| is_method);
     let takes_own = !(makes || func.has(exprs, "classmethod"));
+    let builds = changes_own(func, exprs, decl);
     let is_leaving = is_method && is_exit(&decl.name);
     let result = decl.result.map(|id| kinds::result(world, &scope, id));
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
         if let (0, Some(own)) = (index, &own) {
-            params.extend(
-                takes_own.then(|| receiver(world, &scope, (param, &*decl.name == "__post_init__"), own)),
-            );
+            params.extend(takes_own.then(|| receiver(world, &scope, (param, builds), own)));
             continue;
         }
         if is_leaving && index < 4 {

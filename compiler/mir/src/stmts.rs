@@ -38,14 +38,19 @@ impl<'a> Builder<'a> {
         if self.depth > 0 {
             return false;
         }
-        let (classes, of) = (self.classes(), &self.tree[*id].of);
+        let of = &self.tree[*id].of;
         let is_held =
             matches!(stmt.kind, StmtKind::Set(local, _) if self.locals[large(local.0)].hold == Hold::Ref);
+        !is_held && !self.may_borrow(of)
+    }
+
+    pub(crate) fn may_borrow(&self, of: &Type) -> bool {
+        let classes = self.classes();
         let is_function = of.members().iter().any(|one| match one {
             Type::Func(_) => true,
             one => one.class().is_some_and(|class| classes[class].is_function),
         });
-        !is_held && !is_function && !classes.borrows(of) && !classes.is_iterator(of)
+        is_function || classes.borrows(of) || classes.is_iterator(of)
     }
 
     fn stmt(&mut self, stmt: &'a Stmt) {
@@ -59,9 +64,10 @@ impl<'a> Builder<'a> {
             }
             StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
                 self.referred.push((*local, *id));
-                let (kept, ended) = (self.temps.len(), self.ended_here.len());
+                let (kept, ended, used) = (self.temps.len(), self.ended_here.len(), self.used.len());
                 self.refer_into(*local, *id);
                 self.temps.truncate(kept);
+                self.used.truncate(used);
                 self.ended_here.truncate(ended);
             }
             StmtKind::Store(into, id) => self.store(*into, *id, span),

@@ -288,11 +288,28 @@ impl Out<'_> {
         parts.add(&format!("store ptr {room}, ptr {into}"));
     }
 
+    fn offsets(&self, id: ClassId, of: &Type) -> Vec<String> {
+        let classes = self.kinds.classes;
+        let held = self.kinds.held(of);
+        let mut found = Vec::new();
+        for (protocol, at) in classes.protocol_fields() {
+            let name = &classes[protocol].fields[at].name;
+            let own = classes[id].fields.iter().position(|field| field.name == *name);
+            found.push(match own.filter(|_| classes.is_below(id, protocol)) {
+                Some(at) => {
+                    format!("i64 ptrtoint (ptr getelementptr ({held}, ptr null, i32 0, i32 {at}) to i64)")
+                }
+                None => "i64 0".to_owned(),
+            });
+        }
+        found
+    }
+
     pub(crate) fn infos(&mut self) -> String {
         let mut out = String::new();
         let classes = self.kinds.classes;
         for (at, class) in classes.0.iter().enumerate() {
-            if !class.is_open && class.base.is_none() {
+            if !class.is_open && class.base.is_none() && class.fits.is_empty() {
                 continue;
             }
             let id = ClassId(mir::types::syntax::diagnostics::small(at));
@@ -309,6 +326,7 @@ impl Out<'_> {
             for slot in &class.slots {
                 slots.push(slot.map_or("ptr null".to_owned(), |slot| format!("ptr {}", self.symbol(slot))));
             }
+            slots.extend(self.offsets(id, &of));
             let kinds: Vec<&str> = slots.iter().map(|s| s.split(' ').next().unwrap_or("")).collect();
             let _ = writeln!(
                 out,

@@ -10,7 +10,7 @@ use crate::world::World;
 use crate::{Checked, Failed};
 
 impl World<'_> {
-    fn is_comparable(&self, class: ClassId) -> bool {
+    pub(crate) fn is_comparable(&self, class: ClassId) -> bool {
         self.infos[large(class.0)].data.is_some_and(|data| data.equals)
             || self.find_method(class, "__eq__").is_some()
     }
@@ -61,7 +61,9 @@ impl FnCx<'_, '_> {
         match of {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.has_equal(one)),
             Type::Func(_) | Type::Raw(_) => false,
-            _ => of.class().is_none_or(|class| self.world.is_comparable(class)),
+            _ => of
+                .class()
+                .is_none_or(|class| self.world.is_comparable(class) || self.world.classes[class].is_protocol),
         }
     }
 
@@ -71,6 +73,13 @@ impl FnCx<'_, '_> {
 
     fn same_class_first(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let class = self.of(left).class().ok_or(Failed)?;
+        if self.world.classes[class].is_protocol {
+            let within = self.world.type_of(class);
+            let right = self.fitted(right, &within).ok_or(Failed)?;
+            let func = self.world.derived(Derive::SameWithin(class), &self.world.own_type(class));
+            self.world.reach(class, EQUALS, vec![within]);
+            return Ok(self.add(ExprKind::Virtual(func, vec![left, right]), Type::Bool, span));
+        }
         let wanted = self.world.compares_with(class);
         let right = self.fitted(right, &wanted).ok_or(Failed)?;
         let func = self.world.derived(Derive::Same, &self.world.own_type(class));
@@ -81,6 +90,9 @@ impl FnCx<'_, '_> {
     pub(crate) fn same_body(&mut self, of: &Type, span: Span) -> Checked<Vec<StmtKind>> {
         let (left, right) = (self.given(0, span), self.given(1, span));
         let class = of.class().ok_or(Failed)?;
+        if !self.world.is_comparable(class) {
+            return self.never_body(span);
+        }
         let mut out = Vec::new();
         let other = self.type_number(right, span)?;
         let own = self.literal_int(i64::from(class.0), span);

@@ -1,0 +1,16 @@
+[Circle(r=1.0), Square(side=2.0, note='big'), Circle(r=0.5)] 7.75 3
+circle 3.0 circle 3.0
+big square 4.0 big square 4.0
+circle 0.75 circle 0.75
+[12.0, 16.0, 6.75]
+a circle Circle(r=1.0)
+b plain square Square(side=3.0, note='plain')
+Square(side=1.0, note='plain') 1.0
+Circle(r=2.0) circle 12.0 plain square 16.0
+Scene(best=Circle(r=2.0), spare=None, shapes=[])
+1.0
+new square Scene(best=Square(side=5.0, note='new'), spare=Square(side=1.0, note='plain'), shapes=[Circle(r=1.0)])
+[] 0.0
+ValueError no shape star
+IndexError list index out of range
+KeyError 'zz'

@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
-use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
 use crate::flow::each_expr;
-use crate::sources::{Gives, Source, wrapped};
+use crate::sources::{Gives, Source, wrapped, wrapped_until};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -74,19 +74,24 @@ impl<'a> FnCx<'_, 'a> {
                 Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
             }
             (false, Some((gives, result)), _) => {
-                let is_text = |stmt: &ast::Stmt| matches!(stmt.kind, AstStmt::Expr(id) if matches!(exprs[id].kind, Ast::Literal(_)));
-                let mut body = self.body.iter().skip_while(|stmt| is_text(stmt));
-                let first = body.next().map(|stmt| &stmt.kind);
-                if !matches!(
-                    (first, body.next()),
-                    (Some(AstStmt::Return(Some(_)) | AstStmt::Raise(..)), None)
-                ) {
-                    let text = format!("`{name}` returns an iterator but has no `yield`");
-                    self.world.error(Code::InvalidGenerator, span, text);
-                }
+                self.needs_yield(&name, span);
                 Some(Yields { gives: Some(gives), result, delegates: true })
             }
             _ => None,
+        }
+    }
+
+    fn needs_yield(&mut self, name: &str, span: Span) {
+        if self.is_left_open() {
+            return;
+        }
+        let exprs = self.exprs;
+        let is_text = |stmt: &ast::Stmt| matches!(stmt.kind, AstStmt::Expr(id) if matches!(exprs[id].kind, Ast::Literal(_)));
+        let mut body = self.body.iter().skip_while(|stmt| is_text(stmt));
+        let first = body.next().map(|stmt| &stmt.kind);
+        if !matches!((first, body.next()), (Some(AstStmt::Return(Some(_)) | AstStmt::Raise(..)), None)) {
+            let text = format!("`{name}` returns an iterator but has no `yield`");
+            self.world.error(Code::InvalidGenerator, span, text);
         }
     }
 
@@ -301,8 +306,8 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn first_of(&mut self, step: Step, other: Option<ExprId>, span: Span) -> Checked<ExprId> {
-        if step.loops() != 1 {
-            return self.unsupported("`next` over two loops", span);
+        if step.loops() == 0 {
+            return self.unsupported("`next` of this", span);
         }
         let item = step.only()?;
         let joined = match other {
@@ -315,7 +320,16 @@ impl<'a> FnCx<'_, 'a> {
             Some(other) => StmtKind::Set(local, self.fitted(other, &joined).ok_or(Failed)?),
             None => StmtKind::Expr(self.library("no_more", Vec::new(), span)?),
         };
-        let mut body = wrapped(step.around, vec![StmtKind::Set(local, item), StmtKind::Break], span);
+        let is_deep = step.loops() > 1;
+        let (found, no, yes) = self.flag(span);
+        let mut inner = vec![StmtKind::Set(local, item), StmtKind::Break];
+        if is_deep {
+            inner.insert(0, StmtKind::Set(found.0, yes));
+        }
+        let mut body = wrapped_until(step.around, inner, is_deep.then_some(found.1), span);
+        if is_deep {
+            body.insert(0, StmtKind::Set(found.0, no));
+        }
         for kind in body.iter_mut().rev() {
             if let StmtKind::While(_, _, last) = kind {
                 last.push(Stmt { kind: otherwise, span });
@@ -338,6 +352,12 @@ impl<'a> FnCx<'_, 'a> {
         Ok(source)
     }
 
+    pub(crate) fn flag(&mut self, span: Span) -> ((LocalId, ExprId), ExprId, ExprId) {
+        let no = self.add(ExprKind::Literal(ast::Literal::Bool(false)), Type::Bool, span);
+        let yes = self.add(ExprKind::Literal(ast::Literal::Bool(true)), Type::Bool, span);
+        (self.kept(no), no, yes)
+    }
+
     pub(crate) fn sifted(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
         let [func, items] = call.args[..] else {
             return self.miscounted("filter", call.args.len(), span);
@@ -352,6 +372,8 @@ impl<'a> FnCx<'_, 'a> {
         let test = if self.is_none(func) { read } else { self.applied(func, read, &mut source, span)? };
         let test = self.truth(test)?;
         source.keeps = Some((vec![self.starts(local, item)], test));
+        let some = self.of(read).without(|one| *one == Type::None);
+        let read = if self.is_none(func) { self.seen_as(read, some) } else { read };
         source.gives = Gives::One(read);
         source.iterator = None;
         Ok(source)

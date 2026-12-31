@@ -1,0 +1,4 @@
+2 [3, 8, 100, 1]
+False False True
+Hand(cards=[Number(value=2)], kept={'low': Number(value=1), 'high': Joker(owner='cy')}) True
+ValueError no cards

@@ -2,6 +2,7 @@ run/classes/abstract_classes.py
 run/classes/async_manager_read_in_its_block.py
 run/classes/augmented_once.py
 run/classes/base_init_reads_own_override.py
+run/classes/base_named_in_call.py
 run/classes/bounded_generic_names_itself.py
 run/classes/called_field.py
 run/classes/changing_method_on_new_object.py
@@ -40,17 +41,21 @@ run/classes/equal_with_else.py
 run/classes/exit_keeps_exception.py
 run/classes/factory_with_comprehension.py
 run/classes/fields_unpacked_from_json.py
+run/classes/generator_method_of_a_stored_protocol.py
+run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
 run/classes/generic_class_makers.py
 run/classes/generic_classes.py
 run/classes/generic_dataclass_defaults.py
+run/classes/generic_fits_protocol.py
 run/classes/generic_inheritance.py
 run/classes/generic_methods.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
 run/classes/generic_subclass_variable_names.py
+run/classes/inheritance.py
 run/classes/init_classes.py
 run/classes/init_uses_self_whole.py
 run/classes/isinstance_abstract.py
@@ -87,6 +92,14 @@ run/classes/print_objects.py
 run/classes/property_named_like_field.py
 run/classes/property_names.py
 run/classes/property_setters.py
+run/classes/protocol_async_parameter.py
+run/classes/protocol_errors.py
+run/classes/protocol_narrowed.py
+run/classes/protocol_stored.py
+run/classes/protocol_takes_protocol.py
+run/classes/protocol_two_per_class.py
+run/classes/protocol_value_handed_on.py
+run/classes/protocols.py
 run/classes/receiver_names_its_class.py
 run/classes/record_replace_of_call.py
 run/classes/replace_method.py
@@ -96,6 +109,8 @@ run/classes/replace_once.py
 run/classes/repr_unprintable.py
 run/classes/setter_in_init.py
 run/classes/setter_that_keeps_its_value.py
+run/classes/setter_without_contract.py
+run/classes/setters_and_abstract.py
 run/classes/slots.py
 run/classes/sort_method_of_a_class.py
 run/classes/special_arithmetic.py
@@ -131,6 +146,7 @@ run/classes/with_held_manager.py
 run/classes/with_made_by_function.py
 run/classes/with_method_result.py
 run/classes/without_fields.py
+run/collections/any_all_nested_loops.py
 run/collections/any_item_of_either.py
 run/collections/any_items_sorted.py
 run/collections/any_items_twice.py
@@ -157,9 +173,11 @@ run/collections/empty_tables_told_by_what_is_joined.py
 run/collections/enum_keys.py
 run/collections/enum_members_ordered.py
 run/collections/exchange_with_two_missing_places.py
+run/collections/expected_item_type.py
 run/collections/extend_with_new_items.py
 run/collections/extreme_object_or_none.py
 run/collections/extremes_or_default.py
+run/collections/filter_none.py
 run/collections/fixed_tuple_as_open_tuple.py
 run/collections/fold_generators.py
 run/collections/fromkeys_read_at_once.py
@@ -280,6 +298,7 @@ run/control/del_name.py
 run/control/edge_paths.py
 run/control/endless_loop_return.py
 run/control/expression_statements.py
+run/control/for_generator_expression.py
 run/control/guard_calls_main_with_result.py
 run/control/guard_calls_more.py
 run/control/guard_holds_other_code.py
@@ -456,6 +475,7 @@ run/functions/generic_shapes.py
 run/functions/generics.py
 run/functions/iterables_passed_on.py
 run/functions/iterator_of_own_class.py
+run/functions/lambdas_without_parameters.py
 run/functions/literal_values.py
 run/functions/local_named_like_a_function.py
 run/functions/max_of_values_by_key.py
@@ -475,6 +495,7 @@ run/functions/passed_closures_change_captures.py
 run/functions/positional_only.py
 run/functions/print_keywords.py
 run/functions/print_sep_worked_out_last.py
+run/functions/protocol_through_generic_copies.py
 run/functions/recursive_generators.py
 run/functions/refined_types.py
 run/functions/return_inferred.py
@@ -548,7 +569,9 @@ run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
 run/optionals/narrowed_field_augmented.py
 run/optionals/next_default_that_may_be_none.py
+run/optionals/none_after_the_first_item.py
 run/optionals/none_filled_by_inner_function.py
+run/optionals/none_first_in_display.py
 run/optionals/none_in_tuple_branch.py
 run/optionals/none_test_repeated.py
 run/optionals/none_then_tuple_target.py
@@ -561,6 +584,7 @@ run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
 run/optionals/or_of_an_item.py
 run/optionals/part_of_new_object.py
+run/optionals/part_of_new_value.py
 run/optionals/slice_bound_that_may_be_none.py
 run/optionals/swapped_with_a_tested_name.py
 run/optionals/tested_name_as_key.py

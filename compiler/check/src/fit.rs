@@ -183,7 +183,7 @@ impl FnCx<'_, '_> {
 
     fn as_member(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
         let Type::Union(all) = wanted else {
-            return Some(made);
+            return self.stands_for_protocol(got, wanted, self.tree[made].span).then_some(made);
         };
         let same = all.iter().find(|one| *one == got);
         let member = same.or_else(|| all.iter().find(|one| self.world.fits(got, one)))?.clone();

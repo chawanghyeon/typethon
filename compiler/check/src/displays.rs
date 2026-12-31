@@ -266,6 +266,9 @@ impl FnCx<'_, '_> {
         {
             return Ok(table);
         }
+        if wanted.is_some() && self.is_empty_display(items) {
+            return self.listed(how, &[], wanted, span);
+        }
         let step = self.steps_over(items, span)?;
         self.gathered(how, step, wanted, span)
     }
@@ -341,7 +344,11 @@ impl FnCx<'_, '_> {
             args = vec![Type::Never; count];
             for step in steps {
                 for (arg, made) in args.iter_mut().zip(&step.made) {
-                    *arg = self.one_type(arg, &self.of(*made), span)?;
+                    let of = self.of(*made);
+                    *arg = match self.wider_items(arg, &of) {
+                        Some(wider) => wider,
+                        None => self.one_type(arg, &of, span)?,
+                    };
                 }
             }
             args.iter_mut().filter(|arg| **arg == Type::Never).for_each(|arg| *arg = Type::Unknown);

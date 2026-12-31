@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, ExprKind as AstKind, Name, StmtKind as Ast};
+use types::syntax::{self as ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
 use crate::evidence::literal_result;
-use crate::funcs::{Scope, has};
+use crate::funcs::Scope;
 use crate::generators::Yields;
 use crate::given::stored;
 use crate::narrow::{Known, Narrowed};
 use crate::nested::{Nested, changed_outside, nested_in, told_inside};
+use crate::protocols::is_empty;
 use crate::regions::apart;
 use crate::signatures::{QUOTED, TOLD, result_fix};
 use crate::world::World;
@@ -59,6 +60,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) apart: BTreeSet<Name>,
     pub(crate) active: BTreeSet<Name>,
     pub(crate) past: BTreeMap<Name, LocalId>,
+    pub(crate) leaves: Option<(LocalId, ExprId)>,
 }
 
 impl<'w, 'a> FnCx<'w, 'a> {
@@ -113,6 +115,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             apart: BTreeSet::new(),
             active: BTreeSet::new(),
             past: BTreeMap::new(),
+            leaves: None,
         }
     }
 
@@ -170,22 +173,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
         made
     }
 
-    fn is_left_open(&self) -> bool {
+    pub(crate) fn is_left_open(&self) -> bool {
         let func = self.world.func(self.id);
-        let is_empty = |stmt: &ast::Stmt| match &stmt.kind {
-            Ast::Pass => true,
-            Ast::Expr(id) => {
-                matches!(self.exprs[*id].kind, AstKind::Ellipsis | AstKind::Literal(ast::Literal::Str(_)))
-            }
-            _ => false,
-        };
         let is_open = func.has(self.exprs, "abstractmethod")
-            || func.home.is_some_and(|home| {
-                let class = &self.world.class_decls[home];
-                let exprs = &self.world.units[class.unit].module.exprs;
-                has(exprs, &class.decl.bases, "Protocol")
-            });
-        is_open && self.body.iter().all(is_empty)
+            || func.home.is_some_and(|home| self.world.is_protocol(home));
+        is_open && is_empty(self.exprs, self.body)
     }
 
     pub(crate) fn learn(&mut self, at: Span, kind: Type) -> bool {

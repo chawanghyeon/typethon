@@ -36,8 +36,18 @@ pub(crate) enum Around {
 }
 
 pub(crate) fn wrapped(around: Vec<Around>, inner: Vec<StmtKind>, span: Span) -> Vec<StmtKind> {
+    wrapped_until(around, inner, None, span)
+}
+
+pub(crate) fn wrapped_until(
+    around: Vec<Around>,
+    inner: Vec<StmtKind>,
+    done: Option<ExprId>,
+    span: Span,
+) -> Vec<StmtKind> {
     let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span }).collect::<Vec<_>>();
-    around.into_iter().rev().fold(inner, |inner, one| match one {
+    let outermost = around.iter().position(|one| matches!(one, Around::Loop { .. }));
+    around.into_iter().enumerate().rev().fold(inner, |inner, (at, one)| match one {
         Around::Do(mut first) => {
             first.extend(inner);
             first
@@ -47,6 +57,8 @@ pub(crate) fn wrapped(around: Vec<Around>, inner: Vec<StmtKind>, span: Span) -> 
             binds.extend(inner);
             before.push(StmtKind::While(test, all(binds), Vec::new()));
             before.extend(after);
+            let done = done.filter(|_| Some(at) != outermost);
+            before.extend(done.map(|done| StmtKind::If(done, all(vec![StmtKind::Break]), Vec::new())));
             before
         }
     })

@@ -217,6 +217,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn not_a_part(&mut self, got: &Type, wanted: &Type, span: Span) -> Option<Failed> {
+        if let Some(failed) = self.not_fitting((got, wanted), span) {
+            return Some(failed);
+        }
         let part = match wanted.members().iter().find(|one| matches!(one, Type::Part(_))) {
             Some(part) => part,
             None => return self.other_parts(got, wanted, span),

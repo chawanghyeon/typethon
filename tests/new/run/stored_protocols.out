@@ -1,0 +1,11 @@
+[Plate(label='base!', holes=[1, 2], weight=2), Bolt(weight=3, label='m3')]
+2 101
+102 False True
+end of frame
+m9 9 Machine(main=Bolt(weight=9, label='m9'), spare=Steel(label='lid', holes=[], weight=1), parts=[Plate(label='base!', holes=[1, 2], weight=2), Bolt(weight=3, label='m3')])
+end of y
+['x', 'y']
+plate [1, 2]
+bolt 3
+Bolt(weight=3, label='m3') False True
+end of lid

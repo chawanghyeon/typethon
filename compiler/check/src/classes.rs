@@ -46,7 +46,8 @@ impl<'a> World<'a> {
                 open.extend(self.class_decl(class.unit, *base));
             }
         }
-        open.extend((0..self.class_decls.len()).filter(|at| self.is_error_class(*at)));
+        let is_open = |at: &usize| self.is_error_class(*at) || self.is_protocol(*at);
+        open.extend((0..self.class_decls.len()).filter(is_open));
         for at in open {
             self.class_decls[at].is_open = true;
         }
@@ -59,26 +60,6 @@ impl<'a> World<'a> {
                 self.class_decl(class.unit, *base)
                     .is_some_and(|above| above != decl && self.is_error_class(above))
             })
-    }
-
-    pub(crate) fn abstract_method(&self, id: ClassId) -> Option<Name> {
-        let mut at = Some(id);
-        while let Some(class) = at {
-            let home = &self.class_decls[self.infos[large(class.0)].decl];
-            let exprs = &self.units[home.unit].module.exprs;
-            for stmt in &home.decl.body {
-                if let StmtKind::Function(decl) = &stmt.kind
-                    && has(exprs, &decl.decorators, "abstractmethod")
-                    && self
-                        .find_method(id, &decl.name)
-                        .is_some_and(|(found, _)| found == self.infos[large(class.0)].decl)
-                {
-                    return Some(decl.name.clone());
-                }
-            }
-            at = self.classes[class].base;
-        }
-        None
     }
 
     pub(crate) fn is_mixin(&self, wanted: &Type) -> bool {
@@ -166,6 +147,7 @@ impl<'a> World<'a> {
             is_open,
             is_iterator,
             is_function,
+            is_protocol: self.is_protocol(decl),
             borrows,
             is_shared: is_handle || is_error,
             counts: is_error.then_some(HOLDERS),
@@ -184,6 +166,7 @@ impl<'a> World<'a> {
         self.note_members(id, decl);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
         self.share_record(id);
+        self.note_fits(id);
         let is_shared = is_handle
             || is_counted && self.infos[large(id.0)].args.iter().all(|of| self.classes.is_shared(of));
         self.classes.0[large(id.0)].is_shared |= is_shared;
@@ -425,6 +408,9 @@ impl<'a> World<'a> {
     pub(crate) fn method_with(&mut self, id: ClassId, name: &str, args: Vec<Type>) -> Option<FuncId> {
         let told =
             [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number), (EQUALS, Derive::Same)];
+        if let (EQUALS, [Type::Class(within, _)]) = (name, args.as_slice()) {
+            return Some(self.derived(Derive::SameWithin(*within), &self.own_type(id)));
+        }
         if let Some((_, how)) = told.into_iter().find(|(known, _)| *known == name) {
             return Some(self.derived(how, &self.own_type(id)));
         }

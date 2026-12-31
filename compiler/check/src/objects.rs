@@ -310,7 +310,9 @@ impl FnCx<'_, '_> {
             let text = self.send(func, value, Vec::new(), span)?;
             return self.puts(maker, text, span);
         }
-        let is_plain = of.class().is_some() && !self.data_of(&of).is_some_and(|(data, _)| data.shows);
+        let is_plain = of.class().is_some_and(|class| {
+            !self.world.classes[class].is_protocol && !self.data_of(&of).is_some_and(|(data, _)| data.shows)
+        });
         if is_plain || matches!(of, Type::Func(_) | Type::Raw(_)) {
             let text = format!("{of} has no `__repr__`, so it cannot be printed");
             return self.fail(Code::UnsupportedOperator, span, text);

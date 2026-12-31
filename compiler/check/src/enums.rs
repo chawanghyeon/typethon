@@ -286,7 +286,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut left: Vec<String> = match &members {
             Some(members) => members.all.iter().map(|(name, _)| format!("{of}.{name}")).collect(),
             None if *of == Type::Bool => vec!["True".to_owned(), "False".to_owned()],
-            None => return None,
+            None => return of.class().and_then(|class| self.classes_left(cases, class)),
         };
         let mut waiting: Vec<&ast::Pattern> =
             cases.iter().filter(|case| case.guard.is_none()).map(|case| &case.pattern).collect();

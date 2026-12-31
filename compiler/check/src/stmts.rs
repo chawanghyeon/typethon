@@ -24,7 +24,7 @@ impl<'a> FnCx<'_, 'a> {
         out
     }
 
-    fn lose(&mut self, stmt: &'a ast::Stmt) {
+    pub(crate) fn lose(&mut self, stmt: &'a ast::Stmt) {
         let is_open = self.scope.vars.iter().any(|(_, kind)| kind.is_unknown());
         if !self.learned && !is_open {
             self.world.lost.get_or_insert(stmt.span);
@@ -83,7 +83,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn other(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
-            Ast::Break if self.loops > 0 => Ok(vec![StmtKind::Break]),
+            Ast::Break if self.loops > 0 => Ok(self.left_loops()),
             Ast::Continue if self.loops > 0 => Ok(vec![StmtKind::Continue]),
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
             Ast::Continue => self.fail(Code::InvalidSyntax, stmt.span, "'continue' not properly in loop"),
@@ -180,29 +180,39 @@ impl<'a> FnCx<'_, 'a> {
         match &stmt.kind {
             Ast::If { test, then, other } => self.if_else(stmt, *test, (then, other)),
             Ast::While(test, inside) => self.while_loop(*test, inside),
+            Ast::For { target, items, inside, is_async: false } if self.is_deep(*items) => {
+                self.for_deep(stmt, (*target, *items), inside)
+            }
             Ast::For { target, items, inside, is_async }
                 if *is_async || !self.is_counted(*target, *items) =>
             {
                 let source = if *is_async { self.waited_source(*items) } else { self.source(*items) };
                 self.for_each(stmt, (*target, *items, source), inside)
             }
-            Ast::For { target, items, inside, .. } => {
-                let range = self.range(*target, *items);
-                if range.is_err() {
-                    self.lose(stmt);
-                }
-                self.forget_changed(*items, inside);
-                let outer = self.narrowed.clone();
-                let (mut body, other) = self.looped(inside, outer);
-                let (mut out, range) = range?;
-                if let Some(kind) = self.counts_in_module(*target, range.target) {
-                    body.insert(0, Stmt { kind, span: stmt.span });
-                }
-                out.push(StmtKind::For(range, body, other));
-                Ok(out)
-            }
+            Ast::For { target, items, inside, .. } => self.counted_loop(stmt, (*target, *items), inside),
             _ => Err(Failed),
         }
+    }
+
+    fn counted_loop(
+        &mut self,
+        stmt: &'a ast::Stmt,
+        (target, items): (ast::ExprId, ast::ExprId),
+        inside: &'a ast::Loop,
+    ) -> Checked<Vec<StmtKind>> {
+        let range = self.range(target, items);
+        if range.is_err() {
+            self.lose(stmt);
+        }
+        self.forget_changed(items, inside);
+        let outer = self.narrowed.clone();
+        let (mut body, other) = self.looped(inside, outer);
+        let (mut out, range) = range?;
+        if let Some(kind) = self.counts_in_module(target, range.target) {
+            body.insert(0, Stmt { kind, span: stmt.span });
+        }
+        out.push(StmtKind::For(range, body, other));
+        Ok(out)
     }
 
     fn for_each(
@@ -234,7 +244,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(out)
     }
 
-    fn without_target(&self, target: ast::ExprId) -> Narrowed {
+    pub(crate) fn without_target(&self, target: ast::ExprId) -> Narrowed {
         let mut names = std::collections::BTreeSet::new();
         names_in(self.exprs, target, &mut names);
         let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
@@ -281,10 +291,21 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn looped(&mut self, inside: &'a ast::Loop, outer: Narrowed) -> (Vec<Stmt>, Vec<Stmt>) {
+        self.looped_until(inside, outer, None)
+    }
+
+    pub(crate) fn looped_until(
+        &mut self,
+        inside: &'a ast::Loop,
+        outer: Narrowed,
+        leaves: Option<(LocalId, ExprId)>,
+    ) -> (Vec<Stmt>, Vec<Stmt>) {
+        let leaves = std::mem::replace(&mut self.leaves, leaves);
         let after = std::mem::take(&mut self.narrow_after);
         self.loops += 1;
         let body = self.block(&inside.body);
         self.loops -= 1;
+        self.leaves = leaves;
         self.reached = true;
         self.narrowed = outer;
         self.narrow(&after);

@@ -101,7 +101,9 @@ pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked
         ExprKind::Name(name) | ExprKind::Literal(Literal::Str(name)) => named(world, scope, name, expr.span),
         ExprKind::Binary(Binary::BitOr, left, right) => {
             let (left, right) = (annotated(world, scope, *left)?, annotated(world, scope, *right)?);
-            Ok(world.one_of([left, right]))
+            let whole = world.one_of([left, right]);
+            world.no_protocol_beside(&whole, expr.span)?;
+            Ok(whole)
         }
         ExprKind::Call(call) => new_type(world, scope, call, expr.span),
         ExprKind::Subscript(of, inside) => match &world.units[scope.unit].module.exprs[*of].kind {

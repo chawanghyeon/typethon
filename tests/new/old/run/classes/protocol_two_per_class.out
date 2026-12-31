@@ -1,0 +1,7 @@
+[2, 1] ['ann', 'grass'] ['hero ann on 2', 'tile grass at 0.5']
+[9, 5] hero ann on 9
+['base b', 'hero h on 0', 'tile sand at 1.5']
+['base x', 'hero y on 7']
+['base b', 'hero h on 0', 'tile sand at 1.5', 'hero y on 7', 'base x']
+['FIRST', 'SECOND', 'GRASS', 'ANN'] 0
+IndexError pop from empty list

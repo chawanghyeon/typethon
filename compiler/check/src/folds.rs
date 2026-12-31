@@ -5,7 +5,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::data::word;
 use crate::displays::Step;
-use crate::sources::{Around, Source, wrapped};
+use crate::sources::{Around, Source, wrapped, wrapped_until};
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -188,12 +188,10 @@ impl FnCx<'_, '_> {
         let then = self.add(ExprKind::Literal(Literal::Bool(stops)), Type::Bool, span);
         let hit = [StmtKind::Set(local, then), StmtKind::Break];
         let hit = hit.into_iter().map(|kind| Stmt { kind, span }).collect();
-        let is_deep = step.loops() > 1;
-        if is_deep {
-            return self.unsupported("`any` or `all` over two loops", span);
-        }
+        let done = if stops { read } else { self.not(read, span) };
         let mut body = vec![StmtKind::Set(local, found)];
-        body.extend(wrapped(step.around, vec![StmtKind::If(test, hit, Vec::new())], span));
+        let inner = vec![StmtKind::If(test, hit, Vec::new())];
+        body.extend(wrapped_until(step.around, inner, Some(done), span));
         Ok(self.blocked(body, read, span))
     }
 

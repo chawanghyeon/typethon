@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
 use types::{Constant, ExprId, ExprKind, Type};
 
@@ -197,7 +197,8 @@ impl FnCx<'_, '_> {
             return self.add(ExprKind::Is(made, members), Type::Bool, span);
         }
         let holds = members.contains(&self.tree[made].of);
-        self.add(ExprKind::Literal(Literal::Bool(holds)), Type::Bool, span)
+        let told = self.add(ExprKind::Literal(Literal::Bool(holds)), Type::Bool, span);
+        self.after_made(made, told, span)
     }
 
     pub(crate) fn class_test(&mut self, call: &ast::Call, span: Span) -> Checked<Tested> {
@@ -219,6 +220,16 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn classes_tested(&mut self, id: ast::ExprId, of: &Type) -> Checked<Vec<Type>> {
+        if let Some(decl) = self.class_at(id).filter(|decl| self.world.is_protocol(*decl)) {
+            let name = self.world.class_decls[decl].decl.name.clone();
+            let text = format!(
+                "`{name}` is a protocol, which has no objects of its own: `isinstance` and `match` test a class"
+            );
+            let fix = Fix::help(
+                "test the classes that fit it, or give the protocol a method that tells them apart",
+            );
+            return self.fail_with(Code::InvalidTypeForm, self.exprs[id].span, text, fix);
+        }
         if let Some(name) = self.abstract_named(id) {
             return self.abstract_tested(&name, of);
         }
@@ -292,7 +303,8 @@ impl FnCx<'_, '_> {
 
     fn subclass_test(&mut self, made: ExprId, wanted: &[Type], span: Span) -> Checked<Tested> {
         let of = self.of(made);
-        let below: Vec<Type> = wanted.iter().filter(|one| self.world.fits(one, &of)).cloned().collect();
+        let below: Vec<Type> =
+            wanted.iter().filter(|one| self.world.may_be_both(one, &of)).cloned().collect();
         let mut test = None;
         for class in below.iter().filter_map(Type::class) {
             let one = self.add(ExprKind::IsClass(made, class), Type::Bool, span);

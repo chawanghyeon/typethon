@@ -35,6 +35,15 @@ impl<'a> ClassDecl<'a> {
         })
     }
 
+    pub(crate) fn method_names(&self) -> Vec<Name> {
+        let named = |(at, stmt): (usize, &ast::Stmt)| match &stmt.kind {
+            Written::Function(f) if self.setters.contains(&at) => Some(setter(&f.name)),
+            Written::Function(f) => Some(f.name.clone()),
+            _ => None,
+        };
+        self.decl.body.iter().enumerate().filter_map(named).collect()
+    }
+
     pub(crate) fn method_name(&self, at: usize, name: &Name) -> Name {
         if self.setters.contains(&at) { setter(name) } else { name.clone() }
     }

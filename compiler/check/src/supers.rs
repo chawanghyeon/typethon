@@ -50,20 +50,22 @@ impl World<'_> {
 }
 
 impl FnCx<'_, '_> {
+    fn class_here(&self) -> Option<ClassId> {
+        let home = self.world.func(self.id).home?;
+        let mut at = self.scope.own.as_ref().and_then(Type::class)?;
+        while self.world.infos[large(at.0)].decl != home {
+            at = self.world.classes[at].base?;
+        }
+        Some(at)
+    }
+
     fn base_here(&mut self, span: Span) -> Checked<ClassId> {
-        let home = self.world.func(self.id).home;
-        let own = self.scope.own.as_ref().and_then(Type::class);
-        let (Some(home), Some(mut at)) = (home, own) else {
+        if self.world.func(self.id).home.is_none() || self.scope.own.is_none() {
             return self.fail(Code::InvalidCall, span, "`super()` stands only in a method");
-        };
-        loop {
-            let above = self.world.classes[at].base;
-            let is_home = self.world.infos[large(at.0)].decl == home;
-            match above {
-                Some(above) if is_home => return Ok(above),
-                Some(above) => at = above,
-                None => return self.fail(Code::InvalidCall, span, "this class has no base of the program"),
-            }
+        }
+        match self.class_here().and_then(|at| self.world.classes[at].base) {
+            Some(above) => Ok(above),
+            None => self.fail(Code::InvalidCall, span, "this class has no base of the program"),
         }
     }
 
@@ -122,6 +124,10 @@ impl FnCx<'_, '_> {
         let Some(call) = self.asks_base(call) else {
             return Ok(None);
         };
+        let own = self.class_here();
+        if call.args.is_empty() && own.is_some_and(|own| self.world.classes[own].base.is_none()) {
+            return Ok(Some(Vec::new()));
+        }
         let base = self.base_here(span)?;
         let Some(init) = self.world.method(base, "__init__") else {
             if self.world.infos[large(base.0)].data.is_none() && call.args.is_empty() {
