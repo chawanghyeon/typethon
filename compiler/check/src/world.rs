@@ -16,6 +16,7 @@ pub struct Input<'a> {
     pub library: &'a [ast::Module],
     pub modules: &'a [(Name, ast::Module)],
     pub is_program: bool,
+    pub home_of: &'a dyn Fn(&str) -> Option<Name>,
 }
 
 pub(crate) struct Unit<'a> {
@@ -49,6 +50,7 @@ pub(crate) struct World<'a> {
     pub(crate) naming: Vec<(usize, AstId)>,
     pub(crate) recursive: BTreeSet<(usize, AstId)>,
     pub(crate) told_alias: BTreeSet<(usize, AstId)>,
+    pub(crate) refused: BTreeSet<usize>,
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
@@ -79,6 +81,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         naming: Vec::new(),
         recursive: BTreeSet::new(),
         told_alias: BTreeSet::new(),
+        refused: BTreeSet::new(),
         lost: None,
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
@@ -101,6 +104,9 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         world.unit(module, false);
     }
     world.open_classes();
+    world.annotations_ready();
+    world.decorator_imports();
+    world.class_rules();
     let own = world.declare_functions();
     signatures::values(&mut world);
     let starts = world.start();

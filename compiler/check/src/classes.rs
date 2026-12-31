@@ -64,7 +64,7 @@ impl<'a> World<'a> {
         }
     }
 
-    fn is_error_class(&self, decl: usize) -> bool {
+    pub(crate) fn is_error_class(&self, decl: usize) -> bool {
         let class = &self.class_decls[decl];
         &*class.decl.name == "BaseException"
             || class.decl.bases.iter().any(|base| {
@@ -464,7 +464,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn whole_class(&mut self, decl: usize) {
-        if !self.class_vars(decl).is_empty() {
+        if !self.class_vars(decl).is_empty() || self.refused.contains(&decl) {
             return;
         }
         let id = self.class(decl, Vec::new());

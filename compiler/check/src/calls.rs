@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
@@ -131,7 +131,7 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let Some(known) = builtin(name) else {
-            return self.fail(Code::UnresolvedReference, place, format!("`{name}` is not defined"));
+            return self.unknown_name(name, place);
         };
         if known == Builtin::Print || call.keywords.is_empty() {
             return self.builtin(known, name, call, span);
@@ -264,6 +264,9 @@ impl FnCx<'_, '_> {
     }
 
     fn no_missing(&mut self, class: ClassId, span: Span) -> Checked<()> {
+        if self.world.refused.contains(&self.world.infos[large(class.0)].decl) {
+            return Err(Failed);
+        }
         if self.world.classes[class].is_protocol {
             return self.fail(Code::InvalidCall, span, "Protocols cannot be instantiated");
         }

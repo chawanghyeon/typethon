@@ -24,6 +24,7 @@ pub(crate) struct Members {
     aliases: Vec<(Name, usize)>,
     unit: usize,
     stands: Option<Type>,
+    passes: bool,
 }
 
 impl Members {
@@ -76,25 +77,30 @@ impl World<'_> {
         self.infos[large(class.0)].members.clone()
     }
 
-    pub(crate) fn note_members(&mut self, class: ClassId, decl_at: usize) {
-        let line = self.lineage(decl_at);
-        let is_marked = line.iter().any(|at| {
+    pub(crate) fn is_members(&self, decl_at: usize) -> bool {
+        self.lineage(decl_at).iter().any(|at| {
             let decl = &self.class_decls[*at];
             decl.unit > 0 && has(&self.units[decl.unit].module.exprs, &decl.decl.decorators, "members")
-        });
-        if !is_marked {
+        })
+    }
+
+    pub(crate) fn note_members(&mut self, class: ClassId, decl_at: usize) {
+        if !self.is_members(decl_at) {
             return;
         }
+        let line = self.lineage(decl_at);
         let stands = line.iter().find_map(|at| {
             let decl = &self.class_decls[*at];
             decl.decl.bases.iter().find_map(|base| match &self.units[decl.unit].module.exprs[*base].kind {
-                Ast::Name(name) => Type::named(name),
+                Ast::Name(name) => Type::named(name).map(|of| (of, decl.unit > 0)),
                 _ => None,
             })
         });
+        let passes = stands.as_ref().is_some_and(|(_, passes)| *passes);
+        let stands = stands.map(|(of, _)| of);
         let decl = &self.class_decls[decl_at];
         let exprs = &self.units[decl.unit].module.exprs;
-        let mut found = Members { all: Vec::new(), aliases: Vec::new(), unit: decl.unit, stands };
+        let mut found = Members { all: Vec::new(), aliases: Vec::new(), unit: decl.unit, stands, passes };
         for stmt in &decl.decl.body {
             let Written::Assign(targets, value) = &stmt.kind else {
                 continue;
@@ -110,6 +116,11 @@ impl World<'_> {
         }
         self.classes.0[large(class.0)].is_shared = true;
         self.infos[large(class.0)].members = Some(Arc::new(found));
+    }
+
+    pub(crate) fn passes_for(&self, of: &Type) -> Option<Type> {
+        let members = self.members_of(of.class()?)?;
+        members.stands.clone().filter(|_| members.passes)
     }
 
     pub(crate) fn stands_for(&self, of: &Type) -> Option<Type> {

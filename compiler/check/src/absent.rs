@@ -1,0 +1,108 @@
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
+
+use crate::world::World;
+
+const HOMES: [(&str, &[&str]); 5] = [
+    ("dataclasses", &["asdict", "astuple", "dataclass", "field", "fields", "is_dataclass", "replace"]),
+    ("typethon", &["borrow", "inout", "own"]),
+    ("abc", &["ABC", "abstractmethod"]),
+    (
+        "typing",
+        &[
+            "Annotated",
+            "Any",
+            "ClassVar",
+            "Final",
+            "Generic",
+            "Literal",
+            "NamedTuple",
+            "Never",
+            "NewType",
+            "NoReturn",
+            "NotRequired",
+            "ParamSpec",
+            "Protocol",
+            "Self",
+            "TypeAlias",
+            "TypeVar",
+            "TypedDict",
+            "Union",
+            "override",
+        ],
+    ),
+    (
+        "collections.abc",
+        &["AsyncGenerator", "AsyncIterator", "Awaitable", "Callable", "Generator", "Iterable", "Iterator"],
+    ),
+];
+
+impl World<'_> {
+    pub(crate) fn import_edit(&self, unit: usize, line: &str) -> Option<Edit> {
+        let module = &self.units[unit].module;
+        let is_text = |stmt: &ast::Stmt| {
+            matches!(&stmt.kind, Written::Expr(id)
+                if matches!(module.exprs[*id].kind, Ast::Literal(Literal::Str(_))))
+        };
+        let first = module.body.iter().find(|stmt| !is_text(stmt))?;
+        Some(Edit { span: first.span.at_start(), text: format!("{line}\n") })
+    }
+
+    pub(crate) fn absent_name(&mut self, id: ast::ExprId) -> bool {
+        match &self.units[0].module.exprs[id].kind {
+            Ast::Name(name) => self.absent(name, self.units[0].module.exprs[id].span),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn absent(&mut self, name: &Name, span: Span) -> bool {
+        if span.file > 0 || self.units[0].found.bound(name).is_some() {
+            return false;
+        }
+        let known = HOMES.iter().find(|(_, names)| names.contains(&&**name)).map(|(home, _)| (*home).into());
+        let Some(home) = known.or_else(|| (self.input.home_of)(name)) else {
+            return false;
+        };
+        let (span, text, line) = if home == *name {
+            let (span, used) = self.read_through(name, span);
+            (span, format!("`{used}` is used without `import {name}`"), format!("import {name}"))
+        } else {
+            (span, format!("`{name}` is used without an import"), format!("from {home} import {name}"))
+        };
+        let edits = self.import_edit(0, &line).into_iter().collect();
+        self.error_with(Code::MissingImport, span, text, Fix::safe(format!("add `{line}`"), edits));
+        true
+    }
+
+    fn read_through(&self, name: &Name, span: Span) -> (Span, String) {
+        let exprs = &self.units[0].module.exprs;
+        let whole = exprs.iter().find(|expr| match &expr.kind {
+            Ast::Attribute(of, _) => exprs[*of].span == span,
+            _ => false,
+        });
+        whole.map_or_else(
+            || (span, name.to_string()),
+            |whole| (whole.span, self.input.sources.text(whole.span).to_owned()),
+        )
+    }
+
+    pub(crate) fn decorator_imports(&mut self) {
+        let unit = &self.units[0];
+        let classes = unit.found.classes.iter().map(|(class, _)| *class);
+        let inside = classes.clone().flat_map(|class| &class.body);
+        let functions = unit.module.body.iter().chain(inside).filter_map(|stmt| match &stmt.kind {
+            Written::Function(function) => Some(&function.decorators),
+            _ => None,
+        });
+        let all: Vec<ast::ExprId> =
+            classes.map(|class| &class.decorators).chain(functions).flatten().copied().collect();
+        for id in all {
+            let exprs = &self.units[0].module.exprs;
+            let named = match &exprs[id].kind {
+                Ast::Call(call) => call.callee,
+                _ => id,
+            };
+            self.absent_name(named);
+        }
+    }
+}

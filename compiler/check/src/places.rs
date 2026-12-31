@@ -20,6 +20,13 @@ impl FnCx<'_, '_> {
         Ok(if is_changed && of.is_register() { self.add(ExprKind::Copy(read), of, span) } else { read })
     }
 
+    pub(crate) fn unknown_name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        if self.world.absent(name, span) {
+            return Err(Failed);
+        }
+        self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
+    }
+
     pub(crate) fn named(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
         if self.retyped.contains(name) {
             let text = format!("`{name}` has another type after the `match` above");
@@ -49,7 +56,7 @@ impl FnCx<'_, '_> {
         if self.world.bound(self.scope.unit, name).is_some() {
             return self.no_value(name, span);
         }
-        self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
+        self.unknown_name(name, span)
     }
 
     fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {

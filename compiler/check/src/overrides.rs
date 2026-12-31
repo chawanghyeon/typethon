@@ -44,6 +44,9 @@ impl<'a> World<'a> {
         let naming = std::mem::take(&mut self.naming);
         self.shaping.push((decl, None));
         self.shape(id);
+        if self.refused.contains(&decl) {
+            self.errors.truncate(before);
+        }
         self.shaping.pop();
         self.naming = naming;
         self.last(before);

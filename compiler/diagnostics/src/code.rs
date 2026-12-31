@@ -4,6 +4,7 @@ use std::fmt::{self, Display};
 pub enum Code {
     BorrowConflict,
     BorrowedMutation,
+    ForwardReference,
     ImplicitTruthiness,
     IntegerOverflow,
     InvalidArgumentType,
@@ -29,6 +30,7 @@ pub enum Code {
     LentFunction,
     LimitExceeded,
     MissingAnnotation,
+    MissingImport,
     MovedValue,
     MoveOutOfBorrow,
     NameConflict,

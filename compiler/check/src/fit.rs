@@ -29,7 +29,7 @@ impl World<'_> {
         if let Type::Part(part) = got {
             return self.part_fits((got, &part.of), wanted);
         }
-        if wanted.class().is_none() && self.stands_for(got).is_some_and(|of| self.fits(&of, wanted)) {
+        if wanted.class().is_none() && self.passes_for(got).is_some_and(|of| self.fits(&of, wanted)) {
             return true;
         }
         (self.is_any(wanted) && self.goes_into_any(got)) || self.fits_by_kind(got, wanted)
@@ -100,7 +100,7 @@ impl FnCx<'_, '_> {
     }
 
     fn is_plain_in(&self, got: &Type, wanted: &Type) -> bool {
-        wanted.class().is_none() && !wanted.members().contains(got) && self.world.stands_for(got).is_some()
+        wanted.class().is_none() && !wanted.members().contains(got) && self.world.passes_for(got).is_some()
     }
 
     pub(crate) fn fitted(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {

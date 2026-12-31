@@ -1,5 +1,5 @@
+use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, Name};
 use types::{ExprId, ExprKind, LocalId, Mode, Type};
 
 use crate::context::FnCx;
@@ -143,16 +143,9 @@ impl FnCx<'_, '_> {
     }
 
     fn imported(&self, module: &str, name: &str) -> Option<Edit> {
-        let unit = &self.world.units[self.scope.unit];
         if self.world.special(self.scope.unit, name).is_some() {
             return None;
         }
-        let body = &unit.module.body;
-        let is_text = |stmt: &ast::Stmt| {
-            matches!(&stmt.kind, ast::StmtKind::Expr(id)
-            if matches!(unit.module.exprs[*id].kind, ast::ExprKind::Literal(ast::Literal::Str(_))))
-        };
-        let first = body.iter().find(|stmt| !is_text(stmt))?;
-        Some(Edit { span: first.span.at_start(), text: format!("from {module} import {name}\n") })
+        self.world.import_edit(self.scope.unit, &format!("from {module} import {name}"))
     }
 }

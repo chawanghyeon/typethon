@@ -293,6 +293,10 @@ pub struct Stmt {
 pub struct Exprs(Vec<Expr>);
 
 impl Exprs {
+    pub fn iter(&self) -> impl Iterator<Item = &Expr> {
+        self.0.iter()
+    }
+
     pub(crate) fn swap(&mut self, id: ExprId, kind: ExprKind) -> ExprKind {
         std::mem::replace(&mut self.0[large(id.0)].kind, kind)
     }

@@ -166,6 +166,9 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
         Some((unit, Bound::Alias(id))) => world.alias(unit, name, id),
         Some((_, Bound::From(_, what))) => special(world, scope, &what, span),
         _ => Type::named(name).ok_or_else(|| {
+            if scope.unit == 0 && world.absent(name, span) {
+                return Failed;
+            }
             world.error(Code::InvalidTypeForm, span, format!("unknown type `{name}`"));
             Failed
         }),

@@ -70,6 +70,22 @@ impl Home {
         Ok(found)
     }
 
+    pub(crate) fn home_of(&self, name: &str) -> Option<Name> {
+        let files = fs::read_dir(&self.folder).ok()?.filter_map(|entry| Some(entry.ok()?.path()));
+        let mut files: Vec<PathBuf> = files.filter(|path| path.is_file()).collect();
+        files.sort();
+        if files.iter().any(|path| path.file_stem().is_some_and(|stem| stem == name)) {
+            return Some(name.into());
+        }
+        let quoted = format!("\"{name}\"");
+        let offers = |path: &PathBuf| {
+            let text = fs::read_to_string(path).unwrap_or_default();
+            let listed = text.split_once("__all__ = [").and_then(|(_, rest)| rest.split_once(']'));
+            listed.is_some_and(|(names, _)| names.contains(&quoted))
+        };
+        files.into_iter().find(offers)?.file_stem()?.to_str().map(Into::into)
+    }
+
     pub(crate) fn sources(&self, path: &str, text: &str) -> Sources {
         let own = Source { path: path.to_owned(), text: text.to_owned() };
         let library =
