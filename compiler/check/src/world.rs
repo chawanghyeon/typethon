@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use resolve::{Bound, File, Resolved, resolve};
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
@@ -7,6 +8,7 @@ use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature,
 
 use crate::classes::ClassInfo;
 use crate::funcs::{Func, Key};
+use crate::reach::{Reach, Writes};
 use crate::setters::ClassDecl;
 use crate::{Checked, Failed, evidence, signatures};
 
@@ -38,6 +40,8 @@ pub(crate) struct World<'a> {
     pub(crate) funcs: Vec<Func<'a>>,
     pub(crate) made: BTreeMap<Key, FuncId>,
     pub(crate) class_decls: Vec<ClassDecl<'a>>,
+    pub(crate) reach: Option<Reach>,
+    pub(crate) written: BTreeMap<Name, Arc<Writes>>,
     pub(crate) infos: Vec<ClassInfo>,
     pub(crate) classes: Classes,
     pub(crate) values: Vec<Global>,
@@ -69,6 +73,8 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         funcs: Vec::new(),
         made: BTreeMap::new(),
         class_decls: Vec::new(),
+        reach: None,
+        written: BTreeMap::new(),
         infos: Vec::new(),
         classes: Classes::default(),
         values: Vec::new(),

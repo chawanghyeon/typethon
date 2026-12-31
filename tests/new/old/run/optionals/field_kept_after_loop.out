@@ -1,0 +1,6 @@
+A/B Url(path='a/b', host=None)
+A/B Url(path='a/b', host=None)
+17
+17 Url(path='a/b', host='localhost.example')
+gone c ['FIRST', 'X', 'none']
+True Url(path='', host='h')

@@ -89,14 +89,6 @@ pub(crate) fn each_expr(exprs: &Exprs, body: &[Stmt], visit: &mut dyn FnMut(Expr
     each_stmt(body, &mut |stmt| parts(stmt).into_iter().for_each(|id| walk(exprs, id, visit)));
 }
 
-pub(crate) fn leaves_loop(body: &[Stmt]) -> bool {
-    body.iter().any(|stmt| match &stmt.kind {
-        StmtKind::Break => true,
-        StmtKind::For { inside, .. } | StmtKind::While(_, inside) => leaves_loop(&inside.other),
-        _ => stmt.blocks().into_iter().any(leaves_loop),
-    })
-}
-
 fn ends_turns(body: &[Stmt]) -> bool {
     let mut again = false;
     each_stmt(body, &mut |stmt| again |= matches!(stmt.kind, StmtKind::Continue));

@@ -1,5 +1,5 @@
-use types::syntax::Literal;
 use types::syntax::diagnostics::Span;
+use types::syntax::{Compare, Literal};
 use types::{ExprId, ExprKind, Mode, ParamType, Type};
 
 use crate::context::FnCx;
@@ -92,6 +92,33 @@ impl FnCx<'_, '_> {
         }
         let is_either = matches!(self.of(right), Type::Union(_));
         is_either.then(|| self.by_member(right, span, |cx, right| each(cx, left, right)))
+    }
+
+    pub(crate) fn maybe_number(
+        &mut self,
+        op: Compare,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Option<Checked<ExprId>> {
+        let (a, b) = (self.of(left), self.of(right));
+        let is_numeric = |one: &Type| one.is_number() || matches!(one, Type::Bool | Type::None);
+        let fits = [&a, &b].iter().all(|side| side.members().iter().all(is_numeric));
+        let is_union = |of: &Type| matches!(of, Type::Union(_));
+        if a == b || !fits || !matches!(op, Compare::Eq | Compare::NotEq) || !(is_union(&a) || is_union(&b)) {
+            return None;
+        }
+        let (starts, [left, right]) = self.both_lent(left, right);
+        let (open, other) = if is_union(&a) { (left, right) } else { (right, left) };
+        let differs = self.add(ExprKind::Literal(Literal::Bool(op == Compare::NotEq)), Type::Bool, span);
+        let made = self.by_member(open, span, |cx, one| {
+            let is_none = [one, other].map(|side| cx.of(side) == Type::None);
+            if is_none[0] != is_none[1] && !is_union(&cx.of(other)) {
+                return Ok(differs);
+            }
+            cx.compared(op, one, other, span)
+        });
+        Some(made.map(|made| self.blocked(starts, made, span)))
     }
 
     pub(crate) fn is_open_union(&self, of: &Type) -> bool {

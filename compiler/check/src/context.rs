@@ -1,18 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, Name};
+use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
 use crate::evidence::literal_result;
+use crate::flow::each_expr;
 use crate::funcs::Scope;
 use crate::generators::Yields;
 use crate::given::stored;
-use crate::narrow::{Known, Narrowed};
+use crate::narrow::Narrowed;
 use crate::nested::{Nested, changed_outside, nested_in, told_inside};
 use crate::protocols::is_empty;
 use crate::regions::apart;
 use crate::signatures::{QUOTED, TOLD, result_fix};
+use crate::turns::{LostOver, Turns};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -35,7 +37,9 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) clause: Option<(ExprId, LocalId)>,
     pub(crate) narrowed: Narrowed,
     pub(crate) inside: (BTreeSet<Name>, BTreeSet<Name>),
-    pub(crate) narrow_after: Known,
+    pub(crate) guards: Vec<Narrowed>,
+    pub(crate) turns: Vec<Turns>,
+    pub(crate) lost_over: LostOver,
     pub(crate) reached: bool,
     pub(crate) wanted: Option<Type>,
     pub(crate) hints: Hints,
@@ -97,7 +101,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             clause: None,
             narrowed: Narrowed::new(),
             inside: (BTreeSet::new(), BTreeSet::new()),
-            narrow_after: Known::new(),
+            guards: Vec::new(),
+            turns: Vec::new(),
+            lost_over: LostOver::new(),
             reached: true,
             wanted: None,
             hints: Hints::new(),
@@ -136,10 +142,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
     pub(crate) fn checked(world: &mut World<'a>, id: FuncId) -> Option<Function> {
         let (before, result) = (world.errors.len(), world.func(id).result.clone());
         let lost = world.lost;
-        let mut hints = Hints::new();
+        let (mut hints, mut lost_over) = (Hints::new(), LostOver::new());
         loop {
             let mut cx = FnCx::new(world, id);
             cx.hints = std::mem::take(&mut hints);
+            cx.lost_over = std::mem::take(&mut lost_over);
             cx.yields = cx.generator();
             cx.inside = told_inside(cx.exprs, cx.body);
             cx.apart = apart(cx.exprs, cx.body, &cx.inside);
@@ -154,7 +161,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 let result = cx.settled();
                 return cx.finished(before, body, result);
             }
-            hints = cx.hints;
+            (hints, lost_over) = (cx.hints, cx.lost_over);
             world.errors.truncate(before);
             world.lost = lost;
             world.forget_nested(id);
@@ -283,6 +290,20 @@ impl<'w, 'a> FnCx<'w, 'a> {
         }
     }
 
+    fn without_fields(&mut self, local: LocalId, span: Span) {
+        let own = self.locals[large(local.0)].kind.clone();
+        let is_empty = own.class().is_some_and(|class| self.world.classes[class].fields.is_empty());
+        let mut calls_base = false;
+        let body = self.world.func(self.id).decl.map(|decl| &decl.body[..]).unwrap_or_default();
+        each_expr(self.exprs, body, &mut |id| {
+            calls_base |= matches!(&self.exprs[id].kind, Ast::Name(name) if &**name == "super");
+        });
+        if is_empty && !calls_base {
+            let made = self.add(ExprKind::Make(Vec::new()), own, span);
+            self.before.push(Stmt { kind: StmtKind::Set(local, made), span });
+        }
+    }
+
     fn own_object(&mut self, span: Span) {
         let decl = self.world.func(self.id).decl;
         let name = decl.and_then(|decl| decl.params.first()).map(|param| param.name.clone());
@@ -291,6 +312,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             self.names.insert(name, local);
             self.made = Some(local);
             self.told_first(local, span);
+            self.without_fields(local, span);
         }
     }
 

@@ -1,0 +1,1 @@
+True False 2 0 Wagon(number=1, behind=None, note=None) Wagon(number=1, behind=Wagon(number=4, behind=None, note=None), note=None)

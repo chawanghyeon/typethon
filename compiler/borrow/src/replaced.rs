@@ -93,7 +93,7 @@ pub(crate) fn handed(body: &Body, program: &Program) -> Vec<Handed> {
     found
 }
 
-fn is_same_class(classes: &Classes, one: ClassId, other: ClassId) -> bool {
+pub(crate) fn is_same_class(classes: &Classes, one: ClassId, other: ClassId) -> bool {
     classes.is_below(one, other) || classes.is_below(other, one)
 }
 

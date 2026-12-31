@@ -103,10 +103,11 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn tried(&mut self, tried: &'a ast::Try, span: Span) -> Checked<Vec<StmtKind>> {
-        let start = self.narrowed.clone();
+        self.guard();
+        self.guard();
+        let left = self.left_ways();
         let body = self.block(&tried.body);
-        let mut before = self.narrowed.clone();
-        before.retain(|path, kind| start.get(path) == Some(kind));
+        let before = self.unguard();
         let other = self.block(&tried.other);
         let mut ways = vec![(self.reached, self.narrowed.clone())];
         let mut handlers = Vec::new();
@@ -122,9 +123,7 @@ impl<'a> FnCx<'_, 'a> {
             ways.push((self.reached, self.narrowed.clone()));
         }
         self.meet(ways);
-        let reached = std::mem::replace(&mut self.reached, true);
-        let last = self.block(&tried.last);
-        self.reached &= reached;
+        let last = self.last_block(&tried.last, left);
         let handlers = handlers.into_iter().collect::<Checked<Vec<Handler>>>()?;
         let kind = StmtKind::Try(body, handlers, other);
         let whole = if tried.handlers.is_empty() { kind_body(kind) } else { vec![Stmt { kind, span }] };

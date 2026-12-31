@@ -240,6 +240,15 @@ impl<'a> Summaries<'a> {
         known.flat_map(|one| one.changes.iter().chain(&one.late).copied()).collect()
     }
 
+    pub(crate) fn late(&self, called: &[FuncId]) -> Globals {
+        let known = called.iter().filter_map(|id| self.known.get(id));
+        known.flat_map(|one| one.late.iter().copied()).collect()
+    }
+
+    pub(crate) fn has_bodies(&self, called: &[FuncId]) -> bool {
+        called.iter().all(|id| self.known.contains_key(id))
+    }
+
     pub(crate) fn all_changes(&self) -> Globals {
         let runs = self.known.iter().filter(|(id, _)| Some(**id) != self.program.starts);
         runs.flat_map(|(_, one)| one.changes.iter().copied()).collect()

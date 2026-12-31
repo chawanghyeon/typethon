@@ -147,6 +147,9 @@ impl FnCx<'_, '_> {
         {
             return made;
         }
+        if let Some(made) = self.maybe_number(op, left, right, span) {
+            return made;
+        }
         let is_number = |one: ExprId| matches!(self.tree[one].of, Type::Int | Type::Float | Type::Bool);
         if is_number(left) && is_number(right) {
             return self.numbers_compared(op, left, right, span);
@@ -182,10 +185,37 @@ impl FnCx<'_, '_> {
         let (a, b) = (self.of(left), self.of(right));
         let seen = if b == Type::None { left } else { right };
         if ![&a, &b].contains(&&Type::None) {
-            return self.unsupported(&format!("this test of {a} and {b}"), span);
+            return self.not_one_object(op, (left, &a), (right, &b), span);
         }
         let is = self.is_member(seen, vec![Type::None], span);
         Ok(if op == Compare::Is { is } else { self.not(is, span) })
+    }
+
+    fn not_one_object(
+        &mut self,
+        op: Compare,
+        (left, a): (ExprId, &Type),
+        (right, b): (ExprId, &Type),
+        span: Span,
+    ) -> Checked<ExprId> {
+        let sign = if op == Compare::Is { "==" } else { "!=" };
+        let (first, second) = (self.tree[left].span, self.tree[right].span);
+        let between = Span { start: first.end, end: second.start, ..span };
+        let is_value = |of: &Type| of.is_register() || *of == Type::Str;
+        let fix = if a == b && is_value(a) && self.world.input.sources.text(between).trim().starts_with("is")
+        {
+            let (one, other) = (self.world.input.sources.text(first), self.world.input.sources.text(second));
+            let told = format!(
+                "compare the values: `{one} {sign} {other}`, which is also true of two equal values that Python keeps apart"
+            );
+            Fix::unsafe_one(told, vec![Edit { span: between, text: format!(" {sign} ") }])
+        } else {
+            Fix::help(
+                "compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`",
+            )
+        };
+        let text = "`is` compares with None, like `x is None`, or two members of one enum";
+        self.fail_with(Code::UnsupportedOperator, span, text, fix)
     }
 
     fn like_sides(&mut self, op: Compare, left: ExprId, right: ExprId) -> Checked<(ExprId, ExprId)> {

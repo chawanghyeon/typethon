@@ -129,9 +129,13 @@ impl<'a> FnCx<'_, 'a> {
         read: ExprId,
         (ways, hazy): (&mut Vec<(bool, Narrowed)>, &mut Vec<Name>),
     ) -> Checked<(Option<ExprId>, Vec<Stmt>)> {
-        let before = self.narrowed.clone();
+        self.guard();
         let subject = self.read(read);
-        let found = self.pattern(&case.pattern, subject)?;
+        let found = self.pattern(&case.pattern, subject);
+        if found.is_err() {
+            self.unguard();
+        }
+        let found = found?;
         self.narrow(&found.yes);
         let (mut binds, mut outer) = (Vec::new(), Vec::new());
         for (name, span, value) in &found.binds {
@@ -145,7 +149,11 @@ impl<'a> FnCx<'_, 'a> {
         binds.sort_by_key(|(local, _)| Some(*local) == self.root_of(read));
         let mut test = found.test;
         if let Some(guard) = case.guard {
-            let (guard, (yes, _)) = self.tested(guard)?;
+            let guard = self.tested(guard);
+            if guard.is_err() {
+                self.unguard();
+            }
+            let (guard, (yes, _)) = guard?;
             self.narrow(&yes);
             let guard = binds.drain(..).rev().fold(guard, |then, (local, value)| {
                 self.add(ExprKind::Set(local, value, then), Type::Bool, case.span)
@@ -155,6 +163,7 @@ impl<'a> FnCx<'_, 'a> {
                 None => guard,
             });
         }
+        let before = self.unguard();
         let mut body: Vec<Stmt> = binds
             .into_iter()
             .map(|(local, value)| Stmt { kind: self.starts(local, value), span: case.span })

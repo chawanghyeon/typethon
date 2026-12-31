@@ -118,48 +118,7 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Member(id), kind, span)
     }
 
-    pub(crate) fn changed(&mut self, id: ExprId) {
-        let Some(spot) = self.spot(id) else {
-            return;
-        };
-        self.narrowed.retain(|known, _| {
-            let is_inside = known.start == spot.start && known.fields.starts_with(&spot.fields);
-            let last = spot.fields.last();
-            !is_inside && !last.is_some_and(|last| known.fields.contains(last))
-        });
-    }
-
-    pub(crate) fn changed_inside_of(&mut self, id: ExprId) {
-        let seen = match self.tree[id].kind {
-            ExprKind::Member(_) => {
-                self.spot(id).and_then(|spot| self.narrowed.get(&spot).cloned().map(|kind| (spot, kind)))
-            }
-            _ => None,
-        };
-        self.changed(id);
-        self.forget_other_names(id);
-        self.narrowed.extend(seen);
-    }
-
-    fn forget_other_names(&mut self, id: ExprId) {
-        let own = self.of(id);
-        let classes = &self.world.classes;
-        if classes.is_shared(&own) {
-            return;
-        }
-        let known = std::mem::take(&mut self.narrowed);
-        let is_told = |spot: &Spot| {
-            let holders = self.holders(spot);
-            classes.reaches(vec![own.clone()], |one| {
-                one.class().is_some_and(|one| {
-                    holders.iter().any(|of| classes.is_below(*of, one) || classes.is_below(one, *of))
-                })
-            })
-        };
-        self.narrowed = known.into_iter().filter(|(spot, _)| !is_told(spot)).collect();
-    }
-
-    fn holders(&self, spot: &Spot) -> Vec<ClassId> {
+    pub(crate) fn holders(&self, spot: &Spot) -> Vec<ClassId> {
         let start = match spot.start {
             Start::Local(local) => self.locals[large(local.0)].kind.clone(),
             Start::Global(at) => self.world.values[at].kind.clone().unwrap_or(Type::Unknown),
@@ -201,46 +160,5 @@ impl FnCx<'_, '_> {
         };
         self.world.func(func).scope.unit == 0
             || args.iter().any(|arg| crate::lent::inside(&self.tree[*arg].of).members().iter().any(is_own))
-    }
-
-    pub(crate) fn values_may_change(&mut self) {
-        let is_part = |of: &Type| of.members().iter().any(|one| matches!(one, Type::Part(_)));
-        let kept = self.narrowed.clone();
-        self.may_change();
-        let outer = crate::nested::given_outside(self.body);
-        let is_outer = |spot: &Spot| match spot.start {
-            Start::Local(local) => outer.contains(&self.locals[large(local.0)].name),
-            Start::Global(_) => false,
-        };
-        self.narrowed.retain(|spot, of| !is_part(of) || !is_outer(spot));
-        self.narrowed.extend(kept.into_iter().filter(|(_, of)| !is_part(of)));
-    }
-
-    pub(crate) fn may_change(&mut self) {
-        let values = &self.world.values;
-        let units = &self.world.units;
-        self.narrowed.retain(|known, _| match known.start {
-            Start::Global(at) => !units[values[at].unit].found.values[values[at].at].changes,
-            Start::Local(local) => {
-                let name = &self.locals[large(local.0)].name;
-                let is_used =
-                    !known.fields.is_empty() && (self.scope.unit > 0 || self.inside.1.contains(name));
-                !is_used && !self.inside.0.contains(name)
-            }
-        });
-    }
-
-    pub(crate) fn forget(&mut self, names: &[Name]) {
-        let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
-        self.narrowed.retain(|known, _| !known.is_of(&locals));
-    }
-
-    pub(crate) fn enter_loop(&mut self, names: &[Name], fields: &[Name], calls: bool) {
-        self.may_change();
-        self.forget(names);
-        self.narrowed.retain(|known, _| {
-            let is_field = !known.fields.is_empty() && calls;
-            !is_field && !known.fields.iter().any(|field| fields.contains(field))
-        });
     }
 }

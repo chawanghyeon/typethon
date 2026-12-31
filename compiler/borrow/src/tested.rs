@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{LocalId, Mode, Program, Type};
+use mir::types::{ClassId, LocalId, Mode, Program, Type};
 use mir::{
     Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end, of_step,
 };
 
 use crate::names::shown;
+use crate::replaced::{Slot, is_same_class};
 use crate::summary::Summaries;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,6 +17,7 @@ struct Spot {
     is_open: bool,
 }
 
+type Told = (BTreeSet<Type>, Vec<(ClassId, usize)>);
 type Doubts = BTreeMap<Spot, BTreeSet<Type>>;
 type Test = (LocalId, Spot, Vec<Type>);
 
@@ -23,7 +25,7 @@ struct Tested<'a> {
     body: &'a Body,
     program: &'a Program,
     known: &'a Summaries<'a>,
-    spots: BTreeMap<Spot, BTreeSet<Type>>,
+    spots: BTreeMap<Spot, Told>,
     all: BTreeSet<usize>,
     found: Vec<Diagnostic>,
 }
@@ -101,9 +103,26 @@ impl Tested<'_> {
         }
         for place in places {
             for (spot, _, all) in self.reads(place) {
-                self.spots.entry(spot).or_default().extend(all);
+                let through = self.through(place, spot.fields.len());
+                let told = self.spots.entry(spot).or_default();
+                told.0.extend(all);
+                told.1.extend(through.into_iter().filter(|one| !told.1.contains(one)).collect::<Vec<_>>());
             }
         }
+    }
+
+    fn through(&self, place: &Place, count: usize) -> Vec<(ClassId, usize)> {
+        let (classes, values) = (&self.program.classes, &self.program.values);
+        let field = |(at, step): (usize, &Inside)| {
+            let part = Place { root: place.root, path: place.path[..at].to_vec() };
+            match step {
+                Inside::Field(field) => {
+                    Some(self.body.kind(&part, classes, values).class().map(|of| (of, *field)))
+                }
+                _ => None,
+            }
+        };
+        place.path.iter().enumerate().filter_map(field).take(count).flatten().collect()
     }
 
     fn reads(&self, place: &Place) -> Vec<(Spot, BTreeSet<Type>, BTreeSet<Type>)> {
@@ -180,14 +199,7 @@ impl Tested<'_> {
                 self.all = all;
             }
             End::Call { callee, args, into, .. } => {
-                for arg in args {
-                    if let Operand::Refer(place, Mode::Change) = arg {
-                        let place = &self.body.origin(place);
-                        self.doubt(now, |spot| is_within(spot, place));
-                    }
-                }
-                let changed = self.changed(*callee);
-                self.doubt(now, |spot| matches!(spot.root, Root::Global(at) if changed.contains(&at)));
+                self.after_call((*callee, args), now);
                 if let Some(into) = into {
                     self.effect(&Effect::Fill(into), now, tells);
                 }
@@ -196,13 +208,38 @@ impl Tested<'_> {
         }
     }
 
-    fn changed(&self, callee: Callee) -> BTreeSet<usize> {
-        self.known.may_change(&self.known.called(callee))
+    fn after_call(&self, (callee, args): (Callee, &[Operand]), now: &mut Doubts) {
+        let called = self.known.called(callee);
+        let (given, late) = (self.known.given_new(&called), self.known.late(&called));
+        let has_bodies = self.known.has_bodies(&called);
+        let is_through = |spot: &Spot| self.is_through(spot, &given);
+        let is_new = |number: usize| !has_bodies || !late.is_empty() || given.contains(&Slot::Param(number));
+        for (number, place) in given_to_change(args) {
+            let (place, is_new) = (&self.body.origin(place), is_new(number));
+            self.doubt(now, |spot| is_within(spot, place) && (is_new || is_through(spot)));
+        }
+        let changed = self.known.may_change(&called);
+        let is_whole = |at: &usize| late.contains(at) || given.contains(&Slot::Global(*at));
+        let whole: BTreeSet<usize> = changed.iter().copied().filter(is_whole).collect();
+        self.doubt(now, |spot| match spot.root {
+            Root::Global(at) => whole.contains(&at) || (changed.contains(&at) && is_through(spot)),
+            Root::Local(_) => false,
+        });
+    }
+
+    fn is_through(&self, spot: &Spot, given: &BTreeSet<Slot>) -> bool {
+        let is_given = |(own, at): &(ClassId, usize)| {
+            given.iter().any(|slot| match slot {
+                Slot::Field(of, field) => field == at && is_same_class(&self.program.classes, *of, *own),
+                _ => false,
+            })
+        };
+        self.spots.get(spot).is_some_and(|told| told.1.iter().any(is_given))
     }
 
     fn doubt(&self, now: &mut Doubts, is_changed: impl Fn(&Spot) -> bool) {
         let changed = self.spots.iter().filter(|(spot, _)| is_changed(spot));
-        now.extend(changed.map(|(spot, all)| (spot.clone(), all.clone())));
+        now.extend(changed.map(|(spot, told)| (spot.clone(), told.0.clone())));
     }
 
     fn told(&mut self, place: &Place, now: &mut Doubts, tells: Option<Span>) {
@@ -228,6 +265,14 @@ impl Tested<'_> {
             self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
         }
     }
+}
+
+fn given_to_change(args: &[Operand]) -> Vec<(usize, &Place)> {
+    let place = |(number, arg)| match arg {
+        &Operand::Refer(ref place, Mode::Change) => Some((number, place)),
+        _ => None,
+    };
+    args.iter().enumerate().filter_map(place).collect()
 }
 
 fn place_of<'a>(effect: &Effect<'a>) -> &'a Place {

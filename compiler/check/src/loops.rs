@@ -34,10 +34,10 @@ impl<'a> FnCx<'_, 'a> {
         if taken.is_err() {
             self.lose(stmt);
         }
-        self.forget_changed(items, inside);
+        let mut turn = self.enters(span, Some(target));
         let ((left, is_left), no, yes) = self.flag(span);
-        let outer = self.without_target(target);
-        let (body, other) = self.looped_until(inside, outer, Some((left, yes)));
+        turn.leaves = Some((left, yes));
+        let (body, other) = self.looped(inside, turn);
         let (mut inner, around) = taken?;
         inner.push(StmtKind::If(yes, body, Vec::new()));
         let mut out = vec![StmtKind::Set(left, no)];

@@ -236,12 +236,13 @@ impl FnCx<'_, '_> {
     }
 
     fn after_call(&mut self, id: FuncId, params: &[ParamType], made: &[(usize, ExprId)]) {
-        for (at, value) in made {
-            if params.get(*at).is_some_and(|param| param.mode == Mode::Change) {
-                self.changed_inside_of(*value);
-            }
+        let is_changed = |at: &usize| params.get(*at).is_some_and(|param| param.mode == Mode::Change);
+        let changed: Vec<ExprId> = made.iter().filter(|(at, _)| is_changed(at)).map(|(_, id)| *id).collect();
+        if self.world.func(id).scope.unit == 0 {
+            return self.after_run(id, &changed);
         }
-        if self.world.func(id).scope.unit == 0 || self.scope.unit > 0 || self.runs_whole(id) {
+        changed.into_iter().for_each(|value| self.changed_inside_of(value));
+        if self.scope.unit > 0 || self.runs_whole(id) {
             self.may_change();
         }
     }

@@ -1,11 +1,10 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast, Unary};
-use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::{each_expr, leaves_loop};
-use crate::given::{given_by, names_in, stored};
-use crate::narrow::{Known, Narrowed};
+use crate::flow::each_expr;
+use crate::given::stored;
 use crate::sources::Source;
 use crate::{Checked, Failed};
 
@@ -88,8 +87,9 @@ impl<'a> FnCx<'_, 'a> {
 
     fn other(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
-            Ast::Break if self.loops > 0 => Ok(self.left_loops()),
-            Ast::Continue if self.loops > 0 => Ok(vec![StmtKind::Continue]),
+            Ast::Break | Ast::Continue if self.loops > 0 => {
+                Ok(self.ends_turn(matches!(stmt.kind, Ast::Break)))
+            }
             Ast::Break if self.clause.is_some() => self.leaves_clause("break", stmt.span),
             Ast::Continue if self.clause.is_some() => self.leaves_clause("continue", stmt.span),
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
@@ -207,7 +207,7 @@ impl<'a> FnCx<'_, 'a> {
     fn branched(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
             Ast::If { test, then, other } => self.if_else(stmt, *test, (then, other)),
-            Ast::While(test, inside) => self.while_loop(*test, inside),
+            Ast::While(test, inside) => self.while_loop(*test, inside, stmt.span),
             Ast::For { target, items, inside, is_async: false } if self.is_deep(*items) => {
                 self.for_deep(stmt, (*target, *items), inside)
             }
@@ -246,9 +246,8 @@ impl<'a> FnCx<'_, 'a> {
         if range.is_err() {
             self.lose(stmt);
         }
-        self.forget_changed(items, inside);
-        let outer = self.narrowed.clone();
-        let (mut body, other) = self.looped(inside, outer);
+        let turn = self.enters(stmt.span, None);
+        let (mut body, other) = self.looped(inside, turn);
         let (mut out, range) = range?;
         if let Some(kind) = self.counts_in_module(target, range.target) {
             body.insert(0, Stmt { kind, span: stmt.span });
@@ -270,9 +269,8 @@ impl<'a> FnCx<'_, 'a> {
         if taken.is_err() {
             self.lose(stmt);
         }
-        self.forget_changed(items, inside);
-        let outer = self.without_target(target);
-        let (body, other) = self.looped(inside, outer);
+        let turn = self.enters(stmt.span, Some(target));
+        let (body, other) = self.looped(inside, turn);
         let (mut out, test, binds, (keeps, after)) = taken?;
         let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span: stmt.span });
         let mut inner: Vec<Stmt> = all(binds).chain(body).collect();
@@ -284,80 +282,6 @@ impl<'a> FnCx<'_, 'a> {
         out.push(StmtKind::While(test, inner, other));
         out.extend(after);
         Ok(out)
-    }
-
-    pub(crate) fn without_target(&self, target: ast::ExprId) -> Narrowed {
-        let mut names = std::collections::BTreeSet::new();
-        names_in(self.exprs, target, &mut names);
-        let locals: Vec<LocalId> = names.iter().filter_map(|name| self.names.get(name)).copied().collect();
-        let mut outer = self.narrowed.clone();
-        outer.retain(|spot, _| !spot.is_of(&locals));
-        outer
-    }
-
-    fn while_loop(&mut self, id: ast::ExprId, inside: &'a ast::Loop) -> Checked<Vec<StmtKind>> {
-        self.forget_changed(id, inside);
-        let test = self.tested(id);
-        let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
-        let outer = self.narrowed.clone();
-        self.narrow(&yes);
-        let forever = self.is_endless(id);
-        self.narrow_after = if leaves_loop(&inside.body) { Known::new() } else { no };
-        let (body, other) = self.looped(inside, outer);
-        self.reached &= !forever || leaves_loop(&inside.body);
-        Ok(vec![StmtKind::While(test?.0, body, other)])
-    }
-
-    pub(crate) fn forget_changed(&mut self, test: ast::ExprId, inside: &'a ast::Loop) {
-        let mut names = given_by(self.exprs, &[test]);
-        names.extend(stored(self.exprs, &inside.body));
-        let mut fields = Vec::new();
-        let exprs = self.exprs;
-        let mut keep = |id: ast::ExprId| {
-            if let AstKind::Attribute(_, name) = &exprs[id].kind {
-                fields.push(name.clone());
-            } else if let AstKind::Subscript(_, key) = &exprs[id].kind
-                && let AstKind::Literal(Literal::Str(name)) = &exprs[*key].kind
-            {
-                fields.push(name.clone());
-            }
-        };
-        crate::flow::each_stmt(&inside.body, &mut |stmt| {
-            if let Ast::Assign(targets, _) = &stmt.kind {
-                targets.iter().for_each(|target| keep(*target));
-            } else if let Ast::Annotated { target, .. } | Ast::Augmented(target, ..) = &stmt.kind {
-                keep(*target);
-            }
-        });
-        let mut calls = false;
-        let mut find = |id: ast::ExprId| calls |= matches!(exprs[id].kind, AstKind::Call(_));
-        each_expr(exprs, &inside.body, &mut find);
-        crate::flow::walk(exprs, test, &mut find);
-        self.enter_loop(&names, &fields, calls);
-    }
-
-    pub(crate) fn looped(&mut self, inside: &'a ast::Loop, outer: Narrowed) -> (Vec<Stmt>, Vec<Stmt>) {
-        self.looped_until(inside, outer, None)
-    }
-
-    pub(crate) fn looped_until(
-        &mut self,
-        inside: &'a ast::Loop,
-        outer: Narrowed,
-        leaves: Option<(LocalId, ExprId)>,
-    ) -> (Vec<Stmt>, Vec<Stmt>) {
-        let leaves = std::mem::replace(&mut self.leaves, leaves);
-        let after = std::mem::take(&mut self.narrow_after);
-        self.loops += 1;
-        let body = self.block(&inside.body);
-        self.loops -= 1;
-        self.leaves = leaves;
-        self.reached = true;
-        self.narrowed = outer;
-        self.narrow(&after);
-        let other = self.block(&inside.other);
-        self.reached |= leaves_loop(&inside.body);
-        (body, other)
     }
 
     fn returned(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {

@@ -1,0 +1,29 @@
+error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
+  --> none_where_a_try_stopped.py:14:16
+   |
+14 |         return x.upper()
+   |                ^^^^^^^^^
+   = help: test it first: `if x is not None:`
+
+error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
+  --> none_where_a_try_stopped.py:24:15
+   |
+24 |         print(x.upper())
+   |               ^^^^^^^^^
+   = help: test it first: `if x is not None:`
+
+error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
+  --> none_where_a_try_stopped.py:42:12
+   |
+42 |     return x.upper()
+   |            ^^^^^^^^^
+   = help: test it first: `if x is not None:`
+
+error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
+  --> none_where_a_try_stopped.py:54:12
+   |
+54 |     return x.upper()
+   |            ^^^^^^^^^
+   = help: test it first: `if x is not None:`
+
+4 errors

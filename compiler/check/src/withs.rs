@@ -223,8 +223,12 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<Stmt>> {
         self.may_change();
         let base = self.error_class()?;
-        let known = self.narrowed.clone();
-        let body = self.within((rest, body, is_async), span)?;
+        self.guard();
+        let left = self.left_ways();
+        let body = self.within((rest, body, is_async), span);
+        let known = self.unguard();
+        let body = body?;
+        self.in_ways(left, Self::may_change);
         if ends.swallows {
             self.meet(vec![(self.reached, self.narrowed.clone()), (true, known)]);
         }

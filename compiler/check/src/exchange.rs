@@ -109,8 +109,12 @@ impl FnCx<'_, '_> {
         let swap = self.world.library_for("swapped", vec![of])?;
         self.result_of(swap, span)?;
         out.push(StmtKind::Expr(self.add(ExprKind::Call(swap, spots), Type::None, span)));
+        let known = [second, first].map(|place| self.known_of(place));
         self.changed(first);
         self.changed(second);
+        for (place, known) in [first, second].into_iter().zip(known) {
+            self.now_known(place, known);
+        }
         Ok(Some(out))
     }
 
@@ -141,6 +145,16 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn known_of(&self, place: ExprId) -> Option<Type> {
+        self.spot(place).and_then(|spot| self.narrowed.get(&spot)).cloned()
+    }
+
+    fn now_known(&mut self, place: ExprId, known: Option<Type>) {
+        if let (Some(spot), Some(known)) = (self.spot(place), known) {
+            self.narrowed.insert(spot, known);
+        }
+    }
+
     fn taken(
         &mut self,
         [name, place, new]: [ast::ExprId; 3],
@@ -164,9 +178,12 @@ impl FnCx<'_, '_> {
         let spot = self.spot_in(place)?.ok_or(Failed)?;
         let func = self.world.library_for("exchanged", vec![of.clone()])?;
         let result = self.result_of(func, span)?;
+        let known = self.known_of(spot);
         let old = self.add(ExprKind::Call(func, vec![spot, new]), result, span);
+        self.now_holds(spot, made);
         let (kept, read) = self.kept(old);
         out.push(StmtKind::Set(kept, old));
+        let read = known.map_or(read, |known| self.seen_as(read, known));
         out.extend(self.set_to(name, read, value)?);
         Ok(Some(out))
     }
