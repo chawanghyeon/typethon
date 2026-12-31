@@ -139,16 +139,16 @@ difference is listed; no other expected output changes. The output of CPython is
 | check 1,000 lines | 0.1 s | 0.035 s |
 | build after one function of 1,000 lines changed | 0.5 s | **0.52 s**, because objects are kept for each program and not for each function |
 | the compiler built again after one edit | 5 s | 0.75 s |
-| the check of a commit | 15 s | 6 to 7 s |
+| the check of a commit | 15 s | 9 to 15 s; 34 s when no result is kept, as after a change of the generated code |
 | all tests, nothing kept | 60 s | 41 s |
-| programs of `tests/run` that pass | 95 % | **742 of 1009, 74 %**. 265 are refused, nearly each for a reason of its own; 2 print in another order |
-| programs of `tests/ui` whose errors are the same | 95 % | **119 of 1154, 10 %**. In 104 more only the help differs, in 133 the wording, in 798 the codes |
+| programs of `tests/run` that pass | 95 % | **872 of 1009, 86 %**. 135 are refused, nearly each for a reason of its own; 2 print in another order |
+| programs of `tests/ui` whose errors are the same | 95 % | **252 of 1154, 22 %**. In 106 more only the help or the place differs, in 116 the wording, in 680 the codes; 183 of those 680 compile here, and 180 of the 183 print what CPython prints |
 | reports of the memory checkers | 0 | 0 on every program that passes, with AddressSanitizer and the count of blocks |
-| `bench/` at most 5 % slower | 1.05 | **6 of 19** hold it; 11 programs need libraries of stage 5 |
+| `bench/` at most 5 % slower | 1.05 | **7 of 20** hold it; 10 programs need libraries of stage 5 |
 
-Time against the older compiler: `dict_text` 0.79, `generators` 0.86, `objects` 0.98, `tree` 0.99, `tokenizer` 1.01, `closures` 1.03, `matrix` 1.09,
-`sort` 1.15, `set_ops` 1.18, `dict_ints` 1.22, `sort_key` 1.35, `words` 1.37, `scan` 1.50, `split_join` 1.54, `concat` 1.55, `text_methods` 1.58,
-`sort_records` 1.81, `format_numbers` 2.78, `async_tasks` 3.09. The review and the run on Linux wait for the end of the stage.
+Time against the older compiler: `dict_text` 0.84, `generators` 0.86, `tree` 0.99, `objects` 1.01, `closures` 1.02, `tokenizer` 1.03, `matrix` 1.10,
+`sort` 1.16, `set_ops` 1.17, `dict_ints` 1.23, `words` 1.35, `sort_key` 1.40, `scan` 1.50, `concat` 1.52, `split_join` 1.54, `text_methods` 1.62,
+`sort_records` 1.80, `bytes_scan` 2.16, `format_numbers` 2.78, `async_tasks` 3.02. The review and the run on Linux wait for the end of the stage.
 
 ## How the frame measures
 
