@@ -23,6 +23,8 @@ pub(crate) struct Heap {
     left: [usize; KINDS],
     region: usize,
     used: usize,
+    grown: *mut c_void,
+    room: usize,
 }
 
 fn reserved() -> usize {
@@ -84,6 +86,9 @@ impl Heap {
     #[inline]
     pub(crate) fn give(&mut self, place: *mut c_void) {
         if !self.holds(place) {
+            if place == self.grown {
+                self.grown = null_mut();
+            }
             return unsafe { free(place) };
         }
         let kind = Self::kind_of(place);
@@ -91,15 +96,21 @@ impl Heap {
         self.free[kind] = place;
     }
 
-    pub(crate) fn room(&self, place: *mut c_void) -> usize {
+    pub(crate) fn room(&mut self, place: *mut c_void) -> usize {
+        if place == self.grown {
+            return self.room;
+        }
         if self.holds(place) {
             return (Self::kind_of(place) + 1) * STEP;
         }
-        unsafe { malloc_usable_size(place) }
+        self.grown = place;
+        self.room = unsafe { malloc_usable_size(place) };
+        self.room
     }
 
     pub(crate) fn grown(&mut self, place: *mut c_void, size: usize) -> *mut c_void {
         if !self.holds(place) {
+            self.grown = null_mut();
             return unsafe { realloc(place, size) };
         }
         let room = self.room(place);

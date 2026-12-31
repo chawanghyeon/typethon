@@ -87,6 +87,23 @@ impl Str {
         }
     }
 
+    pub(crate) fn filled(
+        state: &mut State,
+        long: usize,
+        letters: usize,
+        fill: impl FnOnce(&mut [u8]),
+    ) -> Self {
+        unsafe {
+            let block = tt_alloc(state, HEADER + long).cast::<i64>();
+            *block = 1;
+            *block.add(1) = i64::try_from(letters).unwrap_or(0);
+            let start = block.byte_add(HEADER).cast::<u8>();
+            start.write_bytes(0, long);
+            fill(std::slice::from_raw_parts_mut(start, long));
+            Self { block, long }
+        }
+    }
+
     pub(crate) fn text(&self) -> Text {
         Text { start: self.block.wrapping_byte_add(HEADER).cast(), long: self.long }
     }
@@ -188,6 +205,7 @@ pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
 pub(crate) struct State {
     pub(crate) stack_end: *const c_void,
     pub(crate) error: Boxed,
+    pub(crate) waiting: Waiting,
     pub(crate) live: i64,
     pub(crate) thread: usize,
     pub(crate) writer: Option<Writer>,
@@ -198,11 +216,11 @@ pub(crate) struct State {
     pub(crate) failed: bool,
     pub(crate) used: usize,
     pub(crate) held: [u8; HELD],
-    pub(crate) waiting: Waiting,
     pub(crate) heap: Heap,
 }
 
 const _: () = assert!(size_of::<State>() <= 2048 * 8);
+const _: () = assert!(std::mem::offset_of!(State, error) == 8 && std::mem::offset_of!(State, waiting) == 24);
 
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {

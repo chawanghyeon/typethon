@@ -1,7 +1,7 @@
 use std::fmt::{Error, Write};
 
 use crate::small::Small;
-use crate::specs::{Spec, parsed, problem};
+use crate::specs::{Spec, parsed, problem, simple};
 use crate::state::{State, Str, Text};
 
 fn grouped(digits: &str, by: char, every: usize) -> String {
@@ -142,12 +142,55 @@ fn quick(
     out.fill(fill, left - before - inside).ok()
 }
 
-fn quick_real(value: f64, spec: &Spec, out: &mut Small) -> Option<()> {
-    let digits = spec.precision.unwrap_or(6);
-    if spec.how != Some('f') || !value.is_finite() || digits > 60 {
+fn digits(mut size: u64, out: &mut Small) -> Result<(), Error> {
+    let mut made = [0; 20];
+    let mut at = made.len();
+    loop {
+        at -= 1;
+        made[at] = b'0' + u8::try_from(size % 10).unwrap_or(0);
+        size /= 10;
+        if size == 0 {
+            return out.add(&made[at..]);
+        }
+    }
+}
+
+fn exact(value: f64, places: usize) -> Option<u64> {
+    let bits = value.to_bits();
+    let power = (bits >> 52) & 0x7ff;
+    let below = u32::try_from(1075_u64.checked_sub(power)?).ok()?;
+    if power == 0 || below == 0 || below > 127 {
         return None;
     }
-    quick(spec, value.is_sign_negative(), |out| write!(out, "{:.digits$}", value.abs()), out)
+    let size = u128::from((bits & ((1 << 52) - 1)) | (1 << 52)) * 10_u128.pow(u32::try_from(places).ok()?);
+    let (whole, rest, half) = (size >> below, size & ((1 << below) - 1), 1 << (below - 1));
+    let is_up = rest > half || (rest == half && whole & 1 == 1);
+    u64::try_from(whole + u128::from(is_up)).ok()
+}
+
+fn quick_fixed(value: f64, places: usize, out: &mut Small) -> Result<(), Error> {
+    const MOST: usize = 15;
+    let Some(size) = (places <= MOST).then(|| exact(value, places)).flatten() else {
+        return write!(out, "{value:.places$}");
+    };
+    let unit = 10_u64.pow(u32::try_from(places).unwrap_or(0));
+    digits(size / unit, out)?;
+    if places == 0 {
+        return Ok(());
+    }
+    out.add(b".")?;
+    let mut part = Small::new();
+    digits(size % unit, &mut part)?;
+    out.fill(b'0', places - part.bytes().len())?;
+    out.add(part.bytes())
+}
+
+fn quick_real(value: f64, spec: &Spec, out: &mut Small) -> Option<()> {
+    let places = spec.precision.unwrap_or(6);
+    if spec.how != Some('f') || !value.is_finite() || places > 60 {
+        return None;
+    }
+    quick(spec, value.is_sign_negative(), |out| quick_fixed(value.abs(), places, out), out)
 }
 
 fn quick_whole(value: i64, spec: &Spec, out: &mut Small) -> Option<()> {
@@ -156,7 +199,7 @@ fn quick_whole(value: i64, spec: &Spec, out: &mut Small) -> Option<()> {
         spec,
         value < 0,
         |out| match spec.how {
-            None | Some('d') => write!(out, "{size}"),
+            None | Some('d') => digits(size, out),
             Some('x') => write!(out, "{size:x}"),
             _ => Err(Error),
         },
@@ -241,4 +284,35 @@ unsafe extern "C" fn tt_str_formatted(
         padded(&spec, "", &cut, '<')
     });
     Str::new(state, &shown)
+}
+
+unsafe fn put(into: Text, room: usize, shown: &Small) -> i64 {
+    let made = shown.bytes();
+    if into.long + made.len() > room {
+        return -1;
+    }
+    let start = into.start.cast_mut().wrapping_add(into.long);
+    unsafe { start.copy_from_nonoverlapping(made.as_ptr(), made.len()) };
+    i64::try_from(made.len()).unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_put_int(_: &mut State, into: Text, room: usize, value: i64, spec: Text) -> i64 {
+    let mut shown = Small::new();
+    let spec = simple(spec.bytes()).filter(|spec| spec.precision.is_none());
+    match spec.and_then(|spec| quick_whole(value, &spec, &mut shown)) {
+        Some(()) => unsafe { put(into, room, &shown) },
+        None => -1,
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_put_float(_: &mut State, into: Text, room: usize, value: f64, spec: Text) -> i64 {
+    let mut shown = Small::new();
+    let done = if spec.long == 0 {
+        crate::numbers::put(value, &mut shown).ok()
+    } else {
+        simple(spec.bytes()).and_then(|spec| quick_real(value, &spec, &mut shown))
+    };
+    if done.is_none() { -1 } else { unsafe { put(into, room, &shown) } }
 }

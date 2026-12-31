@@ -134,6 +134,9 @@ unsafe extern "C" fn tt_byte_seek(_state: &mut State, text: Text, wanted: Text, 
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_byte_cut(state: &mut State, text: Text, start: i64, stop: i64) -> Str {
+    if text.is_ascii() {
+        return Str::held(state, &text.bytes()[size(start)..size(stop)]);
+    }
     cut(state, text, &text.read()[size(start)..size(stop)])
 }
 
@@ -149,17 +152,25 @@ unsafe extern "C" fn tt_str_replaced(state: &mut State, text: Text, old: Text, c
     let (text, old, new) = (text.read(), old.read(), new.read());
     if !old.is_empty() {
         let most = if count < 0 { usize::MAX } else { size(count) };
-        let mut made = String::with_capacity(text.len() + text.len() / 4);
-        let (mut from, mut changed) = (0, 0);
-        for at in seek::all(text, old).take(most) {
-            made.push_str(&text[from..at]);
-            made.push_str(new);
-            from = at + old.len();
-            changed += 1;
+        let changed = seek::all(text, old).take(most).count();
+        if changed == 0 {
+            return Str::made(state, text.as_bytes(), letters);
         }
-        made.push_str(&text[from..]);
+        let long = text.len() - changed * old.len() + changed * new.len();
         let letters = letters + changed * new.chars().count() - changed * old.chars().count();
-        return Str::made(state, made.as_bytes(), letters);
+        return Str::filled(state, long, letters, |out| {
+            let (mut from, mut to) = (0, 0);
+            let mut put = |piece: &str| {
+                out[to..to + piece.len()].copy_from_slice(piece.as_bytes());
+                to += piece.len();
+            };
+            for at in seek::all(text, old).take(most) {
+                put(&text[from..at]);
+                put(new);
+                from = at + old.len();
+            }
+            put(&text[from..]);
+        });
     }
     let made = if count < 0 { text.replace(old, new) } else { text.replacen(old, new, size(count)) };
     Str::new(state, &made)
@@ -171,6 +182,19 @@ pub(crate) fn is_space(letter: char) -> bool {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_str_stripped(state: &mut State, text: Text, letters: Text, how: i64) -> Str {
+    if text.is_ascii() && how >= 4 {
+        let is_white = |byte: &u8| matches!(byte, 9..=13 | 28..=32);
+        let bytes = text.bytes();
+        let start = if how & 1 == 0 { Some(0) } else { bytes.iter().position(|byte| !is_white(byte)) };
+        let end = if how & 2 == 0 {
+            Some(text.long)
+        } else {
+            bytes.iter().rposition(|byte| !is_white(byte)).map(|at| at + 1)
+        };
+        let start = start.unwrap_or(text.long);
+        let end = end.unwrap_or(0).max(start);
+        return Str::held(state, &bytes[start..end]);
+    }
     let (whole, letters) = (text, letters.read());
     let mut text = whole.read();
     let leaves = |letter: char| if how >= 4 { is_space(letter) } else { letters.contains(letter) };
@@ -212,6 +236,14 @@ fn swapped(text: &str) -> String {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_str_cased(state: &mut State, text: Text, how: i64) -> Str {
+    if how < 2 && text.is_ascii() && text.long > 1 {
+        let (first, last) = if how == 0 { (b'a', b'z') } else { (b'A', b'Z') };
+        return Str::filled(state, text.long, text.long, |out| {
+            for (into, byte) in out.iter_mut().zip(text.bytes()) {
+                *into = byte ^ (u8::from((first..=last).contains(byte)) << 5);
+            }
+        });
+    }
     let text = text.read();
     let made = match how {
         0 => text.to_uppercase(),

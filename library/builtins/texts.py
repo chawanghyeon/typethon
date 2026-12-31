@@ -35,6 +35,9 @@ def raw_text_put(text: str, at: int, byte: int) -> None: ...
 def raw_text_fill(into: str, at: int, source: str, start: int, size: int) -> None: ...
 
 
+def raw_text_part(text: str, size: int) -> str: ...
+
+
 def raw_text_end(text: str, size: int, letters: int) -> str: ...
 
 
@@ -117,8 +120,24 @@ def show_int(out: inout[TextMaker], n: int) -> None:
     out.letters += size
 
 
+def put_int(into: str, room: int, value: int, spec: str) -> int: ...
+
+
+def put_float(into: str, room: int, value: float, spec: str) -> int: ...
+
+
+def was_put(out: inout[TextMaker], size: int) -> bool:
+    if size < 0:
+        return False
+    out.size += size
+    out.letters += size
+    return True
+
+
 def show_float(out: inout[TextMaker], x: float) -> None:
-    out.add(float_text(x))
+    out.reserve(32)
+    if not was_put(out, put_float(raw_text_part(out.text, out.size), out.room, x, "")):
+        out.add(float_text(x))
 
 
 def show_bool(out: inout[TextMaker], value: bool) -> None:

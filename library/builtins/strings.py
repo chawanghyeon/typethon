@@ -134,7 +134,10 @@ def ascii_text(text: str) -> str:
 
 def format_int(out: inout[TextMaker], value: int, spec: str) -> None:
     if spec == "":
-        out.add(str(value))
+        show_int(out, value)
+        return
+    out.reserve(32)
+    if was_put(out, put_int(raw_text_part(out.text, out.size), out.room, value, spec)):
         return
     checked_spec(spec, "int")
     if spec[-1] == "c" and (value < 0 or value > 1114111):
@@ -152,7 +155,10 @@ def format_bool(out: inout[TextMaker], value: bool, spec: str) -> None:
 
 def format_float(out: inout[TextMaker], value: float, spec: str) -> None:
     if spec == "":
-        out.add(str(value))
+        show_float(out, value)
+        return
+    out.reserve(32)
+    if was_put(out, put_float(raw_text_part(out.text, out.size), out.room, value, spec)):
         return
     checked_spec(spec, "float")
     out.add(float_formatted(value, spec))

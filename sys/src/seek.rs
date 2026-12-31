@@ -1,41 +1,39 @@
-use std::ffi::{c_int, c_void};
+const WIDE: usize = 16;
 
-const MISSES: usize = 64;
-
-unsafe extern "C" {
-    fn memchr(place: *const c_void, byte: c_int, size: usize) -> *const c_void;
+fn hits(text: &[u8; WIDE], byte: u8) -> [u8; WIDE] {
+    let mut found = [0; WIDE];
+    for (into, one) in found.iter_mut().zip(text) {
+        *into = u8::from(*one == byte);
+    }
+    found
 }
 
-fn seek_byte(text: &[u8], byte: u8) -> Option<usize> {
-    let found = unsafe { memchr(text.as_ptr().cast(), c_int::from(byte), text.len()) };
-    (!found.is_null()).then(|| found.addr() - text.as_ptr().addr())
+fn both(one: [u8; WIDE], other: [u8; WIDE]) -> u128 {
+    u128::from_le_bytes(one) & u128::from_le_bytes(other)
+}
+
+fn near(text: &[u8], at: usize) -> Option<&[u8; WIDE]> {
+    text.get(at..at + WIDE)?.try_into().ok()
 }
 
 pub(crate) fn sought(text: &[u8], part: &[u8]) -> Option<usize> {
-    let Some((first, rest)) = part.split_first() else {
+    let (Some(first), Some(last)) = (part.first(), part.last()) else {
         return Some(0);
     };
-    let last = text.len().checked_sub(rest.len())?;
+    let most = text.len().checked_sub(part.len())?;
     let mut at = 0;
-    let mut missed = 0;
-    while at < last {
-        at += seek_byte(&text[at..last], *first)?;
-        if text[at + 1..].starts_with(rest) {
-            return Some(at);
-        }
-        at += 1;
-        missed += 1;
-        if missed > MISSES + at / 8 {
-            while text.get(at).is_some_and(|byte| byte & 0xc0 == 0x80) {
-                at += 1;
+    while let (Some(ones), Some(others)) = (near(text, at), near(text, at + part.len() - 1)) {
+        let mut found = both(hits(ones, *first), hits(others, *last));
+        while found != 0 {
+            let place = at + usize::try_from(found.trailing_zeros() / 8).unwrap_or(0);
+            if text[place..].starts_with(part) {
+                return Some(place);
             }
-            if let (Ok(text), Ok(part)) = (std::str::from_utf8(&text[at..]), std::str::from_utf8(part)) {
-                return text.find(part).map(|more| at + more);
-            }
-            missed = 0;
+            found &= found - 1;
         }
+        at += WIDE;
     }
-    None
+    (at..=most).find(|at| text[*at] == *first && text[*at..].starts_with(part))
 }
 
 pub(crate) struct Parts<'t> {

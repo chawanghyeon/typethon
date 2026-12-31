@@ -149,7 +149,7 @@ impl FuncOut<'_, '_> {
         given.join(", ")
     }
 
-    fn text_parts(&mut self, made: &str) -> (String, String) {
+    pub(crate) fn text_parts(&mut self, made: &str) -> (String, String) {
         let block = self.line(&format!("extractvalue {{ ptr, i64 }} {made}, 0"));
         let start = self.line(&format!("getelementptr i8, ptr {block}, i64 16"));
         (start, self.line(&format!("extractvalue {{ ptr, i64 }} {made}, 1")))

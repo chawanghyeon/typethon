@@ -55,19 +55,50 @@ fn sized(spec: &mut Spec, rest: &mut &str, has_fill: bool, of: &str) -> Result<(
     Ok(())
 }
 
+const PLAIN: Spec = Spec {
+    fill: ' ',
+    align: None,
+    sign: None,
+    is_alternate: false,
+    keeps_zero_plain: false,
+    width: 0,
+    group: None,
+    precision: None,
+    how: None,
+};
+
+fn count(bytes: &mut &[u8]) -> Option<usize> {
+    let mut found = None;
+    while let [digit @ b'0'..=b'9', rest @ ..] = bytes {
+        found = Some(found.unwrap_or(0) * 10 + usize::from(digit - b'0'));
+        *bytes = rest;
+    }
+    found
+}
+
+pub(crate) fn simple(mut text: &[u8]) -> Option<Spec> {
+    if text.len() > 8 {
+        return None;
+    }
+    let is_filled = text.first() == Some(&b'0');
+    let width = count(&mut text).unwrap_or(0);
+    let mut precision = None;
+    if let [b'.', rest @ ..] = text {
+        text = rest;
+        precision = Some(count(&mut text)?);
+    }
+    let how = match text {
+        [] => None,
+        [how @ (b'd' | b'f' | b'x')] => Some(char::from(*how)),
+        _ => return None,
+    };
+    let (fill, align) = if is_filled { ('0', Some('=')) } else { (' ', None) };
+    Some(Spec { fill, align, width, precision, how, ..PLAIN })
+}
+
 pub(crate) fn parsed(text: &str, of: &str) -> Result<Spec, String> {
     let mut rest = text;
-    let mut spec = Spec {
-        fill: ' ',
-        align: None,
-        sign: None,
-        is_alternate: false,
-        keeps_zero_plain: false,
-        width: 0,
-        group: None,
-        precision: None,
-        how: None,
-    };
+    let mut spec = PLAIN;
     let mut letters = text.chars();
     let mut has_fill = false;
     if let (Some(fill), Some(align @ ('<' | '>' | '=' | '^'))) = (letters.next(), letters.next()) {

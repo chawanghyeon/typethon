@@ -7,6 +7,7 @@ mod glue;
 mod kinds;
 mod natives;
 mod places;
+mod ranks;
 mod recursion;
 mod values;
 mod widen;

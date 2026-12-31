@@ -1,3 +1,4 @@
+use crate::ranks::ranked;
 use mir::Operand;
 use mir::types::{FuncId, Mode, Signature, Type};
 
@@ -117,6 +118,9 @@ impl FuncOut<'_, '_> {
         answer: Option<&str>,
     ) {
         let raw = Type::Raw(of.clone().into());
+        if let Some((kind, made)) = self.known(name, of) {
+            return self.answered(&kind, answer, &made);
+        }
         match (name, given) {
             ("raw_new", [count]) => {
                 let bytes = self.out.kinds.bytes(of);
@@ -124,13 +128,7 @@ impl FuncOut<'_, '_> {
                 let made = self.line(&call);
                 self.answered(&raw, answer, &made);
             }
-            ("raw_slot", _) => self.answered(&raw, answer, "@thrown"),
-            ("raw_shares", _) => {
-                let shares = self.out.kinds.classes.is_shared(of).to_string();
-                self.answered(&Type::Bool, answer, &shares);
-            }
             ("raw_spot", [at]) => self.answered(&raw, answer, at),
-            ("raw_none", _) => self.answered(&raw, answer, "null"),
             ("raw_free", [items]) => self.add(&format!("call void @tt_free(ptr @tt_state, ptr {items})")),
             ("raw_move", [items, to, from, count]) => self.shifted(of, (items, to), (items, from), count),
             ("raw_send", [into, to, items, from, count]) => {
@@ -138,10 +136,24 @@ impl FuncOut<'_, '_> {
             }
             (_, [items, at, ..]) => {
                 let place = self.item_at(of, items, at);
+                if let Some((kind, made)) = self.told_of_order(name, of, &place, given.get(2)) {
+                    return self.answered(&kind, answer, &made);
+                }
                 self.raw_item(name, of, (&place, value), answer);
             }
             _ => {}
         }
+    }
+
+    fn known(&self, name: &str, of: &Type) -> Option<(Type, String)> {
+        let raw = Type::Raw(of.clone().into());
+        Some(match name {
+            "raw_slot" => (raw, "@thrown".to_owned()),
+            "raw_none" => (raw, "null".to_owned()),
+            "raw_ranked" => (Type::Int, ranked(of).to_string()),
+            "raw_shares" => (Type::Bool, self.out.kinds.classes.is_shared(of).to_string()),
+            _ => return None,
+        })
     }
 
     fn item_at(&mut self, of: &Type, items: &str, at: &str) -> String {
@@ -227,10 +239,12 @@ impl FuncOut<'_, '_> {
                     "call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {size}, i1 false)"
                 ));
             }
-            ("end", [text, size, letters]) => {
+            ("part" | "end", [text, size, letters @ ..]) => {
                 let block = self.block_of(text);
-                let at = self.line(&format!("getelementptr i64, ptr {block}, i64 1"));
-                self.add(&format!("store i64 {letters}, ptr {at}"));
+                if let Some(letters) = letters.first() {
+                    let at = self.line(&format!("getelementptr i64, ptr {block}, i64 1"));
+                    self.add(&format!("store i64 {letters}, ptr {at}"));
+                }
                 self.add(&format!("call void @keep_text(ptr {block})"));
                 let made = self.line(&format!("insertvalue {{ ptr, i64 }} {text}, i64 {size}, 1"));
                 self.answered(&Type::Str, answer, &made);

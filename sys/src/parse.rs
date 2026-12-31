@@ -75,7 +75,7 @@ fn quick(text: &str) -> Option<i64> {
 }
 
 fn whole(text: &str, base: i64) -> Result<i64, Bad> {
-    if let Some(made) = (base == 10).then(|| quick(text)).flatten() {
+    if let Some(made) = (base == 10).then(|| quick(text.trim_ascii())).flatten() {
         return Ok(made);
     }
     let base = u32::try_from(base).ok().filter(|base| *base == 0 || (2..=36).contains(base));

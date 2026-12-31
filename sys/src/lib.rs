@@ -9,6 +9,7 @@ mod numbers;
 mod output;
 mod parse;
 mod python;
+mod ranks;
 mod seek;
 mod small;
 mod specs;

@@ -12,6 +12,27 @@ pub(crate) enum Glue {
     Copy,
 }
 
+const DEEP: &str = "%at = getelementptr i64, ptr @tt_state, i64 3
+  %depth = load i64, ptr %at
+  %is_far = icmp uge i64 %depth, 200
+  br i1 %is_far, label %far, label %near, !prof !0
+far:
+  {far}
+  ret void
+near:
+  %deeper = add i64 %depth, 1
+  store i64 %deeper, ptr %at
+  call void {deep}(ptr %from)
+  %kept_at = getelementptr i64, ptr @tt_state, i64 4
+  %kept = load ptr, ptr %kept_at
+  %has_kept = icmp ne ptr %kept, null
+  br i1 %has_kept, label %more, label %done, !prof !0
+more:
+  call void @tt_drop_kept(ptr @tt_state)
+  br label %done
+done:
+  store i64 %depth, ptr %at";
+
 pub(crate) const TEXTS: &str =
     "define internal i1 @same_text({ ptr, i64 } %a, { ptr, i64 } %b) alwaysinline {
   %la = extractvalue { ptr, i64 } %a, 1
@@ -100,6 +121,7 @@ declare ptr @tt_alloc(ptr, i64) allocsize(1)
 declare ptr @tt_alloc_many(ptr, i64, i64) allocsize(1, 2)
 declare void @tt_free(ptr, ptr)
 declare void @tt_drop(ptr, ptr, ptr, i64)
+declare void @tt_drop_kept(ptr)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.trap()
@@ -158,10 +180,10 @@ impl Out<'_> {
             match how {
                 Glue::Copy => self.copied(&of, &mut parts),
                 Glue::Drop if matches!(of, Type::Class(..)) && self.kinds.classes.is_deep(&of) => {
+                    self.let_go(&of, &mut parts);
                     let (deep, size) = (self.glue(Glue::Deep, &of), self.kinds.bytes(&of));
-                    parts.add(&format!(
-                        "call void @tt_drop(ptr @tt_state, ptr {deep}, ptr %from, i64 {size})"
-                    ));
+                    let far = format!("call void @tt_drop(ptr @tt_state, ptr {deep}, ptr %from, i64 {size})");
+                    parts.add(&DEEP.replace("{deep}", &deep).replace("{far}", &far));
                 }
                 _ => self.dropped(&of, &mut parts),
             }
@@ -214,12 +236,8 @@ impl Out<'_> {
             }
             Type::Class(id, _) if self.kinds.classes[*id].is_open => {
                 let (_, data, drops) = opened_box(DROPS, parts);
-                if let Some(at) = self.kinds.classes[*id].counts {
-                    let (holders, count) = self.holders((*id, at), &data, parts);
-                    let is_last = parts.line(&format!("icmp eq i64 {count}, 0"));
-                    parts.add(&format!("br i1 {is_last}, label %last, label %held\nheld:"));
-                    let fewer = parts.line(&format!("sub i64 {count}, 1"));
-                    parts.add(&format!("store i64 {fewer}, ptr {holders}\n  ret void\nlast:"));
+                if !self.kinds.classes.is_deep(of) {
+                    self.let_go(of, parts);
                 }
                 parts.add(&format!("call void {drops}(ptr {data})"));
                 parts.add(&format!("call void @tt_free(ptr @tt_state, ptr {data})"));
@@ -236,6 +254,22 @@ impl Out<'_> {
             Type::Union(all) => self.members(Glue::Drop, of, all, parts),
             _ => {}
         }
+    }
+
+    fn let_go(&self, of: &Type, parts: &mut Parts) {
+        let Type::Class(id, _) = of else {
+            return;
+        };
+        let Some(at) = self.kinds.classes[*id].counts else {
+            return;
+        };
+        let place = parts.line(&format!("getelementptr {PAIR}, ptr %from, i32 0, i32 1"));
+        let data = parts.line(&format!("load ptr, ptr {place}"));
+        let (holders, count) = self.holders((*id, at), &data, parts);
+        let is_last = parts.line(&format!("icmp eq i64 {count}, 0"));
+        parts.add(&format!("br i1 {is_last}, label %last, label %held\nheld:"));
+        let fewer = parts.line(&format!("sub i64 {count}, 1"));
+        parts.add(&format!("store i64 {fewer}, ptr {holders}\n  ret void\nlast:"));
     }
 
     fn holders(&self, (id, at): (ClassId, usize), data: &str, parts: &mut Parts) -> (String, String) {

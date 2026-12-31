@@ -33,12 +33,19 @@ unsafe extern "C" fn tt_drop(state: *mut State, drops: Drops, from: *mut c_void,
         }
         (*state).waiting.depth += 1;
         drops(from);
+        tt_drop_kept(state);
+        (*state).waiting.depth -= 1;
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_drop_kept(state: *mut State) {
+    unsafe {
         while (*state).waiting.depth == 1 && !(*state).waiting.first.is_null() {
             let kept = (*state).waiting.first;
             (*state).waiting.first = (*kept).next;
             ((*kept).drops)(kept.cast::<u8>().add(HEAD).cast());
             tt_free(&mut *state, kept.cast());
         }
-        (*state).waiting.depth -= 1;
     }
 }

@@ -5,15 +5,6 @@ from typethon import borrow, inout, own
 __all__ = ["list"]
 
 
-class Keyed[K]:
-    def __init__(self, key: own[K], at: int) -> None:
-        self.key: K = key
-        self.at: int = at
-
-    def __lt__(self, other: Keyed[K]) -> bool:
-        return self.key < other.key
-
-
 class list[T]:
     def __init__(self) -> None:
         self.items: Raw[T] = raw_none()
@@ -292,27 +283,67 @@ class list[T]:
         out.add("]")
 
     def sort(self: inout[Self], reverse: bool = False) -> None:
-        if reverse:
-            self.reverse()
-        self.sort_runs()
-        self.merge_runs()
-        if reverse:
-            self.reverse()
+        self.arrange(self.sorted_order(reverse))
 
     @inner
-    def sorted_order(self: inout[Self], reverse: bool) -> list[int]:
-        pairs: list[Keyed[T]] = list()
-        pairs.reserve(self.size)
-        size = self.size
-        self.size = 0
-        for at in range(size):
-            pairs.append(Keyed(raw_take(self.items, at), at))
-        pairs.sort(reverse)
+    def sorted_order(self, reverse: bool) -> list[int]:
+        ranks: list[int] = list()
+        ranks.reserve(self.size * 3)
+        for at in range(self.size):
+            if raw_nan(self.items, at):
+                raise ValueError("a sort key is nan, which has no order")
+            ranks.append(raw_rank(self.items, at, 0))
+            ranks.append(raw_rank(self.items, at, 1))
+            ranks.append(at)
+        how = raw_ranked(self.items)
+        if how > 0:
+            sort_ranks(ranks.items, self.size, how == 3, reverse)
         order: list[int] = list()
-        order.reserve(size)
-        for at in range(size):
-            order.append(raw_at(pairs.items, at).at)
+        order.reserve(self.size)
+        for at in range(self.size):
+            order.append(raw_at(ranks.items, at * 3 + 2))
+        start = 0
+        while how < 2 and start < self.size:
+            end = start + 1
+            while end < self.size and same_rank(ranks.items, start * 3, end * 3):
+                end += 1
+            if end - start > 1:
+                self.order_run(order, start, end, reverse)
+            start = end
         return order
+
+    @inner
+    def order_run(self, order: inout[list[int]], first: int, last: int, reverse: bool) -> None:
+        spare: list[int] = list()
+        spare.reserve(last - first)
+        long = 1
+        while long < last - first:
+            spare.size = 0
+            start = first
+            while start < last:
+                self.merge_order(order, spare, (start, min(start + long, last), min(start + long * 2, last)), reverse)
+                start += long * 2
+            raw_send(order.items, first, spare.items, 0, last - first)
+            long *= 2
+
+    @inner
+    def merge_order(
+        self, order: list[int], into: inout[list[int]], run: tuple[int, int, int], reverse: bool
+    ) -> None:
+        left, middle, end = run
+        right = middle
+        while left < middle or right < end:
+            takes_right = left == middle
+            if left < middle and right < end:
+                one = raw_at(self.items, raw_at(order.items, left))
+                other = raw_at(self.items, raw_at(order.items, right))
+                takes_right = one < other if reverse else other < one
+            if takes_right:
+                into.append(raw_at(order.items, right))
+                right += 1
+            else:
+                into.append(raw_at(order.items, left))
+                left += 1
 
     @inner
     def arrange(self: inout[Self], order: own[list[int]]) -> None:
@@ -359,62 +390,9 @@ class list[T]:
                 best = at
         return best if self.size > 0 else -1
 
-    @inner
-    def sort_runs(self: inout[Self]) -> None:
-        start = 0
-        while start < self.size:
-            end = min(start + 8, self.size)
-            for at in range(start + 1, end):
-                self.sink(start, at)
-            start = end
 
-    @inner
-    def sink(self: inout[Self], start: int, at: int) -> None:
-        to = at
-        while to > start and raw_at(self.items, at) < raw_at(self.items, to - 1):
-            to -= 1
-        if to < at:
-            item = raw_take(self.items, at)
-            raw_move(self.items, to + 1, to, at - to)
-            raw_put(self.items, to, item)
-
-    @inner
-    def merge_runs(self: inout[Self]) -> None:
-        if self.size <= 8:
-            return
-        other: Raw[T] = raw_new(self.room)
-        try:
-            long = 8
-            while long < self.size:
-                start = 0
-                while start < self.size:
-                    self.merge(other, start, min(start + long, self.size), min(start + long * 2, self.size))
-                    start += long * 2
-                before = self.items
-                self.items = other
-                other = before
-                long *= 2
-        finally:
-            raw_free(other)
-
-    @inner
-    def merge(self, into: Raw[T], start: int, middle: int, end: int) -> None:
-        left = start
-        right = middle
-        to = start
-        if middle >= end or not raw_at(self.items, middle) < raw_at(self.items, middle - 1):
-            raw_send(into, start, self.items, start, end - start)
-            return
-        while left < middle and right < end:
-            if raw_at(self.items, right) < raw_at(self.items, left):
-                raw_send(into, to, self.items, right, 1)
-                right += 1
-            else:
-                raw_send(into, to, self.items, left, 1)
-                left += 1
-            to += 1
-        raw_send(into, to, self.items, left, middle - left)
-        raw_send(into, to + middle - left, self.items, right, end - right)
+def same_rank(ranks: Raw[int], one: int, other: int) -> bool:
+    return raw_at(ranks, one) == raw_at(ranks, other) and raw_at(ranks, one + 1) == raw_at(ranks, other + 1)
 
 
 def slice_step(step: int | None) -> int:
