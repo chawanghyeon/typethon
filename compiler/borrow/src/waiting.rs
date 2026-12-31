@@ -15,13 +15,17 @@ impl Loans<'_> {
         if changes.is_empty() {
             return;
         }
+        let given = self.known.all_given();
         let mut shared = BTreeSet::new();
         for (local, held) in live.iter().filter_map(|local| Some((local, now.get(local)?))) {
             let of = &self.body.locals[large(local.0)].kind;
-            if held.is_part && !self.program.classes.is_iterator(of) {
+            let is_iterator = self.program.classes.is_iterator(of);
+            let has_field = |place: &&Place| !is_iterator || self.is_given(&given, place);
+            if held.is_part || is_iterator {
                 shared.extend(
                     held.places
                         .iter()
+                        .filter(has_field)
                         .filter(|place| self.is_changed(place, changes))
                         .map(|place| place.root),
                 );

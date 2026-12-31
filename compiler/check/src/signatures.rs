@@ -10,7 +10,7 @@ use crate::withs::is_exit;
 use crate::world::World;
 use crate::{Checked, Failed, evidence, kinds};
 
-const DEFAULT: &str =
+pub(crate) const DEFAULT: &str =
     "a default value is built from literals, operators, tuples and earlier module constants";
 
 pub(crate) fn literal_type(value: &Literal) -> Type {
@@ -289,7 +289,9 @@ fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::
         return Ok(Start::Value(of.values + at));
     }
     found.map(Start::Literal).map_err(|error| {
-        world.errors.push(error);
+        if world.errors.iter().all(|known| known.span != error.span) {
+            world.errors.push(error);
+        }
         Failed
     })
 }

@@ -116,6 +116,31 @@ impl FnCx<'_, '_> {
         Ok(out.into_iter().map(|kind| Stmt { kind, span }).collect())
     }
 
+    fn shares_parts(&mut self, func: &types::syntax::Function, args: &[Type], span: Span) -> Checked<()> {
+        let [of] = args else { return Ok(()) };
+        let holds = |one: &Type| !self.world.classes.is_shared(one) && !matches!(one, Type::Lent(_));
+        let is_deep = match of {
+            Type::Tuple(all) => all.iter().any(holds),
+            _ => of.class().is_some_and(|class| {
+                let info = &self.world.infos[large(class.0)];
+                let is_own = self.world.class_decls[info.decl].unit == 0;
+                let fields = self.world.classes[class].fields.iter().filter(|_| is_own);
+                info.args.iter().any(holds) || fields.map(|field| &field.kind).any(holds)
+            }),
+        };
+        if !is_deep {
+            return Ok(());
+        }
+        let runner = self.world.input.sources.text(span).split('(').next().unwrap_or_default().to_owned();
+        let whole = self.world.input.sources.text(span).to_owned();
+        let given = whole.strip_prefix(&runner).unwrap_or_default().to_owned();
+        let text = format!("`{runner}` copies only the outer {of} in CPython");
+        let deep = format!("{}deep{}", runner.strip_suffix(&*func.name).unwrap_or_default(), func.name);
+        let help =
+            format!("use `{deep}{given}`, only where no later change of it has to show in both places");
+        self.fail_with(Code::SharedReference, span, text, Fix::help(help))
+    }
+
     pub(crate) fn separated(
         &mut self,
         (unit, func): (usize, &types::syntax::Function),
@@ -127,6 +152,9 @@ impl FnCx<'_, '_> {
             !is_one && self.world.classes.has_counted(of)
         });
         let exprs = &self.world.units[unit].module.exprs;
+        if unit > 0 && self.scope.unit == 0 && crate::funcs::has(exprs, &func.decorators, "shares") {
+            return self.shares_parts(func, args, span);
+        }
         if unit == 0 || !is_shared || !crate::funcs::has(exprs, &func.decorators, "separates") {
             return Ok(());
         }

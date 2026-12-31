@@ -359,6 +359,11 @@ impl FnCx<'_, '_> {
 
     fn best_of(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let (key, other) = (word(call, "key").filter(|key| !self.is_none(*key)), word(call, "default"));
+        let is_other = |word: &&ast::Keyword| !matches!(word.name.as_deref(), Some("key" | "default"));
+        if let Some(word) = call.keywords.iter().find(is_other) {
+            let text = format!("`{name}` takes only the `key` or the `default` keyword");
+            return self.fail(Code::InvalidArguments, self.exprs[word.value].span, text);
+        }
         let list = match call.args.as_slice() {
             [only] => match &self.exprs[*only].kind {
                 Ast::Many { .. } | Ast::Call(_) => self.collected(Many::List, *only, None, span)?,

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use types::syntax::diagnostics::Span;
 use types::syntax::{ExprId, ExprKind, Exprs, Name, Piece, Stmt, StmtKind};
 
 pub(crate) fn each_stmt<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
@@ -110,6 +111,32 @@ pub(crate) fn leaves_loop(body: &[Stmt]) -> bool {
         StmtKind::Break => true,
         StmtKind::For { inside, .. } | StmtKind::While(_, inside) => leaves_loop(&inside.other),
         _ => blocks(stmt).into_iter().any(leaves_loop),
+    })
+}
+
+fn ends_turns(body: &[Stmt]) -> bool {
+    let mut again = false;
+    each_stmt(body, &mut |stmt| again |= matches!(stmt.kind, StmtKind::Continue));
+    let leaves =
+        |stmt: &Stmt| matches!(stmt.kind, StmtKind::Break | StmtKind::Return(_) | StmtKind::Raise(..));
+    !again && body.iter().any(leaves)
+}
+
+pub(crate) fn given_again(exprs: &Exprs, body: &[Stmt], name: &Name) -> Option<Span> {
+    if ends_turns(body) {
+        return None;
+    }
+    body.iter().find_map(|stmt| {
+        let mut found = Vec::new();
+        match &stmt.kind {
+            StmtKind::Assign(all, _) => all.iter().for_each(|one| targets(exprs, *one, &mut found)),
+            StmtKind::Annotated { target, .. } | StmtKind::For { target, .. } => {
+                targets(exprs, *target, &mut found);
+            }
+            _ => {}
+        }
+        let own = found.into_iter().find(|id| name_of(exprs, *id) == Some(name)).map(|id| exprs[id].span);
+        own.or_else(|| blocks(stmt).into_iter().find_map(|block| given_again(exprs, block, name)))
     })
 }
 

@@ -150,7 +150,12 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let is_only = std::mem::take(&mut self.only_waits);
-        if let Some(other) = self.variant((unit, at), call, is_only)
+        let is_unpacked = self.unpacks;
+        let other = self.variant((unit, at), call, is_only);
+        if let Some(other) = other {
+            self.read_whole((unit, other), call, (is_only, is_unpacked), span)?;
+        }
+        if let Some(other) = other
             && let Some(made) = self.by_variant((unit, at, other), call, wanted, span)?
         {
             return Ok(made);
@@ -195,6 +200,31 @@ impl FnCx<'_, '_> {
         self.inferred(Maker { unit, decl, skipped: 0, of: None, known: Vec::new() }, &vars, call, span)
     }
 
+    fn read_whole(
+        &mut self,
+        (unit, at): (usize, usize),
+        call: &ast::Call,
+        (is_only, is_unpacked): (bool, bool),
+        span: Span,
+    ) -> Checked<()> {
+        let of = &self.world.units[unit];
+        let decorators = &of.found.functions[at].0.decorators;
+        let is = |name: &str| self.scope.unit == 0 && has(&of.module.exprs, decorators, name);
+        let waits_only = is("waits_only") && !is_only;
+        self.reads_mixed = is("unpacked") && !is_unpacked;
+        if !waits_only {
+            return Ok(());
+        }
+        let runner = self.world.text(self.scope.unit, call.callee);
+        let text = format!(
+            "`{runner}(..., return_exceptions=True)` gives a list that holds results and exceptions, which has no one type"
+        );
+        let help = format!(
+            "await each task in a `try`; where nothing reads the results, write the `await {runner}(...)` as a statement of its own, which only waits"
+        );
+        self.fail_with(Code::InvalidAsync, span, text, Fix::help(help))
+    }
+
     fn by_variant(
         &mut self,
         (unit, base, at): (usize, usize, usize),
@@ -205,6 +235,16 @@ impl FnCx<'_, '_> {
         let (decl, _) = self.world.units[unit].found.functions[at];
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
         let is_same = args.len() > 1 && args.windows(2).all(|pair| pair[0] == pair[1]);
+        let is_mixed = !is_same && self.reads_mixed;
+        self.reads_mixed = false;
+        if is_mixed {
+            let shown: Vec<String> = args.iter().map(ToString::to_string).collect();
+            let runner = self.world.text(self.scope.unit, call.callee);
+            let text = format!("`{runner}` of {} gives a list of mixed types in CPython", shown.join(", "));
+            let whole = self.exprs[call.callee].span.to(span);
+            let help = Fix::help("unpack the results, as in `a, b = await asyncio.gather(f(), g())`");
+            return self.fail_with(Code::InvalidAsync, whole, text, help);
+        }
         let id = if is_same {
             self.world.instance(unit, base, args[..1].to_vec())?
         } else {
@@ -269,6 +309,15 @@ impl FnCx<'_, '_> {
         }
         if self.world.classes[class].is_protocol {
             return self.fail(Code::InvalidCall, span, "Protocols cannot be instantiated");
+        }
+        let left = self.world.parts_left(class);
+        if !left.is_empty() {
+            let shown = self.world.classes[class].name.clone();
+            let text =
+                format!("Can't instantiate abstract class {shown} with abstract methods {}", left.join(", "));
+            let quoted: Vec<String> = left.iter().map(|name| format!("`{name}`")).collect();
+            let fix = Fix::help(format!("build a subclass that defines {}", quoted.join(", ")));
+            return self.fail_with(Code::InvalidCall, span, text, fix);
         }
         let Some(name) = self.world.abstract_method(class) else {
             return Ok(());

@@ -54,6 +54,11 @@ class dict[K, V]:
         raw_free(hashes)
 
     @inner
+    def same_size(self, size: int) -> None:
+        if len(self) != size:
+            raise RuntimeError("dictionary changed size during iteration")
+
+    @inner
     def next_spot(self, at: int) -> int:
         next = at + 1
         while next < self.used:

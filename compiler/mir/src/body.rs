@@ -139,19 +139,22 @@ impl Body {
         self.locals[large(local.0)].hold
     }
 
+    pub fn lent_from(&self, held: LocalId) -> Option<Place> {
+        let mut steps = self.blocks.iter().flat_map(|block| &block.steps);
+        steps.find_map(|step| match &step.kind {
+            StepKind::Set(into, Value::Use(Operand::Refer(from, _))) if into.whole_local() == Some(held) => {
+                Some(from.clone())
+            }
+            _ => None,
+        })
+    }
+
     pub fn origin(&self, place: &Place) -> Place {
         let held = match place.root {
             Root::Local(local) if &*self.locals[large(local.0)].name == HELD => local,
             _ => return place.clone(),
         };
-        let mut steps = self.blocks.iter().flat_map(|block| &block.steps);
-        let made = steps.find_map(|step| match &step.kind {
-            StepKind::Set(into, Value::Use(Operand::Refer(from, _))) if into.whole_local() == Some(held) => {
-                Some(from)
-            }
-            _ => None,
-        });
-        let Some(from) = made else { return place.clone() };
+        let Some(from) = self.lent_from(held) else { return place.clone() };
         let rest = place.path.iter().skip(1).cloned();
         Place { root: from.root, path: from.path.iter().cloned().chain(rest).collect() }
     }

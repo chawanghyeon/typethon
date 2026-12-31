@@ -17,6 +17,14 @@ class ExceptionGroup(Exception):
         self.message = message
         self.exceptions = tuple_of(exceptions)
 
+    @property
+    def args(self) -> tuple[str, ...]:
+        raise NotImplementedError("read `message` and `exceptions` of a group in place of its args")
+
+    @inner
+    def _BaseException__shown_args(self) -> str:
+        return f"({self.message!r}, {list(self.exceptions)!r})"
+
     def __repr__(self) -> str:
         return f"{raw_name(self)}({self.message!r}, {list(self.exceptions)!r})"
 

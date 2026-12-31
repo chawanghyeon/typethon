@@ -89,6 +89,12 @@ impl FnCx<'_, '_> {
             return Ok(None);
         }
         let own = self.expr(of)?;
+        let class = self.of(own).class();
+        let home =
+            |name: &Name| class.and_then(|class| self.world.find_method(class, name)).map(|(home, _)| home);
+        if home(&sets) != home(name) {
+            return Ok(None);
+        }
         Ok(self.method_of(own, &sets).map(|func| (own, func)))
     }
 

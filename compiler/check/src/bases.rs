@@ -85,6 +85,7 @@ impl<'a> World<'a> {
                 self.refused.insert(at);
             }
             self.told_init(&of);
+            self.told_base_part(&of);
         }
     }
 

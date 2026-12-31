@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
@@ -106,6 +106,11 @@ impl FnCx<'_, '_> {
             && let Some(at) = self.counted_method(class, name, call)
         {
             let (func, made_args) = self.method_for(class, at, call, span)?;
+            let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
+            if self.world.func(func).has(exprs, "property") {
+                let fix = Fix::help("read it without `()`");
+                return self.fail_with(Code::InvalidCall, span, format!("`{name}` is a property"), fix);
+            }
             self.known_class(&kind, (class, name), func, span)?;
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);

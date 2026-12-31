@@ -1,6 +1,7 @@
 from typing import Self
 
 __all__ = ["Enum", "IntEnum", "StrEnum", "auto", "unique"]
+__lacks__ = {"IntFlag": "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`"}
 
 
 @members

@@ -234,6 +234,11 @@ impl std::ops::Index<ClassId> for Classes {
 }
 
 impl Classes {
+    pub fn is_closure(&self, of: &Type) -> bool {
+        let is_it = |class: ClassId| self[class].is_function;
+        of.class().is_some_and(|class| is_it(class) || self[class].base.is_some_and(is_it))
+    }
+
     pub fn is_shared(&self, of: &Type) -> bool {
         match of {
             Type::Bare(id, _) => self[*id].is_shared && self[*id].counts.is_none(),

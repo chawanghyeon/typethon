@@ -343,24 +343,34 @@ impl FnCx<'_, '_> {
         Ok((test, known))
     }
 
+    fn text_truth(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        let long = self.library("raw_text_bytes", vec![made], span)?;
+        let zero = self.literal_int(0, span);
+        Ok(self.add(ExprKind::Compare(Compare::NotEq, long, zero), Type::Bool, span))
+    }
+
+    fn standing_truth(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        if self.world.stands_for(&self.of(made)).is_none() {
+            return self.object_truth(made, span);
+        }
+        let value = self.plain(made)?;
+        self.truth(value)
+    }
+
     pub(crate) fn truth(&mut self, made: ExprId) -> Checked<ExprId> {
         let (of, span) = (self.of(made), self.tree[made].span);
         let zero = match &of {
             Type::Bool => return Ok(made),
             Type::Int => Literal::Int(0),
             Type::Float => Literal::Float(0.0),
-            Type::Str => {
-                let long = self.library("raw_text_bytes", vec![made], span)?;
-                let zero = self.literal_int(0, span);
-                return Ok(self.add(ExprKind::Compare(Compare::NotEq, long, zero), Type::Bool, span));
-            }
+            Type::Str => return self.text_truth(made, span),
             Type::Union(all) => return self.union_truth(made, all, span),
             Type::None if self.held_none(made) => return Ok(self.truth_of(false, span)),
             Type::None | Type::Never | Type::Unknown => {
                 let text = "this value is always None, so the test has one answer";
                 return self.fail(Code::ImplicitTruthiness, span, text);
             }
-            _ => return self.object_truth(made, span),
+            _ => return self.standing_truth(made, span),
         };
         let zero = self.literal(&zero, span)?;
         Ok(self.add(ExprKind::Compare(Compare::NotEq, made, zero), Type::Bool, span))
@@ -409,6 +419,9 @@ impl FnCx<'_, '_> {
     }
 
     fn may_be_false(&mut self, of: &Type) -> bool {
+        if self.world.stands_for(of).is_some() {
+            return true;
+        }
         match of.class() {
             Some(class) => {
                 ["__bool__", "__len__"].iter().any(|name| self.world.method(class, name).is_some())

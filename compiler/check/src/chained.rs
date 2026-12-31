@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Literal, Name};
 use types::{ExprId, StmtKind, Type};
 
@@ -34,6 +34,10 @@ impl FnCx<'_, '_> {
         let changes = matches!(&**name, "update" | "intersection_update" | "difference_update");
         if !(is_new || changes) || !self.takes_several(made, call) {
             return Ok(None);
+        }
+        if call.args.len() != 1 && &**name == "symmetric_difference" {
+            let text = format!("`{name}` takes one set or list, got {} arguments", call.args.len());
+            return self.fail(Code::InvalidArguments, span, text);
         }
         if call.args.len() != 1 {
             return self.each_set((made, name), call, is_new, span).map(Some);

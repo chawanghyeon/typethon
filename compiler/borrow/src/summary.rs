@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::large;
-use mir::types::{ClassId, FuncId, Mode, Program, Type};
-use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
+use mir::types::{ClassId, FuncId, Hold, Mode, Program, Type};
+use mir::{Body, Callee, Effect, End, Inside, Operand, Place, Root, Value, of_end, of_step, operands};
 
 use crate::replaced::{Handed, Slot, handed, slots};
 
@@ -57,14 +57,16 @@ impl<'a> Summaries<'a> {
                 };
                 let before = long(&own);
                 let closed = own.closes;
-                for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
+                for called_id in own.calls.iter().copied().map(Some) {
+                    let Some(called) = called_id.and_then(|called| self.known.get(&called)) else { continue };
                     own.closes |= called.closes;
                     own.changes.extend(&called.changes);
                     own.late.extend(&called.late);
                     own.lends.extend(&called.lends);
                     own.reads.extend(&called.reads);
                     let is_wide = |slot: &&Slot| !matches!(slot, Slot::Param(_));
-                    own.given.extend(called.given.iter().filter(is_wide));
+                    let is_start = called_id == self.program.starts;
+                    own.given.extend(called.given.iter().filter(|slot| !is_start && is_wide(slot)));
                 }
                 let is_given = |(func, at, _): &&Handed| {
                     self.known.get(func).is_some_and(|known| known.given.contains(&Slot::Param(*at)))
@@ -228,6 +230,11 @@ impl<'a> Summaries<'a> {
         known.flat_map(|one| one.given.iter().copied()).collect()
     }
 
+    pub(crate) fn all_given(&self) -> BTreeSet<Slot> {
+        let runs = self.known.iter().filter(|(id, _)| Some(**id) != self.program.starts);
+        runs.flat_map(|(_, one)| one.given.iter().copied()).collect()
+    }
+
     pub(crate) fn may_change(&self, called: &[FuncId]) -> Globals {
         let known = called.iter().filter_map(|id| self.known.get(id));
         known.flat_map(|one| one.changes.iter().chain(&one.late).copied()).collect()
@@ -249,7 +256,15 @@ impl<'a> Summaries<'a> {
 }
 
 fn global(body: &Body, place: &Place) -> Option<usize> {
-    match body.origin(place).root {
+    let mut from = body.origin(place);
+    for _ in 0..body.locals.len() {
+        let Root::Local(local) = from.root else { break };
+        if body.hold(local) != Hold::Ref || from.path.first() != Some(&Inside::Deref) {
+            return None;
+        }
+        from = body.lent_from(local)?;
+    }
+    match from.root {
         Root::Global(at) => Some(at),
         Root::Local(_) => None,
     }

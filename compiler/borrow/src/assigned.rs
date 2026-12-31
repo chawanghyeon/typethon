@@ -54,6 +54,14 @@ impl Moves<'_> {
         if self.program.classes.is_shared(&of) {
             return;
         }
+        if self.ends_whole(place) {
+            let text = "cannot move out of a field or a list element".to_owned();
+            return self.found.push(self.copied(Code::MoveOutOfBorrow, span, text));
+        }
+        self.moved_through(place, span);
+    }
+
+    fn moved_through(&mut self, place: &Place, span: Span) {
         let Root::Local(local) = place.root else {
             let Root::Global(at) = place.root else {
                 return;
@@ -90,6 +98,19 @@ impl Moves<'_> {
         self.found.push(error);
     }
 
+    fn ends_whole(&self, place: &Place) -> bool {
+        if matches!(place.root, Root::Local(local) if self.body.locals[large(local.0)].name.is_empty()) {
+            return false;
+        }
+        (0..place.path.len()).any(|long| {
+            let part = Place { root: place.root, path: place.path[..long].to_vec() };
+            let of = self.body.kind(&part, &self.program.classes, &self.program.values);
+            let is_part = !matches!(place.path[long], Inside::Deref | Inside::Lent | Inside::Open(_));
+            let ends = of.class().and_then(|class| self.program.classes[class].ends);
+            is_part && ends.is_some_and(|ends| self.program.signatures[large(ends.0)].span.file == 0)
+        })
+    }
+
     fn is_deleted(&self, local: LocalId) -> bool {
         let is_it = |place: &Place| place.whole_local() == Some(local);
         self.body.blocks.iter().filter(|block| !matches!(block.end, End::Return | End::Resume)).any(|block| {
@@ -100,6 +121,14 @@ impl Moves<'_> {
                 matches!(&step.kind, StepKind::Drop(place) if is_it(place)) && !is_set
             })
         })
+    }
+
+    fn caught_as(&self, name: &str) -> Option<Span> {
+        let steps = self.body.blocks.iter().flat_map(|block| &block.steps);
+        let gone = steps.filter(|step| matches!(step.kind, StepKind::Drop(_))).map(|step| step.span);
+        let caught: BTreeSet<Span> =
+            self.body.locals.iter().filter(|local| *local.name == *name).map(|local| local.span).collect();
+        gone.filter(|span| caught.contains(span)).min()
     }
 
     fn copied(&self, code: Code, span: Span, text: String) -> Diagnostic {
@@ -118,6 +147,13 @@ impl Moves<'_> {
             let (code, text) = if one.state & MOVED != 0 {
                 (Code::MovedValue, format!("`{name}` is used after it was moved"))
             } else if self.is_deleted(one.local) {
+                if let Some(caught) = self.caught_as(name) {
+                    let text =
+                        format!("`{name}` is used after CPython deleted it on leaving the `except` block");
+                    let told = Diagnostic::new(Code::UnboundVariable, one.span, text);
+                    self.found.push(told.noted(caught, "deleted here"));
+                    continue;
+                }
                 (Code::UnboundVariable, format!("`{name}` is used after `del` removed it"))
             } else {
                 (Code::UnboundVariable, format!("`{name}` is used before it is assigned"))

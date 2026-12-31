@@ -403,6 +403,13 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(whole);
         };
         let fields = self.world.classes[id].fields.clone();
+        if !args.is_empty() && self.scope.unit == 0 && self.world.infos[large(id.0)].data.is_none() {
+            let text = format!(
+                "`{wanted}` has no `__match_args__`, which only `@dataclass` writes, so its pattern takes no positions"
+            );
+            let fix = Fix::help(format!("name the fields, like `{wanted}(field=...)`"));
+            return self.fail_with(Code::InvalidPattern, span, text, fix);
+        }
         let by_place = args.iter().enumerate().map(|(at, pattern)| (Some(at), pattern));
         let by_name =
             named.iter().map(|(name, pattern)| (fields.iter().position(|f| f.name == *name), pattern));

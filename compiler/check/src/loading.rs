@@ -101,7 +101,86 @@ impl Loading<'_, '_> {
     }
 }
 
+impl Loading<'_, '_> {
+    fn later(&self, id: ExprId, coming: &BTreeSet<Name>) -> Option<(Name, ExprId)> {
+        match &self.exprs[id].kind {
+            Ast::Name(name) => {
+                (coming.contains(name) && !self.given.contains_key(name)).then(|| (name.clone(), id))
+            }
+            Ast::Lambda(_) => None,
+            _ => inner(self.exprs, id).into_iter().find_map(|part| self.later(part, coming)),
+        }
+    }
+
+    fn unready_default(&self, stmt: &ast::Stmt, coming: &BTreeSet<Name>) -> Option<Diagnostic> {
+        match &stmt.kind {
+            Written::Function(function) => {
+                let found = &self.world.units[0].found;
+                let is_plain =
+                    |name: &Name| found.value(name).is_some_and(|at| found.values[at].start.is_some());
+                let coming: BTreeSet<Name> = coming.iter().filter(|name| !is_plain(name)).cloned().collect();
+                let own = &function.name;
+                let whole = |id: ExprId| match &self.exprs[id].kind {
+                    Ast::Name(name) if name.starts_with('$') => {
+                        found.value(name).map_or(id, |at| found.values[at].written)
+                    }
+                    _ => id,
+                };
+                let defaults = function.params.iter().filter_map(|param| param.default).map(whole);
+                defaults.filter_map(|id| Some((id, self.later(id, &coming)?))).map(|(id, (name, _))| {
+                    let shown = self.world.text(0, id);
+                    let is_enum = matches!(self.exprs[id].kind, Ast::Attribute(..));
+                    let (text, help) = if is_enum {
+                        let text = format!("CPython reads `{shown}` here before the enum `{name}` is defined");
+                        (text, format!("define `{name}` above it"))
+                    } else {
+                        let text = format!(
+                            "`{name}` is defined below `{own}`, but CPython builds `{own}` when the module loads"
+                        );
+                        (text, format!("define `{name}` above `{own}`"))
+                    };
+                    Diagnostic::new(Code::ForwardReference, self.exprs[id].span, text).with(Fix::help(help))
+                }).next()
+            }
+            Written::Class(class) => {
+                let mut held = coming.clone();
+                held.retain(|name| !self.coming(&class.body).contains(name));
+                class.body.iter().find_map(|item| match &item.kind {
+                    Written::Function(_) => self.unready_default(item, &held),
+                    Written::Annotated { value: Some(value), .. } => {
+                        let (_, id) = self.later(*value, &held)?;
+                        let text = crate::signatures::DEFAULT;
+                        Some(Diagnostic::new(Code::InvalidConstant, self.exprs[id].span, text))
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+type Told<'t> = &'t dyn Fn(&Loading, &ast::Stmt, &BTreeSet<Name>) -> Option<Diagnostic>;
+
 impl World<'_> {
+    fn loaded(&mut self, told: Told) {
+        let module = self.units[0].module;
+        let mut loading = Loading { world: self, exprs: &module.exprs, given: Given::new() };
+        let mut coming = loading.coming(&module.body);
+        coming.retain(|name| !crate::bases::is_builtin(name));
+        let mut found = Vec::new();
+        for stmt in &module.body {
+            found.extend(told(&loading, stmt, &coming));
+            let names = loading.names(stmt);
+            loading.given.extend(names);
+        }
+        self.errors.extend(found);
+    }
+
+    pub(crate) fn defaults_ready(&mut self) {
+        self.loaded(&|loading, stmt, coming| loading.unready_default(stmt, coming));
+    }
+
     pub(crate) fn annotations_ready(&mut self) {
         let module = self.units[0].module;
         let is_later = |stmt: &ast::Stmt| match &stmt.kind {
@@ -111,15 +190,6 @@ impl World<'_> {
         if module.body.iter().any(is_later) {
             return;
         }
-        let mut loading = Loading { world: self, exprs: &module.exprs, given: Given::new() };
-        let mut coming = loading.coming(&module.body);
-        coming.retain(|name| !crate::bases::is_builtin(name));
-        let mut found = Vec::new();
-        for stmt in &module.body {
-            found.extend(loading.misread(stmt, &Given::new(), &coming));
-            let names = loading.names(stmt);
-            loading.given.extend(names);
-        }
-        self.errors.extend(found);
+        self.loaded(&|loading, stmt, coming| loading.misread(stmt, &Given::new(), coming));
     }
 }

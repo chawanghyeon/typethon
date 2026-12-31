@@ -52,10 +52,22 @@ impl<'a> FnCx<'_, 'a> {
             let text = format!("`raise` takes an exception, got {of}");
             return self.fail(Code::InvalidRaise, span, text);
         }
-        let cause = cause.map(|cause| self.error_at(cause, span)).transpose()?;
+        let cause = cause.map(|cause| self.cause_at(cause, span)).transpose()?;
         let (mut out, made) = self.caused(made, cause, span)?;
         out.push(StmtKind::Raise(made));
         Ok(out)
+    }
+
+    fn cause_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.error_at(id, span)?;
+        let of = self.of(made);
+        for one in of.members() {
+            if *one != Type::None && !self.is_error(one)? {
+                let text = format!("`from` takes an exception or `None`, got {of}");
+                return self.fail(Code::InvalidRaise, self.exprs[id].span, text);
+            }
+        }
+        Ok(made)
     }
 
     fn error_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
@@ -153,8 +165,10 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn handles(&mut self, handler: &'a ast::Handler, caught: LocalId) -> Checked<Vec<Stmt>> {
         let outer = handler.name.as_ref().and_then(|name| self.names.insert(name.clone(), caught));
+        let outer = outer.filter(|outer| large(outer.0) >= self.modes.len() || !self.is_borrowed(*outer));
         self.caught.push(caught);
-        let body = self.block(&handler.body);
+        let gone = outer.map(|outer| Stmt { kind: StmtKind::Delete(outer), span: handler.span });
+        let body: Vec<Stmt> = gone.into_iter().chain(self.block(&handler.body)).collect();
         self.caught.pop();
         let body = self.chained((caught, body), &handler.body, handler.span)?;
         if let Some(name) = &handler.name {

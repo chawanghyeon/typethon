@@ -79,6 +79,7 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(made) = self.super_init(id, span)? {
             return Ok(made);
         }
+        self.alone = Some(id);
         let made = self.iterating(id)?;
         self.unawaited(made)?;
         self.reached &= self.of(made) != Type::Never;
@@ -93,12 +94,30 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Continue if self.clause.is_some() => self.leaves_clause("continue", stmt.span),
             Ast::Break => self.fail(Code::InvalidSyntax, stmt.span, "'break' outside loop"),
             Ast::Continue => self.fail(Code::InvalidSyntax, stmt.span, "'continue' not properly in loop"),
-            Ast::Pass | Ast::Global(_) => Ok(Vec::new()),
-            Ast::Function(_) | Ast::Nonlocal(_) => Ok(Vec::new()),
+            Ast::Pass | Ast::Global(_) | Ast::Function(_) => Ok(Vec::new()),
+            Ast::Nonlocal(names) => self.declared_first(names, stmt.span),
             Ast::Other(what) => self.unsupported(what, stmt.span),
             Ast::Delete(targets) => self.deleted(targets, stmt.span),
             _ => self.unsupported("this statement here", stmt.span),
         }
+    }
+
+    fn declared_first(&mut self, names: &[Name], span: Span) -> Checked<Vec<StmtKind>> {
+        let mut early = None;
+        each_expr(self.exprs, self.body, &mut |id| {
+            let expr = &self.exprs[id];
+            if let ast::ExprKind::Name(name) = &expr.kind
+                && expr.span.start < span.start
+                && names.contains(name)
+            {
+                early.get_or_insert(name.clone());
+            }
+        });
+        let Some(name) = early else {
+            return Ok(Vec::new());
+        };
+        let text = format!("name '{name}' is used prior to nonlocal declaration");
+        self.fail_with(Code::InvalidSyntax, span, text, Fix::help("move it to the top of its function"))
     }
 
     pub(crate) fn declare_globals(&mut self, body: &'a [ast::Stmt]) {
@@ -195,12 +214,26 @@ impl<'a> FnCx<'_, 'a> {
             Ast::For { target, items, inside, is_async }
                 if *is_async || !self.is_counted(*target, *items) =>
             {
-                let source = if *is_async { self.waited_source(*items) } else { self.source(*items) };
+                let source = self.looped_source(*items, *is_async, &inside.body);
                 self.for_each(stmt, (*target, *items, source), inside)
             }
             Ast::For { target, items, inside, .. } => self.counted_loop(stmt, (*target, *items), inside),
             _ => Err(Failed),
         }
+    }
+
+    fn looped_source(
+        &mut self,
+        items: ast::ExprId,
+        is_async: bool,
+        body: &'a [ast::Stmt],
+    ) -> Checked<Source> {
+        if !is_async {
+            return self.source(items);
+        }
+        let kept = self.keeps_source(items, body);
+        let source = self.waited_source(items);
+        kept.and(source)
     }
 
     fn counted_loop(

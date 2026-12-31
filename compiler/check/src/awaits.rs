@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, FuncId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::flow::each_expr;
+use crate::flow::given_again;
 use crate::funcs::has;
 use crate::sources::{Gives, Source};
 use crate::world::World;
@@ -70,8 +71,9 @@ impl FnCx<'_, '_> {
             return self.awaited(of, span);
         }
         self.only_waits = matches!(self.exprs[of].kind, ast::ExprKind::Call(_));
+        self.unpacks = self.only_waits;
         let made = self.iterating(of)?;
-        self.only_waits = false;
+        (self.only_waits, self.unpacks) = (false, false);
         let made = match self.method_of(made, "__wait__") {
             Some(waits) => self.send(waits, made, Vec::new(), span)?,
             None => made,
@@ -125,6 +127,19 @@ impl FnCx<'_, '_> {
             more_read,
             span,
         ))
+    }
+
+    pub(crate) fn keeps_source(&mut self, items: ast::ExprId, body: &[ast::Stmt]) -> Checked<()> {
+        let ast::ExprKind::Name(name) = &self.exprs[items].kind else {
+            return Ok(());
+        };
+        let Some(span) = given_again(self.exprs, body, name) else {
+            return Ok(());
+        };
+        let text =
+            format!("`{name}` is read again on each turn of this `async for`, so it is not assigned inside");
+        let help = Fix::help("assign the new iterator to another name");
+        self.fail_with(Code::InvalidAssignment, span, text, help)
     }
 
     pub(crate) fn waited_source(&mut self, items: ast::ExprId) -> Checked<Source> {

@@ -59,7 +59,7 @@ pub(crate) struct World<'a> {
     pub(crate) has_parts: bool,
     pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
     library: BTreeMap<Name, (usize, Bound)>,
-    modules: BTreeMap<Name, usize>,
+    pub(crate) modules: BTreeMap<Name, usize>,
 }
 
 pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
@@ -105,6 +105,8 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
     }
     world.open_classes();
     world.annotations_ready();
+    world.imports_known();
+    world.defaults_ready();
     world.decorator_imports();
     world.class_rules();
     let own = world.declare_functions();

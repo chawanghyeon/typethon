@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, Compare, Literal, Many, Name};
 use types::{ClassId, ExprId, ExprKind, Field, StmtKind, Type};
 
@@ -290,6 +290,28 @@ impl FnCx<'_, '_> {
         Ok(self.tuple_of(vec![starts], parts, span))
     }
 
+    fn data_below(&mut self, made: ExprId, of: &Type, span: Span) -> Checked<ExprId> {
+        let class = of.class().ok_or(Failed)?;
+        let all = (0..self.world.infos.len()).map(|at| ClassId(small(at)));
+        let below: Vec<ClassId> = all
+            .filter(|one| self.world.classes.is_below(*one, class))
+            .filter(|one| self.world.infos[large(one.0)].data.is_some())
+            .collect();
+        if !below.is_empty() && self.tested_spot(made).is_none() {
+            let text = format!(
+                "whether this {of} is a dataclass takes more than one test, and each would work it out again"
+            );
+            let help = Fix::help("keep the value in a variable first");
+            return self.fail_with(Code::InvalidArgumentType, self.tree[made].span, text, help);
+        }
+        let mut whole = self.literal(&Literal::Bool(false), span)?;
+        for one in below {
+            let is = self.add(ExprKind::IsClass(made, one), Type::Bool, span);
+            whole = self.add(ExprKind::Or(whole, is), Type::Bool, span);
+        }
+        Ok(self.after_made(made, whole, span))
+    }
+
     pub(crate) fn data_call(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<Option<ExprId>> {
         match (name, call.args.as_slice()) {
             ("replace", _) => self.replace_call(call, span).map(Some),
@@ -304,6 +326,9 @@ impl FnCx<'_, '_> {
                     return Ok(None);
                 }
                 let is_data = self.data_of(&of).is_some() && self.world.record_fields(&of).is_none();
+                if !is_data && self.exact_class(made).is_none() && of.class().is_some() {
+                    return self.data_below(made, &of, span).map(Some);
+                }
                 let answer = self.literal(&Literal::Bool(is_data), span)?;
                 Ok(Some(self.after_made(made, answer, span)))
             }

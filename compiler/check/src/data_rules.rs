@@ -17,7 +17,20 @@ fn is_flag(exprs: &ast::Exprs, id: ast::ExprId) -> Option<bool> {
 }
 
 impl World<'_> {
+    fn told_absent(&mut self, of: &Decl) {
+        for stmt in &of.decl.body {
+            let Written::Annotated { annotation, value, .. } = &stmt.kind else { continue };
+            if let Ast::Subscript(head, _) = &of.exprs[*annotation].kind {
+                self.absent_name(*head);
+            }
+            if let Some(Ast::Call(call)) = value.map(|value| &of.exprs[value].kind) {
+                self.absent_name(call.callee);
+            }
+        }
+    }
+
     pub(crate) fn data_rules(&mut self, of: &Decl) {
+        self.told_absent(of);
         if self.is_keyed(of.at) {
             return;
         }
@@ -115,8 +128,25 @@ impl World<'_> {
         }
     }
 
+    fn defaults_above(&self, of: &Decl) -> Option<Name> {
+        let above = self.lineage(of.at).into_iter().skip(1).filter(|at| self.class_decls[*at].unit == 0);
+        let mut found = above.filter_map(|at| {
+            let base = Decl { at, decl: self.class_decls[at].decl, exprs: of.exprs, header: of.header };
+            let all = Data::of(base.exprs, base.decl).is_some_and(|data| data.by_name);
+            let fields = base.decl.body.iter().filter_map(|stmt| Self::named_field(&base, stmt));
+            let mut given = fields.filter(|(_, annotation, value)| {
+                base.is_data()
+                    && !self.is_class_var(*annotation)
+                    && !self.is_by_name(&base, *value, all)
+                    && self.has_default(&base, *value)
+            });
+            given.next_back().map(|(name, ..)| name.clone())
+        });
+        found.next_back()
+    }
+
     fn told_defaults(&mut self, of: &Decl, is_record: bool) {
-        let mut earlier = None;
+        let mut earlier = self.defaults_above(of);
         let all_named = Data::of(of.exprs, of.decl).is_some_and(|data| data.by_name);
         let is_marker =
             |stmt: &&ast::Stmt| Self::named_field(of, stmt).is_none_or(|(name, ..)| &**name != "_");
@@ -130,6 +160,14 @@ impl World<'_> {
                 continue;
             }
             let Some(earlier) = &earlier else { continue };
+            if self
+                .lineage(of.at)
+                .iter()
+                .skip(1)
+                .any(|at| Self::declares(self.class_decls[*at].decl, of.exprs, name))
+            {
+                continue;
+            }
             let text = if is_record {
                 format!(
                     "field `{name}` without a default follows `{earlier}`, which has one, as CPython rejects"
@@ -139,6 +177,15 @@ impl World<'_> {
             };
             return self.refuse(stmt.span, text);
         }
+    }
+
+    fn declares(decl: &ast::Class, exprs: &ast::Exprs, name: &Name) -> bool {
+        decl.body.iter().any(|stmt| match &stmt.kind {
+            Written::Annotated { target, .. } => {
+                matches!(&exprs[*target].kind, Ast::Name(known) if known == name)
+            }
+            _ => false,
+        })
     }
 
     fn named_field<'b>(

@@ -1,4 +1,4 @@
-from typing import Iterator
+from collections.abc import Iterator
 
 
 def each(xs: list[str]) -> Iterator[str]:

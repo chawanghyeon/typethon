@@ -45,6 +45,23 @@ impl<'a> FnCx<'_, 'a> {
         self.set(target, &Given { made, written })
     }
 
+    fn is_parts(&self, target: ast::ExprId) -> bool {
+        matches!(self.exprs[target].kind, AstKind::Tuple(_) | AstKind::List(_))
+    }
+
+    pub(crate) fn no_changed_object(&mut self, id: ast::ExprId, call: &ast::Call) -> Checked<()> {
+        let AstKind::Attribute(of, name) = &self.exprs[call.callee].kind else {
+            return Ok(());
+        };
+        if self.alone == Some(id) || self.scope.unit > 0 || !crate::method_rules::is_update(name) {
+            return Ok(());
+        }
+        let own = self.world.text(self.scope.unit, *of);
+        let text = format!("`{name}` gives back the object it changed, which has one owner");
+        let help = Fix::help(format!("call it in a statement of its own, and go on with `{own}`"));
+        self.fail_with(Code::InvalidCall, self.exprs[id].span, text, help)
+    }
+
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_in(*target, value));
         self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));
@@ -56,7 +73,10 @@ impl<'a> FnCx<'_, 'a> {
         {
             return Ok(done);
         }
+        self.unpacks = matches!(targets, [target] if self.is_parts(*target))
+            && matches!(self.exprs[value].kind, AstKind::Await(of) if matches!(self.exprs[of].kind, AstKind::Call(_)));
         let made = self.expected(value, wanted.as_ref())?;
+        self.unpacks = false;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });
         }

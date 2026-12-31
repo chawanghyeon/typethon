@@ -38,6 +38,7 @@ pub struct Resolved<'a> {
     pub values: Vec<ModuleValue>,
     pub guard: Option<&'a [Stmt]>,
     pub exported: BTreeSet<Name>,
+    pub lacking: BTreeMap<Name, Name>,
     named: BTreeMap<Name, Bound>,
     failed: BTreeSet<Name>,
 }
@@ -82,6 +83,7 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
         values: Vec::new(),
         guard: None,
         exported: BTreeSet::new(),
+        lacking: BTreeMap::new(),
         named: BTreeMap::new(),
         failed: BTreeSet::new(),
     };
@@ -238,19 +240,32 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
+    fn names_offered(&mut self, name: &Name, value: ExprId) -> bool {
+        let exprs = &self.file.module.exprs;
+        let text = |id: ExprId| match &exprs[id].kind {
+            ExprKind::Literal(Literal::Str(text)) => Some(text.clone()),
+            _ => None,
+        };
+        match (&**name, &exprs[value].kind) {
+            ("__all__", ExprKind::List(all) | ExprKind::Tuple(all)) => {
+                self.found.exported.extend(all.iter().filter_map(|one| text(*one)));
+                true
+            }
+            ("__lacks__", ExprKind::Dict(all)) => {
+                let told = all.iter().filter_map(|(name, why)| Some((text((*name)?)?, text(*why)?)));
+                self.found.lacking.extend(told);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn names_type(&mut self, target: ExprId, value: ExprId) -> bool {
         let exprs = &self.file.module.exprs;
         let ExprKind::Name(name) = &exprs[target].kind else {
             return false;
         };
-        if &**name == "__all__"
-            && let ExprKind::List(all) | ExprKind::Tuple(all) = &exprs[value].kind
-        {
-            for one in all {
-                if let ExprKind::Literal(Literal::Str(text)) = &exprs[*one].kind {
-                    self.found.exported.insert(text.clone());
-                }
-            }
+        if self.names_offered(name, value) {
             return true;
         }
         let bound = if let Some(call) = called(exprs, value, "TypeVar") {

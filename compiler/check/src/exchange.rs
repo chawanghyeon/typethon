@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as AstKind};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
@@ -35,6 +35,15 @@ impl FnCx<'_, '_> {
     fn spot_in(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
         let read = self.expr(id)?;
         let is_field = matches!(self.tree[read].kind, ExprKind::Field(..) | ExprKind::Member(_));
+        if let ExprKind::Local(local) = self.tree[read].kind
+            && self.is_borrowed(local)
+            && large(local.0) >= self.modes.len()
+        {
+            let name = self.locals[large(local.0)].name.clone();
+            let text = format!("cannot move out of `{name}`; it borrows a field or a list element");
+            let help = Fix::help(format!("copy it: `copy.deepcopy({name})`"));
+            return self.fail_with(Code::MoveOutOfBorrow, self.exprs[id].span, text, help);
+        }
         let place = match self.exprs[id].kind {
             AstKind::Attribute(..) if !is_field => return Ok(None),
             AstKind::Subscript(..) => read,
@@ -47,6 +56,37 @@ impl FnCx<'_, '_> {
         Ok(Some(place))
     }
 
+    fn steps_to(&self, id: ast::ExprId, out: &mut Vec<String>) {
+        match &self.exprs[id].kind {
+            AstKind::Attribute(of, name) => {
+                self.steps_to(*of, out);
+                out.push(format!(".{name}"));
+            }
+            AstKind::Subscript(of, key) => {
+                self.steps_to(*of, out);
+                let is_fixed = self.is_constant(*key);
+                let key = self.world.text(self.scope.unit, *key);
+                out.push(if is_fixed { format!("[{key}") } else { String::new() });
+            }
+            _ => out.push(self.world.text(self.scope.unit, id).to_owned()),
+        }
+    }
+
+    fn apart_from(&mut self, sides: [ast::ExprId; 2], span: Span) -> Checked<()> {
+        let [first, second] = sides.map(|side| {
+            let mut steps = Vec::new();
+            self.steps_to(side, &mut steps);
+            steps
+        });
+        let differs = |(a, b): (&String, &String)| !a.is_empty() && !b.is_empty() && a != b;
+        if first.len() == second.len() || first.iter().zip(&second).any(differs) {
+            return Ok(());
+        }
+        let text = format!("this swap changes two places of `{}` that may overlap", first[0]);
+        let help = Fix::help("work out one of the two in a variable first");
+        self.fail_with(Code::BorrowConflict, span, text, help)
+    }
+
     fn swapped(&mut self, sides: [ast::ExprId; 2], span: Span) -> Checked<Option<Vec<StmtKind>>> {
         let (Some(first), Some(second)) = (self.spot_in(sides[0])?, self.spot_in(sides[1])?) else {
             return Ok(None);
@@ -55,6 +95,7 @@ impl FnCx<'_, '_> {
         if of != self.of(second) {
             return Ok(None);
         }
+        self.apart_from(sides, span)?;
         let find = self.world.library_for("raw_spot", vec![of.clone()])?;
         let result = self.result_of(find, span)?;
         let mut out = Vec::new();

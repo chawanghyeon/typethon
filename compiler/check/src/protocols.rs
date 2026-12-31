@@ -9,11 +9,56 @@ use crate::funcs::{EQUALS, SHOWS, has};
 use crate::world::World;
 use crate::{Checked, Failed};
 
+const PARTS: [(&str, &[&str]); 8] = [
+    ("Iterable", &["__iter__"]),
+    ("Iterator", &["__next__"]),
+    ("Mapping", &["__getitem__", "__iter__", "__len__"]),
+    ("MutableMapping", &["__delitem__", "__getitem__", "__iter__", "__len__", "__setitem__"]),
+    ("Sequence", &["__getitem__", "__len__"]),
+    ("MutableSequence", &["__delitem__", "__getitem__", "__len__", "__setitem__", "insert"]),
+    ("Set", &["__contains__", "__iter__", "__len__"]),
+    ("MutableSet", &["__contains__", "__iter__", "__len__", "add", "discard"]),
+];
+
 impl World<'_> {
     pub(crate) fn is_protocol(&self, decl: usize) -> bool {
         let class = &self.class_decls[decl];
         let exprs = &self.units[class.unit].module.exprs;
         class.unit == 0 && has(exprs, &class.decl.bases, "Protocol")
+    }
+
+    pub(crate) fn overrider(&self, id: ClassId, name: &str) -> Option<ClassId> {
+        let own = self.find_method(id, name);
+        let mut all = (0..self.infos.len()).map(|at| ClassId(small(at)));
+        all.find(|one| {
+            *one != id
+                && self.class_decls[self.infos[large(one.0)].decl].unit == 0
+                && self.classes.is_below(*one, id)
+                && self.find_method(*one, name) != own
+        })
+    }
+
+    pub(crate) fn parts_left(&self, id: ClassId) -> Vec<&'static str> {
+        let mut left = Vec::new();
+        for at in self.lineage(self.infos[large(id.0)].decl) {
+            let home = &self.class_decls[at];
+            if home.unit > 0 {
+                continue;
+            }
+            let exprs = &self.units[home.unit].module.exprs;
+            for base in &home.decl.bases {
+                let head = match &exprs[*base].kind {
+                    ExprKind::Subscript(head, _) => *head,
+                    _ => *base,
+                };
+                let parts = PARTS.iter().filter(|(name, _)| has(exprs, &[head], name));
+                left.extend(parts.flat_map(|(_, parts)| *parts).copied());
+            }
+        }
+        left.retain(|part| self.find_method(id, part).is_none());
+        left.sort_unstable();
+        left.dedup();
+        left
     }
 
     pub(crate) fn abstract_method(&self, id: ClassId) -> Option<Name> {

@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from functools import total_ordering
 
 
 @dataclass(order=True)

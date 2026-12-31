@@ -41,7 +41,10 @@ impl FnCx<'_, '_> {
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),
             Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted, span),
-            Ast::Call(call) => self.call(call, wanted, span),
+            Ast::Call(call) => {
+                self.no_changed_object(id, call)?;
+                self.call(call, wanted, span)
+            }
             Ast::Attribute(of, name) => self.attribute(*of, name, span),
             Ast::Subscript(of, at) => self.subscript(*of, *at, span),
             _ => self.larger(id, wanted),

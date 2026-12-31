@@ -14,6 +14,11 @@ const PAIRED: [&str; 24] = [
     "and", "or", "xor", "truediv", "floordiv", "mod", "pow", "matmul", "divmod", "lshift", "rshift",
 ];
 
+pub(crate) fn is_update(name: &str) -> bool {
+    let core = name.strip_prefix("__i").and_then(|rest| rest.strip_suffix("__"));
+    core.is_some_and(|core| PAIRED[10..].contains(&core))
+}
+
 fn wanted(name: &str) -> Option<usize> {
     let core = name.strip_prefix("__")?.strip_suffix("__")?;
     let turned = |sign: char| core.strip_prefix(sign).is_some_and(|rest| PAIRED[10..].contains(&rest));
@@ -79,6 +84,18 @@ impl World<'_> {
 
     fn told_params(&mut self, method: &ast::Function, span: Span) {
         let Some(count) = wanted(&method.name) else { return };
+        let is_update = is_update(&method.name);
+        let result = method.result.map(|id| &self.units[0].module.exprs[id]);
+        if let Some(result) =
+            result.filter(|result| is_update && self.input.sources.text(result.span) == "None")
+        {
+            let name = &method.name;
+            let text = format!(
+                "an augmented assignment gives its variable what `{name}` returns, so it returns `self`"
+            );
+            let help = Fix::help("write `-> Self` and `return self`");
+            return self.error_with(Code::InvalidReturnType, result.span, text, help);
+        }
         let is_plain = |param: &&ast::Param| {
             matches!(param.passing, Passing::Position | Passing::Either) && param.default.is_none()
         };

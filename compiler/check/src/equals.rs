@@ -1,5 +1,5 @@
 use types::syntax::Compare;
-use types::syntax::diagnostics::{Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -71,8 +71,24 @@ impl FnCx<'_, '_> {
         self.of(value).class().is_some() && self.exact_class(value).is_none()
     }
 
+    fn one_equal(&mut self, class: ClassId, span: Span) -> Checked<()> {
+        let below = self.world.overrider(class, "__eq__");
+        let Some(below) = below.filter(|below| self.world.find_method(*below, "__eq__").is_none()) else {
+            return Ok(());
+        };
+        let (own, below) = (&self.world.classes[class].name, &self.world.classes[below].name);
+        let text = format!(
+            "`{below}` compares its objects by another `__eq__` than `{own}`, and CPython picks one of the two by the classes of both objects"
+        );
+        let help = Fix::help(format!("let `{below}` inherit `__eq__`, or compare the fields"));
+        self.fail_with(Code::SubclassAsBase, span, text, help)
+    }
+
     fn same_class_first(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let class = self.of(left).class().ok_or(Failed)?;
+        if self.scope.unit == 0 {
+            self.one_equal(class, span)?;
+        }
         if self.world.classes[class].is_protocol {
             let within = self.world.type_of(class);
             let right = self.fitted(right, &within).ok_or(Failed)?;

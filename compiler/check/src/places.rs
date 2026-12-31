@@ -61,9 +61,7 @@ impl FnCx<'_, '_> {
 
     fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
         if at >= self.until {
-            let text =
-                "a module constant is built from literals, operators, tuples and earlier module constants";
-            return self.fail(Code::InvalidConstant, span, text);
+            return self.read_early(name, span);
         }
         let value = &self.world.values[at];
         let written = &self.world.units[value.unit].found.values[value.at];
@@ -82,6 +80,26 @@ impl FnCx<'_, '_> {
                 self.fail_with(Code::MissingAnnotation, span, text, fix)
             }
         }
+    }
+
+    fn read_early(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        let building = &self.world.values[self.until];
+        let unit = &self.world.units[building.unit];
+        let value = &unit.found.values[building.at];
+        let is_built = !matches!(
+            unit.module.exprs[value.written].kind,
+            ast::ExprKind::Name(_) | ast::ExprKind::Binary(..) | ast::ExprKind::Unary(..)
+        );
+        let (ast::ExprKind::Name(built), true) = (&unit.module.exprs[value.target].kind, is_built) else {
+            let text =
+                "a module constant is built from literals, operators, tuples and earlier module constants";
+            return self.fail(Code::InvalidConstant, span, text);
+        };
+        let text = format!(
+            "`{name}` is defined below `{built}`, but CPython builds `{built}` when the module loads"
+        );
+        let fix = Fix::help(format!("define `{name}` above `{built}`"));
+        self.fail_with(Code::ForwardReference, unit.module.exprs[value.written].span, text, fix)
     }
 
     pub(crate) fn module_value(&self, name: &str) -> Option<usize> {

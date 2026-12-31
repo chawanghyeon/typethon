@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
 use mir::types::{FuncId, Hold, LocalId, Mode, Program, Type};
 use mir::{
@@ -24,8 +22,11 @@ pub(crate) struct Loans<'a> {
 pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries, &Tasks)) -> Vec<Diagnostic> {
     let points = |local: &mir::types::Local| program.classes.points(&local.kind);
     let borrows = |local: &mir::types::Local| program.classes.borrows(&local.kind);
-    let has_loans =
-        body.locals.iter().any(|local| local.hold == Hold::Ref || points(local) || borrows(local));
+    let calls = |local: &mir::types::Local| program.classes.is_closure(&local.kind);
+    let has_loans = body
+        .locals
+        .iter()
+        .any(|local| local.hold == Hold::Ref || points(local) || borrows(local) || calls(local));
     let mut loans = Loans { body, program, known, tasks, found: Vec::new() };
     let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
@@ -177,6 +178,11 @@ impl Loans<'_> {
         let mut held = Held::default();
         for operand in operands(value) {
             held.add(&self.given(operand, now));
+            if let (Operand::Copy(place) | Operand::Peek(place), Value::Make(_)) = (operand, value)
+                && self.program.classes.is_closure(&self.body.locals[large(local.0)].kind)
+            {
+                held.copied.extend(self.base(place, now).places);
+            }
             if let (Operand::Refer(place, Mode::Change), Value::Make(_)) = (operand, value) {
                 held.captured.extend(self.base(place, now).places);
             }
@@ -184,7 +190,7 @@ impl Loans<'_> {
                 place.whole_local().and_then(|local| now.remove(&local));
             }
         }
-        if !held.places.is_empty() {
+        if !held.places.is_empty() || !held.copied.is_empty() {
             now.insert(local, held);
         }
     }
@@ -239,6 +245,7 @@ impl Loans<'_> {
             if let Some(more) = place.whole_local().and_then(|local| now.get(&local)) {
                 held.places.extend(more.places.iter().cloned());
                 held.changed.extend(more.changed.iter().cloned());
+                held.copied.extend(more.copied.iter().cloned());
                 held.closes |= more.closes;
             }
             let of = self.body.kind(place, &self.program.classes, &self.program.values);
@@ -317,7 +324,7 @@ impl Loans<'_> {
             Effect::Move(place) => self.write(place, "move", now, at),
             Effect::End(place) => {
                 let of = self.body.kind(place, &self.program.classes, &self.program.values);
-                self.write(place, "change", now, at);
+                self.write(place, "end", now, at);
                 let changes = self.known.changes(&self.known.enders(&of));
                 self.told_globals(&changes, &[], now, at);
             }
@@ -363,13 +370,15 @@ impl Loans<'_> {
         for holder in holders {
             let Some(held) = now.get(&holder) else { continue };
             let is_it = |one: &Place| base.places.iter().any(|place| overlap(place, one));
-            if held.places.iter().any(is_it) {
+            let is_new = how == "change" && held.copied.iter().any(is_it);
+            if held.places.iter().any(is_it) || is_new {
                 return self.conflict(place, how, holder, span);
             }
         }
     }
 
     fn conflict(&mut self, place: &Place, how: &str, holder: LocalId, span: Span) {
+        let how = if how == "end" { "change" } else { how };
         let name = shown(self.body, self.program, place);
         let by = &self.body.locals[large(holder.0)].name;
         let of = &self.body.locals[large(holder.0)].kind;
@@ -468,27 +477,6 @@ impl Loans<'_> {
                     "this can run `{by}` again, which changes `{name}` while it is still borrowed here"
                 );
                 let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
-                self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
-            }
-        }
-    }
-
-    fn told_globals(&mut self, changes: &BTreeSet<usize>, args: &[Operand], now: &State, at: (&Live, Span)) {
-        let mut changes: Vec<usize> = changes.iter().copied().collect();
-        changes.sort_unstable();
-        for changed in changes {
-            let place = Place { root: Root::Global(changed), path: Vec::new() };
-            let is_it = |held: &Held| held.places.iter().any(|one| overlap(one, &place));
-            let is_lent = args.iter().any(|arg| match arg {
-                Operand::Refer(one, Mode::Read) => is_it(&self.base(one, now)),
-                _ => false,
-            });
-            let live = at.0.iter().filter(|one| !self.is_waiting(**one));
-            if is_lent || live.filter_map(|one| now.get(one)).any(is_it) {
-                let name = &self.program.values[changed].name;
-                let text =
-                    format!("this call changes the module-level `{name}` while it is still borrowed here");
-                let help = Fix::help(format!("copy what you need of `{name}` before the call"));
                 self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
             }
         }

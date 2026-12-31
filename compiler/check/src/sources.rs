@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
 
@@ -296,6 +296,10 @@ impl FnCx<'_, '_> {
             return self.object_source(list, span);
         }
         let made = self.expr(of)?;
+        if self.scope.unit == 0 && self.method_of(made, "is_live").is_some() {
+            let text = "`reversed` takes a list, a dict, a str or range(...)";
+            return self.fail(Code::InvalidArguments, span, text);
+        }
         let made = match self.of(made) {
             Type::Str => self.library("str_letters", vec![made], span)?,
             of if self.world.is_any(&of) => self.library("any_rows", vec![made], span)?,
@@ -357,9 +361,25 @@ impl FnCx<'_, '_> {
     }
 
     fn spots_by(&mut self, made: ExprId, next: FuncId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
-        self.stepping(made, span, |cx, read, at| {
-            Ok((cx.send(next, read, vec![at], span)?, cx.is_spot(at, span)))
-        })
+        let same = self.method_of(made, "same_size").filter(|_| self.yields.is_some());
+        let Some(same) = same.filter(|_| self.scope.unit == 0) else {
+            return self.stepping(made, span, |cx, read, at| {
+                Ok((cx.send(next, read, vec![at], span)?, cx.is_spot(at, span)))
+            });
+        };
+        let mut before = Vec::new();
+        let (mut source, read, at) = self.stepping(made, span, |cx, read, at| {
+            let long = cx.method_of(read, "__len__").ok_or(Failed)?;
+            let long = cx.send(long, read, Vec::new(), span)?;
+            let (size, size_read) = cx.kept(long);
+            before.push(StmtKind::Set(size, long));
+            let check = cx.send(same, read, vec![size_read], span)?;
+            let next = cx.send(next, read, vec![at], span)?;
+            let next = cx.blocked(vec![StmtKind::Expr(check)], next, span);
+            Ok((next, cx.is_spot(at, span)))
+        })?;
+        source.before.extend(before);
+        Ok((source, read, at))
     }
 
     fn stepping(
@@ -378,6 +398,11 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn object_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
         let of = self.of(made);
+        if self.scope.unit == 0 && self.world.waited_items(&of).is_some() {
+            let fix = Fix::help("write `async for` in an `async def`");
+            let text = "an async generator is looped over with `async for`";
+            return self.fail_with(Code::InvalidLoop, span, text, fix);
+        }
         if of == Type::Str {
             let (next, item) = (self.world.library("str_next_spot")?, self.world.library("str_at_spot")?);
             let (mut source, read, at) = self.spots_by(made, next, span)?;
@@ -422,22 +447,6 @@ impl FnCx<'_, '_> {
             return self.may_be_none("loop over it", made, span);
         }
         self.fail(Code::InvalidLoop, span, format!("cannot loop over {of}"))
-    }
-
-    fn item_of_tuples(&mut self, all: &[Type], span: Span) -> Option<Type> {
-        let mut item = None;
-        for one in all {
-            let Type::Tuple(parts) = one else {
-                return None;
-            };
-            for part in parts.iter() {
-                item = Some(match item {
-                    Some(known) => self.one_type(&known, part, span).ok()?,
-                    None => part.clone(),
-                });
-            }
-        }
-        item
     }
 
     pub(crate) fn joined_up(&mut self, gives: Gives, span: Span) -> ExprId {

@@ -3,7 +3,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Wri
 
 use crate::world::World;
 
-const HOMES: [(&str, &[&str]); 5] = [
+pub(crate) const HOMES: [(&str, &[&str]); 5] = [
     ("dataclasses", &["asdict", "astuple", "dataclass", "field", "fields", "is_dataclass", "replace"]),
     ("typethon", &["borrow", "inout", "own"]),
     ("abc", &["ABC", "abstractmethod"]),
@@ -105,4 +105,8 @@ impl World<'_> {
             self.absent_name(named);
         }
     }
+}
+
+pub(crate) fn names_of(module: &str) -> Option<&'static [&'static str]> {
+    HOMES.iter().find(|(home, _)| *home == module).map(|(_, names)| *names)
 }

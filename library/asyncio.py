@@ -609,10 +609,12 @@ def gather__only[T](*tasks: Task[T]) -> Task[None]:
     return gathered([task.link for task in tasks], nothing)
 
 
+@waits_only
 def gather__return_exceptions[T](*tasks: Task[T], return_exceptions: bool) -> Generator[None, None, None]:
     yield from waited(gathering([task.link for task in tasks], return_exceptions))
 
 
+@unpacked
 def gather__2[A, B](a: Task[A], b: Task[B]) -> Task[tuple[A, B]]:
     return gathered([a.link, b.link], lambda: (a.result(), b.result()))
 
@@ -621,6 +623,7 @@ def gather__2_only[A, B](a: Task[A], b: Task[B]) -> Task[None]:
     return gathered([a.link, b.link], nothing)
 
 
+@unpacked
 def gather__3[A, B, C](a: Task[A], b: Task[B], c: Task[C]) -> Task[tuple[A, B, C]]:
     return gathered([a.link, b.link, c.link], lambda: (a.result(), b.result(), c.result()))
 
@@ -629,6 +632,7 @@ def gather__3_only[A, B, C](a: Task[A], b: Task[B], c: Task[C]) -> Task[None]:
     return gathered([a.link, b.link, c.link], nothing)
 
 
+@unpacked
 def gather__4[A, B, C, D](a: Task[A], b: Task[B], c: Task[C], d: Task[D]) -> Task[tuple[A, B, C, D]]:
     return gathered([a.link, b.link, c.link, d.link], lambda: (a.result(), b.result(), c.result(), d.result()))
 
@@ -637,6 +641,7 @@ def gather__4_only[A, B, C, D](a: Task[A], b: Task[B], c: Task[C], d: Task[D]) -
     return gathered([a.link, b.link, c.link, d.link], nothing)
 
 
+@unpacked
 def gather__5[A, B, C, D, E](a: Task[A], b: Task[B], c: Task[C], d: Task[D], e: Task[E]) -> Task[tuple[A, B, C, D, E]]:
     return gathered([a.link, b.link, c.link, d.link, e.link], lambda: (a.result(), b.result(), c.result(), d.result(), e.result()))
 
@@ -645,6 +650,7 @@ def gather__5_only[A, B, C, D, E](a: Task[A], b: Task[B], c: Task[C], d: Task[D]
     return gathered([a.link, b.link, c.link, d.link, e.link], nothing)
 
 
+@unpacked
 def gather__6[A, B, C, D, E, F](a: Task[A], b: Task[B], c: Task[C], d: Task[D], e: Task[E], f: Task[F]) -> Task[tuple[A, B, C, D, E, F]]:
     return gathered([a.link, b.link, c.link, d.link, e.link, f.link], lambda: (a.result(), b.result(), c.result(), d.result(), e.result(), f.result()))
 

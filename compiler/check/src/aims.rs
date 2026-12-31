@@ -57,13 +57,25 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Some(Aim { target, front: Vec::new() }))
     }
 
-    fn aim_method(&mut self, of: ast::ExprId, name: &Name, _: Span) -> Checked<Option<Aim>> {
+    fn aim_method(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<Option<Aim>> {
         if let Ast::Name(class) = &self.exprs[of].kind {
             if self.is_builtin(of, class) && Type::named(class).is_some() {
                 return Ok(Some(Aim { target: Target::Method(name.clone()), front: Vec::new() }));
             }
             if let Some(id) = self.class_called(class) {
-                return Ok(self.aim_unbound(id, name));
+                let aim = self.aim_unbound(id, name);
+                let is_method = aim.as_ref().is_some_and(|aim| matches!(aim.target, Target::Method(_)));
+                if let Some(below) = self.world.overrider(id, name).filter(|_| is_method) {
+                    let (own, below) = (&self.world.classes[id].name, &self.world.classes[below].name);
+                    let text = format!(
+                        "`{own}.{name}` is not a value where it may take a `{below}`, whose own `{name}` CPython would not run"
+                    );
+                    let help = Fix::help(format!(
+                        "write a lambda that calls `{name}` on the object, to run the method of its own class"
+                    ));
+                    return self.fail_with(Code::InvalidCall, span, text, help);
+                }
+                return Ok(aim);
             }
         }
         self.aim_bound(of, name)

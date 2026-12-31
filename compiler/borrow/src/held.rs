@@ -9,6 +9,7 @@ pub(crate) struct Held {
     pub(crate) through: BTreeSet<LocalId>,
     pub(crate) changed: Vec<Place>,
     pub(crate) captured: Vec<Place>,
+    pub(crate) copied: Vec<Place>,
     pub(crate) closes: bool,
     pub(crate) is_part: bool,
 }
@@ -27,9 +28,20 @@ impl Held {
         let captured = more.captured.iter().filter(|one| !self.captured.contains(one));
         let captured: Vec<Place> = captured.cloned().collect();
         self.captured.extend(captured);
+        extended(&mut self.copied, &more.copied);
         self.closes |= more.closes;
         self.is_part |= more.is_part;
     }
+}
+
+fn extended(own: &mut Vec<Place>, more: &[Place]) -> bool {
+    let before = own.len();
+    for place in more {
+        if !own.contains(place) {
+            own.push(place.clone());
+        }
+    }
+    own.len() > before
 }
 
 pub(crate) type State = BTreeMap<LocalId, Held>;
@@ -73,12 +85,9 @@ pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
         for one in &held.through {
             grew |= own.through.insert(*one);
         }
-        for place in &held.changed {
-            if !own.changed.contains(place) {
-                own.changed.push(place.clone());
-                grew = true;
-            }
-        }
+        grew |= extended(&mut own.changed, &held.changed);
+        grew |= extended(&mut own.captured, &held.captured);
+        grew |= extended(&mut own.copied, &held.copied);
         grew |= held.closes && !own.closes;
         own.closes |= held.closes;
         grew |= held.is_part && !own.is_part;

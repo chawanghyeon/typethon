@@ -4,7 +4,7 @@ use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{ClassId, Classes, FuncId, HELD, Hold, LocalId, Mode, Program, Type};
 use mir::{Body, Callee, End, Inside, Operand, Place, Root, StepKind};
 
-use crate::held::{State, overlap};
+use crate::held::{Held, State, overlap};
 use crate::live::Live;
 use crate::loans::Loans;
 use crate::names::shown;
@@ -38,28 +38,41 @@ fn slot(body: &Body, program: &Program, place: &Place) -> Option<Slot> {
     }
 }
 
+fn is_held(body: &Body, into: &Place) -> bool {
+    into.whole_local().is_some_and(|local| &*body.locals[large(local.0)].name == HELD)
+}
+
 fn is_plain(of: &Type) -> bool {
     of.is_register() || *of == Type::Str
+}
+
+fn called(end: &End, (body, program): (&Body, &Program), has_body: &dyn Fn(FuncId) -> bool) -> Vec<Slot> {
+    let End::Call { callee, args, into, .. } = end else {
+        return Vec::new();
+    };
+    let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
+    let is_spot = &*program.signatures[large(func.0)].name == "raw_spot"
+        && program.signatures[large(body.id.0)].span.file == 0;
+    let given = args.iter().filter(|_| !has_body(func)).filter_map(|arg| match arg {
+        Operand::Refer(place, Mode::Change) => Some(place),
+        _ => None,
+    });
+    let is_new = |place: &&Place| is_spot || is_plain(&body.kind(place, &program.classes, &program.values));
+    let into = into.iter().filter(|into| !is_held(body, into));
+    into.chain(given.filter(is_new)).filter_map(|place| slot(body, program, place)).collect()
 }
 
 pub(crate) fn slots(body: &Body, program: &Program, has_body: &dyn Fn(FuncId) -> bool) -> BTreeSet<Slot> {
     let mut found = BTreeSet::new();
     for block in &body.blocks {
         for step in &block.steps {
-            if let StepKind::Set(into, _) = &step.kind {
+            if let StepKind::Set(into, _) = &step.kind
+                && !is_held(body, into)
+            {
                 found.extend(slot(body, program, into));
             }
         }
-        let End::Call { callee, args, into, .. } = &block.end else { continue };
-        found.extend(into.iter().filter_map(|into| slot(body, program, into)));
-        let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
-        for arg in args.iter().filter(|_| !has_body(func)) {
-            if let Operand::Refer(place, Mode::Change) = arg
-                && is_plain(&body.kind(place, &program.classes, &program.values))
-            {
-                found.extend(slot(body, program, place));
-            }
-        }
+        found.extend(called(&block.end, (body, program), has_body));
     }
     found
 }
@@ -149,6 +162,33 @@ impl Loans<'_> {
         self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
 
+    pub(crate) fn told_globals(
+        &mut self,
+        changes: &BTreeSet<usize>,
+        args: &[Operand],
+        now: &State,
+        at: (&Live, Span),
+    ) {
+        let mut changes: Vec<usize> = changes.iter().copied().collect();
+        changes.sort_unstable();
+        for changed in changes {
+            let place = Place { root: Root::Global(changed), path: Vec::new() };
+            let is_it = |held: &Held| held.places.iter().any(|one| overlap(one, &place));
+            let is_lent = args.iter().any(|arg| match arg {
+                Operand::Refer(one, Mode::Read) => is_it(&self.base(one, now)),
+                _ => false,
+            });
+            let live = at.0.iter().filter(|one| !self.is_waiting(**one));
+            if is_lent || live.filter_map(|one| now.get(one)).any(is_it) {
+                let name = &self.program.values[changed].name;
+                let text =
+                    format!("this call changes the module-level `{name}` while it is still borrowed here");
+                let help = Fix::help(format!("copy what you need of `{name}` before the call"));
+                self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
+            }
+        }
+    }
+
     fn is_around(&self, other: &Place, place: &Place, now: &State) -> bool {
         self.base(other, now).places.iter().any(|of| starts(place, of))
     }
@@ -158,7 +198,7 @@ impl Loans<'_> {
         held.is_some_and(|held| held.changed.iter().chain(&held.captured).any(|of| starts(place, of)))
     }
 
-    fn is_given(&self, given: &BTreeSet<Slot>, place: &Place) -> bool {
+    pub(crate) fn is_given(&self, given: &BTreeSet<Slot>, place: &Place) -> bool {
         let classes = &self.program.classes;
         let is_root = matches!(place.root, Root::Global(at) if given.contains(&Slot::Global(at)));
         is_root

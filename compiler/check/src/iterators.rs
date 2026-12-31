@@ -36,6 +36,22 @@ impl World<'_> {
 }
 
 impl FnCx<'_, '_> {
+    pub(crate) fn item_of_tuples(&mut self, all: &[Type], span: Span) -> Option<Type> {
+        let mut item = None;
+        for one in all {
+            let Type::Tuple(parts) = one else {
+                return None;
+            };
+            for part in parts.iter() {
+                item = Some(match item {
+                    Some(known) => self.one_type(&known, part, span).ok()?,
+                    None => part.clone(),
+                });
+            }
+        }
+        item
+    }
+
     pub(crate) fn own_iterator(&mut self, made: ExprId, span: Span) -> Checked<Option<Source>> {
         let Some(func) = self.method_of(made, "__iter__") else {
             return Ok(None);
