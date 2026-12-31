@@ -1,0 +1,11 @@
+[5, 6, 7, 5, 6, 7, 5] 5 True False
+3 0 3 6 1
+not found 0
+no such step
+['ann', 'bob', 'cy'] 3
+['cy', 'bob', 'ann']
+['dan', 'ann'] False
+no zed
+dan eve ['ann']
+0
+empty

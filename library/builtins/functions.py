@@ -9,8 +9,22 @@ class Closure[F](Callable[F]):
     pass
 
 
+@handle
+class DataField:
+    def __init__(self, told: str) -> None:
+        self.told: str = told
+
+    @property
+    def name(self) -> str:
+        return self.told
+
+
 def never_called() -> NoReturn:
     raise RuntimeError("this function has no body")
+
+
+def not_ordered(sign: str, name: str) -> bool:
+    raise TypeError(f"'{sign}' not supported between instances of '{name}' and '{name}'")
 
 
 def listed_names(names: list[str]) -> str:

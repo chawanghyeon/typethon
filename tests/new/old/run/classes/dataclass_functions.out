@@ -1,0 +1,6 @@
+Point(x=1, y=2, label='p') Point(x=10, y=2, label='p') Point(x=10, y=5, label='z') (10, 2, 'p')
+Tagged(color=<Color.RED: 1>, note='n', scale=1.0) (<Color.RED: 1>, None, 1.0) True True False False
+['x', 'y', 'label'] ['color', 'note', 'scale'] 3
+Bag(items=[1, 2], name='b') Bag(items=[3], name='c') True
+True True False False False True True
+True True False True

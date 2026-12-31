@@ -114,6 +114,9 @@ impl FnCx<'_, '_> {
 
     fn sent_known(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let kind = self.of(made);
+        if let Some(done) = self.mapping_sent(made, name, call, span)? {
+            return Ok(done);
+        }
         if let Some(class) = kind.class()
             && let Some(at) = self.counted_method(class, name, call)
         {
@@ -164,7 +167,18 @@ impl FnCx<'_, '_> {
         if matches!(kind, Type::Union(_)) && kind.members().contains(&Type::None) {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`"))
+        let is_known = |count: &usize| {
+            let known =
+                kind.class().and_then(|class| self.world.find_method(class, &format!("{name}__{count}")));
+            known.is_some()
+        };
+        match (0..3).find(is_known) {
+            Some(count) => {
+                let text = format!("`{name}` takes {count} argument(s), got {}", call.args.len());
+                self.fail(Code::InvalidArguments, span, text)
+            }
+            None => self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`")),
+        }
     }
 
     fn updated_by_name(

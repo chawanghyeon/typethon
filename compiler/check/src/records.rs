@@ -1,10 +1,9 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, Compare, Literal, Many, Name};
+use types::syntax::{self as ast, Compare, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Field, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::data::Shape;
-use crate::displays::Step;
 use crate::stores::Given;
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -214,17 +213,9 @@ impl FnCx<'_, '_> {
     fn as_dict(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let fields = self.world.record_fields(&self.of(made)).ok_or(Failed)?.to_vec();
         let of = Type::union(fields.iter().map(|field| field.kind.clone()).collect::<Vec<_>>());
-        let (local, read) = self.lent(made);
-        let starts = self.starts(local, made);
-        let mut steps = Vec::new();
-        for (at, field) in fields.iter().enumerate() {
-            let key = self.text_literal(&field.name, span);
-            let value = self.add(ExprKind::Field(read, at), field.kind.clone(), span);
-            let value = self.fitted(value, &of).ok_or(Failed)?;
-            steps.push(Step::of(key).beside(value));
-        }
-        let dict = self.filled(Many::Dict, steps, vec![Type::Str, of], span)?;
-        Ok(self.blocked(vec![starts], dict, span))
+        self.table_of_fields(made, (&fields, of.clone()), span, |cx, value| {
+            cx.fitted(value, &of).ok_or(Failed)
+        })
     }
 
     pub(crate) fn replaced(&mut self, made: ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -263,11 +254,11 @@ impl FnCx<'_, '_> {
         let made = self.expr(of)?;
         let class = self.of(made).class();
         let has_own = class.is_some_and(|class| self.world.method(class, "__init__").is_some());
-        if self.data_of(&self.of(made)).is_none() || has_own {
+        if self.world.data_home(&self.of(made)).is_none() || has_own {
             let text = format!("`replace` takes an object of a dataclass, got {}", self.of(made));
             return self.fail(Code::InvalidArgumentType, span, text);
         }
-        self.replaced(made, call, span)
+        self.by_class(made, span, |cx, one| cx.replaced(one, call, span))
     }
 
     fn copied_parts(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
@@ -275,8 +266,7 @@ impl FnCx<'_, '_> {
         if self.world.classes.is_shared(&of) {
             return Ok(made);
         }
-        let is_data = self.data_of(&of).is_some_and(|(data, _)| !data.is_record);
-        let Some(class) = of.class().filter(|_| is_data) else {
+        let Some(class) = self.world.data_home(&of) else {
             return self.unsupported(&format!("`astuple` of a field that is {of}"), span);
         };
         let fields = self.world.classes[class].fields.clone();
@@ -312,26 +302,33 @@ impl FnCx<'_, '_> {
         Ok(self.after_made(made, whole, span))
     }
 
+    fn is_data(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+        let of = self.of(made);
+        let is_data = self.world.data_home(&of).is_some();
+        if !is_data && of.class().is_some() && self.exact_class(made).is_none() {
+            return self.data_below(made, &of, span);
+        }
+        let answer = self.literal(&Literal::Bool(is_data), span)?;
+        Ok(self.after_made(made, answer, span))
+    }
+
     pub(crate) fn data_call(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<Option<ExprId>> {
         match (name, call.args.as_slice()) {
             ("replace", _) => self.replace_call(call, span).map(Some),
             ("astuple", [of]) => {
                 let made = self.expr(*of)?;
-                self.copied_parts(made, span).map(Some)
+                self.by_class(made, span, |cx, one| cx.copied_parts(one, span)).map(Some)
             }
             ("is_dataclass", [of]) => {
+                if let Some(class) = self.class_meant(*of) {
+                    let is_data = self.world.data_home(&self.world.own_type(class)).is_some();
+                    return self.literal(&Literal::Bool(is_data), span).map(Some);
+                }
                 let made = self.expr(*of)?;
-                let of = self.of(made);
-                if matches!(of, Type::Union(_)) {
-                    return Ok(None);
-                }
-                let is_data = self.data_of(&of).is_some() && self.world.record_fields(&of).is_none();
-                if !is_data && self.exact_class(made).is_none() && of.class().is_some() {
-                    return self.data_below(made, &of, span).map(Some);
-                }
-                let answer = self.literal(&Literal::Bool(is_data), span)?;
-                Ok(Some(self.after_made(made, answer, span)))
+                self.by_member(made, span, |cx, one| cx.is_data(one, span)).map(Some)
             }
+            ("fields", [of]) => self.fields_call(*of, span).map(Some),
+            ("asdict", [of]) => self.dict_call(*of, span).map(Some),
             _ => Ok(None),
         }
     }

@@ -172,6 +172,9 @@ class Task[T]:
     def __wrap__(frame: own[Generator[None, None, T]]) -> Task[T]:
         return create_task(frame)
 
+    def __eq__(self, other: Task[T]) -> bool:
+        return raw_at(self.link.core, 0).number == raw_at(other.link.core, 0).number
+
     def __await__(self) -> Generator[None, None, T]:
         if state_of(self.link) == WAITING:
             wait_on(self.link)

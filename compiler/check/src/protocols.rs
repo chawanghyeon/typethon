@@ -9,7 +9,7 @@ use crate::funcs::{EQUALS, SHOWS, has};
 use crate::world::World;
 use crate::{Checked, Failed};
 
-const PARTS: [(&str, &[&str]); 8] = [
+pub(crate) const PARTS: [(&str, &[&str]); 8] = [
     ("Iterable", &["__iter__"]),
     ("Iterator", &["__next__"]),
     ("Mapping", &["__getitem__", "__iter__", "__len__"]),
@@ -55,7 +55,8 @@ impl World<'_> {
                 left.extend(parts.flat_map(|(_, parts)| *parts).copied());
             }
         }
-        left.retain(|part| self.find_method(id, part).is_none());
+        let is_own = |(home, _): (usize, usize)| self.class_decls[home].unit == 0;
+        left.retain(|part| !self.find_method(id, part).is_some_and(is_own));
         left.sort_unstable();
         left.dedup();
         left

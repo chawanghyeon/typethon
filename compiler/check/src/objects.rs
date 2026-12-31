@@ -222,12 +222,9 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.sent_one(left, name, right, span)? {
             return Ok(Some(made));
         }
-        if let Some(made) = self.sent_one(right, turned, left, span)? {
-            return Ok(Some(made));
-        }
-        let has_order = matches!(a, Type::Tuple(_)) || self.data_of(&a).is_some_and(|(data, _)| data.orders);
+        let has_order = matches!(a, Type::Tuple(_)) || self.world.order_home(&a).is_some();
         if !has_order {
-            return Ok(None);
+            return self.sent_one(right, turned, left, span);
         }
         if self.may_be_below(left) || self.may_be_below(right) {
             return self.unsupported(&format!("an order of {a}, whose objects may be of a subclass,"), span);

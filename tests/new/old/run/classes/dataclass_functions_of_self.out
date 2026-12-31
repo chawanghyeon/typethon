@@ -1,0 +1,4 @@
+['name'] Shape(name='new') ('s',) True
+['name', 'radius'] Circle(name='new', radius=4) ('c', 4) True
+Tag(word='m') ('a',) ['word'] LongTag(word='b', size=2)
+Shape(name='f') ('e',) ['name']

@@ -14,6 +14,10 @@ pub(crate) struct Step {
 }
 
 impl Step {
+    pub(crate) fn giving(self, item: ExprId) -> Self {
+        Self { made: vec![item], ..self }
+    }
+
     pub(crate) fn of(made: ExprId) -> Self {
         Self { around: Vec::new(), made: vec![made], is_whole: false }
     }
@@ -281,6 +285,11 @@ impl FnCx<'_, '_> {
     ) -> Checked<ExprId> {
         if how == Many::Dict
             && let Some(table) = self.table_of_any(items, span)
+        {
+            return Ok(table);
+        }
+        if how == Many::Dict
+            && let Some(table) = self.table_of_mapping(items, span)?
         {
             return Ok(table);
         }

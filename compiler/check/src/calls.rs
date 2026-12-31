@@ -341,7 +341,7 @@ impl FnCx<'_, '_> {
         let ast::StmtKind::Function(decl) = &self.world.class_decls[home].decl.body[at].kind else {
             return Err(Failed);
         };
-        let scope = self.world.scope_of(class, home);
+        let scope = self.world.scope_for(class, home);
         let vars = self.world.method_vars(&scope, decl);
         if vars.is_empty() {
             return Ok((self.world.method_at(class, (home, at), Vec::new())?, Vec::new()));

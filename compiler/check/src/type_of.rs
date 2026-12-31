@@ -40,6 +40,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn exact_class(&self, made: ExprId) -> Option<ClassId> {
+        if let ExprKind::Into(inner) = self.tree[made].kind
+            && self.of(made).class().is_some()
+        {
+            return self.exact_class(inner);
+        }
         let of = self.of(made);
         let class = of.class()?;
         let is_open = matches!(of, Type::Class(..)) && self.world.classes[class].is_open;

@@ -1,0 +1,100 @@
+{} 0 False
+{'xxxxxxxxxxxxxxxxxxxx': 4}
+{'again': ['yyyyyyyyyyyyyyy']}
+{} 0
+('c', 3) {'a': 1, 'b': 2}
+('d', 4) {'b': 2} 1
+b 2 {} False
+empty 'popitem(): dictionary is empty'
+(39, 'vvvvvvvvvvvvvvvvvvvv39') 19
+{1: 'vvvvvvvvvvvvvvvvvvvv1', 3: 'vvvvvvvvvvvvvvvvvvvv3', 5: 'vvvvvvvvvvvvvvvvvvvv5'}
+{1: 'vvvvvvvvvvvvvvvvvvvv1', 3: 'vvvvvvvvvvvvvvvvvvvv3', 5: 'vvvvvvvvvvvvvvvvvvvv5', 100: 'zzzzzzzzzzzzzzzzzzzzzz'}
+zzzzzzzzzzzzzzzzzzzzzz
+{1: 'vvvvvvvvvvvvvvvvvvvv1', 3: 'vvvvvvvvvvvvvvvvvvvv3', 5: 'vvvvvvvvvvvvvvvvvvvv5'}
+bbbbbbbbbb [3, 9] {'aaaaaaaaaa': [1, 2]}
+('aaaaaaaaaa', [1, 2])
+two y 2 {'one': Item(name='xxxxxxxxxxxxxxxxxxxx', size=1)}
+caught
+1 10 1 {'b': 2}
+vvvvvvvvvvvvvvvvvvvv fallbackfallbackfallbackfallback {'j': 'wwwwwwwwwwwwwwwwwwww'}
+[1, 2, 7] [5, 6] {'b': [3]}
+Item(name='nnnnnnnnnnnnnnnnnnnn', size=1) Item(name='dddddddddddddddddddd', size=0) {}
+2 None {}
+qqqqqqqqqqqqqqqqqqqq None {}
+qqqqqqqqqqqqqqqqqqqq!
+[2, 3] None {'a': [1]}
+Item(name='oooooooooooooooooooo', size=1) None {}
+xxxxxxxxxxxxxxxxxxxx None {}
+(22, 'ssssssssssssss22')
+(21, 'ssssssssssssss21')
+(38, 'ssssssssssssss38')
+(51, 'ssssssssssssss51')
+(24, 'ssssssssssssss24')
+(37, 'ssssssssssssss37')
+(38, 'ssssssssssssss38')
+(35, 'ssssssssssssss35')
+popped ssssssssssssss20
+popped ssssssssssssss5
+(32, 'ssssssssssssss32')
+(49, 'ssssssssssssss49')
+(10, 'ssssssssssssss10')
+(15, 'ssssssssssssss15')
+(28, 'ssssssssssssss28')
+(37, 'ssssssssssssss37')
+popped ssssssssssssss46
+(12, 'ssssssssssssss12')
+(21, 'ssssssssssssss21')
+popped ssssssssssssss2
+popped ssssssssssssss59
+(2, 'ssssssssssssss2')
+(59, 'ssssssssssssss59')
+popped ssssssssssssss5
+(44, 'ssssssssssssss44')
+(29, 'ssssssssssssss29')
+(38, 'ssssssssssssss38')
+(59, 'ssssssssssssss59')
+(44, 'ssssssssssssss44')
+(49, 'ssssssssssssss49')
+(28, 'ssssssssssssss28')
+(1, 'ssssssssssssss1')
+popped ssssssssssssss58
+(24, 'ssssssssssssss24')
+(45, 'ssssssssssssss45')
+(30, 'ssssssssssssss30')
+(29, 'ssssssssssssss29')
+(54, 'ssssssssssssss54')
+popped ssssssssssssss8
+popped ssssssssssssss14
+(33, 'ssssssssssssss33')
+(42, 'ssssssssssssss42')
+popped ssssssssssssss31
+(11, 'ssssssssssssss11')
+(56, 'ssssssssssssss56')
+(35, 'ssssssssssssss35')
+(56, 'ssssssssssssss56')
+(49, 'ssssssssssssss49')
+popped ssssssssssssss22
+(48, 'ssssssssssssss48')
+(49, 'ssssssssssssss49')
+(54, 'ssssssssssssss54')
+popped ssssssssssssss47
+(35, 'ssssssssssssss35')
+(42, 'ssssssssssssss42')
+(7, 'ssssssssssssss7')
+(48, 'ssssssssssssss48')
+popped ssssssssssssss13
+popped ssssssssssssss50
+popped ssssssssssssss55
+(59, 'ssssssssssssss59')
+(8, 'ssssssssssssss8')
+(15, 'ssssssssssssss15')
+(52, 'ssssssssssssss52')
+(17, 'ssssssssssssss17')
+(34, 'ssssssssssssss34')
+(51, 'ssssssssssssss51')
+(4, 'ssssssssssssss4')
+{57: 'ssssssssssssss57', 23: 'ssssssssssssss23', 24: 'ssssssssssssss24', 20: 'ssssssssssssss20', 6: 'ssssssssssssss6', 27: 'ssssssssssssss27', 10: 'ssssssssssssss10', 36: 'ssssssssssssss36', 41: 'ssssssssssssss41', 2: 'ssssssssssssss2', 26: 'ssssssssssssss26'} 11
+{1: 'after clear'}
+(1, 'after clear')
+{}
+{1: 1, 2: 2, 4: 4, 5: 5, 7: 7, 8: 8, 10: 10, 11: 11, 13: 13, 14: 14, 16: 16, 17: 17, 19: 19, 20: 20, 22: 22, 23: 23, 25: 25, 26: 26, 28: 28, 29: 30} 20

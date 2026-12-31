@@ -86,9 +86,18 @@ impl FnCx<'_, '_> {
     fn less_body(&mut self, of: &Type, equal: bool, span: Span) -> Checked<Vec<StmtKind>> {
         let (left, right) = (self.given(0, span), self.given(1, span));
         let mut out = Vec::new();
+        let home = self.world.order_home(of).map(|home| self.world.classes[home].fields.len());
         for (at, _, kind) in self.parts(of, |rule| rule.compares) {
+            if home.is_some_and(|count| at >= count) {
+                break;
+            }
             let (a, b) = (self.part(left, at, &kind, span), self.part(right, at, &kind, span));
-            let less = self.compared(if equal { Compare::LessEq } else { Compare::Less }, a, b, span)?;
+            let less = if equal && self.world.never_ordered(&kind, "__le__") {
+                let told = [self.text_literal("<=", span), self.text_literal(&kind.to_string(), span)];
+                self.library("not_ordered", told.to_vec(), span)?
+            } else {
+                self.compared(if equal { Compare::LessEq } else { Compare::Less }, a, b, span)?
+            };
             out.push(self.unless_equal((a, b), less, span)?);
         }
         let last = self.add(ExprKind::Literal(Literal::Bool(equal)), Type::Bool, span);

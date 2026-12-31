@@ -238,6 +238,19 @@ class dict[K, V]:
             return other
         return self.take(at)
 
+    def pop__none(self: inout[Self], key: K) -> V | None:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            return None
+        return self.take(at)
+
+    @shares
+    def get__other[W](self, key: K, other: W) -> Lent[V | W]:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            return other
+        return raw_at(self.values_at, at)
+
     def popitem(self: inout[Self]) -> tuple[K, V]:
         at = self.used - 1
         while at >= 0 and raw_at(self.hashes, at) == -1:

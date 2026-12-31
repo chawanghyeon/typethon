@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{large, small};
 use types::syntax::{self as ast, Literal, Name, StmtKind as Ast};
-use types::{ClassId, ExprId, ExprKind, Type};
+use types::{ClassId, ExprId, ExprKind};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -56,11 +56,7 @@ impl FnCx<'_, '_> {
         let (local, read) = self.lent(of);
         for one in below {
             let made = self.class_constant(one, name).ok_or(Failed)?;
-            let joined = self.one_type(&self.of(made), &self.of(whole), span)?;
-            let then = self.fitted(made, &joined).ok_or(Failed)?;
-            let other = self.fitted(whole, &joined).ok_or(Failed)?;
-            let test = self.add(ExprKind::IsClass(read, one), Type::Bool, span);
-            whole = self.add(ExprKind::Choice(test, then, other), joined, span);
+            whole = self.when_class((read, one), made, whole, span)?;
         }
         let kind = self.of(whole);
         Ok(Some(self.add(ExprKind::Set(local, of, whole), kind, span)))

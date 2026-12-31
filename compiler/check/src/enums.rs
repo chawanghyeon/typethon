@@ -216,6 +216,9 @@ impl<'a> FnCx<'_, 'a> {
         {
             return Ok(Some(names));
         }
+        if &**name == "__dataclass_fields__" && self.world.data_home(&of).is_some() {
+            return self.field_table(&of, span).map(Some);
+        }
         self.fail(Code::UnresolvedAttribute, span, format!("`{class}` has no attribute `{name}`"))
     }
 

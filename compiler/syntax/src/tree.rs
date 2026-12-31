@@ -308,7 +308,7 @@ impl Class {
 }
 
 impl Expr {
-    pub(crate) fn name(&self) -> Option<&Name> {
+    pub fn name(&self) -> Option<&Name> {
         match &self.kind {
             ExprKind::Name(name) => Some(name),
             _ => None,

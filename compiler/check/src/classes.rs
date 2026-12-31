@@ -81,19 +81,6 @@ impl<'a> World<'a> {
         })
     }
 
-    pub(crate) fn lineage(&self, decl: usize) -> Vec<usize> {
-        let class = &self.class_decls[decl];
-        let mut found = vec![decl];
-        for base in &class.decl.bases {
-            if let Some(base) = self.class_decl(class.unit, *base).filter(|base| *base != decl) {
-                let above = self.lineage(base);
-                found.retain(|one| !above.contains(one));
-                found.extend(above);
-            }
-        }
-        found
-    }
-
     pub(crate) fn class_decl(&self, unit: usize, id: ast::ExprId) -> Option<usize> {
         match &self.units[unit].module.exprs[id].kind {
             ExprKind::Name(name) => self.class_named(unit, name),
@@ -447,7 +434,7 @@ impl<'a> World<'a> {
         let StmtKind::Function(decl) = &stmt.kind else {
             return Err(Failed);
         };
-        let mut scope = self.scope_of(owner, home);
+        let mut scope = self.scope_for(owner, home);
         for (name, kind) in self.method_vars(&scope, decl).into_iter().zip(args) {
             scope.vars.push((name, kind));
         }

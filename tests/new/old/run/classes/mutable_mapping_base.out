@@ -1,0 +1,15 @@
+2 1 True False True
+2 None 8 2
+a 1
+b 2
+['a', 'b'] [2, 4]
+['a', 'b', 'c', 'd'] 10
+5 10 5
+2 0 None
+missing 'zz'
+missing 'q'
+('a', 10) 3
+True False
+False
+0 False
+empty 0

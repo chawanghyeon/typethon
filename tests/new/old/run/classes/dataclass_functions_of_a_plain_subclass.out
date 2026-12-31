@@ -1,0 +1,6 @@
+True True
+{'x': 3, 'y': 4} (3, 4)
+['x', 'y'] ['x', 'y']
+Named(x=9, y=4) <9|4> Named
+{'start': {'x': 3, 'y': 4}, 'width': 2} (5, 0)
+('a',) ['text']

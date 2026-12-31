@@ -251,7 +251,8 @@ impl FnCx<'_, '_> {
         match func.home.filter(|_| func.makes()) {
             Some(home) => self.world.class_decls[home].decl.name.clone(),
             None if func.scope.unit > 0 => {
-                let name = func.name.split_once('_').map_or(&*func.name, |(_, name)| name);
+                let own = func.name.split_once('_').filter(|_| func.home.is_none());
+                let name = own.map_or(&*func.name, |(_, name)| name);
                 name.rsplit_once("__").map_or(name, |(name, _)| name).into()
             }
             None => func.name.clone(),

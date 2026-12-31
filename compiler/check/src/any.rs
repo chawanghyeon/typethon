@@ -434,6 +434,7 @@ impl FnCx<'_, '_> {
             let is_it = |one: &&Type| self.world.args_as(one, kind).is_some();
             found.extend(of.members().iter().filter(is_it).cloned());
         }
+        found.extend(of.members().iter().filter(|one| self.world.takes_part(one, name)).cloned());
         Ok(found)
     }
 
