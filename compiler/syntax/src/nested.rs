@@ -18,6 +18,7 @@ pub(crate) struct Nesting {
     pub(crate) found: Vec<Outer>,
     pub(crate) lifted: Vec<Stmt>,
     pub(crate) bodies: Vec<Range<usize>>,
+    pub(crate) reads: BTreeMap<u32, Range<usize>>,
 }
 
 impl Reader<'_> {
@@ -44,13 +45,17 @@ impl Reader<'_> {
 
     pub(crate) fn name_nested(&mut self) {
         let found = std::mem::take(&mut self.nesting.found);
-        if found.iter().all(|outer| outer.inner.is_empty()) {
-            return;
+        if found.iter().any(|outer| !outer.inner.is_empty()) {
+            self.names_replaced(&found);
         }
+        self.nesting.found = found;
+    }
+
+    fn names_replaced(&mut self, found: &[Outer]) {
         let known: BTreeMap<&Name, &Outer> = found.iter().map(|outer| (&outer.name, outer)).collect();
         for id in self.exprs.since(0) {
             let made = match &self.exprs[id].kind {
-                ExprKind::Attribute(of, name) => self.home_named(&found, *of).and_then(|home| {
+                ExprKind::Attribute(of, name) => self.home_named(found, *of).and_then(|home| {
                     let home = holder(&known, &home, name)?;
                     Some(joined(&home, name))
                 }),
@@ -76,6 +81,7 @@ impl Reader<'_> {
 
     pub(crate) fn body_read(&mut self, made: &mut Function, first: usize) {
         self.nesting.bodies.push(first..self.exprs.count());
+        self.nesting.reads.insert(made.signature_end.start, first..self.exprs.count());
         let mut locals: BTreeSet<Name> = made.params.iter().map(|param| param.name.clone()).collect();
         self.bound(&made.body, &mut locals);
         let mut inner = BTreeSet::new();
@@ -146,6 +152,12 @@ impl Reader<'_> {
             ExprKind::Star(of) => self.given_to(*of, out),
             _ => {}
         }
+    }
+}
+
+impl Nesting {
+    pub(crate) fn is_class(&self, name: &Name) -> bool {
+        self.found.iter().any(|outer| outer.name == *name)
     }
 }
 

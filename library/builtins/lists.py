@@ -306,6 +306,12 @@ class list[T]:
                 return raw_at(self.items, at) < raw_at(other.items, at)
         return self.size < other.size
 
+    def __le__(self, other: list[T]) -> bool:
+        for at in range(min(self.size, other.size)):
+            if not raw_same(raw_at(self.items, at), raw_at(other.items, at)):
+                return raw_at(self.items, at) <= raw_at(other.items, at)
+        return self.size <= other.size
+
     @inner
     def __show__(self, out: inout[TextMaker]) -> None:
         out.add("[")

@@ -120,6 +120,12 @@ impl FnCx<'_, '_> {
             let (func, made_args) = self.method_for(class, at, call, span)?;
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
             if self.world.func(func).has(exprs, "property") {
+                let gives = self.result_of(func, span)?;
+                let calls = |class| self.world.method(class, crate::functions::CALLS).is_some();
+                if gives.class().is_some_and(calls) {
+                    let value = self.send(func, made, Vec::new(), span)?;
+                    return self.called_value(value, call, span)?.ok_or(Failed);
+                }
                 let fix = Fix::help("read it without `()`");
                 return self.fail_with(Code::InvalidCall, span, format!("`{name}` is a property"), fix);
             }

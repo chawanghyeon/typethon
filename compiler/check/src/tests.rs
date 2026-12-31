@@ -1,3 +1,4 @@
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
 use types::{Constant, ExprId, ExprKind, Type};
@@ -215,7 +216,15 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn each_class(&self, id: ast::ExprId) -> Vec<ast::ExprId> {
         match &self.exprs[id].kind {
-            Ast::Tuple(all) => all.clone(),
+            Ast::Tuple(all) => all.iter().flat_map(|one| self.each_class(*one)).collect(),
+            Ast::Name(name) => match self.world.bound(self.scope.unit, name) {
+                Some((unit, Bound::Alias(of)))
+                    if unit == self.scope.unit && !self.names.contains_key(name) =>
+                {
+                    self.each_class(of)
+                }
+                _ => vec![id],
+            },
             _ => vec![id],
         }
     }

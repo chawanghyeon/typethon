@@ -1,0 +1,8 @@
+number True
+number True
+scalar True
+other False
+other False
+bad invalid literal for int() with base 10: 'x'
+bad 'c'
+1 0 0

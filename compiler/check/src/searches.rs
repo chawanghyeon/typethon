@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
@@ -272,5 +272,25 @@ impl FnCx<'_, '_> {
             Ok(made.unwrap_or(item))
         })?;
         Ok(is_known.then_some(made))
+    }
+
+    pub(crate) fn found_equal(
+        &mut self,
+        (item, home): (ExprId, ExprId),
+        taken: &[Type],
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.of(item);
+        let is_home = self.method_of(home, "next_spot").is_some();
+        if !is_home || !taken.first().is_some_and(|one| self.world.may_be_equal(&of, one)) {
+            let text = format!("cannot look for {of} in {}", self.of(home));
+            return self.fail(Code::UnsupportedOperator, span, text);
+        }
+        let (starts, [item, home]) = self.both_lent(item, home);
+        let source = self.object_source(home, span)?;
+        let step = self.step_of(source, span);
+        let same = self.same_or_equal(item, step.only()?, span)?;
+        let found = self.found_by(step, same, true, span)?;
+        Ok(self.blocked(starts, found, span))
     }
 }

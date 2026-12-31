@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -96,6 +96,12 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn iterating(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        if let Some(found) = self.enum_named(id) {
+            let span = self.exprs[id].span;
+            let source = self.each_member(found, span)?;
+            let step = self.step_of(source, span);
+            return self.gathered(Many::List, step, None, span);
+        }
         self.iterates = true;
         self.expr(id)
     }

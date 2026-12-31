@@ -21,6 +21,9 @@ pub struct ModuleValue {
     pub changes: bool,
 }
 
+const BUILT: [&str; 10] =
+    ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes"];
+
 #[derive(Debug, Clone)]
 pub enum Bound {
     Function(usize),
@@ -216,7 +219,10 @@ impl<'a> Reader<'a, '_> {
     fn annotated(&mut self, stmt: &'a Stmt, target: ExprId, annotation: ExprId, value: ExprId) {
         let exprs = &self.file.module.exprs;
         match &exprs[target].kind {
-            ExprKind::Name(name) if is_named(exprs, annotation, "TypeAlias") => {
+            ExprKind::Name(name)
+                if is_named(exprs, annotation, "TypeAlias")
+                    || (matches!(exprs[value].kind, ExprKind::Tuple(_)) && self.is_second_name(value)) =>
+            {
                 self.found.named.insert(name.clone(), Bound::Alias(value));
             }
             _ => {
@@ -256,13 +262,28 @@ impl<'a> Reader<'a, '_> {
         }
         let bound = if let Some(call) = called(exprs, value, "TypeVar") {
             Bound::Var(call.keywords.first().map(|bound| bound.value))
-        } else if called(exprs, value, "NewType").is_some() || self.is_type(value) {
+        } else if called(exprs, value, "NewType").is_some()
+            || self.is_type(value)
+            || self.is_second_name(value)
+        {
             Bound::Alias(value)
         } else {
             return false;
         };
         self.found.named.insert(name.clone(), bound);
         true
+    }
+
+    fn is_second_name(&self, id: ExprId) -> bool {
+        let exprs = &self.file.module.exprs;
+        match &exprs[id].kind {
+            ExprKind::Tuple(all) => !all.is_empty() && all.iter().all(|one| self.is_second_name(*one)),
+            ExprKind::Name(name) => match self.found.bound(name) {
+                Some(bound) => matches!(bound, Bound::Function(_) | Bound::Class(_) | Bound::Alias(_)),
+                None => BUILT.contains(&&**name) || name.ends_with("Error") || name.ends_with("Exception"),
+            },
+            _ => false,
+        }
     }
 
     fn is_type(&self, id: ExprId) -> bool {
@@ -272,7 +293,7 @@ impl<'a> Reader<'a, '_> {
             ExprKind::Binary(Binary::BitOr, left, right) => self.is_type(*left) || self.is_type(*right),
             ExprKind::Name(name) => {
                 let is_class = matches!(self.found.bound(name), Some(Bound::Class(_) | Bound::Alias(_)));
-                let is_builtin = matches!(&**name, "list" | "dict" | "set" | "tuple" | "int" | "str");
+                let is_builtin = BUILT.contains(&&**name);
                 is_class || (is_builtin && self.found.bound(name).is_none()) || self.is_form(name)
             }
             _ => false,

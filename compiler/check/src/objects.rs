@@ -139,14 +139,11 @@ impl FnCx<'_, '_> {
             let found = self.found_in(item, home, &taken, span)?;
             found.map(|found| self.blocked(starts, found, span))
         };
-        match found {
-            Some(made) if op == Compare::NotIn => Ok(self.not(made, span)),
-            Some(made) => Ok(made),
-            None => {
-                let text = format!("cannot look for {} in {of}", self.of(left));
-                self.fail(Code::UnsupportedOperator, span, text)
-            }
-        }
+        let made = match found {
+            Some(made) => made,
+            None => self.found_equal((left, right), &taken, span)?,
+        };
+        Ok(if op == Compare::NotIn { self.not(made, span) } else { made })
     }
 
     fn is_still(&self, id: ExprId) -> bool {

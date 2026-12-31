@@ -31,11 +31,12 @@ pub(crate) enum Builtin {
     Read,
     Ascii,
     Format,
+    Divmod,
     Members,
     Member,
 }
 
-const NAMED: [(&str, Builtin); 31] = [
+const NAMED: [(&str, Builtin); 32] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -47,6 +48,7 @@ const NAMED: [(&str, Builtin); 31] = [
     ("max", Builtin::Best),
     ("round", Builtin::Round),
     ("pow", Builtin::Pow),
+    ("divmod", Builtin::Divmod),
     ("len", Builtin::Len),
     ("str", Builtin::Str),
     ("repr", Builtin::Repr),
@@ -91,6 +93,7 @@ impl FnCx<'_, '_> {
         };
         match (known, made.as_slice()) {
             (Builtin::Pow, [base, power]) => self.combined(ast::Binary::Pow, *base, *power, span),
+            (Builtin::Divmod, [left, right]) => self.divided(*left, *right, span),
             (Builtin::Best, [_, _, ..]) => self.best(name, &made, span),
             (Builtin::Round, [value, digits]) => self.rounded(*value, *digits, span),
             (Builtin::Int, [text, base]) => self.int_by_base(*text, *base, span),

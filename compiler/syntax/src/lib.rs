@@ -1,7 +1,10 @@
+mod docs;
 mod exprs;
+mod given;
 mod made;
 mod nested;
 mod patterns;
+mod shared;
 mod stmts;
 mod tree;
 mod updates;
@@ -59,6 +62,10 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         body.extend(made);
     }
     reader.name_nested();
+    reader.docs_read(&body);
+    reader.second_methods(&mut body);
+    reader.properties_given(&mut body);
+    reader.share_values(&mut body);
     let span = reader.span(whole);
     Ok(Module { exprs: reader.exprs, body, span })
 }

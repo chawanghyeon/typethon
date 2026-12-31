@@ -184,6 +184,8 @@ impl FnCx<'_, '_> {
             return Ok(self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span));
         }
         let made = self.expr(of)?;
+        let is_own = self.method_of(made, "__invert__").is_some();
+        let made = if is_own { made } else { self.plain(made)? };
         let kind = self.tree[made].of.clone();
         match (op, &kind) {
             (Unary::Pos, Type::Int | Type::Float) => Ok(made),

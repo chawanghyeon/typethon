@@ -107,6 +107,15 @@ impl FnCx<'_, '_> {
         Some(Fix::safe("count the bool as an int: `int(...)`", edits))
     }
 
+    pub(crate) fn divided(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        let (starts, [left, right]) = self.both_lent(left, right);
+        let whole = self.combined(Binary::FloorDiv, left, right, span)?;
+        let rest = self.combined(Binary::Mod, left, right, span)?;
+        let of = Type::Tuple([self.of(whole), self.of(rest)].into());
+        let both = self.add(ExprKind::Make(vec![whole, rest]), of, span);
+        Ok(self.blocked(starts, both, span))
+    }
+
     pub(crate) fn widened(&mut self, id: ExprId, wanted: &Type) -> ExprId {
         let expr = &self.tree[id];
         let (span, is_int) = (expr.span, expr.of == Type::Int);

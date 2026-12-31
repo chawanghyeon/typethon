@@ -299,10 +299,9 @@ impl Class {
 
     pub fn assigned<'a>(&'a self, exprs: &'a Exprs) -> impl Iterator<Item = (&'a Name, ExprId, Span)> {
         self.body.iter().filter_map(|stmt| match &stmt.kind {
-            StmtKind::Assign(targets, value) => match targets.as_slice() {
-                [target] => exprs[*target].name().map(|name| (name, *value, stmt.span)),
-                _ => None,
-            },
+            StmtKind::Assign(targets, value) if targets.len() == 1 => {
+                exprs[targets[0]].name().map(|name| (name, *value, stmt.span))
+            }
             _ => None,
         })
     }

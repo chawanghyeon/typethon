@@ -6,15 +6,18 @@ run/classes/base_named_in_call.py
 run/classes/bounded_generic_names_itself.py
 run/classes/called_field.py
 run/classes/changing_method_on_new_object.py
+run/classes/class_attributes_assigned.py
 run/classes/class_constant_names.py
 run/classes/class_constants.py
 run/classes/class_constants_generic.py
 run/classes/class_field_default_names_field.py
 run/classes/class_in_function.py
 run/classes/class_shown.py
+run/classes/class_tuple_constants.py
 run/classes/classes.py
 run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
+run/classes/constant_for_abstract_property.py
 run/classes/constructor_nested_functions.py
 run/classes/constructor_reads_later_class.py
 run/classes/constructor_reads_values.py
@@ -31,6 +34,7 @@ run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
 run/classes/del_runs_after_a_field_is_read.py
 run/classes/described_attributes.py
+run/classes/docstrings_left_out.py
 run/classes/enum_data.py
 run/classes/enum_defaults.py
 run/classes/enum_docstring.py
@@ -75,6 +79,7 @@ run/classes/getattr_of_literal.py
 run/classes/inheritance.py
 run/classes/init_classes.py
 run/classes/init_uses_self_whole.py
+run/classes/int_enum_in_builtins.py
 run/classes/isinstance_abstract.py
 run/classes/isinstance_narrowing.py
 run/classes/isinstance_subclass_tuple.py
@@ -93,8 +98,10 @@ run/classes/list_of_open_class.py
 run/classes/long_chains_dropped.py
 run/classes/made_object_called.py
 run/classes/match_classes.py
+run/classes/method_called_through_its_class.py
 run/classes/method_decorators.py
 run/classes/method_named_setdefault.py
+run/classes/method_second_name.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
 run/classes/named_tuple_methods.py
@@ -106,6 +113,7 @@ run/classes/nested_classes.py
 run/classes/nested_enum_lookup.py
 run/classes/nested_enum_with_methods.py
 run/classes/new_object_changed_as_base.py
+run/classes/none_class_values.py
 run/classes/object_base.py
 run/classes/plain_subclass_of_dataclass.py
 run/classes/polymorphism.py
@@ -215,6 +223,7 @@ run/collections/filter_none.py
 run/collections/fixed_tuple_as_open_tuple.py
 run/collections/fold_generators.py
 run/collections/fromkeys_read_at_once.py
+run/collections/frozenset_alias.py
 run/collections/frozenset_operations.py
 run/collections/frozenset_values.py
 run/collections/generator_spread_into_a_display.py
@@ -264,6 +273,7 @@ run/collections/repeat_in_place.py
 run/collections/repeat_none_and_text.py
 run/collections/reversed_any.py
 run/collections/reversed_consumers.py
+run/collections/sequence_compare.py
 run/collections/set_building.py
 run/collections/set_filled_by_update.py
 run/collections/set_filled_by_update_first.py
@@ -296,6 +306,7 @@ run/collections/star_unpack.py
 run/collections/swap_index_range.py
 run/collections/table_begun_by_its_get.py
 run/collections/tables_of_empties.py
+run/collections/text_among_enum_members.py
 run/collections/tuple_as_the_default_of_max.py
 run/collections/tuple_concat.py
 run/collections/tuple_index_errors.py
@@ -332,6 +343,7 @@ run/constants/module_values.py
 run/constants/module_values_chain.py
 run/constants/shadowed_constants.py
 run/constants/starts_as_none.py
+run/constants/tuple_of_types.py
 run/control/assigned_in_assert.py
 run/control/chained_assignment.py
 run/control/choice_as_statement.py
@@ -450,6 +462,7 @@ run/exceptions/raised_while_closing.py
 run/exceptions/recursion_is_caught.py
 run/exceptions/repr_of_arguments.py
 run/exceptions/return_closes_iterators.py
+run/exceptions/second_names.py
 run/exceptions/super_str.py
 run/exceptions/tested_fields.py
 run/exceptions/timeout_is_os_error.py
@@ -573,6 +586,7 @@ run/functions/return_inferred_union_truth.py
 run/functions/returned_iterators.py
 run/functions/reversed_shared_list_changes.py
 run/functions/scoped_names.py
+run/functions/second_name.py
 run/functions/star_args.py
 run/functions/star_into_packed.py
 run/functions/star_list_argument.py
@@ -615,6 +629,7 @@ run/numbers/int_float_methods.py
 run/numbers/int_rounding.py
 run/numbers/length_of_a_range.py
 run/numbers/mixed_numbers.py
+run/numbers/mixed_numbers_more.py
 run/numbers/numeric_boundaries.py
 run/numbers/proved_checks_kept.py
 run/numbers/proved_checks_overflow.py
@@ -850,6 +865,8 @@ ui/classes/dyn_inout_replaced.py
 ui/classes/dyn_override_signature.py
 ui/classes/enter_without_exit.py
 ui/classes/enum_base_unimported.py
+ui/classes/enum_duplicate_data.py
+ui/classes/enum_duplicate_value.py
 ui/classes/enum_method.py
 ui/classes/enum_method_clash.py
 ui/classes/field_annotation_names_own_class.py
@@ -858,6 +875,7 @@ ui/classes/field_default_order.py
 ui/classes/flag_int.py
 ui/classes/flag_negative_value.py
 ui/classes/flag_unnamed_bit.py
+ui/classes/flag_value_is_read_only.py
 ui/classes/generic_class_endless.py
 ui/classes/is_dataclass_of_a_call.py
 ui/classes/match_class_missing_base.py
@@ -869,6 +887,7 @@ ui/classes/override_names_it_otherwise.py
 ui/classes/override_optional_result.py
 ui/classes/positional_only_by_keyword.py
 ui/classes/property_and_field.py
+ui/classes/property_assigned.py
 ui/classes/protocol_base_not_fitting.py
 ui/classes/protocol_beside_class.py
 ui/classes/protocol_built.py
@@ -934,6 +953,7 @@ ui/exceptions/except_star_break.py
 ui/exceptions/except_star_group.py
 ui/exceptions/except_star_return.py
 ui/exceptions/exception_base_defined_later.py
+ui/exceptions/exception_group_predicate.py
 ui/exceptions/exception_unknown_base.py
 ui/exceptions/raise_bare.py
 ui/exceptions/raise_from_not_an_exception.py

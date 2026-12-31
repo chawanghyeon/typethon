@@ -419,6 +419,11 @@ impl FnCx<'_, '_> {
         let of = self.of(own);
         let known = of.class().filter(|one| self.world.classes.is_below(*one, class));
         let is_open = matches!(&of, Type::Class(one, _) if self.world.classes[*one].is_open);
+        if known == Some(class) && is_open && self.world.overrider(class, name).is_none() {
+            let call =
+                ast::Call { callee: call.callee, args: rest.to_vec(), keywords: call.keywords.clone() };
+            return self.sent_to(own, name, &call, span);
+        }
         let Some(known) = known.filter(|_| !is_open) else {
             return self.unsupported(&format!("`{name}` of a class called on a {of}"), span);
         };

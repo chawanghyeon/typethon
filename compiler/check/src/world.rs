@@ -175,11 +175,23 @@ impl<'a> World<'a> {
                 _ => None,
             };
             let known = from.and_then(|(home, what)| self.member(home, what));
-            return Some(known.unwrap_or_else(|| (unit, bound.clone())));
+            let known = known.unwrap_or_else(|| (unit, bound.clone()));
+            return Some(self.second_named(&known).unwrap_or(known));
         }
         let (home, bound) = self.library.get(name)?;
         let is_seen = unit > 0 || self.units[*home].found.exported.contains(name);
         is_seen.then(|| (*home, bound.clone()))
+    }
+
+    fn second_named(&self, (unit, bound): &(usize, Bound)) -> Option<(usize, Bound)> {
+        let Bound::Alias(id) = bound else {
+            return None;
+        };
+        let ast::ExprKind::Name(name) = &self.units[*unit].module.exprs[*id].kind else {
+            return None;
+        };
+        let known = self.bound(*unit, name)?;
+        matches!(known.1, Bound::Function(_) | Bound::Class(_)).then_some(known)
     }
 
     pub(crate) fn special(&self, unit: usize, name: &str) -> Option<Name> {
