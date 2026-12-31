@@ -1,0 +1,8 @@
+plain 1
+held 1
+ann 7 [1, 2] ann is taken
+outer ann False False
+bob 7 [1, 2] bob is taken
+outer bob True False
+plain 3
+base False True False

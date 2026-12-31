@@ -1,0 +1,8 @@
+error[optional-value]: `box.item.name` may be None, so typethon cannot take its length
+  --> alias_changed_inside.py:24:15
+   |
+24 |         print(len(box.item.name))
+   |               ^^^^^^^^^^^^^^^^^^
+   = help: test it first: `if box.item.name is not None:`
+
+1 error

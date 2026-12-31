@@ -1,4 +1,6 @@
-use types::syntax::{ExprId, ExprKind, Exprs, Piece, Stmt, StmtKind};
+use std::collections::BTreeSet;
+
+use types::syntax::{ExprId, ExprKind, Exprs, Name, Piece, Stmt, StmtKind};
 
 pub(crate) fn each_stmt<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
     for stmt in body {
@@ -109,4 +111,53 @@ pub(crate) fn leaves_loop(body: &[Stmt]) -> bool {
         StmtKind::For { inside, .. } | StmtKind::While(_, inside) => leaves_loop(&inside.other),
         _ => blocks(stmt).into_iter().any(leaves_loop),
     })
+}
+
+fn targets(exprs: &Exprs, id: ExprId, found: &mut Vec<ExprId>) {
+    match &exprs[id].kind {
+        ExprKind::Tuple(all) | ExprKind::List(all) => all.iter().for_each(|one| targets(exprs, *one, found)),
+        ExprKind::Star(of) => targets(exprs, *of, found),
+        ExprKind::Name(_) => found.push(id),
+        _ => {}
+    }
+}
+
+fn name_of(exprs: &Exprs, id: ExprId) -> Option<&Name> {
+    match &exprs[id].kind {
+        ExprKind::Name(name) => Some(name),
+        _ => None,
+    }
+}
+
+fn is_nested(stmt: &Stmt) -> bool {
+    matches!(stmt.kind, StmtKind::Function(_) | StmtKind::Global(_))
+}
+
+pub(crate) fn unread(exprs: &Exprs, body: &[Stmt]) -> BTreeSet<Name> {
+    let (mut set, mut is_plain) = (Vec::new(), true);
+    let mut read = BTreeSet::new();
+    each_stmt(body, &mut |stmt| {
+        is_plain &= !is_nested(stmt);
+        match &stmt.kind {
+            StmtKind::Assign(all, _) => {
+                all.iter().for_each(|one| targets(exprs, *one, &mut set));
+                let names = all.iter().filter_map(|one| name_of(exprs, *one));
+                read.extend(names.cloned());
+            }
+            StmtKind::For { target, .. } => targets(exprs, *target, &mut set),
+            _ => {}
+        }
+    });
+    each_expr(exprs, body, &mut |id| {
+        if let ExprKind::Many { over, .. } = &exprs[id].kind {
+            over.iter().for_each(|one| targets(exprs, one.target, &mut set));
+        }
+        is_plain &= !matches!(exprs[id].kind, ExprKind::Lambda(..));
+    });
+    each_expr(exprs, body, &mut |id| {
+        read.extend(name_of(exprs, id).filter(|_| !set.contains(&id)).cloned());
+    });
+    let names = set.iter().filter_map(|id| name_of(exprs, *id));
+    let unread = names.filter(|name| is_plain && !read.contains(*name));
+    unread.cloned().collect()
 }

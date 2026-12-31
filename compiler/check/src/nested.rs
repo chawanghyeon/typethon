@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Function, Name, StmtKind};
-use types::{ExprId, ExprKind, FuncId, FuncType, Mode, ParamType, Start, Type};
+use types::{ExprId, ExprKind, FuncId, FuncType, LocalId, Mode, ParamType, Start, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
@@ -290,19 +290,35 @@ impl<'a> FnCx<'_, 'a> {
         self.world.func_mut(id).is_met |= is_running && id != self.id;
         let params = self.world.func(id).params.clone().ok_or(Failed)?;
         let mut found = Vec::new();
+        let mut is_new = false;
         for param in params.into_iter().take(count) {
             let Some(local) = self.names.get(&param.name).copied() else {
                 let text = format!("`{}` is used before it is assigned", param.name);
                 return self.fail(Code::UnboundVariable, span, text);
             };
+            let told = self.world.told.remove(&(id, param.name));
             let value = self.add(ExprKind::Local(local), param.kind, span);
+            is_new |= told.is_some_and(|told| self.learn_from(value, &told));
             if param.mode == Mode::Change {
                 self.changeable(value)?;
                 self.changed(value);
             }
             found.push((value, param.mode));
         }
-        Ok(found)
+        if is_new { Err(Failed) } else { Ok(found) }
+    }
+
+    pub(crate) fn tells_owner(&mut self, local: LocalId, kind: &Type) -> bool {
+        let func = self.world.func(self.id);
+        if large(local.0) >= func.captured {
+            return false;
+        }
+        let key = (self.id, self.locals[large(local.0)].name.clone());
+        let known = self.world.told.get(&key);
+        if known.is_none_or(|known| self.world.is_closer(kind, known)) {
+            self.world.told.insert(key, kind.clone());
+        }
+        true
     }
 
     pub(crate) fn changes_captured(&mut self, at: usize) -> bool {

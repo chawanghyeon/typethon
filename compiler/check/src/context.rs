@@ -29,6 +29,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) names: BTreeMap<Name, LocalId>,
     pub(crate) stored: BTreeSet<Name>,
     pub(crate) globals: BTreeSet<Name>,
+    pub(crate) unread: BTreeSet<Name>,
     pub(crate) loops: usize,
     pub(crate) caught: Vec<LocalId>,
     pub(crate) clause: Option<(ExprId, LocalId)>,
@@ -85,6 +86,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             names: BTreeMap::new(),
             stored,
             globals: BTreeSet::new(),
+            unread: crate::flow::unread(exprs, body),
             loops: 0,
             caught: Vec::new(),
             clause: None,
@@ -183,7 +185,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn learn(&mut self, at: Span, kind: Type) -> bool {
-        let is_new = self.hints.get(&at.start) != Some(&kind);
+        let known = self.hints.get(&at.start);
+        let is_new = known.is_none_or(|known| *known != kind && self.world.is_closer(&kind, known));
         if is_new {
             self.hints.insert(at.start, kind);
             self.learned = true;

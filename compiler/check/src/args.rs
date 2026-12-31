@@ -176,21 +176,27 @@ impl FnCx<'_, '_> {
                 return self.expected(given, wanted);
             }
         };
-        if self.reads_here(given) {
+        let func = self.world.func(id);
+        let stops_early = func.has(&self.world.units[func.scope.unit].module.exprs, "steps");
+        if self.reads_here(given) && (!stops_early || self.view(given).is_some() || self.is_pure(given)) {
             return self.collected(how, given, of.as_ref(), self.exprs[given].span);
         }
+        self.iterates = stops_early;
         self.looped_for(given, wanted, how)
     }
 
-    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
-        let is_pure = match &self.exprs[given].kind {
+    fn is_pure(&self, given: ast::ExprId) -> bool {
+        match &self.exprs[given].kind {
             ast::ExprKind::Call(call) => match &self.exprs[call.callee].kind {
                 ast::ExprKind::Name(name) => matches!(&**name, "range" | "zip" | "enumerate" | "reversed"),
                 _ => true,
             },
             _ => false,
-        };
-        if is_pure && self.reads_here(given) {
+        }
+    }
+
+    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        if self.is_pure(given) && self.reads_here(given) {
             return self.collected(ast::Many::List, given, wanted, self.exprs[given].span);
         }
         self.looped_for(given, wanted, ast::Many::List)
@@ -199,11 +205,13 @@ impl FnCx<'_, '_> {
     fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
         let span = self.exprs[given].span;
         let name = crate::displays::library(how).0;
+        let stops_early = std::mem::take(&mut self.iterates);
         self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
         let made = self.expected(given, wanted)?;
         let got = self.of(made);
         let is_same = got.class().is_some_and(|class| *self.world.classes[class].name == *name);
-        if is_same || !self.is_looped(made) {
+        let is_stepped = how != ast::Many::Dict && !stops_early && self.world.classes.is_iterator(&got);
+        if is_same || !(is_stepped || self.is_looped(made)) {
             return Ok(made);
         }
         let source = self.object_source(made, span)?;
@@ -213,7 +221,8 @@ impl FnCx<'_, '_> {
 
     fn is_looped(&mut self, made: ExprId) -> bool {
         let is_named = ["next_spot", "__iter__"].iter().any(|name| self.method_of(made, name).is_some());
-        is_named || matches!(self.of(made), Type::Str | Type::Tuple(_))
+        let of = self.of(made);
+        is_named || matches!(of, Type::Str | Type::Tuple(_))
     }
 
     fn skipped(&self, id: FuncId, is_sent: bool) -> (usize, usize) {

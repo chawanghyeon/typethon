@@ -133,10 +133,13 @@ impl FnCx<'_, '_> {
         let Some(known) = builtin(name) else {
             return self.fail(Code::UnresolvedReference, place, format!("`{name}` is not defined"));
         };
-        if known != Builtin::Print && !call.keywords.is_empty() {
-            return self.fail(Code::UnsupportedSyntax, span, "keyword arguments are not supported");
+        if known == Builtin::Print || call.keywords.is_empty() {
+            return self.builtin(known, name, call, span);
         }
-        self.builtin(known, name, call, span)
+        match by_place(name, call) {
+            Some(call) => self.builtin(known, name, &call, span),
+            None => self.fail(Code::UnsupportedSyntax, span, "keyword arguments are not supported"),
+        }
     }
 
     fn function(
@@ -402,4 +405,22 @@ impl FnCx<'_, '_> {
         let done = self.add(kind, result, span);
         self.opened(done)
     }
+}
+
+fn by_place(name: &str, call: &ast::Call) -> Option<ast::Call> {
+    let names: &[&str] = match name {
+        "round" => &["number", "ndigits"],
+        "pow" => &["base", "exp", "mod"],
+        "int" => &["x", "base"],
+        "str" => &["object", "encoding", "errors"],
+        _ => return None,
+    };
+    let mut args = call.args.clone();
+    let mut left: Vec<&ast::Keyword> = call.keywords.iter().collect();
+    while !left.is_empty() {
+        let wanted = names.get(args.len())?;
+        let at = left.iter().position(|word| word.name.as_deref() == Some(*wanted))?;
+        args.push(left.remove(at).value);
+    }
+    Some(ast::Call { callee: call.callee, args, keywords: Vec::new() })
 }

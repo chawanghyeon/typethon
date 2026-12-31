@@ -46,6 +46,7 @@ pub(crate) struct World<'a> {
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
+    pub(crate) told: BTreeMap<(FuncId, Name), Type>,
     pub(crate) plain: BTreeMap<ClassId, ClassId>,
     pub(crate) has_parts: bool,
     pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
@@ -69,6 +70,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         lost: None,
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
+        told: BTreeMap::new(),
         plain: BTreeMap::new(),
         has_parts: false,
         stored: BTreeMap::new(),
@@ -244,7 +246,8 @@ impl<'a> World<'a> {
         let mut seen = 0;
         while let Some(class) = self.classes.0.get(seen) {
             let made = [class.ends, class.copies];
-            let is_known = !self.infos[seen].args.iter().any(Type::is_unknown);
+            let is_known =
+                !self.infos[seen].args.iter().any(|arg| arg.is_unknown() || self.is_open_type(arg));
             made.into_iter().flatten().filter(|_| is_known).for_each(|id| self.function(id));
             seen += 1;
         }

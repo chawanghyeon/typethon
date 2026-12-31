@@ -171,8 +171,8 @@ impl FnCx<'_, '_> {
 
     fn none_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let (a, b) = (self.of(left), self.of(right));
-        let (seen, of) = if b == Type::None { (left, &a) } else { (right, &b) };
-        if ![&a, &b].contains(&&Type::None) || !of.members().contains(&Type::None) {
+        let seen = if b == Type::None { left } else { right };
+        if ![&a, &b].contains(&&Type::None) {
             return self.unsupported(&format!("this test of {a} and {b}"), span);
         }
         let is = self.is_member(seen, vec![Type::None], span);

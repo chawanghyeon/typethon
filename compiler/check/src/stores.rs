@@ -191,9 +191,13 @@ impl<'a> FnCx<'_, 'a> {
 
     fn set_local(&mut self, name: &Name, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
         let got = self.slot(given.made);
-        let (local, made) = match self.names.get(name) {
+        let is_apart = |local: &LocalId| {
+            let wanted = &self.locals[large(local.0)].kind;
+            self.unread.contains(name) && !wanted.is_unknown() && !self.world.fits(&got, wanted)
+        };
+        let known = self.names.get(name).copied().filter(|local| !is_apart(local));
+        let (local, made) = match known {
             Some(local) => {
-                let local = *local;
                 let wanted = self.locals[large(local.0)].kind.clone();
                 self.widened_later(local, &wanted, &got)?;
                 self.borrows_later(local, &wanted, given.made)?;
@@ -201,6 +205,12 @@ impl<'a> FnCx<'_, 'a> {
             }
             None => {
                 let hint = self.hints.get(&self.exprs[target].span.start).cloned();
+                if let Some(hint) = &hint
+                    && self.is_open_type(&got)
+                    && self.learn_from(given.made, hint)
+                {
+                    return Err(Failed);
+                }
                 let kind = hint.filter(|hint| self.world.fits(&got, hint)).unwrap_or(got);
                 let (kind, made) = match self.held_as_lent(given.made) {
                     Some((lent, raw)) => (lent, raw),
@@ -279,31 +289,6 @@ impl<'a> FnCx<'_, 'a> {
             self.origins.entry(local).or_insert(made);
         }
         if self.is_borrowed(local) { StmtKind::Refer(local, made) } else { StmtKind::Set(local, made) }
-    }
-
-    fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {
-        if matches!(wanted, Type::Lent(_)) || !self.world.fits(&self.of(made), wanted) {
-            return Ok(());
-        }
-        let lent = self.joined_sides([made, made], wanted.clone());
-        let at = self.locals[large(local.0)].span;
-        if lent != *wanted && self.learn(at, lent) { Err(Failed) } else { Ok(()) }
-    }
-
-    fn widened_later(&mut self, local: LocalId, wanted: &Type, got: &Type) -> Checked<()> {
-        let at = self.locals[large(local.0)].span;
-        if self.is_open_type(wanted)
-            && let Some(kind) = self.world.like(wanted, got)
-        {
-            return if self.learn(at, kind) { Err(Failed) } else { Ok(()) };
-        }
-        let holds_none = wanted.members().contains(&Type::None) || got.members().contains(&Type::None);
-        let is_written = self.written.contains(&local);
-        if !holds_none || is_written || self.world.fits(got, wanted) || wanted.is_unknown() {
-            return Ok(());
-        }
-        let both = Type::union([wanted.clone(), got.clone()]);
-        if self.learn(at, both) { Err(Failed) } else { Ok(()) }
     }
 
     fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {

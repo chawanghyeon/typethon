@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, large};
 use types::syntax::{self as ast, Name};
-use types::{ExprId, ExprKind, Type};
+use types::{ExprId, ExprKind, LocalId, Type};
 
 use crate::context::FnCx;
 use crate::infer::Binding;
@@ -19,10 +19,24 @@ impl World<'_> {
     }
 
     pub(crate) fn like(&self, of: &Type, wanted: &Type) -> Option<Type> {
-        let decl = |of: &Type| of.class().map(|id| self.infos[large(id.0)].decl);
-        let of = decl(of)?;
-        let found = wanted.members().iter().find(|one| decl(one) == Some(of));
-        found.filter(|kind| !self.is_open_type(kind)).cloned()
+        let info = |of: &Type| of.class().map(|id| &self.infos[large(id.0)]);
+        let own = info(of)?;
+        let mut found =
+            wanted.members().iter().filter(|one| info(one).is_some_and(|one| one.decl == own.decl));
+        found.find(|kind| *kind != of && self.is_closer(kind, of)).cloned()
+    }
+
+    pub(crate) fn is_closer(&self, new: &Type, old: &Type) -> bool {
+        if old.is_unknown() || new == old || !self.is_open_type(new) {
+            return true;
+        }
+        let args = |of: &Type| of.class().map(|id| self.infos[large(id.0)].args.clone()).unwrap_or_default();
+        let (new, old) = (args(new), args(old));
+        new.len() == old.len()
+            && new
+                .iter()
+                .zip(&old)
+                .all(|(new, old)| if new.is_unknown() { old.is_unknown() } else { self.is_closer(new, old) })
     }
 }
 
@@ -46,6 +60,31 @@ impl FnCx<'_, '_> {
         if is_new { Err(Failed) } else { Ok(()) }
     }
 
+    pub(crate) fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {
+        if matches!(wanted, Type::Lent(_)) || !self.world.fits(&self.of(made), wanted) {
+            return Ok(());
+        }
+        let lent = self.joined_sides([made, made], wanted.clone());
+        let at = self.locals[large(local.0)].span;
+        if lent != *wanted && self.learn(at, lent) { Err(Failed) } else { Ok(()) }
+    }
+
+    pub(crate) fn widened_later(&mut self, local: LocalId, wanted: &Type, got: &Type) -> Checked<()> {
+        let at = self.locals[large(local.0)].span;
+        if self.is_open_type(wanted)
+            && let Some(kind) = self.world.like(wanted, got)
+        {
+            return if self.learn(at, kind) { Err(Failed) } else { Ok(()) };
+        }
+        let holds_none = wanted.members().contains(&Type::None) || got.members().contains(&Type::None);
+        let is_written = self.written.contains(&local);
+        if !holds_none || is_written || self.world.fits(got, wanted) || wanted.is_unknown() {
+            return Ok(());
+        }
+        let both = Type::union([wanted.clone(), got.clone()]);
+        if self.learn(at, both) { Err(Failed) } else { Ok(()) }
+    }
+
     pub(crate) fn learn_from(&mut self, made: ExprId, wanted: &Type) -> bool {
         let of = self.of(made);
         if !self.is_open_type(&of) {
@@ -64,13 +103,42 @@ impl FnCx<'_, '_> {
             (ExprKind::Into(inner), _) => self.learn_from(inner, wanted),
             (ExprKind::Local(local), _) => {
                 let at = self.locals[large(local.0)].span;
-                self.world.like(&of, wanted).is_some_and(|kind| self.learn(at, kind))
+                self.world
+                    .like(&of, wanted)
+                    .is_some_and(|kind| self.tells_owner(local, &kind) || self.learn(at, kind))
             }
             _ => {
+                if let Some((held, whole)) = self.table_around(made, &of, wanted) {
+                    return self.learn_from(held, &whole);
+                }
                 let at = self.tree[made].span;
                 self.world.like(&of, wanted).is_some_and(|kind| self.learn(at, kind))
             }
         }
+    }
+
+    fn table_around(&mut self, made: ExprId, of: &Type, wanted: &Type) -> Option<(ExprId, Type)> {
+        let held = match &self.tree[made].kind {
+            ExprKind::Member(inner)
+            | ExprKind::Copy(inner)
+            | ExprKind::Refer(inner, _)
+            | ExprKind::Lend(inner) => {
+                return self.table_around(*inner, of, wanted);
+            }
+            ExprKind::Set(_, _, inner) | ExprKind::Block(_, inner) => {
+                return self.table_around(*inner, of, wanted);
+            }
+            ExprKind::Then(all) => return self.table_around(*all.last()?, of, wanted),
+            ExprKind::Call(_, args) => *args.first()?,
+            _ => return None,
+        };
+        let kind = self.of(held);
+        let info = &self.world.infos[large(kind.class()?.0)];
+        let (decl, mut args) = (info.decl, info.args.clone());
+        let known = self.world.like(of, wanted)?;
+        let at = args.iter().position(|arg| arg == of)?;
+        args[at] = known;
+        Some((held, self.world.class_type(decl, args)))
     }
 
     pub(crate) fn settles_empty(&mut self) -> bool {
@@ -130,9 +198,7 @@ impl FnCx<'_, '_> {
     }
 
     fn learn_args(&mut self, made: ExprId, decl: usize, found: Option<Vec<Type>>) -> bool {
-        let Some(args) =
-            found.filter(|args| !args.iter().any(|arg| arg.is_unknown() || self.is_open_type(arg)))
-        else {
+        let Some(args) = found.filter(|args| !args.iter().any(Type::is_unknown)) else {
             return false;
         };
         let kind = self.world.class_type(decl, args);

@@ -167,7 +167,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn held_none(&self, made: ExprId) -> bool {
+    pub(crate) fn held_none(&self, made: ExprId) -> bool {
         match &self.tree[made].kind {
             ExprKind::Member(of) | ExprKind::Copy(of) => {
                 self.of(*of).members().contains(&Type::None) || self.held_none(*of)
@@ -183,10 +183,10 @@ impl FnCx<'_, '_> {
         let of = self.of(made);
         if !of.members().contains(&Type::None) {
             if self.held_none(made) {
-                let answer = self.add(ExprKind::Literal(Literal::Bool(!is)), Type::Bool, span);
+                let answer = self.truth_of(!is, span);
                 return Ok((answer, Sides::default()));
             }
-            let text = format!("this value is a {of} and never None, so the test has one answer");
+            let text = format!("this value is {of} and never None");
             return self.fail(Code::OptionalValue, span, text);
         }
         let test = self.is_member(made, vec![Type::None], span);
@@ -329,7 +329,7 @@ impl FnCx<'_, '_> {
                 None => one,
             });
         }
-        if test.is_none() && self.told_by_store(made, wanted) {
+        if test.is_none() && (self.told_by_store(made, wanted) || self.is_error(&of)?) {
             return Ok((self.truth_of(false, span), Sides::default()));
         }
         let Some(test) = test else {
@@ -355,6 +355,7 @@ impl FnCx<'_, '_> {
                 return Ok(self.add(ExprKind::Compare(Compare::NotEq, long, zero), Type::Bool, span));
             }
             Type::Union(all) => return self.union_truth(made, all, span),
+            Type::None if self.held_none(made) => return Ok(self.truth_of(false, span)),
             Type::None | Type::Never | Type::Unknown => {
                 let text = "this value is always None, so the test has one answer";
                 return self.fail(Code::ImplicitTruthiness, span, text);

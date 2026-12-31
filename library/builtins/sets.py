@@ -324,6 +324,7 @@ class set[T]:
     def issuperset(self, other: set[T]) -> bool:
         return other.issubset(self)
 
+    @steps
     def isdisjoint(self, other: set[T]) -> bool:
         for item in self:
             if item in other:

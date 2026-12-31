@@ -23,6 +23,10 @@ impl World<'_> {
         Type::Lent(Arc::new(of.clone()))
     }
 
+    pub(crate) fn unlent_members(&self, of: &Type) -> Vec<Type> {
+        inside(of).members().iter().map(|one| inside(one).clone()).collect()
+    }
+
     pub(crate) fn unlent(&mut self, of: &Type) -> Type {
         if !self.classes.borrows(of) {
             return of.clone();

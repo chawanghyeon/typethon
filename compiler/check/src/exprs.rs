@@ -206,9 +206,7 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         };
         let wanted = self.wanted.take();
-        let is_test = matches!(self.exprs[*first].kind, Ast::Compare(..) | Ast::Unary(Unary::Not, _))
-            || matches!(&self.exprs[*first].kind, Ast::Call(call) if ["isinstance", "bool"].iter().any(|one| self.is_builtin(call.callee, one)));
-        let (value, (yes, no)) = if is_test {
+        let (value, (yes, no)) = if self.is_test(*first) {
             self.tested(*first)?
         } else {
             let value = self.expected(*first, wanted.as_ref())?;
@@ -223,17 +221,31 @@ impl FnCx<'_, '_> {
         let last = self.either(rest, and, span)?;
         self.back_to(outer);
         self.agree(&[value, last])?;
+        if self.of(value) == Type::None && self.held_none(value) {
+            return Ok(if and { value } else { self.after_made(value, last, span) });
+        }
         let (local, read) = if self.is_lent_place(value) { self.lent(value) } else { self.kept(value) };
-        let of = self.of(value);
-        let left = of.without(|one| if and { false } else { *one == Type::None });
+        let (choice, joined) = self.one_of(read, last, and, span)?;
+        Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
+    }
+
+    fn is_test(&self, id: ast::ExprId) -> bool {
+        match &self.exprs[id].kind {
+            Ast::Compare(..) | Ast::Unary(Unary::Not, _) => true,
+            Ast::Call(call) => ["isinstance", "bool"].iter().any(|one| self.is_builtin(call.callee, one)),
+            _ => false,
+        }
+    }
+
+    fn one_of(&mut self, read: ExprId, last: ExprId, and: bool, span: Span) -> Checked<(ExprId, Type)> {
+        let left = self.of(read).without(|one| !and && *one == Type::None);
         let kept = self.seen_as(read, left.clone());
         let joined = self.one_type(&left, &self.of(last), span)?;
         let test = self.truth(read)?;
         let joined = self.joined_sides([kept, last], joined);
         let sides = (self.fitted(kept, &joined).ok_or(Failed)?, self.fitted(last, &joined).ok_or(Failed)?);
         let (then, other) = if and { (sides.1, sides.0) } else { sides };
-        let choice = self.add(ExprKind::Choice(test, then, other), joined.clone(), span);
-        Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
+        Ok((self.add(ExprKind::Choice(test, then, other), joined.clone(), span), joined))
     }
 
     pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {

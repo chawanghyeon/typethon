@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
-use types::syntax::diagnostics::large;
+use types::syntax::diagnostics::{large, small};
 
 use types::syntax::Name;
-use types::{ExprId, ExprKind, FuncId, LocalId, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, LocalId, Type};
 
 use crate::context::FnCx;
 
@@ -137,7 +137,54 @@ impl FnCx<'_, '_> {
             _ => None,
         };
         self.changed(id);
+        self.forget_other_names(id);
         self.narrowed.extend(seen);
+    }
+
+    fn forget_other_names(&mut self, id: ExprId) {
+        let own = self.of(id);
+        let classes = &self.world.classes;
+        if classes.is_shared(&own) {
+            return;
+        }
+        let known = std::mem::take(&mut self.narrowed);
+        let is_told = |spot: &Spot| {
+            let holders = self.holders(spot);
+            classes.reaches(vec![own.clone()], |one| {
+                one.class().is_some_and(|one| {
+                    holders.iter().any(|of| classes.is_below(*of, one) || classes.is_below(one, *of))
+                })
+            })
+        };
+        self.narrowed = known.into_iter().filter(|(spot, _)| !is_told(spot)).collect();
+    }
+
+    fn holders(&self, spot: &Spot) -> Vec<ClassId> {
+        let start = match spot.start {
+            Start::Local(local) => self.locals[large(local.0)].kind.clone(),
+            Start::Global(at) => self.world.values[at].kind.clone().unwrap_or(Type::Unknown),
+        };
+        let (mut found, mut now) = (Vec::new(), vec![start]);
+        for name in &spot.fields {
+            let above = now.iter().flat_map(|of| self.world.unlent_members(of)).collect::<Vec<_>>();
+            found.extend(above.iter().filter_map(Type::class));
+            now = above.iter().flat_map(|of| self.part_kinds(of, name)).collect();
+        }
+        found
+    }
+
+    fn part_kinds(&self, of: &Type, name: &Name) -> Vec<Type> {
+        if let Type::Tuple(all) = of {
+            return name.parse::<usize>().ok().and_then(|at| all.get(at)).cloned().into_iter().collect();
+        }
+        let Some(class) = of.class() else {
+            return Vec::new();
+        };
+        let classes = &self.world.classes;
+        let below =
+            classes.0.iter().enumerate().filter(|(at, _)| classes.is_below(ClassId(small(*at)), class));
+        let fields = below.flat_map(|(_, class)| class.fields.iter());
+        fields.filter(|field| field.name == *name).map(|field| field.kind.clone()).collect()
     }
 
     pub(crate) fn runs_program(&self, func: FuncId, args: &[ExprId]) -> bool {

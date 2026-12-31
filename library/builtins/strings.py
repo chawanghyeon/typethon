@@ -430,17 +430,32 @@ def str_rsplit(text: str, sep: str, maxsplit: int = -1) -> list[str]:
     return made
 
 
-def str_splitlines(text: str) -> list[str]:
+def line_end(text: str, at: int, size: int) -> int:
+    byte = raw_text_byte(text, at)
+    if byte > 30:
+        if byte == 194:
+            return at + 2 if raw_text_byte(text, at + 1) == 133 else 0
+        if byte == 226 and raw_text_byte(text, at + 1) == 128:
+            return at + 3 if 168 <= raw_text_byte(text, at + 2) <= 169 else 0
+        return 0
+    if byte == 13 and at + 1 < size and raw_text_byte(text, at + 1) == 10:
+        return at + 2
+    return at + 1 if 10 <= byte <= 13 or byte >= 28 else 0
+
+
+def str_splitlines(text: str, keepends: bool = False) -> list[str]:
     made: list[str] = []
     start = 0
+    at = 0
     size = raw_text_bytes(text)
-    for at in range(size):
-        byte = raw_text_byte(text, at)
-        if byte == 10 and at > 0 and raw_text_byte(text, at - 1) == 13:
-            start = at + 1
-        elif 10 <= byte <= 13:
-            made.append(byte_cut(text, start, at))
-            start = at + 1
+    while at < size:
+        end = line_end(text, at, size)
+        if end == 0:
+            at += 1
+            continue
+        made.append(byte_cut(text, start, end if keepends else at))
+        start = end
+        at = end
     if start < size:
         made.append(byte_cut(text, start, size))
     return made

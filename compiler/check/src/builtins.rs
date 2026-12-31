@@ -27,12 +27,13 @@ pub(crate) enum Builtin {
     Show,
     Same,
     ClassName,
+    Callable,
     Read,
     Ascii,
     Format,
 }
 
-const NAMED: [(&str, Builtin); 28] = [
+const NAMED: [(&str, Builtin); 29] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -59,6 +60,7 @@ const NAMED: [(&str, Builtin); 28] = [
     ("raw_copy", Builtin::Copy),
     ("raw_show", Builtin::Show),
     ("raw_same", Builtin::Same),
+    ("callable", Builtin::Callable),
     ("raw_name", Builtin::ClassName),
     ("raw_read", Builtin::Read),
 ];
@@ -75,23 +77,8 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<ExprId> {
-        match known {
-            Builtin::Print => return self.print(call, span),
-            Builtin::Format => return self.format_call(call, span),
-            _ => {}
-        }
-        if known == Builtin::Range {
-            return self.fail(Code::InvalidCall, span, "range(...) can only be used in a for loop");
-        }
-        if let (Builtin::Len, [items]) = (known, call.args.as_slice())
-            && let Ast::Call(inner) = &self.exprs[*items].kind
-            && self.is_builtin(inner.callee, "range")
-        {
-            return self.range_length(&inner.args, span);
-        }
-        if known == Builtin::Pow && call.args.len() == 3 {
-            let args = self.numbers("pow", &call.args)?;
-            return self.library("int_pow_mod", args, span);
+        if let Some(done) = self.by_shape(known, call, span) {
+            return done;
         }
         let made = match (known, call.args.as_slice()) {
             (Builtin::Str, [only]) => vec![self.expr_shown(*only)?],
@@ -110,6 +97,39 @@ impl FnCx<'_, '_> {
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),
         }
+    }
+
+    fn by_shape(&mut self, known: Builtin, call: &ast::Call, span: Span) -> Option<Checked<ExprId>> {
+        Some(match (known, call.args.as_slice()) {
+            (Builtin::Print, _) => self.print(call, span),
+            (Builtin::Format, _) => self.format_call(call, span),
+            (Builtin::Range, _) => {
+                self.fail(Code::InvalidCall, span, "range(...) can only be used in a for loop")
+            }
+            (Builtin::Len, [items]) => {
+                let Ast::Call(inner) = &self.exprs[*items].kind else {
+                    return None;
+                };
+                self.is_builtin(inner.callee, "range").then(|| self.range_length(&inner.args, span))?
+            }
+            (Builtin::Str, [bytes, rest @ ..]) if !rest.is_empty() => self.decoded(*bytes, rest, call, span),
+            (Builtin::Pow, [_, _, _]) => {
+                self.numbers("pow", &call.args).and_then(|args| self.library("int_pow_mod", args, span))
+            }
+            _ => return None,
+        })
+    }
+
+    fn decoded(
+        &mut self,
+        bytes: ast::ExprId,
+        rest: &[ast::ExprId],
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let made = self.expr(bytes)?;
+        let given = ast::Call { callee: call.callee, args: rest.to_vec(), keywords: Vec::new() };
+        self.sent_to(made, &Name::from("decode"), &given, span)
     }
 
     fn int_by_base(&mut self, text: ExprId, base: ExprId, span: Span) -> Checked<ExprId> {
@@ -149,10 +169,18 @@ impl FnCx<'_, '_> {
             Builtin::Ascii => self.ascii(value, span),
             Builtin::Hash => self.hash(value, span),
             Builtin::ClassName => self.class_name(value, span),
+            Builtin::Callable => self.callable_told(value, span),
             Builtin::Copy => Ok(self.copied(value, span)),
             Builtin::Anext => self.refused(name, value, span),
             _ => self.miscounted(name, 1, span),
         }
+    }
+
+    fn callable_told(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        let is_called =
+            matches!(self.of(value), Type::Func(_)) || self.method_of(value, "__call__").is_some();
+        let told = self.truth_of(is_called, span);
+        Ok(self.after_made(value, told, span))
     }
 
     pub(crate) fn copied(&mut self, value: ExprId, span: Span) -> ExprId {

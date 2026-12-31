@@ -98,6 +98,7 @@ class frozenset[T]:
     def issuperset(self, other: set[T]) -> bool:
         return self.thawed().issuperset(other)
 
+    @steps
     def isdisjoint(self, other: set[T]) -> bool:
         return self.thawed().isdisjoint(other)
 

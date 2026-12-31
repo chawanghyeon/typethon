@@ -1,0 +1,15 @@
+0
+undo GeneratorExit GeneratorExit() True
+closed
+all
+[0, 10]
+all
+-1 [0, 10, 20, 30, 40]
+4
+closed 4
+0 1
+bare 1
+0
+undo GeneratorExit GeneratorExit() True
+outer GeneratorExit
+mine True False

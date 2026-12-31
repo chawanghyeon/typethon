@@ -230,9 +230,11 @@ run/collections/membership.py
 run/collections/min_max_default.py
 run/collections/module_table_filled_later.py
 run/collections/narrowed_items_gathered.py
+run/collections/nested_table_through_name.py
 run/collections/nested_target_in_dict.py
 run/collections/nested_tuples.py
 run/collections/next_of_map.py
+run/collections/numbered_by_len.py
 run/collections/open_table_read_first.py
 run/collections/partial_types.py
 run/collections/pop_index_messages.py
@@ -271,6 +273,7 @@ run/collections/star_of_mixed_tuple.py
 run/collections/star_unpack.py
 run/collections/swap_index_range.py
 run/collections/table_begun_by_its_get.py
+run/collections/tables_of_empties.py
 run/collections/tuple_as_the_default_of_max.py
 run/collections/tuple_concat.py
 run/collections/tuple_index_errors.py
@@ -285,6 +288,7 @@ run/collections/tuples_of_differing_lengths.py
 run/collections/tuples_of_one_shape_compared.py
 run/collections/typed_table_as_any.py
 run/collections/unpack_iterator_lists.py
+run/collections/unpack_unread_names.py
 run/collections/unpacked_map.py
 run/collections/unpacked_texts.py
 run/collections/unpacking_stops_early.py
@@ -366,6 +370,7 @@ run/exceptions/buffer_error.py
 run/exceptions/cancelled_error_shown.py
 run/exceptions/caught_shown_by_class.py
 run/exceptions/caught_subclass_name.py
+run/exceptions/caught_subclass_tested.py
 run/exceptions/cause_of_own_class_or_none.py
 run/exceptions/cause_read_after_test.py
 run/exceptions/cause_that_may_be_none.py
@@ -394,6 +399,7 @@ run/exceptions/exit_with_a_number.py
 run/exceptions/fields.py
 run/exceptions/finalized_once.py
 run/exceptions/finally.py
+run/exceptions/generator_exit_caught.py
 run/exceptions/generators.py
 run/exceptions/index_missing.py
 run/exceptions/iterator_closed_before_handler.py
@@ -472,6 +478,7 @@ run/functions/async_worker_pool.py
 run/functions/builtin_names_as_variables.py
 run/functions/builtins_called_by_the_compiler.py
 run/functions/call_parts_in_order.py
+run/functions/callable_checks.py
 run/functions/callables_with_contracts.py
 run/functions/closures_read_numbers.py
 run/functions/coroutine_starts_itself.py
@@ -489,6 +496,7 @@ run/functions/functions_in_star_arguments.py
 run/functions/gather_of_a_coroutine_without_a_result.py
 run/functions/gather_of_started_tasks.py
 run/functions/gather_of_tasks_in_names.py
+run/functions/generator_calls_read.py
 run/functions/generator_cleanup_flags.py
 run/functions/generator_results.py
 run/functions/generator_results_nested.py
@@ -515,6 +523,7 @@ run/functions/method_of_a_class_as_value.py
 run/functions/method_values.py
 run/functions/named_like_a_form.py
 run/functions/nested_async.py
+run/functions/nested_function_fills_table.py
 run/functions/new_type_optional_defaults.py
 run/functions/new_types.py
 run/functions/next_default_first.py
@@ -605,6 +614,7 @@ run/optionals/literal_fields_of_a_union.py
 run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
 run/optionals/narrowed_field_augmented.py
+run/optionals/nested_target_tested.py
 run/optionals/next_default_that_may_be_none.py
 run/optionals/none_after_the_first_item.py
 run/optionals/none_filled_by_inner_function.py
@@ -625,6 +635,7 @@ run/optionals/part_of_new_value.py
 run/optionals/slice_bound_that_may_be_none.py
 run/optionals/swapped_with_a_tested_name.py
 run/optionals/tested_name_as_key.py
+run/optionals/truth.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
@@ -635,6 +646,7 @@ run/optionals/union_after_a_default_for_none.py
 run/optionals/union_from_variable.py
 run/optionals/union_member_passed.py
 run/optionals/union_members_equal_across_types.py
+run/optionals/union_present_on_every_path.py
 run/optionals/union_truth.py
 run/optionals/unions.py
 run/optionals/unpack_into_optional.py
