@@ -214,6 +214,7 @@ impl<'a> Builder<'a> {
         let ExprKind::Into(inner) = expr.kind else {
             return self.place(id);
         };
+        let inner = self.as_written(inner);
         let of = &self.tree[inner].of;
         let is_wrapped = mode == Mode::Change && matches!(expr.of, Type::Union(_));
         if is_wrapped || self.classes().is_shared(of) {

@@ -278,6 +278,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn shows(&mut self, value: ExprId, maker: ExprId, span: Span) -> Checked<ExprId> {
+        if let Some(text) = self.args_shown(value, span)? {
+            return self.puts(maker, text, span);
+        }
         let of = self.of(value);
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
             return self.library(&format!("show_{of}"), vec![maker, value], span);

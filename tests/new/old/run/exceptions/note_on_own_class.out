@@ -1,0 +1,7 @@
+404 ['asked for 404', 'again']
+404 status 404 ['asked for 404', 'again']
+500 ['asked for 500', 'again']
+Status('status 500') ['asked for 500', 'again']
+404 ['/a', 'seen as the base']
+status 1 ['the cause']
+status 2 ['from the inner handler']

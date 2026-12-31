@@ -174,6 +174,13 @@ impl Out<'_> {
             }
             Type::Class(id, _) if self.kinds.classes[*id].is_open => {
                 let (_, data, drops) = opened_box(DROPS, parts);
+                if let Some(at) = self.kinds.classes[*id].counts {
+                    let (holders, count) = self.holders((*id, at), &data, parts);
+                    let is_last = parts.line(&format!("icmp eq i64 {count}, 0"));
+                    parts.add(&format!("br i1 {is_last}, label %last, label %held\nheld:"));
+                    let fewer = parts.line(&format!("sub i64 {count}, 1"));
+                    parts.add(&format!("store i64 {fewer}, ptr {holders}\n  ret void\nlast:"));
+                }
                 parts.add(&format!("call void {drops}(ptr {data})"));
                 parts.add(&format!("call void @tt_free(ptr @tt_state, ptr {data})"));
             }
@@ -191,6 +198,13 @@ impl Out<'_> {
         }
     }
 
+    fn holders(&self, (id, at): (ClassId, usize), data: &str, parts: &mut Parts) -> (String, String) {
+        let held = self.kinds.held(&Type::Bare(id, self.kinds.classes[id].name.clone()));
+        let holders = parts.line(&format!("getelementptr {held}, ptr {data}, i32 0, i32 {at}"));
+        let count = parts.line(&format!("load i64, ptr {holders}"));
+        (holders, count)
+    }
+
     fn copied(&mut self, of: &Type, parts: &mut Parts) {
         match of {
             Type::Str => {
@@ -199,7 +213,18 @@ impl Out<'_> {
                 parts.add(&format!("call void @keep_text(ptr {block})"));
                 parts.add(&format!("store {{ ptr, i64 }} {bits}, ptr %to"));
             }
-            Type::Class(id, _) if self.kinds.classes[*id].is_open => self.copied_box(parts),
+            Type::Class(id, _) if self.kinds.classes[*id].is_open => {
+                let Some(at) = self.kinds.classes[*id].counts else {
+                    return self.copied_box(parts);
+                };
+                let (info, data, _) = opened_box(COPIES, parts);
+                let (holders, count) = self.holders((*id, at), &data, parts);
+                let more = parts.line(&format!("add i64 {count}, 1"));
+                parts.add(&format!("store i64 {more}, ptr {holders}"));
+                parts.add(&format!("store ptr {info}, ptr %to"));
+                let into = parts.line(&format!("getelementptr {PAIR}, ptr %to, i32 0, i32 1"));
+                parts.add(&format!("store ptr {data}, ptr {into}"));
+            }
             Type::Class(id, _) | Type::Bare(id, _) => {
                 let class = &self.kinds.classes[*id];
                 if let Some(copies) = class.copies {
@@ -295,7 +320,7 @@ impl Out<'_> {
     }
 }
 
-const SIZE: usize = 3;
+pub(crate) const SIZE: usize = 3;
 const DROPS: usize = 5;
-const COPIES: usize = 6;
+pub(crate) const COPIES: usize = 6;
 pub(crate) const SLOTS: usize = 7;

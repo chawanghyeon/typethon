@@ -1,0 +1,4 @@
+SystemExit(3) 3 3 False
+Plain(4) 4 4 False
+SystemExit(2) 2
+SystemExit(2) 2 2 True

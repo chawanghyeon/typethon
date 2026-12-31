@@ -283,6 +283,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let value = self.add(ExprKind::Local(from), of, span);
             self.before.push(Stmt { kind: StmtKind::Store(into, value), span });
         }
+        if is_told {
+            let own = self.add(ExprKind::Local(own), kind, span);
+            let empty = self.told_nothing(own, span).unwrap_or_default();
+            self.before.extend(empty.into_iter().map(|kind| Stmt { kind, span }));
+        }
     }
 
     fn outlives(&self, of: &Type, mode: Mode) -> bool {
@@ -366,7 +371,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
     pub(crate) fn lent(&mut self, value: ExprId) -> (LocalId, ExprId) {
         let (local, read) = self.kept(value);
-        if !self.world.classes.is_shared(&self.of(value)) {
+        let of = self.of(value);
+        let is_counted = of.class().is_some_and(|class| self.world.classes[class].counts.is_some());
+        if is_counted || !self.world.classes.is_shared(&of) {
             self.locals[large(local.0)].hold = Hold::Ref;
         }
         (local, read)

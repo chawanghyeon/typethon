@@ -1,5 +1,5 @@
 use crate::deep::Waiting;
-use std::ffi::c_void;
+use std::ffi::{c_int, c_void};
 
 pub(crate) const KEPT: usize = 32;
 pub(crate) const HELD: usize = 8192;
@@ -76,6 +76,14 @@ pub(crate) struct Info {
 }
 
 #[repr(C)]
+struct Head {
+    text: Str,
+    quoted: [i64; 3],
+    holders: i64,
+    exit: i64,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct Boxed {
     info: *const Info,
@@ -97,16 +105,32 @@ impl Boxed {
         self.info.is_null()
     }
 
+    pub(crate) fn exit(&self) -> Option<(c_int, String)> {
+        if self.data.is_null() {
+            return None;
+        }
+        match unsafe { (*self.data.cast::<Head>()).exit } {
+            0 => None,
+            1 => Some((1, format!("{}\n", self.message()))),
+            code => Some((c_int::try_from(code - 2).unwrap_or(1), String::new())),
+        }
+    }
+
     pub(crate) fn message(&self) -> &str {
         if self.data.is_null() {
             return "";
         }
-        unsafe { (*self.data.cast::<Str>()).text().read() }
+        unsafe { (*self.data.cast::<Head>()).text.text().read() }
     }
 
     pub(crate) fn drop(self, state: &mut State) {
         if !self.info.is_null() {
             unsafe {
+                let holders = &raw mut (*self.data.cast::<Head>()).holders;
+                if *holders > 0 {
+                    *holders -= 1;
+                    return;
+                }
                 ((*self.info).drops)(self.data);
                 tt_free(state, self.data);
             }

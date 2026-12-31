@@ -98,7 +98,9 @@ impl FnCx<'_, '_> {
     }
 
     fn told_above(&mut self, init: FuncId, base: ClassId, span: Span) -> Checked<()> {
-        if self.world.func(init).is_told {
+        let home = self.world.func(init).home;
+        let is_program = home.is_some_and(|home| self.world.class_decls[home].unit == 0);
+        if is_program && self.world.func(init).is_told {
             let own = self.own_name().ok_or(Failed)?;
             let own = self.named(&own, span)?;
             let fields = self.world.classes[base].fields.iter().take(2).map(|field| field.kind.clone());

@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot change `err.parts`: a `Failed` may have several names, which share its fields
+  --> exception_field_changed.py:11:9
+   |
+11 |         err.parts.append(2)
+   |         ^^^^^^^^^
+   = help: work out the value before the exception is made, and pass it in
+
+1 error

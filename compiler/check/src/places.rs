@@ -127,7 +127,10 @@ impl FnCx<'_, '_> {
         }
         let place = self.field(made, name, span)?;
         match place {
-            Some(place) => Ok(self.read(place)),
+            Some(place) => {
+                let place = self.read(place);
+                Ok(self.counted_part(place))
+            }
             None => self.property(made, name, span),
         }
     }

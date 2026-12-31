@@ -108,6 +108,7 @@ impl FnCx<'_, '_> {
             ("issubclass", Some(id)) if self.is_exit_class(id) => {
                 self.class_test(call, span).map(|(test, _)| Some(test))
             }
+            ("getattr" | "hasattr", _) => self.by_name(name, call, span),
             ("next", _) if call.keywords.is_empty() => self.next_item(call, span).map(Some),
             _ => Ok(None),
         }
@@ -154,6 +155,7 @@ impl FnCx<'_, '_> {
             return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
         }
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
+        self.separated((unit, decl), &args, span)?;
         let id = self.world.instance(unit, at, args)?;
         self.invoke(id, Sent { own: None, call, made }, span)
     }

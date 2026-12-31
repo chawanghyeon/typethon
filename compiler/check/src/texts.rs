@@ -89,6 +89,7 @@ impl FnCx<'_, '_> {
     }
 
     fn says_value(&mut self, made: ExprId, maker: ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.args_shown(made, span)?.unwrap_or(made);
         if self.of(made) == Type::Str {
             return self.puts(maker, made, span);
         }

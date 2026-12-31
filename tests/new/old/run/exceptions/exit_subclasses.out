@@ -1,0 +1,5 @@
+three Plain('three')
+text Plain('text')
+ Plain()
+done 0 Quit(0)
+done 1 Quit(1)

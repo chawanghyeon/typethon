@@ -1,0 +1,10 @@
+break no context
+continue no context
+continue no context
+last no context
+return no context
+saved KeyError('k')
+again no context
+1
+caller no context
+generator ValueError('in generator')

@@ -229,6 +229,7 @@ impl FnCx<'_, '_> {
         let wide = self.percent_size(&mark.wide, values)?;
         let exact = self.percent_size(&mark.exact, values)?;
         let value = self.percent_next(mark.key.as_deref(), values)?;
+        let value = self.args_shown(value, span)?.unwrap_or(value);
         let shown = shown_as(mark.kind);
         if matches!((&mark.wide, &mark.exact), (Size::None, Size::None)) && shown != Shown::Plain {
             return Ok(Part::Value { value, shown, spec: Vec::new() });

@@ -17,7 +17,10 @@ impl FnCx<'_, '_> {
     pub(crate) fn print(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let made = self.all(&call.args, |cx, id| match cx.exprs[id].kind {
             Ast::Star(of) => cx.collected(Many::List, of, None, span),
-            _ => cx.expr(id),
+            _ => {
+                let value = cx.expr(id)?;
+                Ok(cx.args_shown(value, span)?.unwrap_or(value))
+            }
         });
         let spreads = call.args.iter().map(|id| matches!(self.exprs[*id].kind, Ast::Star(_)));
         let values = made?.into_iter().zip(spreads).collect();

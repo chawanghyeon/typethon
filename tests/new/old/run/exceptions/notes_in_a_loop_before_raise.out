@@ -1,0 +1,7 @@
+names ['first', '0: xa', 'b', 'c', 'deep']
+names ['first', 'shallow']
+1 code 1 [] None
+5 code 5 ['over by 2 for 5'] KeyError('k')
+9 code 9 ['over by 6 for 9'] None
+a ['2', '1']
+b ["invalid literal for int() with base 10: 'q'"]

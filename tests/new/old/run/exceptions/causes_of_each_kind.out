@@ -1,0 +1,6 @@
+KeyError(0) Own('own 0') True Own('own 0')
+KeyError('v') ValueError('1') True ValueError('1')
+TypeError('g') OSError('o') True None
+TypeError('l') ValueError("invalid literal for int() with base 10: 'x'") True None
+TypeError('t') None True ValueError("invalid literal for int() with base 10: 'q'")
+TypeError('d') ValueError('no') True None

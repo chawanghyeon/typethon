@@ -1,0 +1,13 @@
+Two(1, 'q') | (1, 'q')
+One(5) | 5
+Text("it's") | "it's"
+Bare() | 
+Silent(3, 's') | (3, 's')
+Items([1, 2]) | [1, 2]
+Under(7) | 7
+Gone("g'") | "g'" | look "g'" | ("g'",)
+Gone('g8') | 'g8' | look 'g8' | ('g8',)
+Lost('n4') | 'n4' | look 'n4' | ('n4',)
+Gone() |  | look  | ()
+Plain('p') | p
+[One(3), One(4)] Two(2, 'x')

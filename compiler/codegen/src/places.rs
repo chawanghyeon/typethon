@@ -41,7 +41,7 @@ impl FuncOut<'_, '_> {
         inside
     }
 
-    fn copy_glue(&mut self, to: &str, from: &str, of: &Type) {
+    pub(crate) fn copy_glue(&mut self, to: &str, from: &str, of: &Type) {
         if self.out.kinds.classes.needs_drop(of) {
             let glue = self.out.glue(Glue::Copy, of);
             self.add(&format!("call void {glue}(ptr {to}, ptr {from})"));
@@ -105,10 +105,7 @@ impl FuncOut<'_, '_> {
             Value::Use(operand) => self.put(operand, &at, &of),
             Value::Make(parts) => self.make(parts, &at, &of),
             Value::Wrap(member, operand) => self.wrap(member, operand, &at, &of),
-            Value::Widen(from, operand) => {
-                let from = if self.out.kinds.words(from) > self.out.kinds.words(&of) { &of } else { from };
-                self.put_bits(operand, &at, from);
-            }
+            Value::Widen(from, operand) => self.widened((from, operand), &at, &of),
             Value::Box(class, operand) => self.boxed(*class, operand, &at),
             Value::Take => {
                 self.out.declare("tt_take", "void @tt_take(ptr, ptr)");
@@ -136,7 +133,7 @@ impl FuncOut<'_, '_> {
         }
     }
 
-    fn room(&mut self, of: &Type) -> String {
+    pub(crate) fn room(&mut self, of: &Type) -> String {
         let bytes = self.out.kinds.bytes(of);
         self.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {bytes})"))
     }
@@ -154,7 +151,7 @@ impl FuncOut<'_, '_> {
         }
     }
 
-    fn put_bits(&mut self, operand: &Operand, into: &str, of: &Type) {
+    pub(crate) fn put_bits(&mut self, operand: &Operand, into: &str, of: &Type) {
         if let Operand::Refer(place, _) = operand {
             let from = self.address(place);
             return self.moved(into, &from, of);

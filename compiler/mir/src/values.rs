@@ -149,11 +149,18 @@ impl<'a> Builder<'a> {
                 Value::Make(self.in_order(parts.iter(), 0, |builder, part| builder.operand(*part)))
             }
             ExprKind::Into(of) => self.into(*of, &expr.of),
-            ExprKind::Is(of, members) => Value::Is(self.place_or_temp(*of), members.clone()),
-            ExprKind::IsClass(of, class) => Value::IsClass(self.place_or_temp(*of), *class),
+            ExprKind::Is(of, members) => Value::Is(self.tested(*of), members.clone()),
+            ExprKind::IsClass(of, class) => Value::IsClass(self.tested(*of), *class),
             ExprKind::Lend(of) => Value::Widen(expr.of.clone(), self.lent_out(*of)),
             ExprKind::Copy(of) => Value::Use(Operand::Copy(self.place_or_temp(*of))),
             _ => Value::Use(self.operand(id)),
+        }
+    }
+
+    fn tested(&mut self, id: ExprId) -> crate::Place {
+        match self.tree[id].kind {
+            ExprKind::Copy(of) => self.place_or_temp(of),
+            _ => self.place_or_temp(id),
         }
     }
 
@@ -168,7 +175,20 @@ impl<'a> Builder<'a> {
         self.in_order([left, right].into_iter(), 0, Self::peeked)
     }
 
+    pub(crate) fn as_written(&self, id: ExprId) -> ExprId {
+        match self.tree[id].kind {
+            ExprKind::Member(of)
+                if matches!(self.tree[id].of, Type::Union(_))
+                    && matches!(self.tree[of].of, Type::Class(..)) =>
+            {
+                of
+            }
+            _ => id,
+        }
+    }
+
     fn into(&mut self, id: ExprId, wanted: &Type) -> Value {
+        let id = self.as_written(id);
         let of = self.tree[id].of.clone();
         let made = self.operand(id);
         self.turned(&of, wanted, made)

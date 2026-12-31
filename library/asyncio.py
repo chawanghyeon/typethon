@@ -227,11 +227,13 @@ def settled(link: Link) -> None:
     core = raw_at(link.core, 0)
     if core.state == WAITING:
         raise InvalidStateError("Result is not set.")
-    if core.state == CANCELLED:
-        raise CancelledError()
     error = core.error
     if error is not None:
-        raise raw_copy(error)
+        if core.state == CANCELLED:
+            core.error = None
+        raise error
+    if core.state == CANCELLED:
+        raise CancelledError()
 
 
 def soon(what: int, link: Link, source: Link) -> None:
@@ -323,11 +325,11 @@ def told(outer: Link, part: Link) -> None:
     whole.left -= 1
     core = raw_at(part.core, 0)
     if whole.requests == 0:
-        if core.state == CANCELLED:
-            return fail(outer, CancelledError())
         error = core.error
         if error is not None:
             return fail(outer, raw_copy(error))
+        if core.state == CANCELLED:
+            return fail(outer, CancelledError())
     if whole.left == 0:
         if whole.is_asked:
             return fail(outer, CancelledError())
@@ -409,7 +411,8 @@ def stepped(link: Link) -> None:
     try:
         if job.step():
             state = DONE
-    except CancelledError:
+    except CancelledError as error:
+        core.error = error
         state = CANCELLED
     except BaseException as error:
         core.error = error
@@ -1141,7 +1144,7 @@ class TaskGroup:
         last.until = None
         last.waits_on = None
         if is_cancelled and not last.errors:
-            raise CancelledError()
+            raise error if error is not None and isinstance(error, CancelledError) else CancelledError()
         if error is not None and not isinstance(error, CancelledError):
             last.errors.append(raw_copy(error))
         if last.errors:

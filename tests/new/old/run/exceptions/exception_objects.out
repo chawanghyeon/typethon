@@ -1,0 +1,8 @@
+rejected -1
+Rejected rejected -1 False True False
+ValueError zero False True True
+Plain one True True False
+ValueError('a')
+Rejected('rejected 3')
+Plain('b')
+again 3

@@ -1,0 +1,17 @@
+2
+Failure bad x True False
+Failure('bad x') bad x
+cause ValueError invalid literal for int() with base 10: 'x' True
+Failure bad  True False
+Failure('bad ') bad 
+cause ValueError invalid literal for int() with base 10: '' True
+True
+last bad q
+KeyError('missing') 'missing' ('missing',)
+again 'missing'
+made ValueError('made') 1
+ValueError made
+2 True
+bad a
+bad b
+ Exception() IndexError('out')

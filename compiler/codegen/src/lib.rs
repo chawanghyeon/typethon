@@ -9,6 +9,7 @@ mod natives;
 mod places;
 mod recursion;
 mod values;
+mod widen;
 
 pub use emit::{Entry, Unit, chooser, emit};
 pub use mir;

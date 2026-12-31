@@ -1,0 +1,4 @@
+None None a failed None
+b failed [None, ServiceError('c failed')]
+s1 failed ['turn 1 of s1'] True
+ServiceError('d failed')

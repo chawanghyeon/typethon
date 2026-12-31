@@ -1,0 +1,4 @@
+raises no context
+waits ValueError('first task')
+[0, 0]
+caught after the value

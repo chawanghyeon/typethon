@@ -210,6 +210,7 @@ pub struct Class {
     pub ends: Option<FuncId>,
     pub shows: Option<FuncId>,
     pub copies: Option<FuncId>,
+    pub counts: Option<usize>,
     pub slots: Vec<Option<FuncId>>,
 }
 
@@ -227,7 +228,8 @@ impl std::ops::Index<ClassId> for Classes {
 impl Classes {
     pub fn is_shared(&self, of: &Type) -> bool {
         match of {
-            Type::Class(id, _) | Type::Bare(id, _) => self[*id].is_shared,
+            Type::Bare(id, _) => self[*id].is_shared && self[*id].counts.is_none(),
+            Type::Class(id, _) => self[*id].is_shared,
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.is_shared(one)),
             _ => true,
         }
@@ -296,9 +298,17 @@ impl Classes {
     }
 
     pub fn is_deep(&self, of: &Type) -> bool {
-        let (mut seen, mut waiting) = (Vec::new(), self.kept_by(of));
+        self.reaches(self.kept_by(of), |one| one == of)
+    }
+
+    pub fn has_counted(&self, of: &Type) -> bool {
+        self.reaches(vec![of.clone()], |one| matches!(one, Type::Class(id, _) if self[*id].counts.is_some()))
+    }
+
+    fn reaches(&self, mut waiting: Vec<Type>, is_wanted: impl Fn(&Type) -> bool) -> bool {
+        let mut seen = Vec::new();
         while let Some(one) = waiting.pop() {
-            if one == *of {
+            if is_wanted(&one) {
                 return true;
             }
             if !seen.contains(&one) {

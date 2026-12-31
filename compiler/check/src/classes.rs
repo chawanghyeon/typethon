@@ -36,6 +36,8 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
     }
 }
 
+const HOLDERS: usize = 2;
+
 impl<'a> World<'a> {
     pub(crate) fn open_classes(&mut self) {
         let mut open = Vec::new();
@@ -141,6 +143,10 @@ impl<'a> World<'a> {
         if let Some(at) = known {
             return ClassId(small(at));
         }
+        self.made_class(decl, args)
+    }
+
+    fn made_class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
         let class = &self.class_decls[decl];
         let mut name = class.decl.name.clone();
         let is_iterator = class.unit > 0 && matches!(&*name, "Generator" | "AsyncGenerator");
@@ -152,7 +158,7 @@ impl<'a> World<'a> {
         if matches!(args.as_slice(), [Type::Func(_)]) {
             name = shown.clone();
         }
-        let is_open = class.is_open;
+        let (is_open, is_error) = (class.is_open, self.is_error_class(decl));
         let borrows = args.iter().any(|of| self.classes.borrows(of));
         let id = ClassId(small(self.infos.len()));
         self.classes.0.push(Class {
@@ -161,7 +167,8 @@ impl<'a> World<'a> {
             is_iterator,
             is_function,
             borrows,
-            is_shared: is_handle,
+            is_shared: is_handle || is_error,
+            counts: is_error.then_some(HOLDERS),
             ..Class::default()
         });
         self.infos.push(ClassInfo {
@@ -326,7 +333,12 @@ impl<'a> World<'a> {
                 Some(annotation) => {
                     let kind = kinds::annotated(self, scope, annotation).unwrap_or(Type::Unknown);
                     let rule = Rule::new(exprs, scope.unit, None, false);
-                    self.field(id, name, kind, Rule { is_inner: scope.unit > 0, ..rule.beside() });
+                    self.field(
+                        id,
+                        name,
+                        kind,
+                        Rule { is_inner: scope.unit > 0 && !name.ends_with("__"), ..rule.beside() },
+                    );
                 }
                 None => self.open_field(id, scope, name, (init, value)),
             }

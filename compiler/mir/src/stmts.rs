@@ -83,7 +83,10 @@ impl<'a> Builder<'a> {
             StmtKind::For(range, body, other) => self.for_stmt(range, (body, other), stmt.span),
             StmtKind::Try(body, handlers, other) => self.try_stmt(body, handlers, other, stmt.span),
             StmtKind::Raise(id) => {
-                let error = self.operand(*id);
+                let error = match self.tree[*id].kind {
+                    ExprKind::Local(local) if self.is_hidden(local) => Operand::Move(Place::local(local)),
+                    _ => self.given(*id, types::Mode::Keep),
+                };
                 self.leave(End::Raise(error, self.unwind), stmt.span);
             }
             StmtKind::RaiseAgain(local) => {
@@ -93,6 +96,11 @@ impl<'a> Builder<'a> {
             StmtKind::Finally(body, last) => self.finally(body, last, stmt.span),
             _ => {}
         }
+    }
+
+    fn is_hidden(&self, local: LocalId) -> bool {
+        let local = &self.locals[large(local.0)];
+        local.name.is_empty() && local.hold == Hold::Own
     }
 
     fn store(&mut self, into: ExprId, id: ExprId, span: Span) {

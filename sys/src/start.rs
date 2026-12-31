@@ -83,15 +83,19 @@ fn traceback(state: &State) -> String {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_finish(state: &mut State, raised: bool) -> c_int {
     flush(state);
+    let mut code = c_int::from(raised);
     if raised {
-        let _ = std::io::stderr().write_all(traceback(state).as_bytes());
+        let left = state.error.exit();
+        let said = left.as_ref().map_or_else(|| traceback(state), |(_, said)| said.clone());
+        let _ = std::io::stderr().write_all(said.as_bytes());
+        code = left.map_or(code, |(code, _)| code);
         crate::state::forget(state);
     }
     if state.live != 0 && std::env::var_os(LEAKS).is_some() {
         eprintln!("{} block(s) were never freed", state.live);
         return LEAKED;
     }
-    if state.failed && !raised { FAILED_WRITE } else { c_int::from(raised) }
+    if state.failed && !raised { FAILED_WRITE } else { code }
 }
 
 #[unsafe(no_mangle)]

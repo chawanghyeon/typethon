@@ -62,6 +62,9 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn put_by(&mut self, id: ast::ExprId, kept: &mut Kept) -> Checked<ExprId> {
         let value = self.expr(id)?;
+        if self.args_shown(value, self.exprs[id].span)?.is_some() {
+            return Ok(value);
+        }
         let (local, read) = self.lent(value);
         kept.push((local, value));
         Ok(read)

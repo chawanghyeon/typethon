@@ -25,7 +25,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(self.world.class(decl, Vec::new()))
     }
 
-    fn is_error(&mut self, of: &Type) -> Checked<bool> {
+    pub(crate) fn is_error(&mut self, of: &Type) -> Checked<bool> {
         let base = self.error_class()?;
         Ok(of.class().is_some_and(|class| self.world.classes.is_below(class, base)))
     }
@@ -46,25 +46,24 @@ impl<'a> FnCx<'_, 'a> {
                 }
             };
         };
-        let mut out = Vec::new();
-        if let Some(cause) = cause {
-            let made = self.expr(cause)?;
-            out.push(StmtKind::Expr(made));
-        }
-        let made = match self.class_at(what) {
-            Some(decl) => {
-                let none = ast::Call { callee: what, args: Vec::new(), keywords: Vec::new() };
-                self.construct(decl, &none, span)?
-            }
-            None => self.expr(what)?,
-        };
+        let made = self.error_at(what, span)?;
         let of = self.of(made);
         if !self.is_error(&of)? {
             let text = format!("`raise` takes an exception, got {of}");
             return self.fail(Code::InvalidRaise, span, text);
         }
+        let cause = cause.map(|cause| self.error_at(cause, span)).transpose()?;
+        let (mut out, made) = self.caused(made, cause, span)?;
         out.push(StmtKind::Raise(made));
         Ok(out)
+    }
+
+    fn error_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let Some(decl) = self.class_at(id) else {
+            return self.expr(id);
+        };
+        let none = ast::Call { callee: id, args: Vec::new(), keywords: Vec::new() };
+        self.construct(decl, &none, span)
     }
 
     pub(crate) fn asserted(
@@ -146,6 +145,7 @@ impl<'a> FnCx<'_, 'a> {
         self.caught.push(caught);
         let body = self.block(&handler.body);
         self.caught.pop();
+        let body = self.chained((caught, body), &handler.body, handler.span)?;
         if let Some(name) = &handler.name {
             self.names.remove(name);
             self.names.extend(outer.map(|outer| (name.clone(), outer)));
@@ -227,6 +227,9 @@ impl<'a> FnCx<'_, 'a> {
         out.extend(starts);
         let empty = [Literal::Str("".into()), Literal::Str("()".into())];
         let fields = self.world.classes[class].fields.clone();
+        for (at, made) in self.untold(span)?.into_iter().enumerate() {
+            parts[at + 2] = Some(made);
+        }
         for (at, (made, empty)) in [text, quoted].into_iter().zip(empty).enumerate() {
             let made = made.map_or_else(|| self.literal(&empty, span), Ok)?;
             parts[at] = Some(self.fitted(made, &fields[at].kind).ok_or(Failed)?);
@@ -276,7 +279,7 @@ impl<'a> FnCx<'_, 'a> {
             body.push(StmtKind::Expr(self.puts(maker, before, span)?));
             body.push(StmtKind::Expr(self.shows(*part, maker, span)?));
         }
-        let last = self.text_literal(")", span);
+        let last = self.text_literal(if parts.len() == 1 { ",)" } else { ")" }, span);
         body.push(StmtKind::Expr(self.puts(maker, last, span)?));
         self.made_text(maker, body, span)
     }

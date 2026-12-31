@@ -1,0 +1,6 @@
+7
+nothing worked ValueError("invalid literal for int() with base 10: 'b'") True
+nothing worked None True
+1
+KeyError('k') None True
+KeyError('k') ValueError("invalid literal for int() with base 10: 'x'") True

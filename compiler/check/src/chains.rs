@@ -1,0 +1,156 @@
+use types::syntax::Literal;
+use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
+
+use crate::context::FnCx;
+use crate::flow;
+use crate::world::World;
+use crate::{Checked, Failed};
+
+const CHAIN: [&str; 3] = ["__cause__", "__context__", "__suppress_context__"];
+const TOLD: usize = 2;
+
+impl World<'_> {
+    pub(crate) fn reads_chains(&self) -> bool {
+        let source = self.input.sources.0.get(large(self.input.program.span.file));
+        source.is_some_and(|source| CHAIN.iter().any(|name| source.text.contains(name)))
+    }
+}
+
+impl FnCx<'_, '_> {
+    pub(crate) fn untold(&mut self, span: Span) -> Checked<Vec<ExprId>> {
+        let base = self.error_class()?;
+        let fields = self.world.classes[base].fields.clone();
+        let mut out = Vec::new();
+        for field in fields.iter().skip(TOLD) {
+            let made = match &field.kind {
+                Type::Bool => self.literal(&Literal::Bool(false), span)?,
+                Type::Int => self.literal(&Literal::Int(0), span)?,
+                Type::Union(_) => self.literal(&Literal::None, span)?,
+                many => self.listed(types::syntax::Many::List, &[], Some(many), span)?,
+            };
+            out.push(self.fitted(made, &field.kind).ok_or(Failed)?);
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn told_nothing(&mut self, own: ExprId, span: Span) -> Checked<Vec<StmtKind>> {
+        let mut out = Vec::new();
+        for (at, value) in self.untold(span)?.into_iter().enumerate() {
+            let into = self.add(ExprKind::Field(own, at + TOLD), self.of(value), span);
+            out.push(StmtKind::Store(into, value));
+        }
+        Ok(out)
+    }
+
+    fn joined_to(&mut self, error: LocalId, before: LocalId, span: Span) -> Checked<StmtKind> {
+        let base = self.world.error_type()?;
+        let mut both = Vec::new();
+        for local in [error, before] {
+            let read = self.local_read(local, span);
+            both.push(self.fitted(read, &base).ok_or(Failed)?);
+        }
+        Ok(StmtKind::Expr(self.library("join_errors", both, span)?))
+    }
+
+    pub(crate) fn caused(
+        &mut self,
+        made: ExprId,
+        cause: Option<ExprId>,
+        span: Span,
+    ) -> Checked<(Vec<StmtKind>, ExprId)> {
+        if self.scope.unit != 0 || !self.world.reads_chains() {
+            return Ok((cause.map(StmtKind::Expr).into_iter().collect(), made));
+        }
+        let (local, read) = self.kept(made);
+        let mut out = vec![StmtKind::Set(local, made)];
+        if let Some(cause) = cause {
+            let base = self.world.error_type()?;
+            let error = self.local_read(local, span);
+            let error = self.fitted(error, &base).ok_or(Failed)?;
+            let cause = self.fitted(cause, &Type::union([base, Type::None])).ok_or(Failed)?;
+            out.push(StmtKind::Expr(self.library("cause_error", vec![error, cause], span)?));
+        }
+        if let Some(caught) = self.caught.last().copied() {
+            out.push(self.joined_to(local, caught, span)?);
+        }
+        Ok((out, read))
+    }
+
+    pub(crate) fn chained(
+        &mut self,
+        (caught, body): (LocalId, Vec<Stmt>),
+        written: &[types::syntax::Stmt],
+        span: Span,
+    ) -> Checked<Vec<Stmt>> {
+        let (exprs, mut works) = (self.exprs, false);
+        flow::each_expr(exprs, written, &mut |id| {
+            works |= !matches!(
+                exprs[id].kind,
+                types::syntax::ExprKind::Literal(_) | types::syntax::ExprKind::Name(_)
+            );
+        });
+        if works { self.linked(caught, body, span) } else { Ok(body) }
+    }
+
+    pub(crate) fn linked(&mut self, caught: LocalId, body: Vec<Stmt>, span: Span) -> Checked<Vec<Stmt>> {
+        if self.scope.unit != 0 || !self.world.reads_chains() {
+            return Ok(body);
+        }
+        let base = self.world.error_type()?;
+        let mut out = Vec::new();
+        if let Some(outer) = self.caught.last().copied() {
+            out.push(self.joined_to(caught, outer, span)?);
+        }
+        let error = self.local_read(caught, span);
+        let (kept, _) = self.kept(error);
+        out.push(StmtKind::Set(kept, error));
+        let raised = self.held(&"".into(), base, span, Hold::Own);
+        let joins = self.joined_to(raised, kept, span)?;
+        let again = [joins, StmtKind::Delete(kept), StmtKind::Delete(caught), StmtKind::RaiseAgain(raised)]
+            .map(|kind| Stmt { kind, span });
+        let classes = vec![self.error_class()?];
+        let handler = Handler { classes, caught: raised, body: again.into() };
+        out.push(StmtKind::Try(body, vec![handler], Vec::new()));
+        out.push(StmtKind::Delete(kept));
+        Ok(out.into_iter().map(|kind| Stmt { kind, span }).collect())
+    }
+
+    pub(crate) fn separated(
+        &mut self,
+        (unit, func): (usize, &types::syntax::Function),
+        args: &[Type],
+        span: Span,
+    ) -> Checked<()> {
+        let is_shared = args.iter().any(|of| {
+            let is_one = of.class().is_some_and(|class| self.world.classes[class].counts.is_some());
+            !is_one && self.world.classes.has_counted(of)
+        });
+        let exprs = &self.world.units[unit].module.exprs;
+        if unit == 0 || !is_shared || !crate::funcs::has(exprs, &func.decorators, "separates") {
+            return Ok(());
+        }
+        let text = format!("`{}` copies one exception at a time, and this value holds some", func.name);
+        let fix = Fix::help("copy each exception by itself, or hand on the value".to_owned());
+        self.fail_with(Code::UnsupportedSyntax, span, text, fix)
+    }
+
+    pub(crate) fn args_shown(&mut self, value: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let (ExprKind::Call(func, args) | ExprKind::Virtual(func, args)) = &self.tree[value].kind else {
+            return Ok(None);
+        };
+        let (func, args) = (*func, args.clone());
+        let home = self.world.func(func).decl.map(|decl| decl.name.clone());
+        let own = args.first().copied().filter(|_| home.is_some_and(|name| &*name == "args"));
+        let Some(own) = own else {
+            return Ok(None);
+        };
+        let of = self.of(own);
+        if !self.is_error(&of)? || self.world.func(func).scope.unit == 0 {
+            return Ok(None);
+        }
+        let class = of.class().ok_or(Failed)?;
+        let shown = self.world.method(class, "_BaseException__shown_args").ok_or(Failed)?;
+        Ok(Some(self.send(shown, own, Vec::new(), span)?))
+    }
+}

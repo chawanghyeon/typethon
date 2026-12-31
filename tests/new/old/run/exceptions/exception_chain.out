@@ -1,0 +1,11 @@
+ConfigError no b False
+KeyError 'b' True
+['while loading', 'second note']
+reread failed True True False
+ConfigError('no b')
+quiet True True True
+finally a
+either ConfigError no b
+finally b
+1 -1
+no notes

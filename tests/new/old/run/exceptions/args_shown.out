@@ -1,0 +1,8 @@
+error: option -q not recognized ('option -q not recognized', 'q')
+('option -q not recognized', 'q') ('option -q not recognized', 'q') ('option -q not recognized', 'q') ('option -q not recognized', 'q') ('option -q not recognized', 'q') ('option -q not recognized', 'q') option -q not recognized
+('refused 7',) 7
+("it's", 3) 11
+(5,) 5
+() True
+('just', 5) ('just', 5) of ('just', 5)
+('one',) one of ('one',)

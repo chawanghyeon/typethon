@@ -1,0 +1,8 @@
+['seen'] True
+cleared caught 1
+gone caught
+left
+gave up KeyError('b') ('gave up',)
+gave up None ('gave up',)
+done 3 (3,) Quit(3)
+(1, 'a') ('x', 2)

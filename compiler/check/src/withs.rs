@@ -234,7 +234,8 @@ impl<'a> FnCx<'_, 'a> {
         before.push(StmtKind::Set(is_over, no));
         let mut failed = vec![StmtKind::Set(is_over, yes)];
         failed.extend(ends.failed);
-        let handler = Handler { classes: vec![base], caught: ends.caught, body: placed(failed, span) };
+        let failed = self.linked(ends.caught, placed(failed, span), span)?;
+        let handler = Handler { classes: vec![base], caught: ends.caught, body: failed };
         let tried = StmtKind::Try(body, vec![handler], Vec::new());
         let last = StmtKind::If(over, Vec::new(), placed(ends.passed, span));
         before.push(StmtKind::Finally(placed(vec![tried], span), placed(vec![last], span)));

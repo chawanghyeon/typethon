@@ -1,0 +1,7 @@
+Broken('code 3') ('code 3',) 3 KeyError('k') True KeyError('k')
+KeyError 'k'
+invalid literal for int() with base 10: 'zz' KeyError('x') True
+(1, 'a') (1, 'a') ValueError(1, 'a')
+((1,),) (1,) ValueError((1,))
+['one', 'two']
+4 SystemExit(4)

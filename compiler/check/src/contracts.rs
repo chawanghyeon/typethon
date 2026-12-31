@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Name};
-use types::{ExprId, ExprKind, LocalId, Mode};
+use types::{ExprId, ExprKind, LocalId, Mode, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -13,6 +13,7 @@ impl FnCx<'_, '_> {
             at = match self.tree[at].kind {
                 ExprKind::Field(of, _) => {
                     self.not_frozen(at, of)?;
+                    self.not_shared(at, of)?;
                     of
                 }
                 ExprKind::Member(of) if matches!(self.tree[of].of, types::Type::Lent(_)) => {
@@ -65,6 +66,33 @@ impl FnCx<'_, '_> {
             }
             _ => Ok(()),
         }
+    }
+
+    fn holds_count(&self, of: ExprId) -> bool {
+        matches!(self.of(of), Type::Class(class, _) if self.world.classes[class].counts.is_some())
+    }
+
+    fn not_shared(&mut self, place: ExprId, of: ExprId) -> Checked<()> {
+        let is_free = self.world.classes.is_shared(&self.of(place)) || self.scope.unit > 0;
+        if is_free || !self.holds_count(of) {
+            return Ok(());
+        }
+        let span = self.tree[place].span;
+        let (shown, class) = (self.world.input.sources.text(span).to_owned(), self.of(of));
+        let text =
+            format!("cannot change `{shown}`: a `{class}` may have several names, which share its fields");
+        let fix = Fix::help("work out the value before the exception is made, and pass it in".to_owned());
+        self.fail_with(Code::InvalidAssignment, span, text, fix)
+    }
+
+    pub(crate) fn counted_part(&mut self, place: ExprId) -> ExprId {
+        let ExprKind::Field(of, _) = self.tree[place].kind else {
+            return place;
+        };
+        let (kind, span) = (self.of(place), self.tree[place].span);
+        let classes = &self.world.classes;
+        let is_copied = classes.is_shared(&kind) && classes.needs_drop(&kind) && self.scope.unit == 0;
+        if is_copied && self.holds_count(of) { self.add(ExprKind::Copy(place), kind, span) } else { place }
     }
 
     fn changes_local(&mut self, local: LocalId, span: Span) -> Checked<()> {

@@ -82,6 +82,9 @@ impl FuncOut<'_, '_> {
             Type::Raw(of) => (**of).clone(),
             other => other.clone(),
         });
+        if let ("raw_own", [at]) = (&*signature.name, given.as_slice()) {
+            return self.owned(at, &of);
+        }
         if let Some(how) = signature.name.strip_prefix("raw_").filter(|_| FRAMES.contains(&&*signature.name))
         {
             return self.raw_frame((how, &of), &given, &signature.result, answer);

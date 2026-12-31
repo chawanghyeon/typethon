@@ -1,0 +1,5 @@
+None DsnError('a')
+None DsnError('a')
+DsnError('twice') DsnError('twice') twice
+DsnError('twice') twice
+DsnError('twice')

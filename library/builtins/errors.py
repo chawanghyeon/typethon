@@ -1,6 +1,6 @@
-from typing import NoReturn
+from typing import NoReturn, Self
 
-from typethon import own
+from typethon import inout, own
 
 __all__ = [
     "ArithmeticError",
@@ -31,11 +31,14 @@ __all__ = [
     "RuntimeError",
     "StopAsyncIteration",
     "StopIteration",
+    "SystemExit",
     "TimeoutError",
     "TypeError",
     "UnicodeError",
     "ValueError",
     "ZeroDivisionError",
+    "exit",
+    "quit",
 ]
 
 
@@ -43,13 +46,78 @@ class BaseException:
     def __init__(self, text: str = "", quoted: str | None = "()") -> None:
         self.__text: str = text
         self.__quoted: str | None = quoted
+        self.__holders: int = 0
+        self.__exit: int = 0
+        self.__cause__: BaseException | None = None
+        self.__context__: BaseException | None = None
+        self.__suppress_context__: bool = False
+        self.__notes: list[str] = []
+
+    @property
+    def args(self) -> tuple[str, ...]:
+        quoted = self.__quoted
+        if quoted is None:
+            return (self.__text,)
+        if quoted == "()":
+            return ()
+        raise NotImplementedError("the args of an exception are read only where its one argument is a text")
+
+    @inner
+    def __shown_args(self) -> str:
+        quoted = self.__quoted
+        return f"({self.__text!r},)" if quoted is None else quoted
+
+    @property
+    def __notes__(self) -> list[str]:
+        if not self.__notes:
+            raise AttributeError(f"'{raw_name(self)}' object has no attribute '__notes__'")
+        return self.__notes.copy()
+
+    @inner
+    def __has_notes(self) -> bool:
+        return len(self.__notes) > 0
+
+    def add_note(self: inout[Self], note: str) -> None:
+        self.__notes.append(note)
 
     def __str__(self) -> str:
         return self.__text
 
     def __repr__(self) -> str:
-        quoted = self.__quoted
-        return raw_name(self) + (f"({self.__text!r})" if quoted is None else quoted)
+        shown = self.__shown_args()
+        return raw_name(self) + (shown[:-2] + ")" if shown.endswith(",)") else shown)
+
+
+def cut_from(errors: BaseException, error: BaseException) -> None:
+    at = errors
+    while True:
+        after = at.__context__
+        if after is None:
+            return
+        if raw_is(after, error):
+            at.__context__ = None
+            return
+        at = after
+
+
+def join_errors(error: BaseException, before: BaseException) -> None:
+    if raw_is(error, before):
+        return
+    cut_from(before, error)
+    at = error
+    while True:
+        after = at.__context__
+        if after is None:
+            at.__context__ = before
+            return
+        if raw_is(after, before):
+            return
+        at = after
+
+
+def cause_error(error: BaseException, cause: BaseException | None) -> None:
+    error.__cause__ = cause
+    error.__suppress_context__ = True
 
 
 class Exception(BaseException):
@@ -170,6 +238,22 @@ class UnicodeError(ValueError):
 
 class KeyboardInterrupt(BaseException):
     pass
+
+
+class SystemExit(BaseException):
+    code: int | str | None
+
+    def __init__(self, code: int | str | None = None) -> None:
+        self.code = code
+        self._BaseException__exit = 2 if code is None else 1 if isinstance(code, str) else 2 + code % 256
+
+
+def exit(code: int | str | None = None) -> NoReturn:
+    raise SystemExit(code)
+
+
+def quit(code: int | str | None = None) -> NoReturn:
+    raise SystemExit(code)
 
 
 class GeneratorExit(BaseException):
