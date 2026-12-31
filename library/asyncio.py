@@ -210,6 +210,14 @@ class Task[T]:
         raw_put(self.is_full, 0, 0)
         return raw_take(self.answer, 0)
 
+    def exception(self) -> BaseException | None:
+        core = raw_at(self.link.core, 0)
+        if core.state == WAITING:
+            raise InvalidStateError("Exception is not set.")
+        if core.state == CANCELLED:
+            settled(self.link)
+        return core.error
+
 
 def made(kind: int) -> Link:
     global LOOP

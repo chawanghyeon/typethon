@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Code, Span, large};
-use types::syntax::{self as ast, ExprKind as Ast, Many};
+use types::syntax::{self as ast, Binary, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::{FnCx, given_by, names_in};
@@ -166,6 +166,20 @@ impl FnCx<'_, '_> {
         let source = self.source(items)?;
         let step = self.step_of(source, span);
         Ok(Step { is_whole: true, ..step })
+    }
+
+    pub(crate) fn places_kept(&mut self, over: &[ast::Over], span: Span) -> Checked<ExprId> {
+        let mut step = self.inside(over, &[], &[])?;
+        let first = self.literal_int(-1, span);
+        let (spot, read) = self.kept(first);
+        let one = self.literal_int(1, span);
+        let next = self.add(ExprKind::Binary(Binary::Add, read, one), Type::Int, span);
+        if let Some(Around::Loop { before, binds, .. }) = step.around.first_mut() {
+            before.push(StmtKind::Set(spot, first));
+            binds.insert(0, StmtKind::Set(spot, next));
+        }
+        step.made = vec![read];
+        self.gathered(Many::List, step, None, span)
     }
 
     pub(crate) fn started(&mut self, items: ast::ExprId, wraps: Option<usize>) -> Checked<ExprId> {

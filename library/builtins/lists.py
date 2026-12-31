@@ -327,12 +327,39 @@ class list[T]:
                 left += 1
 
     @inner
-    def arrange(self: inout[Self], order: list[int]) -> None:
+    def arrange(self: inout[Self], order: own[list[int]]) -> None:
         items: Raw[T] = raw_new(self.room)
         for at in range(self.size):
             raw_send(items, at, self.items, raw_at(order.items, at), 1)
         raw_free(self.items)
         self.items = items
+
+    @inner
+    def keep_at(self: inout[Self], order: own[list[int]]) -> None:
+        stays = [False] * self.size
+        items: Raw[T] = raw_new(max(order.size, 1))
+        for at in range(order.size):
+            stays[order[at]] = True
+            raw_send(items, at, self.items, order[at], 1)
+        before = self.items
+        size = self.size
+        self.items = items
+        self.size = order.size
+        self.room = max(order.size, 1)
+        for at in range(size - 1, -1, -1):
+            if not stays[at]:
+                raw_drop(before, at)
+        raw_free(before)
+
+    @inner
+    def keep_slice(self: inout[Self], start: int | None, stop: int | None, step: int | None) -> None:
+        by = slice_step(step)
+        at = slice_start(start, by, self.size)
+        order: list[int] = []
+        for _ in range(slice_count(at, slice_stop(stop, by, self.size), by)):
+            order.append(at)
+            at += by
+        self.keep_at(order)
 
     @inner
     def best_at(self, largest: bool) -> int:

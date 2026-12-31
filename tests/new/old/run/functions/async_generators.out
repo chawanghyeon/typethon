@@ -1,0 +1,29 @@
+last!
+cdef- none
+6
+A
+BC
+DEF
+['x', 'x!']
+['y', 'y!']
+box0 0
+box1 10
+box2 20
+0
+1
+rest 2
+done
+stopped at 2
+k 0
+k 1
+even 0
+even 2
+even 4
+even 6
+f 0
+f 1
+caught bad 2
+0 0
+0 1
+1 0
+1 1

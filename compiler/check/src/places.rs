@@ -125,6 +125,9 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.member_attribute(made, name, span)? {
             return Ok(made);
         }
+        if let Some(made) = self.part_of_number(made, name, span)? {
+            return Ok(made);
+        }
         let place = self.field(made, name, span)?;
         match place {
             Some(place) => {

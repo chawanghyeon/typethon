@@ -137,6 +137,13 @@ fn finish(world: &mut World, id: FuncId) {
     if is_lender && let Some(gives) = world.func(id).result.clone().and_then(|of| world.waited_items(&of)) {
         world.func_mut(id).result = world.async_iterator(Type::Raw(Arc::new(gives))).ok();
     }
+    if !is_lender
+        && let Some((gives, result)) = world.func(id).result.clone().and_then(|of| world.iterated(&of))
+        && gives != Type::None
+    {
+        let gives = world.yielded_parts(id, &gives);
+        world.func_mut(id).result = world.iterator(gives, result).ok();
+    }
     if world.gives_itself(id) {
         let is_async = world.func(id).decl.is_some_and(|decl| decl.is_async);
         let result = if is_async { world.iterator(Type::None, Type::None).ok() } else { Some(Type::None) };

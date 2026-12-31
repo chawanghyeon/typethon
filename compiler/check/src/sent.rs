@@ -77,7 +77,13 @@ impl FnCx<'_, '_> {
         Ok(self.blocked(body, none, span))
     }
 
-    fn sent_to(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    pub(crate) fn sent_to(
+        &mut self,
+        made: ExprId,
+        name: &Name,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<ExprId> {
         let kind = self.of(made);
         if self.is_open_type(&kind) && self.learn_by_method(made, name, &call.args) {
             return Err(Failed);
@@ -85,6 +91,14 @@ impl FnCx<'_, '_> {
         if &**name == "update" && !call.keywords.is_empty() && self.method_of(made, "__setitem__").is_some() {
             return self.updated_by_name(made, name, call, span);
         }
+        if let Some(done) = self.several_sets(made, name, call, span)? {
+            return Ok(done);
+        }
+        self.sent_known(made, name, call, span)
+    }
+
+    fn sent_known(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let kind = self.of(made);
         if let Some(class) = kind.class()
             && let Some(at) = self.counted_method(class, name, call)
         {
@@ -93,6 +107,10 @@ impl FnCx<'_, '_> {
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);
         }
+        self.sent_specially(made, name, call, span)
+    }
+
+    fn sent_specially(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
         if let Some(done) = self.record_sent(made, name, call, span)? {
             return Ok(done);
         }

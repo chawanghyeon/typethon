@@ -53,7 +53,11 @@ class Generator[T, R]:
         raise StopIteration()
 
     def close(self: inout[Self]) -> None:
-        raw_finish(self.frame)
+        try:
+            if raw_throw(self.frame):
+                raise RuntimeError("generator ignored GeneratorExit")
+        except GeneratorExit:
+            pass
 
     @inner
     def has_answer(self) -> bool:
@@ -83,6 +87,24 @@ class AsyncGenerator[T]:
     @inner
     def given(self: inout[Self]) -> T:
         return raw_given(self.frame)
+
+    def __anext__(self: inout[Self]) -> Generator[None, T]:
+        while raw_step(self.frame):
+            if raw_has_given(self.frame):
+                return raw_given(self.frame)
+            yield
+        raise StopAsyncIteration()
+
+    def aclose(self: inout[Self]) -> Generator[None, None]:
+        try:
+            more = raw_throw(self.frame)
+            while more:
+                if raw_has_given(self.frame):
+                    raise RuntimeError("async generator ignored GeneratorExit")
+                yield
+                more = raw_step(self.frame)
+        except GeneratorExit:
+            pass
 
 
 def no_more() -> NoReturn:
@@ -120,6 +142,18 @@ def left_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) 
 
 def fail_stopped() -> NoReturn:
     raise RuntimeError("generator raised StopIteration")
+
+
+def fail_stopped_wait() -> NoReturn:
+    raise RuntimeError("coroutine raised StopIteration")
+
+
+def fail_stopped_async() -> NoReturn:
+    raise RuntimeError("async generator raised StopIteration")
+
+
+def fail_stopped_each() -> NoReturn:
+    raise RuntimeError("async generator raised StopAsyncIteration")
 
 
 def fail_uneven(at: int, is_longer: bool) -> bool:

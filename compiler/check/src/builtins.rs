@@ -14,6 +14,7 @@ pub(crate) enum Builtin {
     Float,
     Bool,
     Abs,
+    Anext,
     Best,
     Round,
     Pow,
@@ -31,13 +32,14 @@ pub(crate) enum Builtin {
     Format,
 }
 
-const NAMED: [(&str, Builtin); 27] = [
+const NAMED: [(&str, Builtin); 28] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
     ("float", Builtin::Float),
     ("bool", Builtin::Bool),
     ("abs", Builtin::Abs),
+    ("anext", Builtin::Anext),
     ("min", Builtin::Best),
     ("max", Builtin::Best),
     ("round", Builtin::Round),
@@ -93,6 +95,7 @@ impl FnCx<'_, '_> {
         }
         let made = match (known, call.args.as_slice()) {
             (Builtin::Str, [only]) => vec![self.expr_shown(*only)?],
+            (Builtin::Anext, [only]) => vec![self.iterating(*only)?],
             _ => self.all(&call.args, Self::expr)?,
         };
         match (known, made.as_slice()) {
@@ -147,11 +150,12 @@ impl FnCx<'_, '_> {
             Builtin::Hash => self.hash(value, span),
             Builtin::ClassName => self.class_name(value, span),
             Builtin::Copy => Ok(self.copied(value, span)),
+            Builtin::Anext => self.refused(name, value, span),
             _ => self.miscounted(name, 1, span),
         }
     }
 
-    fn copied(&mut self, value: ExprId, span: Span) -> ExprId {
+    pub(crate) fn copied(&mut self, value: ExprId, span: Span) -> ExprId {
         let value = match self.tree[value].kind {
             ExprKind::Member(raw) if matches!(self.of(raw), Type::Lent(_)) => raw,
             _ => value,
@@ -207,6 +211,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn refused(&mut self, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+        if let Some(done) = self.asked_object(name, value, span)? {
+            return Ok(done);
+        }
         let text = format!("`{name}` does not take {}", self.tree[value].of);
         self.fail(Code::InvalidArgumentType, span, text)
     }

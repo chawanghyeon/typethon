@@ -406,7 +406,12 @@ impl FnCx<'_, '_> {
         match gives {
             Gives::One(value) => value,
             Gives::Many(all) => {
-                let parts: Vec<ExprId> = all.into_iter().map(|one| self.joined_up(one, span)).collect();
+                let mut parts: Vec<ExprId> = all.into_iter().map(|one| self.joined_up(one, span)).collect();
+                for part in &mut parts {
+                    if self.is_lent_place(*part) {
+                        *part = self.lend(*part);
+                    }
+                }
                 self.tuple_made(parts, span)
             }
         }

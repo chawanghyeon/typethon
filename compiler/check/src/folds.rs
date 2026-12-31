@@ -167,6 +167,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn blocked(&mut self, body: Vec<StmtKind>, value: ExprId, span: Span) -> ExprId {
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
+        let value = self.held_as_lent(value).map_or(value, |(_, raw)| raw);
         let of = self.of(value);
         self.add(ExprKind::Block(body, value), of, span)
     }
@@ -406,6 +407,7 @@ impl FnCx<'_, '_> {
         };
         let other = self.expr(other)?;
         let joined = self.one_type(&self.of(best), &self.of(other), span)?;
+        let joined = self.joined_sides([best, other], joined);
         let zero = self.literal_int(0, span);
         let test = self.add(ExprKind::Compare(ast::Compare::Less, at_read, zero), Type::Bool, span);
         let (best, other) =

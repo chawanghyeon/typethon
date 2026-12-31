@@ -1,0 +1,13 @@
+a
+b
+c
+['A', 'B', 'C']
+0 a
+1 b
+2 c
+Card(name='ace', tags=['high'])
+Card(name='two', tags=[])
+['ace']
+1 a
+2 b
+3

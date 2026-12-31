@@ -1,0 +1,7 @@
+[0, 1, 2, 3] 6
+task 1 task 1 task 1 task 1 None
+[2, 2]
+Result is not set.
+ValueError('broken') True
+result broken
+cancelled True

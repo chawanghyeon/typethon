@@ -5,10 +5,11 @@ use types::{ExprKind, Fails, FuncId, Function};
 use crate::world::World;
 
 fn called(function: &Function) -> impl Iterator<Item = FuncId> {
-    function.tree.exprs().iter().filter_map(|expr| match &expr.kind {
+    let calls = function.tree.exprs().iter().filter_map(|expr| match &expr.kind {
         ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => Some(*func),
         _ => None,
-    })
+    });
+    calls.chain(function.stops.iter().map(|(_, fails)| *fails))
 }
 
 impl World<'_> {
@@ -26,7 +27,7 @@ impl World<'_> {
             );
         }
         left.extend([fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero]);
-        left.extend([fails.too_deep, fails.closed, fails.stopped]);
+        left.extend([fails.too_deep, fails.closed]);
         let mut used = BTreeSet::new();
         while let Some(id) = left.pop() {
             if used.insert(id) {

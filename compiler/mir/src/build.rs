@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Span, large, small};
 use types::syntax::{Literal, Name};
-use types::{Classes, ExprId, FuncId, Function, Hold, Local, LocalId, Program, Stmt, Tree, Type};
+use types::{ClassId, Classes, ExprId, FuncId, Function, Hold, Local, LocalId, Program, Stmt, Tree, Type};
 
 use crate::body::kind_of;
 use crate::{Block, BlockId, Body, Callee, End, Operand, Place, Step, StepKind, Value};
@@ -17,7 +17,7 @@ pub(crate) struct Builder<'a> {
     pub(crate) program: &'a Program,
     pub(crate) tree: &'a Tree,
     pub(crate) lends: bool,
-    pub(crate) gives: bool,
+    pub(crate) stops: Vec<(ClassId, FuncId)>,
     pub(crate) is_start: bool,
     pub(crate) locals: Vec<Local>,
     pub(crate) around: Vec<Around<'a>>,
@@ -51,7 +51,7 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
         program,
         tree: &function.tree,
         lends: function.lends,
-        gives: function.gives.is_some(),
+        stops: function.stops.clone(),
         is_start: program.starts == Some(function.id),
         locals,
         around: Vec::new(),
@@ -111,22 +111,22 @@ impl<'a> Builder<'a> {
                 self.drop_local(local, NOWHERE);
             }
         }
-        if self.gives && !returns {
-            self.raised_stop();
+        if !returns {
+            std::mem::take(&mut self.stops).into_iter().for_each(|stop| self.raised_stop(stop));
         }
         self.end(end, NOWHERE);
     }
 
-    fn raised_stop(&mut self) {
+    fn raised_stop(&mut self, (stop, fails): (ClassId, FuncId)) {
         let test = self.hidden(Type::Bool, NOWHERE);
-        self.set(test, Value::Raised(vec![self.program.fails.stop]), NOWHERE);
+        self.set(test, Value::Raised(vec![stop]), NOWHERE);
         let (stopped, last) = (self.block(), self.block());
         self.end_into(End::Branch(Operand::Peek(Place::local(test)), stopped, last), NOWHERE, stopped);
         let error = self.hidden(self.program.error.clone(), NOWHERE);
         self.set(error, Value::Take, NOWHERE);
         self.drop_local(error, NOWHERE);
         self.unwind = last;
-        self.fail(self.program.fails.stopped, NOWHERE);
+        self.fail(fails, NOWHERE);
         self.enter(last);
     }
 

@@ -191,9 +191,23 @@ impl<'a> World<'a> {
         self.units[value.unit].found.values[value.at].name.clone()
     }
 
-    fn stop_iteration(&mut self) -> Option<ClassId> {
-        let decl = self.library_class("StopIteration")?;
-        self.class_type(decl, Vec::new()).class()
+    pub(crate) fn stops(&mut self, is_async: bool, waits: bool) -> Vec<(ClassId, FuncId)> {
+        let all: &[(&str, &str)] = match (is_async, waits) {
+            (false, _) => &[("StopIteration", "fail_stopped")],
+            (true, true) => &[("StopIteration", "fail_stopped_wait")],
+            (true, false) => {
+                &[("StopIteration", "fail_stopped_async"), ("StopAsyncIteration", "fail_stopped_each")]
+            }
+        };
+        let mut out = Vec::new();
+        for (class, fails) in all {
+            let class = self.library_class(class).and_then(|decl| self.class_type(decl, Vec::new()).class());
+            if let (Some(class), Ok(fails)) = (class, self.library(fails)) {
+                self.at_least_checked(fails);
+                out.push((class, fails));
+            }
+        }
+        out
     }
 
     fn fails(&mut self) -> Checked<Fails> {
@@ -204,8 +218,6 @@ impl<'a> World<'a> {
             float_by_zero: self.library("fail_float_by_zero")?,
             too_deep: self.library("fail_too_deep")?,
             closed: self.library("fail_closed")?,
-            stopped: self.library("fail_stopped")?,
-            stop: self.stop_iteration().ok_or(Failed)?,
         })
     }
 
@@ -217,9 +229,7 @@ impl<'a> World<'a> {
         let fails = self.fails();
         if let Ok(fails) = &fails {
             let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
-            all.into_iter()
-                .chain([fails.too_deep, fails.closed, fails.stopped])
-                .for_each(|id| self.function(id));
+            all.into_iter().chain([fails.too_deep, fails.closed]).for_each(|id| self.function(id));
         }
         let error = self.library_class("BaseException").map(|decl| self.class_type(decl, Vec::new()));
         let mut seen = 0;
@@ -267,6 +277,7 @@ impl<'a> World<'a> {
             start: written.start.clone(),
             kind: global.kind.clone().unwrap_or(Type::Unknown),
             changes: written.changes,
+            is_library: global.unit > 0,
             span: unit.module.exprs[written.target].span,
         }
     }

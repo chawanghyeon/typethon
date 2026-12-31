@@ -140,6 +140,7 @@ pub struct Function {
     pub params: Vec<Mode>,
     pub result: Type,
     pub gives: Option<Type>,
+    pub stops: Vec<(ClassId, FuncId)>,
     pub lends: bool,
     pub tree: Tree,
     pub body: Vec<Stmt>,
@@ -150,6 +151,7 @@ pub struct Value {
     pub start: Option<Literal>,
     pub kind: Type,
     pub changes: bool,
+    pub is_library: bool,
     pub span: Span,
 }
 
@@ -161,8 +163,6 @@ pub struct Fails {
     pub float_by_zero: FuncId,
     pub too_deep: FuncId,
     pub closed: FuncId,
-    pub stopped: FuncId,
-    pub stop: ClassId,
 }
 
 #[derive(Default)]

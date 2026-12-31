@@ -248,6 +248,7 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
+        let before = self.world.errors.len();
         let test = self.tested(test);
         let outer = self.narrowed.clone();
         if let Ok((_, known)) = &test {
@@ -262,6 +263,12 @@ impl FnCx<'_, '_> {
         }
         let other = self.expected(sides.1, wanted);
         self.back_to(after);
+        if self.world.errors.len() == before
+            && let Some(known) = self.known_side(&then, &other)
+        {
+            self.world.lost.get_or_insert(span);
+            return Ok(known);
+        }
         let ((test, _), then, other) = (test?, then?, other?);
         self.agree(&[then, other])?;
         let joined = match wanted {
@@ -275,6 +282,20 @@ impl FnCx<'_, '_> {
         let then = self.fitted(then, &joined).ok_or(Failed)?;
         let other = self.fitted(other, &joined).ok_or(Failed)?;
         Ok(self.add(ExprKind::Choice(test, then, other), joined, span))
+    }
+
+    fn known_side(&self, then: &Checked<ExprId>, other: &Checked<ExprId>) -> Option<ExprId> {
+        let known = |side: &Checked<ExprId>| {
+            side.as_ref().ok().copied().filter(|made| {
+                let of = self.of(*made);
+                !of.is_unknown() && !self.is_open_type(&of)
+            })
+        };
+        match (known(then), known(other)) {
+            (Some(one), None) if then.is_err() || other.is_err() => Some(one),
+            (None, Some(one)) if then.is_err() || other.is_err() => Some(one),
+            _ => None,
+        }
     }
 
     fn chain(&mut self, first: ExprId, rest: &[(Compare, ast::ExprId)], span: Span) -> Checked<ExprId> {

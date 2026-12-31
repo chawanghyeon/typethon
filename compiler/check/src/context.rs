@@ -107,6 +107,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
     pub(crate) fn checked(world: &mut World<'a>, id: FuncId) -> Option<Function> {
         let (before, result) = (world.errors.len(), world.func(id).result.clone());
+        let lost = world.lost;
         let mut hints = Hints::new();
         loop {
             let mut cx = FnCx::new(world, id);
@@ -126,6 +127,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             }
             hints = cx.hints;
             world.errors.truncate(before);
+            world.lost = lost;
             world.forget_nested(id);
             world.func_mut(id).result.clone_from(&result);
         }
@@ -199,6 +201,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             whole.push(Stmt { kind: StmtKind::Yield(None, None), span: self.world.func(self.id).span });
         }
         whole.extend(body);
+        let is_async = self.world.func(self.id).decl.is_some_and(|decl| decl.is_async);
+        let stops =
+            gives.as_ref().map(|gives| self.world.stops(is_async, *gives == Type::None)).unwrap_or_default();
         let span = self.world.func(self.id).span;
         if let Some(value) = self.own_made(span) {
             whole.push(Stmt { kind: StmtKind::Return(Some(value)), span });
@@ -209,6 +214,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             params: self.modes,
             result,
             gives,
+            stops,
             lends: self.world.func(self.id).lends,
             tree: self.tree,
             body: whole,

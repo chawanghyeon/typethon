@@ -1,0 +1,4 @@
+Money(250, 'a/4') 3 Money(100, 'a') Money(90000, 'b^')
+Money(1005, 'ra') Money(900, '3*b') Money(7, 'n')
+1000 3.0 False True True False
+[Money(300, 'b'), Money(500, 'c'), Money(1000, 'a')]

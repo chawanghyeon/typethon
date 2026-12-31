@@ -155,6 +155,19 @@ impl Loans<'_> {
             now.insert(local, self.carried(place, now));
             return;
         }
+        if self.holds_nothing(local) {
+            now.remove(&local);
+        } else {
+            self.given_whole(local, value, now);
+        }
+    }
+
+    fn holds_nothing(&self, local: LocalId) -> bool {
+        let of = &self.body.locals[large(local.0)].kind;
+        self.body.hold(local) == Hold::Own && (of.is_register() || *of == Type::Str)
+    }
+
+    fn given_whole(&self, local: LocalId, value: &Value, now: &mut State) {
         let mut held = Held::default();
         for operand in operands(value) {
             held.add(&self.given(operand, now));
@@ -190,6 +203,9 @@ impl Loans<'_> {
         for arg in args {
             held.add(&if is_lent { self.given(arg, now) } else { self.given_to(of, arg, now) });
         }
+        if !self.program.classes.is_iterator(of) {
+            held.closes = false;
+        }
         let lent = self.known.lends(&self.known.called(*callee));
         held.places.extend(lent.into_iter().map(|at| Place { root: Root::Global(at), path: Vec::new() }));
         now.insert(local, held);
@@ -199,8 +215,9 @@ impl Loans<'_> {
         let called = self.known.called(callee);
         let mut held = Held { closes: self.known.closes(&called), ..Held::default() };
         let whole = |at| Place { root: Root::Global(at), path: Vec::new() };
-        held.changed.extend(self.known.changes(&called).into_iter().map(whole));
-        held.places.extend(self.known.lends(&called).into_iter().map(whole));
+        let is_own = |at: &usize| !self.program.values[*at].is_library;
+        held.changed.extend(self.known.changes(&called).into_iter().filter(is_own).map(whole));
+        held.places.extend(self.known.lends(&called).into_iter().filter(is_own).map(whole));
         for (at, arg) in args.iter().enumerate() {
             let (Operand::Refer(place, _)
             | Operand::Peek(place)

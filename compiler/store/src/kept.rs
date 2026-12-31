@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-const MOST: u64 = 64 << 20;
+const MOST: u64 = 256 << 20;
 
 pub struct Store {
     folder: PathBuf,
@@ -23,7 +23,9 @@ pub fn key(parts: &[&str]) -> String {
 impl Store {
     pub fn open(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
-        Ok(Self { folder: folder.to_owned() })
+        let store = Self { folder: folder.to_owned() };
+        store.trim()?;
+        Ok(store)
     }
 
     pub fn find(&self, key: &str) -> Option<PathBuf> {
@@ -41,7 +43,6 @@ impl Store {
     pub fn keep(&self, key: &str) -> io::Result<PathBuf> {
         let path = self.folder.join(key);
         fs::rename(self.unfinished(key), &path)?;
-        self.trim()?;
         Ok(path)
     }
 

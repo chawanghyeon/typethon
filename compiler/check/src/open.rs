@@ -107,13 +107,22 @@ impl FnCx<'_, '_> {
         let vars = self.world.class_vars(decl);
         let mut binding = Binding { unit, found: vec![None; vars.len()], vars: &vars };
         for (param, id) in method.params.iter().skip(1).zip(given) {
+            let before = self.world.errors.len();
             let Ok(value) = self.expr(*id) else {
+                if matches!(name, "update" | "extend") {
+                    self.world.errors.truncate(before);
+                    break;
+                }
                 return false;
             };
             if let Some(annotation) = param.annotation {
                 let got = self.of(value);
                 binding.bind(self.world, annotation, &got);
             }
+        }
+        if let ("update" | "extend", [None], [id, ..]) = (name, binding.found.as_slice(), given) {
+            let step = self.steps_over(*id, self.exprs[*id].span).and_then(|step| step.only());
+            binding.found = vec![step.ok().map(|item| self.world.unlent(&self.of(item)))];
         }
         let found: Option<Vec<Type>> = binding.found.into_iter().collect();
         let Some(args) =

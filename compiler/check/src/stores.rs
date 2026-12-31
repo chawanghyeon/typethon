@@ -51,6 +51,11 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(done) = self.exchanged(targets, value, span)? {
             return Ok(done);
         }
+        if let [target] = targets
+            && let Some(done) = self.trimmed((*target, value), wanted.as_ref(), span)?
+        {
+            return Ok(done);
+        }
         let made = self.expected(value, wanted.as_ref())?;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });

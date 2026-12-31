@@ -340,3 +340,45 @@ def int_to_bytes(value: int, length: int = 1, byteorder: str = "big", signed: bo
     if byteorder == "big":
         items.reverse()
     return bytes_from(items)
+
+
+def int_bit_length(n: int) -> int:
+    if n == -9223372036854775808:
+        return 64
+    left = abs(n)
+    count = 0
+    while left > 0:
+        left >>= 1
+        count += 1
+    return count
+
+
+def int_bit_count(n: int) -> int:
+    if n == -9223372036854775808:
+        return 1
+    left = abs(n)
+    count = 0
+    while left > 0:
+        left &= left - 1
+        count += 1
+    return count
+
+
+def int_conjugate(n: int) -> int:
+    return n
+
+
+def int_as_integer_ratio(n: int) -> tuple[int, int]:
+    return n, 1
+
+
+def int_is_integer(n: int) -> bool:
+    return True
+
+
+def float_conjugate(x: float) -> float:
+    return x
+
+
+def float_is_integer(x: float) -> bool:
+    return raw_floor(x) == x and x - x == 0.0
