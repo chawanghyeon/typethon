@@ -1,0 +1,27 @@
+Point(x=1, y=2)
+[1, 2]
+None None%
+5 5%
+Point(x=1, y=2)
+[1, 2]
+None None%
+5 5%
+ Point(x=1, y=2)|
+          [1, 2]|
+            None| None%
+               5| 5%
+unsupported format string passed to Point.__format__
+unsupported format string passed to list.__format__
+unsupported format string passed to NoneType.__format__
+               5 5%
+1
+<:250> <abc:250>   250c Money(cents=250)
+Color.RED   Color.BLUE <Color.RED: 1>
+1 010 <Level.HIGH: 10>
+Color.RED 10 Point(x=1, y=2)
+Point(x=1, y=2)
+%d format: a real number is required, not Point
+%x format: an integer is required, not Point
+must be real number, not Point
+bad ValueError('bad')
+bad ValueError('bad')

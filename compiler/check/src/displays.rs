@@ -68,6 +68,10 @@ impl FnCx<'_, '_> {
             let text = format!("`**` takes a dict, got {}", self.of(made));
             return self.fail(Code::InvalidArgumentType, self.exprs[whole].span, text);
         }
+        self.merged_made(made, span)
+    }
+
+    pub(crate) fn merged_made(&mut self, made: ExprId, span: Span) -> Checked<Step> {
         let mut source = self.entries(made, "items", span)?;
         let Gives::Many(pair) = source.taken() else {
             return Err(Failed);

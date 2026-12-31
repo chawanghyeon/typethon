@@ -1,0 +1,11 @@
+'{1}{0}' ba
+'{\u0661}{\u0660}' ba
+'{\u0661:>4}'    b
+'{}{\u0661}' ValueError 'cannot switch from automatic field numbering to manual field specification'
+'{\u0669}' IndexError 'Replacement index 9 out of range for positional args tuple'
+'{\xb2}' KeyError '\xb2'
+'{\u0661:>\u0664}'    b
+ba
+  5 0005   5|
+area, square,   cube
+square n square n square square

@@ -110,7 +110,11 @@ impl FnCx<'_, '_> {
         }
         let is_list = |of: &&Type| of.class().is_some() && self.world.erased(of) != **of;
         let wanted = wanted.filter(|_| op == Binary::Add).filter(is_list);
-        let (left, right) = (self.expected(sides.0, wanted)?, self.expected(sides.1, wanted)?);
+        let left = self.expected(sides.0, wanted)?;
+        if let Some(made) = self.percent_of(op, left, sides.1, span)? {
+            return Ok(made);
+        }
+        let right = self.expected(sides.1, wanted)?;
         self.combined(op, left, right, span)
     }
 

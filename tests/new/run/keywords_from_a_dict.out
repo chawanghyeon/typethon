@@ -1,0 +1,21 @@
+Box(wide=1, tall=2)
+noted 3
+noted 4
+noted 5
+a 1 0 {'wide': 1} b 5 3 {'deep': 4}
+Box.__init__() missing 1 required positional argument: 'wide'
+noted 3
+noted 4
+noted 5
+a 1 1 {} b 5 3 {'deep': 4}
+Box(wide=1, tall=2)
+noted 3
+noted 4
+noted 5
+a 1 2 {'wide': 1} b 5 3 {'deep': 4}
+Box.__init__() got an unexpected keyword argument 'deep'
+noted 3
+noted 4
+noted 5
+a 1 0 {'wide': 1, 'deep': 2} b 5 3 {'deep': 4}
+    3|

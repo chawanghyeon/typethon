@@ -7,7 +7,7 @@ use crate::context::FnCx;
 use crate::sources::{Gives, Source};
 use crate::{Checked, Failed};
 
-type Unstarred = (ast::Call, Vec<Option<ExprId>>, Vec<(LocalId, ExprId)>);
+pub(crate) type Unstarred = (ast::Call, Vec<Option<ExprId>>, Vec<(LocalId, ExprId)>);
 
 impl FnCx<'_, '_> {
     pub(crate) fn set_slice(

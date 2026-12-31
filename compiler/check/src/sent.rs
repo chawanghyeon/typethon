@@ -33,6 +33,9 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let made = self.iterating(of)?;
+        if matches!(&**name, "format" | "format_map") && self.is_text(made) {
+            return self.formatted_while_running(made, name, call, span);
+        }
         if &**name == "sort" {
             return self.sort_sent(made, name, call, span);
         }

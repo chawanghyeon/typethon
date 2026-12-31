@@ -1,0 +1,7 @@
+'no x' Missing('no x') 'no x'
+('no x',)
+"a'b" Plain("a'b") "a'b"
+("a'b",)
+(3, 'b') KeyError(3, 'b') (3, 'b')
+'zz' KeyError('zz') 'zz'
+('zz',)

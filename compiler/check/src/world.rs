@@ -224,6 +224,7 @@ impl<'a> World<'a> {
             float_by_zero: self.library("fail_float_by_zero")?,
             too_deep: self.library("fail_too_deep")?,
             closed: self.library("fail_closed")?,
+            last_words: self.library("last_words")?,
         })
     }
 
@@ -235,7 +236,9 @@ impl<'a> World<'a> {
         let fails = self.fails();
         if let Ok(fails) = &fails {
             let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
-            all.into_iter().chain([fails.too_deep, fails.closed]).for_each(|id| self.function(id));
+            all.into_iter()
+                .chain([fails.too_deep, fails.closed, fails.last_words])
+                .for_each(|id| self.function(id));
         }
         let error = self.library_class("BaseException").map(|decl| self.class_type(decl, Vec::new()));
         let mut seen = 0;

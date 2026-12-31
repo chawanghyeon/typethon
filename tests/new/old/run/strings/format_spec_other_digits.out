@@ -1,0 +1,22 @@
+'3' '  5'
+'\u0663' '  5'
+'*>1\u0662d' '***********5'
+'0\u0665' '00005'
+'\u06605' '    5'
+'\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663' ValueError 'Too many decimal digits in format string'
+'\xb2' ValueError "Unknown format code '\\xb2' for object of type 'int'"
+'\u0663\xb2' ValueError "Unknown format code '\\xb2' for object of type 'int'"
+'.\u0663f' '2.500'
+'\uff18.2f' '    2.50'
+'1\u0660.\u0661' '     2e+00'
+'.\xb2f' ValueError 'Format specifier missing precision'
+'{\u0661}{\u0660}' ba
+'{0\u0661}' b
+'{\u0662}' IndexError 'Replacement index 2 out of range for positional args tuple'
+'{\xb2}' KeyError "'\xb2'"
+'{\u0660}{}' ValueError 'cannot switch from manual field specification to automatic field numbering'
+'{}{\u0661}' ValueError 'cannot switch from automatic field numbering to manual field specification'
+'{0:\u0663}|' a  |
+'%3d'   5
+'%\u0663d' ValueError "unsupported format character '?' (0x663) at index 1"
+[  5] [2.500] ba

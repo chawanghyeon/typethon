@@ -1,0 +1,93 @@
+a 3 'b'   2.2 None 1-x
+%s 1
+%s True
+%s 2.5
+%s héy
+%s None
+%s [1, 'a']
+%s {'k': None}
+%s 3|3 x|x P1|P1 None|None
+%r 1
+%r True
+%r 2.5
+%r 'héy'
+%r None
+%r [1, 'a']
+%r {'k': None}
+%r 3|3 'x'|'x' P(1)|P(1) None|None
+%a 1
+%a True
+%a 2.5
+%a 'h\xe9y'
+%a None
+%a [1, 'a']
+%a {'k': None}
+%a 3|3 'x'|'x' P(1)|P(1) None|None
+%d 1
+%d 1
+%d 2
+%d %d format: a real number is required, not str
+%d %d format: a real number is required, not NoneType
+%d %d format: a real number is required, not list
+%d %d format: a real number is required, not dict
+%d 3|3 %d format: a real number is required, not str %d format: a real number is required, not P %d format: a real number is required, not NoneType
+%x 1
+%x 1
+%x %x format: an integer is required, not float
+%x %x format: an integer is required, not str
+%x %x format: an integer is required, not NoneType
+%x %x format: an integer is required, not list
+%x %x format: an integer is required, not dict
+%x 3|3 %x format: an integer is required, not str %x format: an integer is required, not P %x format: an integer is required, not NoneType
+%.2f 1.00
+%.2f 1.00
+%.2f 2.50
+%.2f must be real number, not str
+%.2f must be real number, not NoneType
+%.2f must be real number, not list
+%.2f must be real number, not dict
+%.2f 3.00|3.00 must be real number, not str must be real number, not P must be real number, not NoneType
+%c 
+%c 
+%c %c requires int or char
+%c %c requires int or char
+%c %c requires int or char
+%c %c requires int or char
+%c %c requires int or char
+%c | x|x %c requires int or char %c requires int or char
+%5s     1
+%5s  True
+%5s   2.5
+%5s   héy
+%5s  None
+%5s [1, 'a']
+%5s {'k': None}
+%5s     3|    3     x|    x    P1|   P1  None| None
+{} {} 1 True 1 1.5
+{} {} True True True 1.5
+{} {} 2.5 True 2.5 1.5
+{} {} héy True héy 1.5
+{} {} None True None 1.5
+{} {} [1, 'a'] True [1, 'a'] 1.5
+{} {} {'k': None} True {'k': None} 1.5
+{!r:>9}{:6}         1     1         1   1.5
+{!r:>9}{:6}      True     1      True   1.5
+{!r:>9}{:6}       2.5     1       2.5   1.5
+{!r:>9}{:6}     'héy'     1     'héy'   1.5
+{!r:>9}{:6}      None     1      None   1.5
+{!r:>9}{:6}  [1, 'a']     1  [1, 'a']   1.5
+{!r:>9}{:6} {'k': None}     1 {'k': None}   1.5
+{:>4}{:d}    11 Unknown format code 'd' for object of type 'float'
+{:>4}{:d}    11 Unknown format code 'd' for object of type 'float'
+{:>4}{:d}  2.51 Unknown format code 'd' for object of type 'float'
+{:>4}{:d}  héy1 Unknown format code 'd' for object of type 'float'
+{:>4}{:d} unsupported format string passed to NoneType.__format__ unsupported format string passed to NoneType.__format__
+{:>4}{:d} unsupported format string passed to list.__format__ unsupported format string passed to list.__format__
+{:>4}{:d} unsupported format string passed to dict.__format__ unsupported format string passed to dict.__format__
+{0:05}{1} 00001True 000011.5
+{0:05}{1} 00001True 000011.5
+{0:05}{1} 002.5True 002.51.5
+{0:05}{1} héy00True héy001.5
+{0:05}{1} unsupported format string passed to NoneType.__format__ unsupported format string passed to NoneType.__format__
+{0:05}{1} unsupported format string passed to list.__format__ unsupported format string passed to list.__format__
+{0:05}{1} unsupported format string passed to dict.__format__ unsupported format string passed to dict.__format__

@@ -67,7 +67,7 @@ impl FnCx<'_, '_> {
         })
     }
 
-    fn type_name(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn type_name(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let made = self.any_behind(made);
         let of = self.of(made);
         if self.world.is_any(&of) {

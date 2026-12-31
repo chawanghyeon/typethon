@@ -167,6 +167,7 @@ pub struct Fails {
     pub float_by_zero: FuncId,
     pub too_deep: FuncId,
     pub closed: FuncId,
+    pub last_words: FuncId,
 }
 
 #[derive(Default)]

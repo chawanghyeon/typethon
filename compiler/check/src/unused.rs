@@ -27,7 +27,7 @@ impl World<'_> {
             );
         }
         left.extend([fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero]);
-        left.extend([fails.too_deep, fails.closed]);
+        left.extend([fails.too_deep, fails.closed, fails.last_words]);
         let mut used = BTreeSet::new();
         while let Some(id) = left.pop() {
             if used.insert(id) {

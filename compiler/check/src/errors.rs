@@ -244,7 +244,7 @@ impl<'a> FnCx<'_, 'a> {
             .is_some_and(|key| self.world.lineage(self.world.infos[large(class.0)].decl).contains(&key));
         match given.as_slice() {
             [] => return Ok((Vec::new(), None, None)),
-            [text] if !quotes && self.of(*text) == Type::Str => {
+            [text] if self.of(*text) == Type::Str => {
                 let none = self.literal(&Literal::None, span)?;
                 let quoted = self.fitted(none, &Type::union([Type::Str, Type::None]));
                 return Ok((Vec::new(), Some(*text), quoted));

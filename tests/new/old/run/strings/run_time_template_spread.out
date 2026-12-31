@@ -1,0 +1,13 @@
+1-002 none
+not all arguments converted during string formatting
+not enough arguments for format string
+ab  12
+missing 'n'
+4 5 Replacement index 3 out of range for positional args tuple
+x=2.50
+2.5 x
+0007 12 7 %
+{'id': 7, 'size': 12} {'a': 1, 'b': 't'} [1, 2]
+Ada is 36 and 'Ada'
+<7/12>
+ba ['a', 'b']

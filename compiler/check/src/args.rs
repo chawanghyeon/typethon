@@ -17,9 +17,21 @@ pub(crate) struct Sent<'c> {
     pub(crate) made: Vec<Option<ExprId>>,
 }
 
+struct Arguments {
+    id: FuncId,
+    own: Option<ExprId>,
+    name: Name,
+    params: Option<Vec<ParamType>>,
+    first: usize,
+    skipped: usize,
+    words: Vec<Option<Name>>,
+    made: Vec<(usize, ExprId)>,
+}
+
 impl FnCx<'_, '_> {
     pub(crate) fn declared(decl: &ast::Function, skipped: usize) -> Declared {
-        let has_default = |p: &ast::Param| p.default.is_some() || p.passing == Passing::Rest;
+        let has_default =
+            |p: &ast::Param| p.default.is_some() || matches!(p.passing, Passing::Rest | Passing::Named);
         decl.params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, has_default(p))).collect()
     }
 
@@ -35,22 +47,26 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
         let known = self.told.take();
-        let (mut id, own) =
+        let (id, own) =
             sent.own.map(|own| self.sharing(id, own)).map_or((id, None), |(id, own)| (id, Some(own)));
         let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
         let (skipped, first) = self.skipped(id, own.is_some());
-        let mut params = self.world.func(id).params.clone();
+        let params = self.world.func(id).params.clone();
         let declared = Self::declared_by(self.world.func(id), skipped);
         let rest = declared.iter().position(|p| p.1 == Passing::Rest);
-        if let Some((call, made, kept)) = self.unstarred(&sent, rest.is_some())? {
+        let spread = match self.unstarred(&sent, rest.is_some())? {
+            None => self.untabled(sent.call, &sent.made, |cx| cx.aim_of(id, first + front.len()))?,
+            some => some,
+        };
+        if let Some((call, made, kept)) = spread {
             self.told = known;
             let done = self.invoke(id, Sent { own, call: &call, made }, span)?;
             return Ok(self.after_all(kept, done, span));
         }
         let written = self.placed(&name, &declared, sent.call, span)?;
-        let mut made = Vec::new();
         let own = own.filter(|_| first == 1);
+        let mut made = Vec::new();
         let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));
         if let (Some(own), Some(params)) = (own, &params) {
             self.takes_no_items(own, (&name, params[0].mode))?;
@@ -59,25 +75,11 @@ impl FnCx<'_, '_> {
         made.extend(front.iter().enumerate().map(|(at, (value, _))| (at, *value)));
         let first = first + front.len();
         let rest = rest.filter(|_| params.is_some());
+        let mut all = Arguments { id, own, name, params, first, skipped, words: Vec::new(), made };
         for (number, (at, given)) in written.iter().enumerate().filter(|(_, (at, _))| Some(*at) != rest) {
-            let param = params.as_ref().and_then(|params| params.get(at + first));
-            self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
-            let ready = sent.made.get(number).copied().flatten();
-            let value = ready.map_or_else(|| self.argument(id, *given, param), Ok)?;
-            let got = self.of(value);
-            self.world.passed(id, at + skipped, got);
-            id = self.handed(id, own, &[value])?;
-            params = params.and(self.world.func(id).params.clone());
-            let param = params.as_ref().and_then(|params| params.get(at + first));
-            if let (Some(param), false) = (param, self.runs_whole(id)) {
-                self.told_task(sent.call, &param.kind, value)?;
-            }
-            let value = match param {
-                Some(param) => self.takes(&name, param, (number, *given), value)?,
-                None => value,
-            };
-            made.push((at + first, value));
+            self.argument_made(&mut all, &sent, (number, *at, *given))?;
         }
+        let Arguments { id, params, words, mut made, .. } = all;
         let params = params.ok_or(Failed)?;
         if let Some(rest) = rest {
             let given = written.iter().zip(sent.made.iter().copied().chain(std::iter::repeat(None)));
@@ -93,8 +95,42 @@ impl FnCx<'_, '_> {
             None => self.told_by_call(id, &mut made, sent.call.args.len(), span)?,
         };
         made.extend(told);
-        let done = self.ordered((id, is_virtual), &params, made, (result, span))?;
+        let done = self.ordered((id, is_virtual), (&params, &words), made, (result, span))?;
         Ok(if before.is_empty() { done } else { self.blocked(before, done, span) })
+    }
+
+    fn argument_made(
+        &mut self,
+        all: &mut Arguments,
+        sent: &Sent,
+        (number, at, given): (usize, usize, ast::ExprId),
+    ) -> Checked<()> {
+        let place = at + all.first;
+        let ready = sent.made.get(number).copied().flatten();
+        let param = all.params.as_ref().and_then(|params| params.get(place));
+        if let Some(param) = param.filter(|param| param.passing == Passing::Named) {
+            let value = self.keyword_value(&all.name, param, (number, given), ready)?;
+            all.made.push((all.params.as_ref().map_or(0, Vec::len) + all.words.len(), value));
+            let word = number.checked_sub(sent.call.args.len()).map(|at| &sent.call.keywords[at]);
+            all.words.push(word.and_then(|word| word.name.clone()));
+            return Ok(());
+        }
+        self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
+        let value = ready.map_or_else(|| self.argument(all.id, given, param), Ok)?;
+        let got = self.of(value);
+        self.world.passed(all.id, at + all.skipped, got);
+        all.id = self.handed(all.id, all.own, &[value])?;
+        all.params = all.params.take().and(self.world.func(all.id).params.clone());
+        let param = all.params.as_ref().and_then(|params| params.get(place));
+        if let (Some(param), false) = (param, self.runs_whole(all.id)) {
+            self.told_task(sent.call, &param.kind, value)?;
+        }
+        let value = match param {
+            Some(param) => self.takes(&all.name, param, (number, given), value)?,
+            None => value,
+        };
+        all.made.push((place, value));
+        Ok(())
     }
 
     fn packed(
@@ -191,7 +227,7 @@ impl FnCx<'_, '_> {
 
     fn after_call(&mut self, id: FuncId, params: &[ParamType], made: &[(usize, ExprId)]) {
         for (at, value) in made {
-            if params[*at].mode == Mode::Change {
+            if params.get(*at).is_some_and(|param| param.mode == Mode::Change) {
                 self.changed(*value);
             }
         }
@@ -277,7 +313,8 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<Written> {
-        let by_place = params.iter().filter(|p| p.1 != Passing::Keyword).count();
+        let by_place = params.iter().filter(|p| !matches!(p.1, Passing::Keyword | Passing::Named)).count();
+        let named = params.iter().position(|p| p.1 == Passing::Named);
         let rest = params.iter().position(|p| p.1 == Passing::Rest);
         if call.args.len() > by_place && rest.is_none() {
             let text = format!("`{name}` takes {by_place} argument(s), got {}", call.args.len());
@@ -287,7 +324,7 @@ impl FnCx<'_, '_> {
         let mut written: Written = call.args.iter().enumerate().map(place).collect();
         for keyword in &call.keywords {
             let at = self.keyword(name, params, keyword)?;
-            if written.iter().any(|(taken, _)| *taken == at) {
+            if Some(at) != named && written.iter().any(|(taken, _)| *taken == at) {
                 let text = format!("`{name}` got two values for `{}`", params[at].0);
                 return self.fail(Code::InvalidArguments, self.exprs[keyword.value].span, text);
             }
@@ -313,9 +350,12 @@ impl FnCx<'_, '_> {
     ) -> Checked<usize> {
         let span = self.exprs[given.value].span;
         let Some(word) = &given.name else {
-            return self.unsupported("`**` in a call", span);
+            let named = params.iter().position(|p| p.1 == Passing::Named);
+            return named.map_or_else(|| self.unsupported("`**` in a call", span), Ok);
         };
-        match params.iter().position(|p| p.0 == *word) {
+        let is_other = |p: &(Name, Passing, bool)| p.1 == Passing::Named;
+        let own = params.iter().position(|p| p.0 == *word && !is_other(p));
+        match own.or_else(|| params.iter().position(is_other)) {
             Some(at) if params[at].1 == Passing::Position => {
                 let text = format!("`{name}` takes `{word}` by position only");
                 self.fail(Code::InvalidArguments, span, text)
@@ -328,14 +368,21 @@ impl FnCx<'_, '_> {
     fn ordered(
         &mut self,
         (id, is_virtual): (FuncId, bool),
-        params: &[ParamType],
+        (params, words): (&[ParamType], &[Option<Name>]),
         made: Vec<(usize, ExprId)>,
         (result, span): (Type, Span),
     ) -> Checked<ExprId> {
         let in_order = made.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0));
-        let mut kept = Vec::new();
+        let in_order = in_order && words.is_empty();
+        let (mut kept, mut named) = (Vec::new(), Vec::new());
         let mut given: Vec<Option<ExprId>> = vec![None; params.len()];
         for (at, value) in made {
+            if let Some(word) = at.checked_sub(params.len()) {
+                let (local, read) = self.kept(value);
+                kept.push((local, value));
+                named.push((words[word].clone(), read));
+                continue;
+            }
             given[at] = Some(if in_order {
                 value
             } else {
@@ -347,16 +394,24 @@ impl FnCx<'_, '_> {
         }
         let mut args = Vec::new();
         for (param, value) in params.iter().zip(given) {
-            args.push(match (value, &param.default) {
-                (Some(value), _) => value,
-                (None, Some(default)) => {
-                    let made = self.default(default, span)?;
-                    self.passed_as(made, param).ok_or(Failed)?
-                }
-                (None, None) => return Err(Failed),
+            args.push(match value {
+                Some(value) => value,
+                None => self.left_out(param, &mut named, span)?,
             });
         }
         let call = self.called((id, is_virtual), args, result, span);
         Ok(self.after_all(kept, call, span))
+    }
+    fn left_out(
+        &mut self,
+        param: &ParamType,
+        named: &mut Vec<(Option<Name>, ExprId)>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        if param.passing == Passing::Named {
+            return self.keyword_table(param, std::mem::take(named), span);
+        }
+        let made = self.default(param.default.as_ref().ok_or(Failed)?, span)?;
+        self.passed_as(made, param).ok_or(Failed)
     }
 }

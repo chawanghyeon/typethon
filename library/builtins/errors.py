@@ -88,6 +88,14 @@ class BaseException:
         return raw_name(self) + (shown[:-2] + ")" if shown.endswith(",)") else shown)
 
 
+def last_words(error: inout[BaseException]) -> None:
+    try:
+        said = str(error)
+    except BaseException:
+        said = "<exception str() failed>"
+    error._BaseException__text = said
+
+
 def cut_from(errors: BaseException, error: BaseException) -> None:
     at = errors
     while True:
@@ -201,7 +209,9 @@ class IndexError(LookupError):
 
 
 class KeyError(LookupError):
-    pass
+    def __str__(self) -> str:
+        text = self._BaseException__text
+        return repr(text) if self._BaseException__quoted is None else text
 
 
 class NotImplementedError(RuntimeError):

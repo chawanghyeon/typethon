@@ -57,8 +57,10 @@ pub(crate) fn main(out: &mut Out, name: &str) -> String {
     let raised = if starts.is_empty() && runs.is_empty() { "false" } else { "true" };
     let fine = if runs.is_empty() { "  store i1 false, ptr %raised\n" } else { "" };
     let ends = ended(out);
+    out.declare("tt_take", "void @tt_take(ptr, ptr)");
+    let says = out.symbol(out.unit.program.fails.last_words);
     format!(
-        "define i32 @{name}(i32 %n, ptr %args) {{\n  %raised = alloca i1\n  store i1 {raised}, ptr %raised\n  call void @tt_start(ptr @tt_state)\n{starts}{fine}{runs}  br label %ends\nends:\n{ends}  br label %over\nover:\n  %left = load i1, ptr %raised\n  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %left)\n  ret i32 %code\n}}\n"
+        "define i32 @{name}(i32 %n, ptr %args) {{\n  %raised = alloca i1\n  %error = alloca {{ ptr, ptr }}\n  store i1 {raised}, ptr %raised\n  call void @tt_start(ptr @tt_state)\n{starts}{fine}{runs}  br label %ends\nends:\n{ends}  br label %over\nover:\n  %left = load i1, ptr %raised\n  br i1 %left, label %tells, label %told\ntells:\n  call void @tt_take(ptr @tt_state, ptr %error)\n  call i1 {says}(ptr %error)\n  %last = load {{ ptr, ptr }}, ptr %error\n  store {{ ptr, ptr }} %last, ptr getelementptr (i8, ptr @tt_state, i64 8)\n  br label %told\ntold:\n  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %left)\n  ret i32 %code\n}}\n"
     )
 }
 

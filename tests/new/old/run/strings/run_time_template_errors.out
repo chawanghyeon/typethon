@@ -1,0 +1,56 @@
+ValueError Single '{' encountered in format string
+ValueError Single '}' encountered in format string
+ValueError Single '}' encountered in format string
+ValueError expected '}' before end of string
+ValueError end of string while looking for conversion specifier
+ValueError unmatched '{' in format spec
+ValueError expected ':' after conversion specifier
+ValueError Unknown conversion specifier z
+ValueError unexpected '{' in field name
+ValueError unmatched '{' in format spec
+ValueError cannot switch from automatic field numbering to manual field specification
+ValueError cannot switch from manual field specification to automatic field numbering
+IndexError Replacement index 2 out of range for positional args tuple
+IndexError Replacement index 2 out of range for positional args tuple
+KeyError 'missing'
+ValueError Unknown format code 'd' for object of type 'float'
+ValueError Unknown format code 'd' for object of type 'str'
+ValueError Precision not allowed in integer format specifier
+ValueError '=' alignment not allowed in string format specifier
+ValueError Max string recursion exceeded
+ValueError Too many decimal digits in format string
+ValueError Too many decimal digits in format string
+1   1
+KeyError 'b'
+ValueError Format string contains positional fields
+ValueError Format string contains positional fields
+ValueError Unknown conversion specifier q
+TypeError not all arguments converted during string formatting
+TypeError not enough arguments for format string
+TypeError %d format: a real number is required, not str
+TypeError %x format: an integer is required, not str
+TypeError must be real number, not str
+ValueError unsupported format character 'z' (0x7a) at index 7
+TypeError %x format: an integer is required, not float
+TypeError format requires a mapping
+ValueError incomplete format
+ValueError incomplete format
+ValueError width too big
+ValueError precision too big
+TypeError * wants int
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 5
+ValueError unsupported format character '%' (0x25) at index 9
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+TypeError not enough arguments for format string
+TypeError %d format: a real number is required, not str
+TypeError format requires a mapping
+1 001
+KeyError 'b'
+ValueError incomplete format key
+none
+{'a': 1}
+TypeError %d format: a real number is required, not dict
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string

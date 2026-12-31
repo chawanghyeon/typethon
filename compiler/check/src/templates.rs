@@ -40,6 +40,12 @@ fn field(rest: &mut Peekable<Chars>) -> Option<String> {
     None
 }
 
+fn has_other_digits(text: &str) -> bool {
+    text.split('{')
+        .skip(1)
+        .any(|field| field.chars().next().is_some_and(|first| !first.is_ascii() && first.is_numeric()))
+}
+
 fn head(name: &str) -> (&str, &str) {
     name.split_at(name.find(['.', '[']).unwrap_or(name.len()))
 }
@@ -80,6 +86,9 @@ impl FnCx<'_, '_> {
         let Some(text) = self.literal_text(of) else {
             return Ok(None);
         };
+        if has_other_digits(&text) {
+            return Ok(None);
+        }
         match (name, call.args.as_slice()) {
             ("format", _) => self.formatted(&text, call, span).map(Some),
             ("format_map", [table]) => self.formatted_by(&text, *table, span).map(Some),

@@ -1,0 +1,21 @@
+Pair(a=1, b='b')
+Pair.__new__() got multiple values for argument 'a'
+Point(x=1, y=1.5, name='q')
+area area() got an unexpected keyword argument 'x'
+area 3 area() got an unexpected keyword argument 'x'
+area w area() got an unexpected keyword argument 'x'
+point Point.__init__() got an unexpected keyword argument 'w'
+12
+area 3 area() got multiple values for argument 'w'
+area w __main__.area() got multiple values for keyword argument 'w'
+point Point.__init__() got an unexpected keyword argument 'scale'
+area area() missing 1 required positional argument: 'w'
+45
+60
+point Point.__init__() missing 1 required positional argument: 'x'
+area area() missing 1 required positional argument: 'w'
+area 3 area() missing 1 required keyword-only argument: 'scale'
+area w area() missing 1 required keyword-only argument: 'scale'
+h:8080/a 3 {'debug': True} ['a', 'b'] 2 2
+6
+[Point(x=1, y=1.5, name='p'), Point(x=2, y=3.5, name='p')]

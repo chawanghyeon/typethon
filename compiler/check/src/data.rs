@@ -134,6 +134,12 @@ impl FnCx<'_, '_> {
         let Shape { name, fields, rules } = self.world.shape_of(class);
         let mut order: Vec<usize> = (0..fields.len()).filter(|at| rules[*at].is_given).collect();
         order.sort_by_key(|at| rules[*at].by_name);
+        if let Some((call, given, kept)) =
+            self.untabled(call, &given, |cx| Ok(cx.aim_of_fields(class, &order)))?
+        {
+            let made = self.made_of_fields(class, (&call, given), span)?;
+            return Ok(self.after_all(kept, made, span));
+        }
         let declared = order.iter().map(|at| {
             let how = if rules[*at].by_name { Passing::Keyword } else { Passing::Either };
             (fields[*at].name.clone(), how, rules[*at].has_default())
@@ -225,7 +231,7 @@ impl FnCx<'_, '_> {
         above.into_iter().any(|decl| self.world.class_decls[decl].method("__post_init__").is_some())
     }
 
-    fn field_default(&mut self, class: ClassId, rule: Rule, wanted: &Type) -> Checked<ExprId> {
+    pub(crate) fn field_default(&mut self, class: ClassId, rule: Rule, wanted: &Type) -> Checked<ExprId> {
         let outer = (self.scope.unit, self.exprs);
         let names = std::mem::take(&mut self.names);
         let stored = std::mem::take(&mut self.stored);

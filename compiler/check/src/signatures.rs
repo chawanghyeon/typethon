@@ -174,7 +174,7 @@ fn told_params(world: &mut World, id: FuncId, own: &Type) -> Vec<ParamType> {
 }
 
 fn passed_error(world: &mut World, param: &ast::Param) -> Option<ParamType> {
-    if param.passing == Passing::Rest {
+    if matches!(param.passing, Passing::Rest | Passing::Named) {
         return None;
     }
     let base = world.error_type().ok()?;
@@ -204,6 +204,16 @@ fn receiver(
     Ok(ParamType { name: param.name.clone(), kind: own.clone(), mode, passing: param.passing, default: None })
 }
 
+fn packs(world: &mut World, param: &ast::Param, kind: Type) -> Checked<ParamType> {
+    let (name, mode, args) = match param.passing {
+        Passing::Named => ("dict", Mode::Keep, vec![Type::Str, kind]),
+        _ => ("tuple", Mode::Read, vec![kind]),
+    };
+    let decl = world.library_class(name).ok_or(Failed)?;
+    let kind = world.class_type(decl, args);
+    Ok(ParamType { name: param.name.clone(), kind, mode, passing: param.passing, default: None })
+}
+
 fn parameter(
     world: &mut World,
     scope: &Scope,
@@ -230,16 +240,8 @@ fn parameter(
         world.passed(at.0, at.1, literal_type(value));
     }
     let (mode, kind) = kind.unwrap_or(Err(Failed))?;
-    if param.passing == Passing::Rest {
-        let many = world.library_class("tuple").ok_or(Failed)?;
-        let kind = world.class_type(many, vec![kind]);
-        return Ok(ParamType {
-            name: param.name.clone(),
-            kind,
-            mode: Mode::Read,
-            passing: param.passing,
-            default,
-        });
+    if matches!(param.passing, Passing::Rest | Passing::Named) {
+        return packs(world, param, kind);
     }
     if let (Some(id), Some(Start::Literal(value))) = (param.default, &default)
         && !world.fits(&told_literal(value), &kind)
