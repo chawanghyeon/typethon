@@ -67,7 +67,7 @@ impl FnCx<'_, '_> {
         let written = self.placed(&name, &declared, sent.call, span)?;
         let own = own.filter(|_| first == 1);
         let mut made = Vec::new();
-        let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));
+        let is_virtual = own.is_some_and(|own| self.is_virtual(id, own, span));
         if let (Some(own), Some(params)) = (own, &params) {
             self.takes_no_items(own, (&name, params[0].mode))?;
             made.push((0, self.receiver(own, &params[0], is_virtual)?));

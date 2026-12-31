@@ -27,6 +27,7 @@ pub enum Code {
     InvalidTopLevel,
     InvalidTypeForm,
     LentFunction,
+    LimitExceeded,
     MissingAnnotation,
     MovedValue,
     MoveOutOfBorrow,

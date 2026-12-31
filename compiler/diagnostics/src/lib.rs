@@ -72,17 +72,24 @@ pub struct Diagnostic {
     pub code: Code,
     pub span: Span,
     pub message: String,
+    pub notes: Vec<(Span, String)>,
     pub fix: Option<Fix>,
 }
 
 impl Diagnostic {
     pub fn new(code: Code, span: Span, message: impl Into<String>) -> Self {
-        Self { code, span, message: message.into(), fix: None }
+        Self { code, span, message: message.into(), notes: Vec::new(), fix: None }
     }
 
     #[must_use]
     pub fn with(mut self, fix: Fix) -> Self {
         self.fix = Some(fix);
+        self
+    }
+
+    #[must_use]
+    pub fn noted(mut self, span: Span, message: impl Into<String>) -> Self {
+        self.notes.push((span, message.into()));
         self
     }
 }

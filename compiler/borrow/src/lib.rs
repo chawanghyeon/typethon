@@ -5,6 +5,7 @@ mod held;
 mod live;
 mod loans;
 mod names;
+mod replaced;
 mod summary;
 mod tasks;
 mod tested;

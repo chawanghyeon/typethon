@@ -39,7 +39,8 @@ def main() -> None:
     out = Out()
     out.put("one")
     out.put(s)
-    out.text += out.twice()
+    twice = out.twice()
+    out.text += twice
     print(out)
     parts = ["x"]
     for i in range(200):

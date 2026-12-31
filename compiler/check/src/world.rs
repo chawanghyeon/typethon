@@ -41,8 +41,14 @@ pub(crate) struct World<'a> {
     pub(crate) classes: Classes,
     pub(crate) values: Vec<Global>,
     pub(crate) errors: Vec<Diagnostic>,
+    pub(crate) lasting: Vec<Diagnostic>,
     pub(crate) done: Vec<Function>,
     pub(crate) virtuals: Vec<(ClassId, Name, Vec<Type>)>,
+    pub(crate) asked: Vec<Option<Span>>,
+    pub(crate) shaping: Vec<(usize, Option<Span>)>,
+    pub(crate) naming: Vec<(usize, AstId)>,
+    pub(crate) recursive: BTreeSet<(usize, AstId)>,
+    pub(crate) told_alias: BTreeSet<(usize, AstId)>,
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
@@ -65,8 +71,14 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         classes: Classes::default(),
         values: Vec::new(),
         errors: Vec::new(),
+        lasting: Vec::new(),
         done: Vec::new(),
         virtuals: Vec::new(),
+        asked: Vec::new(),
+        shaping: Vec::new(),
+        naming: Vec::new(),
+        recursive: BTreeSet::new(),
+        told_alias: BTreeSet::new(),
         lost: None,
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
@@ -98,6 +110,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
     for at in 0..own {
         world.function(FuncId(small(at)));
     }
+    world.no_whole_selves();
     let entry = world.entry();
     world.reach_virtuals();
     signatures::missing(&mut world);
@@ -254,6 +267,7 @@ impl<'a> World<'a> {
         self.reach_virtuals();
         self.check_bases();
         self.check_stored();
+        self.errors.append(&mut self.lasting);
         if let (Some(span), true) = (self.lost, self.errors.is_empty()) {
             self.error(Code::UnsupportedSyntax, span, "typethon cannot compile this yet");
         }

@@ -169,7 +169,12 @@ impl<'a> Builder<'a> {
         if self.locals[types::syntax::diagnostics::large(local.0)].hold != Hold::Ref {
             return self.assign(&Place::local(local), value, span);
         }
+        let used = self.used.len();
         let place = self.place_or_temp(value);
+        if self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty() {
+            let ended = self.used.split_off(used);
+            self.temps.extend(ended);
+        }
         self.set(local, Value::Use(Operand::Refer(place, Mode::Read)), span);
     }
 

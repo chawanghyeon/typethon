@@ -36,7 +36,7 @@ pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Option
     let changes = body.blocks.iter().any(|block| match &block.end {
         End::Call { args, .. } => args
             .iter()
-            .any(|arg| matches!(arg, Operand::Refer(place, Mode::Change) if is_kept(place, body, program))),
+            .any(|arg| matches!(arg, Operand::Refer(place, Mode::Change) if is_kept(&body.origin(place), body, program))),
         _ => false,
     });
     if !changes || !known.reaches(body.id, body.id) {

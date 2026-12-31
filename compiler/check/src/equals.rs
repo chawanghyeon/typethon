@@ -77,13 +77,13 @@ impl FnCx<'_, '_> {
             let within = self.world.type_of(class);
             let right = self.fitted(right, &within).ok_or(Failed)?;
             let func = self.world.derived(Derive::SameWithin(class), &self.world.own_type(class));
-            self.world.reach(class, EQUALS, vec![within]);
+            self.world.reach(class, EQUALS, vec![within], None);
             return Ok(self.add(ExprKind::Virtual(func, vec![left, right]), Type::Bool, span));
         }
         let wanted = self.world.compares_with(class);
         let right = self.fitted(right, &wanted).ok_or(Failed)?;
         let func = self.world.derived(Derive::Same, &self.world.own_type(class));
-        self.world.reach(class, EQUALS, Vec::new());
+        self.world.reach(class, EQUALS, Vec::new(), None);
         Ok(self.add(ExprKind::Virtual(func, vec![left, right]), Type::Bool, span))
     }
 

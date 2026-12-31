@@ -159,7 +159,10 @@ impl Tested<'_> {
     fn effect(&mut self, effect: &Effect, now: &mut Doubts, tells: Option<Span>) {
         self.told(place_of(effect), now, tells);
         match effect {
-            Effect::Fill(place) => now.retain(|spot, _| !is_within(spot, place)),
+            Effect::Fill(place) => {
+                let place = &self.body.origin(place);
+                now.retain(|spot, _| !is_within(spot, place));
+            }
             Effect::End(place) => {
                 let of = self.body.kind(place, &self.program.classes, &self.program.values);
                 let changed = self.known.may_change(&self.known.enders(&of));
@@ -179,6 +182,7 @@ impl Tested<'_> {
             End::Call { callee, args, into, .. } => {
                 for arg in args {
                     if let Operand::Refer(place, Mode::Change) = arg {
+                        let place = &self.body.origin(place);
                         self.doubt(now, |spot| is_within(spot, place));
                     }
                 }

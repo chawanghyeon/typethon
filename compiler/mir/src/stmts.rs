@@ -109,10 +109,28 @@ impl<'a> Builder<'a> {
         local.name.is_empty() && local.hold == Hold::Own
     }
 
+    fn reads(&self, value: ExprId, place: ExprId) -> bool {
+        value == place
+            || match &self.tree[value].kind {
+                ExprKind::Binary(_, left, _) => self.reads(*left, place),
+                ExprKind::Copy(of) | ExprKind::Into(of) | ExprKind::Refer(of, _) | ExprKind::Lend(of) => {
+                    self.reads(*of, place)
+                }
+                ExprKind::Call(_, args) | ExprKind::Virtual(_, args) => {
+                    args.first().is_some_and(|first| self.reads(*first, place))
+                }
+                _ => false,
+            }
+    }
+
     fn store(&mut self, into: ExprId, id: ExprId, span: Span) {
+        let mark = self.mark();
         let made = self.operand(id);
         let made = self.settled(made, id);
-        let place = self.place_or_temp(into);
+        let mut place = self.place_or_temp(into);
+        if self.reads(id, into) {
+            place = self.held_first(place, mark);
+        }
         self.replace(&place, made, span);
     }
 

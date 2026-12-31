@@ -321,7 +321,7 @@ impl FnCx<'_, '_> {
             && self.world.classes[class].is_open
         {
             let func = self.world.derived(Derive::Show, &self.world.own_type(class));
-            self.world.reach(class, SHOWS, Vec::new());
+            self.world.reach(class, SHOWS, Vec::new(), None);
             return Ok(self.add(ExprKind::Virtual(func, vec![value, maker]), Type::None, span));
         }
         let func = self.world.derived(Derive::Show, &of);

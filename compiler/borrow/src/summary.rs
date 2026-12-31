@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::large;
-use mir::types::{ClassId, FuncId, Program, Type};
+use mir::types::{ClassId, FuncId, Mode, Program, Type};
 use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
+
+use crate::replaced::{Handed, Slot, handed, slots};
 
 type Globals = BTreeSet<usize>;
 
@@ -16,6 +18,8 @@ struct Summary {
     resumes: BTreeSet<FuncId>,
     ends: BTreeSet<FuncId>,
     closes: bool,
+    given: BTreeSet<Slot>,
+    handed: Vec<Handed>,
 }
 
 pub(crate) struct Summaries<'a> {
@@ -24,20 +28,16 @@ pub(crate) struct Summaries<'a> {
     generators: Vec<(FuncId, Type)>,
 }
 
-fn is_changed(operand: &Operand) -> Option<&Place> {
-    match operand {
-        Operand::Refer(place, mir::types::Mode::Change) => Some(place),
-        _ => None,
-    }
-}
-
 impl<'a> Summaries<'a> {
     pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
         let gives = |body: &Body| body.gives.clone().map(|gives| (body.id, gives));
         let generators = bodies.iter().filter_map(gives).collect();
         let mut made = Self { program, known: BTreeMap::new(), generators };
+        let with_body: BTreeSet<FuncId> = bodies.iter().map(|body| body.id).collect();
         for body in bodies {
-            let summary = made.of_body(body);
+            let mut summary = made.of_body(body);
+            summary.given = slots(body, program, &|id| with_body.contains(&id));
+            summary.handed = handed(body, program);
             made.known.insert(body.id, summary);
         }
         made.close();
@@ -51,8 +51,10 @@ impl<'a> Summaries<'a> {
             let ids: Vec<FuncId> = self.known.keys().copied().collect();
             for id in ids {
                 let Some(mut own) = self.known.remove(&id) else { continue };
-                let long =
-                    |own: &Summary| own.changes.len() + own.late.len() + own.lends.len() + own.reads.len();
+                let long = |own: &Summary| {
+                    let globals = own.changes.len() + own.late.len() + own.lends.len() + own.reads.len();
+                    globals + own.given.len()
+                };
                 let before = long(&own);
                 let closed = own.closes;
                 for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
@@ -61,7 +63,14 @@ impl<'a> Summaries<'a> {
                     own.late.extend(&called.late);
                     own.lends.extend(&called.lends);
                     own.reads.extend(&called.reads);
+                    let is_wide = |slot: &&Slot| !matches!(slot, Slot::Param(_));
+                    own.given.extend(called.given.iter().filter(is_wide));
                 }
+                let is_given = |(func, at, _): &&Handed| {
+                    self.known.get(func).is_some_and(|known| known.given.contains(&Slot::Param(*at)))
+                };
+                let slots: Vec<Slot> = own.handed.iter().filter(is_given).map(|(.., slot)| *slot).collect();
+                own.given.extend(slots);
                 for resumed in own.resumes.iter().filter_map(|resumed| self.known.get(resumed)) {
                     own.late.extend(resumed.changes.iter().chain(&resumed.late));
                 }
@@ -86,9 +95,7 @@ impl<'a> Summaries<'a> {
                 found.closes |= !matches!(body.blocks[large(unwind.0)].end, End::Resume);
             }
             let mut see = |effect: Effect| match effect {
-                Effect::Fill(Place { root: Root::Global(at), .. }) => {
-                    found.changes.insert(*at);
-                }
+                Effect::Fill(place) => found.changes.extend(global(body, place)),
                 Effect::End(place) => {
                     let of = body.kind(place, &self.program.classes, &self.program.values);
                     found.calls.extend(self.enders(&of));
@@ -103,15 +110,16 @@ impl<'a> Summaries<'a> {
             of_end(&block.end, &mut see);
             for step in &block.steps {
                 if let mir::StepKind::Set(_, value @ Value::Use(_)) = &step.kind {
-                    found.lends.extend(operands(value).into_iter().filter_map(global));
+                    found.lends.extend(operands(value).into_iter().filter_map(|of| lent(body, of)));
                 }
             }
             if let End::Call { callee, args, .. } = &block.end {
                 found.calls.extend(self.called(*callee));
                 found.resumes.extend(self.resumed(*callee, &["raw_step", "raw_throw"]));
                 found.ends.extend(self.resumed(*callee, &["raw_end"]));
-                found.changes.extend(args.iter().filter(|arg| is_changed(arg).is_some()).filter_map(global));
-                found.lends.extend(args.iter().filter_map(global));
+                found.lends.extend(args.iter().filter_map(|arg| lent(body, arg)));
+                let is_changed = |arg: &&Operand| matches!(arg, Operand::Refer(_, Mode::Change));
+                found.changes.extend(args.iter().filter(is_changed).filter_map(|arg| lent(body, arg)));
             }
         }
         found
@@ -215,6 +223,11 @@ impl<'a> Summaries<'a> {
             .collect()
     }
 
+    pub(crate) fn given_new(&self, called: &[FuncId]) -> BTreeSet<Slot> {
+        let known = called.iter().filter_map(|id| self.known.get(id));
+        known.flat_map(|one| one.given.iter().copied()).collect()
+    }
+
     pub(crate) fn may_change(&self, called: &[FuncId]) -> Globals {
         let known = called.iter().filter_map(|id| self.known.get(id));
         known.flat_map(|one| one.changes.iter().chain(&one.late).copied()).collect()
@@ -235,9 +248,16 @@ impl<'a> Summaries<'a> {
     }
 }
 
-fn global(operand: &Operand) -> Option<usize> {
+fn global(body: &Body, place: &Place) -> Option<usize> {
+    match body.origin(place).root {
+        Root::Global(at) => Some(at),
+        Root::Local(_) => None,
+    }
+}
+
+fn lent(body: &Body, operand: &Operand) -> Option<usize> {
     match operand {
-        Operand::Refer(Place { root: Root::Global(at), .. }, _) => Some(*at),
+        Operand::Refer(place, _) => global(body, place),
         _ => None,
     }
 }

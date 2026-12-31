@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{Binary, Compare, Literal, Unary};
-use types::{ClassId, Classes, FuncId, Hold, Local, LocalId, Mode, Type, Value as Global};
+use types::{ClassId, Classes, FuncId, HELD, Hold, Local, LocalId, Mode, Type, Value as Global};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
@@ -137,6 +137,23 @@ pub struct Body {
 impl Body {
     pub fn hold(&self, local: LocalId) -> Hold {
         self.locals[large(local.0)].hold
+    }
+
+    pub fn origin(&self, place: &Place) -> Place {
+        let held = match place.root {
+            Root::Local(local) if &*self.locals[large(local.0)].name == HELD => local,
+            _ => return place.clone(),
+        };
+        let mut steps = self.blocks.iter().flat_map(|block| &block.steps);
+        let made = steps.find_map(|step| match &step.kind {
+            StepKind::Set(into, Value::Use(Operand::Refer(from, _))) if into.whole_local() == Some(held) => {
+                Some(from)
+            }
+            _ => None,
+        });
+        let Some(from) = made else { return place.clone() };
+        let rest = place.path.iter().skip(1).cloned();
+        Place { root: from.root, path: from.path.iter().cloned().chain(rest).collect() }
     }
 
     pub fn kind(&self, place: &Place, classes: &Classes, globals: &[Global]) -> Type {

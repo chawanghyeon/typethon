@@ -163,7 +163,7 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
         Some((unit, Bound::Class(at))) => {
             class(world, scope.unit, (world.units[unit].classes + at, Vec::new()), span)
         }
-        Some((unit, Bound::Alias(id))) => annotated(world, &Scope { unit, ..Scope::default() }, id),
+        Some((unit, Bound::Alias(id))) => world.alias(unit, name, id),
         Some((_, Bound::From(_, what))) => special(world, scope, &what, span),
         _ => Type::named(name).ok_or_else(|| {
             world.error(Code::InvalidTypeForm, span, format!("unknown type `{name}`"));
@@ -194,6 +194,7 @@ pub(crate) fn boxed(own: &Type) -> Type {
 fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span: Span) -> Checked<Type> {
     let wanted = world.class_vars(decl).len();
     if args.len() == wanted {
+        world.endless_class(decl, span)?;
         return Ok(world.class_type(decl, args));
     }
     let name = &world.class_decls[decl].decl.name;

@@ -298,10 +298,14 @@ impl<'a> World<'a> {
             return;
         }
         func.state = State::Running;
+        let before = self.errors.len();
         if !self.is_raw(id)
             && let Some(done) = FnCx::checked(self, id)
         {
             self.done.push(done);
+        }
+        if self.func(id).around.is_empty() {
+            self.last(before);
         }
         self.func_mut(id).state = State::Done;
     }
@@ -311,32 +315,6 @@ impl<'a> World<'a> {
         let exprs = &self.units[func.scope.unit].module.exprs;
         matches!(func.body, [ast::Stmt { kind: StmtKind::Expr(only), .. }]
             if func.scope.unit > 0 && matches!(exprs[*only].kind, ExprKind::Ellipsis))
-    }
-
-    pub(crate) fn reach_virtuals(&mut self) {
-        let mut at = 0;
-        while let Some((base, name, args)) = self.virtuals.get(at).cloned() {
-            at += 1;
-            for class in 0..self.classes.0.len() {
-                let id = ClassId(small(class));
-                if self.classes.is_below(id, base) {
-                    let method = self.method_with(id, &name, args.clone());
-                    self.classes.0[class].slots.resize(at, None);
-                    if let Some(found) = method {
-                        self.function(found);
-                        self.classes.0[class].slots[at - 1] = Some(found);
-                    }
-                }
-            }
-        }
-        let longest = self.virtuals.len();
-        self.classes
-            .0
-            .iter_mut()
-            .filter(|class| class.is_open || class.base.is_some() || !class.fits.is_empty())
-            .for_each(|class| {
-                class.slots.resize(longest, None);
-            });
     }
 
     pub(crate) fn at_least_checked(&mut self, id: FuncId) -> &Func<'a> {

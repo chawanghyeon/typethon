@@ -1,6 +1,6 @@
 ababééé a abab 7 abé é
 logé
-Out(text='one\nababééé\n<one\nababééé\nx>')
+Out(text='one\nababééé\nx<one\nababééé\nx>')
 697 x198x199x 497 200
 -9223372036854775808 0 7 10 99 100 -5 12345678901
 ['a', 'b', 'c', 'd'] ['a', 'b c '] ['é', 'b'] [] ['x']

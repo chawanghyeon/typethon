@@ -94,13 +94,6 @@ impl<'a> World<'a> {
         found
     }
 
-    pub(crate) fn reach(&mut self, class: ClassId, name: &str, args: Vec<Type>) {
-        let slot = (class, Name::from(name), args);
-        if !self.virtuals.contains(&slot) {
-            self.virtuals.push(slot);
-        }
-    }
-
     pub(crate) fn class_decl(&self, unit: usize, id: ast::ExprId) -> Option<usize> {
         match &self.units[unit].module.exprs[id].kind {
             ExprKind::Name(name) => self.class_named(unit, name),
@@ -173,7 +166,7 @@ impl<'a> World<'a> {
             calls: None,
             members: None,
         });
-        self.shape(id);
+        self.shape_alone(id, decl);
         self.note_members(id, decl);
         self.classes.0[large(id.0)].ends = self.method(id, "__del__");
         self.share_record(id);
@@ -205,7 +198,7 @@ impl<'a> World<'a> {
         self.classes.bare(&Type::Class(id, self.infos[large(id.0)].shown.clone()))
     }
 
-    fn shape(&mut self, id: ClassId) {
+    pub(crate) fn shape(&mut self, id: ClassId) {
         let decl_at = self.infos[large(id.0)].decl;
         let scope = self.scope_of(id, decl_at);
         let decl = self.class_decls[decl_at].decl;
@@ -239,7 +232,7 @@ impl<'a> World<'a> {
                 && let ExprKind::Name(name) = &exprs[*target].kind
                 && (is_data || value.is_none())
                 && !self.is_shared_value(scope, *annotation)
-                && let Ok(kind) = kinds::annotated(self, scope, *annotation)
+                && let Ok(kind) = self.field_kind(scope, *annotation)
             {
                 rest |= matches!(kind, Type::None) && &**name == "_";
                 if &**name == "_" {

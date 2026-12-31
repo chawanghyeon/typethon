@@ -1,8 +1,8 @@
 use types::syntax::diagnostics::large;
-use types::{Hold, Mode};
+use types::{HELD, Hold, Mode, Type};
 
 use crate::build::Builder;
-use crate::{BlockId, End, Operand, Place, Step, StepKind, Value};
+use crate::{BlockId, End, Inside, Operand, Place, Root, Step, StepKind, Value, operands};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
@@ -29,7 +29,62 @@ impl Builder<'_> {
         Mark { block, steps: self.blocks[large(block.0)].steps.len(), blocks: self.blocks.len() }
     }
 
+    pub(crate) fn held_first(&mut self, mut place: Place, mark: Mark) -> Place {
+        let of = self.kind(&place);
+        let is_global = matches!(place, Place { root: Root::Global(_), ref path } if path.is_empty());
+        let is_number = of.is_register() && (is_global || of != Type::Str);
+        let last = place.path.iter().rposition(|step| matches!(step, Inside::Field(_)));
+        let rest = match last {
+            Some(last) if is_number => place.path.split_off(last),
+            None if is_number => return place,
+            _ => Vec::new(),
+        };
+        let mut held = self.held_whole(place, mark);
+        held.path.extend(rest);
+        held
+    }
+
+    fn held_whole(&mut self, place: Place, mark: Mark) -> Place {
+        if place.whole_local().is_some_and(|local| self.locals[large(local.0)].name.is_empty())
+            || !self.may_replace(&place, mark)
+        {
+            return place;
+        }
+        let (of, span) = (self.kind(&place), self.blocks[large(mark.block.0)].span);
+        let into = self.made(of, Hold::Ref, span);
+        self.locals[large(into.0)].name = HELD.into();
+        let kept = Place::local(into);
+        let value = Value::Use(Operand::Refer(place, Mode::Change));
+        self.put_at(mark, Step { kind: StepKind::Set(kept.clone(), value), span });
+        kept.inside(Inside::Deref)
+    }
+
+    fn may_replace(&self, place: &Place, mark: Mark) -> bool {
+        let is_global = matches!(place.root, Root::Global(_));
+        let is_around = |at: &Place| at.root == place.root && place.path.starts_with(&at.path);
+        let is_changed = |of: &Operand| matches!(of, Operand::Refer(at, Mode::Change) if is_around(at));
+        let sets = |step: &Step| match &step.kind {
+            StepKind::Set(into, value) => is_around(into) || operands(value).into_iter().any(is_changed),
+            _ => false,
+        };
+        let ends = |end: &End| match end {
+            End::Call { args, .. } => is_global || args.iter().any(is_changed),
+            _ => false,
+        };
+        let first = &self.blocks[large(mark.block.0)];
+        first.steps[mark.steps..].iter().any(sets)
+            || (ends(&first.end) && self.blocks.len() > mark.blocks)
+            || self.blocks[mark.blocks..].iter().any(|block| block.steps.iter().any(sets) || ends(&block.end))
+    }
+
     pub(crate) fn unchanged(&mut self, operand: Operand, mark: Mark) -> Operand {
+        match operand {
+            Operand::Refer(place, Mode::Change) => Operand::Refer(self.held_first(place, mark), Mode::Change),
+            other => self.read_first(other, mark),
+        }
+    }
+
+    fn read_first(&mut self, operand: Operand, mark: Mark) -> Operand {
         let changed = read(&operand).filter(|(place, is_lent)| self.is_changed(place, *is_lent, mark));
         let Some((place, _)) = changed else {
             return operand;
@@ -52,7 +107,7 @@ impl Builder<'_> {
             Operand::Peek(_) => Operand::Peek(kept),
             Operand::Copy(_) => Operand::Move(kept),
             _ if is_copied => Operand::Refer(kept, Mode::Read),
-            _ => Operand::Refer(kept.inside(crate::Inside::Deref), Mode::Read),
+            _ => Operand::Refer(kept.inside(Inside::Deref), Mode::Read),
         }
     }
 

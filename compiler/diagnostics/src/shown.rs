@@ -50,19 +50,47 @@ fn width(text: &str) -> usize {
         .sum()
 }
 
+type Label<'a> = (Place<'a>, char, &'a str);
+
+fn snippet(out: &mut String, labels: &[Label], gutter: usize) {
+    let mut numbers: Vec<usize> = labels.iter().map(|(at, ..)| at.number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let _ = writeln!(out, "{:gutter$} |", "");
+    for number in numbers {
+        for (index, (at, mark, text)) in labels.iter().filter(|(at, ..)| at.number == number).enumerate() {
+            if index == 0 {
+                let line = at.line.replace('\t', "    ");
+                let _ = writeln!(out, "{}", format!("{number:>gutter$} | {line}").trim_end());
+            }
+            let marks = mark.to_string().repeat(width(at.marked).max(1));
+            let shown = format!("{}{marks} {text}", " ".repeat(width(at.before)));
+            let _ = writeln!(out, "{:gutter$} | {}", "", shown.trim_end());
+        }
+    }
+}
+
 fn block(found: &Diagnostic, sources: &Sources) -> String {
     let mut out = format!("error[{}]: {}\n", found.code, found.message);
-    let Some(source) = sources.0.get(large(found.span.file)) else {
-        return out;
-    };
-    let at = place(source, found.span);
-    let gutter = at.number.to_string().len();
-    let line = at.line.replace('\t', "    ");
-    let marks = format!("{}{}", " ".repeat(width(at.before)), "^".repeat(width(at.marked).max(1)));
-    let _ = writeln!(out, "{:gutter$}--> {}:{}:{}", "", source.path, at.number, at.column);
-    let _ = writeln!(out, "{:gutter$} |", "");
-    let _ = writeln!(out, "{}", format!("{} | {line}", at.number).trim_end());
-    let _ = writeln!(out, "{:gutter$} | {marks}", "");
+    let mut files: Vec<(u32, Vec<Label>)> = Vec::new();
+    let notes = found.notes.iter().map(|(span, text)| (*span, '-', text.as_str()));
+    for (span, mark, text) in std::iter::once((found.span, '^', "")).chain(notes) {
+        let Some(source) = sources.0.get(large(span.file)) else { continue };
+        let label = (place(source, span), mark, text);
+        match files.iter_mut().find(|(file, _)| *file == span.file) {
+            Some((_, labels)) => labels.push(label),
+            None => files.push((span.file, vec![label])),
+        }
+    }
+    let widest = files.iter().flat_map(|(_, labels)| labels).map(|(at, ..)| at.number).max();
+    let gutter = widest.unwrap_or(0).to_string().len();
+    for (index, (file, labels)) in files.iter().enumerate() {
+        let (at, ..) = &labels[0];
+        let arrow = if index == 0 { "-->" } else { ":::" };
+        let path = &sources.0[large(*file)].path;
+        let _ = writeln!(out, "{:gutter$}{arrow} {path}:{}:{}", "", at.number, at.column);
+        snippet(&mut out, labels, gutter);
+    }
     if let Some(fix) = &found.fix {
         let kind = match fix.applies {
             Applies::Safe => " (safe fix)",

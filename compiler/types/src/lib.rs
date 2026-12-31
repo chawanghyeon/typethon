@@ -2,7 +2,9 @@ mod kind;
 mod part;
 mod typed;
 
-pub use kind::{Class, ClassId, Classes, Field, FuncId, FuncType, Mode, ParamType, Signature, Start, Type};
+pub use kind::{
+    Class, ClassId, Classes, Field, FuncId, FuncType, HELD, Mode, ParamType, Signature, Start, Type,
+};
 pub use part::{Constant, Part, Which};
 pub use syntax;
 pub use typed::{

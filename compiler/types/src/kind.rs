@@ -182,6 +182,8 @@ pub struct ParamType {
     pub default: Option<Start>,
 }
 
+pub const HELD: &str = "$held";
+
 #[derive(Debug, Clone)]
 pub struct Signature {
     pub name: Name,
@@ -351,6 +353,28 @@ impl Classes {
     pub fn is_boxed(&self, member: &Type) -> bool {
         let is_inline = member.class().is_some() && self.bare(member) == *member;
         is_inline && self.holds(member, member, &mut Vec::new())
+    }
+
+    pub fn is_within_itself(&self, id: ClassId) -> bool {
+        let mut waiting = self.kinds_in(id);
+        let mut seen = Vec::new();
+        while let Some(of) = waiting.pop() {
+            match &of {
+                Type::Tuple(all) => waiting.extend(all.iter().cloned()),
+                Type::Union(all) => waiting.extend(all.iter().filter(|one| !self.is_boxed(one)).cloned()),
+                Type::Class(other, _) if !self[*other].is_open => {
+                    if *other == id {
+                        return true;
+                    }
+                    if !seen.contains(other) {
+                        seen.push(*other);
+                        waiting.extend(self.kinds_in(*other));
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     pub fn bare(&self, of: &Type) -> Type {

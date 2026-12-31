@@ -162,6 +162,7 @@ impl FnCx<'_, '_> {
         }
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
         self.separated((unit, decl), &args, span)?;
+        self.not_endless(decl, span)?;
         let id = self.world.instance(unit, at, args)?;
         self.invoke(id, Sent { own: None, call, made }, span)
     }
@@ -298,10 +299,11 @@ impl FnCx<'_, '_> {
             call,
             span,
         )?;
+        self.not_endless(decl, span)?;
         Ok((self.world.method_at(class, (home, at), args)?, made))
     }
 
-    pub(crate) fn is_virtual(&mut self, func: FuncId, own: ExprId) -> bool {
+    pub(crate) fn is_virtual(&mut self, func: FuncId, own: ExprId, span: Span) -> bool {
         let Type::Class(class, _) = self.of(own) else {
             return false;
         };
@@ -313,7 +315,7 @@ impl FnCx<'_, '_> {
             return false;
         }
         let args = if calls { Vec::new() } else { self.world.own_args(func) };
-        self.world.reach(class, &name, args);
+        self.world.reach(class, &name, args, Some(span));
         true
     }
 
@@ -382,7 +384,7 @@ impl FnCx<'_, '_> {
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let result = self.result_of(func, span)?;
         let given: Vec<ExprId> = std::iter::once(own).chain(args).collect();
-        let is_virtual = self.is_virtual(func, own);
+        let is_virtual = self.is_virtual(func, own, span);
         let mut made = Vec::new();
         for (at, (value, param)) in given.into_iter().zip(&params).enumerate() {
             made.push(match self.passed_as(value, param) {

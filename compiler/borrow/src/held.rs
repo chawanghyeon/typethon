@@ -8,6 +8,7 @@ pub(crate) struct Held {
     pub(crate) places: Vec<Place>,
     pub(crate) through: BTreeSet<LocalId>,
     pub(crate) changed: Vec<Place>,
+    pub(crate) captured: Vec<Place>,
     pub(crate) closes: bool,
     pub(crate) is_part: bool,
 }
@@ -23,6 +24,9 @@ impl Held {
         self.changed.extend(
             more.changed.iter().filter(|one| !self.changed.contains(one)).cloned().collect::<Vec<_>>(),
         );
+        let captured = more.captured.iter().filter(|one| !self.captured.contains(one));
+        let captured: Vec<Place> = captured.cloned().collect();
+        self.captured.extend(captured);
         self.closes |= more.closes;
         self.is_part |= more.is_part;
     }
