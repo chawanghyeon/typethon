@@ -1,0 +1,13 @@
+matched ExceptionGroup('outer', [ValueError('a'), ExceptionGroup('inner', [ValueError('c')])])
+rest ExceptionGroup('outer', [ExceptionGroup('inner', [TypeError('b')])])
+whole ExceptionGroup('outer', [ValueError('a'), ExceptionGroup('inner', [TypeError('b'), ValueError('c')])])
+nothing None
+absent None
+left ExceptionGroup('outer', [ValueError('a'), ExceptionGroup('inner', [TypeError('b'), ValueError('c')])])
+types ExceptionGroup('outer', [ExceptionGroup('inner', [TypeError('b')])])
+keys None
+every ExceptionGroup('outer', [ValueError('a'), ExceptionGroup('inner', [TypeError('b'), ValueError('c')])])
+ExceptionGroup('outer', [RuntimeError('d')])
+outer (2 sub-exceptions)
+found ExceptionGroup('outer', [ExceptionGroup('inner', [TypeError('b')])])
+others ExceptionGroup('outer', [ValueError('a'), ExceptionGroup('inner', [ValueError('c')])])

@@ -30,6 +30,7 @@ pub(crate) enum Derive {
     Name,
     Number,
     Label,
+    Part(u32),
     Value,
     Named,
     Find,
@@ -230,7 +231,7 @@ impl<'a> World<'a> {
             Derive::SameWithin(class) => params.push(param("right", &self.type_of(class), Mode::Read)),
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash | Derive::Name | Derive::Number => {}
-            Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
+            Derive::Part(_) | Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
             Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
                 params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
@@ -242,7 +243,7 @@ impl<'a> World<'a> {
             Derive::Same | Derive::SameWithin(_) => Type::Bool,
             Derive::Hash | Derive::Number => Type::Int,
             Derive::Name => Type::Str,
-            Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,
+            Derive::Part(_) | Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,
         });

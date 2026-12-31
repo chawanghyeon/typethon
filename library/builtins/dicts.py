@@ -68,6 +68,15 @@ class dict[K, V]:
         return -1
 
     @inner
+    def spot_before(self, at: int) -> int:
+        next = (self.used if at < 0 else at) - 1
+        while next >= 0:
+            if raw_at(self.hashes, next) != -1:
+                return next
+            next -= 1
+        return -1
+
+    @inner
     def at_spot(self, at: int) -> borrow[K]:
         return raw_at(self.keys_at, at)
 

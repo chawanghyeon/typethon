@@ -9,7 +9,7 @@ names = ["first" + str(1)]
 class Color(Enum):
     RED = "red"
     GREEN = "green"
-    CRIMSON = "red"
+    CRIMSON = RED
 
 
 class Tagged:

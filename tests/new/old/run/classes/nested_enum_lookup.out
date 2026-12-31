@@ -1,0 +1,6 @@
+Status.OPEN <Status.OPEN: 'open'> OPEN
+ValueError: 'gone' is not a valid Order.Status
+<Size.LARGE: 2>
+ValueError: 3 is not a valid Order.Part.Size
+ValueError: 'dark' is not a valid Color
+ValueError: 'light' is not a valid of_function.<locals>.Shade

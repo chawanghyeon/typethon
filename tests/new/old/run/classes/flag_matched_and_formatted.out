@@ -1,0 +1,3 @@
+read write write none
+missing both other
+    Perm.R|Perm.W|<Perm.RW: 3>|***Perm.W***|Perm.R  |

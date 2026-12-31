@@ -31,9 +31,11 @@ pub(crate) enum Builtin {
     Read,
     Ascii,
     Format,
+    Members,
+    Member,
 }
 
-const NAMED: [(&str, Builtin); 29] = [
+const NAMED: [(&str, Builtin); 31] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -63,6 +65,8 @@ const NAMED: [(&str, Builtin); 29] = [
     ("callable", Builtin::Callable),
     ("raw_name", Builtin::ClassName),
     ("raw_read", Builtin::Read),
+    ("raw_members", Builtin::Members),
+    ("raw_member", Builtin::Member),
 ];
 
 pub(crate) fn builtin(name: &str) -> Option<Builtin> {
@@ -94,6 +98,8 @@ impl FnCx<'_, '_> {
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (Builtin::Read, _) => self.raw_read(&made),
+            (Builtin::Member, [of, value]) => self.bits_of(*of, *value, span),
+            (Builtin::Members, [of]) => self.members_shown(*of, span),
             (_, [value]) => self.of_one(known, name, *value, span),
             _ => self.miscounted(name, made.len(), span),
         }
@@ -110,7 +116,11 @@ impl FnCx<'_, '_> {
                 let Ast::Call(inner) = &self.exprs[*items].kind else {
                     return None;
                 };
-                self.is_builtin(inner.callee, "range").then(|| self.range_length(&inner.args, span))?
+                if self.is_builtin(inner.callee, "range") {
+                    return Some(self.range_length(&inner.args, span));
+                }
+                let (made, _) = self.view_behind(*items).ok()??;
+                self.length(made, span)
             }
             (Builtin::Str, [bytes, rest @ ..]) if !rest.is_empty() => self.decoded(*bytes, rest, call, span),
             (Builtin::Pow, [_, _, _]) => {

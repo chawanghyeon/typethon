@@ -1,0 +1,4 @@
+Perm.READ|RUN <Perm.READ|RUN: 5> READ|RUN Perm.READ|RUN Perm.WRITE|RUN
+['READ', 'WRITE', 'RUN'] [4, 2, 1]
+Mixed.A|C Mixed.B|A|C Mixed.AB ['B', 'A']
+Rising.A|C ['A', 'B', 'C']

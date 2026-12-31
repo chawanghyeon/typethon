@@ -137,6 +137,9 @@ impl FnCx<'_, '_> {
         if let Some(done) = self.record_sent(made, name, call, span)? {
             return Ok(done);
         }
+        if let Some(done) = self.split_sent(made, name, call, span)? {
+            return Ok(done);
+        }
         match self.held_called(made, name, call, span)? {
             Some(done) => Ok(done),
             None => self.sent_plain(made, name, call, span),

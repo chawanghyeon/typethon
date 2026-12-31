@@ -149,8 +149,7 @@ impl<'a> FnCx<'_, 'a> {
                         if kind.members().contains(&Type::None) {
                             return self.may_be_none(&format!("set `.{name}`"), made, span);
                         }
-                        let text = format!("`{kind}` has no field `{name}`");
-                        self.fail(Code::UnresolvedAttribute, span, text)
+                        self.no_field_set(&kind, name, span)
                     }
                 }
             }

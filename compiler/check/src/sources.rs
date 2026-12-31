@@ -90,7 +90,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn known_call(&self, id: ast::ExprId) -> Option<(&'static str, &ast::Call)> {
+    pub(crate) fn known_call(&self, id: ast::ExprId) -> Option<(&'static str, &ast::Call)> {
         let Ast::Call(call) = &self.exprs[id].kind else {
             return None;
         };
@@ -109,12 +109,7 @@ impl FnCx<'_, '_> {
             let call = call.clone();
             return self.called_source(name, &call, span);
         }
-        if let Ast::Call(call) = &self.exprs[id].kind
-            && let Ast::Attribute(of, name) = &self.exprs[call.callee].kind
-            && call.args.is_empty()
-            && let "items" | "keys" | "values" = &**name
-        {
-            let (of, name) = (*of, name.clone());
+        if let Some((of, name)) = self.viewed(id) {
             let made = self.expr(of)?;
             if let Some(list) = self.key_entries(made, &name, span)? {
                 return self.object_source(list, span);
@@ -124,7 +119,7 @@ impl FnCx<'_, '_> {
             }
         }
         if let Some(found) = self.enum_named(id) {
-            return Ok(self.each_member(found, span));
+            return self.each_member(found, span);
         }
         if let Ast::Many { how: ast::Many::Each, made, over, .. } = &self.exprs[id].kind {
             return self.expressed(*made, over, span);
@@ -290,44 +285,6 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Choice(first, both, neither), Type::Bool, span))
     }
 
-    fn turned(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
-        let [of] = call.args[..] else {
-            return self.fail(Code::InvalidArguments, span, "`reversed` takes one argument");
-        };
-        if let Some(("range", inner)) = self.known_call(of) {
-            let args = inner.args.clone();
-            let ends = self.range_ends(&args, span)?.to_vec();
-            let list = self.library("range_turned", ends, span)?;
-            return self.object_source(list, span);
-        }
-        let made = self.expr(of)?;
-        if self.scope.unit == 0 && self.method_of(made, "is_live").is_some() {
-            let text = "`reversed` takes a list, a dict, a str or range(...)";
-            return self.fail(Code::InvalidArguments, span, text);
-        }
-        let made = match self.of(made) {
-            Type::Str => self.library("str_letters", vec![made], span)?,
-            of if self.world.is_any(&of) => self.library("any_rows", vec![made], span)?,
-            _ => made,
-        };
-        let (local, read) = self.lent(made);
-        let (Some(long), Some(item)) = (self.method_of(read, "__len__"), self.method_of(read, "at_spot"))
-        else {
-            let text = format!("cannot loop over reversed {}", self.of(made));
-            return self.fail(Code::InvalidLoop, span, text);
-        };
-        let first = self.send(long, read, Vec::new(), span)?;
-        let (at, at_read) = self.kept(first);
-        let before = vec![self.starts(local, made), StmtKind::Set(at, first)];
-        let test = self.is_spot(at_read, span);
-        let still = self.send(long, read, Vec::new(), span)?;
-        let still = self.add(ExprKind::Compare(Compare::Less, at_read, still), Type::Bool, span);
-        let test = self.add(ExprKind::And(test, still), Type::Bool, span);
-        let test = self.stepped(at, -1, test, span);
-        let item = self.send(item, read, vec![at_read], span)?;
-        Ok(Source::new(before, test, Gives::One(item)))
-    }
-
     pub(crate) fn entries(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Source> {
         let (mut source, read, at) = self.spots(made, span)?;
         let key = self.asked(read, "at_spot", at, span)?;
@@ -340,12 +297,12 @@ impl FnCx<'_, '_> {
         Ok(source)
     }
 
-    fn is_spot(&mut self, at: ExprId, span: Span) -> ExprId {
+    pub(crate) fn is_spot(&mut self, at: ExprId, span: Span) -> ExprId {
         let zero = self.literal_int(0, span);
         self.add(ExprKind::Compare(Compare::MoreEq, at, zero), Type::Bool, span)
     }
 
-    fn asked(&mut self, of: ExprId, name: &str, at: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn asked(&mut self, of: ExprId, name: &str, at: ExprId, span: Span) -> Checked<ExprId> {
         let func = self.method_of(of, name).ok_or(Failed)?;
         self.send(func, of, vec![at], span)
     }

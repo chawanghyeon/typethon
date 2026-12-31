@@ -104,27 +104,13 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     found
 }
 
-fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
-    match &stmt.kind {
-        StmtKind::If { then, other, .. } => vec![then, other],
-        StmtKind::For { inside, .. } | StmtKind::While(_, inside) => vec![&inside.body, &inside.other],
-        StmtKind::With { body, .. } => vec![body],
-        StmtKind::Match(_, cases) => cases.iter().map(|case| case.body.as_slice()).collect(),
-        StmtKind::Try(tried) => {
-            let handlers = tried.handlers.iter().map(|handler| handler.body.as_slice());
-            [tried.body.as_slice(), &tried.other, &tried.last].into_iter().chain(handlers).collect()
-        }
-        _ => Vec::new(),
-    }
-}
-
 fn globals_of(body: &[Stmt], found: &mut BTreeSet<Name>) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Global(names) => found.extend(names.iter().cloned()),
             StmtKind::Function(inner) => globals_of(&inner.body, found),
             StmtKind::Class(inner) => globals_of(&inner.body, found),
-            _ => blocks(stmt).into_iter().for_each(|block| globals_of(block, found)),
+            _ => stmt.blocks().into_iter().for_each(|block| globals_of(block, found)),
         }
     }
 }
@@ -142,7 +128,7 @@ fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut BTreeSet<Name>) {
             _ => {}
         }
     }
-    body.iter().flat_map(blocks).for_each(|block| stored_in(exprs, block, found));
+    body.iter().flat_map(Stmt::blocks).for_each(|block| stored_in(exprs, block, found));
 }
 
 fn called<'a>(exprs: &'a Exprs, id: ExprId, name: &str) -> Option<&'a Call> {

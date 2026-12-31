@@ -1,8 +1,9 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Name};
-use types::{ExprId, ExprKind, Hold, LocalId, Start, Type};
+use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
 
 use crate::context::FnCx;
+use crate::world::World;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -176,6 +177,14 @@ impl FnCx<'_, '_> {
         }
     }
 
+    pub(crate) fn no_field_set<T>(&mut self, of: &Type, name: &Name, span: Span) -> Checked<T> {
+        if of.class().is_some_and(|class| self.world.is_property(class, name)) {
+            let text = format!("property `{name}` has no setter");
+            return self.fail(Code::InvalidAssignment, span, text);
+        }
+        self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no field `{name}`"))
+    }
+
     pub(crate) fn field(&mut self, of: ExprId, name: &Name, span: Span) -> Checked<Option<ExprId>> {
         let kind = self.of(of);
         let Some(class) = kind.class() else {
@@ -207,8 +216,7 @@ impl FnCx<'_, '_> {
                 return Ok(value);
             }
             if let Some(func) = self.world.method(class, name) {
-                let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
-                if self.world.func(func).has(exprs, "property") {
+                if self.world.is_property(class, name) {
                     return self.send(func, of, Vec::new(), span);
                 }
                 return self.unsupported("a method used as a value", span);
@@ -279,5 +287,14 @@ impl FnCx<'_, '_> {
         );
         let fix = Fix::help(format!("assign the fields of `{name}`"));
         self.fail_with(Code::InvalidAssignment, span, text, fix)
+    }
+}
+
+impl World<'_> {
+    pub(crate) fn is_property(&mut self, class: ClassId, name: &str) -> bool {
+        self.method(class, name).is_some_and(|func| {
+            let func = self.func(func);
+            func.has(&self.units[func.scope.unit].module.exprs, "property")
+        })
     }
 }

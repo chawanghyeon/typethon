@@ -15,15 +15,16 @@ impl Reader<'_> {
         for stmt in body {
             let made = self.stmt(stmt);
             out.extend(self.generated(&made));
-            if self.is_inside { out.push(made) } else { self.apart(made, &mut out) }
+            self.lifted(made, &mut out);
         }
         out
     }
 
     fn inside(&mut self, body: &[py::Stmt]) -> Vec<Stmt> {
         let outer = std::mem::replace(&mut self.is_inside, true);
+        let class = self.nesting.outer.take();
         let made = self.block(body);
-        self.is_inside = outer;
+        (self.is_inside, self.nesting.outer) = (outer, class);
         made
     }
 
@@ -98,20 +99,32 @@ impl Reader<'_> {
             Some(given) => (self.exprs(&given.args), self.keywords(&given.keywords)),
             None => (Vec::new(), Vec::new()),
         };
-        StmtKind::Class(Class {
-            name: self.name(s.name.as_str()),
+        let first = self.exprs.count();
+        let own = self.name(s.name.as_str());
+        let name = match &self.nesting.outer {
+            Some(outer) => Name::from(format!("{outer}.{own}")),
+            None => own,
+        };
+        let made = Class {
             bases,
             keywords,
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
-            body: self.inside_class(s),
-        })
+            body: self.inside_class(s, &name),
+            name,
+        };
+        self.note_class(&made, first);
+        StmtKind::Class(made)
     }
 
-    fn inside_class(&mut self, s: &py::StmtClassDef) -> Vec<Stmt> {
-        let outer = self.private.replace(s.name.trim_start_matches('_').to_owned());
-        let body = self.block(&s.body);
-        self.private = outer;
+    fn inside_class(&mut self, s: &py::StmtClassDef, name: &Name) -> Vec<Stmt> {
+        let private = self.private.replace(s.name.trim_start_matches('_').to_owned());
+        let outer = self.nesting.outer.replace(name.clone());
+        let mut body = self.block(&s.body);
+        (self.private, self.nesting.outer) = (private, outer);
+        if body.is_empty() {
+            body.push(Stmt { kind: StmtKind::Pass, span: self.span(&s.name) });
+        }
         body
     }
 
@@ -214,17 +227,22 @@ impl Reader<'_> {
 
     fn function(&mut self, s: &py::StmtFunctionDef) -> StmtKind {
         let end = s.returns.as_ref().map_or(s.parameters.range().end(), |r| r.range().end()).to_u32();
+        let first = self.exprs.count();
         let mut made = Function {
             name: self.name(s.name.as_str()),
             signature_end: Span { file: self.file, start: end, end },
             params: self.params(&s.parameters),
             result: s.returns.as_ref().map(|r| self.annotation(r)),
-            body: self.inside(&s.body),
+            body: Vec::new(),
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
             is_async: s.is_async,
         };
+        let start = self.exprs.count();
+        made.body = self.inside(&s.body);
+        self.body_read(&mut made, start);
         self.updates(&mut made);
+        self.exit_unpacked(&mut made, first);
         StmtKind::Function(made)
     }
 

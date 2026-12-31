@@ -10,6 +10,7 @@ run/classes/class_constant_names.py
 run/classes/class_constants.py
 run/classes/class_constants_generic.py
 run/classes/class_field_default_names_field.py
+run/classes/class_in_function.py
 run/classes/class_shown.py
 run/classes/classes.py
 run/classes/classmethod_parameter_bound_again.py
@@ -30,8 +31,10 @@ run/classes/dataclass_unrouted.py
 run/classes/declared_fields_inherited.py
 run/classes/del_runs_after_a_field_is_read.py
 run/classes/described_attributes.py
+run/classes/enum_data.py
 run/classes/enum_defaults.py
 run/classes/enum_docstring.py
+run/classes/enum_init_with_typed_fields.py
 run/classes/enum_is_optional.py
 run/classes/enum_members_given_to_the_enum.py
 run/classes/enum_methods.py
@@ -45,8 +48,14 @@ run/classes/eq_false_keeps_base_eq.py
 run/classes/equal_by_identity_first.py
 run/classes/equal_with_else.py
 run/classes/exit_keeps_exception.py
+run/classes/exit_packed.py
+run/classes/exit_packed_arguments_read.py
 run/classes/factory_with_comprehension.py
 run/classes/fields_unpacked_from_json.py
+run/classes/flag_by_its_name.py
+run/classes/flag_defined_high_to_low.py
+run/classes/flag_matched_and_formatted.py
+run/classes/flags.py
 run/classes/generator_method_of_a_stored_protocol.py
 run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
@@ -92,6 +101,10 @@ run/classes/named_tuple_methods.py
 run/classes/named_tuple_patterns.py
 run/classes/named_tuple_with_methods.py
 run/classes/named_tuples.py
+run/classes/nested_class_through_self.py
+run/classes/nested_classes.py
+run/classes/nested_enum_lookup.py
+run/classes/nested_enum_with_methods.py
 run/classes/new_object_changed_as_base.py
 run/classes/object_base.py
 run/classes/plain_subclass_of_dataclass.py
@@ -364,6 +377,7 @@ run/control/nested_targets.py
 run/control/nested_targets_comprehended.py
 run/control/order_of_an_exchange.py
 run/control/range_step_of_zero.py
+run/control/reversed_in_enumerate_and_zip.py
 run/control/targets_left_to_right.py
 run/control/walrus.py
 run/control/while_until_none.py
@@ -388,6 +402,7 @@ run/exceptions/cause_that_may_be_none.py
 run/exceptions/causes_of_each_kind.py
 run/exceptions/codec_error_fields.py
 run/exceptions/comprehension_raises_in_loop.py
+run/exceptions/connection_errors.py
 run/exceptions/context_beside_generators.py
 run/exceptions/dataclass_exception_bases.py
 run/exceptions/dataclass_exception_levels.py
@@ -400,6 +415,7 @@ run/exceptions/except_star_raises.py
 run/exceptions/exception_chain.py
 run/exceptions/exception_class_copied.py
 run/exceptions/exception_context_left.py
+run/exceptions/exception_group_split.py
 run/exceptions/exception_objects.py
 run/exceptions/exception_parameter.py
 run/exceptions/exception_parameter_kept.py
@@ -574,6 +590,7 @@ run/functions/timeout_kept_in_a_name.py
 run/functions/tuple_into_outer_variables.py
 run/functions/typed_key_removed_in_async_generator.py
 run/functions/typed_keys_exchanged_across_yield.py
+run/functions/views_as_iterables.py
 run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/modules/all_in_program.py
@@ -701,6 +718,7 @@ run/ownership/inout_temporary.py
 run/ownership/joined_copied_lists.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/learned_optional.py
+run/ownership/lending_dict_looped.py
 run/ownership/lending_members.py
 run/ownership/lent_changed_after_search.py
 run/ownership/lent_displays.py
@@ -729,7 +747,9 @@ run/ownership/part_behind_two_optionals_handed_over.py
 run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
 run/ownership/remove_own_item.py
+run/ownership/returned_view_methods.py
 run/ownership/returned_views.py
+run/ownership/returned_views_async.py
 run/ownership/sorted_lends_across_waits.py
 run/ownership/spread_copied_items.py
 run/ownership/swap_of_fields_by_index.py
@@ -836,6 +856,8 @@ ui/classes/field_annotation_names_own_class.py
 ui/classes/field_default_names_later_constant.py
 ui/classes/field_default_order.py
 ui/classes/flag_int.py
+ui/classes/flag_negative_value.py
+ui/classes/flag_unnamed_bit.py
 ui/classes/generic_class_endless.py
 ui/classes/is_dataclass_of_a_call.py
 ui/classes/match_class_missing_base.py

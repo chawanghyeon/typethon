@@ -1,5 +1,6 @@
 mod exprs;
 mod made;
+mod nested;
 mod patterns;
 mod stmts;
 mod tree;
@@ -23,6 +24,7 @@ pub(crate) struct Reader<'t> {
     is_quoted: bool,
     defaults: Vec<Stmt>,
     private: Option<String>,
+    nesting: nested::Nesting,
 }
 
 impl Reader<'_> {
@@ -46,14 +48,17 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         is_quoted: false,
         defaults: Vec::new(),
         private: None,
+        nesting: nested::Nesting::default(),
     };
     let whole = parsed.syntax();
     let mut body = Vec::new();
     for stmt in &whole.body {
         let made = reader.block(std::slice::from_ref(stmt));
         body.append(&mut reader.defaults);
+        body.append(&mut reader.nesting.lifted);
         body.extend(made);
     }
+    reader.name_nested();
     let span = reader.span(whole);
     Ok(Module { exprs: reader.exprs, body, span })
 }

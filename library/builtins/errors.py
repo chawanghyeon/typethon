@@ -7,8 +7,14 @@ __all__ = [
     "AssertionError",
     "AttributeError",
     "BaseException",
+    "BlockingIOError",
+    "BrokenPipeError",
     "BufferError",
+    "ChildProcessError",
+    "ConnectionAbortedError",
     "ConnectionError",
+    "ConnectionRefusedError",
+    "ConnectionResetError",
     "EOFError",
     "Exception",
     "FileExistsError",
@@ -17,15 +23,19 @@ __all__ = [
     "GeneratorExit",
     "ImportError",
     "IndexError",
+    "InterruptedError",
+    "IsADirectoryError",
     "KeyError",
     "KeyboardInterrupt",
     "LookupError",
     "MemoryError",
     "NameError",
+    "NotADirectoryError",
     "NotImplementedError",
     "OSError",
     "OverflowError",
     "PermissionError",
+    "ProcessLookupError",
     "RecursionError",
     "RuntimeError",
     "StopAsyncIteration",
@@ -234,6 +244,46 @@ class PermissionError(OSError):
 
 
 class ConnectionError(OSError):
+    pass
+
+
+class BrokenPipeError(ConnectionError):
+    pass
+
+
+class ConnectionAbortedError(ConnectionError):
+    pass
+
+
+class ConnectionRefusedError(ConnectionError):
+    pass
+
+
+class ConnectionResetError(ConnectionError):
+    pass
+
+
+class BlockingIOError(OSError):
+    pass
+
+
+class ChildProcessError(OSError):
+    pass
+
+
+class InterruptedError(OSError):
+    pass
+
+
+class IsADirectoryError(OSError):
+    pass
+
+
+class NotADirectoryError(OSError):
+    pass
+
+
+class ProcessLookupError(OSError):
     pass
 
 

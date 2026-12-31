@@ -1,5 +1,5 @@
 use crate::Reader;
-use crate::tree::{ExprKind, Function, Literal, Name, Stmt, StmtKind};
+use crate::tree::{ExprKind, Function, Literal, Name, Param, Passing, Stmt, StmtKind};
 
 const UPDATES: [&str; 13] = [
     "__iadd__",
@@ -17,7 +17,7 @@ const UPDATES: [&str; 13] = [
     "__irshift__",
 ];
 
-fn blocks(stmt: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
+fn blocks_changed(stmt: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
     match &mut stmt.kind {
         StmtKind::With { body, .. } => vec![body],
         StmtKind::For { inside, .. } | StmtKind::While(_, inside) => {
@@ -68,7 +68,29 @@ impl Reader<'_> {
                 return given
                     .is_some_and(|id| matches!(&self.exprs[id].kind, ExprKind::Name(name) if name == own));
             }
-            blocks(stmt).into_iter().all(|block| self.gives_only(block, own))
+            blocks_changed(stmt).into_iter().all(|block| self.gives_only(block, own))
         })
+    }
+
+    pub(crate) fn exit_unpacked(&mut self, made: &mut Function, first: usize) {
+        let is_exit = matches!(&*made.name, "__exit__" | "__aexit__");
+        let [_, rest] = made.params.as_slice() else { return };
+        if !is_exit || rest.passing != Passing::Rest || rest.annotation.is_none() {
+            return;
+        }
+        let (packed, rest) = (rest.name.clone(), rest.clone());
+        let name = |at: i64| Name::from(format!("${packed}{at}"));
+        for id in self.exprs.since(first) {
+            if let ExprKind::Subscript(of, at) = &self.exprs[id].kind
+                && matches!(&self.exprs[*of].kind, ExprKind::Name(of) if *of == packed)
+                && let ExprKind::Literal(Literal::Int(at @ 0..=2)) = &self.exprs[*at].kind
+            {
+                let read = ExprKind::Name(name(*at));
+                self.exprs.swap(id, read);
+            }
+        }
+        let params = (0..3).map(|at| Param { name: name(at), passing: Passing::Either, ..rest.clone() });
+        made.params.truncate(1);
+        made.params.extend(params);
     }
 }

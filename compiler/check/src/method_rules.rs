@@ -70,6 +70,10 @@ impl World<'_> {
             self.rule(span, text, Some(format!("remove it from `{own}`")));
             return true;
         }
+        if &**name == "__init__" {
+            self.told_filled(of, method, span);
+            return true;
+        }
         let is_taken = of.decl.body.iter().any(|stmt| match &stmt.kind {
             Written::Assign(targets, _) => {
                 targets.iter().any(|id| matches!(&of.exprs[*id].kind, Ast::Name(known) if known == name))

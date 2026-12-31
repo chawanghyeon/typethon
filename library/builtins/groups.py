@@ -21,6 +21,9 @@ class ExceptionGroup(Exception):
     def args(self) -> tuple[str, ...]:
         raise NotImplementedError("read `message` and `exceptions` of a group in place of its args")
 
+    def derive(self, exceptions: own[list[Exception]]) -> ExceptionGroup:
+        return ExceptionGroup(self.message, exceptions)
+
     @inner
     def _BaseException__shown_args(self) -> str:
         return f"({self.message!r}, {list(self.exceptions)!r})"
@@ -59,6 +62,10 @@ def group_like(group: ExceptionGroup, parts: own[list[Exception]]) -> Exception 
     for note in group._BaseException__notes:
         made.add_note(note)
     return made
+
+
+def as_group(error: Exception | None) -> ExceptionGroup | None:
+    return error if isinstance(error, ExceptionGroup) else None
 
 
 def same_cause(one: BaseException, other: BaseException) -> bool:
@@ -120,6 +127,12 @@ class Clauses:
             if other is not None:
                 outside.append(other)
         return group_like(error, inside), group_like(error, outside)
+
+    def whole(self: inout[Self]) -> tuple[ExceptionGroup | None, ExceptionGroup | None]:
+        self.at = 0
+        caught = self.caught
+        inside, outside = self.parted(caught)
+        return as_group(inside), as_group(outside)
 
     def current(self) -> ExceptionGroup:
         part = self.part

@@ -6,26 +6,9 @@ use types::syntax::{ExprId, ExprKind, Exprs, Name, Piece, Stmt, StmtKind};
 pub(crate) fn each_stmt<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
     for stmt in body {
         visit(stmt);
-        for block in blocks(stmt) {
+        for block in stmt.blocks() {
             each_stmt(block, visit);
         }
-    }
-}
-
-pub(crate) fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
-    match &stmt.kind {
-        StmtKind::If { then, other, .. } => vec![then, other],
-        StmtKind::For { inside, .. } | StmtKind::While(_, inside) => vec![&inside.body, &inside.other],
-        StmtKind::With { body, .. } => vec![body],
-        StmtKind::Match(_, cases) => cases.iter().map(|case| case.body.as_slice()).collect(),
-        StmtKind::Try(tried) => {
-            let handlers = tried.handlers.iter().map(|handler| handler.body.as_slice());
-            std::iter::once(tried.body.as_slice())
-                .chain(handlers)
-                .chain([&*tried.other, &*tried.last])
-                .collect()
-        }
-        _ => Vec::new(),
     }
 }
 
@@ -110,7 +93,7 @@ pub(crate) fn leaves_loop(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| match &stmt.kind {
         StmtKind::Break => true,
         StmtKind::For { inside, .. } | StmtKind::While(_, inside) => leaves_loop(&inside.other),
-        _ => blocks(stmt).into_iter().any(leaves_loop),
+        _ => stmt.blocks().into_iter().any(leaves_loop),
     })
 }
 
@@ -136,7 +119,7 @@ pub(crate) fn given_again(exprs: &Exprs, body: &[Stmt], name: &Name) -> Option<S
             _ => {}
         }
         let own = found.into_iter().find(|id| name_of(exprs, *id) == Some(name)).map(|id| exprs[id].span);
-        own.or_else(|| blocks(stmt).into_iter().find_map(|block| given_again(exprs, block, name)))
+        own.or_else(|| stmt.blocks().into_iter().find_map(|block| given_again(exprs, block, name)))
     })
 }
 

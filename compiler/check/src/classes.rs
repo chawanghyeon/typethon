@@ -133,7 +133,7 @@ impl<'a> World<'a> {
 
     fn made_class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
         let class = &self.class_decls[decl];
-        let mut name = class.decl.name.clone();
+        let mut name = class.decl.own_name();
         let is_iterator = class.unit > 0 && matches!(&*name, "Generator" | "AsyncGenerator");
         let is_function = class.unit > 0 && &*name == "Callable";
         let exprs = &self.units[class.unit].module.exprs;
@@ -213,7 +213,9 @@ impl<'a> World<'a> {
         let info = &mut self.infos[large(id.0)];
         info.data = data.or(info.data);
         self.shape_fields(id, &scope, decl, (is_data, by_name));
-        if let Some((_, init, _)) = self.class_decls[decl_at].method("__init__") {
+        if let Some((_, init, _)) = self.class_decls[decl_at].method("__init__")
+            && !self.is_members(decl_at)
+        {
             self.fields_of_init(id, &scope, init);
         }
     }
@@ -468,12 +470,14 @@ impl<'a> World<'a> {
             return;
         }
         let id = self.class(decl, Vec::new());
+        let is_members = self.is_members(decl);
         let methods: BTreeMap<Name, usize> = self.class_decls[decl]
             .decl
             .body
             .iter()
             .enumerate()
             .filter_map(|(at, stmt)| match &stmt.kind {
+                StmtKind::Function(f) if is_members && &*f.name == "__init__" => None,
                 StmtKind::Function(f) => Some((self.class_decls[decl].method_name(at, &f.name), at)),
                 _ => None,
             })

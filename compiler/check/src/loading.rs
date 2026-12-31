@@ -70,6 +70,10 @@ impl Loading<'_, '_> {
         written(stmt).into_iter().find_map(|id| self.unready(id, false, (own, coming)))
     }
 
+    fn is_builtin(&self, name: &str) -> bool {
+        crate::builtins::builtin(name).is_some() || self.world.library_class(name).is_some()
+    }
+
     fn is_quoted(&self, span: Span) -> bool {
         let before = Span { start: span.start.saturating_sub(1), end: span.start, ..span };
         matches!(self.world.input.sources.text(before), "\"" | "'")
@@ -82,7 +86,7 @@ impl Loading<'_, '_> {
         }
         if let Ast::Name(name) = &expr.kind {
             let state = match names.0.get(name).or_else(|| self.given.get(name)) {
-                None if names.1.contains(name) => "is not defined yet".to_owned(),
+                None if names.1.contains(name) && !self.is_builtin(name) => "is not defined yet".to_owned(),
                 Some(Some(line)) if is_used => format!("is the function of line {line}"),
                 _ => return None,
             };

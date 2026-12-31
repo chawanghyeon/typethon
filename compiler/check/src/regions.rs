@@ -5,7 +5,7 @@ use types::syntax::diagnostics::large;
 use types::syntax::{ExprId, ExprKind, Exprs, Name, Stmt, StmtKind};
 
 use crate::context::FnCx;
-use crate::flow::{blocks, each_stmt, inner, parts};
+use crate::flow::{each_stmt, inner, parts};
 use crate::given::{captures, names_in};
 
 type Counts = BTreeMap<Name, usize>;
@@ -83,7 +83,7 @@ fn covered(exprs: &Exprs, body: &[Stmt], active: &BTreeSet<Name>, found: &mut Co
                 *found.entry(name).or_default() += count;
             }
         }
-        for (at, block) in blocks(stmt).into_iter().enumerate() {
+        for (at, block) in stmt.blocks().into_iter().enumerate() {
             let mut inside = Counts::new();
             let new = begun.get(at).cloned().unwrap_or_default();
             if !new.is_empty() {

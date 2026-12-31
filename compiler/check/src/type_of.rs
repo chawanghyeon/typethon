@@ -94,7 +94,7 @@ impl FnCx<'_, '_> {
         };
         if self.exact_class(made).is_some() {
             let decl = self.world.infos[large(class.0)].decl;
-            let name = self.world.class_decls[decl].decl.name.clone();
+            let name = self.world.class_decls[decl].decl.own_name();
             return Ok(self.text_literal(&name, span));
         }
         let func = self.world.derived(Derive::Name, &self.world.own_type(class));

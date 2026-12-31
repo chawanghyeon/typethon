@@ -1,0 +1,5 @@
+reset Connection lost
+BrokenPipeError pipe
+ConnectionRefusedError refused
+connection ConnectionAbortedError('aborted')
+other ProcessLookupError() True

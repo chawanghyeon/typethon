@@ -6,7 +6,7 @@ class Color(Enum):
     RED = 1
     GREEN = "g"
     BLUE = 3
-    CRIMSON = 1
+    CRIMSON = RED
 
     def warm(self) -> bool:
         return self is Color.RED

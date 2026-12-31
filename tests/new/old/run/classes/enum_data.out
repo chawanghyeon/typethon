@@ -1,0 +1,6 @@
+Planet.EARTH EARTH 5.976e+24 6378140.0 9.80 (5.976e+24, 6378140.0)
+<Planet.JUPITER: (1.9e+27, 71492000.0)> True False
+['MERCURY:3.7', 'EARTH:9.8', 'JUPITER:24.8'] 3
+10 dime 7 <Coin.NICKEL: 5> 25
+(1, 1) Point.ORIGIN <Point.UNIT: (1, 1)> 0.5 <Ratio.THIRD: 0.25>
+(1, 'x') (2, 'y') True True

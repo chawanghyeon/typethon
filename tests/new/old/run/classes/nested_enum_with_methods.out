@@ -1,0 +1,4 @@
+open then shut State.OPEN State.SHUT Spot(x=4, y=2)
+['open', 'shut'] 2 State.OPEN
+9 large
+True 3

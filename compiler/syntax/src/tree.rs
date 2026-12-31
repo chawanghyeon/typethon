@@ -292,9 +292,67 @@ pub struct Stmt {
 #[derive(Debug, Default)]
 pub struct Exprs(Vec<Expr>);
 
+impl Class {
+    pub fn own_name(&self) -> Name {
+        self.name.rsplit_once('.').map_or_else(|| self.name.clone(), |(_, own)| own.into())
+    }
+
+    pub fn assigned<'a>(&'a self, exprs: &'a Exprs) -> impl Iterator<Item = (&'a Name, ExprId, Span)> {
+        self.body.iter().filter_map(|stmt| match &stmt.kind {
+            StmtKind::Assign(targets, value) => match targets.as_slice() {
+                [target] => exprs[*target].name().map(|name| (name, *value, stmt.span)),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
+impl Expr {
+    pub(crate) fn name(&self) -> Option<&Name> {
+        match &self.kind {
+            ExprKind::Name(name) => Some(name),
+            _ => None,
+        }
+    }
+}
+
+impl ExprId {
+    pub(crate) fn at(self) -> usize {
+        large(self.0)
+    }
+}
+
+impl Stmt {
+    pub fn blocks(&self) -> Vec<&[Stmt]> {
+        match &self.kind {
+            StmtKind::If { then, other, .. } => vec![then, other],
+            StmtKind::For { inside, .. } | StmtKind::While(_, inside) => vec![&inside.body, &inside.other],
+            StmtKind::With { body, .. } => vec![body],
+            StmtKind::Match(_, cases) => cases.iter().map(|case| case.body.as_slice()).collect(),
+            StmtKind::Try(tried) => {
+                let handlers = tried.handlers.iter().map(|handler| handler.body.as_slice());
+                std::iter::once(tried.body.as_slice())
+                    .chain(handlers)
+                    .chain([&*tried.other, &*tried.last])
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Exprs {
     pub fn iter(&self) -> impl Iterator<Item = &Expr> {
         self.0.iter()
+    }
+
+    pub(crate) fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn since(&self, first: usize) -> impl Iterator<Item = ExprId> + use<> {
+        (first..self.0.len()).map(|at| ExprId(small(at)))
     }
 
     pub(crate) fn swap(&mut self, id: ExprId, kind: ExprKind) -> ExprKind {

@@ -108,6 +108,41 @@ impl<'a> FnCx<'_, 'a> {
         self.part_of(clauses, "surely_left", Vec::new(), span).map(StmtKind::Raise)
     }
 
+    pub(crate) fn split_sent(
+        &mut self,
+        group: ExprId,
+        name: &Name,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let is_group = self.method_of(group, "derive").is_some() && matches!(&**name, "split" | "subgroup");
+        let ([only], true) = (call.args.as_slice(), is_group) else {
+            return Ok(None);
+        };
+        if matches!(self.exprs[*only].kind, Ast::Lambda(..)) {
+            let text = "a group is split here by an exception class or a tuple of them, not by a function";
+            let fix = Fix::help("test each one in a loop over `group.exceptions`");
+            self.world.error_with(Code::InvalidArgumentType, self.exprs[*only].span, text, fix);
+            return Err(Failed);
+        }
+        let mut classes = Vec::new();
+        for id in self.each_class(*only) {
+            let of = self.of(group);
+            classes.extend(self.classes_tested(id, &of)?.iter().filter_map(Type::class));
+        }
+        let decl = self.world.library_class("Clauses").ok_or(Failed)?;
+        let made = self.made_object(decl, vec![group], span)?;
+        let (clauses, read) = self.kept(made);
+        let mut out = vec![StmtKind::Set(clauses, made)];
+        out.extend(self.clause_tests(read, &classes, span)?);
+        let mut both = self.part_of(read, "whole", Vec::new(), span)?;
+        if &**name == "subgroup" {
+            let all = self.world.sides_of(&self.of(both)).ok_or(Failed)?;
+            both = self.add(ExprKind::Field(both, 0), all[0].clone(), span);
+        }
+        Ok(Some(self.blocked(out, both, span)))
+    }
+
     fn clause_tests(&mut self, clauses: ExprId, classes: &[ClassId], span: Span) -> Checked<Vec<StmtKind>> {
         let count = self.part_of(clauses, "starts", Vec::new(), span)?;
         let (most, most_read) = self.kept(count);

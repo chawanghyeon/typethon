@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::syntax::{
-    self as ast, Compare, ExprKind as Ast, Literal, Name, PatternKind, StmtKind as Written, Unary,
-};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name, PatternKind, Unary};
 use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -25,6 +23,7 @@ pub(crate) struct Members {
     unit: usize,
     stands: Option<Type>,
     passes: bool,
+    pub(crate) is_bits: bool,
 }
 
 impl Members {
@@ -33,16 +32,29 @@ impl Members {
         self.all.iter().position(|(known, _)| **known == *name).or(alias)
     }
 
-    fn add(&mut self, name: &Name, held: Held, exprs: &ast::Exprs) {
-        let same = |(known, other): &(Name, Held)| match (&held, other) {
-            (Held::Known(value), Held::Known(other)) => value == other,
-            (Held::Written(id), _) => matches!(&exprs[*id].kind, Ast::Name(name) if name == known),
+    pub(crate) fn known(&self) -> impl Iterator<Item = (&Name, &Literal)> {
+        self.all.iter().filter_map(|(name, held)| match held {
+            Held::Known(value) => Some((name, value)),
+            Held::Written(_) => None,
+        })
+    }
+
+    fn add(&mut self, name: &Name, held: Held, exprs: &ast::Exprs) -> Option<Name> {
+        let is_same = |(_, other): &(Name, Held)| match (&held, other) {
+            (Held::Known(value), Held::Known(other)) => is_equal(value, other),
+            (Held::Written(id), Held::Written(other)) => is_written_equal(exprs, *id, *other),
             _ => false,
         };
-        match self.all.iter().position(same) {
+        let names = |(known, _): &(Name, Held)| match &held {
+            Held::Written(id) => matches!(&exprs[*id].kind, Ast::Name(name) if name == known),
+            Held::Known(_) => false,
+        };
+        let twin = self.all.iter().find(|one| is_same(one)).map(|(known, _)| known.clone());
+        match self.all.iter().position(|one| is_same(one) || names(one)) {
             Some(at) => self.aliases.push((name.clone(), at)),
             None => self.all.push((name.clone(), held)),
         }
+        twin
     }
 
     fn next(&self, name: &Name) -> Literal {
@@ -57,7 +69,34 @@ impl Members {
     }
 }
 
-fn is_auto(exprs: &ast::Exprs, id: ast::ExprId) -> bool {
+fn number(value: &Literal) -> Option<f64> {
+    match value {
+        Literal::Int(number) => number.to_string().parse().ok(),
+        Literal::Bool(is) => Some(f64::from(u8::from(*is))),
+        Literal::Float(number) => Some(*number),
+        _ => None,
+    }
+}
+
+fn is_equal(left: &Literal, right: &Literal) -> bool {
+    left == right || number(left).is_some_and(|value| number(right) == Some(value))
+}
+
+fn is_written_equal(exprs: &ast::Exprs, left: ast::ExprId, right: ast::ExprId) -> bool {
+    match (&exprs[left].kind, &exprs[right].kind) {
+        (Ast::Literal(left), Ast::Literal(right)) => is_equal(left, right),
+        (Ast::Unary(how, left), Ast::Unary(other, right)) => {
+            how == other && is_written_equal(exprs, *left, *right)
+        }
+        (Ast::Tuple(left), Ast::Tuple(right)) => {
+            left.len() == right.len()
+                && left.iter().zip(right).all(|(left, right)| is_written_equal(exprs, *left, *right))
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn is_auto(exprs: &ast::Exprs, id: ast::ExprId) -> bool {
     matches!(&exprs[id].kind, Ast::Call(call) if call.args.is_empty() && has(exprs, &[call.callee], "auto"))
 }
 
@@ -84,35 +123,46 @@ impl World<'_> {
         })
     }
 
-    pub(crate) fn note_members(&mut self, class: ClassId, decl_at: usize) {
-        if !self.is_members(decl_at) {
-            return;
-        }
+    fn stood_for(&self, decl_at: usize) -> Option<(Type, bool)> {
         let line = self.lineage(decl_at);
-        let stands = line.iter().find_map(|at| {
+        line.iter().find_map(|at| {
             let decl = &self.class_decls[*at];
             decl.decl.bases.iter().find_map(|base| match &self.units[decl.unit].module.exprs[*base].kind {
                 Ast::Name(name) => Type::named(name).map(|of| (of, decl.unit > 0)),
                 _ => None,
             })
-        });
+        })
+    }
+
+    pub(crate) fn note_members(&mut self, class: ClassId, decl_at: usize) {
+        if !self.is_members(decl_at) {
+            return;
+        }
+        let stands = self.stood_for(decl_at);
         let passes = stands.as_ref().is_some_and(|(_, passes)| *passes);
         let stands = stands.map(|(of, _)| of);
+        let is_bits = self.is_flag(decl_at);
+        let bits = if is_bits { self.flag_values(decl_at) } else { Vec::new() };
         let decl = &self.class_decls[decl_at];
         let exprs = &self.units[decl.unit].module.exprs;
-        let mut found = Members { all: Vec::new(), aliases: Vec::new(), unit: decl.unit, stands, passes };
-        for stmt in &decl.decl.body {
-            let Written::Assign(targets, value) = &stmt.kind else {
-                continue;
-            };
-            if let [target] = targets.as_slice()
-                && let Ast::Name(name) = &exprs[*target].kind
-                && !name.starts_with('_')
-            {
+        let unit = decl.unit;
+        let mut found = Members { all: Vec::new(), aliases: Vec::new(), unit, stands, passes, is_bits };
+        let mut twins = Vec::new();
+        for (name, value) in bits {
+            found.add(&name, Held::Known(Literal::Int(value)), exprs);
+        }
+        for (name, value, span) in decl.decl.assigned(exprs).filter(|_| !is_bits) {
+            if !name.starts_with('_') {
                 let held =
-                    if is_auto(exprs, *value) { Held::Known(found.next(name)) } else { known(exprs, *value) };
-                found.add(name, held, exprs);
+                    if is_auto(exprs, value) { Held::Known(found.next(name)) } else { known(exprs, value) };
+                twins.extend(found.add(name, held, exprs).map(|twin| (name.clone(), twin, span)));
             }
+        }
+        for (name, twin, span) in twins.into_iter().filter(|_| unit == 0) {
+            let text =
+                format!("`{name}` has the value of `{twin}`, which CPython makes another name for `{twin}`");
+            let fix = Fix::help("give each member its own value");
+            self.error_with(Code::InvalidClassDefinition, span, text, fix);
         }
         self.classes.0[large(class.0)].is_shared = true;
         self.infos[large(class.0)].members = Some(Arc::new(found));
@@ -170,7 +220,8 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn member(&mut self, class: ClassId, at: usize, span: Span) -> ExprId {
-        let at = self.literal_int(i64::try_from(at).unwrap_or(0), span);
+        let number = self.world.members_of(class).map_or(0, |members| members.bit(at));
+        let at = self.literal_int(number, span);
         self.add(ExprKind::Make(vec![at]), self.world.own_type(class), span)
     }
 
@@ -205,12 +256,18 @@ impl<'a> FnCx<'_, 'a> {
         let how = match name {
             "name" | "_name_" => Derive::Label,
             "value" | "_value_" => Derive::Value,
-            _ => return Ok(None),
+            _ => return self.member_part(made, name, span),
         };
         let of = self.of(made);
-        let Some(members) = of.class().and_then(|class| self.world.members_of(class)) else {
+        let members = of.class().and_then(|class| self.world.members_of(class));
+        let Some(members) = members.filter(|members| !members.is_bits) else {
             return Ok(None);
         };
+        if how == Derive::Value
+            && let Some(made) = self.member_part(made, "_value_", span)?
+        {
+            return Ok(Some(made));
+        }
         let gives = if how == Derive::Label { Type::Str } else { self.value_type(&members, span)? };
         let func = self.world.derived_as(how, &of, (None, gives.clone()));
         Ok(Some(self.add(ExprKind::Call(func, vec![made]), gives, span)))
@@ -231,6 +288,9 @@ impl<'a> FnCx<'_, 'a> {
         by_name: bool,
         span: Span,
     ) -> Checked<ExprId> {
+        if members.is_bits && !by_name {
+            return self.flag_made(class, by, span);
+        }
         let gives = self.world.own_type(class);
         let takes = if by_name { Type::Str } else { self.value_type(&members, span)? };
         let made = self.expr(by)?;
@@ -274,29 +334,46 @@ impl<'a> FnCx<'_, 'a> {
             out.push(answered(test, answer, span));
         }
         let shown = self.repr_text(given, span)?;
-        let name = self.world.classes[class].name.clone();
+        let name = self.world.class_decls[self.world.infos[large(class.0)].decl].decl.name.clone();
         let name = self.text_literal(&name, span);
         let fails = if how == Derive::Named { "fail_no_name" } else { "fail_no_member" };
         out.push(StmtKind::Expr(self.library(fails, vec![shown, name], span)?));
         Ok(out)
     }
 
-    pub(crate) fn each_member(&mut self, (class, members): (ClassId, Arc<Members>), span: Span) -> Source {
+    pub(crate) fn each_member(
+        &mut self,
+        (class, members): (ClassId, Arc<Members>),
+        span: Span,
+    ) -> Checked<Source> {
+        if members.is_bits {
+            let none = self.no_bits(class, span);
+            let all = self.part_of(none, "singles", Vec::new(), span)?;
+            return self.object_source(all, span);
+        }
         let (local, start, read) = self.places(span);
         let count = self.literal_int(i64::try_from(members.all.len()).unwrap_or(0), span);
         let more = self.add(ExprKind::Compare(Compare::Less, read, count), Type::Bool, span);
         let test = self.stepped(local, 1, more, span);
         let made = self.add(ExprKind::Make(vec![read]), self.world.own_type(class), span);
-        Source::new(vec![start], test, Gives::One(made))
+        Ok(Source::new(vec![start], test, Gives::One(made)))
     }
 
     pub(crate) fn member_count(&mut self, id: ast::ExprId, span: Span) -> Option<ExprId> {
         let (_, members) = self.enum_named(id)?;
-        Some(self.literal_int(i64::try_from(members.all.len()).unwrap_or(0), span))
+        let is_counted = |value: &Literal| {
+            !members.is_bits || matches!(value, Literal::Int(n) if *n > 0 && n & (n - 1) == 0)
+        };
+        let others = members.all.len() - members.known().count();
+        let count = members.known().filter(|(_, value)| is_counted(value)).count() + others;
+        Some(self.literal_int(i64::try_from(count).unwrap_or(0), span))
     }
 
     pub(crate) fn left_over(&mut self, cases: &'a [ast::Case], of: &Type) -> Option<Vec<String>> {
         let members = of.class().and_then(|class| self.world.members_of(class));
+        if members.as_ref().is_some_and(|members| members.is_bits) {
+            return None;
+        }
         let mut left: Vec<String> = match &members {
             Some(members) => members.all.iter().map(|(name, _)| format!("{of}.{name}")).collect(),
             None if *of == Type::Bool => vec!["True".to_owned(), "False".to_owned()],

@@ -1,0 +1,18 @@
+Perm.RW <Perm.RW: 6> 6 RW
+Perm.X|W <Perm.X|W: 3> X|W
+Perm.W Perm.R Perm.X|W Perm.NONE Perm.ALL
+True False False True True False
+Perm.X|W Perm.NONE Perm.ALL Perm.ALL <Perm.NONE: 0> NONE
+[1, 2, 4] [2, 4] 3 ['Perm.X', 'Perm.W', 'Perm.R'] 2
+Perm.R True True True
+6 Doc(title='a', perms=<Perm.RW: 6>) True
+Mode.A|C Mode.B|C Mode.B|C Mode(0) ['Mode.A', 'Mode.B', 'Mode.C']
+<flag 'Perm'> invalid value 16
+    given 0b0 10000
+  allowed 0b0 00111
+<flag 'Mode'> invalid value 4
+    given 0b0 0100
+  allowed 0b0 1011
+<flag 'Mode'> invalid value 5
+    given 0b0 0101
+  allowed 0b0 1011
