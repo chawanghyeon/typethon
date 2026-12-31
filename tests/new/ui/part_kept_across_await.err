@@ -1,0 +1,43 @@
+error[borrow-conflict]: `ROOMS` is borrowed across this `await`, where another task can change it
+  --> part_kept_across_await.py:24:5
+   |
+24 |     await asyncio.sleep(0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `ROOMS` into a local first
+
+error[borrow-conflict]: `ROOMS` is borrowed across this `await`, where another task can change it
+  --> part_kept_across_await.py:30:9
+   |
+30 |         await asyncio.sleep(0)
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `ROOMS` into a local first
+
+error[borrow-conflict]: cannot change `ROOMS` while `room` borrows it
+  --> part_kept_across_await.py:37:9
+   |
+37 |         await grows()
+   |         ^^^^^^^^^^^^^
+   = help: finish with it first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: this call changes the module-level `ROOMS` while it is still borrowed here
+  --> part_kept_across_await.py:37:15
+   |
+37 |         await grows()
+   |               ^^^^^^^
+   = help: copy what you need of `ROOMS` before the call
+
+error[borrow-conflict]: `rooms` is borrowed across this `await`, where another task can change it
+  --> part_kept_across_await.py:50:5
+   |
+50 |     await asyncio.sleep(0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `rooms` into a local first
+
+error[borrow-conflict]: cannot change `ROOMS` while `first` borrows it
+  --> part_kept_across_await.py:70:20
+   |
+70 |     print(len(list(it)))
+   |                    ^^
+   = help: finish with it first and read it again after this, or copy what you need of it into a local
+
+6 errors

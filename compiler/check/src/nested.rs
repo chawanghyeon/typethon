@@ -5,9 +5,10 @@ use types::syntax::{self as ast, ExprKind as Ast, Function, Name, StmtKind};
 use types::{ExprId, ExprKind, FuncId, FuncType, Mode, ParamType, Start, Type};
 
 use crate::args::Sent;
-use crate::context::{FnCx, stored};
+use crate::context::FnCx;
 use crate::flow::{each_expr, each_stmt};
 use crate::funcs::{Func, Key, State};
+use crate::given::stored;
 use crate::world::World;
 use crate::{Checked, Failed, signatures};
 
@@ -34,6 +35,10 @@ fn declared(body: &[ast::Stmt], is_wanted: fn(&StmtKind) -> Option<&Vec<Name>>) 
     let mut found = BTreeSet::new();
     each_stmt(body, &mut |stmt| found.extend(is_wanted(&stmt.kind).into_iter().flatten().cloned()));
     found
+}
+
+pub(crate) fn given_outside(body: &[ast::Stmt]) -> BTreeSet<Name> {
+    declared(body, outer_names)
 }
 
 fn outer_names(kind: &StmtKind) -> Option<&Vec<Name>> {

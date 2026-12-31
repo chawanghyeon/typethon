@@ -1,0 +1,7 @@
+Job(name='a', mode='slow', retries=3) slow! fast!
+slow fast 2 1
+nothing slow slow free none fast
+str a int 1 none
+['fast', 'slow', 'fast'] 3 True
+4 ['fast', 'fast', 'slow']
+anything

@@ -231,12 +231,26 @@ impl FnCx<'_, '_> {
         if let Some(value) = self.passed_as(value, param) {
             return Ok(value);
         }
+        self.not_taken(name, param, at, value)
+    }
+
+    fn not_taken(
+        &mut self,
+        name: &Name,
+        param: &ParamType,
+        at: (usize, ast::ExprId),
+        value: ExprId,
+    ) -> Checked<ExprId> {
         let got = self.of(value);
         if got.members().contains(&Type::None) && matches!(got, Type::Union(_)) {
             let some = got.without(|one| *one == Type::None);
             if self.world.fits(&some, &param.kind) {
                 return self.may_be_none(&format!("give it to `{name}`"), value, self.exprs[at.1].span);
             }
+        }
+        let told = self.told_of(value);
+        if let Some(failed) = self.not_a_part(&told, &param.kind, self.exprs[at.1].span) {
+            return Err(failed);
         }
         let text = format!("argument {} of `{name}` must be {}, got {got}", at.0 + 1, param.kind);
         let fix = if param.kind == Type::Float { as_float(self.world, self.scope.unit, at.1) } else { None };

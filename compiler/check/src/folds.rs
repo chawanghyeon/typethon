@@ -132,7 +132,10 @@ impl FnCx<'_, '_> {
         let decl = self.world.library_class("set").ok_or(Failed)?;
         let held = self.held_by(wanted, "frozenset");
         let of = Some(held).filter(|held| !held.is_empty()).map(|held| self.world.class_type(decl, held));
-        let set = self.collected(Many::Set, items, of.as_ref(), span)?;
+        let set = match (&self.exprs[items].kind, &of) {
+            (Ast::Set(_), Some(_)) => self.expected(items, of.as_ref())?,
+            _ => self.collected(Many::Set, items, of.as_ref(), span)?,
+        };
         self.made_frozen(set, span)
     }
 

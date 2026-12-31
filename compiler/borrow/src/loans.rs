@@ -11,20 +11,22 @@ use crate::held::{Held, State, joined, overlap, shortened, whole};
 use crate::live::{Live, Lives};
 use crate::names::shown;
 use crate::summary::Summaries;
+use crate::tasks::Tasks;
 
-struct Loans<'a> {
-    body: &'a Body,
-    program: &'a Program,
+pub(crate) struct Loans<'a> {
+    pub(crate) body: &'a Body,
+    pub(crate) program: &'a Program,
     known: &'a Summaries<'a>,
-    found: Vec<Diagnostic>,
+    pub(crate) tasks: &'a Tasks,
+    pub(crate) found: Vec<Diagnostic>,
 }
 
-pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Diagnostic> {
+pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries, &Tasks)) -> Vec<Diagnostic> {
     let points = |local: &mir::types::Local| program.classes.points(&local.kind);
     let borrows = |local: &mir::types::Local| program.classes.borrows(&local.kind);
     let has_loans =
         body.locals.iter().any(|local| local.hold == Hold::Ref || points(local) || borrows(local));
-    let mut loans = Loans { body, program, known, found: Vec::new() };
+    let mut loans = Loans { body, program, known, tasks, found: Vec::new() };
     let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
     starts[0] = Some(State::new());
@@ -52,6 +54,7 @@ pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Di
 
 impl Loans<'_> {
     fn base(&self, place: &Place, now: &State) -> Held {
+        let is_part = place.path.iter().any(|step| matches!(step, Inside::Member(_) | Inside::Open(_)));
         if let Root::Local(local) = place.root
             && place.path.first() == Some(&Inside::Deref)
             && let Some(held) = now.get(&local)
@@ -60,9 +63,11 @@ impl Loans<'_> {
             let inside = |of: &Place| Place { root: of.root, path: [&of.path, rest].concat() };
             let mut through = held.through.clone();
             through.insert(local);
-            return Held { places: shortened(held.places.iter().map(inside)), through, ..Held::default() };
+            let is_part = held.is_part || is_part;
+            let places = shortened(held.places.iter().map(inside));
+            return Held { places, through, is_part, ..Held::default() };
         }
-        Held { places: vec![place.clone()], ..Held::default() }
+        Held { places: vec![place.clone()], is_part, ..Held::default() }
     }
 
     fn borrows(&self, local: LocalId) -> bool {
@@ -208,6 +213,7 @@ impl Loans<'_> {
         }
         let lent = self.known.lends(&self.known.called(*callee));
         held.places.extend(lent.into_iter().map(|at| Place { root: Root::Global(at), path: Vec::new() }));
+        held.is_part = true;
         now.insert(local, held);
     }
 
@@ -278,6 +284,9 @@ impl Loans<'_> {
             self.told_again(&called, args, now, (&after, block.span));
             let changes = self.known.changes(&called);
             self.told_globals(&changes, args, now, (&after, block.span));
+        }
+        if let End::Yield { .. } = &block.end {
+            self.told_waiting(now, (&after, block.span));
         }
         self.end(block, now);
     }

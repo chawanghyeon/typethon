@@ -1,0 +1,13 @@
+r
+w
+a
+File(name='f', mode='r', size=4, owner=3) read r
+File(name='f', mode='w', size=1, owner=3) write a
+File(name='f', mode='a', size=2, owner=1) write a
+[1, 2, 5] 8 12 5 5 8
+bob BOB 3 BOB:DOG {'bob': 1} ['bob']
+red dark_blue <Color.RED: 'red'> red red True red
+1 11 True True True 11 True redx True 001 [<Level.LOW: 1>] 10
+Kind.CAT [<Kind.CAT: 'cat'>] True cat RED:DARK_BLUE
+{'r': 1, 'w': 2} False 1
+-4 <red   red|  10|  10| Kind.CAT

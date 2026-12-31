@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use types::syntax::diagnostics::large;
 
 use types::syntax::Name;
-use types::{ExprId, ExprKind, LocalId, Type};
+use types::{ExprId, ExprKind, FuncId, LocalId, Type};
 
 use crate::context::FnCx;
 
@@ -109,6 +109,9 @@ impl FnCx<'_, '_> {
             return id;
         }
         let span = expr.span;
+        if matches!(kind, Type::Part(_)) && expr.of == *kind.plain() {
+            return self.seen_part(id, kind);
+        }
         if self.world.is_any(&self.of(id)) {
             return self.any_seen(id, &kind).unwrap_or(id);
         }
@@ -124,6 +127,35 @@ impl FnCx<'_, '_> {
             let last = spot.fields.last();
             !is_inside && !last.is_some_and(|last| known.fields.contains(last))
         });
+    }
+
+    pub(crate) fn runs_program(&self, func: FuncId, args: &[ExprId]) -> bool {
+        if self.scope.unit > 0 || self.narrowed.is_empty() {
+            return false;
+        }
+        let is_own = |of: &Type| match of {
+            Type::Func(_) => true,
+            _ => of.class().is_some_and(|id| {
+                let info = &self.world.infos[large(id.0)];
+                let class = &self.world.classes[id];
+                class.is_iterator || class.is_function || self.world.class_decls[info.decl].unit == 0
+            }),
+        };
+        self.world.func(func).scope.unit == 0
+            || args.iter().any(|arg| crate::lent::inside(&self.tree[*arg].of).members().iter().any(is_own))
+    }
+
+    pub(crate) fn values_may_change(&mut self) {
+        let is_part = |of: &Type| of.members().iter().any(|one| matches!(one, Type::Part(_)));
+        let kept = self.narrowed.clone();
+        self.may_change();
+        let outer = crate::nested::given_outside(self.body);
+        let is_outer = |spot: &Spot| match spot.start {
+            Start::Local(local) => outer.contains(&self.locals[large(local.0)].name),
+            Start::Global(_) => false,
+        };
+        self.narrowed.retain(|spot, of| !is_part(of) || !is_outer(spot));
+        self.narrowed.extend(kept.into_iter().filter(|(_, of)| !is_part(of)));
     }
 
     pub(crate) fn may_change(&mut self) {

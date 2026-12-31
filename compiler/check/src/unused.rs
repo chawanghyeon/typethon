@@ -17,7 +17,7 @@ impl World<'_> {
         let known: BTreeMap<FuncId, &Function> = self.done.iter().map(|done| (done.id, done)).collect();
         let written = known.keys().copied().filter(|id| self.func(*id).scope.unit == 0);
         let mut left: Vec<FuncId> = written.collect();
-        for class in &self.classes.0 {
+        for class in self.plain_classes().into_iter().map(|id| &self.classes[id]) {
             left.extend(
                 class
                     .slots

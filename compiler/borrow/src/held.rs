@@ -9,6 +9,7 @@ pub(crate) struct Held {
     pub(crate) through: BTreeSet<LocalId>,
     pub(crate) changed: Vec<Place>,
     pub(crate) closes: bool,
+    pub(crate) is_part: bool,
 }
 
 impl Held {
@@ -23,6 +24,7 @@ impl Held {
             more.changed.iter().filter(|one| !self.changed.contains(one)).cloned().collect::<Vec<_>>(),
         );
         self.closes |= more.closes;
+        self.is_part |= more.is_part;
     }
 }
 
@@ -75,6 +77,8 @@ pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
         }
         grew |= held.closes && !own.closes;
         own.closes |= held.closes;
+        grew |= held.is_part && !own.is_part;
+        own.is_part |= held.is_part;
     }
     grew
 }

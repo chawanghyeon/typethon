@@ -255,7 +255,8 @@ impl FnCx<'_, '_> {
             return Ok(self.literal_int(7, span));
         }
         if let Some(func) = self.method_of(value, "__hash__") {
-            return self.send(func, value, Vec::new(), span);
+            let made = self.send(func, value, Vec::new(), span)?;
+            return self.library("hash_given", vec![made], span);
         }
         if self.world.record_fields(&of).is_some() {
             let made = self.as_tuple(value);

@@ -8,9 +8,19 @@ use crate::context::FnCx;
 impl FnCx<'_, '_> {
     fn takes_several(&self, made: ExprId, call: &ast::Call) -> bool {
         let of = self.of(made);
-        call.args.len() != 1
+        (call.args.len() != 1 || self.world.erased(&of) != of)
             && call.keywords.is_empty()
             && ["set", "frozenset"].iter().any(|one| self.world.args_as(&of, one).is_some())
+    }
+
+    fn set_erased(&mut self, made: ExprId, arg: ast::ExprId) -> Checked<Option<ExprId>> {
+        let of = self.of(made);
+        let plain = self.world.erased(&of);
+        if plain == of {
+            return Ok(None);
+        }
+        let given = self.expr(arg)?;
+        Ok((self.of(given) == plain).then(|| self.erased_expr(made)))
     }
 
     pub(crate) fn several_sets(
@@ -20,29 +30,47 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        let is_new = matches!(&**name, "union" | "intersection" | "difference");
+        let is_new = matches!(&**name, "union" | "intersection" | "difference" | "symmetric_difference");
         let changes = matches!(&**name, "update" | "intersection_update" | "difference_update");
         if !(is_new || changes) || !self.takes_several(made, call) {
             return Ok(None);
         }
+        if call.args.len() != 1 {
+            return self.each_set((made, name), call, is_new, span).map(Some);
+        }
+        if let [arg] = call.args[..]
+            && let Some(made) = self.set_erased(made, arg)?
+        {
+            return self.sent_to(made, name, call, span).map(Some);
+        }
+        Ok(None)
+    }
+
+    fn each_set(
+        &mut self,
+        (made, name): (ExprId, &Name),
+        call: &ast::Call,
+        is_new: bool,
+        span: Span,
+    ) -> Checked<ExprId> {
         let one =
             |arg: &ast::ExprId| ast::Call { callee: call.callee, args: vec![*arg], keywords: Vec::new() };
         if is_new && call.args.is_empty() {
-            return Ok(Some(self.copied(made, span)));
+            return Ok(self.copied(made, span));
         }
         if is_new {
             let mut whole = made;
             for arg in &call.args {
                 whole = self.sent_to(whole, name, &one(arg), span)?;
             }
-            return Ok(Some(whole));
+            return Ok(whole);
         }
         let mut body = Vec::new();
         for arg in &call.args {
             body.push(StmtKind::Expr(self.sent_to(made, name, &one(arg), span)?));
         }
         let none = self.literal(&Literal::None, span)?;
-        Ok(Some(self.blocked(body, none, span)))
+        Ok(self.blocked(body, none, span))
     }
 
     pub(crate) fn part_of_number(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Option<ExprId>> {

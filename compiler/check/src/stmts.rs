@@ -2,8 +2,9 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as Ast, Unary};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, given_by, names_in, stored};
+use crate::context::FnCx;
 use crate::flow::{each_expr, leaves_loop};
+use crate::given::{given_by, names_in, stored};
 use crate::narrow::{Known, Narrowed};
 use crate::sources::Source;
 use crate::{Checked, Failed};
@@ -142,9 +143,9 @@ impl<'a> FnCx<'_, 'a> {
 
     fn if_else(
         &mut self,
+        stmt: &'a ast::Stmt,
         test: ast::ExprId,
-        then: &'a [ast::Stmt],
-        other: &'a [ast::Stmt],
+        (then, other): (&'a [ast::Stmt], &'a [ast::Stmt]),
     ) -> Checked<Vec<StmtKind>> {
         let is_written = matches!(self.exprs[test].kind, AstKind::Literal(_));
         let test = self.tested(test);
@@ -158,19 +159,26 @@ impl<'a> FnCx<'_, 'a> {
         let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
         let reached = self.reached;
         self.narrow(&yes);
-        let then = self.block(then);
+        let then = self.apart_in(stmt, 0, |cx| cx.block(then));
         let first = (self.reached, std::mem::replace(&mut self.narrowed, outer));
         self.reached = reached;
         self.narrow(&no);
-        let other = self.block(other);
+        let other = self.apart_in(stmt, 1, |cx| cx.block(other));
         let second = (self.reached, std::mem::take(&mut self.narrowed));
         self.meet(vec![first, second]);
         Ok(vec![StmtKind::If(test?.0, then, other)])
     }
 
     fn branch(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
+        if let Ast::For { .. } = &stmt.kind {
+            return self.apart_in(stmt, 0, |cx| cx.branched(stmt));
+        }
+        self.branched(stmt)
+    }
+
+    fn branched(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
-            Ast::If { test, then, other } => self.if_else(*test, then, other),
+            Ast::If { test, then, other } => self.if_else(stmt, *test, (then, other)),
             Ast::While(test, inside) => self.while_loop(*test, inside),
             Ast::For { target, items, inside, is_async }
                 if *is_async || !self.is_counted(*target, *items) =>
@@ -305,6 +313,11 @@ impl<'a> FnCx<'_, 'a> {
         self.returning = false;
         if let Some(fitted) = fitted {
             return Ok(StmtKind::Return(Some(fitted)));
+        }
+        if let (Some(id), Some(made)) = (value, made)
+            && let Some(failed) = self.not_a_part(&self.told_of(made), &wanted, self.exprs[id].span)
+        {
+            return Err(failed);
         }
         if let (Some(_), Some(Type::None)) = (value, &answers) {
             let text = format!(

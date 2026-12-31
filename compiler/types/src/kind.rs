@@ -4,6 +4,8 @@ use std::sync::Arc;
 use syntax::diagnostics::Span;
 use syntax::{Literal, Name, Passing};
 
+use crate::Part;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClassId(pub u32);
 
@@ -36,6 +38,7 @@ pub enum Type {
     Raw(Arc<Type>),
     Func(Arc<FuncType>),
     Lent(Arc<Type>),
+    Part(Arc<Part>),
 }
 
 impl Type {
@@ -69,8 +72,8 @@ impl Type {
         let mut found: Vec<Self> = Vec::new();
         for member in members {
             for one in member.members() {
-                if *one != Self::Never && !found.contains(one) {
-                    found.push(one.clone());
+                if *one != Self::Never {
+                    one.add_to(&mut found);
                 }
             }
         }
@@ -91,7 +94,7 @@ impl Type {
 
     pub fn is_register(&self) -> bool {
         matches!(
-            self,
+            self.plain(),
             Self::Int
                 | Self::Float
                 | Self::Bool
@@ -155,6 +158,7 @@ impl Type {
             Self::Raw(of) => write!(f, "Raw[{of}]"),
             Self::Func(of) => write!(f, "{of}"),
             Self::Lent(of) => write!(f, "{of}"),
+            Self::Part(part) => write!(f, "{part}"),
             _ => f.write_str("unknown"),
         }
     }
@@ -236,7 +240,7 @@ impl Classes {
     }
 
     pub fn needs_drop(&self, of: &Type) -> bool {
-        match of {
+        match of.plain() {
             Type::Str | Type::Func(_) => true,
             Type::Class(id, _) | Type::Bare(id, _) => {
                 let class = &self[*id];
@@ -273,6 +277,12 @@ impl Classes {
         lent.flat_map(|inner| inner.members()).any(|one| *one != Type::None && owned.contains(one))
     }
 
+    pub fn may_hold(&self, from: &Type, part: &Type) -> bool {
+        let mut parts = Vec::new();
+        self.parts(from, &mut parts);
+        parts.iter().any(|one| one.members().contains(part))
+    }
+
     fn parts(&self, of: &Type, seen: &mut Vec<Type>) {
         if seen.contains(of) {
             return;
@@ -305,7 +315,7 @@ impl Classes {
         self.reaches(vec![of.clone()], |one| matches!(one, Type::Class(id, _) if self[*id].counts.is_some()))
     }
 
-    fn reaches(&self, mut waiting: Vec<Type>, is_wanted: impl Fn(&Type) -> bool) -> bool {
+    pub fn reaches(&self, mut waiting: Vec<Type>, is_wanted: impl Fn(&Type) -> bool) -> bool {
         let mut seen = Vec::new();
         while let Some(one) = waiting.pop() {
             if is_wanted(&one) {

@@ -1,0 +1,8 @@
+changed [1, 2, 3]
+new [4]
+changed [4, 5]
+{'a': [1, 2, 3], 'b': [4, 5]}
+many 6
+2
+[0]
+done done done

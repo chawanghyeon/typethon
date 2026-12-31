@@ -9,15 +9,19 @@ type Globals = BTreeSet<usize>;
 #[derive(Default)]
 struct Summary {
     changes: Globals,
+    late: Globals,
     reads: Globals,
     lends: Globals,
     calls: BTreeSet<FuncId>,
+    resumes: BTreeSet<FuncId>,
+    ends: BTreeSet<FuncId>,
     closes: bool,
 }
 
 pub(crate) struct Summaries<'a> {
     program: &'a Program,
     known: BTreeMap<FuncId, Summary>,
+    generators: Vec<(FuncId, Type)>,
 }
 
 fn is_changed(operand: &Operand) -> Option<&Place> {
@@ -29,7 +33,9 @@ fn is_changed(operand: &Operand) -> Option<&Place> {
 
 impl<'a> Summaries<'a> {
     pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
-        let mut made = Self { program, known: BTreeMap::new() };
+        let gives = |body: &Body| body.gives.clone().map(|gives| (body.id, gives));
+        let generators = bodies.iter().filter_map(gives).collect();
+        let mut made = Self { program, known: BTreeMap::new(), generators };
         for body in bodies {
             let summary = made.of_body(body);
             made.known.insert(body.id, summary);
@@ -45,16 +51,27 @@ impl<'a> Summaries<'a> {
             let ids: Vec<FuncId> = self.known.keys().copied().collect();
             for id in ids {
                 let Some(mut own) = self.known.remove(&id) else { continue };
-                let before = own.changes.len() + own.lends.len() + own.reads.len();
+                let long =
+                    |own: &Summary| own.changes.len() + own.late.len() + own.lends.len() + own.reads.len();
+                let before = long(&own);
                 let closed = own.closes;
                 for called in own.calls.iter().filter_map(|called| self.known.get(called)) {
                     own.closes |= called.closes;
                     own.changes.extend(&called.changes);
+                    own.late.extend(&called.late);
                     own.lends.extend(&called.lends);
                     own.reads.extend(&called.reads);
                 }
+                for resumed in own.resumes.iter().filter_map(|resumed| self.known.get(resumed)) {
+                    own.late.extend(resumed.changes.iter().chain(&resumed.late));
+                }
+                for ended in own.ends.iter().filter_map(|ended| self.known.get(ended)) {
+                    if ended.closes {
+                        own.late.extend(ended.changes.iter().chain(&ended.late));
+                    }
+                }
                 changed |= own.closes != closed;
-                changed |= own.changes.len() + own.lends.len() + own.reads.len() > before;
+                changed |= long(&own) > before;
                 self.known.insert(id, own);
             }
         }
@@ -91,11 +108,26 @@ impl<'a> Summaries<'a> {
             }
             if let End::Call { callee, args, .. } = &block.end {
                 found.calls.extend(self.called(*callee));
+                found.resumes.extend(self.resumed(*callee, &["raw_step", "raw_throw"]));
+                found.ends.extend(self.resumed(*callee, &["raw_end"]));
                 found.changes.extend(args.iter().filter(|arg| is_changed(arg).is_some()).filter_map(global));
                 found.lends.extend(args.iter().filter_map(global));
             }
         }
         found
+    }
+
+    fn resumed(&self, callee: Callee, names: &[&str]) -> Vec<FuncId> {
+        let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
+        let signature = &self.program.signatures[large(func.0)];
+        let given = signature.params.first().map(|param| &param.kind);
+        match given {
+            Some(Type::Raw(of)) if names.contains(&&*signature.name) => {
+                let same = self.generators.iter().filter(|(_, gives)| *gives == **of);
+                same.map(|(func, _)| *func).collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub(crate) fn closes(&self, called: &[FuncId]) -> bool {
@@ -114,6 +146,24 @@ impl<'a> Summaries<'a> {
                 all.chain([func]).collect()
             }
         }
+    }
+
+    pub(crate) fn makes_iterator(&self, callee: Callee) -> bool {
+        let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
+        self.program.signatures[large(func.0)].yields
+    }
+
+    pub(crate) fn reached(&self, from: Vec<FuncId>) -> BTreeSet<FuncId> {
+        let mut seen: BTreeSet<FuncId> = from.iter().copied().collect();
+        let mut waiting = from;
+        while let Some(at) = waiting.pop() {
+            for called in self.known.get(&at).iter().flat_map(|known| &known.calls) {
+                if seen.insert(*called) {
+                    waiting.push(*called);
+                }
+            }
+        }
+        seen
     }
 
     pub(crate) fn reaches(&self, from: FuncId, wanted: FuncId) -> bool {
@@ -163,6 +213,16 @@ impl<'a> Summaries<'a> {
             .filter_map(|id| self.known.get(id))
             .flat_map(|one| one.changes.iter().copied())
             .collect()
+    }
+
+    pub(crate) fn may_change(&self, called: &[FuncId]) -> Globals {
+        let known = called.iter().filter_map(|id| self.known.get(id));
+        known.flat_map(|one| one.changes.iter().chain(&one.late).copied()).collect()
+    }
+
+    pub(crate) fn all_changes(&self) -> Globals {
+        let runs = self.known.iter().filter(|(id, _)| Some(**id) != self.program.starts);
+        runs.flat_map(|(_, one)| one.changes.iter().copied()).collect()
     }
 
     pub(crate) fn touches(&self, called: &[FuncId]) -> Globals {

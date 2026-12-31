@@ -26,13 +26,20 @@ impl World<'_> {
         if let Type::Lent(wanted) = wanted {
             return self.fits(crate::lent::inside(got), wanted);
         }
+        if let Type::Part(part) = got {
+            return self.part_fits((got, &part.of), wanted);
+        }
         if wanted.class().is_none() && self.stands_for(got).is_some_and(|of| self.fits(&of, wanted)) {
             return true;
         }
-        if self.is_any(wanted) && self.goes_into_any(got) {
-            return true;
+        (self.is_any(wanted) && self.goes_into_any(got)) || self.fits_by_kind(got, wanted)
+    }
+
+    fn part_fits(&self, (got, plain): (&Type, &Type), wanted: &Type) -> bool {
+        match wanted {
+            Type::Part(_) => got.is_part_of(wanted),
+            _ => self.fits(plain, wanted) || wanted.is_union_of(|one| self.fits(got, one)),
         }
-        self.fits_by_kind(got, wanted)
     }
 
     fn fits_by_kind(&self, got: &Type, wanted: &Type) -> bool {
@@ -101,6 +108,29 @@ impl FnCx<'_, '_> {
         if got == *wanted || got == Type::Never {
             return Some(made);
         }
+        if self.world.has_parts {
+            self.fitted_part(made, got, wanted)
+        } else {
+            self.fitted_plain(made, &got, wanted)
+        }
+    }
+
+    fn fitted_part(&mut self, made: ExprId, got: Type, wanted: &Type) -> Option<ExprId> {
+        if let Type::Part(_) = wanted
+            && !self.world.is_any(&got)
+        {
+            return self.as_part(made, wanted);
+        }
+        let told = self.told_of(made);
+        let is_seen = got.class().is_none() || self.is_new(made) || self.scope.unit > 0;
+        if is_seen && self.world.fits_erased(&told, wanted) {
+            return Some(made);
+        }
+        let got = if self.world.erased(wanted) == *wanted { got } else { told };
+        self.fitted_plain(made, &got, wanted)
+    }
+
+    fn fitted_plain(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
         if self.world.is_any(wanted) {
             return self.any_from(made);
         }
@@ -108,8 +138,8 @@ impl FnCx<'_, '_> {
             let inner = self.fitted(made, inner)?;
             return Some(self.lend(inner));
         }
-        let fits = self.world.fits(&got, wanted);
-        if self.world.is_any(&got) && !fits {
+        let fits = self.world.fits(got, wanted);
+        if self.world.is_any(got) && !fits {
             return self.read_as(made, wanted);
         }
         if let Some(made) = self.loosened(made, wanted) {
@@ -130,7 +160,11 @@ impl FnCx<'_, '_> {
     }
 
     fn turned_into(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
-        let got = self.of(made);
+        let got = if self.world.has_parts && matches!(wanted, Type::Union(_)) {
+            self.told_of(made)
+        } else {
+            self.of(made)
+        };
         if self.is_plain_in(&got, wanted) {
             let value = self.plain(made).ok()?;
             return self.fitted(value, wanted);
@@ -139,22 +173,21 @@ impl FnCx<'_, '_> {
             return self.made_many(made, wanted);
         }
         let span = self.tree[made].span;
-        if let Type::Union(all) = &got
-            && !matches!(wanted, Type::Union(_))
-            && all.iter().any(|one| matches!(one, Type::Tuple(_)) || self.world.stands_for(one).is_some())
-        {
+        let is_turned = |one: &Type| matches!(one, Type::Tuple(_)) || self.world.stands_for(one).is_some();
+        if !matches!(wanted, Type::Union(_)) && got.is_union_of(is_turned) {
             return self.by_member(made, span, |cx, one| cx.fitted(one, wanted).ok_or(Failed)).ok();
         }
-        if let (Type::Union(all), false) = (wanted, matches!(got, Type::Union(_))) {
-            let member = all
-                .iter()
-                .find(|one| **one == got)
-                .or_else(|| all.iter().find(|one| self.world.fits(&got, one)))?;
-            let member = member.clone();
-            let inner = self.fitted(made, &member)?;
-            return Some(self.add(ExprKind::Into(inner), wanted.clone(), span));
-        }
-        Some(self.add(ExprKind::Into(made), wanted.clone(), span))
+        let inner = if matches!(got, Type::Union(_)) { made } else { self.as_member(made, &got, wanted)? };
+        Some(self.add(ExprKind::Into(inner), wanted.clone(), span))
+    }
+
+    fn as_member(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
+        let Type::Union(all) = wanted else {
+            return Some(made);
+        };
+        let same = all.iter().find(|one| *one == got);
+        let member = same.or_else(|| all.iter().find(|one| self.world.fits(got, one)))?.clone();
+        self.fitted(made, &member)
     }
 
     pub(crate) fn opened(&mut self, made: ExprId) -> ExprId {

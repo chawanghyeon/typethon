@@ -45,7 +45,7 @@ impl FnCx<'_, '_> {
         let exprs = self.exprs;
         let span = exprs[id].span;
         match &exprs[id].kind {
-            Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), span),
+            Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), wanted, span),
             Ast::Compare(first, rest) => self.comparison(*first, rest, span),
             Ast::Tuple(all) => self.tuple(all, wanted, span),
             Ast::Named(target, value) => self.walrus(*target, *value, span),
@@ -87,14 +87,22 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn binary(&mut self, op: Binary, sides: (ast::ExprId, ast::ExprId), span: Span) -> Checked<ExprId> {
+    fn binary(
+        &mut self,
+        op: Binary,
+        sides: (ast::ExprId, ast::ExprId),
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
         if let (Binary::Mod, Some(text)) = (op, self.literal_text(sides.0)) {
             return self.percent(&text, sides.1, span);
         }
         if let Some(made) = self.of_keys(op, sides, span)? {
             return Ok(made);
         }
-        let (left, right) = (self.expr(sides.0)?, self.expr(sides.1)?);
+        let is_list = |of: &&Type| of.class().is_some() && self.world.erased(of) != **of;
+        let wanted = wanted.filter(|_| op == Binary::Add).filter(is_list);
+        let (left, right) = (self.expected(sides.0, wanted)?, self.expected(sides.1, wanted)?);
         self.combined(op, left, right, span)
     }
 
@@ -273,7 +281,7 @@ impl FnCx<'_, '_> {
         self.agree(&[then, other])?;
         let joined = match wanted {
             _ if self.of(then) == self.of(other) => self.of(then),
-            Some(wanted) if [then, other].iter().all(|one| self.world.fits(&self.of(*one), wanted)) => {
+            Some(wanted) if [then, other].iter().all(|one| self.world.fits(&self.told_of(*one), wanted)) => {
                 wanted.clone()
             }
             _ => self.one_type(&self.of(then), &self.of(other), span)?,

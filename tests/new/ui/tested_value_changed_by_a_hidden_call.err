@@ -1,0 +1,22 @@
+error[borrow-conflict]: `NAME` may hold another value here than when it was tested
+  --> tested_value_changed_by_a_hidden_call.py:33:15
+   |
+33 |         print(NAME.upper())
+   |               ^^^^
+   = help: keep what it needs of `NAME` in a local before that, or test it in between
+
+error[borrow-conflict]: `NAME` may hold another value here than when it was tested
+  --> tested_value_changed_by_a_hidden_call.py:36:15
+   |
+36 |         print(NAME.upper())
+   |               ^^^^
+   = help: keep what it needs of `NAME` in a local before that, or test it in between
+
+error[borrow-conflict]: `NAME` may hold another value here than when it was tested
+  --> tested_value_changed_by_a_hidden_call.py:40:15
+   |
+40 |         print(NAME.upper())
+   |               ^^^^
+   = help: keep what it needs of `NAME` in a local before that, or test it in between
+
+3 errors

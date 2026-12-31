@@ -252,7 +252,7 @@ impl<'a> Reader<'a, '_> {
         }
         let bound = if let Some(call) = called(exprs, value, "TypeVar") {
             Bound::Var(call.keywords.first().map(|bound| bound.value))
-        } else if self.is_type(value) {
+        } else if called(exprs, value, "NewType").is_some() || self.is_type(value) {
             Bound::Alias(value)
         } else {
             return false;

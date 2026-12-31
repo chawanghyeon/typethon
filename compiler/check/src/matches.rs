@@ -1,9 +1,9 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, Pattern, PatternKind};
-use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+use types::{Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::narrow::{Known, Narrowed, either};
+use crate::narrow::{Known, Narrowed, Sides, either};
 use crate::{Checked, Failed};
 
 struct Matched {
@@ -28,17 +28,7 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         let made = self.expr(subject)?;
         let mut out = Vec::new();
-        let read = if self.is_captured(made, cases) {
-            let (local, read) = self.kept(made);
-            out.push(self.starts(local, made));
-            read
-        } else if self.spot(made).is_some() {
-            made
-        } else {
-            let (local, read) = self.lent(made);
-            out.push(self.starts(local, made));
-            read
-        };
+        let (read, hidden) = self.subject(made, cases, &mut out);
         let (mut ways, mut rows, mut hazy) = (Vec::new(), Vec::new(), Vec::new());
         let of = self.of(read);
         for (at, case) in cases.iter().enumerate() {
@@ -48,14 +38,17 @@ impl<'a> FnCx<'_, 'a> {
                 self.world.error_with(Code::UnreachablePattern, case.pattern.span, text, fix);
                 break;
             }
-            rows.push(self.case(case, read, (&mut ways, &mut hazy))?);
+            let (test, mut body) = self.case(case, read, (&mut ways, &mut hazy))?;
+            if let (Some(local), Some(at)) = (hidden, self.ends_after(case)) {
+                body.insert(at, Stmt { kind: StmtKind::Delete(local), span: case.span });
+            }
+            rows.push((test, body));
             self.reached &= self.left_over(&cases[..=at], &of).is_none_or(|left| !left.is_empty());
         }
         if self.reached {
-            if let Some(left) = self.left_over(cases, &of).as_deref().and_then(<[String]>::first) {
-                return self.missing_member(left, span).map(|()| Vec::new());
-            }
-            self.uncovered(read, span)?;
+            let raises = !ways.iter().any(|(reached, _)| *reached);
+            let left = self.left_over(cases, &of);
+            self.not_covered(read, left.as_deref(), (subject, raises))?;
         }
         ways.push((self.reached, std::mem::take(&mut self.narrowed)));
         self.meet(ways);
@@ -71,10 +64,54 @@ impl<'a> FnCx<'_, 'a> {
         Ok(out)
     }
 
-    fn uncovered(&mut self, read: ExprId, span: Span) -> Checked<()> {
+    fn subject(
+        &mut self,
+        made: ExprId,
+        cases: &'a [Case],
+        out: &mut Vec<StmtKind>,
+    ) -> (ExprId, Option<LocalId>) {
+        let is_captured = self.is_captured(made, cases);
+        if !is_captured && self.spot(made).is_some() {
+            return (made, None);
+        }
+        let ends = !is_captured && self.is_new(made) && self.ends_seen(&self.of(made));
+        let (local, read) = if is_captured || ends { self.kept(made) } else { self.lent(made) };
+        out.push(self.starts(local, made));
+        (read, ends.then_some(local))
+    }
+
+    fn ends_seen(&self, of: &Type) -> bool {
+        self.scope.unit == 0 && of.class().is_some_and(|class| self.world.classes[class].ends.is_some())
+    }
+
+    fn ends_after(&self, case: &Case) -> Option<usize> {
+        let mut names = std::collections::BTreeSet::new();
+        crate::given::captures(&case.pattern, &mut names);
+        let of = |name: &Name| self.names.get(name).map(|local| self.locals[large(local.0)].kind.clone());
+        let is_plain = names.iter().all(|name| of(name).is_some_and(|of| of.is_register()));
+        is_plain.then_some(if case.guard.is_some() { 0 } else { names.len() })
+    }
+
+    fn not_covered(
+        &mut self,
+        read: ExprId,
+        left: Option<&[String]>,
+        (subject, raises): (ast::ExprId, bool),
+    ) -> Checked<()> {
+        let at = self.exprs[subject].span;
+        let told = match left.and_then(<[String]>::first) {
+            Some(left) => self.missing_member(left, at, raises),
+            None => self.uncovered(read, at, raises),
+        };
+        self.reached = told.is_ok() || !raises;
+        told
+    }
+
+    fn uncovered(&mut self, read: ExprId, span: Span, raises: bool) -> Checked<()> {
         let left = self.read(read);
-        let of = self.of(left);
+        let of = self.told_of(left);
         let shown = match of.members() {
+            [part, ..] if let Some([first, ..]) = part.constants() => first.to_string(),
             [Type::None, ..] => "None".to_owned(),
             [one @ (Type::Int | Type::Float | Type::Str | Type::Bool | Type::Class(..)), ..]
                 if matches!(self.of(read), Type::Union(_)) || of.class().is_some() =>
@@ -83,8 +120,7 @@ impl<'a> FnCx<'_, 'a> {
             }
             _ => "_".to_owned(),
         };
-        let fix = Fix::help(format!("add `case {shown}:` that does nothing"));
-        self.fail_with(Code::NonExhaustiveMatch, span, format!("the cases do not cover `{shown}`"), fix)
+        self.missing_member(&shown, span, raises)
     }
 
     fn case(
@@ -228,21 +264,29 @@ impl<'a> FnCx<'_, 'a> {
         }
         let made = self.expr(value)?;
         let got = self.of(made);
-        if !of.members().contains(&got) {
+        let Some(member) = of.members().iter().find(|one| *one.plain() == got).cloned() else {
             let shown = match &self.exprs[value].kind {
                 Ast::Literal(Literal::Bool(yes)) => format!("`{}`", if *yes { "True" } else { "False" }),
                 _ => format!("a pattern of type {got}"),
             };
             return self.fail(Code::InvalidPattern, span, format!("{shown} can never match {of}"));
-        }
-        let seen = self.seen_as(subject, got.clone());
+        };
+        let known = match Constant::of_kind(&self.told_of(made)) {
+            Some(value) => self.values_known(subject, std::slice::from_ref(value)),
+            None => Sides::default(),
+        };
+        let seen = self.seen_as(subject, member.clone());
         let mut test = self.compared(Compare::Eq, seen, made, span)?;
         if matches!(of, Type::Union(_)) {
-            let is = self.is_member(subject, vec![got.clone()], span);
+            let is = self.is_member(subject, vec![member.clone()], span);
             test = self.add(ExprKind::And(is, test), Type::Bool, span);
         }
-        let yes = self.spot(subject).map(|spot| (spot, got)).into_iter().collect();
-        Ok(Matched { test: Some(test), yes, no: None, binds: Vec::new() })
+        let (mut yes, no) = known;
+        if yes.is_empty() {
+            yes.extend(self.spot(subject).map(|spot| (spot, member)));
+        }
+        let no = (!no.is_empty()).then_some(no);
+        Ok(Matched { test: Some(test), yes, no, binds: Vec::new() })
     }
 
     fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {

@@ -1,12 +1,21 @@
 use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
-use types::{ExprId, ExprKind, Type};
+use types::{Constant, ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::narrow::{Known, Sides, either};
 use crate::{Checked, Failed};
 
 pub(crate) type Tested = (ExprId, Sides);
+
+fn is_never_true(of: &Type) -> bool {
+    let is_empty = |one: &Constant| match one {
+        Constant::Bool(value) => !value,
+        Constant::Int(value) => *value == 0,
+        Constant::Str(value) => value.is_empty(),
+    };
+    *of == Type::None || of.constants().is_some_and(|all| all.iter().all(is_empty))
+}
 
 impl FnCx<'_, '_> {
     pub(crate) fn condition(&mut self, id: ast::ExprId) -> Checked<ExprId> {
@@ -47,8 +56,57 @@ impl FnCx<'_, '_> {
                 self.none_test(left, *op == Compare::Is, span)
             }
             _ if let Some(tested) = self.type_test(left, rest, span)? => Ok(tested),
-            [(op @ (Compare::In | Compare::NotIn), _)] => self.search_test(id, *op == Compare::In),
-            _ => Ok((self.expr(id)?, Sides::default())),
+            [(op @ (Compare::In | Compare::NotIn), _)] => {
+                let told = self.values_told(left, rest);
+                let (made, known) = self.search_test(id, *op == Compare::In)?;
+                let known = if told.0.is_empty() && told.1.is_empty() { known } else { told };
+                Ok(self.proved((made, known), &[left], *op == Compare::In, span))
+            }
+            _ => {
+                let known = self.values_told(left, rest);
+                let made = self.expr(id)?;
+                match rest {
+                    [(op, right)] => {
+                        Ok(self.proved((made, known), &[left, *right], *op == Compare::Eq, span))
+                    }
+                    _ => Ok((made, known)),
+                }
+            }
+        }
+    }
+
+    fn proved(&mut self, tested: Tested, sides: &[ast::ExprId], is_same: bool, span: Span) -> Tested {
+        let (test, known) = tested;
+        let told = if is_same { known.0.first() } else { known.1.first() }.cloned();
+        let Some((spot, kind)) = told else {
+            return (test, known);
+        };
+        let errors = self.world.errors.len();
+        let read = sides.iter().find_map(|id| {
+            let made = self.expr(*id).ok()?;
+            (self.tested_spot(made).as_ref() == Some(&spot)).then_some(made)
+        });
+        self.world.errors.truncate(errors);
+        let Some(read) = read.filter(|read| matches!(self.of(*read), Type::Union(_))) else {
+            return (test, known);
+        };
+        let members: Vec<Type> = kind.members().iter().map(|one| one.plain().clone()).collect();
+        let is = self.is_member(read, members, span);
+        let whole = if is_same {
+            ExprKind::And(test, is)
+        } else {
+            let other = self.not(is, span);
+            ExprKind::Or(test, other)
+        };
+        (self.add(whole, Type::Bool, span), known)
+    }
+
+    fn values_told(&mut self, left: ast::ExprId, rest: &[(Compare, ast::ExprId)]) -> Sides {
+        match rest {
+            [(op @ (Compare::Eq | Compare::NotEq | Compare::In | Compare::NotIn), right)] => {
+                self.value_test(left, *op, *right).unwrap_or_default()
+            }
+            _ => Sides::default(),
         }
     }
 
@@ -90,8 +148,8 @@ impl FnCx<'_, '_> {
     pub(crate) fn known(&self, made: ExprId) -> Sides {
         let of = &self.tree[made].of;
         match self.tested_spot(made) {
-            Some(spot) if of.members().contains(&Type::None) && matches!(of, Type::Union(_)) => {
-                (vec![(spot, of.without(|one| *one == Type::None))], Known::new())
+            Some(spot) if of.members().iter().any(is_never_true) && matches!(of, Type::Union(_)) => {
+                (vec![(spot, of.without(is_never_true))], Known::new())
             }
             _ => Sides::default(),
         }

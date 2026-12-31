@@ -199,7 +199,7 @@ impl<'a> FnCx<'_, 'a> {
     fn is_set_again(&self, name: &Name, at: Span) -> bool {
         let mut found = false;
         crate::flow::each_stmt(self.body, &mut |stmt| {
-            let sets = crate::context::stored(self.exprs, std::slice::from_ref(stmt)).contains(name);
+            let sets = crate::given::stored(self.exprs, std::slice::from_ref(stmt)).contains(name);
             let is_loop = matches!(stmt.kind, ast::StmtKind::For { .. } | ast::StmtKind::While(..));
             let holds = stmt.span.start <= at.start && at.end <= stmt.span.end;
             found |= sets && (stmt.span.start >= at.end || (is_loop && holds));

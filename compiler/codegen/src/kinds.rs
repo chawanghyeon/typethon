@@ -28,6 +28,7 @@ impl<'a> Kinds<'a> {
             Type::Int | Type::Float | Type::Raw(_) => (8, 8),
             Type::Str | Type::Func(_) => (16, 8),
             Type::Lent(of) => self.size(of),
+            Type::Part(part) => self.size(&part.of),
             Type::Tuple(all) => self.sizes(all.iter()),
             Type::Union(_) => (8 + 8 * self.words(of), 8),
             Type::Class(id, _) if self.classes[*id].is_open => (16, 8),

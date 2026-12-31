@@ -309,8 +309,9 @@ impl<'a> FnCx<'_, 'a> {
         Some(left)
     }
 
-    pub(crate) fn missing_member(&mut self, left: &str, span: Span) -> Checked<()> {
-        let fix = Fix::help(format!("add `case {left}:` that raises (unsafe fix)"));
+    pub(crate) fn missing_member(&mut self, left: &str, span: Span, raises: bool) -> Checked<()> {
+        let does = if raises { "raises" } else { "does nothing" };
+        let fix = Fix::help(format!("add `case {left}:` that {does} (unsafe fix)"));
         self.fail_with(Code::NonExhaustiveMatch, span, format!("the cases do not cover `{left}`"), fix)
     }
 }

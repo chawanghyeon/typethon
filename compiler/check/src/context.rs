@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, ExprKind as AstKind, Name, PatternKind, StmtKind as Ast};
+use types::syntax::{self as ast, ExprKind as AstKind, Name, StmtKind as Ast};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
 use crate::evidence::literal_result;
-use crate::flow::{each_expr, each_stmt};
 use crate::funcs::{Scope, has};
 use crate::generators::Yields;
+use crate::given::stored;
 use crate::narrow::{Known, Narrowed};
 use crate::nested::{Nested, changed_outside, nested_in, told_inside};
+use crate::regions::apart;
 use crate::signatures::{QUOTED, TOLD, result_fix};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -53,6 +54,11 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) before: Vec<Stmt>,
     made: Option<LocalId>,
     pub(crate) told: Option<[ExprId; 2]>,
+    pub(crate) known: BTreeMap<ExprId, Type>,
+    pub(crate) tested: BTreeMap<ExprId, Type>,
+    pub(crate) apart: BTreeSet<Name>,
+    pub(crate) active: BTreeSet<Name>,
+    pub(crate) past: BTreeMap<Name, LocalId>,
 }
 
 impl<'w, 'a> FnCx<'w, 'a> {
@@ -102,6 +108,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
             before: Vec::new(),
             made: None,
             told: None,
+            known: BTreeMap::new(),
+            tested: BTreeMap::new(),
+            apart: BTreeSet::new(),
+            active: BTreeSet::new(),
+            past: BTreeMap::new(),
         }
     }
 
@@ -114,6 +125,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.hints = std::mem::take(&mut hints);
             cx.yields = cx.generator();
             cx.inside = told_inside(cx.exprs, cx.body);
+            cx.apart = apart(cx.exprs, cx.body, &cx.inside);
             cx.params();
             let body = cx.whole();
             let is_again = cx.world.again.remove(&id);
@@ -358,10 +370,22 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn add(&mut self, kind: ExprKind, of: Type, span: Span) -> ExprId {
-        let made = self.tree.add(kind, of.clone(), span);
-        match of {
-            Type::Lent(inner) => self.tree.add(ExprKind::Member(made), (*inner).clone(), span),
-            _ => made,
+        if let ExprKind::Call(func, args) | ExprKind::Virtual(func, args) = &kind
+            && self.runs_program(*func, args)
+        {
+            self.values_may_change();
+        }
+        match &of {
+            Type::Lent(inner) => {
+                let made = self.tree.add(kind, of.clone(), span);
+                self.add(ExprKind::Member(made), (**inner).clone(), span)
+            }
+            Type::Part(part) => {
+                let made = self.tree.add(kind, part.of.clone(), span);
+                self.known.insert(made, of);
+                made
+            }
+            _ => self.tree.add(kind, of, span),
         }
     }
 
@@ -370,7 +394,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn kept(&mut self, value: ExprId) -> (LocalId, ExprId) {
-        let (of, span) = (self.of(value), self.tree[value].span);
+        let (of, span) = (self.slot(value), self.tree[value].span);
         let local = self.hidden(of.clone(), span);
         (local, self.add(ExprKind::Local(local), of, span))
     }
@@ -407,82 +431,5 @@ impl<'w, 'a> FnCx<'w, 'a> {
             }
             None => self.fail_with(Code::MissingAnnotation, at, text, Fix::help("write the type it returns")),
         }
-    }
-}
-
-fn given_in(exprs: &ast::Exprs, id: ast::ExprId, found: &mut BTreeSet<Name>) {
-    if let AstKind::Named(target, _) = &exprs[id].kind {
-        names_in(exprs, *target, found);
-    }
-}
-
-pub(crate) fn given_by(exprs: &ast::Exprs, whole: &[ast::ExprId]) -> Vec<Name> {
-    let mut found = BTreeSet::new();
-    whole.iter().for_each(|id| crate::flow::walk(exprs, *id, &mut |id| given_in(exprs, id, &mut found)));
-    found.into_iter().collect()
-}
-
-pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
-    let mut found = BTreeSet::new();
-    each_expr(exprs, body, &mut |id| given_in(exprs, id, &mut found));
-    each_stmt(body, &mut |stmt| {
-        let targets = match &stmt.kind {
-            Ast::Assign(targets, _) => targets.clone(),
-            Ast::Annotated { target, .. } | Ast::Augmented(target, ..) | Ast::For { target, .. } => {
-                vec![*target]
-            }
-            _ => Vec::new(),
-        };
-        targets.into_iter().for_each(|target| names_in(exprs, target, &mut found));
-        match &stmt.kind {
-            Ast::Try(tried) => {
-                found.extend(tried.handlers.iter().filter_map(|handler| handler.name.clone()));
-            }
-            Ast::Match(_, cases) => {
-                cases.iter().for_each(|case| captures(&case.pattern, &mut found));
-            }
-            Ast::With { items, .. } => {
-                let targets = items.iter().filter_map(|(_, target)| *target);
-                targets.for_each(|target| names_in(exprs, target, &mut found));
-            }
-            _ => {}
-        }
-    });
-    found
-}
-
-fn captures(pattern: &ast::Pattern, found: &mut BTreeSet<Name>) {
-    let inner: Vec<&ast::Pattern> = match &pattern.kind {
-        PatternKind::Capture(name, inner) => {
-            found.extend(name.clone());
-            inner.iter().map(|inner| &**inner).collect()
-        }
-        PatternKind::Star(name) => {
-            found.extend(name.clone());
-            Vec::new()
-        }
-        PatternKind::Mapping(rows, rest) => {
-            found.extend(rest.clone());
-            rows.iter().map(|(_, value)| value).collect()
-        }
-        PatternKind::Class { args, named, .. } => {
-            args.iter().chain(named.iter().map(|(_, value)| value)).collect()
-        }
-        PatternKind::Or(all) | PatternKind::Sequence(all) => all.iter().collect(),
-        PatternKind::Value(_) => Vec::new(),
-    };
-    inner.into_iter().for_each(|inner| captures(inner, found));
-}
-
-pub(crate) fn names_in(exprs: &ast::Exprs, target: ast::ExprId, found: &mut BTreeSet<Name>) {
-    match &exprs[target].kind {
-        AstKind::Name(name) => {
-            found.insert(name.clone());
-        }
-        AstKind::Tuple(all) | AstKind::List(all) => {
-            all.iter().for_each(|one| names_in(exprs, *one, found));
-        }
-        AstKind::Star(of) => names_in(exprs, *of, found),
-        _ => {}
     }
 }

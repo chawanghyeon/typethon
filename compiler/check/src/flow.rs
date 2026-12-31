@@ -9,7 +9,7 @@ pub(crate) fn each_stmt<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
     }
 }
 
-fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
+pub(crate) fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
     match &stmt.kind {
         StmtKind::If { then, other, .. } => vec![then, other],
         StmtKind::For { inside, .. } | StmtKind::While(_, inside) => vec![&inside.body, &inside.other],
@@ -26,7 +26,7 @@ fn blocks(stmt: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 
-fn parts(stmt: &Stmt) -> Vec<ExprId> {
+pub(crate) fn parts(stmt: &Stmt) -> Vec<ExprId> {
     match &stmt.kind {
         StmtKind::Return(value) => value.iter().copied().collect(),
         StmtKind::Raise(value, cause) => value.iter().chain(cause).copied().collect(),
@@ -54,7 +54,7 @@ fn pieces(all: &[Piece], found: &mut Vec<ExprId>) {
     }
 }
 
-fn inner(exprs: &Exprs, id: ExprId) -> Vec<ExprId> {
+pub(crate) fn inner(exprs: &Exprs, id: ExprId) -> Vec<ExprId> {
     match &exprs[id].kind {
         ExprKind::Binary(_, a, b) | ExprKind::Subscript(a, b) | ExprKind::Named(a, b) => vec![*a, *b],
         ExprKind::Unary(_, a) | ExprKind::Attribute(a, _) | ExprKind::Star(a) => vec![*a],

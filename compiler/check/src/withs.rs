@@ -5,7 +5,8 @@ use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, names_in, stored};
+use crate::context::FnCx;
+use crate::given::{names_in, stored};
 use crate::{Checked, Failed};
 
 pub(crate) const EXIT: &str = "__exit__";

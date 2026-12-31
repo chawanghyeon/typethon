@@ -56,6 +56,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<ExprId> {
         self.agree(&[left, right])?;
         let (left, right) = (self.plain(left)?, self.plain(right)?);
+        let (left, right) = self.both_erased(left, right);
         let left = self.loosened(left, &self.of(right)).unwrap_or(left);
         if let Some(made) =
             self.either_number((left, right), span, |cx, left, right| cx.combined(op, left, right, span))

@@ -2,7 +2,8 @@ use types::syntax::diagnostics::Span;
 use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, FuncId, Handler, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, given_by};
+use crate::context::FnCx;
+use crate::given::given_by;
 use crate::sources::{Gives, Source};
 use crate::world::World;
 use crate::{Checked, Failed};

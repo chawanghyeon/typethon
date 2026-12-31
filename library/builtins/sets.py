@@ -379,7 +379,8 @@ def spread(hash: int) -> int:
 
 def hash_int(n: int) -> int:
     if n < 0:
-        return -2 if n == -1 else n if n > -2305843009213693951 else -(-(n + 1) % 2305843009213693951 + 1)
+        left = -(n + 1) % 2305843009213693951 + 1
+        return -2 if left == 1 else 0 if left == 2305843009213693951 else -left
     return n if n < 2305843009213693951 else n % 2305843009213693951
 
 
@@ -393,6 +394,10 @@ def hash_bool(value: bool) -> int:
 
 def hash_str(text: str) -> int:
     return text_hash(text) & 9223372036854775807
+
+
+def hash_given(hash: int) -> int:
+    return -2 if hash == EMPTY else GONE + 1 if hash == GONE else hash
 
 
 def hash_more(before: int, hash: int) -> int:

@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use types::syntax::{self as ast, ExprId, ExprKind as Ast, Exprs, Many, Name, StmtKind};
 use types::{FuncId, Mode, Type};
 
-use crate::context::names_in;
 use crate::flow::{each_expr, each_stmt};
+use crate::given::names_in;
 use crate::world::World;
 
 struct Parts<'a> {

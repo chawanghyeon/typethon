@@ -124,6 +124,10 @@ impl Tree {
     pub fn exprs(&self) -> &[Expr] {
         &self.0
     }
+
+    pub fn exprs_mut(&mut self) -> &mut [Expr] {
+        &mut self.0
+    }
 }
 
 impl Index<ExprId> for Tree {

@@ -177,6 +177,13 @@ time of its own build past the limit.
 - **Maps and sets are ordered**, so one program gives one text at every run. rustc bans the order of a hash map for the same reason. Before this,
   the kept objects never fitted and every check compiled all programs again: 10.9 s, now 4 s.
 - **The object of a program is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does.
+- **The objects take at most 256 MiB**, trimmed once when the store opens, the ones unused longest first. With 64 MiB the
+  programs of one check pushed each other out, and a commit check took 18 s in place of 6 s.
+- **The values of a `Literal` and a `NewType` are known to the checker alone** and are taken off before MIR, as rustc erases
+  regions, so a list of literals and a list of texts share one copy of the library's code.
+- **What a test showed is proved again on MIR** for unions and objects of open classes. The checker follows the source, where a
+  property, an operator or the end of an object hides a call; MIR shows each call, so a part read after one that may have
+  changed the value is refused there.
 - **A module of Python is a table that `sys` reads**: each function with its parameters, defaults and types. One function of `sys` converts the
   arguments of all, where the old compiler wrote C for each. It asks CPython's stable functions only, declared by hand, so no package is needed.
 - **The tree of a stage is an arena with numbers for names**, as rustc's MIR and Zig's AIR are, so a tree is freed at once and copied never.

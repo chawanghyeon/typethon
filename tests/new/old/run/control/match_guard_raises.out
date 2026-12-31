@@ -1,0 +1,22 @@
+del loud 1
+matched
+leaving 1
+loud 1
+del loud 2
+matched
+leaving 2
+two
+del loud 3
+caught too big: 3
+leaving 3
+none
+del loud 3
+caught too big: 3
+after 3
+del loud 1
+other loud 1
+after 1
+del loud 4
+caught too big: 4
+after 4
+end

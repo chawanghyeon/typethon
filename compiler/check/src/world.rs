@@ -46,6 +46,8 @@ pub(crate) struct World<'a> {
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
+    pub(crate) plain: BTreeMap<ClassId, ClassId>,
+    pub(crate) has_parts: bool,
     library: BTreeMap<Name, (usize, Bound)>,
     modules: BTreeMap<Name, usize>,
 }
@@ -66,6 +68,8 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         lost: None,
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
+        plain: BTreeMap::new(),
+        has_parts: false,
         library: BTreeMap::new(),
         modules: BTreeMap::new(),
     };
@@ -248,6 +252,7 @@ impl<'a> World<'a> {
             self.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
             return Err(self.errors);
         };
+        self.erase();
         self.drop_unused(&fails);
         let mut signatures = Vec::new();
         for func in &self.funcs {

@@ -4,6 +4,7 @@ use types::syntax::{Binary, ExprId, ExprKind, Literal, Name};
 use types::{FuncType, Mode, Type};
 
 use crate::funcs::Scope;
+use crate::refined::{literal_form, new_type};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -102,6 +103,7 @@ pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked
             let (left, right) = (annotated(world, scope, *left)?, annotated(world, scope, *right)?);
             Ok(world.one_of([left, right]))
         }
+        ExprKind::Call(call) => new_type(world, scope, call, expr.span),
         ExprKind::Subscript(of, inside) => match &world.units[scope.unit].module.exprs[*of].kind {
             ExprKind::Name(name) => form(world, scope, (name, id), *inside),
             _ => {
@@ -207,7 +209,7 @@ fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span:
     Err(Failed)
 }
 
-fn inner(world: &World, unit: usize, inside: ExprId) -> Vec<ExprId> {
+pub(crate) fn inner(world: &World, unit: usize, inside: ExprId) -> Vec<ExprId> {
     match &world.units[unit].module.exprs[inside].kind {
         ExprKind::Tuple(all) | ExprKind::List(all) => all.clone(),
         _ => vec![inside],
@@ -244,6 +246,7 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         "Final" | "ClassVar" => annotated(world, scope, inside),
         "Annotated" => annotated(world, scope, *inner(world, scope.unit, inside).first().ok_or(Failed)?),
         "Callable" => callable(world, scope, inside),
+        "Literal" => literal_form(world, scope, inside),
         _ => unknown_form(world, scope, id),
     }
 }

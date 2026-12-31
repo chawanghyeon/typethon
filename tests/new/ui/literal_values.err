@@ -1,0 +1,50 @@
+error[invalid-assignment]: str is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:15:16
+   |
+15 |         return MODE
+   |                ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: str is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:22:23
+   |
+22 |             u: Unit = text
+   |                       ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['day', 'other'] is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:26:16
+   |
+26 |         return text
+   |                ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: str is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:37:16
+   |
+37 |         return text
+   |                ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: str is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:39:16
+   |
+39 |         return text
+   |                ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: this is list[str], which does not fit list[Literal['day', 'week']]
+  --> literal_values.py:46:16
+   |
+46 |         return found
+   |                ^^^^^
+   = help: take list[str] there, or give it a value made as list[Literal['day', 'week']], whose parts are checked
+
+error[invalid-assignment]: str is not known to be one of the values of Literal['day', 'week']
+  --> literal_values.py:48:13
+   |
+48 |     return [text]
+   |             ^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+7 errors

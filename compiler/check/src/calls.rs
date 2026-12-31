@@ -46,6 +46,9 @@ impl FnCx<'_, '_> {
         if let Some(class) = self.own_class(name) {
             return self.construct_class(class, (call, Vec::new()), span);
         }
+        if let Some(made) = self.world.new_type_named(self.scope.unit, name) {
+            return self.made_new_type(made, call, span);
+        }
         match self.world.bound(self.scope.unit, name) {
             None => self.known_builtin(name, call, wanted, (place, span)),
             Some(bound) => self.call_bound(bound, (name, call), wanted, span),

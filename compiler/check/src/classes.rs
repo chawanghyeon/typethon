@@ -189,6 +189,7 @@ impl<'a> World<'a> {
         self.classes.0[large(id.0)].is_shared |= is_shared;
         self.classes.0[large(id.0)].copies =
             self.method(id, if is_shared { "__share__" } else { "__copy__" });
+        self.note_plain(id);
         id
     }
 

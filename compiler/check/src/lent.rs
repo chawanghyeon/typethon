@@ -184,6 +184,9 @@ impl FnCx<'_, '_> {
         if self.changes_loosened(made, param) {
             return None;
         }
+        if self.world.has_parts && param.mode == Mode::Read && self.world.fits_erased(&got, wanted) {
+            return Some(made);
+        }
         if param.mode == Mode::Read && self.lends_as(&got, wanted) {
             let span = self.tree[made].span;
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));

@@ -1,0 +1,3 @@
+KeyError (7,) 7
+KeyError ('name',) 'name'
+ValueError ('text',) text

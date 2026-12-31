@@ -24,7 +24,7 @@ impl FnCx<'_, '_> {
                 _ => return,
             };
             let mut given = std::collections::BTreeSet::new();
-            targets.iter().for_each(|target| crate::context::names_in(exprs, *target, &mut given));
+            targets.iter().for_each(|target| crate::given::names_in(exprs, *target, &mut given));
             if given.contains(name) {
                 let is_part = targets.len() == 1
                     && value.is_some_and(|value| {

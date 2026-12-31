@@ -185,7 +185,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             }
             End::Call { .. } => self.call(block),
             End::Yield { value, next, unwind } => self.yielded(value.as_ref(), (*next, *unwind)),
-            End::Never => self.code.push_str("  unreachable\n"),
+            End::Never => self.code.push_str("  call void @llvm.trap()\n  unreachable\n"),
         }
     }
 

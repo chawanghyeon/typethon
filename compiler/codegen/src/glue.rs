@@ -63,6 +63,7 @@ declare void @tt_free(ptr, ptr)
 declare void @tt_drop(ptr, ptr, ptr, i64)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.trap()
 ";
 
 struct Parts {

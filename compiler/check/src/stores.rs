@@ -95,7 +95,7 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 None => self.hints.get(&self.exprs[target].span.start).cloned(),
             },
-            AstKind::Attribute(..) => self.target(target).ok().map(|place| self.of(place)),
+            AstKind::Attribute(..) => self.target(target).ok().map(|place| self.slot(place)),
             _ => None,
         };
         self.world.errors.truncate(before);
@@ -158,7 +158,7 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 let place = self.target(target)?;
                 self.changeable(place)?;
-                let wanted = self.of(place);
+                let wanted = self.slot(place);
                 let shown = self.world.text(self.scope.unit, target).into();
                 let made = self.fits(&shown, &wanted, given)?;
                 self.now_holds(place, made);
@@ -173,7 +173,8 @@ impl<'a> FnCx<'_, 'a> {
         while let ExprKind::Into(inner) = self.tree[of].kind {
             of = inner;
         }
-        let (got, wanted) = (self.of(of), self.of(place));
+        let wanted = self.of(place);
+        let got = if self.world.erased(&wanted) == wanted { self.of(of) } else { self.told_of(of) };
         if let (Some(spot), Type::Union(_)) = (self.spot(place), &wanted)
             && got != wanted
             && got != Type::Never
@@ -184,7 +185,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn set_local(&mut self, name: &Name, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
-        let got = self.of(given.made);
+        let got = self.slot(given.made);
         let (local, made) = match self.names.get(name) {
             Some(local) => {
                 let local = *local;
@@ -358,6 +359,9 @@ impl<'a> FnCx<'_, 'a> {
             _ => self.renamed(name, &got, given.written),
         };
         let span = self.exprs[given.written].span;
+        if let Some(failed) = self.not_a_part(&self.told_of(given.made), wanted, span) {
+            return Err(failed);
+        }
         let text = format!("cannot assign {got} to `{name}` of type {wanted}");
         match fix {
             Some(fix) => self.fail_with(Code::InvalidAssignment, span, text, fix),
@@ -438,6 +442,9 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(vec![self.kept_in(local, made)]);
         }
         let got = self.of(made);
+        if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, self.exprs[written].span) {
+            return Err(failed);
+        }
         let text = format!("cannot assign {got} to `{name}` of type {kind}");
         let other = Fix::help(format!("annotate `{name}: {got}`, or give it a value of type {kind}"));
         let as_float =

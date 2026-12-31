@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `'used'`
+  --> literal_told_before_a_closure_runs_again.py:40:15
+   |
+40 |         match mode:
+   |               ^^^^
+   = help: add `case 'used':` that raises (unsafe fix)
+
+1 error

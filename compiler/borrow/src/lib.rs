@@ -6,6 +6,9 @@ mod live;
 mod loans;
 mod names;
 mod summary;
+mod tasks;
+mod tested;
+mod waiting;
 
 use mir::Body;
 use mir::types::syntax::diagnostics::Diagnostic;
@@ -15,14 +18,18 @@ pub use mir;
 
 pub fn check(bodies: &[Body], program: &Program) -> (Ends, Vec<Diagnostic>) {
     let known = summary::Summaries::new(bodies, program);
+    let tasks = tasks::Tasks::new(bodies, &known);
     let (order, mut found) = endings::order(program, &known);
+    let mut seen = std::collections::BTreeSet::new();
     for body in bodies {
         let wrong = assigned::check(body, program);
         if wrong.is_empty() {
-            found.extend(loans::check(body, program, &known));
+            found.extend(loans::check(body, program, (&known, &tasks)));
         }
         found.extend(wrong);
+        found.extend(tested::check(body, program, &known));
         found.extend(again::check(body, program, &known));
     }
+    found.retain(|one| seen.insert((one.span, one.message.clone())));
     (order, found)
 }

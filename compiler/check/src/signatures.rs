@@ -3,7 +3,7 @@ use std::sync::Arc;
 use resolve::{Folded, fold};
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
-use types::{FuncId, Mode, ParamType, Start, Type};
+use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 
 use crate::funcs::Scope;
 use crate::withs::is_exit;
@@ -22,6 +22,10 @@ pub(crate) fn literal_type(value: &Literal) -> Type {
         Literal::Str(_) => Type::Str,
         Literal::Bytes(_) => Type::Unknown,
     }
+}
+
+fn told_literal(value: &Literal) -> Type {
+    Constant::of(value).map_or_else(|| literal_type(value), |value| Type::values(vec![value]))
 }
 
 pub(crate) fn as_float(world: &World, unit: usize, id: ast::ExprId) -> Option<Fix> {
@@ -50,6 +54,7 @@ pub(crate) fn values(world: &mut World) {
         let (name, annotation, start) = (written.name.clone(), written.annotation, written.start.clone());
         let given = written.written;
         let got = start.as_ref().map(literal_type);
+        let told = start.as_ref().map(told_literal);
         let Some(annotation) = annotation else {
             world.values[at].kind = got;
             continue;
@@ -60,9 +65,9 @@ pub(crate) fn values(world: &mut World) {
             false => kinds::annotated(world, &scope, annotation),
         };
         let wanted = wanted.unwrap_or(Type::Unknown);
-        if let Some(got) = got
+        if let (Some(got), Some(told)) = (got, told)
             && !wanted.is_unknown()
-            && !world.fits(&got, &wanted)
+            && !world.fits(&told, &wanted)
         {
             mismatch(world, unit, given, (&name, &wanted, &got));
         }
@@ -234,7 +239,7 @@ fn parameter(
         });
     }
     if let (Some(id), Some(Start::Literal(value))) = (param.default, &default)
-        && !world.fits(&literal_type(value), &kind)
+        && !world.fits(&told_literal(value), &kind)
     {
         mismatch(world, scope.unit, id, (&param.name, &kind, &literal_type(value)));
     }

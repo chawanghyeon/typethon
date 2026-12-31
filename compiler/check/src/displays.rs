@@ -2,7 +2,8 @@ use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
-use crate::context::{FnCx, given_by, names_in};
+use crate::context::FnCx;
+use crate::given::{given_by, names_in};
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -382,6 +383,9 @@ impl FnCx<'_, '_> {
                     Some(fitted) => fitted,
                     None => {
                         let (got, at) = (self.of(*made), self.tree[*made].span);
+                        if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, at) {
+                            return Err(failed);
+                        }
                         let text = format!("this item is {got}, but the {name} holds {arg}");
                         return self.fail(Code::InvalidAssignment, at, text);
                     }

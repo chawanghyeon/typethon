@@ -42,11 +42,14 @@ impl FnCx<'_, '_> {
         let is_open = self.world.takes_items(value.unit, written.annotation);
         let made =
             if is_open { self.items_for(id, kind.as_ref()) } else { self.expected(id, kind.as_ref()) }?;
-        let got = self.of(made);
+        let got = self.slot(made);
         let kind = kind.unwrap_or(got.clone());
         self.world.values[at].kind = Some(kind.clone());
         let span = self.exprs[id].span;
         let Some(made) = self.fitted(made, &kind) else {
+            if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, span) {
+                return Err(failed);
+            }
             let text = format!("cannot assign {got} to `{name}` of type {kind}");
             return self.fail(Code::InvalidAssignment, span, text);
         };

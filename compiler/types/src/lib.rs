@@ -1,7 +1,9 @@
 mod kind;
+mod part;
 mod typed;
 
 pub use kind::{Class, ClassId, Classes, Field, FuncId, FuncType, Mode, ParamType, Signature, Start, Type};
+pub use part::{Constant, Part, Which};
 pub use syntax;
 pub use typed::{
     Ends, Expr, ExprId, ExprKind, Fails, Function, Handler, Hold, Limit, Local, LocalId, Program, Range,
