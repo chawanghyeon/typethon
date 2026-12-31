@@ -1,5 +1,7 @@
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
+
+use types::{ClassId, Copied};
 
 use crate::world::World;
 
@@ -46,6 +48,25 @@ impl World<'_> {
         };
         let first = module.body.iter().find(|stmt| !is_text(stmt))?;
         Some(Edit { span: first.span.at_start(), text: format!("{line}\n") })
+    }
+
+    pub(crate) fn copied(&self) -> Copied {
+        let is_plain = |class: &ClassId| {
+            let info = &self.infos[large(class.0)];
+            let decl = &self.class_decls[info.decl];
+            decl.unit > 0
+                && !self.classes[*class].borrows
+                && matches!(&*decl.decl.name, "list" | "dict" | "set")
+                && info.args.iter().all(|arg| self.classes.is_shared(arg))
+        };
+        let imports = |line: &str| self.import_edit(0, line);
+        let home = (self.input.home_of)("deepcopy").unwrap_or_default();
+        let is_there = self.units[0].found.bound(&home).is_some();
+        Copied {
+            plain: (0..self.infos.len()).map(|at| ClassId(small(at))).filter(is_plain).collect(),
+            import: imports(&format!("import {home}")).filter(|_| !is_there),
+            home,
+        }
     }
 
     pub(crate) fn absent_name(&mut self, id: ast::ExprId) -> bool {

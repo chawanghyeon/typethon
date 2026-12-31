@@ -24,7 +24,7 @@ fn special(op: Binary) -> &'static str {
     }
 }
 
-fn order(op: Compare) -> (&'static str, &'static str) {
+pub(crate) fn order(op: Compare) -> (&'static str, &'static str) {
     match op {
         Compare::Less => ("__lt__", "__gt__"),
         Compare::LessEq => ("__le__", "__ge__"),
@@ -198,7 +198,7 @@ impl FnCx<'_, '_> {
             _ if a == b => (left, right),
             (_, Some(right)) => (left, right),
             (Some(left), _) => (left, right),
-            _ => return self.incomparable(&a, &b, span),
+            _ => return self.incomparable(op, (&a, &b), span),
         };
         let found = match op {
             Compare::Eq => self.equal(sides.0, sides.1, span)?,
@@ -207,7 +207,7 @@ impl FnCx<'_, '_> {
         };
         match found {
             Some(made) => Ok(made),
-            None => self.incomparable(&a, &b, span),
+            None => self.incomparable(op, (&a, &b), span),
         }
     }
 

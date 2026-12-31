@@ -217,15 +217,19 @@ impl FnCx<'_, '_> {
     pub(crate) fn each_class(&self, id: ast::ExprId) -> Vec<ast::ExprId> {
         match &self.exprs[id].kind {
             Ast::Tuple(all) => all.iter().flat_map(|one| self.each_class(*one)).collect(),
-            Ast::Name(name) => match self.world.bound(self.scope.unit, name) {
-                Some((unit, Bound::Alias(of)))
-                    if unit == self.scope.unit && !self.names.contains_key(name) =>
-                {
-                    self.each_class(of)
-                }
-                _ => vec![id],
-            },
-            _ => vec![id],
+            _ => self.second_name(id).map_or_else(|| vec![id], |of| self.each_class(of)),
+        }
+    }
+
+    pub(crate) fn second_name(&self, id: ast::ExprId) -> Option<ast::ExprId> {
+        let Ast::Name(name) = &self.exprs[id].kind else {
+            return None;
+        };
+        match self.world.bound(self.scope.unit, name) {
+            Some((unit, Bound::Alias(of))) if unit == self.scope.unit && !self.names.contains_key(name) => {
+                Some(of)
+            }
+            _ => None,
         }
     }
 

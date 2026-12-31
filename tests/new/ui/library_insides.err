@@ -1,8 +1,8 @@
-error[unresolved-attribute]: `list[int]` has no method `reserve`
+error[unresolved-attribute]: unknown method `reserve`
  --> library_insides.py:3:5
   |
 3 |     xs.reserve(3)
-  |     ^^^^^^^^^^^^^
+  |     ^^^^^^^^^^
 
 error[unresolved-attribute]: `list[int]` has no field `size`
  --> library_insides.py:4:11
@@ -10,10 +10,10 @@ error[unresolved-attribute]: `list[int]` has no field `size`
 4 |     print(xs.size, b"a".cut(0, 1))
   |           ^^^^^^^
 
-error[unresolved-attribute]: `bytes` has no method `cut`
+error[unresolved-attribute]: `cut` needs a str, got bytes
  --> library_insides.py:4:20
   |
 4 |     print(xs.size, b"a".cut(0, 1))
-  |                    ^^^^^^^^^^^^^^
+  |                    ^^^^^^^^
 
 3 errors

@@ -17,7 +17,10 @@ impl<'a> FnCx<'_, 'a> {
             self.reached &= !leaves;
             match made {
                 Ok(made) => out.extend(made.into_iter().map(|kind| Stmt { kind, span: stmt.span })),
-                Err(Failed) => self.lose(stmt),
+                Err(Failed) => {
+                    self.shows_field(stmt);
+                    self.lose(stmt);
+                }
             }
         }
         out

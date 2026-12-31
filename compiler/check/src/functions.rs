@@ -245,7 +245,7 @@ impl<'a> FnCx<'_, 'a> {
                         return Ok(self.called((func, false), args, result, span));
                     }
                 }
-                self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no method `{name}`"))
+                self.no_method(&of, name, span)
             }
         }
     }

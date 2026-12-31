@@ -104,7 +104,8 @@ impl FnCx<'_, '_> {
             Edit { span: span.at_start(), text: "int(".to_owned() },
             Edit { span: span.at_end(), text: ")".to_owned() },
         ];
-        Some(Fix::safe("count the bool as an int: `int(...)`", edits))
+        let shown = self.world.input.sources.text(span);
+        Some(Fix::safe(format!("count a bool as a number: `int({shown})`"), edits))
     }
 
     pub(crate) fn divided(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
@@ -251,15 +252,6 @@ impl FnCx<'_, '_> {
                 Ok(self.add(ExprKind::Compare(op, left, right), Type::Bool, span))
             }
         }
-    }
-
-    pub(crate) fn incomparable(&mut self, a: &Type, b: &Type, span: Span) -> Checked<ExprId> {
-        let text = if a == b {
-            format!("unsupported comparison for {a}")
-        } else {
-            format!("unsupported operand types {a} and {b}")
-        };
-        self.fail(Code::UnsupportedOperator, span, text)
     }
 
     pub(crate) fn counts(&mut self, id: ExprId) -> ExprId {

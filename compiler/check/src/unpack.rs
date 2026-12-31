@@ -48,7 +48,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Vec<ExprId>> {
         let Some(star) = star.filter(|_| all.len() + 1 >= count) else {
-            let text = format!("cannot take {count} value(s) from a tuple of {}", all.len());
+            let text = format!("cannot unpack {} into {count} targets", self.of(made));
             return self.fail(Code::InvalidAssignment, span, text);
         };
         let (local, read) = self.lent(made);

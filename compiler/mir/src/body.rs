@@ -132,9 +132,17 @@ pub struct Body {
     pub lends: bool,
     pub answer: Option<LocalId>,
     pub blocks: Vec<Block>,
+    pub reads: Vec<(Place, Span)>,
 }
 
 impl Body {
+    pub fn read_at(&self, place: &Place, within: Span) -> Span {
+        let is_inside =
+            |span: &Span| span.file == within.file && within.start <= span.start && span.end <= within.end;
+        let same = self.reads.iter().filter(|(read, span)| read == place && is_inside(span));
+        same.map(|(_, span)| *span).min().unwrap_or(within)
+    }
+
     pub fn hold(&self, local: LocalId) -> Hold {
         self.locals[large(local.0)].hold
     }

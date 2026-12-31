@@ -177,7 +177,7 @@ impl FnCx<'_, '_> {
                 let text = format!("`{name}` takes {count} argument(s), got {}", call.args.len());
                 self.fail(Code::InvalidArguments, span, text)
             }
-            None => self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no method `{name}`")),
+            None => self.no_method(&kind, name, self.exprs[call.callee].span),
         }
     }
 
@@ -279,7 +279,7 @@ impl FnCx<'_, '_> {
                 return self.invoke(func, Sent { own: Some(own), call, made: Vec::new() }, span);
             }
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no method `{name}`"))
+        self.no_method(&of, name, self.exprs[call.callee].span)
     }
 
     fn library_over(&mut self, name: &str, own: ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {

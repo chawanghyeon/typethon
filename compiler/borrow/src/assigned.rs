@@ -1,25 +1,39 @@
 use std::collections::BTreeSet;
 
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
 use mir::types::{Hold, LocalId, Mode, Program};
-use mir::{Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, assigned};
+use mir::{
+    Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, assigned, of_end,
+    of_step,
+};
+
+type Point = (usize, usize);
 
 struct Use {
     local: LocalId,
     span: Span,
     state: u8,
+    at: Point,
+}
+
+struct Moved {
+    place: Place,
+    span: Span,
+    at: Point,
 }
 
 struct Moves<'a> {
     body: &'a Body,
     program: &'a Program,
+    sources: &'a Sources,
+    moves: Vec<Moved>,
     uses: Vec<Use>,
     found: Vec<Diagnostic>,
 }
 
-pub(crate) fn check(body: &Body, program: &Program) -> Vec<Diagnostic> {
+pub(crate) fn check(body: &Body, program: &Program, sources: &Sources) -> Vec<Diagnostic> {
     let known = assigned(body, &program.classes, &program.values);
-    let mut moves = Moves { body, program, uses: Vec::new(), found: Vec::new() };
+    let mut moves = Moves { body, program, sources, moves: Vec::new(), uses: Vec::new(), found: Vec::new() };
     for (at, start) in known.starts.iter().enumerate() {
         if at == 0 || start.iter().any(|state| *state != 0) {
             moves.block(at, &known);
@@ -38,12 +52,14 @@ impl Moves<'_> {
             let (Effect::Read(place) | Effect::Move(place)) = effect else {
                 return;
             };
+            let span = self.body.read_at(place, span);
             if let (Root::Local(local), Some(state)) = (place.root, paths.state_of(now, place))
                 && state != HELD
             {
-                self.uses.push(Use { local, span, state });
+                self.uses.push(Use { local, span, state, at: (at, step) });
             }
             if let Effect::Move(place) = effect {
+                self.moves.push(Moved { place: (*place).clone(), span, at: (at, step) });
                 self.moved(place, span);
             }
         });
@@ -56,7 +72,7 @@ impl Moves<'_> {
         }
         if self.ends_whole(place) {
             let text = "cannot move out of a field or a list element".to_owned();
-            return self.found.push(self.copied(Code::MoveOutOfBorrow, span, text));
+            return self.found.push(self.copied(Code::MoveOutOfBorrow, (place, span), text));
         }
         self.moved_through(place, span);
     }
@@ -71,7 +87,7 @@ impl Moves<'_> {
             let text = format!(
                 "`{value}` is a module-level value built once before `{name}` runs and is read-only, so it cannot be moved out"
             );
-            return self.found.push(self.copied(Code::ReadonlyGlobal, span, text));
+            return self.found.push(self.copied(Code::ReadonlyGlobal, (place, span), text));
         };
         let held = &self.body.locals[large(local.0)];
         let is_through = place.path.iter().any(|step| matches!(step, Inside::Deref | Inside::Lent));
@@ -86,16 +102,26 @@ impl Moves<'_> {
             let help = Fix::help("declare it `own[...]`, so the caller hands it over");
             Diagnostic::new(Code::ReadonlyParameter, span, text).with(help)
         } else if is_whole && !name.is_empty() {
-            let text = format!("cannot move out of `{name}`; it borrows a field or a list element");
-            self.copied(Code::MoveOutOfBorrow, span, text)
+            let text = if self.is_loop_variable(held.span) {
+                format!("cannot move out of loop variable `{name}`")
+            } else {
+                format!("cannot move out of `{name}`; it borrows a field or a list element")
+            };
+            self.copied(Code::MoveOutOfBorrow, (place, span), text)
         } else {
             self.copied(
                 Code::MoveOutOfBorrow,
-                span,
+                (place, span),
                 "cannot move out of a field or a list element".to_owned(),
             )
         };
         self.found.push(error);
+    }
+
+    fn is_loop_variable(&self, span: Span) -> bool {
+        let before = self.sources.text(Span { start: 0, end: span.start, ..span });
+        let line = before.rsplit('\n').next().unwrap_or("");
+        line.rsplit_once("for ").is_some_and(|(_, targets)| !targets.contains(" in "))
     }
 
     fn ends_whole(&self, place: &Place) -> bool {
@@ -131,8 +157,60 @@ impl Moves<'_> {
         gone.filter(|span| caught.contains(span)).min()
     }
 
-    fn copied(&self, code: Code, span: Span, text: String) -> Diagnostic {
-        Diagnostic::new(code, span, text).with(Fix::help("copy it: `copy.deepcopy(...)`"))
+    fn copied(&self, code: Code, (place, span): (&Place, Span), text: String) -> Diagnostic {
+        let of = self.body.kind(place, &self.program.classes, &self.program.values);
+        let shown = self.sources.text(span);
+        Diagnostic::new(code, span, text).with(self.program.copied.fix((&of, shown), span, "copy it"))
+    }
+
+    fn reaches(&self, moved: &Moved, one: &Use) -> bool {
+        let (first, wanted) = (moved.at, one.at);
+        let ends = |point: &Point| {
+            let block = &self.body.blocks[point.0];
+            let mut fills = false;
+            let mut see = |effect: Effect| {
+                fills |= matches!(effect, Effect::Fill(place) if place.root == moved.place.root
+                    && moved.place.path.starts_with(&place.path));
+            };
+            match block.steps.get(point.1) {
+                Some(step) => of_step(&step.kind, &mut see),
+                None => of_end(&block.end, &mut see),
+            }
+            fills
+        };
+        let mut seen: BTreeSet<Point> = BTreeSet::new();
+        let mut waiting = vec![first];
+        while let Some(point) = waiting.pop() {
+            let block = &self.body.blocks[point.0];
+            let next: Vec<Point> = match block.steps.get(point.1) {
+                Some(_) => vec![(point.0, point.1 + 1)],
+                None => block.next().into_iter().map(|next| (large(next.0), 0)).collect(),
+            };
+            if next.contains(&wanted) {
+                return true;
+            }
+            waiting.extend(next.into_iter().filter(|point| !ends(point) && seen.insert(*point)));
+        }
+        false
+    }
+
+    fn told_moved(&self, one: &Use) -> Diagnostic {
+        let name = &self.body.locals[large(one.local.0)].name;
+        let told =
+            Diagnostic::new(Code::MovedValue, one.span, format!("`{name}` is used after it was moved"));
+        let is_own = |moved: &&Moved| moved.place.root == Root::Local(one.local);
+        let Some(moved) = self.moves.iter().filter(is_own).find(|moved| self.reaches(moved, one)) else {
+            return told;
+        };
+        let of = self.body.kind(&moved.place, &self.program.classes, &self.program.values);
+        let shown = self.sources.text(moved.span);
+        let place =
+            if moved.span == one.span { "moved here, in the previous iteration" } else { "moved here" };
+        let told = told.noted(moved.span, place);
+        if !shown.starts_with(&**name) {
+            return told;
+        }
+        told.with(self.program.copied.fix((&of, shown), moved.span, "keep a copy"))
     }
 
     fn told(mut self) -> Vec<Diagnostic> {
@@ -144,9 +222,12 @@ impl Moves<'_> {
             if is_guarded || !seen.insert(one.local) {
                 continue;
             }
-            let (code, text) = if one.state & MOVED != 0 {
-                (Code::MovedValue, format!("`{name}` is used after it was moved"))
-            } else if self.is_deleted(one.local) {
+            if one.state & MOVED != 0 {
+                let told = self.told_moved(&one);
+                self.found.push(told);
+                continue;
+            }
+            let (code, text) = if self.is_deleted(one.local) {
                 if let Some(caught) = self.caught_as(name) {
                     let text =
                         format!("`{name}` is used after CPython deleted it on leaving the `except` block");

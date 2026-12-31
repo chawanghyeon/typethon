@@ -219,7 +219,10 @@ impl<'a> FnCx<'_, 'a> {
         if &**name == "__dataclass_fields__" && self.world.data_home(&of).is_some() {
             return self.field_table(&of, span).map(Some);
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{class}` has no attribute `{name}`"))
+        self.fail(Code::UnresolvedAttribute, span, {
+            let what = self.world.members_of(id).map_or("attribute", |_| "member");
+            format!("`{class}` has no {what} `{name}`")
+        })
     }
 
     fn member(&mut self, class: ClassId, at: usize, span: Span) -> ExprId {

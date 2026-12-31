@@ -17,6 +17,9 @@ impl World<'_> {
     }
 }
 
+const NOT_CLASSES: &str =
+    "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`";
+
 type Given = Vec<(usize, ExprId)>;
 
 impl<'a> FnCx<'_, 'a> {
@@ -139,6 +142,14 @@ impl<'a> FnCx<'_, 'a> {
             let fix = Fix::help("write `except BaseException:`, which means the same");
             return self.fail_with(Code::UnsupportedSyntax, handler.span, text, fix);
         };
+        let whole = self.second_name(class).unwrap_or(class);
+        if let AstKind::Tuple(all) = &self.exprs[whole].kind {
+            let is_tuple = |id: ast::ExprId| matches!(self.exprs[id].kind, AstKind::Tuple(_));
+            let inner = all.iter().find(|one| is_tuple(self.second_name(**one).unwrap_or(**one)));
+            if let Some(inner) = inner {
+                return self.fail(Code::InvalidExcept, self.exprs[*inner].span, NOT_CLASSES);
+            }
+        }
         let mut classes = Vec::new();
         for id in self.each_class(class) {
             classes.push(self.named_error(id)?);
@@ -191,9 +202,7 @@ impl<'a> FnCx<'_, 'a> {
         {
             return self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"));
         }
-        let text =
-            format!("`except` takes exception classes, not `{}`", self.world.text(self.scope.unit, id));
-        self.fail(Code::InvalidExcept, span, text)
+        self.fail(Code::InvalidExcept, span, NOT_CLASSES)
     }
 
     pub(crate) fn takes_anything(&self, class: ClassId) -> bool {

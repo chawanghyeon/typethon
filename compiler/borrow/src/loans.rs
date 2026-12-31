@@ -10,6 +10,7 @@ use crate::live::{Live, Lives};
 use crate::names::shown;
 use crate::summary::Summaries;
 use crate::tasks::Tasks;
+use crate::waiting::copy_first;
 
 pub(crate) struct Loans<'a> {
     pub(crate) body: &'a Body,
@@ -52,6 +53,8 @@ pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries,
     }
     loans.found
 }
+
+const TWO_FIRST: &str = "work out one of the two in a variable first";
 
 impl Loans<'_> {
     pub(crate) fn base(&self, place: &Place, now: &State) -> Held {
@@ -397,15 +400,17 @@ impl Loans<'_> {
             && !self.program.classes.is_iterator(of)
             && (by.is_empty() || !self.borrows(holder))
         {
-            let help = "work out one of the two in a variable first";
-            (format!("`{name}` is borrowed by another argument of this call"), help)
+            (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST)
         } else if by.is_empty() {
             let help = "gather the changes in a list and make them after the loop, or loop over a copy";
             (format!("cannot {how} `{name}` while looping over it"), help)
         } else {
-            let help =
-                "finish with it first and read it again after this, or copy what you need of it into a local";
-            (format!("cannot {how} `{name}` while `{by}` borrows it"), help)
+            let advice = format!(
+                "finish with `{by}` first and read it again after this, or copy what you need of it into a local"
+            );
+            let text = format!("cannot {how} `{name}` while `{by}` borrows it");
+            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(advice)));
+            return;
         };
         self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
@@ -428,8 +433,17 @@ impl Loans<'_> {
                 if is_same && self.program.classes.needs_drop(&of) {
                     let name = shown(self.body, self.program, place);
                     let text = format!("`{name}` is passed as inout and also passed again in this call");
-                    let help = Fix::help(format!("pass a copy: `copy.deepcopy({name})`"));
-                    self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
+                    let given = self.body.read_at(other, at.1);
+                    let copied = if given == at.1 {
+                        Fix::help(TWO_FIRST)
+                    } else {
+                        self.program.copied.fix(
+                            (&of, &shown(self.body, self.program, other)),
+                            given,
+                            "pass a copy",
+                        )
+                    };
+                    self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(copied));
                     return;
                 }
             }
@@ -476,8 +490,8 @@ impl Loans<'_> {
                 let text = format!(
                     "this can run `{by}` again, which changes `{name}` while it is still borrowed here"
                 );
-                let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
-                self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
+                let told = copy_first(at.1, text, name);
+                self.found.push(told);
             }
         }
     }

@@ -1,8 +1,8 @@
 error[readonly-parameter]: this keeps `f`, which the caller only lends
-  --> function_keeps_lent.py:11:5
+  --> function_keeps_lent.py:11:12
    |
 11 |     return f
-   |     ^^^^^^^^
+   |            ^
    = help: declare it `own[...]`, so the caller hands it over
 
 error[readonly-parameter]: this keeps `xs`, which the caller only lends
@@ -13,9 +13,11 @@ error[readonly-parameter]: this keeps `xs`, which the caller only lends
    = help: declare it `own[...]`, so the caller hands it over
 
 error[moved-value]: `ys` is used after it was moved
-  --> function_keeps_lent.py:23:5
+  --> function_keeps_lent.py:23:16
    |
+22 |     h: Callable[[], int] = lambda: len(ys)
+   |                            --------------- moved here
 23 |     print(h(), ys)
-   |     ^^^^^^^^^^^^^^
+   |                ^^
 
 3 errors

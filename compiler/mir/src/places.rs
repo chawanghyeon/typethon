@@ -31,9 +31,15 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn place(&mut self, id: ExprId) -> Option<Place> {
-        if !self.is_placed(id) {
-            return None;
+        let span = self.tree[id].span;
+        let place = self.is_placed(id).then(|| self.placed(id)).flatten()?;
+        if span.file == 0 {
+            self.reads.push((place.clone(), span));
         }
+        Some(place)
+    }
+
+    fn placed(&mut self, id: ExprId) -> Option<Place> {
         let expr = &self.tree[id];
         match &expr.kind {
             ExprKind::Local(local) => Some(self.of_local(*local)),

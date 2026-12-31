@@ -7,10 +7,22 @@ use crate::signatures::literal_type;
 use crate::world::World;
 
 pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
-    let func = &world.funcs[at];
-    let Some(param) = func.decl.and_then(|decl| decl.params.get(index)) else {
+    let Some(param) = world.funcs[at].decl.and_then(|decl| decl.params.get(index)) else {
         return Fix::help("write its type after the name");
     };
+    let none = if world.funcs[at].passed[index].contains(&Type::None) { " | None" } else { "" };
+    let Some(shown) = passed(world, at, index) else {
+        let used = first_use(world, at, &param.name)
+            .map_or(String::new(), |u| format!("; the body uses it in `{u}`"));
+        return Fix::help(format!("write its type after the name, as `{}: TYPE{none}`{used}", param.name));
+    };
+    let text = format!(": {shown}");
+    let edit = Edit { span: param.span.at_end(), text: text.clone() };
+    Fix::safe(format!("write the type its calls pass: `{text}`"), vec![edit])
+}
+
+pub(crate) fn passed(world: &World, at: usize, index: usize) -> Option<String> {
+    let func = &world.funcs[at];
     let mut names: Vec<String> = Vec::new();
     for kind in &func.passed[index] {
         let name = kind.to_string();
@@ -21,14 +33,7 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
     let gives_none = names.iter().any(|n| n == "None");
     names.retain(|n| n != "None");
     let none = if gives_none { " | None" } else { "" };
-    if names.is_empty() {
-        let used = first_use(world, at, &param.name)
-            .map_or(String::new(), |u| format!("; the body uses it in `{u}`"));
-        return Fix::help(format!("write its type after the name, as `{}: TYPE{none}`{used}", param.name));
-    }
-    let text = format!(": {}{none}", names.join(" | "));
-    let edit = Edit { span: param.span.at_end(), text: text.clone() };
-    Fix::safe(format!("write the type its calls pass: `{text}`"), vec![edit])
+    (!names.is_empty()).then(|| format!("{}{none}", names.join(" | ")))
 }
 
 fn first_use(world: &World, at: usize, name: &str) -> Option<String> {

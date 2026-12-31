@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
 use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
+use crate::flow::each_stmt;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -144,8 +145,9 @@ impl FnCx<'_, '_> {
         if self.returning {
             let name = &self.world.func(self.id).name;
             let text = format!("`{name}` returns a new list whose items it only borrows");
-            let _: Checked<()> =
-                self.fail_with(Code::MoveOutOfBorrow, span, text, Fix::help("return copies of the items"));
+            let mut fix = self.world.copied().fix((&got, &shown), span, "return copies");
+            "return copies of the items".clone_into(&mut fix.message);
+            let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, fix);
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
         }
         let text = match self.tree[made].kind {
@@ -154,8 +156,8 @@ impl FnCx<'_, '_> {
             }
             _ => "this new list only borrows its items, so it stays in the function that made it".to_owned(),
         };
-        let help = Fix::help(format!("copy it: `copy.deepcopy({shown})`"));
-        let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, help);
+        let fix = self.world.copied().fix((&got, &shown), span, "copy it");
+        let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, fix);
         Some(self.add(ExprKind::Member(made), wanted.clone(), span))
     }
 
@@ -255,8 +257,36 @@ impl FnCx<'_, '_> {
         } else {
             format!("cannot change `{shown}`; its items belong to the lists it borrows from")
         };
-        let help = Fix::help("collect `copy.deepcopy` of each item into a list of its own");
-        self.fail_with(Code::BorrowedMutation, span, text, help)
+        let fix = self.given_once(&shown).filter(|_| self.is_whole_local(made)).map_or_else(
+            || Fix::help("collect `copy.deepcopy` of each item into a list of its own"),
+            |value| {
+                let written = self.world.input.sources.text(value).to_owned();
+                self.world.copied().fix((&self.of(made), &written), value, "copy it")
+            },
+        );
+        self.fail_with(Code::BorrowedMutation, span, text, fix)
+    }
+
+    fn is_whole_local(&self, made: ExprId) -> bool {
+        match self.tree[made].kind {
+            ExprKind::Member(of) => self.is_whole_local(of),
+            ExprKind::Local(_) => true,
+            _ => false,
+        }
+    }
+
+    fn given_once(&self, name: &str) -> Option<Span> {
+        let mut values = Vec::new();
+        let is_it = |id: &ast::ExprId| matches!(&self.exprs[*id].kind, Ast::Name(one) if **one == *name);
+        each_stmt(self.body, &mut |stmt| match &stmt.kind {
+            Written::Assign(targets, value) if targets.iter().any(is_it) => values.push(*value),
+            Written::Annotated { target, value: Some(value), .. } if is_it(target) => values.push(*value),
+            _ => {}
+        });
+        match values.as_slice() {
+            [value] if !matches!(self.exprs[*value].kind, Ast::Call(_)) => Some(self.exprs[*value].span),
+            _ => None,
+        }
     }
 
     fn owner_of(&self, made: ExprId) -> Option<LocalId> {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
+use types::syntax::diagnostics::{large, small};
 use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{Class, ClassId, Field, FuncId, Type};
 
@@ -300,15 +300,15 @@ impl<'a> World<'a> {
         let mut found = Vec::new();
         crate::flow::each_stmt(&init.body, &mut |stmt| match &stmt.kind {
             StmtKind::Annotated { target, annotation, .. } => {
-                found.extend(field_of(*target).map(|name| (name, Some(*annotation), *target)));
+                found.extend(field_of(*target).map(|name| (name, Some(*annotation), (*target, *target))));
             }
             StmtKind::Assign(targets, value) if targets.len() == 1 => {
-                found.extend(field_of(targets[0]).map(|name| (name, None, *value)));
+                found.extend(field_of(targets[0]).map(|name| (name, None, (targets[0], *value))));
             }
             _ => {}
         });
         found.retain(|(name, ..)| self.find_method(id, name).is_none());
-        for (name, annotation, value) in found {
+        for (name, annotation, places) in found {
             if self.classes[id].fields.iter().any(|field| field.name == *name) {
                 continue;
             }
@@ -323,45 +323,9 @@ impl<'a> World<'a> {
                         Rule { is_inner: scope.unit > 0 && !name.ends_with("__"), ..rule.beside() },
                     );
                 }
-                None => self.open_field(id, scope, name, (init, value)),
+                None => self.open_field((id, scope), name, init, places),
             }
         }
-    }
-
-    fn open_field(
-        &mut self,
-        id: ClassId,
-        scope: &Scope,
-        name: &Name,
-        (init, value): (&'a ast::Function, ast::ExprId),
-    ) {
-        let expr = &self.units[scope.unit].module.exprs[value];
-        let shown = match &expr.kind {
-            ExprKind::Literal(value) => {
-                Some(signatures::literal_type(value)).filter(|kind| *kind != Type::None)
-            }
-            ExprKind::Name(given) => {
-                init.params.iter().find(|param| param.name == *given).and_then(|param| {
-                    kinds::contract(self, scope, param.annotation?).ok().map(|(_, kind)| kind)
-                })
-            }
-            _ => None,
-        };
-        let text = format!("field `{name}` needs a type annotation");
-        let first = Span { end: expr.span.start, ..expr.span };
-        let before = self.input.sources.text(Span { start: 0, ..first });
-        let end = before.trim_end().trim_end_matches('=').trim_end().len();
-        let place = Span { start: small(end), end: small(end), ..expr.span };
-        let fix = match &shown {
-            Some(kind) => Fix::safe(
-                format!("write its type: `: {kind}`"),
-                vec![Edit { span: place, text: format!(": {kind}") }],
-            ),
-            None => Fix::help("write its type after the name, as `self.x: int = ...`"),
-        };
-        self.error_with(Code::MissingAnnotation, expr.span, text, fix);
-        let rule = Rule::new(&self.units[scope.unit].module.exprs, scope.unit, None, false);
-        self.field(id, name, shown.unwrap_or(Type::Unknown), rule);
     }
 
     pub(crate) fn is_open_to(&self, unit: usize, (home, at): (usize, usize)) -> bool {

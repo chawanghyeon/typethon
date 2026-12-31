@@ -8,6 +8,7 @@ use crate::held::{Held, State, overlap};
 use crate::live::Live;
 use crate::loans::Loans;
 use crate::names::shown;
+use crate::waiting::copy_first;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Slot {
@@ -183,8 +184,8 @@ impl Loans<'_> {
                 let name = &self.program.values[changed].name;
                 let text =
                     format!("this call changes the module-level `{name}` while it is still borrowed here");
-                let help = Fix::help(format!("copy what you need of `{name}` before the call"));
-                self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(help));
+                let told = copy_first(at.1, text, name);
+                self.found.push(told);
             }
         }
     }

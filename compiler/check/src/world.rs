@@ -8,6 +8,7 @@ use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature,
 
 use crate::classes::ClassInfo;
 use crate::funcs::{Func, Key};
+use crate::open_fields::OpenField;
 use crate::reach::{Reach, Writes};
 use crate::setters::ClassDecl;
 use crate::{Checked, Failed, evidence, signatures};
@@ -61,6 +62,7 @@ pub(crate) struct World<'a> {
     pub(crate) told: BTreeMap<(FuncId, Name), Type>,
     pub(crate) plain: BTreeMap<ClassId, ClassId>,
     pub(crate) has_parts: bool,
+    pub(crate) open_fields: Vec<OpenField>,
     pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
     library: BTreeMap<Name, (usize, Bound)>,
     pub(crate) modules: BTreeMap<Name, usize>,
@@ -94,6 +96,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         told: BTreeMap::new(),
         plain: BTreeMap::new(),
         has_parts: false,
+        open_fields: Vec::new(),
         stored: BTreeMap::new(),
         library: BTreeMap::new(),
         modules: BTreeMap::new(),
@@ -128,6 +131,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
     let entry = world.entry();
     world.reach_virtuals();
     signatures::missing(&mut world);
+    world.told_open_fields();
     world.finished((entry, starts), own)
 }
 
@@ -326,9 +330,10 @@ impl<'a> World<'a> {
             });
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();
+        let copied = self.copied();
         let (functions, classes) = (self.done, self.classes);
         let ends = Ends::default();
-        Ok(Program { signatures, functions, classes, values, entry, starts, ends, fails, error, own })
+        Ok(Program { signatures, functions, classes, values, entry, starts, ends, fails, error, own, copied })
     }
 
     fn value(&self, global: &Global) -> Value {

@@ -9,6 +9,11 @@ use crate::live::Live;
 use crate::loans::Loans;
 use crate::names::shown;
 
+pub(crate) fn copy_first(span: Span, text: String, name: &str) -> Diagnostic {
+    let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
+    Diagnostic::new(Code::BorrowConflict, span, text).with(help)
+}
+
 impl Loans<'_> {
     pub(crate) fn told_waiting(&mut self, now: &State, (live, span): (&Live, Span)) {
         let changes = self.tasks.changed_meanwhile(self.body);
@@ -37,8 +42,7 @@ impl Loans<'_> {
                 continue;
             }
             let text = format!("`{name}` is borrowed across this `await`, where another task can change it");
-            let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
-            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(help));
+            self.found.push(copy_first(span, text, &name));
         }
     }
 

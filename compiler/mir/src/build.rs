@@ -31,6 +31,7 @@ pub(crate) struct Builder<'a> {
     pub(crate) exit: BlockId,
     pub(crate) unwind: BlockId,
     pub(crate) blocks: Vec<Block>,
+    pub(crate) reads: Vec<(Place, Span)>,
     pub(crate) here: BlockId,
 }
 
@@ -66,6 +67,7 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
         exit: BlockId(1),
         unwind: BlockId(2),
         blocks: Vec::new(),
+        reads: Vec::new(),
         here: BlockId(0),
     };
     let first = builder.block();
@@ -82,7 +84,7 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
     builder.ended(builder.exit, End::Return);
     builder.ended(builder.unwind, End::Resume);
     let owners = builder.owners(function.params.len());
-    let Builder { locals, blocks, answer, .. } = builder;
+    let Builder { locals, blocks, answer, reads, .. } = builder;
     let body = Body {
         id: function.id,
         locals,
@@ -92,6 +94,7 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
         lends: function.lends,
         answer,
         blocks,
+        reads,
     };
     (body, owners)
 }

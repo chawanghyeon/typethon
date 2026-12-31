@@ -1,6 +1,7 @@
+use std::collections::BTreeSet;
 use std::ops::Index;
 
-use syntax::diagnostics::{Span, large, small};
+use syntax::diagnostics::{Edit, Fix, Span, large, small};
 use syntax::{Binary, Compare, Literal, Name, Unary};
 
 use crate::{ClassId, Classes, FuncId, Mode, Signature, Type};
@@ -187,4 +188,29 @@ pub struct Program {
     pub fails: Fails,
     pub error: Type,
     pub own: usize,
+    pub copied: Copied,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Copied {
+    pub home: Name,
+    pub plain: BTreeSet<ClassId>,
+    pub import: Option<Edit>,
+}
+
+impl Copied {
+    pub fn text(&self, of: &Type, text: &str) -> String {
+        match of {
+            Type::Str => format!("str({text})"),
+            _ if of.class().is_some_and(|class| self.plain.contains(&class)) => format!("{text}.copy()"),
+            _ => format!("{}.deepcopy({text})", self.home),
+        }
+    }
+
+    pub fn fix(&self, (of, text): (&Type, &str), span: Span, verb: &str) -> Fix {
+        let copied = self.text(of, text);
+        let import = self.import.clone().filter(|_| copied.starts_with(&*self.home));
+        let edits = [Edit { span, text: copied.clone() }].into_iter().chain(import).collect();
+        Fix::unsafe_one(format!("{verb}: `{copied}`"), edits)
+    }
 }

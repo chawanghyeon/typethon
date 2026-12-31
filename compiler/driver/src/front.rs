@@ -45,7 +45,7 @@ fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<(Program, Ve
     };
     let mut program = check::check(input)?;
     let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
-    let (order, mut errors) = borrow::check(&bodies, &program);
+    let (order, mut errors) = borrow::check(&bodies, &program, sources);
     if errors.is_empty() {
         program.ends = order;
         let (classes, values) = (&program.classes, program.values.as_slice());

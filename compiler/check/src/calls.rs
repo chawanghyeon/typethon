@@ -384,8 +384,7 @@ impl FnCx<'_, '_> {
         if let Some(at) = found.filter(|at| self.world.is_open_to(self.scope.unit, *at)) {
             return Ok(at);
         }
-        let shown = self.world.classes[class].name.clone();
-        self.fail(Code::UnresolvedAttribute, span, format!("`{shown}` has no method `{name}`"))
+        self.no_method(&self.world.own_type(class), name, span)
     }
 
     pub(crate) fn is_free(&self, func: FuncId) -> bool {
@@ -401,7 +400,7 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<ExprId> {
-        let at = self.known_method(class, name, span)?;
+        let at = self.known_method(class, name, self.exprs[call.callee].span)?;
         let ast::StmtKind::Function(decl) = &self.world.class_decls[at.0].decl.body[at.1].kind else {
             return Err(Failed);
         };

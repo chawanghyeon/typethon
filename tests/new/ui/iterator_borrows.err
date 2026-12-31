@@ -34,9 +34,9 @@ error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
    = help: finish with `it` first, or give it a copy
 
 error[unbound-variable]: `words` is used after `del` removed it
-  --> iterator_borrows.py:55:5
+  --> iterator_borrows.py:55:11
    |
 55 |     print(words)
-   |     ^^^^^^^^^^^^
+   |           ^^^^^
 
 6 errors

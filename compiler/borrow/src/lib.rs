@@ -12,18 +12,18 @@ mod tested;
 mod waiting;
 
 use mir::Body;
-use mir::types::syntax::diagnostics::Diagnostic;
+use mir::types::syntax::diagnostics::{Diagnostic, Sources};
 use mir::types::{Ends, Program};
 
 pub use mir;
 
-pub fn check(bodies: &[Body], program: &Program) -> (Ends, Vec<Diagnostic>) {
+pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Vec<Diagnostic>) {
     let known = summary::Summaries::new(bodies, program);
     let tasks = tasks::Tasks::new(bodies, &known);
     let (order, mut found) = endings::order(program, &known);
     let mut seen = std::collections::BTreeSet::new();
     for body in bodies {
-        let wrong = assigned::check(body, program);
+        let wrong = assigned::check(body, program, sources);
         if wrong.is_empty() {
             found.extend(loans::check(body, program, (&known, &tasks)));
         }
