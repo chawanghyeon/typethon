@@ -1,0 +1,127 @@
+'hello world' 'Hello World' 'Hello world' 'HELLO WORLD' 'hello world'
+'HELLO WORLD' 'hello world' True False False
+False True True False False
+'HELLO WORLD' 'Hello World' 'Hello world' 'hello world' 'hello world'
+'HELLO WORLD' 'hello world' False True False
+False True True False False
+'Hello World' 'Hello World' 'Hello world' 'hELLO wORLD' 'hello world'
+'HELLO WORLD' 'hello world' False False True
+False True True False False
+"hello-world 3rd it's O'NEIL" "Hello-World 3Rd It'S O'Neil" "Hello-world 3rd it's o'neil" "HELLO-WORLD 3RD IT'S o'neil" "hello-world 3rd it's o'neil"
+"HELLO-WORLD 3RD IT'S O'NEIL" "hello-world 3rd it's o'neil" False False False
+False True True False False
+'straße' 'Straße' 'Straße' 'STRASSE' 'strasse'
+'STRASSE' 'straße' True False False
+True True False True False
+'ŉ ﬁ ﬂ ﬃ' 'ʼN Fi Fl Ffi' 'ʼN ﬁ ﬂ ﬃ' 'ʼN FI FL FFI' 'ʼn fi fl ffi'
+'ʼN FI FL FFI' 'ŉ ﬁ ﬂ ﬃ' True False False
+False True False False False
+'ǆungla ǅungla Ǆungla' 'ǅungla ǅungla ǅungla' 'ǅungla ǆungla ǆungla' 'ǄUNGLA ǅUNGLA ǆUNGLA' 'ǆungla ǆungla ǆungla'
+'ǄUNGLA ǄUNGLA ǄUNGLA' 'ǆungla ǆungla ǆungla' False False False
+False True False False False
+'ΣΑΣ ΟΔΟΣ' 'Σας Οδος' 'Σας οδος' 'σας οδος' 'σασ οδοσ'
+'ΣΑΣ ΟΔΟΣ' 'σας οδος' False True False
+False True False False False
+'Σ' 'Σ' 'Σ' 'σ' 'σ'
+'Σ' 'σ' False True True
+True True False True False
+'aΣ' 'Aς' 'Aς' 'Aς' 'aσ'
+'AΣ' 'aς' False False False
+True True False True False
+'AΣ.' 'Aς.' 'Aς.' 'aς.' 'aσ.'
+'AΣ.' 'aς.' False True False
+False True False False False
+"A'Σ" "A'Σ" "A'ς" "a'ς" "a'σ"
+"A'Σ" "a'ς" False True True
+False True False False False
+'ΑΣΑ' 'Ασα' 'Ασα' 'ασα' 'ασα'
+'ΑΣΑ' 'ασα' False True False
+True True False True False
+'İstanbul i̇' 'İstanbul İ' 'İstanbul i̇' 'i̇STANBUL İ' 'i̇stanbul i̇'
+'İSTANBUL İ' 'i̇stanbul i̇' False False False
+False True False False False
+'ǰ ΐ ΰ' 'J̌ Ϊ́ Ϋ́' 'J̌ ΐ ΰ' 'J̌ Ϊ́ Ϋ́' 'ǰ ΐ ΰ'
+'J̌ Ϊ́ Ϋ́' 'ǰ ΐ ΰ' True False False
+False True False False False
+'ᾳ ᾼ ᾈ' 'ᾼ ᾼ ᾈ' 'ᾼ ᾳ ᾀ' 'ΑΙ ᾼ ᾈ' 'αι αι ἀι'
+'ΑΙ ΑΙ ἈΙ' 'ᾳ ᾳ ᾀ' False False False
+False True False False False
+'ʰellow ªb' 'ʰellow ªb' 'ʰellow ªb' 'ʰELLOW ªB' 'ʰellow ªb'
+'ʰELLOW ªB' 'ʰellow ªb' True False False
+False True False False False
+'Ab1' 'Ab1' 'Ab1' 'aB1' 'ab1'
+'AB1' 'ab1' False False True
+True True True False False
+'1a' '1A' '1a' '1A' '1a'
+'1A' '1a' True False False
+False True True False False
+'a1b' 'A1B' 'A1b' 'A1B' 'a1b'
+'A1B' 'a1b' True False False
+True True True False False
+'x_y' 'X_Y' 'X_y' 'X_Y' 'x_y'
+'X_Y' 'x_y' True False False
+True True True False False
+'_x' '_X' '_x' '_X' '_x'
+'_X' '_x' True False False
+True True True False False
+'1x' '1X' '1x' '1X' '1x'
+'1X' '1x' True False False
+False True True False False
+'é' 'É' 'É' 'É' 'é'
+'É' 'é' True False False
+True True False True False
+'é́' 'É́' 'É́' 'É́' 'é́'
+'É́' 'é́' True False False
+True True False False False
+'áb' 'ÁB' 'Áb' 'ÁB' 'áb'
+'ÁB' 'áb' True False False
+True True False False False
+'日本語' '日本語' '日本語' '日本語' '日本語'
+'日本語' '日本語' False False False
+True True False True False
+'' '' '' '' ''
+'' '' False False False
+False True True False False
+' ' ' ' ' ' ' ' ' '
+' ' ' ' False False False
+False True True False True
+'\t' '\t' '\t' '\t' '\t'
+'\t' '\t' False False False
+False False True False True
+'\x7f' '\x7f' '\x7f' '\x7f' '\x7f'
+'\x7f' '\x7f' False False False
+False False True False False
+'a\x00b' 'A\x00B' 'A\x00b' 'A\x00B' 'a\x00b'
+'A\x00B' 'a\x00b' True False False
+False False True False False
+'\xad' '\xad' '\xad' '\xad' '\xad'
+'\xad' '\xad' False False False
+False False False False False
+'\u2028' '\u2028' '\u2028' '\u2028' '\u2028'
+'\u2028' '\u2028' False False False
+False False False False True
+'😀' '😀' '😀' '😀' '😀'
+'😀' '😀' False False False
+False True False False False
+'𐐨𐐀' '𐐀𐐨' '𐐀𐐨' '𐐀𐐨' '𐐨𐐨'
+'𐐀𐐀' '𐐨𐐨' False False False
+True True False True False
+'SS' 'Ss' 'Ss' 'ss' 'ss'
+'SS' 'ss' False True False
+True True True True False
+'ǅ' 'ǅ' 'ǅ' 'ǅ' 'ǆ'
+'Ǆ' 'ǆ' False False True
+True True False True False
+'ᲀ' 'В' 'В' 'В' 'в'
+'В' 'ᲀ' True False False
+True True False True False
+'ⅷ Ⅷ' 'Ⅷ Ⅷ' 'Ⅷ ⅷ' 'Ⅷ ⅷ' 'ⅷ ⅷ'
+'Ⅷ Ⅷ' 'ⅷ ⅷ' False False False
+False True False False False
+'ⓐⒶ' 'Ⓐⓐ' 'Ⓐⓐ' 'Ⓐⓐ' 'ⓐⓐ'
+'ⒶⒶ' 'ⓐⓐ' False False False
+False True False False False
+A-B C_D E.F ǅ Ας Ας Ss Fix ʼN
+Ss ǅungla Ας Ας σα ʼN
+SS ας ασα ǅ FI ʼN
+ss ασ σ fi i̇ ω ss

@@ -218,14 +218,6 @@ def str_index(text: str, part: str, start: int = 0, stop: int = 9223372036854775
     return at
 
 
-def str_startswith(text: str, part: str) -> bool:
-    return str_stands(text, part, False)
-
-
-def str_endswith(text: str, part: str) -> bool:
-    return str_stands(text, part, True)
-
-
 def str_replace(text: str, old: str, new: str, count: int = -1) -> str:
     return str_replaced(text, old, count, new)
 
@@ -263,7 +255,7 @@ def str_lower(text: str) -> str:
 
 
 def str_casefold(text: str) -> str:
-    return str_cased(text, 1)
+    return str_cased(text, 5)
 
 
 def str_title(text: str) -> str:
@@ -331,11 +323,11 @@ def str_isidentifier(text: str) -> bool:
 
 
 def str_removeprefix(text: str, part: str) -> str:
-    return byte_cut(text, raw_text_bytes(part), raw_text_bytes(text)) if str_startswith(text, part) else text
+    return byte_cut(text, raw_text_bytes(part), raw_text_bytes(text)) if str_stands(text, part, False) else text
 
 
 def str_removesuffix(text: str, part: str) -> str:
-    if part == "" or not str_endswith(text, part):
+    if part == "" or not str_stands(text, part, True):
         return text
     return byte_cut(text, 0, raw_text_bytes(text) - raw_text_bytes(part))
 
@@ -362,7 +354,7 @@ def str_center(text: str, width: int, fill: str = " ") -> str:
 
 def str_zfill(text: str, width: int) -> str:
     zeros = str_times("0", width - raw_text_letters(text))
-    if str_startswith(text, "-") or str_startswith(text, "+"):
+    if str_stands(text, "-", False) or str_stands(text, "+", False):
         return byte_cut(text, 0, 1) + zeros + byte_cut(text, 1, raw_text_bytes(text))
     return zeros + text
 
@@ -417,16 +409,6 @@ def str_split(text: str, sep: str | None = None, maxsplit: int = -1) -> list[str
         made.append(byte_cut(text, start, at))
         start = at + raw_text_bytes(sep)
     made.append(byte_cut(text, start, raw_text_bytes(text)))
-    return made
-
-
-def str_rsplit(text: str, sep: str, maxsplit: int = -1) -> list[str]:
-    parts = str_split(text, sep)
-    if maxsplit < 0 or len(parts) <= maxsplit + 1:
-        return parts
-    first = len(parts) - maxsplit
-    made = [str_join(sep, parts[:first])]
-    made.extend(parts[first:])
     return made
 
 

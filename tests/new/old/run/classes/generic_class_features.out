@@ -1,0 +1,4 @@
+True True [3, 3] box Box(value=3)
+[Box(value='x'), Box(value='y')] ['x', 'y'] [Box(value=1), Box(value=2), Box(value=3)]
+none zero box 5
+1.5 Box(value=Box(value=1.5))

@@ -64,10 +64,22 @@ impl FnCx<'_, '_> {
         if let Some(class) = self.class_called(home) {
             return self.class_call(class, name, call, span).map(Some);
         }
+        if let Some(found) = self.made_by_type(home, name, call.args.len()) {
+            return self.function(found, call, wanted, span).map(Some);
+        }
         if let Some(decl) = self.class_value(home) {
             return self.sent_to_generic(decl, name, (call, wanted), span).map(Some);
         }
         Ok(None)
+    }
+
+    fn made_by_type(&self, home: &Name, name: &Name, count: usize) -> Option<(usize, usize)> {
+        let is_plain = matches!(&**home, "str" | "int" | "float") && !self.is_variable(home);
+        if !is_plain || self.world.bound(self.scope.unit, home).is_some() {
+            return None;
+        }
+        let known = [format!("{home}_of_{name}__{count}"), format!("{home}_of_{name}")];
+        known.iter().find_map(|name| self.world.library_function(name))
     }
 
     fn sort_sent(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -229,7 +241,11 @@ impl FnCx<'_, '_> {
         let count = call.args.len() + call.keywords.len();
         let known = [format!("{of}_{name}__{count}"), format!("{of}_{name}")];
         for name in known {
-            if self.world.has_library(&name) {
+            if let Some((unit, at)) = self.world.library_function(&name) {
+                let (decl, _) = self.world.units[unit].found.functions[at];
+                if self.world.is_generic(unit, decl) {
+                    return self.library_over(&name, own, call, span);
+                }
                 let func = self.world.library(&name)?;
                 let known = self.world.func(func);
                 if self.scope.unit == 0
@@ -241,5 +257,16 @@ impl FnCx<'_, '_> {
             }
         }
         self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no method `{name}`"))
+    }
+
+    fn library_over(&mut self, name: &str, own: ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let [table] = call.args.as_slice() else {
+            return self.miscounted(name, call.args.len(), span);
+        };
+        let made = self.expr(*table)?;
+        let (_, args) = self.class_args(made)?;
+        let held = args.last().cloned().ok_or(Failed)?;
+        let func = self.world.library_for(name, vec![held])?;
+        self.invoke(func, Sent { own: Some(own), call, made: vec![Some(made)] }, span)
     }
 }

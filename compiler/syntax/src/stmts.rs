@@ -15,7 +15,7 @@ impl Reader<'_> {
         for stmt in body {
             let made = self.stmt(stmt);
             out.extend(self.generated(&made));
-            out.push(made);
+            if self.is_inside { out.push(made) } else { self.apart(made, &mut out) }
         }
         out
     }

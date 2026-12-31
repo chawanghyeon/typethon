@@ -36,7 +36,7 @@ fn escaped(letter: char, quote: char, out: &mut String) {
     }
 }
 
-fn is_printable(letter: char) -> bool {
+pub(crate) fn is_printable(letter: char) -> bool {
     if letter.is_ascii() {
         return !letter.is_control();
     }

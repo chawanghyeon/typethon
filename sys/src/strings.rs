@@ -1,6 +1,9 @@
+use crate::casing::{capitalized, folded, is_title, swapped, titled};
 use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
+use crate::marks::is_name;
 use crate::seek;
 use crate::state::{HEADER, State, Str, Text, out_of_memory, tt_alloc};
+use crate::text::is_printable;
 
 pub(crate) fn size(n: i64) -> usize {
     usize::try_from(n).unwrap_or(0)
@@ -207,33 +210,6 @@ unsafe extern "C" fn tt_str_stripped(state: &mut State, text: Text, letters: Tex
     cut(state, whole, text)
 }
 
-fn titled(text: &str) -> String {
-    let mut out = String::new();
-    let mut inside = false;
-    for letter in text.chars() {
-        if inside {
-            out.extend(letter.to_lowercase());
-        } else {
-            out.extend(letter.to_uppercase());
-        }
-        inside = letter.is_alphabetic();
-    }
-    out
-}
-
-fn capitalized(text: &str) -> String {
-    let mut letters = text.chars();
-    let first = letters.next().map_or(String::new(), |first| first.to_uppercase().collect());
-    first + &letters.as_str().to_lowercase()
-}
-
-fn swapped(text: &str) -> String {
-    let swap = |letter: char| -> String {
-        if letter.is_uppercase() { letter.to_lowercase().collect() } else { letter.to_uppercase().collect() }
-    };
-    text.chars().map(swap).collect()
-}
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_str_cased(state: &mut State, text: Text, how: i64) -> Str {
     if how < 2 && text.is_ascii() && text.long > 1 {
@@ -250,6 +226,7 @@ unsafe extern "C" fn tt_str_cased(state: &mut State, text: Text, how: i64) -> St
         1 => text.to_lowercase(),
         2 => titled(text),
         3 => capitalized(text),
+        5 => folded(text),
         _ => swapped(text),
     };
     Str::new(state, &made)
@@ -277,11 +254,12 @@ unsafe extern "C" fn tt_str_is(_state: &mut State, text: Text, how: i64) -> bool
         1 => all(&is_letter),
         2 => all(&is_word),
         3 => all(&is_space),
-        4 => cased(text, char::is_uppercase, char::is_lowercase),
-        5 => cased(text, char::is_lowercase, char::is_uppercase),
+        4 => cased(text, char::is_uppercase, |c| c.is_lowercase() || is_title(c)),
+        5 => cased(text, char::is_lowercase, |c| c.is_uppercase() || is_title(c)),
         6 => text.is_ascii(),
-        7 => all(&|c| is_word(c) || c == '_') && !text.starts_with(is_numeric),
+        7 => is_name(text),
         8 => all(&|c| decimal(c).is_some()),
+        10 => text.chars().all(is_printable),
         _ => all(&is_numeric),
     }
 }

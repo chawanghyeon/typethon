@@ -147,7 +147,8 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(None);
         };
         let Some(id) = self.class_called(class) else {
-            return Ok(None);
+            let decl = self.class_value(class);
+            return Ok(decl.and_then(|decl| self.constant_of(decl, name)));
         };
         if let Some(at) = self.world.members_of(id).and_then(|members| members.place(name)) {
             return Ok(Some(self.member(id, at, span)));

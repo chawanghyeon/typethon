@@ -229,7 +229,7 @@ impl<'a> FnCx<'_, 'a> {
         body: &'a [ast::Stmt],
     ) -> Checked<Source> {
         if !is_async {
-            return self.source(items);
+            return self.source_beside(items);
         }
         let kept = self.keeps_source(items, body);
         let source = self.waited_source(items);
@@ -301,7 +301,7 @@ impl<'a> FnCx<'_, 'a> {
         let (yes, no) = test.as_ref().map(|(_, known)| known.clone()).unwrap_or_default();
         let outer = self.narrowed.clone();
         self.narrow(&yes);
-        let forever = matches!(self.exprs[id].kind, AstKind::Literal(Literal::Bool(true)));
+        let forever = self.is_endless(id);
         self.narrow_after = if leaves_loop(&inside.body) { Known::new() } else { no };
         let (body, other) = self.looped(inside, outer);
         self.reached &= !forever || leaves_loop(&inside.body);

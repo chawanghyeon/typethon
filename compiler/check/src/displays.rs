@@ -89,6 +89,23 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
+        let made = self.held_rows(how, rows, wanted, span)?;
+        let is_plain = |row: &Vec<ast::ExprId>| row.iter().all(|id| self.is_constant(*id));
+        let is_looped = self.looped == Some(span);
+        if how != Many::Set || !(is_looped || rows.len() > 2) || !rows.iter().all(is_plain) {
+            return Ok(made);
+        }
+        let again = self.method_of(made, if is_looped { "folded" } else { "displayed" }).ok_or(Failed)?;
+        self.send(again, made, Vec::new(), span)
+    }
+
+    fn held_rows(
+        &mut self,
+        how: Many,
+        rows: &[Vec<ast::ExprId>],
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
         let mut held = self.held_by(wanted, library(how).0);
         if held.is_empty() {
             held = self.held_by(self.hints.get(&span.start), library(how).0);
@@ -105,13 +122,7 @@ impl FnCx<'_, '_> {
         if held.is_empty() && rows.len() > 1 {
             self.told_items(rows, &mut steps)?;
         }
-        let made = self.filled(how, steps, held, span)?;
-        let is_plain = |row: &Vec<ast::ExprId>| row.iter().all(|id| self.is_constant(*id));
-        if how != Many::Set || rows.len() < 3 || !rows.iter().all(is_plain) {
-            return Ok(made);
-        }
-        let shown = self.method_of(made, "displayed").ok_or(Failed)?;
-        self.send(shown, made, Vec::new(), span)
+        self.filled(how, steps, held, span)
     }
 
     fn row(&mut self, row: &[ast::ExprId], held: &[Type], is_alone: bool) -> Checked<Step> {
@@ -237,7 +248,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn entered(&mut self, one: &ast::Over) -> Checked<(Source, Vec<StmtKind>)> {
-        let mut source = if one.is_async { self.waited_source(one.items)? } else { self.source(one.items)? };
+        let mut source =
+            if one.is_async { self.waited_source(one.items)? } else { self.source_beside(one.items)? };
         let mut hidden = std::collections::BTreeSet::new();
         names_in(self.exprs, one.target, &mut hidden);
         hidden.iter().for_each(|name| {

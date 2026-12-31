@@ -1,0 +1,10 @@
+Options(name='a', retries=3, tags=['new'])
+Options(name='b', retries=5, tags=['x', 'y'])
+False True
+a:3:1 b:5:2
+Row(key='k', count=4, label='row', note='')
+Row(key='s', count=1, label='label', note='n')
+True
+Child(ident=1, tag='t', name='c')
+Child(ident=2, tag='u', name='d')
+other child d child

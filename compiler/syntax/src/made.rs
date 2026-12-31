@@ -58,6 +58,65 @@ impl Reader<'_> {
         Some(Stmt { kind: StmtKind::Function(decl), span })
     }
 
+    pub(crate) fn apart(&mut self, stmt: Stmt, out: &mut Vec<Stmt>) {
+        let StmtKind::Assign(targets, value) = &stmt.kind else {
+            return out.push(stmt);
+        };
+        let (value, span) = (*value, stmt.span);
+        let names: Option<Vec<ExprId>> = targets
+            .iter()
+            .map(|id| matches!(self.exprs[*id].kind, ExprKind::Name(_)).then_some(*id))
+            .collect();
+        match (targets.as_slice(), names.as_deref()) {
+            ([only], None) => {
+                for (target, value) in self.paired(*only, value).unwrap_or(vec![(*only, value)]) {
+                    out.push(Stmt { kind: StmtKind::Assign(vec![target], value), span });
+                }
+            }
+            (_, Some([first, rest @ ..])) if !rest.is_empty() => {
+                out.push(Stmt { kind: StmtKind::Assign(vec![*first], value), span });
+                let kind = match &self.exprs[value].kind {
+                    literal @ ExprKind::Literal(_) => literal.clone(),
+                    _ => self.exprs[*first].kind.clone(),
+                };
+                for target in rest {
+                    let value = self.exprs.add(kind.clone(), self.exprs[value].span);
+                    out.push(Stmt { kind: StmtKind::Assign(vec![*target], value), span });
+                }
+            }
+            _ => out.push(stmt),
+        }
+    }
+
+    fn paired(&self, target: ExprId, value: ExprId) -> Option<Vec<(ExprId, ExprId)>> {
+        let sides = |id: ExprId| match &self.exprs[id].kind {
+            ExprKind::Tuple(all) | ExprKind::List(all) => Some(all.clone()),
+            _ => None,
+        };
+        match (sides(target), sides(value)) {
+            (None, _) if matches!(self.exprs[target].kind, ExprKind::Name(_)) => Some(vec![(target, value)]),
+            (Some(targets), Some(values)) if targets.len() == values.len() => {
+                let pairs = targets.into_iter().zip(values);
+                let pairs: Option<Vec<_>> = pairs.map(|(one, other)| self.paired(one, other)).collect();
+                pairs.map(|all| all.concat()).filter(|all| all.iter().all(|(_, value)| self.is_apart(*value)))
+            }
+            _ => None,
+        }
+    }
+
+    fn is_apart(&self, value: ExprId) -> bool {
+        match &self.exprs[value].kind {
+            ExprKind::Literal(_) => true,
+            ExprKind::Unary(_, of) => self.is_apart(*of),
+            ExprKind::Binary(_, left, right) => self.is_apart(*left) && self.is_apart(*right),
+            ExprKind::List(all) | ExprKind::Tuple(all) | ExprKind::Set(all) => {
+                all.iter().all(|one| self.is_apart(*one))
+            }
+            ExprKind::Dict(_) => true,
+            _ => false,
+        }
+    }
+
     pub(crate) fn made_default(&mut self, value: ExprId, annotation: Option<ExprId>) -> ExprId {
         let span = self.exprs[value].span;
         let is_made = matches!(

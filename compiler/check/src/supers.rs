@@ -186,28 +186,4 @@ impl FnCx<'_, '_> {
         }
         Ok(out)
     }
-
-    pub(crate) fn class_constant(&mut self, class: ClassId, name: &Name) -> Option<ExprId> {
-        let mut at = Some(class);
-        while let Some(id) = at {
-            let decl = &self.world.class_decls[self.world.infos[large(id.0)].decl];
-            let (unit, exprs) = (decl.unit, &self.world.units[decl.unit].module.exprs);
-            let is_it =
-                |target: &ast::ExprId| matches!(&exprs[*target].kind, ast::ExprKind::Name(n) if n == name);
-            let found = decl.decl.body.iter().find_map(|stmt| match &stmt.kind {
-                Ast::Assign(targets, value) if targets.iter().any(is_it) => Some(*value),
-                Ast::Annotated { target, value: Some(value), .. } if is_it(target) => Some(*value),
-                _ => None,
-            });
-            if let Some(value) = found {
-                let outer = (self.scope.unit, self.exprs);
-                (self.scope.unit, self.exprs) = (unit, exprs);
-                let made = self.expr(value).ok();
-                (self.scope.unit, self.exprs) = outer;
-                return made;
-            }
-            at = self.world.classes[id].base;
-        }
-        None
-    }
 }

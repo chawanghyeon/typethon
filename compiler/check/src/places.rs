@@ -28,6 +28,13 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn named(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        if let Some(made) = self.constant_beside(name) {
+            return Ok(made);
+        }
+        self.named_outside(name, span)
+    }
+
+    fn named_outside(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
         if self.retyped.contains(name) {
             let text = format!("`{name}` has another type after the `match` above");
             let fix = Fix::help("give the captured value a name of its own");
@@ -196,7 +203,7 @@ impl FnCx<'_, '_> {
             return self.by_member(of, span, |cx, one| cx.attribute_of(one, name, span));
         }
         if let Some(class) = kind.class() {
-            if let Some(value) = self.class_constant(class, name) {
+            if let Some(value) = self.constant_read(of, class, name)? {
                 return Ok(value);
             }
             if let Some(func) = self.world.method(class, name) {

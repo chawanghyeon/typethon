@@ -1,0 +1,15 @@
+['one', 'two', 'three', 'four', 'five', 'six']
+['one\n', 'two\r\n', 'three\r', 'four\x0b', 'five\u2028', 'six\n']
+['one\n', 'two\r\n', 'three\r', 'four\x0b', 'five\u2028', 'six\n']
+[] [''] ['\n'] ['a\r\n']
+['A B']
+['C D\n']
+['\n', 'É']
+he001 w1r0d
+e0011r0d
+hello world
+ybc
+ac
+
+['x y', 'p q']
+ValueError: the first two maketrans arguments must have equal length

@@ -375,6 +375,14 @@ impl<'a> FnCx<'_, 'a> {
         Ok(whole)
     }
 
+    fn member_written(&self, class: ast::ExprId, of: &Type) -> Option<Type> {
+        let decl = self.class_at(class).filter(|decl| !self.world.class_vars(*decl).is_empty())?;
+        let is_it =
+            |one: &&Type| one.class().is_some_and(|class| self.world.infos[large(class.0)].decl == decl);
+        let mut found = of.members().iter().filter(is_it);
+        found.next().filter(|_| found.next().is_none()).cloned()
+    }
+
     fn class_pattern(
         &mut self,
         class: ast::ExprId,
@@ -382,8 +390,11 @@ impl<'a> FnCx<'_, 'a> {
         subject: ExprId,
         span: Span,
     ) -> Checked<Matched> {
-        let wanted = crate::kinds::annotated(self.world, &self.scope.clone(), class)?;
         let of = self.of(subject);
+        let wanted = match self.member_written(class, &of) {
+            Some(wanted) => wanted,
+            None => crate::kinds::annotated(self.world, &self.scope.clone(), class)?,
+        };
         let mut whole = if of == wanted {
             Matched::always(Vec::new())
         } else {
@@ -403,19 +414,21 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(whole);
         };
         let fields = self.world.classes[id].fields.clone();
-        if !args.is_empty() && self.scope.unit == 0 && self.world.infos[large(id.0)].data.is_none() {
+        let places = if args.is_empty() { Some(Vec::new()) } else { self.match_names(id) };
+        let Some(places) = places else {
             let text = format!(
                 "`{wanted}` has no `__match_args__`, which only `@dataclass` writes, so its pattern takes no positions"
             );
             let fix = Fix::help(format!("name the fields, like `{wanted}(field=...)`"));
             return self.fail_with(Code::InvalidPattern, span, text, fix);
-        }
-        let by_place = args.iter().enumerate().map(|(at, pattern)| (Some(at), pattern));
+        };
+        let place = |name: Option<&Name>| fields.iter().position(|field| Some(&field.name) == name);
+        let by_place = args.iter().enumerate().map(|(at, pattern)| (place(places.get(at)), pattern));
         let by_name =
             named.iter().map(|(name, pattern)| (fields.iter().position(|f| f.name == *name), pattern));
         for (at, pattern) in by_place.chain(by_name).collect::<Vec<_>>() {
             let Some((at, field)) = at.and_then(|at| fields.get(at).map(|field| (at, field))) else {
-                let text = format!("`{wanted}` takes at most {} positional patterns", fields.len());
+                let text = format!("`{wanted}` takes at most {} positional patterns", places.len());
                 return self.fail(Code::InvalidPattern, pattern.span, text);
             };
             let part = self.add(ExprKind::Field(seen, at), field.kind.clone(), span);

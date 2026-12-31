@@ -142,7 +142,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn function(
+    pub(crate) fn function(
         &mut self,
         (unit, at): (usize, usize),
         call: &ast::Call,

@@ -1,0 +1,15 @@
+6
+s 0 shape (1, 2) 7 ('flat', 'closed') shape 1.5 True
+t 3 tri (1, 2) 7 ('pointy',) tri 1.5 True
+e 3 tri (1, 2) 7 ('pointy',) tri 1.0 True
+3 0 tri (1, 2) 1.5 1.0 ('pointy',)
+3 tri ('pointy',)
+0 shape ('flat', 'closed')
+3 tri ('pointy',)
+7 10 plain plain quick quick 20 20
+3 3
+0  pointy
+1  pointy
+[3, 4, 5] PLAIN 2
+Config(retries=4) 4 5 5 20 2 cfg
+tri! ['shape', 'tri', 'pointy'] ('flat', 'closed') shape {'tri': 3, 'shape': 0} ('pointy',)

@@ -98,6 +98,11 @@ impl FnCx<'_, '_> {
         names.into_iter().find(|name| self.is_builtin(call.callee, name)).map(|name| (name, call))
     }
 
+    pub(crate) fn source_beside(&mut self, id: ast::ExprId) -> Checked<Source> {
+        self.looped = Some(self.exprs[id].span);
+        self.source(id)
+    }
+
     pub(crate) fn source(&mut self, id: ast::ExprId) -> Checked<Source> {
         let span = self.exprs[id].span;
         if let Some((name, call)) = self.known_call(id) {

@@ -200,6 +200,14 @@ class set[T]:
 
     @inner
     @shares
+    def folded(self) -> set[T]:
+        again: set[T] = set()
+        for item in self:
+            again.add(item)
+        return again
+
+    @inner
+    @shares
     def displayed(self) -> set[T]:
         again: set[T] = set()
         for item in self:

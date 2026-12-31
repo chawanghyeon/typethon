@@ -205,7 +205,14 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn has_library(&self, name: &str) -> bool {
-        matches!(self.library.get(name), Some((_, Bound::Function(_))))
+        self.library_function(name).is_some()
+    }
+
+    pub(crate) fn library_function(&self, name: &str) -> Option<(usize, usize)> {
+        match self.library.get(name) {
+            Some((unit, Bound::Function(at))) => Some((*unit, *at)),
+            _ => None,
+        }
     }
 
     pub(crate) fn library_class(&self, name: &str) -> Option<usize> {

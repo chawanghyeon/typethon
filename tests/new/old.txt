@@ -7,6 +7,8 @@ run/classes/bounded_generic_names_itself.py
 run/classes/called_field.py
 run/classes/changing_method_on_new_object.py
 run/classes/class_constant_names.py
+run/classes/class_constants.py
+run/classes/class_constants_generic.py
 run/classes/class_field_default_names_field.py
 run/classes/class_shown.py
 run/classes/classes.py
@@ -21,6 +23,7 @@ run/classes/dataclass_factory_calls.py
 run/classes/dataclass_factory_order.py
 run/classes/dataclass_frozen.py
 run/classes/dataclass_frozen_inherit.py
+run/classes/dataclass_kw_only.py
 run/classes/dataclass_order_generic.py
 run/classes/dataclass_post_init.py
 run/classes/dataclass_unrouted.py
@@ -49,6 +52,7 @@ run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
+run/classes/generic_class_features.py
 run/classes/generic_class_makers.py
 run/classes/generic_classes.py
 run/classes/generic_dataclass_defaults.py
@@ -252,6 +256,7 @@ run/collections/set_filled_by_update.py
 run/collections/set_filled_by_update_first.py
 run/collections/set_given_a_dict.py
 run/collections/set_minus_keys.py
+run/collections/set_of_constants_order.py
 run/collections/set_operations.py
 run/collections/set_presized_order.py
 run/collections/set_without_str.py
@@ -325,6 +330,7 @@ run/control/deep_nesting.py
 run/control/del_borrowed_name.py
 run/control/del_name.py
 run/control/edge_paths.py
+run/control/endless_constants.py
 run/control/endless_loop_return.py
 run/control/expression_statements.py
 run/control/for_generator_expression.py
@@ -344,6 +350,7 @@ run/control/loop_variable_split_beside_comprehension.py
 run/control/loop_variables_nested.py
 run/control/manager_ends_with_its_block.py
 run/control/match.py
+run/control/match_args_written.py
 run/control/match_capture_beside_guard.py
 run/control/match_capture_of_failed_guard.py
 run/control/match_capture_of_subject.py
@@ -587,6 +594,7 @@ run/numbers/float_fixed_sweep.py
 run/numbers/float_of_a_bool.py
 run/numbers/float_repr_sweep.py
 run/numbers/in_range.py
+run/numbers/int_float_methods.py
 run/numbers/int_rounding.py
 run/numbers/length_of_a_range.py
 run/numbers/mixed_numbers.py
@@ -783,8 +791,12 @@ run/strings/run_time_template_spread.py
 run/strings/search_and_case_random.py
 run/strings/shown_values.py
 run/strings/str_index_unicode.py
+run/strings/str_lines_translate.py
 run/strings/str_of_a_member_or_none.py
 run/strings/str_of_a_member_that_raises.py
+run/strings/str_ranged_search.py
+run/strings/str_split_family.py
+run/strings/str_unicode_methods.py
 run/strings/string_append.py
 run/strings/string_case.py
 run/strings/string_methods.py
