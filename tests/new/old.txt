@@ -180,6 +180,8 @@ run/collections/dict_key_view_order.py
 run/collections/dict_key_views.py
 run/collections/dict_pops.py
 run/collections/dict_setdefault.py
+run/collections/dict_union.py
+run/collections/dict_update.py
 run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
@@ -269,6 +271,8 @@ run/collections/sorted_views_copied.py
 run/collections/sorted_views_of_loop_names.py
 run/collections/spread_beside_optional.py
 run/collections/spread_calls.py
+run/collections/spread_copied_sequence.py
+run/collections/spread_displays.py
 run/collections/star_of_mixed_tuple.py
 run/collections/star_unpack.py
 run/collections/swap_index_range.py
@@ -656,6 +660,7 @@ run/optionals/walrus_right_of_comparison.py
 run/ownership/append_of_a_shown_object.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
+run/ownership/augmented_reads_container.py
 run/ownership/borrow_from_loop_variable.py
 run/ownership/borrow_rebound.py
 run/ownership/borrow_then_either.py
@@ -669,8 +674,12 @@ run/ownership/branch_borrow_then_own_used_after.py
 run/ownership/change_through_local_borrow.py
 run/ownership/copy_list_of_locks.py
 run/ownership/deep_copy.py
+run/ownership/deepcopy_slices.py
 run/ownership/default_lookups.py
 run/ownership/exchange_out_of_range.py
+run/ownership/extend_from_same_place.py
+run/ownership/extend_from_temporary.py
+run/ownership/extend_itself.py
 run/ownership/field_from_loop_item.py
 run/ownership/field_kept_when_its_new_value_raises.py
 run/ownership/field_of_an_optional_handed_over.py
@@ -711,7 +720,10 @@ run/ownership/pair_of_borrowed_parts.py
 run/ownership/part_behind_two_optionals_handed_over.py
 run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
+run/ownership/remove_own_item.py
+run/ownership/returned_views.py
 run/ownership/sorted_lends_across_waits.py
+run/ownership/spread_copied_items.py
 run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py
 run/ownership/temporary_ends_before_store.py

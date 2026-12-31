@@ -228,6 +228,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn drained(&mut self, made: ExprId, span: Span) -> Checked<Source> {
+        let made = match self.world.sides_of(&self.of(made)) {
+            Some(all) => self.tuple_listed(made, &all, span)?,
+            None if self.method_of(made, "value_at").is_some() => made,
+            None => self.given_out(made, span)?,
+        };
         let of = self.of(made);
         let gives_away =
             |of: &Type| !self.world.classes.is_shared(of) && !matches!(of, Type::Lent(_) | Type::Unknown);

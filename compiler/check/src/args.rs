@@ -119,6 +119,7 @@ impl FnCx<'_, '_> {
         let value = ready.map_or_else(|| self.argument(all.id, given, param), Ok)?;
         let got = self.of(value);
         self.world.passed(all.id, at + all.skipped, got);
+        let value = all.own.map_or(value, |own| self.copied_apart(all.id, own, value));
         all.id = self.handed(all.id, all.own, &[value])?;
         all.params = all.params.take().and(self.world.func(all.id).params.clone());
         let param = all.params.as_ref().and_then(|params| params.get(place));

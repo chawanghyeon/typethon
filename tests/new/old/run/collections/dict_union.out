@@ -1,0 +1,17 @@
+{'a': 100, 'b': 20, 'c': 30} {'a': 1, 'b': 2} {'b': 20, 'c': 30}
+{'b': 2, 'c': 30, 'a': 1} {'a': 1, 'b': 2}
+{'a': 20, 'b': 20, 'c': 30, 'd': 3} {'b': 20, 'c': 30}
+True True 5
+Store(stock={'xxxxxxxxxxxxxxxxxxxx': 3, 'yyyyyyyyyyyyyyyyyyyy': 2}) {'xxxxxxxxxxxxxxxxxxxx': 3, 'yyyyyyyyyyyyyyyyyyyy': 2, 'z': 4}
+{'kkkkkkkkkkkkkkk': 'uuuuuuuuuuuuuuu', 'jjjjjjjjjjjjjjj': 'ttttttttttttttt'}
+{(1, 'aaaaaaaaaaaa'): 3, (2, 'b'): 2}
+{'a': [9, 9, 5], 'z': [], 'b': [2, 6]}
+{'a': [1], 'z': [], 'b': [2, 6], 'c': [3, 4]}
+{1: Item(name='oooooooooooooooooooo', size=11), 2: Item(name='qqqqqqqqqqqqqqqqqqqq', size=3), 3: Item(name='r', size=4)}
+{1: Item(name='oooooooooooooooooooo', size=1), 2: Item(name='p', size=2), 3: Item(name='r', size=4)} 3
+{'m': {'k': [1, 3]}, 'n': {'j': [2]}}
+{7: 'llllllllllllll7', 15: 'llllllllllllll15', 16: 'llllllllllllll16', 28: 'llllllllllllll28', 41: 'llllllllllllll41', 10: 'llllllllllllll10', 14: 'llllllllllllll14', 9: 'llllllllllllll9', 48: 'llllllllllllll48', 35: 'llllllllllllll35', 1: 'llllllllllllll1', 21: 'llllllllllllll21', 32: 'llllllllllllll32', 29: 'llllllllllllll29', 5: 'llllllllllllll5', 49: 'llllllllllllll49', 18: 'llllllllllllll18', 47: 'llllllllllllll47', 27: 'llllllllllllll27', 42: 'llllllllllllll42', 36: 'llllllllllllll36', 3: 'llllllllllllll3', 37: 'llllllllllllll37', 6: 'llllllllllllll6', 22: 'llllllllllllll22', 31: 'llllllllllllll31', 38: 'llllllllllllll38', 43: 'llllllllllllll43'} {46: 'rrrrrrrrrrrrrr45', 31: 'rrrrrrrrrrrrrr30', 40: 'rrrrrrrrrrrrrr39', 25: 'rrrrrrrrrrrrrr24', 16: 'rrrrrrrrrrrrrr15', 37: 'rrrrrrrrrrrrrr36', 4: 'rrrrrrrrrrrrrr3', 28: 'rrrrrrrrrrrrrr27', 7: 'rrrrrrrrrrrrrr6', 10: 'rrrrrrrrrrrrrr9', 49: 'rrrrrrrrrrrrrr48', 34: 'rrrrrrrrrrrrrr33', 19: 'rrrrrrrrrrrrrr18'} 28 13
+{7: 'rrrrrrrrrrrrrr6', 15: 'llllllllllllll15', 16: 'rrrrrrrrrrrrrr15', 28: 'rrrrrrrrrrrrrr27', 41: 'llllllllllllll41', 10: 'rrrrrrrrrrrrrr9', 14: 'llllllllllllll14', 9: 'llllllllllllll9', 48: 'llllllllllllll48', 35: 'llllllllllllll35', 1: 'llllllllllllll1', 21: 'llllllllllllll21', 32: 'llllllllllllll32', 29: 'llllllllllllll29', 5: 'llllllllllllll5', 49: 'rrrrrrrrrrrrrr48', 18: 'llllllllllllll18', 47: 'llllllllllllll47', 27: 'llllllllllllll27', 42: 'llllllllllllll42', 36: 'llllllllllllll36', 3: 'llllllllllllll3', 37: 'rrrrrrrrrrrrrr36', 6: 'llllllllllllll6', 22: 'llllllllllllll22', 31: 'rrrrrrrrrrrrrr30', 38: 'llllllllllllll38', 43: 'llllllllllllll43', 46: 'rrrrrrrrrrrrrr45', 40: 'rrrrrrrrrrrrrr39', 25: 'rrrrrrrrrrrrrr24', 4: 'rrrrrrrrrrrrrr3', 34: 'rrrrrrrrrrrrrr33', 19: 'rrrrrrrrrrrrrr18'} 34
+True {7: 'rrrrrrrrrrrrrr6', 15: 'llllllllllllll15', 16: 'rrrrrrrrrrrrrr15', 28: 'rrrrrrrrrrrrrr27', 41: 'llllllllllllll41', 10: 'rrrrrrrrrrrrrr9', 14: 'llllllllllllll14', 9: 'llllllllllllll9', 48: 'llllllllllllll48', 35: 'llllllllllllll35', 1: 'llllllllllllll1', 21: 'llllllllllllll21', 32: 'llllllllllllll32', 29: 'llllllllllllll29', 5: 'llllllllllllll5', 49: 'rrrrrrrrrrrrrr48', 18: 'llllllllllllll18', 47: 'llllllllllllll47', 27: 'llllllllllllll27', 42: 'llllllllllllll42', 36: 'llllllllllllll36', 3: 'llllllllllllll3', 37: 'rrrrrrrrrrrrrr36', 6: 'llllllllllllll6', 22: 'llllllllllllll22', 31: 'rrrrrrrrrrrrrr30', 38: 'llllllllllllll38', 43: 'llllllllllllll43', 46: 'rrrrrrrrrrrrrr45', 40: 'rrrrrrrrrrrrrr39', 25: 'rrrrrrrrrrrrrr24', 4: 'rrrrrrrrrrrrrr3', 34: 'rrrrrrrrrrrrrr33', 19: 'rrrrrrrrrrrrrr18'}
+True 34
+{2: Item(name='p', size=2), 1: Item(name='ssssssssssssssssssss', size=5)}

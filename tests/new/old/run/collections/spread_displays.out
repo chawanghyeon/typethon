@@ -1,0 +1,14 @@
+[1, 2, 9, 1, 2] [1, 2] [3, 4]
+['0', 'ann', 'bob', 'z', 'ann', 'bob', 'h', 'i'] ['ann', 'bob', '-'] ['-', 'ann', 'bob']
+[0, 1, 2, 1, 2] {1, 2, 3, 4, 7} {1, 2} True
+{'ann': 31, 'cy': 1, 'bob': 25} {'z': 0, 'ann': 30} {'bob': 25, 'ann': 31}
+['item0', 'item1', 'end'] [Point(x=0), Point(x=1), Point(x=9)] ['bob', 'ann']
+(1, 2, 5) ('ann', 'bob', 'ann', 'bob') 5
+[[0, 0, 5], [1, 2], [7]] {'a': [0], 'b': [2, 3, 8], 'c': [4]} [[1], [2], [3]]
+[Point(x=5), Point(x=0), Point(x=1)]
+['changed', 'bob'] ['ann', 'bob']
+1 2
+ann, bob
+n: 1 2!
+
+1.5|2.0|a|b|True

@@ -1,0 +1,15 @@
+2 ann cy
+bob
+cy
+2 0
+['bob', 'ann', 'cy']
+['bob', 'ann', 'cy']
+['cy', 'bob', 'ann']
+2
+ann 30
+bob 12
+cy 45
+2 0
+2 1
+bob cy
+4

@@ -6,6 +6,7 @@ mod args;
 mod awaits;
 mod base_parts;
 mod bases;
+mod borrowed;
 mod builtins;
 mod calls;
 mod chained;

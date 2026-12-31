@@ -166,6 +166,9 @@ impl FnCx<'_, '_> {
             return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
         }
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
+        if let Some(owned) = self.owned_items((unit, decl), &args, &made, span)? {
+            return Ok(owned);
+        }
         self.separated((unit, decl), &args, span)?;
         self.not_endless(decl, span)?;
         let id = self.world.instance(unit, at, args)?;
@@ -431,7 +434,12 @@ impl FnCx<'_, '_> {
         args: Vec<ExprId>,
         span: Span,
     ) -> Checked<ExprId> {
-        let (func, own) = self.sharing(func, own);
+        let all: Vec<ExprId> = [&[own], args.as_slice()].concat();
+        let (func, own) = match self.taking(func, &all) {
+            Some(taking) => (taking, own),
+            None => self.sharing(func, own),
+        };
+        let args: Vec<ExprId> = args.into_iter().map(|arg| self.copied_apart(func, own, arg)).collect();
         let func = self.handed(func, Some(own), &args)?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let result = self.result_of(func, span)?;

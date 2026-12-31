@@ -183,6 +183,26 @@ class dict[K, V]:
             at = self.add(key, hashed, value)
         return raw_at(self.values_at, at)
 
+    @inner
+    def own_items(self: own[Self]) -> list[tuple[K, V]]:
+        made: list[tuple[K, V]] = list()
+        made.reserve(self.size)
+        for at in range(self.used):
+            if raw_at(self.hashes, at) != -1:
+                raw_put(self.hashes, at, -1)
+                key = raw_take(self.keys_at, at)
+                made.append((key, raw_take(self.values_at, at)))
+        return made
+
+    @inner
+    def owned_items(self) -> dict[Unlent[K], Unlent[V]]:
+        made: dict[Unlent[K], Unlent[V]] = dict()
+        for key in self:
+            value = self[key]
+            made[raw_copy(key)] = raw_copy(value)
+        raw_own(raw_spot(made))
+        return made
+
     @shares
     def get__1(self, key: K) -> Lent[V | None]:
         at = self.find(key, raw_hash(key))
@@ -249,6 +269,11 @@ class dict[K, V]:
         made = self.__copy__()
         made.update(other)
         return made
+
+    @inner
+    def own___or__(self: own[Self], other: own[dict[K, V]]) -> dict[K, V]:
+        self.own_update(other)
+        return self
 
     @shares
     def __ior__(self: inout[Self], other: dict[K, V]) -> None:

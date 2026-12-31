@@ -72,11 +72,13 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn merged_made(&mut self, made: ExprId, span: Span) -> Checked<Step> {
-        let mut source = self.entries(made, "items", span)?;
-        let Gives::Many(pair) = source.taken() else {
-            return Err(Failed);
+        let given = self.given_out(made, span)?;
+        let mut source =
+            if given == made { self.entries(made, "items", span)? } else { self.drained(given, span)? };
+        let pair = match source.taken() {
+            Gives::Many(pair) => pair.into_iter().map(|one| self.joined_up(one, span)).collect(),
+            Gives::One(item) => self.pair(&[item], span)?,
         };
-        let pair = pair.into_iter().map(|one| self.joined_up(one, span)).collect();
         Ok(Step { around: source.around(Vec::new()), made: pair, is_whole: false })
     }
 
@@ -310,7 +312,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn tuple_listed(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
-        let (local, read) = self.lent(made);
+        let takes = self.scope.unit == 0 && self.is_new(made) && !self.world.classes.borrows(&self.of(made));
+        let (local, read) = if takes { self.kept(made) } else { self.lent(made) };
         let mut steps = Vec::new();
         for (at, kind) in all.iter().enumerate() {
             let part = self.add(ExprKind::Field(read, at), kind.clone(), span);

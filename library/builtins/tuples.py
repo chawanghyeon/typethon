@@ -122,6 +122,21 @@ class tuple[T]:
         return self * count
 
     @inner
+    def own_items(self: own[Self]) -> list[T]:
+        made: list[T] = list()
+        made.reserve(self.size)
+        if self.size > 0 and raw_at(self.holders, 0) == 1:
+            raw_send(made.items, 0, self.items, 0, self.size)
+            made.size = self.size
+            raw_free(self.items)
+            raw_free(self.holders)
+            self.size = 0
+            return made
+        for at in range(self.size):
+            made.append(raw_copy(raw_at(self.items, at)))
+        return made
+
+    @inner
     @shares
     def __slice__(self, start: int | None, stop: int | None, step: int | None) -> tuple[T, ...]:
         by = slice_step(step)

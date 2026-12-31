@@ -180,6 +180,11 @@ class list[T]:
         made.extend(other)
         return made
 
+    @inner
+    def own___add__(self: own[Self], other: own[list[T]]) -> list[T]:
+        self.own_extend(other)
+        return self
+
     @shares
     def __mul__(self, count: int) -> list[T]:
         made: list[T] = list()
@@ -203,6 +208,34 @@ class list[T]:
         for _ in range(slice_count(at, slice_stop(stop, by, self.size), by)):
             made.append(raw_at(self.items, at))
             at += by
+        return made
+
+    @inner
+    def own___slice__(self: own[Self], start: int | None, stop: int | None, step: int | None) -> list[T]:
+        by = slice_step(step)
+        at = slice_start(start, by, self.size)
+        count = slice_count(at, slice_stop(stop, by, self.size), by)
+        made: list[T] = list()
+        made.reserve(count)
+        for number in range(count):
+            raw_send(made.items, number, self.items, at + number * by, 1)
+        made.size = count
+        left = 0
+        for place in range(self.size):
+            number = (place - at) // by
+            if number < 0 or number >= count or at + number * by != place:
+                raw_move(self.items, left, place, 1)
+                left += 1
+        self.size = left
+        return made
+
+    @inner
+    def owned_items(self) -> list[Unlent[T]]:
+        made: list[Unlent[T]] = list()
+        made.reserve(self.size)
+        for item in self:
+            made.append(raw_copy(item))
+        raw_own(raw_spot(made))
         return made
 
     @inner

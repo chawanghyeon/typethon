@@ -1,0 +1,12 @@
+['wash', 'changed'] ['wash', 'dry', 'iron', 'fold'] [4]
+['wash', 'iron'] ['fold', 'iron', 'dry', 'wash'] ['dry', 'iron']
+['dry', 'fold'] ['dry', 'fold', 'iron']
+[[2, 5], [3]] [[1], [2], [3]]
+1
+['mine', 'iron'] ['fold', 'dry'] [] ['dry']
+end d
+end c
+end a
+kept b
+done
+end b
