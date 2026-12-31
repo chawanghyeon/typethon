@@ -89,10 +89,10 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
     world.open_classes();
     let own = world.declare_functions();
     signatures::values(&mut world);
+    let starts = world.start();
     for at in 0..world.classes_of(0) {
         world.whole_class(at);
     }
-    let starts = world.start();
     for at in 0..own {
         world.function(FuncId(small(at)));
     }

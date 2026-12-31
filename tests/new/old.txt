@@ -12,7 +12,9 @@ run/classes/class_shown.py
 run/classes/classes.py
 run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
+run/classes/constructor_nested_functions.py
 run/classes/constructor_reads_later_class.py
+run/classes/constructor_reads_values.py
 run/classes/dataclass_compare_repr_off.py
 run/classes/dataclass_default_factory.py
 run/classes/dataclass_factory_calls.py
@@ -29,6 +31,7 @@ run/classes/enum_defaults.py
 run/classes/enum_docstring.py
 run/classes/enum_is_optional.py
 run/classes/enum_members_given_to_the_enum.py
+run/classes/enum_methods.py
 run/classes/enum_property_by_value.py
 run/classes/enum_text_beside_a_type.py
 run/classes/enum_unique.py
@@ -55,6 +58,7 @@ run/classes/generic_methods.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
 run/classes/generic_subclass_variable_names.py
+run/classes/getattr_of_literal.py
 run/classes/inheritance.py
 run/classes/init_classes.py
 run/classes/init_uses_self_whole.py
@@ -72,6 +76,7 @@ run/classes/iter_returns_field.py
 run/classes/iter_unannotated_field.py
 run/classes/iterator_objects.py
 run/classes/iterator_receivers.py
+run/classes/list_of_open_class.py
 run/classes/long_chains_dropped.py
 run/classes/made_object_called.py
 run/classes/match_classes.py
@@ -79,6 +84,7 @@ run/classes/method_decorators.py
 run/classes/method_named_setdefault.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
+run/classes/named_tuple_methods.py
 run/classes/named_tuple_patterns.py
 run/classes/named_tuple_with_methods.py
 run/classes/named_tuples.py
@@ -169,6 +175,7 @@ run/collections/dict_setdefault.py
 run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
+run/collections/empty_literal_reassigned.py
 run/collections/empty_tables_told_by_what_is_joined.py
 run/collections/enum_keys.py
 run/collections/enum_members_ordered.py
@@ -251,9 +258,11 @@ run/collections/sorted_of_made_objects.py
 run/collections/sorted_views_copied.py
 run/collections/sorted_views_of_loop_names.py
 run/collections/spread_beside_optional.py
+run/collections/spread_calls.py
 run/collections/star_of_mixed_tuple.py
 run/collections/star_unpack.py
 run/collections/swap_index_range.py
+run/collections/table_begun_by_its_get.py
 run/collections/tuple_as_the_default_of_max.py
 run/collections/tuple_concat.py
 run/collections/tuple_index_errors.py
@@ -278,17 +287,21 @@ run/collections/var_tuples.py
 run/collections/zip_with_dict_items.py
 run/constants/changed_globals_alias.py
 run/constants/constant_not.py
+run/constants/constant_powers.py
 run/constants/constant_shadowed_by_comprehension.py
 run/constants/constants_folded.py
+run/constants/constructed_before_constants.py
 run/constants/default_from_module_value.py
 run/constants/global_rebound.py
 run/constants/module_value_key.py
+run/constants/module_values.py
 run/constants/module_values_chain.py
 run/constants/shadowed_constants.py
 run/constants/starts_as_none.py
 run/control/assigned_in_assert.py
 run/control/chained_assignment.py
 run/control/choice_as_statement.py
+run/control/constant_condition.py
 run/control/control.py
 run/control/declared_before_comprehension.py
 run/control/declared_later.py
@@ -508,6 +521,7 @@ run/functions/scoped_names.py
 run/functions/star_args.py
 run/functions/star_into_packed.py
 run/functions/star_list_argument.py
+run/functions/star_of_call.py
 run/functions/task_collections.py
 run/functions/task_group_basics.py
 run/functions/task_group_create_late.py
@@ -527,6 +541,7 @@ run/modules/library_copy.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/quoted_annotations.py
+run/modules/typing_names.py
 run/modules/value_before_same_named_method.py
 run/numbers/bit_ops.py
 run/numbers/bool_builtin.py
@@ -604,6 +619,7 @@ run/optionals/unpack_into_optional.py
 run/optionals/use_optional_after_move.py
 run/optionals/walrus_ends_narrowing.py
 run/optionals/walrus_right_of_comparison.py
+run/ownership/append_of_a_shown_object.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
 run/ownership/borrow_from_loop_variable.py
@@ -647,8 +663,10 @@ run/ownership/local_borrows.py
 run/ownership/loop_changes_any_element.py
 run/ownership/match_captures.py
 run/ownership/module_values_end_as_object.py
+run/ownership/module_values_end_beside_special_method.py
 run/ownership/module_values_end_by_base_class.py
 run/ownership/module_values_end_emptied.py
+run/ownership/module_values_end_in_order.py
 run/ownership/moved_fields.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py

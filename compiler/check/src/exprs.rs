@@ -1,11 +1,18 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
-use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Many, Unary};
+use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many, Unary};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
+    fn told_whole(&self, id: ast::ExprId) -> Option<i64> {
+        match resolve::fold(&resolve::Folded { exprs: self.exprs, names: &|_| None, allowed: "" }, id) {
+            Ok(Literal::Int(n)) => Some(n),
+            _ => None,
+        }
+    }
+
     pub(crate) fn expr(&mut self, id: ast::ExprId) -> Checked<ExprId> {
         let exprs = self.exprs;
         let expr = &exprs[id];
@@ -45,6 +52,7 @@ impl FnCx<'_, '_> {
         let exprs = self.exprs;
         let span = exprs[id].span;
         match &exprs[id].kind {
+            Ast::Binary(..) if let Some(n) = self.told_whole(id) => Ok(self.literal_int(n, span)),
             Ast::Binary(op, left, right) => self.binary(*op, (*left, *right), wanted, span),
             Ast::Compare(first, rest) => self.comparison(*first, rest, span),
             Ast::Tuple(all) => self.tuple(all, wanted, span),

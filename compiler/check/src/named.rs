@@ -1,8 +1,9 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Name};
-use types::{ExprId, ExprKind, Type};
+use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::stores::Given;
 use crate::{Checked, Failed};
 
 const NOTES: &str = "__notes__";
@@ -52,5 +53,28 @@ impl FnCx<'_, '_> {
         let notes = self.fitted(notes, &kind).ok_or(Failed)?;
         let other = self.fitted(other, &kind).ok_or(Failed)?;
         Ok(Some(self.add(ExprKind::Choice(test, notes, other), kind, span)))
+    }
+
+    pub(crate) fn set_by_name(&mut self, id: ast::ExprId, span: Span) -> Checked<Option<Vec<StmtKind>>> {
+        let exprs = self.exprs;
+        let ast::ExprKind::Call(call) = &exprs[id].kind else {
+            return Ok(None);
+        };
+        let [of, name, value] = call.args[..] else {
+            return Ok(None);
+        };
+        let name = self.literal_text(name).filter(|_| self.is_builtin(call.callee, "setattr"));
+        let Some(name) = name.filter(|_| call.keywords.is_empty()) else {
+            return Ok(None);
+        };
+        let made = self.expr(of)?;
+        let value = Given { made: self.expr(value)?, written: value };
+        let name = Name::from(name);
+        let Some(place) = self.field(made, &name, span)? else {
+            let text = format!("`{}` has no field `{name}`", self.of(made));
+            return self.fail(Code::UnresolvedAttribute, span, text);
+        };
+        let place = self.not_record(place, made)?;
+        self.put_in(place, &name, &value).map(Some)
     }
 }

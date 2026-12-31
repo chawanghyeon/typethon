@@ -157,14 +157,18 @@ impl<'a> FnCx<'_, 'a> {
                     return Ok(sent);
                 }
                 let place = self.target(target)?;
-                self.changeable(place)?;
-                let wanted = self.slot(place);
                 let shown = self.world.text(self.scope.unit, target).into();
-                let made = self.fits(&shown, &wanted, given)?;
-                self.now_holds(place, made);
-                Ok(vec![StmtKind::Store(place, made)])
+                self.put_in(place, &shown, given)
             }
         }
+    }
+
+    pub(crate) fn put_in(&mut self, place: ExprId, shown: &Name, given: &Given) -> Checked<Vec<StmtKind>> {
+        self.changeable(place)?;
+        let wanted = self.slot(place);
+        let made = self.fits(shown, &wanted, given)?;
+        self.now_holds(place, made);
+        Ok(vec![StmtKind::Store(place, made)])
     }
 
     pub(crate) fn now_holds(&mut self, place: ExprId, made: ExprId) {
@@ -215,18 +219,6 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(vec![StmtKind::Store(place, made)]);
         }
         Ok(vec![self.kept_in(local, made)])
-    }
-
-    fn replaced_whole(&mut self, name: &Name, of: &Type, span: Span) -> Checked<()> {
-        if !of.class().is_some_and(|class| self.world.classes[class].is_open) {
-            return Ok(());
-        }
-        let text = format!(
-            "inout `{name}` may be a subclass object the caller passed as `{of}`, so it changes field by field \
-             and is not replaced whole"
-        );
-        let fix = Fix::help(format!("assign the fields of `{name}`"));
-        self.fail_with(Code::InvalidAssignment, span, text, fix)
     }
 
     fn set_item(
@@ -296,6 +288,11 @@ impl<'a> FnCx<'_, 'a> {
 
     fn widened_later(&mut self, local: LocalId, wanted: &Type, got: &Type) -> Checked<()> {
         let at = self.locals[large(local.0)].span;
+        if self.is_open_type(wanted)
+            && let Some(kind) = self.world.like(wanted, got)
+        {
+            return if self.learn(at, kind) { Err(Failed) } else { Ok(()) };
+        }
         let holds_none = wanted.members().contains(&Type::None) || got.members().contains(&Type::None);
         let is_written = self.written.contains(&local);
         if !holds_none || is_written || self.world.fits(got, wanted) || wanted.is_unknown() {

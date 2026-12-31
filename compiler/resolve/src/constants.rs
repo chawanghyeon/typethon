@@ -6,6 +6,15 @@ use crate::Folded;
 type Answer = Result<Literal, Diagnostic>;
 
 pub fn fold(cx: &Folded, id: ExprId) -> Answer {
+    let found = folded(cx, id);
+    let is_wide = found.as_ref().is_err_and(|wrong| wrong.code == Code::IntegerOverflow);
+    match wide(cx, id).filter(|_| is_wide).map(i64::try_from) {
+        Some(Ok(small)) => Ok(Literal::Int(small)),
+        _ => found,
+    }
+}
+
+fn folded(cx: &Folded, id: ExprId) -> Answer {
     let expr = &cx.exprs[id];
     let found = match &expr.kind {
         ExprKind::Literal(Literal::HugeInt) => Err(Wrong::TooBig),
@@ -19,6 +28,31 @@ pub fn fold(cx: &Folded, id: ExprId) -> Answer {
         _ => Err(Wrong::Shape),
     };
     found.map_err(|wrong| wrong.told(expr.span, cx.allowed))
+}
+
+fn wide(cx: &Folded, id: ExprId) -> Option<i128> {
+    match &cx.exprs[id].kind {
+        ExprKind::Literal(Literal::Int(n)) => Some(i128::from(*n)),
+        ExprKind::Name(name) => match (cx.names)(name)? {
+            Literal::Int(n) => Some(i128::from(n)),
+            _ => None,
+        },
+        ExprKind::Unary(Unary::Neg, of) => wide(cx, *of)?.checked_neg(),
+        ExprKind::Binary(op, left, right) => {
+            let (a, b) = (wide(cx, *left)?, wide(cx, *right)?);
+            match op {
+                Binary::Add => a.checked_add(b),
+                Binary::Sub => a.checked_sub(b),
+                Binary::Mul => a.checked_mul(b),
+                Binary::FloorDiv if b > 0 => a.checked_div_euclid(b),
+                Binary::Mod if b > 0 => a.checked_rem_euclid(b),
+                Binary::Pow => a.checked_pow(u32::try_from(b).ok()?),
+                Binary::LeftShift => a.checked_mul(2_i128.checked_pow(u32::try_from(b).ok()?)?),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 fn fold_or_huge(cx: &Folded, id: ExprId) -> Answer {

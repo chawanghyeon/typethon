@@ -72,6 +72,9 @@ impl<'a> FnCx<'_, 'a> {
             self.reached &= self.of(made) != Type::Never;
             return Ok(vec![StmtKind::Expr(made)]);
         }
+        if let Some(stored) = self.set_by_name(id, span)? {
+            return Ok(stored);
+        }
         if let Some(made) = self.super_init(id, span)? {
             return Ok(made);
         }
@@ -149,9 +152,8 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Checked<Vec<StmtKind>> {
         let is_written = matches!(self.exprs[test].kind, AstKind::Literal(_));
         let test = self.tested(test);
-        if let Some(answer) = test.as_ref().ok().and_then(|(test, _)| self.answer(*test))
-            && !is_written
-        {
+        let answer = test.as_ref().ok().and_then(|(test, _)| self.answer(*test));
+        if let Some(answer) = answer.filter(|_| !is_written) {
             let body = self.block(if answer { then } else { other });
             return Ok(body.into_iter().map(|stmt| stmt.kind).collect());
         }
@@ -165,6 +167,10 @@ impl<'a> FnCx<'_, 'a> {
         self.narrow(&no);
         let other = self.apart_in(stmt, 1, |cx| cx.block(other));
         let second = (self.reached, std::mem::take(&mut self.narrowed));
+        if let Some(answer) = answer {
+            self.meet(vec![if answer { first } else { second }]);
+            return Ok((if answer { then } else { other }).into_iter().map(|stmt| stmt.kind).collect());
+        }
         self.meet(vec![first, second]);
         Ok(vec![StmtKind::If(test?.0, then, other)])
     }
@@ -315,7 +321,9 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn returned(&mut self, value: Option<ast::ExprId>, span: Span) -> Checked<StmtKind> {
-        if let (None, Some(made)) = (value, self.own_made(span)) {
+        if value.is_none_or(|id| self.is_none(id))
+            && let Some(made) = self.own_made(span)
+        {
             return Ok(StmtKind::Return(Some(made)));
         }
         let answers = self.yields.as_ref().map(|yields| yields.result.clone());

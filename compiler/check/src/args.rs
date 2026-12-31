@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
+use crate::funcs::Func;
 use crate::signatures::as_float;
 use crate::{Checked, Failed};
 
@@ -22,6 +23,16 @@ impl FnCx<'_, '_> {
         decl.params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, has_default(p))).collect()
     }
 
+    fn declared_by(func: &Func, skipped: usize) -> Declared {
+        let undeclared = |params: &Vec<ParamType>| {
+            params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
+        };
+        match func.decl {
+            Some(decl) => Self::declared(decl, skipped),
+            None => func.params.as_ref().map(undeclared).unwrap_or_default(),
+        }
+    }
+
     pub(crate) fn invoke(&mut self, id: FuncId, sent: Sent, span: Span) -> Checked<ExprId> {
         let known = self.told.take();
         let (mut id, own) =
@@ -29,17 +40,15 @@ impl FnCx<'_, '_> {
         let front = self.captured_by(id, span)?;
         let name = self.shown_name(id);
         let (skipped, first) = self.skipped(id, own.is_some());
-        let func = self.world.func(id);
-        let mut params = func.params.clone();
-        let undeclared = |params: &Vec<ParamType>| {
-            params.iter().skip(skipped).map(|p| (p.name.clone(), p.passing, false)).collect()
-        };
-        let declared = match func.decl {
-            Some(decl) => Self::declared(decl, skipped),
-            None => params.as_ref().map(undeclared).unwrap_or_default(),
-        };
-        let written = self.placed(&name, &declared, sent.call, span)?;
+        let mut params = self.world.func(id).params.clone();
+        let declared = Self::declared_by(self.world.func(id), skipped);
         let rest = declared.iter().position(|p| p.1 == Passing::Rest);
+        if let Some((call, made, kept)) = self.unstarred(&sent, rest.is_some())? {
+            self.told = known;
+            let done = self.invoke(id, Sent { own, call: &call, made }, span)?;
+            return Ok(self.after_all(kept, done, span));
+        }
+        let written = self.placed(&name, &declared, sent.call, span)?;
         let mut made = Vec::new();
         let own = own.filter(|_| first == 1);
         let is_virtual = own.is_some_and(|own| self.is_virtual(id, own));

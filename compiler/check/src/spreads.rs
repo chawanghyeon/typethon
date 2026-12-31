@@ -2,9 +2,12 @@ use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
+use crate::args::Sent;
 use crate::context::FnCx;
 use crate::sources::{Gives, Source};
 use crate::{Checked, Failed};
+
+type Unstarred = (ast::Call, Vec<Option<ExprId>>, Vec<(LocalId, ExprId)>);
 
 impl FnCx<'_, '_> {
     pub(crate) fn set_slice(
@@ -65,6 +68,58 @@ impl FnCx<'_, '_> {
         }
         let whole = self.tuple_made(parts, span);
         Ok(self.after_all(kept, whole, span))
+    }
+
+    fn spread_one(
+        &mut self,
+        of: ast::ExprId,
+        before: &[ast::ExprId],
+        span: Span,
+    ) -> Checked<(ExprId, Vec<Type>)> {
+        let is_fixed = matches!(&self.exprs[of].kind, Ast::Name(name) if self.names.contains_key(name));
+        if !is_fixed && before.iter().any(|one| self.runs(*one)) {
+            return self.unsupported("a call before a `*` whose value that call may change", span);
+        }
+        let whole = self.expr(of)?;
+        match self.world.sides_of(&self.of(whole)) {
+            Some(sides) => Ok((whole, sides)),
+            None => {
+                let what = format!("`*` of {} for parameters that are not `*args`", self.of(whole));
+                self.unsupported(&what, span)
+            }
+        }
+    }
+
+    pub(crate) fn unstarred(&mut self, sent: &Sent, takes_rest: bool) -> Checked<Option<Unstarred>> {
+        let exprs = self.exprs;
+        let ready = |number: usize| sent.made.get(number).copied().flatten();
+        let is_star = |(number, id): (usize, &ast::ExprId)| {
+            ready(number).is_none() && matches!(exprs[*id].kind, Ast::Star(_))
+        };
+        if takes_rest || !sent.call.args.iter().enumerate().any(is_star) {
+            return Ok(None);
+        }
+        let (mut args, mut made, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+        for (number, id) in sent.call.args.iter().enumerate() {
+            let of = match exprs[*id].kind {
+                Ast::Star(of) if ready(number).is_none() => of,
+                _ => {
+                    args.push(*id);
+                    made.push(ready(number));
+                    continue;
+                }
+            };
+            let span = exprs[*id].span;
+            let (whole, sides) = self.spread_one(of, &sent.call.args[..number], span)?;
+            let (local, read) = self.lent(whole);
+            kept.push((local, whole));
+            for (at, kind) in sides.into_iter().enumerate() {
+                args.push(*id);
+                made.push(Some(self.add(ExprKind::Field(read, at), kind, span)));
+            }
+        }
+        let call = ast::Call { callee: sent.call.callee, args, keywords: sent.call.keywords.clone() };
+        Ok(Some((call, made, kept)))
     }
 
     pub(crate) fn after_all(&mut self, kept: Vec<(LocalId, ExprId)>, whole: ExprId, span: Span) -> ExprId {

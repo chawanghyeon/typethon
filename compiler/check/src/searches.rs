@@ -95,6 +95,22 @@ impl FnCx<'_, '_> {
         self.by_table(name, made, span).map(Some)
     }
 
+    fn in_members(&mut self, item: ast::ExprId, of: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let Ast::Name(name) = &self.exprs[of].kind else {
+            return Ok(None);
+        };
+        let Some(class) = self.class_called(name).filter(|id| self.world.members_of(*id).is_some()) else {
+            return Ok(None);
+        };
+        let made = self.expr(item)?;
+        if self.of(made).class() != Some(class) {
+            let text = format!("a value that is no `{name}` looked for in `{name}`");
+            return self.unsupported(&text, span);
+        }
+        let found = self.truth_of(true, span);
+        Ok(Some(self.after_made(made, found, span)))
+    }
+
     pub(crate) fn searched(
         &mut self,
         item: ast::ExprId,
@@ -115,6 +131,8 @@ impl FnCx<'_, '_> {
                 Some(found) => found,
                 None => return Ok(None),
             }
+        } else if let Some(found) = self.in_members(item, *of, span)? {
+            found
         } else {
             return Ok(None);
         };

@@ -231,7 +231,10 @@ impl<'a> Reader<'a, '_> {
             ExprKind::Name(name) if is_named(exprs, annotation, "TypeAlias") => {
                 self.found.named.insert(name.clone(), Bound::Alias(value));
             }
-            _ => self.value(stmt, target, Some(annotation), value),
+            _ => {
+                let told = Some(annotation).filter(|id| !is_named(exprs, *id, "Final"));
+                self.value(stmt, target, told, value);
+            }
         }
     }
 

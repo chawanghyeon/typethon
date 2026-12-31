@@ -18,7 +18,7 @@ impl World<'_> {
         }
     }
 
-    fn like(&self, of: &Type, wanted: &Type) -> Option<Type> {
+    pub(crate) fn like(&self, of: &Type, wanted: &Type) -> Option<Type> {
         let decl = |of: &Type| of.class().map(|id| self.infos[large(id.0)].decl);
         let of = decl(of)?;
         let found = wanted.members().iter().find(|one| decl(one) == Some(of));
@@ -101,7 +101,8 @@ impl FnCx<'_, '_> {
         };
         let decl = self.world.infos[large(class.0)].decl;
         let home = &self.world.class_decls[decl];
-        let (Some((_, method, _)), unit) = (home.method(name), home.unit) else {
+        let counted = home.method(&format!("{name}__{}", given.len()));
+        let (Some((_, method, _)), unit) = (counted.or_else(|| home.method(name)), home.unit) else {
             return false;
         };
         let vars = self.world.class_vars(decl);
@@ -124,14 +125,30 @@ impl FnCx<'_, '_> {
             let step = self.steps_over(*id, self.exprs[*id].span).and_then(|step| step.only());
             binding.found = vec![step.ok().map(|item| self.world.unlent(&self.of(item)))];
         }
-        let found: Option<Vec<Type>> = binding.found.into_iter().collect();
+        let found = binding.found.into_iter().collect();
+        self.learn_args(made, decl, found)
+    }
+
+    fn learn_args(&mut self, made: ExprId, decl: usize, found: Option<Vec<Type>>) -> bool {
         let Some(args) =
             found.filter(|args| !args.iter().any(|arg| arg.is_unknown() || self.is_open_type(arg)))
         else {
             return false;
         };
         let kind = self.world.class_type(decl, args);
-        self.learn_from(made, &kind)
+        self.is_told_wider(made, &kind) || self.learn_from(made, &kind)
+    }
+
+    fn is_told_wider(&self, made: ExprId, kind: &Type) -> bool {
+        let ExprKind::Local(local) = self.tree[made].kind else {
+            return false;
+        };
+        let args = |of: &Type| of.class().map(|id| self.world.infos[large(id.0)].args.clone());
+        let known = self.hints.get(&self.locals[large(local.0)].span.start).and_then(args);
+        self.learned
+            && known.zip(args(kind)).is_some_and(|(known, new)| {
+                known != new && known.iter().zip(&new).all(|(known, new)| self.world.fits(new, known))
+            })
     }
 
     pub(crate) fn still_open(&mut self) {

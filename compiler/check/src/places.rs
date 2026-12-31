@@ -233,4 +233,16 @@ impl FnCx<'_, '_> {
     pub(crate) fn is_borrowed(&self, local: LocalId) -> bool {
         self.locals[large(local.0)].hold == Hold::Ref
     }
+
+    pub(crate) fn replaced_whole(&mut self, name: &Name, of: &Type, span: Span) -> Checked<()> {
+        if !of.class().is_some_and(|class| self.world.classes[class].is_open) {
+            return Ok(());
+        }
+        let text = format!(
+            "inout `{name}` may be a subclass object the caller passed as `{of}`, so it changes field by field \
+             and is not replaced whole"
+        );
+        let fix = Fix::help(format!("assign the fields of `{name}`"));
+        self.fail_with(Code::InvalidAssignment, span, text, fix)
+    }
 }

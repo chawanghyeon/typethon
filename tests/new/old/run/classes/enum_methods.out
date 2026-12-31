@@ -1,0 +1,10 @@
+green GREEN! blue red True
+['a-green', 'b-green'] ['x-green'] blue/BLUE!
+3 3 True RED ['RED', 'GREEN', 'BLUE']
+Color.BLUE Color.RED Color.RED Color.BLUE
+True ['red', 'green', 'blue']
+missing 'PURPLE'
+<low> <high> <low> <Level.LOW: 'low'> [<Level.LOW: 'low'>] [  <high>]
+low <high> LOW
+2 4 2
+fast SLOW slow <Mode.FAST: 'fast'> fast

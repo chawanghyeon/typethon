@@ -1,0 +1,7 @@
+request POST
+200 POST host/b.
+1 one.
+request GET
+200 GET host/a!
+1 200
+6

@@ -38,6 +38,16 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
 
 const HOLDERS: usize = 2;
 
+fn same_args(known: &[Type], args: &[Type]) -> bool {
+    let is_same = |(one, other): (&Type, &Type)| match (one, other) {
+        (Type::Union(one), Type::Union(other)) => {
+            one.len() == other.len() && one.iter().all(|member| other.contains(member))
+        }
+        _ => one == other,
+    };
+    known.len() == args.len() && known.iter().zip(args).all(is_same)
+}
+
 impl<'a> World<'a> {
     pub(crate) fn open_classes(&mut self) {
         let mut open = Vec::new();
@@ -120,7 +130,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
-        let known = self.infos.iter().position(|info| info.decl == decl && info.args == args);
+        let known = self.infos.iter().position(|info| info.decl == decl && same_args(&info.args, &args));
         if let Some(at) = known {
             return ClassId(small(at));
         }

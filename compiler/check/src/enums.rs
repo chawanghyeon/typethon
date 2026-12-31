@@ -244,7 +244,9 @@ impl<'a> FnCx<'_, 'a> {
         let given = self.given(0, span);
         let wanted = self.world.func(self.id).result.clone().ok_or(Failed)?;
         let mut out = Vec::new();
-        for (at, (name, _)) in members.all.iter().enumerate() {
+        let all = members.all.iter().enumerate().map(|(at, (name, _))| (at, name));
+        let others = members.aliases.iter().map(|(name, at)| (*at, name)).filter(|_| how == Derive::Named);
+        for (at, name) in all.chain(others) {
             let known = match how {
                 Derive::Label | Derive::Named => self.text_literal(name, span),
                 _ => self.held_value(&members, at, span)?,
