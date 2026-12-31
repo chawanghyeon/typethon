@@ -129,7 +129,26 @@ difference is listed; no other expected output changes. The output of CPython is
 |---|---|---|
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
-| 3 | in progress | |
+| 3 | in progress | measured on 2027-01-01, see "Stage 3 so far" |
+
+### Stage 3 so far
+
+| point | limit | measured |
+|---|---|---|
+| build `print(1)` | 0.15 s | 0.07 s |
+| check 1,000 lines | 0.1 s | 0.035 s |
+| build after one function of 1,000 lines changed | 0.5 s | **0.52 s**, because objects are kept for each program and not for each function |
+| the compiler built again after one edit | 5 s | 0.75 s |
+| the check of a commit | 15 s | 6 to 7 s |
+| all tests, nothing kept | 60 s | 41 s |
+| programs of `tests/run` that pass | 95 % | **742 of 1009, 74 %**. 265 are refused, nearly each for a reason of its own; 2 print in another order |
+| programs of `tests/ui` whose errors are the same | 95 % | **119 of 1154, 10 %**. In 104 more only the help differs, in 133 the wording, in 798 the codes |
+| reports of the memory checkers | 0 | 0 on every program that passes, with AddressSanitizer and the count of blocks |
+| `bench/` at most 5 % slower | 1.05 | **6 of 19** hold it; 11 programs need libraries of stage 5 |
+
+Time against the older compiler: `dict_text` 0.79, `generators` 0.86, `objects` 0.98, `tree` 0.99, `tokenizer` 1.01, `closures` 1.03, `matrix` 1.09,
+`sort` 1.15, `set_ops` 1.18, `dict_ints` 1.22, `sort_key` 1.35, `words` 1.37, `scan` 1.50, `split_join` 1.54, `concat` 1.55, `text_methods` 1.58,
+`sort_records` 1.81, `format_numbers` 2.78, `async_tasks` 3.09. The review and the run on Linux wait for the end of the stage.
 
 ## How the frame measures
 
@@ -184,6 +203,13 @@ time of its own build past the limit.
 - **What a test showed is proved again on MIR** for unions and objects of open classes. The checker follows the source, where a
   property, an operator or the end of an object hides a call; MIR shows each call, so a part read after one that may have
   changed the value is refused there.
+- **A small block comes from a page of blocks of its size**, in one reserved range of addresses, so freeing finds the size from the address,
+  as in Go and mimalloc. The `free` of macOS took most of the time of programs that build texts. Small pages are not given back to the
+  system. `TYPETHON_MALLOC=1` takes every block from `malloc`, so AddressSanitizer sees each one.
+- **A list is sorted by two numbers read from each item**, which keep its order, and whole items are compared only where both numbers
+  are equal. Merging compared items through the list and missed the cache at each step.
+- **An object of a protocol carries a table** with its methods and the offset of each field the protocol names, as Go's interfaces and Swift's
+  witness tables do, so one copy of a function serves every class.
 - **A module of Python is a table that `sys` reads**: each function with its parameters, defaults and types. One function of `sys` converts the
   arguments of all, where the old compiler wrote C for each. It asks CPython's stable functions only, declared by hand, so no package is needed.
 - **The tree of a stage is an arena with numbers for names**, as rustc's MIR and Zig's AIR are, so a tree is freed at once and copied never.
@@ -201,4 +227,6 @@ rule 6 lets the two differ, and `module` with the Python code that imports it in
 
 ## Questions
 
-None yet.
+- `cargo xtask times` holds its run with an empty store to the limit of a commit (15 s), though that run is the point "all tests, nothing kept"
+  with a limit of 60 s. It takes 22 s and is refused, while a commit takes 7 s. May the tool use the limit of 60 s there?
+- `cargo xtask times` does not measure "build after one function changed". May it be added, though the tools have not changed since the tag `limits`?
