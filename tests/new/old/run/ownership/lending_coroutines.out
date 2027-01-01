@@ -1,0 +1,7 @@
+pen 1.0
+pen 2.5 1 missing 2
+pencil2
+['pen', 'renamed'] 2
+Item(name='pencil', price=2.5, tags=[])
+KeyError 7
+pencil

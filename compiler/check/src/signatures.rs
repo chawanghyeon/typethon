@@ -93,7 +93,8 @@ fn answer(world: &mut World, scope: &Scope, decl: &ast::Function) -> (bool, Opti
         return (false, Some(of));
     }
     let pointed = world.pointed(&of);
-    if scope.unit == 0 && matches!(pointed.lent(), Some(Type::Union(_))) {
+    let is_held = decl.is_async || matches!(pointed.lent(), Some(Type::Union(_)));
+    if scope.unit == 0 && is_held && matches!(pointed, Type::To(_)) {
         return (false, Some(pointed));
     }
     (true, Some(of))

@@ -260,6 +260,7 @@ impl FnCx<'_, '_> {
             _ => None,
         });
         let ended: Vec<StmtKind> = ended.collect();
+        let value = self.pointed_raw(value);
         let (kept, read) = self.kept(value);
         let mut body = body;
         body.push(StmtKind::Set(kept, value));

@@ -91,7 +91,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn expected(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
         self.wanted = wanted.map(|wanted| match wanted {
-            Type::Lent(inner) | Type::To(inner) => (**inner).clone(),
+            Type::Lent(inner) | Type::To(inner) if self.scope.unit == 0 => (**inner).clone(),
             other => other.clone(),
         });
         let made = self.expr(id);

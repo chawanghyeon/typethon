@@ -1,0 +1,26 @@
+failed no item 9
+9 ann ['a']
+1 bob ['b', 'c']
+failed no item 7
+7 bob ['b', 'c']
+0 ann ['a']
+last ['a', 'b'] 2
+2
+last ['red'] 2
+caught no hat
+failed not wanted
+spare
+spare
+failed not wanted
+spare
+failed not wanted
+None
+None
+failed not wanted
+None
+[Item(name='ann', tags=['a', 'kept']), Item(name='bob!', tags=['b', 'c'])]
+missing no hat
+hat cup
+pen pen
+missing no bag
+bag pen

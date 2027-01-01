@@ -14,7 +14,7 @@ mod traced;
 mod waiting;
 
 use mir::Body;
-use mir::types::syntax::diagnostics::{Diagnostic, Sources};
+use mir::types::syntax::diagnostics::{Diagnostic, Sources, Span};
 use mir::types::{Ends, Program};
 
 pub use mir;
@@ -34,5 +34,11 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
         found.extend(again::check(body, program, &known));
     }
     found.retain(|one| seen.insert((one.span, one.message.clone())));
+    let told: Vec<(Span, String)> = found.iter().map(|one| (one.span, one.message.clone())).collect();
+    found.retain(|one| !told.iter().any(|(span, text)| *text == one.message && is_within(*span, one.span)));
     (order, found)
+}
+
+fn is_within(one: Span, other: Span) -> bool {
+    one != other && one.file == other.file && other.start <= one.start && one.end <= other.end
 }

@@ -737,9 +737,11 @@ run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
 run/ownership/augmented_reads_container.py
 run/ownership/borrow_from_loop_variable.py
+run/ownership/borrow_kept_when_call_raises.py
 run/ownership/borrow_rebound.py
 run/ownership/borrow_then_either.py
 run/ownership/borrow_then_own.py
+run/ownership/borrow_written.py
 run/ownership/borrowed_lists.py
 run/ownership/borrowed_name_given_another_type.py
 run/ownership/borrowed_text_extended.py
@@ -770,6 +772,7 @@ run/ownership/inout_temporary.py
 run/ownership/joined_copied_lists.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/learned_optional.py
+run/ownership/lending_coroutines.py
 run/ownership/lending_dict_looped.py
 run/ownership/lending_functions.py
 run/ownership/lending_members.py
@@ -1273,6 +1276,7 @@ ui/ownership/augmented_owner_rebound.py
 ui/ownership/augmented_target_in_list_changed.py
 ui/ownership/augmented_while_borrowed.py
 ui/ownership/borrow_from_loop_variable_then_change.py
+ui/ownership/borrow_read_after_call_raises.py
 ui/ownership/chained_assignment_shared.py
 ui/ownership/change_dict_in_items_loop.py
 ui/ownership/change_dict_while_looping.py
@@ -1299,7 +1303,11 @@ ui/ownership/inout_with_borrowed_branch.py
 ui/ownership/kept_and_changed.py
 ui/ownership/key_and_value_change.py
 ui/ownership/learned_optional_never_set.py
+ui/ownership/lent_awaited_across_await.py
+ui/ownership/lent_awaited_changed.py
+ui/ownership/lent_awaited_dropped.py
 ui/ownership/lent_awaited_gather.py
+ui/ownership/lent_awaited_moved.py
 ui/ownership/lent_awaited_task.py
 ui/ownership/lent_field_swapped_across_await.py
 ui/ownership/lent_list_handed_on_kept_alive.py

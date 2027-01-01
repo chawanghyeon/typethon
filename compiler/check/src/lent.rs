@@ -209,6 +209,13 @@ impl FnCx<'_, '_> {
         (matches!(of, Type::To(_)) || of.lent().is_some() && !self.lends(raw)).then(|| (of.clone(), raw))
     }
 
+    pub(crate) fn pointed_raw(&self, made: ExprId) -> ExprId {
+        match self.held_as_lent(made) {
+            Some((Type::To(_), raw)) => raw,
+            _ => made,
+        }
+    }
+
     fn lends_as(&mut self, got: &Type, wanted: &Type) -> bool {
         let borrows = self.world.classes.borrows(got) || self.world.classes.borrows(wanted);
         borrows

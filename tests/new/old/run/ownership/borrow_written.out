@@ -1,0 +1,7 @@
+Shelf(items=[Item(name='x', n=1), Item(name='y', n=4), Item(name='z', n=0), Item(name='w', n=0)]) 4
+Item(name='a', n=1)
+Item(name='it', n=1)
+Item(name='it', n=1)
+Item(name='q', n=9)
+3 2 Item(name='w', n=0)
+Item(name='x', n=77)

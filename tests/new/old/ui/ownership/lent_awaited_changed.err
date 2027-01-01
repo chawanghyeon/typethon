@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `store.rows` while `item` borrows it
+  --> lent_awaited_changed.py:31:5
+   |
+31 |     store.rows.clear()
+   |     ^^^^^^^^^^^^^^^^^^
+   = help: finish with `item` first and read it again after this, or copy what you need of it into a local
+
+1 error
