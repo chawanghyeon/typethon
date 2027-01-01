@@ -254,6 +254,7 @@ pub(crate) fn arrow(params: Vec<crate::Param>, value: ExprId, span: diagnostics:
         decorators: Vec::new(),
         vars: Vec::new(),
         is_async: false,
+        gives_self: false,
     }))
 }
 

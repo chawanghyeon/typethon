@@ -114,6 +114,7 @@ impl Reader<'_> {
             decorators: Vec::new(),
             vars: Vec::new(),
             is_async: false,
+            gives_self: false,
         };
         Stmt { kind: StmtKind::Function(decl), span }
     }

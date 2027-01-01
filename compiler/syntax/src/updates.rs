@@ -46,10 +46,7 @@ impl Reader<'_> {
             return;
         }
         made.body = body;
-        if let Some(result) = made.result {
-            let span = self.exprs[result].span;
-            made.result = Some(self.exprs.add(ExprKind::Literal(Literal::None), span));
-        }
+        made.gives_self = true;
     }
 
     fn ends_with(&self, body: &[Stmt], own: &Name) -> bool {

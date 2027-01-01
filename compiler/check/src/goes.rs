@@ -64,7 +64,7 @@ fn gives_value(exprs: &Exprs, function: &Function) -> bool {
     };
     let mut gives = false;
     each_stmt(&function.body, &mut |stmt| gives |= matches!(stmt.kind, StmtKind::Return(Some(_))));
-    function.result.map_or(gives, |id| !is_none(last(id)))
+    !function.gives_self && function.result.map_or(gives, |id| !is_none(last(id)))
 }
 
 fn leaves_unset(exprs: &Exprs, body: &[Stmt], (stmt, cases): (&Stmt, &[Case])) -> bool {

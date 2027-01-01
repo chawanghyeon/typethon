@@ -239,6 +239,7 @@ impl Reader<'_> {
             body: Vec::new(),
             decorators: s.decorator_list.iter().map(|d| self.expr(&d.expression)).collect(),
             vars: self.vars(s.type_params.as_deref()),
+            gives_self: false,
             is_async: s.is_async,
         };
         let start = self.exprs.count();

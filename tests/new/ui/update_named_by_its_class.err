@@ -1,0 +1,8 @@
+error[forward-reference]: `Tally` is not defined yet where CPython evaluates this annotation
+ --> update_named_by_its_class.py:8:51
+  |
+8 |     def __iadd__(self: "inout[Tally]", k: int) -> Tally:
+  |                                                   ^^^^^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+1 error

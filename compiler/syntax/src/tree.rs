@@ -168,6 +168,7 @@ pub struct Function {
     pub decorators: Vec<ExprId>,
     pub vars: Vec<TypeVar>,
     pub is_async: bool,
+    pub gives_self: bool,
 }
 
 impl Function {

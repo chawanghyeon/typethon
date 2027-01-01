@@ -52,6 +52,7 @@ impl World<'_> {
             decorators: Vec::new(),
             vars: Vec::new(),
             is_async: false,
+            gives_self: false,
         })
     }
 }

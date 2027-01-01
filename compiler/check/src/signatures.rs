@@ -97,6 +97,9 @@ fn answer(world: &mut World, scope: &Scope, decl: &ast::Function) -> (bool, Opti
     let Some(written) = decl.result else {
         return (false, None);
     };
+    if decl.gives_self {
+        return (false, Some(Type::None));
+    }
     let Ok((is_lent, of)) = kinds::result(world, scope, written) else {
         return (false, Some(Type::Unknown));
     };
